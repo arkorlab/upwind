@@ -63,6 +63,8 @@ interface Group {
   readonly execution_phase: string;
   readonly confidence: string;
   readonly title: string;
+  /** The group this one has its cause in common with, where it is listed apart for what it stopped. */
+  readonly counted_with?: string;
   readonly [field: string]: unknown;
 }
 
@@ -277,7 +279,12 @@ function summaryOf(adapter: Adapter): unknown {
   const failures = comparable.filter((row) => row.adapters[adapter].after !== 'passed');
   const own = failures.filter((row) => !NOT_THE_ADAPTERS.has(place(row, adapter)));
   const phase = (row: Row): string => {
-    const at = row.adapters[adapter].stoppedAfter;
+    const { stoppedAfter, group } = row.adapters[adapter];
+    // The hook of Upwind's own lane keeps no record of an application that was never served, as those
+    // of the others do, so what its cause says stands in: without it such a case read as an assertion.
+    const at =
+      stoppedAfter ??
+      (adapter === 'upwind' && group?.execution_phase === 'startup' ? 'deploy' : undefined);
     if (at === 'build') {
       return 'blockedByBuild';
     }
@@ -308,7 +315,12 @@ function summaryOf(adapter: Adapter): unknown {
       failures.map((row) => row.adapters[adapter].group?.classification ?? 'none'),
     ),
     failuresOfBByGroup: tally(failures.map((row) => row.adapters[adapter].group?.id ?? 'none')),
-    causesOfB: new Set(failures.map((row) => row.adapters[adapter].group?.id)).size,
+    // Groups that differ in what they stopped, and not in why, count once (`counted_with`).
+    causesOfB: new Set(
+      failures.map(
+        ({ adapters }) => adapters[adapter].group?.counted_with ?? adapters[adapter].group?.id,
+      ),
+    ).size,
     fromTheOriginalRun: {
       failedThenPassed: tally(
         changed

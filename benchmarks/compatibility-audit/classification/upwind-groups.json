@@ -109,28 +109,29 @@
     "adapter": "upwind",
     "classification": "LOCAL_PREVIEW_LIMITATION",
     "execution_phase": "assertion",
-    "title": "Images with cyclic EXIF: the local stand-in for Cloudflare Images does not answer within 5 s",
+    "title": "The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it",
     "expected": "an optimized image within 5 s",
     "actual": "AbortSignal.timeout(5000)",
     "original_error": "TimeoutError: The operation was aborted due to timeout",
-    "root_cause": "Miniflare's Images stand-in is slow or stuck on these files. N3. Which of the suite's 10 cases run out of time varies: that is the whole of 4,785/120 against 4,786/119.",
+    "root_cause": "Miniflare's stand-in decodes with sharp, whose libexif does not come back from an EXIF whose directories point back at one another (GHSA-9gj6-8569-mff3). Next.js's own server cleans the file first.",
     "evidence": [
       "https://github.com/arkorlab/upwind/actions/runs/51968340983",
       "https://github.com/arkorlab/upwind/actions/runs/51758240320",
       "The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.",
       "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): 8 of the 9 pass; the ninth (avif) fails there on the content type",
-      "https://developers.cloudflare.com/images/optimization/transformations/bindings/ calls the local simulator \"a low-fidelity offline version that supports only a subset of features\"; all three adapters time out on it alike"
+      "https://developers.cloudflare.com/images/optimization/transformations/bindings/ calls the local simulator \"a low-fidelity offline version that supports only a subset of features\"; all three adapters time out on it alike",
+      "Miniflare 5.20261208.1 was given the fixtures one at a time: it never answers for a file whose EXIF directories point back at one another, and answers in 0.1 s once the EXIF is cleaned the way Next.js's own server cleans it. After two such files it answers for no picture at all, so the cases behind them time out as well, and how many do depends on the order."
     ],
     "source_refs": [
       "next.js@v16.5.3:test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
       "tools/deploy-tests/src/reviewed-images.ts"
     ],
-    "reproduction": "run the suite for any adapter several times",
-    "remediation": "Leave the whole suite (10 cases) out for every adapter, or run it against Cloudflare Images.",
+    "reproduction": "benchmarks/compatibility-audit/reproductions/shared/images-exif",
+    "remediation": "Clean the EXIF before the Images binding, as the Node.js target does, and try the suite against Cloudflare Images.",
     "result_after_remediation": "The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.",
-    "confidence": "medium",
-    "uncertainty": "Not measured with the real Images service: the account run binds none.",
-    "cause": "inferred"
+    "confidence": "high for the local run",
+    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: Upwind does so on its Node.js target (packages/runtime/src/native/image-exif.ts), and on Workers hands the file to Images as it is. For 929e73db0c01 Next.js serves the AVIF without optimizing it, and Upwind would still ask Images for a WebP, so that case may fail on Cloudflare too.",
+    "cause": "shown"
   },
   {
     "id": "UPW-06-edge-compression",
@@ -163,7 +164,7 @@
     "adapter": "upwind",
     "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
     "execution_phase": "startup",
-    "title": "An application with a native addon cannot be served or deployed at all",
+    "title": "An application with a native addon is built, and refused by `upwind preview` and `upwind deploy`",
     "expected": "the pages, two of them prerendered",
     "actual": "the whole application is refused: \"requires a native Node Container\"",
     "original_error": "Custom deploy script failed: Node.js v24.24.0 builds and serves the application\nProgress: resolved 0, reused 1, downloaded 0, added 0\nPackages are hard linked from the content-addressable store to the virtual store.\n  Content-addressable store is at: ~/pnpm/store/v11\n  Virtual store is at:             node_modules/.pnpm\nPackages: +31\n+++++++++++++++++++++++++++++++\nProgress: resolved 31, reused 32, downloaded 0, added 31, done\n.../node_modules/native-addon install$ node-gyp rebuild\n.../node_modules/native-addon install: gyp info it worked if it ends with ok\n.../node_mod",
@@ -174,7 +175,8 @@
       "web-site/src/content/docs/develop/runtimes.md:151-167 documents it",
       "OpenNext passes 2 of the 4, locally and on the account",
       "https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): all 4 fail for Upwind",
-      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 4 pass"
+      "https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 4 pass",
+      "The released adapter knows the `bindings` loader of these two fixtures by its Git blob (packages/adapter/src/native-loaders.ts, FIXTURE_BINDINGS): a file that exists nowhere else. It changes no number here. On workerd the 4 cases fail with it. On the Node.js target all 4 pass with the two hashes taken out (adapter of v0.9.0 rebuilt, both suites run here on 2026-12-27; with an adapter broken on purpose all 4 fail, so it was the one that ran)."
     ],
     "source_refs": [
       "packages/upwind/src/deploy/preflight.ts",
@@ -290,7 +292,7 @@
     "result_after_remediation": "still fails",
     "confidence": "high",
     "uncertainty": "Where in Upwind's edge the answer goes wrong was not traced.",
-    "cause": "shown"
+    "cause": "inferred"
   },
   {
     "id": "UPW-12-pages-error-route",

@@ -73,15 +73,15 @@ out were so for vinext's sake alone, which took failures of OpenNext's with them
 
 B still holds cases that test Next.js's internals: private headers, the wording of `next build`, the wire
 format of its router. `next start` passes them, and an adapter that builds on Next.js's own server mostly does
-as well. vinext, which is another implementation, fails about 140 of them and OpenNext about 13. B says so
+as well. vinext, which is another implementation, fails 150 of them and OpenNext 13. B says so
 beside the number.
 
 Cases are a poor unit. One line of configuration can fail a hundred of them, and one build error fails every
 case of its file. So each count is also given by test file and by cause.
 
 The clearest instance is OpenNext's. It supports no Edge route, as its documentation says, and one such route
-stops the build of an application. 389 of its failed cases are in 14 files that are about something else and
-have an Edge route among many. A run apart writes those routes as ones of Node.js, as OpenNext's guide says
+stops the build of an application. 412 of its failed cases are about something else: 23 stand beside cases of
+the Edge runtime, and 389 are in 14 files that have an Edge route among many. A run apart writes the routes of those 14 as ones of Node.js, as OpenNext's guide says
 to, for OpenNext and for the reference (`edgeRoutes=nodejs`), and says what those files come to then.
 
 ## How far a difference can be trusted
@@ -124,6 +124,13 @@ source. 34 were filed right, 6 were filed under a wrong cause (one of them in a 
 told. Those six are corrected, and the groups they were in were read again. So read a cause as what we think,
 and expect some to be wrong; the class of a failure is safer, and B depends on neither.
 
+A second review, after the corrected run, counted B again from the artifacts with code of its own and got the
+same numbers. Of the causes it drew at random, 10 of 15 held for OpenNext and 13 of 15 for vinext. For Upwind it read all
+20 failures: 13 held, and for the 7 of pictures the cause was likely and not shown. What did not hold was filed
+again or tried: the 23 cases above were listed as ones of the Edge runtime, 15 of vinext's about the names in its
+router's payload as ones of prefetching, and the pictures have [an experiment](reproductions/shared/images-exif)
+now. Three cases of the 389 still answer 500 once the Edge route is gone.
+
 ## Setting each tool up
 
 Each is set up as its own documentation says. Where that leaves a choice, this is what we chose:
@@ -147,7 +154,8 @@ Each is set up as its own documentation says. Where that leaves a choice, this i
 - **Upwind:** `next build` with the adapter, told what `upwind deploy` tells it (the runtime cache in every
   Function, and prefetch segments left to the Worker in front). The harness serves it by the same local stack as
   `upwind preview`, through a script of its own.
-- **All three** are told the port they are served on, as `next start` is.
+- **All three** are told the port they are served on, as `next start` is, and have Cloudflare Images bound, as its
+  local stand-in. It is an option in each of them; in Upwind it is off unless `deploy.images` turns it on.
 
 OpenNext reads a part of a Cache Components page only with `experimental.maxPostponedStateSize` raised, which
 is an option of Next.js that no guide of either names for this. The main run does not have it, and the effect
@@ -155,7 +163,10 @@ is measured apart. That is less than we did for vinext, whose better cache we ch
 
 The suite itself is changed in one place: a synchronization is added to the shared test of `<Form>`
 (`tools/deploy-tests/src/prepare-upstream.ts`), for every lane. Two fixtures that leave their cache to the
-deployment on Vercel alone are built with `VERCEL=1`.
+deployment on Vercel alone are built with `VERCEL=1` for all three adapters, so that what they ask is the deployment's cache; `next start` keeps
+the handler that one of them names for it. The released adapter of Upwind knows two
+more fixtures, by the hash of a file in them (`packages/adapter/src/native-loaders.ts`). That changes no result
+here, [which was tried](reproductions/upwind/native-loaders).
 
 ## What is not covered
 

@@ -12,10 +12,11 @@ either run.
 | ----------------------------------------------------------- | ------------------------------------ | --------: | --------: | ---------: | ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | [ON-EDGE-BUILD-COLLATERAL](#on-edge-build-collateral)       | DOCUMENTED_UNSUPPORTED_FEATURE       |       389 |       389 |        389 | shown                   | Suites about something else whose fixture has one Edge route: no case of the suite ran                             |
 | [ON-CC-HANG](#on-cc-hang)                                   | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |       144 |       144 |        144 | shown                   | Cache Components: a prerender at run time is cut short by the order in which workerd runs tasks                    |
-| [ON-EDGE-BUILD](#on-edge-build)                             | DOCUMENTED_UNSUPPORTED_FEATURE       |        83 |        83 |         83 | shown                   | The suite tests the Edge runtime: OpenNext stops while bundling                                                    |
 | [ON-EDGE-SERVE](#on-edge-serve)                             | DOCUMENTED_UNSUPPORTED_FEATURE       |        72 |        72 |         72 | shown                   | An Edge route in an application that OpenNext did build: 500 at run time                                           |
+| [ON-EDGE-BUILD](#on-edge-build)                             | DOCUMENTED_UNSUPPORTED_FEATURE       |        60 |        60 |         60 | shown                   | Cases of the Edge runtime: OpenNext stops while bundling                                                           |
 | [ON-CC-POSTPONED](#on-cc-postponed)                         | CONFIRMED_ADAPTER_BUG                |        31 |        31 |         31 | shown                   | Cache Components: the postponed state of a partially prerendered page is not read                                  |
 | [ON-PAGES-FALLBACK](#on-pages-fallback)                     | CONFIRMED_ADAPTER_BUG                |        27 |        28 |         28 | shown                   | Pages Router getStaticPaths fallback: true answers 500 on the first visit of a path                                |
+| [ON-EDGE-BUILD-BESIDE](#on-edge-build-beside)               | DOCUMENTED_UNSUPPORTED_FEATURE       |        23 |        23 |         23 | shown                   | Cases of the Node.js runtime in suites about the Edge runtime: the same build stops                                |
 | [ON-OG-CACHE](#on-og-cache)                                 | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        21 |        21 |         21 | inferred                | metadata-dynamic-routes: "Could not resolve react-server-dom-webpack/client"                                       |
 | [ON-CC-HANG-AND-POSTPONED](#on-cc-hang-and-postponed)       | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        21 |        21 |         21 | shown                   | Cache Components: the resume data is not read, and the task order matters as well                                  |
 | [ON-CC-AFTER-HANG](#on-cc-after-hang)                       | UNRESOLVED                           |        16 |        16 |         16 | several, not told apart | Cache Components: fails on the hang, and fails without it too                                                      |
@@ -24,7 +25,7 @@ either run.
 | [ON-MIDDLEWARE-HAS](#on-middleware-has)                     | CONFIRMED_ADAPTER_BUG                |        11 |        11 |         11 | shown                   | `has` and `missing` of a middleware matcher are ignored                                                            |
 | [ON-NEXT-ERROR](#on-next-error)                             | CONFIRMED_ADAPTER_BUG                |        10 |        10 |         10 | shown                   | typescript, 404-page-custom-error: the development server is bundled, with Turbopack only                          |
 | [ON-ESM-EXTERNALS](#on-esm-externals)                       | NEXTJS_IMPLEMENTATION_SPECIFIC       |        10 |        10 |         10 | inferred                | esm-externals: packages with import("fail") behind Math.random() < 0                                               |
-| [ON-READ-EXIF](#on-read-exif)                               | LOCAL_PREVIEW_LIMITATION             |         8 |        10 |          9 | inferred                | Images with cyclic EXIF in the Images binding of Miniflare                                                         |
+| [ON-READ-EXIF](#on-read-exif)                               | LOCAL_PREVIEW_LIMITATION             |         8 |        10 |          9 | shown                   | The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it                      |
 | [ON-ESM-JS](#on-esm-js)                                     | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         8 |         8 |          8 | inferred                | app-esm-js: the same unresolved files, and the ones of the development server                                      |
 | [ON-EVAL](#on-eval)                                         | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         8 |         8 |          8 | shown                   | next-mcp-core: ajv compiles schemas with new Function                                                              |
 | [ON-HASHED-EXTERNALS](#on-hashed-externals)                 | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         8 |         8 |          8 | inferred                | Externals that Turbopack names with a hash are not resolved                                                        |
@@ -83,8 +84,8 @@ DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed case
 - **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
 - **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
 - **Remedy:** Report as "blocked by an Edge route in the same fixture"; a diagnostic lane that removes the Edge declarations shows what the other cases do
-- **After it:** not run: the lane without Edge declarations was queued and then left out
-- **What remains uncertain:** high for the cause of the failure; how the behaviour under test would do is not known
+- **After it:** With the Edge routes written as Node.js ones (run 52083671900, results/diagnostics/opennext-edge-routes.csv) 293 of the 389 pass. 96 fail for a further reason, 68 of them in middleware-general/test/node-runtime.test.ts, where the middleware on the Node.js runtime answers 500.
+- **What remains uncertain:** One obstacle, met first. What is behind it was looked at for the 68, and not for the other 28.
 
 ### ON-CC-HANG
 
@@ -104,23 +105,6 @@ CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: shown · f
 - **After it:** DIAGNOSIS ONLY, the built Worker patched with the task scheduler of Upwind, with maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0: 140 of the 144 pass, and no log has the hang any more. With NEXT_ENABLE_ADAPTER=0 and 25mb and no patch, the 85 of them that were tried all fail
 - **What remains uncertain:** 4 cases (non-ascii-cache-tags) are here by the error in their log alone: their application reads a host at build that the diagnosis could not reach. Each case was run once with the patch
 
-### ON-EDGE-BUILD
-
-**The suite tests the Edge runtime: OpenNext stops while bundling**
-
-DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 83 published, 83 corrected, 83 of them comparable
-
-- **Suites:** `e2e/module-layer/module-layer.test.ts` (13), `e2e/import-conditions/import-conditions.test.ts` (12), `e2e/middleware-request-header-overrides/test/index.test.ts` (9), `e2e/edge-pages-support/index.test.ts` (8), `e2e/switchable-runtime/index.test.ts` (6), 12 more
-- **Expected:** An Edge runtime page or API route is built and served
-- **Actual:** `opennextjs-cloudflare build` stops: "<page> cannot use the edge runtime" or "Could not resolve .next/server/edge/chunks/..."
-- **Error:** `✘ [ERROR] Could not resolve "/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js"`
-- **Root cause:** The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.
-- **Evidence:** 83 case(s): {'failed': 83}; 17 suite(s): module-layer/module-layer.test.ts (13), import-conditions/import-conditions.test.ts (12), middleware-request-header-overrides/test/index.test.ts (9), edge-pages-support/index.test.ts (8), switchable-runtime/index.test.ts (6), edge-compiler-can-import-blob-assets/index.test.ts (5), og-api/index.test.ts (5), streaming-ssr-edge/streaming-ssr-edge.test.ts (5), next-image-new/loader-config-edge-runtime/loader-config-edge-runtime.test.ts (4), app-dir/edge-x-middleware-set-cookie/edge-x-middleware-set-cookie.test.ts (3), edge-runtime-uses-edge-light-import-specifier-for-packages/edge-runtime-uses-edge-light-import-specifier-for-packages.test.ts (3), app-dir/edge-runtime-node-compatibility/edge-runtime-node-compatibility.test.ts (2); every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)
-- **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
-- **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
-- **Remedy:** None inside a fair lane: count as unsupported by design and show it apart from defects
-- **After it:** edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops
-
 ### ON-EDGE-SERVE
 
 **An Edge route in an application that OpenNext did build: 500 at run time**
@@ -138,6 +122,23 @@ DOCUMENTED_UNSUPPORTED_FEATURE · fails at: assertion · cause: shown · failed 
 - **Remedy:** As ON-EDGE-BUILD. An adapter that refused at build time would be clearer.
 - **After it:** with webpack the build stops instead: app-simple-routes went from 1 failed of 2 to 2 of 2, so the 281 cases that pass beside the 72 in these 31 suites would be lost
 - **What remains uncertain:** assigned by the error in the log of the suite together with an Edge file in its fixture, not case by case
+
+### ON-EDGE-BUILD
+
+**Cases of the Edge runtime: OpenNext stops while bundling**
+
+DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 60 published, 60 corrected, 60 of them comparable
+
+- **Suites:** `e2e/edge-pages-support/index.test.ts` (8), `e2e/module-layer/module-layer.test.ts` (7), `e2e/import-conditions/import-conditions.test.ts` (6), `e2e/streaming-ssr-edge/streaming-ssr-edge.test.ts` (5), `e2e/edge-compiler-can-import-blob-assets/index.test.ts` (5), 12 more
+- **Expected:** An Edge runtime page or API route is built and served
+- **Actual:** `opennextjs-cloudflare build` stops: "<page> cannot use the edge runtime" or "Could not resolve .next/server/edge/chunks/..."
+- **Error:** `✘ [ERROR] Could not resolve "/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js"`
+- **Root cause:** The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.
+- **Evidence:** 60 cases in 17 suites; every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)
+- **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
+- **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
+- **Remedy:** None inside a fair lane: count as unsupported by design and show it apart from defects
+- **After it:** edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops
 
 ### ON-CC-POSTPONED
 
@@ -173,6 +174,23 @@ CONFIRMED_ADAPTER_BUG · fails at: assertion · cause: shown · failed cases: 27
 - **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/pages-router (GET /post/new)`
 - **Remedy:** A fix in the adapter
 - **After it:** none by configuration; minimal application fails the same way with Turbopack and webpack, next start passes
+
+### ON-EDGE-BUILD-BESIDE
+
+**Cases of the Node.js runtime in suites about the Edge runtime: the same build stops**
+
+DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed cases: 23 published, 23 corrected, 23 of them comparable
+
+- **Suites:** `e2e/middleware-request-header-overrides/test/index.test.ts` (6), `e2e/module-layer/module-layer.test.ts` (6), `e2e/import-conditions/import-conditions.test.ts` (6), `e2e/switchable-runtime/index.test.ts` (2), `e2e/app-dir/edge-x-middleware-set-cookie/edge-x-middleware-set-cookie.test.ts` (1), 2 more
+- **Expected:** A page, a route or a middleware of the Node.js runtime does what the case asks
+- **Actual:** The application has an Edge route as well, so it is not built, and the case fails with that error
+- **Error:** `✘ [ERROR] Could not resolve "/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js"`
+- **Root cause:** Same cause as ON-EDGE-BUILD. What the case names was never exercised with OpenNext.
+- **Evidence:** 23 cases that name the Node.js runtime, or a backend, page or route that is no Edge one, beside others of the same suite that do name the Edge runtime: import-conditions (6), middleware-request-header-overrides (6), module-layer (6), switchable-runtime (2), edge-x-middleware-set-cookie, edge-runtime-pages-api-route and og-api (1 each)
+- **Sources:** @opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210; opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = "edge"`)
+- **Reproduce:** `benchmarks/compatibility-audit/reproductions/opennext/edge-route`
+- **Remedy:** None inside a fair lane: count as unsupported by design and show it apart from defects
+- **After it:** not tried: `edgeRoutes=nodejs` was run on the 14 suites of ON-EDGE-BUILD-COLLATERAL
 
 ### ON-OG-CACHE
 
@@ -319,21 +337,21 @@ NEXTJS_IMPLEMENTATION_SPECIFIC · fails at: build · cause: inferred · failed c
 
 ### ON-READ-EXIF
 
-**Images with cyclic EXIF in the Images binding of Miniflare**
+**The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it**
 
-LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: inferred · failed cases: 8 published, 10 corrected, 9 of them comparable
+LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases: 8 published, 10 corrected, 9 of them comparable
 
 - **Suites:** `e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts` (10)
 - **Expected:** 200
 - **Actual:** error of the simulation
 - **Error:** `TimeoutError: The operation was aborted due to timeout`
-- **Root cause:** The local simulation of Cloudflare Images refuses the file
-- **Evidence:** 8 case(s): {'read': 8}; 1 suite(s): app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts (8)
+- **Root cause:** Miniflare's stand-in decodes with sharp, whose libexif does not come back from an EXIF whose directories point back at one another (GHSA-9gj6-8569-mff3). Next.js's own server cleans the file first.
+- **Evidence:** 8 case(s): {'read': 8}; 1 suite(s): app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts (8); Miniflare 5.20261208.1 was given the fixtures one at a time: it never answers for a file whose EXIF directories point back at one another, and answers in 0.1 s once the EXIF is cleaned the way Next.js's own server cleans it. After two such files it answers for no picture at all, so the cases behind them time out as well, and how many do depends on the order.; @opennextjs/cloudflare@1.21.2 dist/cli/templates/images.js:101 and :126 give `env.IMAGES.input` the stream as it was fetched, and no file of the package mentions EXIF.
 - **Sources:** tools/deploy-tests/src/reviewed-images.ts
-- **Reproduce:** `gh workflow run deploy-tests.yaml -f target=opennext -f tests='test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts'`
+- **Reproduce:** `benchmarks/compatibility-audit/reproductions/shared/images-exif`
 - **Remedy:** Right to leave out of a local lane
 - **After it:** not counted
-- **What remains uncertain:** next start passes 7 of the 8, so by the reference they are not excused; that the real binding accepts it was not checked
+- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: OpenNext hands the file to the Images binding as it is.
 
 ### ON-ESM-JS
 
@@ -1056,11 +1074,11 @@ TEST_HARNESS_BUG · fails at: assertion · cause: shown · failed cases: 0 publi
 | --------------- | ------------------------------------ | --------: | --------: | ---------: | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
 | [V-E1](#v-e1)   | DOCUMENTED_UNSUPPORTED_FEATURE       |       116 |       116 |        115 | shown                   | Cache Components: nothing is prerendered at build time, no static shell                                    |
 | [V-E11](#v-e11) | DOCUMENTED_UNSUPPORTED_FEATURE       |        91 |        91 |         91 | shown                   | The missing exports stop the build, and behind them the tested prefetching is missing too                  |
-| [V-E2](#v-e2)   | DOCUMENTED_UNSUPPORTED_FEATURE       |        90 |        90 |         89 | shown                   | Segment cache: per-segment prefetching, app shells, vary params, optimistic routing, cached navigations    |
+| [V-E2](#v-e2)   | DOCUMENTED_UNSUPPORTED_FEATURE       |        75 |        75 |         74 | shown                   | Segment cache: per-segment prefetching, app shells, vary params, optimistic routing, cached navigations    |
 | [V-A3](#v-a3)   | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        73 |        73 |         73 | shown                   | Module code runs in the Worker's global scope: a top-level await on a timer or on IO stops the Worker      |
+| [V-B2](#v-b2)   | NEXTJS_IMPLEMENTATION_SPECIFIC       |        63 |        63 |         61 | shown                   | The assertion is on Next.js's internal wire format or client internals                                     |
 | [V-E3](#v-e3)   | DOCUMENTED_UNSUPPORTED_FEATURE       |        50 |        50 |         50 | shown                   | webpack and Turbopack loaders, custom image loaderFile and other bundler configuration                     |
 | [V-E4](#v-e4)   | DOCUMENTED_UNSUPPORTED_FEATURE       |        50 |        50 |         50 | shown                   | Undocumented experimental features of Next.js                                                              |
-| [V-B2](#v-b2)   | NEXTJS_IMPLEMENTATION_SPECIFIC       |        48 |        48 |         46 | shown                   | The assertion is on Next.js's internal wire format or client internals                                     |
 | [V-E8](#v-e8)   | DOCUMENTED_UNSUPPORTED_FEATURE       |        39 |        39 |         39 | shown                   | `unstable_paramMatching`: an undocumented export that closes parameters                                    |
 | [V-A27](#v-a27) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        37 |        37 |         37 | several, not told apart | Resolution and compilation of modules                                                                      |
 | [V-A6](#v-a6)   | CONFIRMED_ADAPTER_BUG                |        27 |        27 |         27 | shown                   | Redirects and HTTP errors inside Suspense answer 200 where Next.js has prerendered the status              |
@@ -1069,7 +1087,7 @@ TEST_HARNESS_BUG · fails at: assertion · cause: shown · failed cases: 0 publi
 | [V-F7](#v-f7)   | NEXTJS_IMPLEMENTATION_SPECIFIC       |        24 |        24 |         24 | shown                   | The case is left out of vinext's own run as one a custom adapter cannot answer                             |
 | [V-A2](#v-a2)   | CONFIRMED_ADAPTER_BUG                |        22 |        22 |         22 | shown                   | fetch() with cache: 'force-cache' or 'default' throws on workerd                                           |
 | [V-A4](#v-a4)   | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        21 |        21 |         21 | shown                   | Files read from the project with fs are not in the Worker                                                  |
-| [V-A17](#v-a17) | CONFIRMED_ADAPTER_BUG                |        21 |        21 |         21 | several, not told apart | next/legacy/image: the shim renders other markup (wrapper, noscript copy, blur placeholder, srcset)        |
+| [V-A17](#v-a17) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        21 |        21 |         21 | several, not told apart | next/legacy/image: the shim renders other markup (wrapper, noscript copy, blur placeholder, srcset)        |
 | [V-A20](#v-a20) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        19 |        19 |         19 | several, not told apart | Client navigation or refresh shows stale or missing state                                                  |
 | [V-A8](#v-a8)   | CONFIRMED_ADAPTER_BUG                |        18 |        18 |         18 | shown                   | Documented metadata options are missing or joined                                                          |
 | [V-C1](#v-c1)   | NEXTJS_IMPLEMENTATION_SPECIFIC       |        22 |        22 |         17 | shown                   | The assertion reads the text of next build or of the Next.js server                                        |
@@ -1087,7 +1105,7 @@ TEST_HARNESS_BUG · fails at: assertion · cause: shown · failed cases: 0 publi
 | [V-A7](#v-a7)   | NEXTJS_IMPLEMENTATION_SPECIFIC       |        10 |        10 |         10 | shown                   | A redirect answers with the right status and location, without a content-type                              |
 | [V-A31](#v-a31) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |        10 |        10 |         10 | several, not told apart | Other single differences of behaviour                                                                      |
 | [V-A16](#v-a16) | CONFIRMED_ADAPTER_BUG                |         9 |        10 |         10 | shown                   | Scroll and focus after a navigation                                                                        |
-| [V-R3](#v-r3)   | LOCAL_PREVIEW_LIMITATION             |        10 |        10 |          9 | inferred                | Miniflare's Images binding times out on an image with cyclic EXIF                                          |
+| [V-R3](#v-r3)   | LOCAL_PREVIEW_LIMITATION             |        10 |        10 |          9 | shown                   | The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it              |
 | [V-A12](#v-a12) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         9 |         9 |          9 | shown                   | onRouterTransitionStart receives no context (fromRoutes, prefetchIntent)                                   |
 | [V-A28](#v-a28) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         9 |         9 |          9 | several, not told apart | Rewrites, proxy and headers                                                                                |
 | [V-A29](#v-a29) | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         8 |         8 |          8 | inferred                | Metadata is streamed into the body where Next.js puts it in the head of a static page                      |
@@ -1158,9 +1176,9 @@ DOCUMENTED_UNSUPPORTED_FEATURE · fails at: build · cause: shown · failed case
 
 **Segment cache: per-segment prefetching, app shells, vary params, optimistic routing, cached navigations**
 
-DOCUMENTED_UNSUPPORTED_FEATURE · fails at: assertion · cause: shown · failed cases: 90 published, 90 corrected, 89 of them comparable
+DOCUMENTED_UNSUPPORTED_FEATURE · fails at: assertion · cause: shown · failed cases: 75 published, 75 corrected, 74 of them comparable
 
-- **Suites:** `e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts` (18), `e2e/app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts` (15), `e2e/app-dir/segment-cache/prefetch-inlining/prefetch-inlining.test.ts` (13), `e2e/app-dir/segment-cache/vary-params/vary-params.test.ts` (9), `e2e/app-dir/segment-cache/prefetch-scheduling/prefetch-scheduling.test.ts` (4), 20 more
+- **Suites:** `e2e/app-dir/segment-cache/cached-navigations/cached-navigations.test.ts` (18), `e2e/app-dir/segment-cache/prefetch-inlining/prefetch-inlining.test.ts` (13), `e2e/app-dir/segment-cache/vary-params/vary-params.test.ts` (9), `e2e/app-dir/segment-cache/prefetch-scheduling/prefetch-scheduling.test.ts` (4), `e2e/app-dir/segment-cache/basic/segment-cache-basic.test.ts` (4), 19 more
 - **Expected:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: true
 - **Actual:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: false
 - **Error:** `Error: expect(received).toBe(expected) // Object.is equality Expected: true Received: false`
@@ -1188,6 +1206,23 @@ CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: startup · cause: shown · fai
 - **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts'`
 - **Remedy:** None in the harness. The harness should report a Worker that does not start as one root cause.
 - **After it:** measured (suites that need the refused host left out): node: 71 of 73 pass
+
+### V-B2
+
+**The assertion is on Next.js's internal wire format or client internals**
+
+NEXTJS_IMPLEMENTATION_SPECIFIC · fails at: assertion · cause: shown · failed cases: 63 published, 63 corrected, 61 of them comparable
+
+- **Suites:** `e2e/app-dir/segment-cache/vary-params-base-dynamic/vary-params-base-dynamic.test.ts` (15), `e2e/app-dir/segment-cache-dynamic-params/segment-cache-dynamic-params.test.ts` (6), `e2e/app-dir/pages-prefetch-as-app-route/pages-prefetch-as-app-route.test.ts` (5), `e2e/app-dir/full-segment-emission/full-segment-emission.test.ts` (5), `e2e/app-dir/next-dynamic-behind-async-import/next-dynamic-behind-async-import.test.ts` (4), 14 more
+- **Expected:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: 200
+- **Actual:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: 307
+- **Error:** `Error: expect(received).toBe(expected) // Object.is equality Expected: 200 Received: 307`
+- **Root cause:** Private router state, Flight payload fields, window.next components, internal headers, HTML comment markers, chunk file contents.
+- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 29); the log of test/e2e/app-dir/app-validation/validation.test.ts in run 51748103096; vary-params-base-dynamic (15 cases): every one stops at vary-params-base-dynamic.test.ts:325, which asks that no response of the router holds the text `[teamSlug]`. vinext names the route pattern in its payload. What the suite is about, prefetching by segment, is a gap of vinext's README and may fail behind it.
+- **Sources:** cloudflare/vinext@1.4.9 README.md:907 ("What's NOT supported") ("undocumented behavior")
+- **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-validation/validation.test.ts'`
+- **Remedy:** Report beside the result, not as a missing feature: the test pins an internal of next build or its router.
+- **After it:** measured (suites that need the refused host left out): node: 0 of 7 pass
 
 ### V-E3
 
@@ -1222,23 +1257,6 @@ DOCUMENTED_UNSUPPORTED_FEATURE · fails at: assertion · cause: shown · failed 
 - **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/explicit-parallel-route-children-detection/explicit-parallel-route-children-detection.test.ts'`
 - **Remedy:** Name as experimental in the comparison, or leave out for every adapter.
 - **After it:** measured (suites that need the refused host left out): node: 0 of 14 pass
-
-### V-B2
-
-**The assertion is on Next.js's internal wire format or client internals**
-
-NEXTJS_IMPLEMENTATION_SPECIFIC · fails at: assertion · cause: shown · failed cases: 48 published, 48 corrected, 46 of them comparable
-
-- **Suites:** `e2e/app-dir/segment-cache-dynamic-params/segment-cache-dynamic-params.test.ts` (6), `e2e/app-dir/pages-prefetch-as-app-route/pages-prefetch-as-app-route.test.ts` (5), `e2e/app-dir/full-segment-emission/full-segment-emission.test.ts` (5), `e2e/app-dir/next-dynamic-behind-async-import/next-dynamic-behind-async-import.test.ts` (4), `e2e/prerender-preview/prerender-preview.test.ts` (4), 13 more
-- **Expected:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: 200
-- **Actual:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: 307
-- **Error:** `Error: expect(received).toBe(expected) // Object.is equality Expected: 200 Received: 307`
-- **Root cause:** Private router state, Flight payload fields, window.next components, internal headers, HTML comment markers, chunk file contents.
-- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 29); the log of test/e2e/app-dir/app-validation/validation.test.ts in run 51748103096
-- **Sources:** cloudflare/vinext@1.4.9 README.md:907 ("What's NOT supported") ("undocumented behavior")
-- **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/app-validation/validation.test.ts'`
-- **Remedy:** Report beside the result, not as a missing feature: the test pins an internal of next build or its router.
-- **After it:** measured (suites that need the refused host left out): node: 0 of 7 pass
 
 ### V-E8
 
@@ -1382,7 +1400,7 @@ CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: shown · f
 
 **next/legacy/image: the shim renders other markup (wrapper, noscript copy, blur placeholder, srcset)**
 
-CONFIRMED_ADAPTER_BUG · fails at: assertion · cause: several, not told apart · failed cases: 21 published, 21 corrected, 21 of them comparable
+CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: several, not told apart · failed cases: 21 published, 21 corrected, 21 of them comparable
 
 - **Suites:** `e2e/next-image-legacy/default/default.test.ts` (12), `e2e/next-image-legacy/default/default-static.test.ts` (4), `e2e/next-image-legacy/unicode/unicode.test.ts` (2), `e2e/next-image-legacy/asset-prefix/asset-prefix.test.ts` (1), `e2e/next-image-legacy/unoptimized/unoptimized.test.ts` (1), 1 more
 - **Expected:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: Error: expect(received).toMatch(expected)
@@ -1393,7 +1411,7 @@ CONFIRMED_ADAPTER_BUG · fails at: assertion · cause: several, not told apart �
 - **Sources:** cloudflare/vinext main after 1.4.9: e7cf8633b (#5300); 1ee782d87 (#5294)
 - **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/next-image-legacy/asset-prefix/asset-prefix.test.ts'`
 - **Remedy:** A vinext release with both.
-- **What remains uncertain:** The two cases of an external image (016a7972124d, 544eb33f7302) fail alone in a file whose other images load, so they have a cause of their own, which was not found.
+- **What remains uncertain:** The two cases of an external image (016a7972124d, 544eb33f7302) fail alone in a file whose other images load, so they have a cause of their own, which was not found. 85f1d18f34d2 is about the ratio of a rotated picture (1.33 where 0.56 is expected) and not about markup.
 
 ### V-A20
 
@@ -1688,20 +1706,20 @@ CONFIRMED_ADAPTER_BUG · fails at: assertion · cause: shown · failed cases: 9 
 
 ### V-R3
 
-**Miniflare's Images binding times out on an image with cyclic EXIF**
+**The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it**
 
-LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: inferred · failed cases: 10 published, 10 corrected, 9 of them comparable
+LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases: 10 published, 10 corrected, 9 of them comparable
 
 - **Suites:** `e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts` (10)
 - **Expected:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: TimeoutError: The operation was aborted due to timeout
 - **Actual:** differs by case (results/diagnostics/vinext-symptoms.csv); first case: TimeoutError: The operation was aborted due to timeout
 - **Error:** `TimeoutError: The operation was aborted due to timeout`
-- **Root cause:** The local simulation of Cloudflare Images hangs; the request is aborted by the timeout.
-- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 19); the log of test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts in run 51748103096
-- **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts'`
+- **Root cause:** Miniflare's stand-in decodes with sharp, whose libexif does not come back from an EXIF whose directories point back at one another (GHSA-9gj6-8569-mff3). Next.js's own server cleans the file first.
+- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 19); the log of test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts in run 51748103096; Miniflare 5.20261208.1 was given the fixtures one at a time: it never answers for a file whose EXIF directories point back at one another, and answers in 0.1 s once the EXIF is cleaned the way Next.js's own server cleans it. After two such files it answers for no picture at all, so the cases behind them time out as well, and how many do depends on the order.; @vinext/cloudflare@1.5.1 dist/images/images-optimizer.runtime.js:9 gives `images.input` the body as it came, and neither package cleans EXIF.
+- **Reproduce:** `benchmarks/compatibility-audit/reproductions/shared/images-exif`
 - **Remedy:** Leave uncounted for every adapter.
 - **After it:** measured (suites that need the refused host left out): node: 2 of 10 pass
-- **What remains uncertain:** Not verified against the real Images product.
+- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: vinext hands the file to the Images binding as it is.
 
 ### V-A12
 
@@ -2208,38 +2226,38 @@ VERCEL_INFRASTRUCTURE_SPECIFIC · fails at: assertion · cause: shown · failed 
 
 ## Upwind
 
-| Cause                                                                       | Classification                       | Published | Corrected | Comparable | Cause is | What                                                                                           |
-| --------------------------------------------------------------------------- | ------------------------------------ | --------: | --------: | ---------: | -------- | ---------------------------------------------------------------------------------------------- |
-| [UPW-05-exif-local-images](#upw-05-exif-local-images)                       | LOCAL_PREVIEW_LIMITATION             |         9 |         8 |          7 | inferred | Images with cyclic EXIF: the local stand-in for Cloudflare Images does not answer within 5 s   |
-| [UPW-06-edge-compression](#upw-06-edge-compression)                         | LOCAL_PREVIEW_LIMITATION             |         5 |         5 |          5 | shown    | Compression is done by Cloudflare's edge, not by the Worker                                    |
-| [UPW-07-native-addons](#upw-07-native-addons)                               | DOCUMENTED_UNSUPPORTED_FEATURE       |         4 |         4 |          4 | shown    | An application with a native addon cannot be served or deployed at all                         |
-| [UPW-08-edge-instrumentation-twice](#upw-08-edge-instrumentation-twice)     | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         3 |         3 |          3 | shown    | Injected instrumentation is registered twice on an Edge route                                  |
-| [UPW-11-wildcard-bot-prefetch](#upw-11-wildcard-bot-prefetch)               | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         1 |         1 |          1 | shown    | With htmlLimitedBots: /.*/ a prefetched navigation asks the server again                       |
-| [UPW-01-x-vercel-cache-matrix](#upw-01-x-vercel-cache-matrix)               | VERCEL_INFRASTRUCTURE_SPECIFIC       |        50 |        50 |          0 | shown    | Prerender matrix: deploy mode asserts x-vercel-cache                                           |
-| [UPW-03-vercel-logs-otel-middleware](#upw-03-vercel-logs-otel-middleware)   | VERCEL_INFRASTRUCTURE_SPECIFIC       |        30 |        30 |          0 | shown    | Middleware traces are read back with `vercel logs`                                             |
-| [UPW-04-vercel-logs-spans-and-errors](#upw-04-vercel-logs-spans-and-errors) | VERCEL_INFRASTRUCTURE_SPECIFIC       |        10 |        10 |          0 | shown    | Span-end metrics and onRequestError are read back with `vercel logs`                           |
-| [UPW-02-x-vercel-cache-shell-upgrade](#upw-02-x-vercel-cache-shell-upgrade) | VERCEL_INFRASTRUCTURE_SPECIFIC       |         3 |         3 |          0 | shown    | Fallback shell upgrade: deploy mode asserts x-vercel-cache                                     |
-| [UPW-09-html-404-subresource](#upw-09-html-404-subresource)                 | VERCEL_INFRASTRUCTURE_SPECIFIC       |         2 |         2 |          0 | shown    | A missing subresource is answered with an HTML 404 on Vercel alone                             |
-| [UPW-10-svg-disguised-as-image](#upw-10-svg-disguised-as-image)             | VERCEL_INFRASTRUCTURE_SPECIFIC       |         2 |         2 |          0 | shown    | What Vercel's image CDN does with an SVG that passes for another image                         |
-| [UPW-12-pages-error-route](#upw-12-pages-error-route)                       | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         0 |         0 |          0 | shown    | NOT one of the 119: published as PASSED. A direct request for /_error is not answered with 404 |
+| Cause                                                                       | Classification                       | Published | Corrected | Comparable | Cause is | What                                                                                             |
+| --------------------------------------------------------------------------- | ------------------------------------ | --------: | --------: | ---------: | -------- | ------------------------------------------------------------------------------------------------ |
+| [UPW-05-exif-local-images](#upw-05-exif-local-images)                       | LOCAL_PREVIEW_LIMITATION             |         9 |         8 |          7 | shown    | The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it    |
+| [UPW-06-edge-compression](#upw-06-edge-compression)                         | LOCAL_PREVIEW_LIMITATION             |         5 |         5 |          5 | shown    | Compression is done by Cloudflare's edge, not by the Worker                                      |
+| [UPW-07-native-addons](#upw-07-native-addons)                               | DOCUMENTED_UNSUPPORTED_FEATURE       |         4 |         4 |          4 | shown    | An application with a native addon is built, and refused by `upwind preview` and `upwind deploy` |
+| [UPW-08-edge-instrumentation-twice](#upw-08-edge-instrumentation-twice)     | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         3 |         3 |          3 | shown    | Injected instrumentation is registered twice on an Edge route                                    |
+| [UPW-11-wildcard-bot-prefetch](#upw-11-wildcard-bot-prefetch)               | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         1 |         1 |          1 | inferred | With htmlLimitedBots: /.*/ a prefetched navigation asks the server again                         |
+| [UPW-01-x-vercel-cache-matrix](#upw-01-x-vercel-cache-matrix)               | VERCEL_INFRASTRUCTURE_SPECIFIC       |        50 |        50 |          0 | shown    | Prerender matrix: deploy mode asserts x-vercel-cache                                             |
+| [UPW-03-vercel-logs-otel-middleware](#upw-03-vercel-logs-otel-middleware)   | VERCEL_INFRASTRUCTURE_SPECIFIC       |        30 |        30 |          0 | shown    | Middleware traces are read back with `vercel logs`                                               |
+| [UPW-04-vercel-logs-spans-and-errors](#upw-04-vercel-logs-spans-and-errors) | VERCEL_INFRASTRUCTURE_SPECIFIC       |        10 |        10 |          0 | shown    | Span-end metrics and onRequestError are read back with `vercel logs`                             |
+| [UPW-02-x-vercel-cache-shell-upgrade](#upw-02-x-vercel-cache-shell-upgrade) | VERCEL_INFRASTRUCTURE_SPECIFIC       |         3 |         3 |          0 | shown    | Fallback shell upgrade: deploy mode asserts x-vercel-cache                                       |
+| [UPW-09-html-404-subresource](#upw-09-html-404-subresource)                 | VERCEL_INFRASTRUCTURE_SPECIFIC       |         2 |         2 |          0 | shown    | A missing subresource is answered with an HTML 404 on Vercel alone                               |
+| [UPW-10-svg-disguised-as-image](#upw-10-svg-disguised-as-image)             | VERCEL_INFRASTRUCTURE_SPECIFIC       |         2 |         2 |          0 | shown    | What Vercel's image CDN does with an SVG that passes for another image                           |
+| [UPW-12-pages-error-route](#upw-12-pages-error-route)                       | CONFIRMED_BEHAVIORAL_INCOMPATIBILITY |         0 |         0 |          0 | shown    | NOT one of the 119: published as PASSED. A direct request for /_error is not answered with 404   |
 
 ### UPW-05-exif-local-images
 
-**Images with cyclic EXIF: the local stand-in for Cloudflare Images does not answer within 5 s**
+**The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it**
 
-LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: inferred · failed cases: 9 published, 8 corrected, 7 of them comparable
+LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases: 9 published, 8 corrected, 7 of them comparable
 
 - **Suites:** `e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts` (9)
 - **Expected:** an optimized image within 5 s
 - **Actual:** AbortSignal.timeout(5000)
 - **Error:** `TimeoutError: The operation was aborted due to timeout`
-- **Root cause:** Miniflare's Images stand-in is slow or stuck on these files. N3. Which of the suite's 10 cases run out of time varies: that is the whole of 4,785/120 against 4,786/119.
-- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51968340983; https://github.com/arkorlab/upwind/actions/runs/51758240320; The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.; https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): 8 of the 9 pass; the ninth (avif) fails there on the content type; https://developers.cloudflare.com/images/optimization/transformations/bindings/ calls the local simulator "a low-fidelity offline version that supports only a subset of features"; all three adapters time out on it alike
+- **Root cause:** Miniflare's stand-in decodes with sharp, whose libexif does not come back from an EXIF whose directories point back at one another (GHSA-9gj6-8569-mff3). Next.js's own server cleans the file first.
+- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51968340983; https://github.com/arkorlab/upwind/actions/runs/51758240320; The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.; https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): 8 of the 9 pass; the ninth (avif) fails there on the content type; https://developers.cloudflare.com/images/optimization/transformations/bindings/ calls the local simulator "a low-fidelity offline version that supports only a subset of features"; all three adapters time out on it alike; Miniflare 5.20261208.1 was given the fixtures one at a time: it never answers for a file whose EXIF directories point back at one another, and answers in 0.1 s once the EXIF is cleaned the way Next.js's own server cleans it. After two such files it answers for no picture at all, so the cases behind them time out as well, and how many do depends on the order.
 - **Sources:** next.js@v16.5.3:test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts; tools/deploy-tests/src/reviewed-images.ts
-- **Reproduce:** `run the suite for any adapter several times`
-- **Remedy:** Leave the whole suite (10 cases) out for every adapter, or run it against Cloudflare Images.
+- **Reproduce:** `benchmarks/compatibility-audit/reproductions/shared/images-exif`
+- **Remedy:** Clean the EXIF before the Images binding, as the Node.js target does, and try the suite against Cloudflare Images.
 - **After it:** The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.
-- **What remains uncertain:** Not measured with the real Images service: the account run binds none.
+- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: Upwind does so on its Node.js target (packages/runtime/src/native/image-exif.ts), and on Workers hands the file to Images as it is. For 929e73db0c01 Next.js serves the AVIF without optimizing it, and Upwind would still ask Images for a WebP, so that case may fail on Cloudflare too.
 
 ### UPW-06-edge-compression
 
@@ -2260,7 +2278,7 @@ LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases:
 
 ### UPW-07-native-addons
 
-**An application with a native addon cannot be served or deployed at all**
+**An application with a native addon is built, and refused by `upwind preview` and `upwind deploy`**
 
 DOCUMENTED_UNSUPPORTED_FEATURE · fails at: startup · cause: shown · failed cases: 4 published, 4 corrected, 4 of them comparable
 
@@ -2269,7 +2287,7 @@ DOCUMENTED_UNSUPPORTED_FEATURE · fails at: startup · cause: shown · failed ca
 - **Actual:** the whole application is refused: "requires a native Node Container"
 - **Error:** `Custom deploy script failed: Node.js v24.24.0 builds and serves the application Progress: resolved 0, reused 1, downloaded 0, added 0 Packages are hard linked from the content-addressable store to the virtual store. Content-addressable store is at: ~/pnpm/store/v11 Virtual store is at: node_modules/`
 - **Root cause:** Upwind splits a route that loads an addon into a Node Container Function, which neither its local stack nor `upwind deploy` runs. workerd loads no addon, but only 2 of the 4 cases execute one at request time.
-- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51968340983; packages/upwind/src/deploy/preflight.ts:42-49 refuses the deploy; web-site/src/content/docs/develop/runtimes.md:151-167 documents it; OpenNext passes 2 of the 4, locally and on the account; https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): all 4 fail for Upwind; https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 4 pass
+- **Evidence:** https://github.com/arkorlab/upwind/actions/runs/51968340983; packages/upwind/src/deploy/preflight.ts:42-49 refuses the deploy; web-site/src/content/docs/develop/runtimes.md:151-167 documents it; OpenNext passes 2 of the 4, locally and on the account; https://github.com/arkorlab/upwind/actions/runs/51728524661 (the same suite on a real Cloudflare account, Upwind 0.8.1 at af294403): all 4 fail for Upwind; https://github.com/arkorlab/upwind/actions/runs/52062062269 (next build && next start, no adapter): all 4 pass; The released adapter knows the `bindings` loader of these two fixtures by its Git blob (packages/adapter/src/native-loaders.ts, FIXTURE_BINDINGS): a file that exists nowhere else. It changes no number here. On workerd the 4 cases fail with it. On the Node.js target all 4 pass with the two hashes taken out (adapter of v0.9.0 rebuilt, both suites run here on 2026-12-27; with an adapter broken on purpose all 4 fail, so it was the one that ran).
 - **Sources:** packages/upwind/src/deploy/preflight.ts; packages/local/src/functions.ts; next.js@v16.5.3:test/e2e/prerender-native-module.test.ts; next.js@v16.5.3:test/e2e/app-dir/turbopack-reports/turbopack-reports.test.ts
 - **Reproduce:** `run both suites with ADAPTER_TEST_TARGET=cloudflare and =opennext`
 - **Remedy:** Count the 4 as failures of Upwind. The record's reading "environment" is wrong: the limit is Upwind's.
@@ -2298,7 +2316,7 @@ CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: shown · f
 
 **With htmlLimitedBots: /.\*/ a prefetched navigation asks the server again**
 
-CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: shown · failed cases: 1 published, 1 corrected, 1 of them comparable
+CONFIRMED_BEHAVIORAL_INCOMPATIBILITY · fails at: assertion · cause: inferred · failed cases: 1 published, 1 corrected, 1 of them comparable
 
 - **Suites:** `e2e/app-dir/metadata-streaming-cache-components/metadata-streaming-cache-components-wildcard-bots.test.ts` (1)
 - **Expected:** no request on the click, the prefetch being complete

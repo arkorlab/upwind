@@ -136,7 +136,8 @@
         "confirmedIncompatibility": 4
       },
       "failuresOfBByPhase": {
-        "failedAssertion": 20
+        "failedAssertion": 16,
+        "blockedByStartup": 4
       },
       "failuresOfBByClassification": {
         "LOCAL_PREVIEW_LIMITATION": 12,
@@ -224,10 +225,11 @@
       "failuresOfBByGroup": {
         "ON-EDGE-BUILD-COLLATERAL": 389,
         "ON-CC-HANG": 144,
-        "ON-EDGE-BUILD": 83,
         "ON-EDGE-SERVE": 72,
+        "ON-EDGE-BUILD": 60,
         "ON-CC-POSTPONED": 31,
         "ON-PAGES-FALLBACK": 28,
+        "ON-EDGE-BUILD-BESIDE": 23,
         "ON-CC-HANG-AND-POSTPONED": 21,
         "ON-OG-CACHE": 21,
         "ON-CC-AFTER-HANG": 16,
@@ -262,7 +264,7 @@
         "ON-PROXY-RESPONSE-HEADERS": 1,
         "ON-WELL-KNOWN-SLASH": 1
       },
-      "causesOfB": 39,
+      "causesOfB": 37,
       "fromTheOriginalRun": {
         "failedThenPassed": {
           "ON-STUB-ADAPTER": 66,
@@ -316,7 +318,7 @@
         "failed": 1043
       },
       "C_failuresOfBThatAreItsOwn": {
-        "unsupportedAsDocumented": 504,
+        "unsupportedAsDocumented": 489,
         "other": 456
       },
       "suitesOfB": {
@@ -327,9 +329,9 @@
       "everyCaseOnce": {
         "notApplicable": 127,
         "passed": 3669,
-        "documentedUnsupported": 504,
+        "documentedUnsupported": 489,
         "confirmedIncompatibility": 456,
-        "nextjsImplementationSpecific": 135,
+        "nextjsImplementationSpecific": 150,
         "localPreviewLimitation": 14
       },
       "failuresOfBByPhase": {
@@ -338,20 +340,20 @@
         "blockedByStartup": 3
       },
       "failuresOfBByClassification": {
-        "DOCUMENTED_UNSUPPORTED_FEATURE": 504,
-        "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY": 304,
-        "CONFIRMED_ADAPTER_BUG": 152,
-        "NEXTJS_IMPLEMENTATION_SPECIFIC": 135,
+        "DOCUMENTED_UNSUPPORTED_FEATURE": 489,
+        "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY": 325,
+        "NEXTJS_IMPLEMENTATION_SPECIFIC": 150,
+        "CONFIRMED_ADAPTER_BUG": 131,
         "LOCAL_PREVIEW_LIMITATION": 14
       },
       "failuresOfBByGroup": {
         "V-E1": 115,
         "V-E11": 91,
-        "V-E2": 89,
+        "V-E2": 74,
         "V-A3": 73,
+        "V-B2": 61,
         "V-E4": 50,
         "V-E3": 50,
-        "V-B2": 46,
         "V-E8": 39,
         "V-A27": 37,
         "V-A6": 27,
@@ -400,7 +402,7 @@
         "V-A5": 3,
         "V-E9": 1
       },
-      "causesOfB": 54,
+      "causesOfB": 53,
       "fromTheOriginalRun": {
         "failedThenPassed": {
           "V-F2": 10,

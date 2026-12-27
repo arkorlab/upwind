@@ -52,27 +52,29 @@
     "letter": "G",
     "classification": "LOCAL_PREVIEW_LIMITATION",
     "execution_phase": "assertion",
-    "title": "Miniflare's Images binding times out on an image with cyclic EXIF",
+    "title": "The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it",
     "expected": "differs by case (results/diagnostics/vinext-symptoms.csv); first case: TimeoutError: The operation was aborted due to timeout",
     "actual": "differs by case (results/diagnostics/vinext-symptoms.csv); first case: TimeoutError: The operation was aborted due to timeout",
     "original_error": "TimeoutError: The operation was aborted due to timeout",
-    "root_cause": "The local simulation of Cloudflare Images hangs; the request is aborted by the timeout.",
+    "root_cause": "Miniflare's stand-in decodes with sharp, whose libexif does not come back from an EXIF whose directories point back at one another (GHSA-9gj6-8569-mff3). Next.js's own server cleans the file first.",
     "evidence": [
       "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 19)",
-      "the log of test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts in run 51748103096"
+      "the log of test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts in run 51748103096",
+      "Miniflare 5.20261208.1 was given the fixtures one at a time: it never answers for a file whose EXIF directories point back at one another, and answers in 0.1 s once the EXIF is cleaned the way Next.js's own server cleans it. After two such files it answers for no picture at all, so the cases behind them time out as well, and how many do depends on the order.",
+      "@vinext/cloudflare@1.5.1 dist/images/images-optimizer.runtime.js:9 gives `images.input` the body as it came, and neither package cleans EXIF."
     ],
-    "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts'",
+    "reproduction": "benchmarks/compatibility-audit/reproductions/shared/images-exif",
     "remediation": "Leave uncounted for every adapter.",
     "result_after_remediation": "measured (suites that need the refused host left out): node: 2 of 10 pass",
-    "confidence": "medium",
-    "uncertainty": "Not verified against the real Images product.",
+    "confidence": "high for the local run",
+    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: vinext hands the file to the Images binding as it is.",
     "experiments": {
       "node": {
         "read -> failed": 8,
         "read -> passed": 2
       }
     },
-    "cause": "inferred"
+    "cause": "shown"
   },
   {
     "id": "V-R4",
@@ -865,7 +867,7 @@
     "id": "V-A17",
     "adapter": "vinext",
     "letter": "A",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
     "title": "next/legacy/image: the shim renders other markup (wrapper, noscript copy, blur placeholder, srcset)",
     "expected": "differs by case (results/diagnostics/vinext-symptoms.csv); first case: Error: expect(received).toMatch(expected)",
@@ -880,7 +882,7 @@
     "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/next-image-legacy/asset-prefix/asset-prefix.test.ts'",
     "remediation": "A vinext release with both.",
     "confidence": "high",
-    "uncertainty": "The two cases of an external image (016a7972124d, 544eb33f7302) fail alone in a file whose other images load, so they have a cause of their own, which was not found.",
+    "uncertainty": "The two cases of an external image (016a7972124d, 544eb33f7302) fail alone in a file whose other images load, so they have a cause of their own, which was not found. 85f1d18f34d2 is about the ratio of a rotated picture (1.33 where 0.56 is expected) and not about markup.",
     "cause": "several, not told apart"
   },
   {
@@ -1678,7 +1680,8 @@
     "root_cause": "Private router state, Flight payload fields, window.next components, internal headers, HTML comment markers, chunk file contents.",
     "evidence": [
       "https://github.com/arkorlab/upwind/actions/runs/51748103096 (shard 29)",
-      "the log of test/e2e/app-dir/app-validation/validation.test.ts in run 51748103096"
+      "the log of test/e2e/app-dir/app-validation/validation.test.ts in run 51748103096",
+      "vary-params-base-dynamic (15 cases): every one stops at vary-params-base-dynamic.test.ts:325, which asks that no response of the router holds the text `[teamSlug]`. vinext names the route pattern in its payload. What the suite is about, prefetching by segment, is a gap of vinext's README and may fail behind it."
     ],
     "source_refs": [
       "cloudflare/vinext@1.4.9 README.md:907 (\"What's NOT supported\") (\"undocumented behavior\")"
@@ -1833,6 +1836,7 @@
         "failed -> failed": 5
       }
     },
-    "cause": "shown"
+    "cause": "shown",
+    "counted_with": "V-E2"
   }
 ]

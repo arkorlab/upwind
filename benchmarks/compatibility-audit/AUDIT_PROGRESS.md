@@ -70,6 +70,16 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
   set-up showed what had been behind the old one: `/.well-known` and the immutable service worker for OpenNext.
 - With OpenNext's Edge routes written as Node.js ones (52083671900), 293 of the 389 cases behind a stopped build pass.
 - The site, the READMEs and the Agent Skill say the new numbers, in a commit of their own.
+- A second rebuttal review counted the headline again with code of its own, got the same, and had 15 points about what was
+  said around it. Each was checked before anything was changed:
+  - "No code names a fixture" was false. An adapter without the two hashes passes the same 4 cases on Node.js
+    (`reproductions/upwind/native-loaders`). A guess of the review, that 8 cases hang on them there, was not borne out. Our search
+    had used a path pattern that matched no file; done properly, it finds these two fixtures in code and 40 suites in comments.
+  - The hang on pictures was only inferred. It is shown now, without any adapter (`reproductions/shared/images-exif`).
+  - 23 cases of the Node.js runtime were filed as ones of the Edge runtime, 15 of vinext's as prefetching, and one class said
+    "bug" without a cause that was shown. Filed again. No count of failures changed.
+  - The FAQ still said that nothing failed, the run on an account was given for Upwind alone, and the front pages gave the
+    build time of the app where Upwind leads by most. All of it is corrected on the site.
 
 ## Runs, all of commit 80756ca8
 
@@ -85,7 +95,6 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
 ## Next
 
 1. Read the repeats and the reference of the Edge diagnosis, and put them into the report.
-2. A second review, of the report.
 
 ## Earlier runs and agents
 

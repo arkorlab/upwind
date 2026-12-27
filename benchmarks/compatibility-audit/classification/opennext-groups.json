@@ -19,10 +19,11 @@
     ],
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
     "remediation": "Report as \"blocked by an Edge route in the same fixture\"; a diagnostic lane that removes the Edge declarations shows what the other cases do",
-    "result_after_remediation": "not run: the lane without Edge declarations was queued and then left out",
+    "result_after_remediation": "With the Edge routes written as Node.js ones (run 52083671900, results/diagnostics/opennext-edge-routes.csv) 293 of the 389 pass. 96 fail for a further reason, 68 of them in middleware-general/test/node-runtime.test.ts, where the middleware on the Node.js runtime answers 500.",
     "confidence": "high",
-    "uncertainty": "high for the cause of the failure; how the behaviour under test would do is not known",
-    "cause": "shown"
+    "uncertainty": "One obstacle, met first. What is behind it was looked at for the 68, and not for the other 28.",
+    "cause": "shown",
+    "counted_with": "ON-EDGE-BUILD"
   },
   {
     "id": "ON-CC-HANG",
@@ -85,13 +86,13 @@
     "adapter": "opennext",
     "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
     "execution_phase": "build",
-    "title": "The suite tests the Edge runtime: OpenNext stops while bundling",
+    "title": "Cases of the Edge runtime: OpenNext stops while bundling",
     "expected": "An Edge runtime page or API route is built and served",
     "actual": "`opennextjs-cloudflare build` stops: \"<page> cannot use the edge runtime\" or \"Could not resolve .next/server/edge/chunks/...\"",
     "original_error": "✘ [ERROR] Could not resolve \"/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js\"",
     "root_cause": "The fixture declares runtime edge/experimental-edge. OpenNext for Cloudflare supports the Node.js runtime only and says so.",
     "evidence": [
-      "83 case(s): {'failed': 83}; 17 suite(s): module-layer/module-layer.test.ts (13), import-conditions/import-conditions.test.ts (12), middleware-request-header-overrides/test/index.test.ts (9), edge-pages-support/index.test.ts (8), switchable-runtime/index.test.ts (6), edge-compiler-can-import-blob-assets/index.test.ts (5), og-api/index.test.ts (5), streaming-ssr-edge/streaming-ssr-edge.test.ts (5), next-image-new/loader-config-edge-runtime/loader-config-edge-runtime.test.ts (4), app-dir/edge-x-middleware-set-cookie/edge-x-middleware-set-cookie.test.ts (3), edge-runtime-uses-edge-light-import-specifier-for-packages/edge-runtime-uses-edge-light-import-specifier-for-packages.test.ts (3), app-dir/edge-runtime-node-compatibility/edge-runtime-node-compatibility.test.ts (2)",
+      "60 cases in 17 suites",
       "every fixture checked by grep: each has a file with runtime edge (edge-can-use-wasm-files declares it in the test file)"
     ],
     "source_refs": [
@@ -103,6 +104,30 @@
     "result_after_remediation": "edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops",
     "confidence": "high",
     "cause": "shown"
+  },
+  {
+    "id": "ON-EDGE-BUILD-BESIDE",
+    "adapter": "opennext",
+    "classification": "DOCUMENTED_UNSUPPORTED_FEATURE",
+    "execution_phase": "build",
+    "title": "Cases of the Node.js runtime in suites about the Edge runtime: the same build stops",
+    "expected": "A page, a route or a middleware of the Node.js runtime does what the case asks",
+    "actual": "The application has an Edge route as well, so it is not built, and the case fails with that error",
+    "original_error": "✘ [ERROR] Could not resolve \"/tmp/next-test-1798177943034-279/.open-next/server-functions/default/.next/server/edge/chunks/[root-of-the-server]__06j_r1yfn6whk._.js\"",
+    "root_cause": "Same cause as ON-EDGE-BUILD. What the case names was never exercised with OpenNext.",
+    "evidence": [
+      "23 cases that name the Node.js runtime, or a backend, page or route that is no Edge one, beside others of the same suite that do name the Edge runtime: import-conditions (6), middleware-request-header-overrides (6), module-layer (6), switchable-runtime (2), edge-x-middleware-set-cookie, edge-runtime-pages-api-route and og-api (1 each)"
+    ],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/build/copyTracedFiles.ts:195-210",
+      "opennext.js.org/cloudflare (Overview: Edge runtime not supported; get-started step 9: remove any `export const runtime = \"edge\"`)"
+    ],
+    "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
+    "remediation": "None inside a fair lane: count as unsupported by design and show it apart from defects",
+    "result_after_remediation": "not tried: `edgeRoutes=nodejs` was run on the 14 suites of ON-EDGE-BUILD-COLLATERAL",
+    "confidence": "high",
+    "cause": "shown",
+    "counted_with": "ON-EDGE-BUILD"
   },
   {
     "id": "ON-EDGE-SERVE",
@@ -523,20 +548,23 @@
     "adapter": "opennext",
     "classification": "LOCAL_PREVIEW_LIMITATION",
     "execution_phase": "assertion",
-    "title": "Images with cyclic EXIF in the Images binding of Miniflare",
+    "title": "The local stand-in for Cloudflare Images hangs on a cyclic EXIF, and on the pictures after it",
     "expected": "200",
     "actual": "error of the simulation",
     "original_error": "TimeoutError: The operation was aborted due to timeout",
-    "root_cause": "The local simulation of Cloudflare Images refuses the file",
+    "root_cause": "Miniflare's stand-in decodes with sharp, whose libexif does not come back from an EXIF whose directories point back at one another (GHSA-9gj6-8569-mff3). Next.js's own server cleans the file first.",
     "evidence": [
-      "8 case(s): {'read': 8}; 1 suite(s): app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts (8)"
+      "8 case(s): {'read': 8}; 1 suite(s): app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts (8)",
+      "Miniflare 5.20261208.1 was given the fixtures one at a time: it never answers for a file whose EXIF directories point back at one another, and answers in 0.1 s once the EXIF is cleaned the way Next.js's own server cleans it. After two such files it answers for no picture at all, so the cases behind them time out as well, and how many do depends on the order.",
+      "@opennextjs/cloudflare@1.21.2 dist/cli/templates/images.js:101 and :126 give `env.IMAGES.input` the stream as it was fetched, and no file of the package mentions EXIF."
     ],
     "source_refs": ["tools/deploy-tests/src/reviewed-images.ts"],
     "remediation": "Right to leave out of a local lane",
     "result_after_remediation": "not counted",
-    "confidence": "medium",
-    "uncertainty": "next start passes 7 of the 8, so by the reference they are not excused; that the real binding accepts it was not checked",
-    "cause": "inferred"
+    "confidence": "high for the local run",
+    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: OpenNext hands the file to the Images binding as it is.",
+    "cause": "shown",
+    "reproduction": "benchmarks/compatibility-audit/reproductions/shared/images-exif"
   },
   {
     "id": "ON-EVAL",
@@ -636,7 +664,8 @@
     "result_after_remediation": "With 25mb and the patch (diagnosis only) all 21 pass. With 25mb alone, 15 of them were tried and fail; the other 6 were not tried with 25mb alone",
     "confidence": "high",
     "uncertainty": "Whether the task order alone would be enough was not tried",
-    "cause": "shown"
+    "cause": "shown",
+    "counted_with": "ON-CC-HANG"
   },
   {
     "id": "ON-TRAILING-SLASH",
