@@ -197,6 +197,12 @@ They are dispatched by hand alone, one at a time: no pull request and no night's
 $ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=all
 ```
 
+`-f bundler=webpack` builds every application with webpack instead of Turbopack, which Next.js 16
+builds with unless told otherwise. The suites then expect webpack's output, and some register other
+cases, so its results are compared by case and never added to a run with Turbopack. OpenNext's own
+end-to-end applications are built with webpack first and with Turbopack second. vinext builds with
+Vite, and takes no bundler.
+
 To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
 against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
 for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and

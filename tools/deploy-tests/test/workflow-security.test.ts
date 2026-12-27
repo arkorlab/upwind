@@ -300,6 +300,7 @@ describe('workflow security', () => {
         CACHE: '',
         NODE: '',
         POPULATION: '',
+        BUNDLER: '',
         PROJECT_IDS: '',
         PROJECT_ID: '',
         GITHUB_OUTPUT: output,
@@ -459,6 +460,45 @@ describe('workflow security', () => {
       expect(existsSync(result.output)).toBe(false);
     },
   );
+
+  it('builds with Turbopack where a dispatch names no bundler, and says so where it names webpack', () => {
+    const unsaid = plan('v16.4.3', { TARGET: 'opennext' });
+    const webpack = plan('v16.4.3', { TARGET: 'opennext', BUNDLER: 'webpack' });
+
+    expect(unsaid.status).toBe(0);
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('bundler=turbopack\n');
+    expect(unsaid.summary).not.toContain('webpack');
+    expect(webpack.status).toBe(0);
+    expect(readFileSync(webpack.output, 'utf8')).toContain('bundler=webpack\n');
+    expect(webpack.summary).toContain('every application built with webpack');
+  });
+
+  it.each([
+    { target: 'opennext', bundler: 'rspack', says: 'bundler must be turbopack or webpack' },
+    {
+      target: 'opennext',
+      bundler: 'webpack\ntotal=9',
+      says: 'bundler must be turbopack or webpack',
+    },
+    { target: 'vinext', bundler: 'webpack', says: 'vinext builds with Vite' },
+  ])('refuses to build with $bundler for $target', ({ target, bundler, says }) => {
+    const result = plan('v16.4.3', { TARGET: target, BUNDLER: bundler });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(says);
+    expect(existsSync(result.output)).toBe(false);
+  });
+
+  it('tells the listing and the run of the suites the same bundler', () => {
+    const workflow = deployTestsWorkflow();
+    const told = (name: string) =>
+      workflow.split('\n').filter((line) => line.trimStart().startsWith(`${name}:`));
+
+    expect(new Set(told('IS_TURBOPACK_TEST')).size).toBe(1);
+    expect(told('IS_TURBOPACK_TEST')).toHaveLength(2);
+    expect(new Set(told('IS_WEBPACK_TEST')).size).toBe(1);
+    expect(told('IS_WEBPACK_TEST')).toHaveLength(2);
+  });
 
   it.each([
     { listed: 'sixteen projects', ids: projects(16), total: 8, parallel: 8 },

@@ -5,7 +5,7 @@ name: Deploy tests
 # the supported release's.
 run-name: >-
   ${{ github.event_name != 'schedule'
-  && format('{0}: Next.js {1}, {2}', inputs.target, inputs.nextjsRef, inputs.tests == 'all' && inputs.population || 'chosen suites')
+  && format('{0}{1}: Next.js {2}, {3}', inputs.target, inputs.bundler == 'webpack' && ' with webpack' || '', inputs.nextjsRef, inputs.tests == 'all' && inputs.population || 'chosen suites')
   || github.event.schedule == '23 17 * * *' && 'Nightly: the supported Next.js release'
   || github.event.schedule == '23 18 * * *' && 'Nightly: the newest Next.js canary'
   || 'Nightly: the suites Next.js leaves out when deployed' }}
@@ -121,6 +121,13 @@ on:
         options:
           - upstream
           - skipped
+      bundler:
+        description: 'What `next build` bundles with, and what the suites expect of it: Turbopack, the default of Next.js 16, or webpack'
+        default: 'turbopack'
+        type: choice
+        options:
+          - turbopack
+          - webpack
 
 permissions: {}
 
@@ -171,6 +178,7 @@ jobs:
       cache: ${{ steps.plan.outputs.cache }}
       started-at: ${{ steps.plan.outputs.started-at }}
       population: ${{ steps.plan.outputs.population }}
+      bundler: ${{ steps.plan.outputs.bundler }}
     steps:
       - name: Work out the shards
         id: plan
@@ -186,6 +194,7 @@ jobs:
           CACHE: ${{ inputs.cache }}
           NODE: ${{ inputs.node }}
           POPULATION: ${{ inputs.population }}
+          BUNDLER: ${{ inputs.bundler }}
           # Counted, never printed: the count is not a project anybody can name, the ids are.
           PROJECT_IDS: ${{ secrets.ADAPTER_TEST_PROJECT_IDS }}
           PROJECT_ID: ${{ secrets.ADAPTER_TEST_PROJECT_ID }}
@@ -271,6 +280,19 @@ jobs:
           case "$population" in
             upstream | skipped) ;;
             *) echo "population must be upstream or skipped, not '$population'" >&2; exit 1 ;;
+          esac
+          # What builds the applications. A night's run names none, and vinext has a bundler of its own:
+          # the suites would expect webpack's output of it, and it would build with Vite all the same.
+          bundler="${BUNDLER:-turbopack}"
+          case "$bundler" in
+            turbopack) ;;
+            webpack)
+              if [ "$targets" = 'vinext' ]; then
+                echo 'vinext builds with Vite: bundler must be turbopack there, the default' >&2
+                exit 1
+              fi
+              ;;
+            *) echo "bundler must be turbopack or webpack, not '$bundler'" >&2; exit 1 ;;
           esac
           selection="$(printf '%s' "$TESTS" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
           if [ -z "$selection" ]; then
@@ -438,6 +460,7 @@ jobs:
             echo "cache=$cache"
             echo "started-at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
             echo "population=$population"
+            echo "bundler=$bundler"
           } >>"$GITHUB_OUTPUT"
           # One shard asked for by name is one job: nothing of the rest of the split runs, so nothing
           # about how many could have run at once is true of it.
@@ -457,6 +480,10 @@ jobs:
           if [ "$population" = skipped ]; then
             echo "what Next.js skips in deploy mode: the deploy manifest's exclusions, and the cases its suites register otherwise or not at all when deployed" \
               >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # Said as well, since the suites register other cases for webpack than for Turbopack.
+          if [ "$bundler" = webpack ]; then
+            echo 'every application built with webpack' >>"$GITHUB_STEP_SUMMARY"
           fi
           # Said as well, since a cached build answers caching suites a release's adapter fails.
           if [ "$cache" = hosted ]; then
@@ -602,7 +629,10 @@ jobs:
           NEXT_TEST_MODE: deploy
           NEXT_ENABLE_ADAPTER: 1
           NEXT_EXTERNAL_TESTS_FILTERS: ${{ needs.plan.outputs.population == 'skipped' && format('{0}/deploy-results/skipped-manifest.json', runner.temp) || 'test/deploy-tests-manifest.json' }}
-          IS_TURBOPACK_TEST: 1
+          # Which bundler `next build` takes, and which one's output the suites expect: Next.js reads them
+          # itself (`packages/next/src/lib/bundler.ts`).
+          IS_TURBOPACK_TEST: ${{ needs.plan.outputs.bundler != 'webpack' && '1' || '' }}
+          IS_WEBPACK_TEST: ${{ needs.plan.outputs.bundler == 'webpack' && '1' || '' }}
           NEXT_TEST_JOB: 1
           NEXT_TEST_SKIP_RESULT_CACHE: 1
           TESTS: ${{ needs.plan.outputs.tests }}
@@ -718,7 +748,9 @@ jobs:
           NEXT_ENABLE_ADAPTER: 1
           NEXT_EXTERNAL_TESTS_FILTERS: ${{ needs.plan.outputs.population == 'skipped' && format('{0}/deploy-results/skipped-manifest.json', runner.temp) || 'test/deploy-tests-manifest.json' }}
           NEXT_TELEMETRY_DISABLED: 1
-          IS_TURBOPACK_TEST: 1
+          # As the listing above has them.
+          IS_TURBOPACK_TEST: ${{ needs.plan.outputs.bundler != 'webpack' && '1' || '' }}
+          IS_WEBPACK_TEST: ${{ needs.plan.outputs.bundler == 'webpack' && '1' || '' }}
           NEXT_TEST_JOB: 1
           # As the listing above has it, so that the two select the same suites.
           NEXT_TEST_SKIP_RESULT_CACHE: 1
@@ -817,6 +849,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ needs.plan.outputs.total }}
           POPULATION: ${{ needs.plan.outputs.population }}
+          BUNDLER: ${{ needs.plan.outputs.bundler }}
         run: |
           set -euo pipefail
           NEXT_COMMIT="$(git -C nextjs rev-parse HEAD)" FINISHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
