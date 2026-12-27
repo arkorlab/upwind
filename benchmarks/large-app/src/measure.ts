@@ -66,7 +66,7 @@ interface Installed {
   readonly dist: string;
 }
 
-function installed(appDir: string, name: string): Installed {
+export function installed(appDir: string, name: string): Installed {
   const root = realpathSync(path.join(appDir, 'node_modules', name));
   const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
     version: string;
@@ -136,7 +136,7 @@ function functionSizes(appDir: string): Record<string, unknown> {
   );
 }
 
-function environment(): Record<string, unknown> {
+export function environment(): Record<string, unknown> {
   return {
     node: process.version,
     platform: `${process.platform} ${process.arch} ${os.release()}`,
@@ -146,11 +146,11 @@ function environment(): Record<string, unknown> {
   };
 }
 
-function mib(bytes: number | undefined): string {
+export function mib(bytes: number | undefined): string {
   return bytes === undefined ? '-' : (bytes / MIB).toFixed(0);
 }
 
-function seconds(ms: number | undefined): string {
+export function seconds(ms: number | undefined): string {
   return ms === undefined ? '-' : (ms / 1000).toFixed(1);
 }
 

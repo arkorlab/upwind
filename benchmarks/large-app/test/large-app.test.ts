@@ -8,13 +8,15 @@ import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
 
+import { asRepository, faultsOf, type MeasuredChanges } from '../src/agents.ts';
 import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
-import { beforeOf, prepare } from '../src/before.ts';
+import type { Ended, Work } from '../src/at-once.ts';
+import { beforeOf, edit, prepare } from '../src/before.ts';
 import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
 import { outcomeOf } from '../src/measure.ts';
 import { appOptions, serverModules } from '../src/options.ts';
 import { enlarge } from '../src/saved.ts';
-import { type Measured, rows, spread } from '../src/table.ts';
+import { type Measured, rows, rowsOfChanges, spread } from '../src/table.ts';
 import { runWatched, type WatchedCommand } from '../src/watched.ts';
 
 const SMALL: AppOptions = {
@@ -319,6 +321,137 @@ describe('what a build finds of the one before it', () => {
       prepare(app, 'edit');
     }, /has no build to come after/u);
     assert.throws(() => beforeOf('lunch'), /--after takes nothing, build, edit, restore/u);
+  });
+});
+
+describe('changes built at once', () => {
+  /** Stands in for `upwind build`: what it builds is the source, and it says how many ran with it. */
+  const UPWIND = `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.appendFileSync('../running', '+');
+setTimeout(() => {
+  const line = fs.readFileSync('../running', 'utf8');
+  console.log('at once: ' + (line.split('+').length - line.split('-').length));
+  fs.appendFileSync('../running', '-');
+  if (fs.existsSync('fails')) process.exit(1);
+  fs.rmSync('.arkor', { recursive: true, force: true });
+  fs.cpSync('app', '.arkor/blobs', { recursive: true });
+}, 300);
+`;
+  async function changes(name: string, count: number): Promise<Work> {
+    const checkouts = Array.from({ length: count }, (_, at) =>
+      path.join(directory, name, `change-${String(at)}`),
+    );
+    for (const checkout of checkouts) {
+      await writeApp(checkout, { ...SMALL, routes: count });
+      const bin = path.join(checkout, 'node_modules', '.bin');
+      await mkdir(bin, { recursive: true });
+      await writeFile(path.join(bin, 'upwind'), UPWIND, { mode: 0o755 });
+    }
+    return { checkouts, atOnce: 2, builds: 2, logs: path.join(directory, name) };
+  }
+  function build(work: Work): Ended[] {
+    const program = path.join(import.meta.dirname, '..', 'src', 'at-once.ts');
+    const { stdout } = spawnSync(process.execPath, [program, JSON.stringify(work)], {
+      encoding: 'utf8',
+    });
+    const lines = stdout.trimEnd().split('\n');
+    return lines.map((line) => JSON.parse(line) as Ended);
+  }
+
+  it('are each edited and built as often as asked, and so many at a time', async () => {
+    const work = await changes('at-once', 3);
+    const builds = build(work);
+    assert.deepEqual(
+      builds.map((each) => `${path.basename(each.checkout)} ${String(each.build)}`).toSorted(),
+      ['change-0 0', 'change-0 1', 'change-1 0', 'change-1 1', 'change-2 0', 'change-2 1'],
+    );
+    assert.equal(new Set(builds.map(({ edited }) => edited)).size, builds.length);
+    assert.deepEqual(faultsOf(work, builds), []);
+    const logs = await Promise.all(
+      builds.map((each) =>
+        readFile(
+          path.join(work.logs, `${path.basename(each.checkout)}-${String(each.build)}.log`),
+          'utf8',
+        ),
+      ),
+    );
+    assert.equal(logs.toSorted().at(-1), 'at once: 2\n');
+    // Each its own route: what one of them built holds no edit of another's.
+    const own = builds.findLast(({ checkout }) => checkout === work.checkouts[1]);
+    const page = path.join(work.checkouts[1] ?? '', 'app', 'r0001', 'page.js');
+    assert.ok((await readFile(page, 'utf8')).includes(`data-edited="${String(own?.edited)}"`));
+  });
+
+  it('are at fault where a build failed, is missing, or is not of its own source', async () => {
+    const work = await changes('at-fault', 2);
+    const [first = '', second = ''] = work.checkouts;
+    await writeFile(path.join(second, 'fails'), '');
+    const builds = build(work);
+    assert.deepEqual(faultsOf(work, builds), ['change-1 #0 failed', 'change-1 #1 failed']);
+    const ended = builds.filter(({ checkout }) => checkout === first);
+    assert.deepEqual(faultsOf(work, ended), ['2 of 4 builds ended']);
+    const other = edit(first, 1);
+    assert.deepEqual(faultsOf({ ...work, checkouts: [first] }, ended), [
+      `change-0 is not what its source says (${other})`,
+    ]);
+  });
+
+  it('start from a repository that has Next.js take the cache of another checkout, or not', async () => {
+    const app = path.join(directory, 'repository');
+    await writeApp(app, SMALL);
+    const config = path.join(app, 'next.config.mjs');
+    const asWritten = await readFile(config, 'utf8');
+    const seeds = async (): Promise<boolean | undefined> => {
+      const file = pathToFileURL(config);
+      file.searchParams.set('at', String(performance.now()));
+      const { default: loaded } = (await import(file.href)) as {
+        default: { experimental?: { turbopackSeedCacheFromWorktree?: boolean } };
+      };
+      return loaded.experimental?.turbopackSeedCacheFromWorktree;
+    };
+    asRepository(app, true);
+    asRepository(app, true);
+    assert.equal(await seeds(), true);
+    asRepository(app, false);
+    assert.equal(await readFile(config, 'utf8'), asWritten);
+    const { stdout } = spawnSync('git', ['status', '--porcelain'], { cwd: app, encoding: 'utf8' });
+    assert.equal(stdout, '');
+  });
+
+  it('have a table of their own', () => {
+    const run = (seconds: number, seeded: boolean, faults: readonly string[] = []) =>
+      ({
+        label: 'main',
+        seeded,
+        changes: 4,
+        atOnce: 2,
+        builds: 1,
+        app: SMALL,
+        installed: { upwind: { version: '0.9.0', dist: '66e2' } },
+        faults,
+        wallMs: seconds * 1000,
+        cpuMs: seconds * 4000,
+        diskBytes: 100 * MIB,
+        peak: { rssBytes: 1000 * MIB, anonBytes: 0, processRssBytes: 0 },
+        each: [{ ms: seconds * 400 }, { ms: seconds * 600 }],
+      }) as unknown as MeasuredChanges;
+    const row = (from: string, ...cells: readonly string[]): string[] => [
+      ...['main', from, '4', '2', '1'],
+      ...cells,
+    ];
+    assert.deepEqual(rowsOfChanges([run(10, false), run(4, true, ['change-0 #0 failed'])]), [
+      row('nothing', '10.0', '5.0 (4.0–6.0)', '40.0', '1000', '100', 'built (1)'),
+      row(
+        'another checkout',
+        '4.0',
+        '2.0 (1.6–2.4)',
+        '16.0',
+        '1000',
+        '100',
+        'change-0 #0 failed (1)',
+      ),
+    ]);
   });
 });
 

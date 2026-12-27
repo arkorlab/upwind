@@ -3,7 +3,8 @@
 Writes a Next.js application of the size and shape you ask for, builds it with Upwind, and measures
 the build: how long each part of it took, how much memory its processes held and how much processor
 time they used, how much JavaScript came of it, and whether the result answers every route correctly.
-It measures a build from nothing, and the builds that come after one.
+It measures a build from nothing, the builds that come after one, and several changes that are each
+built in a checkout of their own.
 
 It exists because of builds that ran out of memory on applications nobody here can have: a few
 hundred megabytes of server code, in one Function. An application of nearly empty pages does not
@@ -67,6 +68,37 @@ leaves of `.next` the three paths that
 [the documentation](https://upwind.surf/docs/develop/build-performance#keep-it-between-ci-runs) has a
 CI job keep, and takes away the rest. It does not count the restoring itself, and the files are still
 in the system's memory, as they are not on a new machine.
+
+### Several changes, each in a Git worktree
+
+Coding agents work side by side, and pull requests come one after another. `agents.ts` measures what
+all of them cost together:
+
+```sh
+# Ten changes, one after another, each built once.
+node src/agents.ts ~/large-app --out ~/large-app-results --changes 10 --at-once 1
+
+# Four at the same time, each built three times over, with an edit before every build.
+node src/agents.ts ~/large-app --out ~/large-app-results --changes 4 --at-once 4 --builds 3
+
+# The same, where a new worktree starts from what another checkout has built.
+node src/agents.ts ~/large-app --out ~/large-app-results --changes 4 --at-once 4 --builds 3 --seeded
+
+node src/table.ts ~/large-app-results
+```
+
+It makes the application a Git repository and builds it once, which it does not count. Every change
+is given a new worktree beside it, from `<app>-change-0` on, an install from the lockfile, and an
+edit of a route that no other change touches. Counted are the builds: how long all of them took
+together, their processor time, the most memory all of their processes held at one moment, and what
+they left on the disk beside the main checkout's. After them it looks for every edit in what was
+built, and a run in which a build holds another change's edit, or misses its own, is reported as
+wrong. The worktrees are removed when the run ends.
+
+`--seeded` sets `experimental.turbopackSeedCacheFromWorktree` in the application, which
+[the documentation](https://upwind.surf/docs/develop/build-performance#start-a-new-worktree-from-another-checkout)
+explains. `--label`, `--runs`, `--wrap`, `--stop-above-mib` and `--timeout-minutes` are what they are
+for `measure.ts`, and the memory limit holds for all of the builds together.
 
 ### This checkout in place of a release
 
