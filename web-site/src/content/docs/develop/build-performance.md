@@ -51,7 +51,7 @@ An entry that cannot be read, because the disk was full or the build was stopped
 With `incremental` in `tsconfig.json`, TypeScript checks the files that have changed, and those that a change concerns. It can miss an import that leads to another file than before while no file has changed, because an alias was moved for example. So a build checks every type again where one of these is not what it was in the build before :badge[Next release]{tone="next"}:
 
 - `tsconfig.json`, or a file it extends;
-- what `package.json` says of imports, as `exports`, `imports` and `types` do: your app's, or that of a package of your repository that the app depends on;
+- what `package.json` says of imports, as `exports`, `imports` and `types` do: your app's, or that of a package of your repository that the app uses;
 - the name such a package is linked by, or an alias such as `"unit": "npm:count@1"`.
 
 ### How much room it takes

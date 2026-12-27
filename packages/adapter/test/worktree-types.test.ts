@@ -108,6 +108,12 @@ function build(project: string, config: unknown = SEEDED): ReturnType<typeof che
   return check(project);
 }
 
+/** Two builds: what the packages say that files came to be in is known from the second on. */
+function buildTwice(project: string, config: unknown = SEEDED): ReturnType<typeof check> {
+  build(project, config);
+  return build(project, config);
+}
+
 /** Has `project` hold the record of a check that a build made `hours` ago. */
 async function recordIn(project: string, text: string, hours: number): Promise<void> {
   begin(project);
@@ -167,6 +173,22 @@ const ALIAS: Place = {
   after: { 'tsconfig.json': tsconfig({ paths: { '#unit': ['./label.ts'] } }) },
 };
 
+const LINKED: Place = {
+  place: 'the `exports` of a package of the repository',
+  before: {
+    'units.ts': importing('@shop/units', '@shop/units/count', '@shop/units/label'),
+    'packages/units/count.ts': COUNT,
+    'packages/units/label.ts': LABEL,
+    'packages/units/package.json':
+      '{ "exports": { ".": "./count.ts", "./count": "./count.ts", "./label": "./label.ts" } }',
+    'node_modules/@shop/units': '->../../packages/units',
+  },
+  after: {
+    'packages/units/package.json':
+      '{ "exports": { ".": "./label.ts", "./count": "./count.ts", "./label": "./label.ts" } }',
+  },
+};
+
 const PLACES: readonly Place[] = [
   ALIAS,
   {
@@ -182,24 +204,36 @@ const PLACES: readonly Place[] = [
     },
   },
   {
+    place: 'an alias of a package that `tsconfig.json` extends',
+    before: {
+      ...BESIDE,
+      'tsconfig.json': tsconfig({}, { extends: '@shop/config' }),
+      'packages/config/package.json': '{ "tsconfig": "./next.json" }',
+      'packages/config/next.json':
+        '{ "compilerOptions": { "paths": { "#unit": ["../../count.ts"] } } }',
+      'node_modules/@shop/config': '->../../packages/config',
+    },
+    after: {
+      'packages/config/next.json':
+        '{ "compilerOptions": { "paths": { "#unit": ["../../label.ts"] } } }',
+    },
+  },
+  {
     place: 'the `imports` of `package.json`',
     before: { ...BESIDE, 'package.json': '{ "imports": { "#unit": "./count.ts" } }' },
     after: { 'package.json': '{ "imports": { "#unit": "./label.ts" } }' },
   },
+  LINKED,
   {
-    place: 'the `exports` of a package of the repository',
+    place: 'the `imports` of a package that nothing links',
     before: {
-      'units.ts': importing('@shop/units', '@shop/units/count', '@shop/units/label'),
-      'packages/units/count.ts': COUNT,
-      'packages/units/label.ts': LABEL,
-      'packages/units/package.json':
-        '{ "exports": { ".": "./count.ts", "./count": "./count.ts", "./label": "./label.ts" } }',
-      'node_modules/@shop/units': '->../../packages/units',
+      'units.ts': "import './packages/units/src/units';\n",
+      'packages/units/src/count.ts': COUNT,
+      'packages/units/src/label.ts': LABEL,
+      'packages/units/src/units.ts': importing('#unit', './count', './label'),
+      'packages/units/package.json': '{ "imports": { "#unit": "./src/count.ts" } }',
     },
-    after: {
-      'packages/units/package.json':
-        '{ "exports": { ".": "./label.ts", "./count": "./count.ts", "./label": "./label.ts" } }',
-    },
+    after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
   },
   {
     place: 'the name a package is installed by',
@@ -345,9 +379,21 @@ describe('the type check of a build', () => {
         await put(main, before);
         await put(agent, { ...before, ...after });
 
-        expect(build(main).errors).toStrictEqual([]);
+        expect(buildTwice(main).errors).toStrictEqual([]);
         expect(build(agent).errors).toStrictEqual([NOT_A_NUMBER]);
         expect(said).toStrictEqual([]);
+      },
+    );
+
+    it.each(PLACES)(
+      'starts from the record of a checkout where $place is the same',
+      async ({ before }) => {
+        const agent = worktree('agent');
+        await Promise.all([main, agent].map(async (checkout) => put(checkout, before)));
+        buildTwice(main);
+
+        expect(buildTwice(agent)).toStrictEqual({ looked: new Set(), errors: [] });
+        expect(said).toStrictEqual([startsFrom(main)]);
       },
     );
 
@@ -356,13 +402,21 @@ describe('the type check of a build', () => {
       async ({ before, after }) => {
         await put(main, before);
 
-        expect(build(main, ALONE).errors).toStrictEqual([]);
+        expect(buildTwice(main, ALONE).errors).toStrictEqual([]);
+        expect(build(main, ALONE).looked).toStrictEqual(new Set());
 
         await put(main, after);
 
         expect(build(main, ALONE).errors).toStrictEqual([NOT_A_NUMBER]);
       },
     );
+
+    it('knows of a package that has a link from the first build on', async () => {
+      await put(main, LINKED.before);
+      build(main, ALONE);
+
+      expect(build(main, ALONE).looked).toStrictEqual(new Set());
+    });
 
     it('takes the record of a checkout that says the same, and is not the last', async () => {
       const { before, after } = ALIAS;
@@ -378,6 +432,14 @@ describe('the type check of a build', () => {
     });
   });
 
+  it('looks at what is new where a directory comes in that is no package', async () => {
+    build(main, ALONE);
+    await put(main, { 'units.ts': "import './units/count';\n", 'units/count.ts': COUNT });
+
+    expect(build(main, ALONE).looked).toStrictEqual(new Set(['count.ts', 'units.ts']));
+    expect(build(main, ALONE).looked).toStrictEqual(new Set());
+  });
+
   it('starts from a record where the configuration differs in what leads no import', async () => {
     build(main);
     const agent = worktree('agent');
@@ -391,17 +453,33 @@ describe('the type check of a build', () => {
     expect(said).toStrictEqual([startsFrom(main)]);
   });
 
-  it('leaves alone a record that says nothing of its configuration, but for other checkouts', () => {
+  it('starts from no record that says nothing of its configuration', () => {
     const agent = worktree('agent');
+    // As a build of Next.js alone leaves one, or of this adapter before it kept what that says.
     check(main);
 
-    expect(build(main, ALONE).looked).toStrictEqual(new Set());
     expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
     expect(said).toStrictEqual([]);
+    expect(build(main, ALONE).looked).toStrictEqual(new Set(SOURCES));
+    expect(build(main, ALONE).looked).toStrictEqual(new Set());
+  });
 
-    // Where they may take it, it is made anew once, and says so from then on.
-    expect(build(main).looked).toStrictEqual(new Set(SOURCES));
+  it('starts from a record in a new worktree, which has nothing of what a build writes', async () => {
+    const written = {
+      '.next/package.json': '{ "type": "commonjs" }',
+      '.next/types/routes.d.ts': 'export {};',
+    };
+    const files = { 'units.ts': "import './.next/types/routes';\n" };
+    const agent = worktree('agent');
+    await put(main, { ...files, ...written });
+    await put(agent, files);
+    build(main);
+
     expect(build(main).looked).toStrictEqual(new Set());
+
+    build(agent);
+
+    expect(said).toStrictEqual([startsFrom(main)]);
   });
 
   it('leaves the check to TypeScript where the configuration cannot be read whole', async () => {
@@ -412,6 +490,37 @@ describe('the type check of a build', () => {
 
     expect(build(main).looked).toStrictEqual(new Set());
     expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
+    expect(said).toStrictEqual([]);
+  });
+
+  it.each([
+    { release: '5.5 and before', text: '{ "program": { "fileNames": [] }, "version": "5.5.4" }' },
+    { release: '5.6 and after', text: '{ "fileNames": [], "version": "5.6.3" }' },
+  ])('reads the names in a record of TypeScript $release', async ({ text }) => {
+    const files = { 'units/package.json': '{ "name": "units" }' };
+    const named = text.replace('[]', '["../../units/units.ts"]');
+    const [first, second] = [worktree('first'), worktree('second')];
+    await Promise.all([main, first].map(async (checkout) => put(checkout, files)));
+    await put(second, { 'units/package.json': '{ "name": "other" }' });
+    await put(main, { [RECORD]: named });
+    begin(main);
+    await put(main, { [RECORD]: named });
+    begin(first);
+    begin(second);
+
+    await expect(recordOf(first)).resolves.toBe(named);
+    expect(existsSync(path.join(second, RECORD))).toBe(false);
+  });
+
+  it('leaves a record to TypeScript that does not say which files it is about', async () => {
+    const text = '{ "version": "99.0.0" }';
+    await put(main, { [RECORD]: text });
+    begin(main);
+    const agent = worktree('agent');
+    begin(agent);
+
+    await expect(recordOf(main)).resolves.toBe(text);
+    expect(existsSync(path.join(agent, RECORD))).toBe(false);
     expect(said).toStrictEqual([]);
   });
 });

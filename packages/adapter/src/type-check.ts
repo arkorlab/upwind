@@ -29,12 +29,14 @@ import { startsFromAnother, takeLatest } from './worktree-files.ts';
  * to that one as well: with `a.ts` and `b.ts` both imported beside it, an alias moved from the one to
  * the other goes unseen, and so does the type error it makes. TypeScript 5.8, 6.0 and 7.0 all pass
  * it. So a record holds for the configuration that every check it came of was made with, and what
- * that said of imports is kept beside it: once it says something else, the types are checked from
- * nothing.
+ * that said of imports is kept beside it: once it says something else, or a record has nothing
+ * beside it, the types are checked from nothing.
  *
  * What it says is in few places: `tsconfig.json`, with what that extends, and how the packages that
- * are the repository's own name their files and are named to each other. Which files there are is
- * not among them. A file that is new or gone is one that nothing referred to before, or does now.
+ * are the repository's own name their files and are named to each other. A package is any directory
+ * with a `package.json` that a file of the record is in, or that is linked from one. Which files
+ * there are is not among them. A file that is new or gone is one that nothing referred to before, or
+ * does now.
  */
 
 const NODE_MODULES = 'node_modules';
@@ -59,11 +61,16 @@ function writtenMs(file: string): number | undefined {
   return statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 }
 
+/** Removes a file that may not be there, or be under something that is no directory. */
+function remove(file: string): void {
+  if (existsSync(file)) rmSync(file);
+}
+
 function discard(file: string): void {
   try {
-    rmSync(file, { force: true });
+    remove(file);
   } catch {
-    // Under something that is no directory: not there.
+    // In a cache that cannot be written to, which TypeScript writes no record to either.
   }
 }
 
@@ -74,23 +81,37 @@ function upwards(directory: string): string[] {
   return last ? [directory] : [directory, ...upwards(parent)];
 }
 
-/** The file that `name` is in the `extends` of a `tsconfig.json`: one beside it, or one of a package. */
-function extended(from: string, name: string): string {
+/** The file that `name` is, as `from` would require it, where there is one. */
+function required(from: string, name: string): string[] {
+  try {
+    return [createRequire(from).resolve(name)];
+  } catch {
+    return [];
+  }
+}
+
+/** The configuration that a package has under its own name, by the `tsconfig` of its `package.json`. */
+function namedIn(manifest: string): string[] {
+  const { tsconfig } = JSON.parse(readFileSync(manifest, 'utf8')) as { readonly tsconfig?: string };
+  return tsconfig === undefined ? [] : [path.join(path.dirname(manifest), tsconfig)];
+}
+
+/**
+ * What `name` is in the `extends` of a `tsconfig.json`: the file of that name beside it, or one of a
+ * package. Of a package it is each file that it can be, one of which TypeScript reads.
+ */
+function extended(from: string, name: string): string[] {
   if (name.startsWith('./') || name.startsWith('../') || path.isAbsolute(name)) {
     const file = path.resolve(path.dirname(from), name);
-    return statSync(file, { throwIfNoEntry: false })?.isFile() === true ? file : `${file}.json`;
+    return [statSync(file, { throwIfNoEntry: false })?.isFile() === true ? file : `${file}.json`];
   }
-  const packages = createRequire(from);
-  for (const wanted of [name, `${name}.json`, `${name}/tsconfig.json`]) {
-    try {
-      const file = packages.resolve(wanted);
-      // A package by its name alone is what it exports, which is code.
-      if (file.endsWith('.json')) return file;
-    } catch {
-      // The next one, or none.
-    }
-  }
-  throw new Error(`${from} extends ${name}, which is not to be found`);
+  const named = required(from, `${name}/package.json`).flatMap((manifest) => namedIn(manifest));
+  const files = [...named, name, `${name}.json`, `${name}/tsconfig.json`]
+    .flatMap((wanted) => required(from, wanted))
+    // A package by its name alone is what it exports, which is code.
+    .filter((file) => file.endsWith('.json'));
+  if (files.length === 0) throw new Error(`${from} extends ${name}, which is not to be found`);
+  return files;
 }
 
 /** A `tsconfig.json` and all it extends, each with its text. */
@@ -99,8 +120,8 @@ function configurationOf(file: string, read = new Map<string, string>()): Map<st
   const text = readFileSync(file, 'utf8');
   read.set(file, text);
   const parsed = parseJsonc(text) as { readonly extends?: string | readonly string[] } | undefined;
-  const names = [parsed?.extends ?? []].flat();
-  for (const name of names) configurationOf(extended(file, name), read);
+  const above = [parsed?.extends ?? []].flat().flatMap((name) => extended(file, name));
+  for (const each of above) configurationOf(each, read);
   return read;
 }
 
@@ -165,13 +186,53 @@ function exportsOf(directory: string): unknown {
   return fields.map((field) => said[field]);
 }
 
+/** The names a record has for the files it is about; none where it was cut off, and is none. */
+function namesIn(record: string): readonly string[] {
+  let said: { readonly fileNames?: string[]; readonly program?: { readonly fileNames: string[] } };
+  try {
+    said = JSON.parse(textOf(record) ?? '') as typeof said;
+  } catch {
+    return [];
+  }
+  // TypeScript had them a level down until 5.6.
+  const names = said.fileNames ?? said.program?.fileNames;
+  if (names === undefined) throw new Error(`${record} names no files`);
+  return names;
+}
+
 /**
- * What the configuration of the project in `projectDir` says of where imports lead, as one hash: the
- * same in every checkout that says the same. Throws where that cannot be told, as where there is no
- * `tsconfig.json`, or one that extends what is not there.
+ * The files a record is about that are the repository's own, as this checkout has them: `built` is
+ * where it keeps the record, by which that names them. The types that Next.js writes with a build
+ * are there too, under a `package.json` of the build's, and a new worktree has neither.
  */
-function whereImportsLead(projectDir: string, tsconfig = 'tsconfig.json'): string {
+function sourcesIn(record: string, built: string): string[] {
+  const from = path.dirname(path.join(built, RECORD));
+  return namesIn(record)
+    .filter((name) => !name.includes(`${NODE_MODULES}/`))
+    .map((name) => path.resolve(from, name))
+    .filter((file) => !isUnder(built, file));
+}
+
+/** Adds a directory and each above it up to `root`, or up to the disk's where it is not under that. */
+function addUpwards(directory: string, root: string, known: Set<string>): void {
+  if (known.has(directory)) return;
+  known.add(directory);
+  if (directory !== root) addUpwards(path.dirname(directory), root, known);
+}
+
+/**
+ * What the configuration of a project says of where the imports of the files of a record lead, as one
+ * hash: the same in every checkout that says the same.
+ */
+type Saying = (record: string) => string;
+
+/**
+ * Reads that of the project in `projectDir`, for the records of its builds in `distDir`. Throws where
+ * it cannot be told, as where there is no `tsconfig.json`, or one that extends what is not there.
+ */
+function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tsconfig.json'): Saying {
   const project = realpathSync.native(projectDir);
+  const built = path.join(project, path.relative(projectDir, distDir));
   const above = upwards(project);
   const root = above.at(-1) ?? project;
   const placeOf = (file: string): string =>
@@ -179,33 +240,50 @@ function whereImportsLead(projectDir: string, tsconfig = 'tsconfig.json'): strin
   const configuration = [...configurationOf(path.resolve(project, tsconfig))].map(
     ([file, text]) => [placeOf(file), text],
   );
-  const packages = [...linkedFrom(above)].map(([directory, links]) => {
-    return [
-      placeOf(directory),
-      exportsOf(directory),
-      links.map(([name, target]) => [name, placeOf(target)]),
-    ];
-  });
-  return createHash('sha256')
-    .update(JSON.stringify([configuration, packages]))
-    .digest('hex');
+  const packages = linkedFrom(above);
+
+  return (record) => {
+    const directories = new Set<string>();
+    for (const file of sourcesIn(record, built)) addUpwards(path.dirname(file), root, directories);
+    const said = [...linkedFrom([...directories], new Map(packages))]
+      .toSorted(([first], [second]) => (first < second ? -1 : 1))
+      .map(([directory, links]) => {
+        return {
+          at: placeOf(directory),
+          exports: exportsOf(directory),
+          links: links.map(([name, target]) => [name, placeOf(target)]),
+        };
+      })
+      .filter(({ exports, links }) => exports !== undefined || links.length > 0);
+    return createHash('sha256')
+      .update(JSON.stringify([configuration, said]))
+      .digest('hex');
+  };
 }
 
-/** Has a worktree without a record take the last one of a checkout that says the same as this one. */
-function takeRecord(distDir: string, record: string, now: string): void {
-  const saysTheSame = (at: string): boolean => textOf(noteOf(at)) === now;
+/**
+ * Has a worktree without a record take the last one of a checkout that says the same as this one of
+ * it, and returns what that is; nothing where there is none.
+ */
+function takeRecord(distDir: string, record: string, sayingOf: Saying): string | undefined {
+  let taken: string | undefined;
   takeLatest(distDir, {
     own: record,
-    writtenMs: (at) => (saysTheSame(at) ? writtenMs(at) : undefined),
+    writtenMs(at) {
+      const noted = textOf(noteOf(at));
+      return noted !== undefined && noted === sayingOf(at) ? writtenMs(at) : undefined;
+    },
     // Not linked: TypeScript writes its next record over this one, which would be over theirs. Where a
     // build over there is writing one just now, this is the beginning of it, which TypeScript ignores.
     take(from, to) {
       copyFileSync(from, to, constants.COPYFILE_FICLONE);
-      if (!saysTheSame(from)) throw new Error('it is being made anew over there');
+      taken = sayingOf(to);
+      if (textOf(noteOf(from)) !== taken) throw new Error('it is being made anew over there');
     },
     starts: 'starts from the type check kept in',
     without: 'checks the types of every file, as the check of another checkout could not be taken',
   });
+  return taken;
 }
 
 /**
@@ -228,23 +306,17 @@ export function beginTypeCheck(
   if (ignoreBuildErrors === true) return;
   const record = path.join(distDir, RECORD);
   const note = noteOf(record);
-  const takes = startsFromAnother(config);
   try {
-    const now = whereImportsLead(projectDir, tsconfigPath);
-    const before = textOf(note);
-    if (before !== now) {
-      // Before the record, and written after it: another checkout may be reading the two.
-      if (before !== undefined) rmSync(note, { force: true });
-      if (existsSync(record)) {
-        // One without a note is of a build that wrote none. It is as good as TypeScript takes it to
-        // be, which is what a build without this adapter has, but not known to be right elsewhere.
-        if (before === undefined && !takes) return;
-        rmSync(record, { force: true });
-      }
+    const sayingOf = whereImportsLead(projectDir, distDir, tsconfigPath);
+    const now = sayingOf(record);
+    if (textOf(note) !== now) {
+      // The note before the record: another checkout may be reading the two.
+      remove(note);
+      remove(record);
     }
-    if (takes) takeRecord(distDir, record, now);
+    const taken = startsFromAnother(config) ? takeRecord(distDir, record, sayingOf) : undefined;
     mkdirSync(path.dirname(note), { recursive: true });
-    writeFileSync(note, now);
+    writeFileSync(note, taken ?? now);
   } catch {
     // Where imports lead cannot be told, or not be noted: the check is TypeScript's own affair.
     discard(note);
