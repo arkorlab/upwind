@@ -43,8 +43,11 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
       options.renew(options.idleMs()),
       clock.sleep(Math.min(requestTimeoutMs, drainAt - askedAt)),
     );
+    if (answer !== undefined) {
+      // A refusal says what is left as well, and the first answer may be of less than was assumed.
+      drainAt = askedAt + answer.leaseMs - drainMs;
+    }
     if (answer?.granted === true) {
-      drainAt = Math.max(drainAt, askedAt + answer.leaseMs - drainMs);
       if (answer.limitedBy !== undefined) {
         why = answer.limitedBy;
         notify({ kind: 'ending soon', why, leftMs: drainAt - clock.now() });

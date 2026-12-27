@@ -165,6 +165,23 @@ describe('before a session starts', () => {
   });
 });
 
+describe('an estimate at the last of the budget', () => {
+  it('quotes what starting would reserve, or nothing when it would be refused', () => {
+    for (const [credit, upFront, runnableMs] of [
+      [4 * CENT, 4 * CENT, 3 * MINUTE],
+      [3 * CENT, 0, 0],
+    ] as const) {
+      const rig = new Rig({ credit });
+      const { ledger } = rig;
+      const request = rig.request('a');
+      const estimate = ledger.estimate(request, START);
+      assert.deepEqual([estimate.upFront, estimate.runnableMs], [upFront, runnableMs]);
+      assert.equal(ledger.open(request, START).granted, upFront > 0);
+      assert.equal(ledger.session('a')?.reserved ?? 0, upFront);
+    }
+  });
+});
+
 describe('automatic top-up', () => {
   it('is off until the owner turns it on', () => {
     const rig = new Rig({ credit: CENT });

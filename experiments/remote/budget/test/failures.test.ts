@@ -72,6 +72,18 @@ describe('the budget runs out during a session', () => {
   });
 });
 
+describe('a session whose maximum is shorter than a lease', () => {
+  for (const maximum of [1, 2, 4]) {
+    it(`runs its ${String(maximum)} minutes, and saves its state inside them`, async () => {
+      const rig = new Rig({ credit: 10 * USD });
+      await rig.start('a', { maxDurationMs: maximum * MINUTE });
+      await rig.clock.advance(HOUR);
+      assert.equal(rig.provider.ranMs('a'), maximum * MINUTE - 28 * SECOND);
+      assert.equal(rig.ledger.session('a')?.checkpoint, 'checkpoint of a');
+    });
+  }
+});
+
 describe('the network between the worker and the controller', () => {
   it('may fail for less than a lease without the session ending', async () => {
     const rig = new Rig({ credit: 10 * USD });

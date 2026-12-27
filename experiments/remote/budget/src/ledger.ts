@@ -120,7 +120,7 @@ export interface Estimate {
   ratePerHour: number;
   /** Set aside when the session starts: its first lease, the time to stop it, and its saved state. */
   upFront: number;
-  /** How long it could run if nothing else spent from the same caps. */
+  /** How long it could run if nothing else spent from the same caps. Zero if it would be refused. */
   runnableMs: number;
   limitedBy: Cap | 'maximum duration';
 }
@@ -218,13 +218,12 @@ export class Ledger {
   estimate(request: SessionRequest, now: number): Estimate {
     return this.#transaction(() => {
       const session = rowOf(request, now);
+      const first = this.#firstLease(session, now);
       const furthest = this.#furthestEnd(session, now, session.hard_deadline);
       return {
         ratePerHour: request.ratePerHour,
-        upFront: sum(
-          this.#required(session, Math.min(now + this.policy.leaseMs, session.hard_deadline)),
-        ),
-        runnableMs: furthest.end - now,
+        upFront: first.fits ? sum(this.#required(session, first.end)) : 0,
+        runnableMs: first.fits ? furthest.end - now : 0,
         limitedBy: furthest.limitedBy ?? 'maximum duration',
       };
     });
@@ -255,10 +254,14 @@ export class Ledger {
       }
 
       const session = rowOf(request, now);
-      const wanted = Math.min(now + this.policy.leaseMs, session.hard_deadline);
-      const { end, limitedBy } = this.#furthestEnd(session, now, wanted);
-      if (limitedBy !== undefined && end < now + this.policy.minLeaseMs) {
-        return { granted: false, reason: 'budget', limitedBy, leaseMs: 0 };
+      const { end, limitedBy, fits } = this.#firstLease(session, now);
+      if (!fits) {
+        return {
+          granted: false,
+          reason: 'budget',
+          leaseMs: 0,
+          ...(limitedBy !== undefined && { limitedBy }),
+        };
       }
       this.#insertSession(session);
       this.#extendTo(session, end);
@@ -477,6 +480,14 @@ export class Ledger {
     const first = monthOf(session.opened_at);
     required.set(first, (required.get(first) ?? 0) + session.retention);
     return required;
+  }
+
+  /** The lease a session would start with, and whether it is long enough to be worth starting. */
+  #firstLease(session: SessionRow, now: number): { end: number; limitedBy?: Cap; fits: boolean } {
+    const wanted = Math.min(now + this.policy.leaseMs, session.hard_deadline);
+    const lease = this.#furthestEnd(session, now, wanted);
+    const fits = lease.limitedBy === undefined || lease.end >= now + this.policy.minLeaseMs;
+    return { ...lease, fits };
   }
 
   /** The latest lease end in `from..to` that every cap has room for, and the cap in the way. */
