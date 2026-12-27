@@ -1,4 +1,5 @@
 import { compareCodeUnits } from '../util/bytes.ts';
+import { splitJoinedCookies } from '../util/cookies.ts';
 
 /**
  * Which of the cookies an answer sets the client is not sent already, by the middleware that ran
@@ -106,17 +107,11 @@ function pairOf(written: string): string {
 
 /**
  * The cookies the render was handed, as Next.js splits the `x-middleware-set-cookie` it reads them
- * from (`splitCookiesString`, `mergeMiddlewareCookies`): at each comma a name and its `=` follow,
- * so the one inside an `Expires` parts nothing. Each is a `Set-Cookie` as `NextResponse` wrote it,
- * which is how it wrote the shell's as well.
+ * from (`mergeMiddlewareCookies`). Each is a `Set-Cookie` as `NextResponse` wrote it, which is how
+ * it wrote the shell's as well.
  */
 function handedCookies(handed: string): Set<string> {
-  return new Set(
-    handed
-      .split(/,(?=[^=;,]*=)/u)
-      .map((cookie) => cookie.trim())
-      .filter((cookie) => cookie !== ''),
-  );
+  return new Set(splitJoinedCookies(handed));
 }
 
 /**

@@ -362,14 +362,14 @@ pnpm exec upwind deploy --env-file .env.production
 
 Your code reads them from `process.env`, as in development. The plan prints their names, never their values.
 
-| Rule                                                                                                                                | Message when broken                                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| A valid variable name                                                                                                               | `X is not a name a Worker's variable can have`                                                                     |
-| At most 5,120 bytes                                                                                                                 | `X is over the 5120 bytes a Worker's variable may hold`                                                            |
-| Not a Cloudflare credential (`CLOUDFLARE_*` and the names in [What happens to your credentials](#what-happens-to-your-credentials)) | `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it` |
-| Not a name the deployment binds itself                                                                                              | `X is a name the deployment binds for itself, so a secret cannot be called that`                                   |
-| No `__proto__` line in an env file                                                                                                  | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
-| At most 128 variables per Function, counting 4 the deployment binds, your secrets, and 1 more when `deploy.storage` names anything  | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
+| Rule                                                                                                                                                                                                                                  | Message when broken                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A valid variable name                                                                                                                                                                                                                 | `X is not a name a Worker's variable can have`                                                                     |
+| At most 5,120 bytes                                                                                                                                                                                                                   | `X is over the 5120 bytes a Worker's variable may hold`                                                            |
+| Not a Cloudflare credential (`CLOUDFLARE_*` and the names in [What happens to your credentials](#what-happens-to-your-credentials))                                                                                                   | `X is a Cloudflare credential, and a deploy never hands one to a Function — rename it if the application needs it` |
+| Not a name the deployment binds itself                                                                                                                                                                                                | `X is a name the deployment binds for itself, so a secret cannot be called that`                                   |
+| No `__proto__` line in an env file                                                                                                                                                                                                    | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
+| At most 128 variables per Function, counting 4 the deployment binds, your secrets, and 1 more when `deploy.storage` names anything :badge[Next release]{tone="next"} or `deploy.bindings` names a store, a Worker or a Durable Object | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
 
 The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, `NEXT_DEPLOYMENT_ID`, and the binding names in `deploy.storage`.
 
@@ -460,6 +460,7 @@ export default {
 };
 ```
 
+- **A deploy makes each one, empty, the first time.** :badge[Next release]{tone="next"} A store you already have goes in [`deploy.bindings`](#stores-you-already-have) instead, with its data.
 - **Nothing is guessed from your code.** Storage your project does not name is not made. A storage SDK accessor that finds no store of its kind fails at the line that wanted one.
 - **Where there is one store of a kind, the SDK's accessors reach it whatever its binding name.** Name more than one of a kind and you choose between them in code. See [Storage](/docs/storage/overview).
 - **The data stays across deployments.** A rollback does not roll data back, and `upwind destroy` deletes the stores only with `--include-storage`.
@@ -488,13 +489,38 @@ export default {
 };
 ```
 
-| `type`                 | Fields                              | Bound as (Workers upload API)                                                  |
-| ---------------------- | ----------------------------------- | ------------------------------------------------------------------------------ |
-| `hyperdrive`           | `id`: the configuration's 32-hex id | `hyperdrive`                                                                   |
-| `service`              | `service`: a Worker; `entrypoint`?  | `service`                                                                      |
-| `durable-object`       | `className`, `scriptName`           | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
-| `secrets-store-secret` | `storeId`, `secretName`             | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
-| `images`               | none                                | `images`, for your own code; `deploy.images` still binds Images to the edge    |
+| `type`                                 | Fields                                                                      | Bound as (Workers upload API)                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `kv` :badge[Next release]{tone="next"} | `id`: the namespace's 32-hex id                                             | `kv_namespace`                                                                 |
+| `r2` :badge[Next release]{tone="next"} | `bucket`: its name; `jurisdiction`?, such as `eu`, for a bucket made in one | `r2_bucket`                                                                    |
+| `d1` :badge[Next release]{tone="next"} | `id`: the database's id, a UUID                                             | `d1`                                                                           |
+| `hyperdrive`                           | `id`: the configuration's 32-hex id                                         | `hyperdrive`                                                                   |
+| `service`                              | `service`: a Worker; `entrypoint`?                                          | `service`                                                                      |
+| `durable-object`                       | `className`, `scriptName`                                                   | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
+| `secrets-store-secret`                 | `storeId`, `secretName`                                                     | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
+| `images`                               | none                                                                        | `images`, for your own code; `deploy.images` still binds Images to the edge    |
+
+### Stores you already have :badge[Next release]{tone="next"}
+
+**Your app keeps the data it has.** Name a KV namespace or a D1 database by its id, and an R2 bucket by its name:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    bindings: {
+      SESSIONS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+      UPLOADS: { type: 'r2', bucket: 'shop-uploads' },
+      DB: { type: 'd1', id: '0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d' },
+    },
+  },
+};
+```
+
+- **Your code reads them as any other store,** through `@stayingupwind/sdk`: `import db from '@stayingupwind/sdk/db'` for the only database, `kv('SESSIONS')` for one namespace of several. See [Storage](/docs/storage/overview).
+- **Other Workers can go on using them.** Whatever has the store bound reads and writes the same data. So an app [moves from OpenNext](/docs/get-started/from-opennext#keep-your-stores), or from any other Worker, with nothing copied, while the old deployment keeps serving.
+- **Your machine has its own stores under the same names.** `upwind dev`, `upwind build` and `upwind preview` bind one for each, and never reach your account's data.
+- **A write by your app refreshes the cached pages that read its database,** [as with any D1 database](/docs/storage/database#cached-pages-that-read-the-database). After a write by another Worker, call `revalidateTag` or `revalidatePath` in your app.
 
 ### Read a binding in your code
 
@@ -520,17 +546,19 @@ declare module 'cloudflare:workers' {
 
 `next build` and `upwind dev` load your code on Node.js, which has no such module. So an `import` at the top of a file fails the build, and development needs another way to the same thing, as `DATABASE_URL` is here. The declaration tells TypeScript what your app reads.
 
+:badge[Next release]{tone="next"} `@stayingupwind/sdk` finds your stores, `service('IMAGES_API')` and `durableObject('REPOS')` by name, with nothing to import dynamically. On your machine, the last two are `undefined`.
+
 ### What a deploy checks
 
-Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It reads only metadata and never a secret's value. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
+Before it builds, a deploy refuses a binding name that is also a storage name, a secret's name, or a name the deployment binds itself. It also refuses a `service` or `durable-object` that names one of the Workers upwind makes for the project. With a token, before it takes the project lock, it reads the account and refuses a reference that is not there: a KV namespace, an R2 bucket, a D1 database, a Worker, a Hyperdrive configuration, or a secret whose store does not hold it or whose scopes leave out Workers. It also refuses a store that Upwind made for the project, which belongs in `deploy.storage`. It reads only metadata, never a secret's value or what a store holds. If the token cannot read a reference, the deploy says it was not checked and continues; Cloudflare checks it when it takes the upload.
 
 **The project's own edge.** A `service` binding to `<name>-edge` reaches the Worker that every request to the site goes through. A project's first deploy uploads its Functions before its edge, so a first deploy refuses it: deploy once without it, then add it.
 
-**Permissions.** Checking a Hyperdrive configuration needs **Hyperdrive: Read**, and checking a secret needs **Secrets Store: Read**. Cloudflare's [Secrets Store documentation](https://developers.cloudflare.com/secrets-store/access-control/) says that a token deploying a Worker with a Secrets Store binding needs **Account Secrets Store: Edit**, and that the secret's scopes must include Workers. Upwind never writes a secret.
+**Permissions.** KV and R2 need nothing beyond [what every deploy does](#create-an-api-token). Checking a D1 database needs **D1: Read**, checking a Hyperdrive configuration needs **Hyperdrive: Read**, and checking a secret needs **Secrets Store: Read**. Cloudflare's [Secrets Store documentation](https://developers.cloudflare.com/secrets-store/access-control/) says that a token deploying a Worker with a Secrets Store binding needs **Account Secrets Store: Edit**, and that the secret's scopes must include Workers. Upwind never writes a secret.
 
-**`upwind dev` and `upwind preview` bind none of them**, since neither reaches an account. Test the code that reads one on a deployment's `workers.dev` address, before your domain points at it.
+**`upwind dev` and `upwind preview` bind none of them**, since neither reaches an account. Test the code that reads one on a deployment's `workers.dev` address, before your domain points at it. :badge[Next release]{tone="next"} [Your stores](#stores-you-already-have) are the exception: each has a local one in its place.
 
-**Anything else, through a Worker.** Reach a KV namespace, R2 bucket, D1 database or queue you already have through a Worker that has it bound, with a `service` binding. To have it in the app itself, let [`deploy.storage`](#storage) make a store and [copy the data](/docs/get-started/from-opennext#copy-your-data) in.
+**Anything else, through a Worker.** Reach a queue, or any other resource you already have, through a Worker that has it bound, with a `service` binding. With 0.9.0, a KV namespace, an R2 bucket and a D1 database are reached that way too, or [`deploy.storage`](#storage) makes a store and you [copy the data](/docs/get-started/from-opennext#copy-your-data) in.
 
 ## Cron jobs
 
@@ -625,7 +653,8 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 | `deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge`                                                                                                     | Add a hostname, or turn `workersDev` back on.                                                                                                                                                                                                                    |
 | `deploy.storage names X, which the host binds in every Function itself`                                                                                                                              | Rename the binding.                                                                                                                                                                                                                                              |
 | `deploy.bindings names X, which the deployment binds in every Function itself; …`, `deploy.bindings and deploy.storage both name X; …`, `deploy.bindings names X, which is also a secret's name; …`  | Rename the binding in `deploy.bindings`.                                                                                                                                                                                                                         |
-| `deploy.bindings.X refers to …, which the account does not hold; …`                                                                                                                                  | Create the resource on the account, or correct its id or name. A deploy does not make it.                                                                                                                                                                        |
+| `deploy.bindings.X refers to …, which the account does not hold; …`                                                                                                                                  | Create the resource on the account, or correct its id or name. A deploy does not make it. :badge[Next release]{tone="next"} For an R2 bucket made in a jurisdiction, name the `jurisdiction` too.                                                                |
+| `deploy.bindings.X refers to …, which upwind deploy made for deploy.storage's Y and deletes with the project's storage; …` :badge[Next release]{tone="next"}                                         | The store is the project's own. Keep it in `deploy.storage`, and take it out of `deploy.bindings`.                                                                                                                                                               |
 | `deploy.storage's A and B would both be <name>; rename one`                                                                                                                                          | Two binding names turn into the same store name. Rename one.                                                                                                                                                                                                     |
 | `the <name> Function is N bytes, over the 67108864 a Worker may be`                                                                                                                                  | The Function is too large for a Worker. See [Large apps](/docs/develop/large-apps).                                                                                                                                                                              |
 | `keeping K deployments of F Functions each would take W Workers, over the 500…; lower deploy.keep`                                                                                                   | Lower `deploy.keep`.                                                                                                                                                                                                                                             |
@@ -639,7 +668,7 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 | `<deployment> was given the edge's traffic, and <host> did not answer as it in time; it may still be on its way`                                                                                     | Exit 3. Open `/__upwind/deployment` on the site in a minute, or run `upwind deploy --prebuilt`, which confirms it without deploying it again. On a first deployment, a new `workers.dev` name can take a while to resolve.                                       |
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                           | Someone split the edge's traffic in the dashboard. Give one version 100% and run again.                                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`                                                                              | Someone else changed the edge during the run. Run again.                                                                                                                                                                                                         |
-| `<METHOD> <path> did not reach Cloudflare: fetch failed` or `the deploy agent could not be reached for <METHOD> <path>`                                                                              | The connection broke off in an upload, which Node.js 26 can repeat on every try. Deploy with Node.js 24: `npx -y -p node@24 -c "upwind deploy"`. If that is refused for the project lock, [release it](/docs/deploy/deployments#one-command-at-a-time) first.    |
+| `<METHOD> <path> did not reach Cloudflare: fetch failed` or `the deploy agent could not be reached for <METHOD> <path>`                                                                              | The connection broke off. For a `GET`, check the network. For an upload, use Node.js 24 (`npx -y -p node@24 -c "upwind deploy"`): Node.js 26 can repeat it every time. If the lock refuses that, [release it](/docs/deploy/deployments#one-command-at-a-time).   |
 | :badge[Next release]{tone="next"} `<host> could not be reached: …; trying again` or `the connection to <host> broke off after … MB: …; trying again`                                                 | Nothing to do while the deploy tries again, for at least two minutes. If it ends there, check the network it runs on, a VPN or proxy included, and run it again.                                                                                                 |
 | `Cloudflare answered <METHOD> <path> with <status>: …`                                                                                                                                               | Cloudflare refused a request. A 403 usually means a permission is missing from the token. A read, or a write that is safe to repeat, answered 429 or 5xx was already tried up to 5 times.                                                                        |
 | `warning: the files of <deployment>, the live deployment, are not carried over (…); its pages still open may lose them`                                                                              | :badge[Next release]{tone="next"} The deploy went on; a page opened before it may need a reload. When the reason is a bundle's version, a newer Upwind made the live deployment: deploy with one version everywhere.                                             |

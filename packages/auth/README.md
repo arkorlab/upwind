@@ -115,7 +115,7 @@ export const auth = defineAuth({ rateLimit: { storage: 'database' } });
 app/%5F%5Fupwind/auth/[...all]/route.ts
 ```
 
-It is four lines that hand `auth.ts` to `@stayingupwind/auth/next`, and it is yours: commit it, edit
+It is three lines that hand `auth.ts` to `@stayingupwind/auth/next`, and it is yours: commit it, edit
 it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
 (The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
 routable.)

@@ -10,6 +10,7 @@ import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { namesDeclaration } from './stray-declarations.ts';
@@ -17,6 +18,7 @@ import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
 import type { WasmCollector } from './wasm.ts';
+import { pathPlugin } from './working-directory.ts';
 
 /**
  * The packages a build leaves to the runtime as ES modules, carried as modules of the Function's own.
@@ -251,14 +253,17 @@ export async function bundleLinkedExternals(input: {
     platform: 'node',
     plugins: [
       globalObjectPlugin(),
-      // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
+      // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
+      // What `got` 12 to 15 loads (`http2-wrapper.ts`).
+      http2WrapperPlugin(),
       typescriptVfsPlugin(input),
       embeddedWasmPlugin((module) => {
         embedded.push(module);
       }),
+      pathPlugin(),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
     ],

@@ -40,14 +40,29 @@ catalog:
   # adapter takes it out (`embedded-wasm.ts` in `@stayingupwind/adapter`), and its suite highlights
   # with it in workerd. Tests only.
   '@shikijs/engine-oniguruma': 4.8.2
-  # The PostgreSQL drivers and the Redis client whose module-scope clients a Function serves per
-  # request (`database-pools.ts` in `@stayingupwind/adapter` and `@stayingupwind/runtime`), and the
-  # ORM an application drives the first two through: the adapter's suite runs them all in workerd.
-  # Tests only.
+  # The database drivers whose module-scope clients a Function serves per request
+  # (`database-pools.ts` in `@stayingupwind/adapter` and `@stayingupwind/runtime`), the pool
+  # Sequelize keeps its connections in, the ORM an application drives PostgreSQL's and MySQL's
+  # through, and `nodemailer`, whose pool is served the same way: the adapter's suite runs them all
+  # in workerd. Tests only.
+  '@neondatabase/serverless': 1.2.2
   drizzle-orm: 0.45.4
+  ioredis: 6.2.0
+  mariadb: 3.5.6
+  mongodb: 8.0.0
+  mysql2: 3.27.0
+  nodemailer: 10.6.7
   pg: 8.23.1
   postgres: 3.4.9
   redis: 6.4.0
+  sequelize-pool: 7.1.0
+  # The HTTP client the packages of Elasticsearch, Vercel Blob and Discord ask through, which asks
+  # with `fetch` in a Function (`undici-clients.ts` in `@stayingupwind/runtime`): the adapter's suite
+  # runs it in workerd. Tests only.
+  undici: 8.14.1
+  # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
+  # (`http2-wrapper.ts`). Tests only.
+  http2-wrapper: 2.2.1
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
   ws: 8.23.4

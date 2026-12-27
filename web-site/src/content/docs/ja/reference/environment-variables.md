@@ -7,7 +7,7 @@ sidebar: 環境変数
 このページでは `upwind`、`create-upwind`、`@stayingupwind/*` パッケージが読み取る、または設定する環境変数をすべて紹介します。自分のアプリに変数やシークレットを渡す方法は[環境変数](/docs/develop/environment-variables)を参照してください。表に特記がない限り、空の値は未設定とみなします。
 
 :::note
-ストレージへのアクセスには**バインディング名**を使います。`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` は、`upwind dev` と `upwind build` がプロジェクトに提供するストレージの名前です（同名の独自バインディングがある場合は `__upwind_default_<name>` に変更されます）。読み取りには `process.env` などの環境変数の仕組みではなく、[SDK](/docs/reference/sdk) を使ってください。
+ストレージへのアクセスには**バインディング名**を使います。`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` は、`upwind dev` と `upwind build` がプロジェクトに提供するストレージのデフォルトの名前です（同名の独自バインディングがある場合は `__upwind_default_<name>` に変更されます）。読み取りには `process.env` などの環境変数の仕組みではなく、[SDK](/docs/reference/sdk) を使ってください。
 :::
 
 ## 自分で設定する変数

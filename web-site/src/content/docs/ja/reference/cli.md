@@ -58,7 +58,7 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、`telemetry` 以外のどのコマンドも、プロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
+24.10 より古い Node.js では、`telemetry` 以外のどのコマンドも、プロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。:badge[次のリリース]{tone="next"} [Vercel での](#on-vercel) `upwind build` は、古い Node.js でもそのまま動きます。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
 
 **失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
@@ -363,7 +363,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - プロジェクトのファイルがビルドより新しい（`the build is older than N files of the project (…)`）
 - ランタイムキャッシュホストなしでビルドされた Function があり、キャッシュの読み取りが常にミスになる
 - `deploy.storage` にストレージの指定がある（プレビューは起動時に空で停止時に消える独自のストレージをバインド）
-- `deploy.bindings` にリソースの指定がある（バインドされるのはデプロイ後だけで、プレビューは代わりのものを用意しない）
+- `deploy.bindings` にリソースの指定がある（バインドされるのはデプロイ後だけで、プレビューは代わりのものを用意しない。:badge[次のリリース]{tone="next"} KV 名前空間、R2 バケット、D1 データベースの代わりには空のものをバインドし、そのことを警告する）
 - ビルドで cron ジョブを宣言しているのに `--crons` が未指定
 - `--crons` を指定したのにジョブがない
 - ログイン機能があるのに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない

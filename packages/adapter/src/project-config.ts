@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import nodeModule from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -164,6 +165,12 @@ const WORKER_NAME = /^[a-z\d](?:[a-z\d_-]{0,61}[a-z\d])?$/u;
 const EXPORT_NAME = /^[A-Za-z_$][\w$]{0,127}$/u;
 /** An account resource's identifier as Cloudflare writes one: 32 lowercase hexadecimal digits. */
 const RESOURCE_ID = /^[\da-f]{32}$/u;
+/** A D1 database's identifier as Cloudflare writes one: a UUID, in lowercase. */
+const DATABASE_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** An R2 bucket's name: 3 to 63 lowercase letters, digits and hyphens, with no hyphen at an end. */
+const BUCKET_NAME = /^[a-z\d][a-z\d-]{1,61}[a-z\d]$/u;
+/** The jurisdiction a bucket was made in, in Cloudflare's word for it: `eu`, `fedramp`. */
+const JURISDICTION = /^[a-z][a-z-]{0,31}$/u;
 /** A secret's name in a Secrets Store. */
 const STORE_SECRET_NAME = /^[\w-]{1,255}$/u;
 
@@ -175,14 +182,28 @@ const nonceModeSchema = z.union([z.literal('enforce'), z.literal('report-only')]
 
 /**
  * A resource that is already on the account, which every Function is bound to and nothing of a
- * deploy makes, changes or deletes: a Hyperdrive configuration, by its id; another Worker, by its
- * name and the entrypoint it exports, where one is named; a Durable Object namespace another Worker
- * defines, by its class and that Worker's name; a secret of a Secrets Store, by the store's id and
- * the secret's name; and Cloudflare Images. Each is held to the identifiers Cloudflare's own API
- * takes for it, and nothing else is passed through: an entry of Wrangler's own configuration is not
- * one of these.
+ * deploy makes, changes or deletes: a KV namespace and a D1 database, by their ids; an R2 bucket, by
+ * its name and the jurisdiction it was made in, where it has one; a Hyperdrive configuration, by its
+ * id; another Worker, by its name and the entrypoint it exports, where one is named; a Durable
+ * Object namespace another Worker defines, by its class and that Worker's name; a secret of a
+ * Secrets Store, by the store's id and the secret's name; and Cloudflare Images. Each is held to the
+ * identifiers Cloudflare's own API takes for it, and nothing else is passed through: an entry of
+ * Wrangler's own configuration is not one of these.
+ *
+ * The first three go by `deploy.storage`'s words for them. That setting makes a new, empty store;
+ * this is how a project keeps the one it has, as an application that comes from OpenNext or vinext
+ * has to.
  */
 const bindingSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('kv'), id: z.string().regex(RESOURCE_ID) }).strict(),
+  z
+    .object({
+      type: z.literal('r2'),
+      bucket: z.string().regex(BUCKET_NAME),
+      jurisdiction: z.string().regex(JURISDICTION).optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal('d1'), id: z.string().regex(DATABASE_ID) }).strict(),
   z.object({ type: z.literal('hyperdrive'), id: z.string().regex(RESOURCE_ID) }).strict(),
   z
     .object({
@@ -361,6 +382,69 @@ function parseJsonFile(file: string, source: string, jsonc: boolean): unknown {
   return value;
 }
 
+/** A line that begins a default export, in the syntax of an ES module. */
+const DEFAULT_EXPORT = /^[\t ]*export[\t ]+default\b/mu;
+/** What may hold such a line as text: a block comment, or a template. */
+const HOLDS_LINES = /\/\*|`/u;
+
+/** Whether an export is the default, by itself (`export default`) or of a list (`as default`). */
+function isDefault(exported: { readonly kind: string; readonly name: string | null }): boolean {
+  return exported.kind === 'Default' || exported.name === 'default';
+}
+
+/**
+ * Whether the config is written as an ES module: whether it has a default export in that syntax.
+ *
+ * A line that begins one says so, unless a comment or a template opens above it and may hold the
+ * line as text: an example left in a comment made an ES module of a config that ends in
+ * `module.exports`, and the build stopped. There, and where no line begins one, because the export
+ * may be a list's, the config is parsed. The others are not: the parser takes 6 ms to load, and each
+ * render worker of a build reads the config.
+ */
+async function isEsModule(absolute: string): Promise<boolean> {
+  const source = await readFile(absolute, 'utf8');
+  const line = DEFAULT_EXPORT.exec(source);
+  if (line !== null && !HOLDS_LINES.test(source.slice(0, line.index))) {
+    return true;
+  }
+  const { parseSync } = await import('oxc-parser');
+  return parseSync(absolute, source)
+    .module.staticExports.flatMap(({ entries }) => entries)
+    .some(({ exportName, isType }) => !isType && isDefault(exportName));
+}
+
+/**
+ * Import the config as the ES module its `export default` says it is.
+ *
+ * Node goes by the package for what a `.ts` file is. Where `package.json` has no `type`, which is
+ * how a Next.js application starts, it takes the file for CommonJS, finds it is not, and starts
+ * again, with a warning that tells the reader to change their package — and `upwind dev` would open
+ * with it every time. Where the `type` is `commonjs`, it refuses the file. A config written as
+ * CommonJS is left to Node, as is every config on Bun, which has neither the question nor the hooks.
+ */
+async function importConfig(absolute: string): Promise<{ readonly default?: unknown }> {
+  const { href } = pathToFileURL(absolute);
+  const load = async (): Promise<{ readonly default?: unknown }> =>
+    (await import(href)) as { readonly default?: unknown };
+  if (process.versions['bun'] !== undefined || !(await isEsModule(absolute))) {
+    return load();
+  }
+  // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Every release of Node 24 has the synchronous hooks.
+  const hooks = nodeModule.registerHooks({
+    // Known by what is asked for, not by where it is found: Node loads a file by its real path,
+    // which is another one where the project is reached through a link, as macOS's `/tmp` is.
+    resolve: (specifier, context, nextResolve) => {
+      const resolved = nextResolve(specifier, context);
+      return specifier === href ? { ...resolved, format: 'module-typescript' } : resolved;
+    },
+  });
+  try {
+    return await load();
+  } finally {
+    hooks.deregister();
+  }
+}
+
 /**
  * A TypeScript config, evaluated by Node itself.
  *
@@ -370,9 +454,9 @@ function parseJsonFile(file: string, source: string, jsonc: boolean): unknown {
  * refuses, in its own words, and the build stops there.
  */
 async function importConfigModule(file: string, absolute: string): Promise<unknown> {
-  let module: { default?: unknown };
+  let module: { readonly default?: unknown };
   try {
-    module = (await import(pathToFileURL(absolute).href)) as { default?: unknown };
+    module = await importConfig(absolute);
   } catch (error) {
     throw configError(file, error instanceof Error ? error.message : String(error));
   }

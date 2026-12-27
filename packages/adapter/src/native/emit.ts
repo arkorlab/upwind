@@ -29,6 +29,7 @@ import { ensureStaticRoutes } from '../ensure-static.ts';
 import { exists } from '../fs.ts';
 import type { AdapterOptions } from '../index.ts';
 import { readKeptMaps } from '../kept-maps.ts';
+import { emptied } from '../own-directories.ts';
 import { collectPageBodies } from '../page-body-layout.ts';
 import { readProjectConfig } from '../project-config.ts';
 import { wasmRouteDefines } from '../rust-routes/status-files.ts';
@@ -383,8 +384,7 @@ export async function emitNativeDeployment(
   const project = await readProjectConfig(ctx.projectDir, options.hostConfigFiles);
   assertNativeProject(project);
   warnOfCronsNotRead(project, 'node');
-  await rm(staging, { recursive: true, force: true });
-  const outDir = path.join(staging, 'node');
+  const outDir = path.join(await emptied(staging), 'node');
   await mkdir(outDir, { recursive: true });
   const blobs = new BlobStore(outDir);
   await blobs.init();

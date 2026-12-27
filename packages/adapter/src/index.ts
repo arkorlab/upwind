@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -68,6 +68,7 @@ import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
 import { posixOutputNames } from './output-names.ts';
+import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
@@ -154,14 +155,6 @@ function filesRead(
   };
 }
 
-/** The build's own directory, emptied: what this build writes is all that is ever in it. */
-async function emptyOutDir(projectDir: string): Promise<string> {
-  const outDir = path.join(projectDir, OUT_DIR_NAME);
-  await rm(outDir, { recursive: true, force: true });
-  await mkdir(outDir, { recursive: true });
-  return outDir;
-}
-
 async function onBuildComplete(
   ctx: BuildContext,
   options: AdapterOptions,
@@ -178,7 +171,7 @@ async function onBuildComplete(
   // So are the gates the environment declares, which a build that cannot read them must not leave
   // out of what it writes.
   const gates = declaredGates();
-  const outDir = await emptyOutDir(ctx.projectDir);
+  const outDir = await emptied(path.join(ctx.projectDir, OUT_DIR_NAME));
   const blobs = new BlobStore(outDir);
   await blobs.init();
 
@@ -794,6 +787,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           );
         }
       }
+      // Once all that this writes there has been, and before Next.js compiles the app.
+      await leaveOwnDirectoriesOut(projectDir);
       return config;
     },
     async onBuildComplete(handed) {
