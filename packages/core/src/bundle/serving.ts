@@ -1,4 +1,11 @@
-import type { DynamicRoute, HeaderRule, ReservedRoute } from '../manifest/schema.ts';
+import type { RoutedPaths } from '../manifest/routed-paths.ts';
+import type {
+  DynamicRoute,
+  HeaderRule,
+  ManifestI18n,
+  ProjectManifest,
+  ReservedRoute,
+} from '../manifest/schema.ts';
 import { mayHoldForDocument } from '../request/conditions.ts';
 import { BEHAVIORAL_RESPONSE_HEADERS, CONTENT_DISPOSITION_HEADER } from '../request/constants.ts';
 import { filterShellResponseHeaders, rendersInline } from '../request/headers.ts';
@@ -12,11 +19,12 @@ import { pageRoutes } from './page-routes.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import { queryDependent } from './query.ts';
 import { headerPhases, headersSetAt, isConditional, phasedHeaderRoutes } from './rule-headers.ts';
+import { internalMark, manifestI18nOf, pathTriedOn, routedPathsIn } from './ruled-paths.ts';
 import type { DeploymentBundle, Prerender, Route } from './schema.ts';
 import { edgeServedRewrites } from './served-rewrites.ts';
 import { terminalShellsOf } from './shared-shell.ts';
 import { isTemplate, keepsTrailingSlash, requestedPathname, routerSpellings } from './spelling.ts';
-import { assetPrefixRewrite } from './static-files.ts';
+import { assetPrefixRewrite, staticFileAssetPrefixOf } from './static-files.ts';
 
 /**
  * What of a deployment's build the edge serves, and under which headers: the prerenders with a
@@ -54,8 +62,10 @@ function dispatchDestination(rule: Route): string | undefined {
 /**
  * Whether the edge can pick a dynamic route's class the way Next.js picks the route. With `i18n`
  * Next.js rewrites the pathname before matching — a request that names no locale is matched under
- * the default one — and the edge matches the pathname as it was asked for: an app with `i18n`
- * keeps its exact routes and leaves dynamic ones to its Function.
+ * the default one — and the edge matches a route's pathname as it was asked for: an app with `i18n`
+ * keeps its exact routes and leaves dynamic ones to its Function. The rules of `next.config` are
+ * another matter: the edge judges every one of them on the path Next.js would, of either kind of
+ * application (`routedPathsOf`).
  *
  * A `basePath` is not such a case. `next build` writes it into everything the edge matches: a
  * dynamic route's pattern and the page its destination names, the pathname of every page and
@@ -78,36 +88,6 @@ function reachableTemplates(bundle: ServingBundle): ReadonlySet<string> {
       template === undefined ? [] : [template],
     ),
   );
-}
-
-/**
- * Whether a shell can be served without the Function's say on its headers: a header rule with a
- * condition is judged at the edge only where the edge reproduces the router's matching; elsewhere
- * a page such a rule covers keeps its headers, and its document, with the Function.
- *
- * Not a rule whose condition no document meets (`mayHoldForDocument`): it never sets a header on
- * one, so there is nothing to judge. Next.js writes such a rule over every path of every build with
- * a deployment id, and counted here it left no page of a build the edge does not route on the edge
- * at all.
- */
-function headersReproducible(
-  bundle: ServingBundle,
-  prerender: Prerender,
-  patterns: BuildPatternMatcher,
-): boolean {
-  if (reproducesDynamicRouting(bundle)) {
-    return true;
-  }
-  return headerPhases(bundle).every((rule) => {
-    return (
-      rule.headers === undefined ||
-      !isConditional(rule) ||
-      !mayHoldForDocument(rule) ||
-      // Compiled by Next.js for its own router, which runs them without the unicode flag, and
-      // without regard to case (`claimedBeforeFiles`).
-      !patterns.test(rule.sourceRegex, 'i', requestedPathname(bundle, prerender.pathname))
-    );
-  });
 }
 
 /**
@@ -134,27 +114,27 @@ export function beforeFilesPhases(bundle: ServingBundle): Route[] {
  * with conditions claims some requests and not others, which is a question about a request and
  * not about a build — the edge answers it per request, as Next.js does, and the publication
  * puts the same question to the manifest before it asks the edge for a sample (`validateOne`).
- *
- * That holds where the edge has the rules to ask. A build whose routing it does not reproduce
- * publishes none (`dynamicRouting`), and a page a conditional rule may claim is then settled here
- * as a header rule's is (`headersReproducible`): the Function keeps it, since the edge would serve
- * the request the rule claims. A rule no document meets (`mayHoldForDocument`) claims no document
- * either way.
  */
 function claimedBeforeFiles(
   bundle: ServingBundle,
   prerender: Prerender,
   patterns: BuildPatternMatcher,
 ): boolean {
+  const asked = askedPaths(bundle, prerender);
   return beforeFilesPhases(bundle).some((rule) => {
     return (
-      (reproducesDynamicRouting(bundle) ? !isConditional(rule) : mayHoldForDocument(rule)) &&
+      !isConditional(rule) &&
       // Compiled by Next.js for its own router, which runs them without the unicode flag, and
       // without regard to case, as `mayRoutePath` matches them: a rule for `/Account` claims the
       // page at `/account`, and `.well-known`'s exemption from a slash redirect is any case's.
-      patterns.test(rule.sourceRegex, 'i', requestedPathname(bundle, prerender.pathname))
+      patterns.test(rule.sourceRegex, 'i', pathTriedOn(rule, asked))
     );
   });
+}
+
+/** The paths the rules of `next.config` are tried on for a request of this page. */
+function askedPaths(bundle: ServingBundle, prerender: Prerender): RoutedPaths {
+  return routedPathsIn(bundle.config, requestedPathname(bundle, prerender.pathname));
 }
 
 /** The routes the build put on the edge runtime, by the pathname a prerender names them with. */
@@ -241,8 +221,7 @@ function servableIn(
       generation(prerender) &&
       (!isTemplate(prerender.pathname) || templates.has(prerender.pathname)) &&
       !localePicked(prerender) &&
-      !claimedBeforeFiles(bundle, prerender, patterns) &&
-      headersReproducible(bundle, prerender, patterns)
+      !claimedBeforeFiles(bundle, prerender, patterns)
     );
   };
 }
@@ -294,11 +273,11 @@ function applicableHeaders(
     headers.set(name.toLowerCase(), headerValue(value));
   }
   const matching = { references: bundle.routerReferences, patterns };
-  const pathname = requestedPathname(bundle, prerender.pathname);
+  const asked = askedPaths(bundle, prerender);
   for (const rule of headerPhases(bundle)) {
     const applies = mayHoldForDocument(rule) && (conditional === 'fold' || !isConditional(rule));
     // The matcher a shipped file's stored headers are judged with as well (`shippedFileHeadersOf`).
-    const set = applies ? headersSetAt(rule, pathname, matching) : undefined;
+    const set = applies ? headersSetAt(rule, pathTriedOn(rule, asked), matching) : undefined;
     if (set === undefined) {
       continue;
     }
@@ -314,18 +293,19 @@ function applicableHeaders(
  * navigates away, a `clear-site-data` that empties the browser's storage, a
  * `content-disposition` that downloads the page instead of rendering it.
  *
- * None of those is replayed with a shell (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and for a shell
+ * None of those is recorded with a shell (`SHELL_RESPONSE_HEADER_ALLOWLIST`), and for a shell
  * that is caught at request time: the continuation carries the header, the edge sees it and
  * condemns the route. A document the build finished starts no continuation, so nothing would
- * ever see it — the page would quietly lose the header for as long as the deployment lives.
- * It stays with the Function, which answers it as the application wrote it.
+ * ever see what its render set — the page would quietly lose the header for as long as the
+ * deployment lives. It stays with the Function, which answers it as the application wrote it.
  *
- * A rule with conditions counts here as one without. The edge does judge those per request
- * (`headerRulesFor`), but what it judges them for is a header it may replay, and these are not:
- * the request that meets the condition would be answered without the header and nothing would
- * notice. One rule takes the page off the edge for every request, which is the safe way round
- * for a header whose whole purpose is to change what the response does. Save a rule no document
- * meets: no request the edge answers with this page can be answered with the header.
+ * So does a page that a rule of `next.config` sets one on, with conditions or without. The edge lays
+ * all of a rule on a document (`requestHeaderRulesFor`), but one from before it did lays only what a
+ * shell may be recorded with, and it may be the one that reads this deployment's manifest: the
+ * document would go out without the header, and nothing would notice. One rule takes the page off
+ * the edge for every request, which is the safe way round for a header whose whole purpose is to
+ * change what the response does. Save a rule no document meets: no request the edge answers with
+ * this page can be answered with the header.
  */
 function actsThroughHeaders(
   bundle: ServingBundle,
@@ -417,7 +397,7 @@ export function routeHandlerPrerenders(bundle: ServingBundle): Prerender[] {
  *
  * Not only what the edge serves. What keeps a page off the edge — a rule of `next.config` that
  * claims its path before the filesystem, while a rewrite or a middleware still leads to the page; a
- * header rule the edge cannot judge; a template it cannot reach — is about routing at the edge,
+ * locale only the request decides; a template it cannot reach — is about routing at the edge,
  * and the Function answers the page from its generation all the same. Left unseeded, it had none to
  * answer from: it served the build's document for as long as the deployment lived, and neither
  * `revalidate` nor `revalidatePath` ever reached it.
@@ -501,31 +481,54 @@ export function cacheablePrerenders(
 }
 
 /**
- * Every header rule, in the order Next.js applies them, for the edge to judge on each request —
- * and, for a build whose routing the edge does not reproduce, the rules `next build` writes itself
- * alone (`priority`): the `Service-Worker-Allowed` a service worker registers under, whose pattern
- * names the whole path, base path included, and no locale. Without it the service worker of such
- * an application was refused registration, and never controlled a page (`service-worker`).
+ * Every header rule, in the order Next.js applies them, for the edge to judge on each request. In an
+ * application with `i18n`, one `next build` writes itself says so (`internalMark`), since the router
+ * tries it on another path than the application's: the `Service-Worker-Allowed` a service worker
+ * registers under names the whole path, base path included, and no locale.
  *
  * Each says the phase it came from (`HeaderRule.phase`): Next.js judges a rule ahead of the
  * middleware on the request as the client sent it, and one that runs on a match on the request as
  * it is finally matched, so the edge hands a Function only the first as judged (`aheadOfMiddleware`).
  */
 export function headerRulesOf(bundle: ServingBundle): HeaderRule[] {
-  const reproduced = reproducesDynamicRouting(bundle);
   return phasedHeaderRoutes(bundle).flatMap(({ route, phase }) => {
-    return route.headers === undefined || (!reproduced && route.priority !== true)
+    return route.headers === undefined
       ? []
-      : [{ sourceRegex: route.sourceRegex, ...conditionsOf(route), headers: route.headers, phase }];
+      : [
+          {
+            sourceRegex: route.sourceRegex,
+            ...conditionsOf(route),
+            headers: route.headers,
+            phase,
+            ...internalMark(bundle.config, route),
+          },
+        ];
   });
 }
 
 /**
- * The rules a build the edge does not route folds into its routes' headers (`applicableHeaders`),
- * in the order Next.js applies them: every rule with headers and no condition. The edge judges
- * them against a route's own pathname, as the deployment did, and lays them over the headers of
- * a generation, whose record holds only what its render set. `undefined` for a build whose rules
- * the edge judges on each request (`headerRulesOf`).
+ * What the header rules of a build are judged by on a request (`headerRulesFor`), for a host that
+ * holds the build rather than a manifest of it: the rules, how their `$` references are filled, and
+ * what says which path the router tries each on (`routedPathsOf`).
+ */
+export function judgedHeaderRulesOf(
+  bundle: ServingBundle,
+): Pick<ProjectManifest, 'headerRules' | 'i18n' | 'routerReferences' | 'staticFileAssetPrefix'> {
+  return {
+    headerRules: headerRulesOf(bundle),
+    routerReferences: bundle.routerReferences,
+    i18n: manifestI18nOf(bundle.config),
+    staticFileAssetPrefix: staticFileAssetPrefixOf(bundle),
+  };
+}
+
+/**
+ * The rules of a build with `i18n` that no condition limits, in the order Next.js applies them: what
+ * its routes' headers have folded into them (`applicableHeaders`), for an edge from before a
+ * manifest said the application has `i18n` (`ProjectManifest.i18n`). Such an edge tries no rule on
+ * the path the router would, so it lays these over the headers of a generation, whose record holds
+ * only what its render set; one that reads the field judges every rule on each request
+ * (`judgesEveryHeaderRule`) and leaves these alone. `undefined` for any other build.
  */
 export function foldedHeaderRulesOf(bundle: DeploymentBundle): HeaderRule[] | undefined {
   if (reproducesDynamicRouting(bundle)) {
@@ -534,7 +537,13 @@ export function foldedHeaderRulesOf(bundle: DeploymentBundle): HeaderRule[] | un
   return headerPhases(bundle).flatMap((rule) => {
     return rule.headers === undefined || isConditional(rule)
       ? []
-      : [{ sourceRegex: rule.sourceRegex, headers: rule.headers }];
+      : [
+          {
+            sourceRegex: rule.sourceRegex,
+            headers: rule.headers,
+            ...internalMark(bundle.config, rule),
+          },
+        ];
   });
 }
 
@@ -546,7 +555,51 @@ function conditionsOf(route: Route): Pick<DynamicRoute, 'has' | 'missing'> {
   };
 }
 
-/** A rewrite of `next.config` the edge answers itself, and the file of the build it answers with. */
+/** Redirects and rewrites Next.js evaluates ahead of its dynamic routes, for the edge to stay out of. */
+function reservedRules(
+  bundle: DeploymentBundle,
+  routes: readonly Route[],
+  options: { readonly beforeFiles: boolean; readonly splitAfterFiles?: boolean },
+): ReservedRoute[] {
+  const { beforeFiles, splitAfterFiles = false } = options;
+  return routes.map((route) => {
+    const destination = splitAfterFiles ? dispatchDestination(route) : undefined;
+    return {
+      sourceRegex: route.sourceRegex,
+      ...conditionsOf(route),
+      ...(beforeFiles && { beforeFiles: true as const }),
+      ...(destination !== undefined && { dispatchDestination: destination }),
+      ...internalMark(bundle.config, route),
+    };
+  });
+}
+
+/**
+ * The ones it evaluates ahead of the filesystem, which claim a shipped file and a page alike.
+ *
+ * `servedHere` are the rules the edge answers itself (`edgeServedRewrites`): reserving one would send
+ * the request to the Function, which cannot carry the file. Nor the asset prefix's rewrite, which
+ * lands a file under the prefix on the file the edge finds there itself (`staticFileAssetPrefixOf`),
+ * so it does not claim such a file ahead of the filesystem.
+ */
+function reservedAheadOfFiles(
+  bundle: DeploymentBundle,
+  servedHere: ReadonlySet<Route>,
+): ReservedRoute[] {
+  const prefixed = assetPrefixRewrite(bundle);
+  const claims = beforeFilesPhases(bundle).filter(
+    (route) => !servedHere.has(route) && route !== prefixed,
+  );
+  return reservedRules(bundle, claims, { beforeFiles: true });
+}
+
+/** What `dynamicRouting` gives a manifest beside the tables: what a request's path is read by. */
+interface RoutedSpelling {
+  readonly trailingSlash?: boolean;
+  readonly staticFileTrailingSlash?: boolean;
+  readonly i18n?: ManifestI18n;
+}
+
 /**
  * What the edge needs to pick a dynamic route's class the way Next.js picks the route; for a
  * bundle whose routes are split across app Functions, which Function each route it picks is in;
@@ -556,15 +609,17 @@ function conditionsOf(route: Route): Pick<DynamicRoute, 'has' | 'missing'> {
  * off (`skipTrailingSlashRedirect`), that a shipped file is found by the slash as well: the router
  * finds one so (`routerSpellings`), and `skipTrailingSlashRedirect` leaves only the pages at the
  * build's spelling.
+ *
+ * Of a build with `i18n`, whose dynamic routes are its Function's (`reproducesDynamicRouting`), only
+ * the redirects and the rewrites that claim a path ahead of the filesystem — a page or a file the
+ * edge would answer from storage — and what it takes to try them on the path the router does
+ * (`ProjectManifest.i18n`).
  */
 export function dynamicRouting(
   bundle: DeploymentBundle,
   routeKeys: ReadonlySet<string>,
   patterns: BuildPatternMatcher = nativeBuildPatterns,
-): DynamicRouting & {
-  readonly trailingSlash?: boolean;
-  readonly staticFileTrailingSlash?: boolean;
-} {
+): DynamicRouting & RoutedSpelling {
   const { routing } = bundle;
   const spelled = {
     ...(keepsTrailingSlash(bundle) && { trailingSlash: true }),
@@ -572,20 +627,16 @@ export function dynamicRouting(
       staticFileTrailingSlash: true,
     }),
   };
-  if (!reproducesDynamicRouting(bundle)) {
-    return { ...spelled };
+  const i18n = manifestI18nOf(bundle.config);
+  if (i18n !== undefined) {
+    return { ...spelled, i18n, reservedRoutes: reservedAheadOfFiles(bundle, new Set()) };
   }
   // Next.js's own order, every route kept: a class with no shell that matches first is a request
   // the edge must not serve from the build, and only the whole list says which class is first.
   const membersOf = memberRoutesOf(bundle, {
     edgeRuntime: edgeRuntimeRoutes(bundle),
     isDocument: documentPrerenders(bundle.prerenders, bundle.entrypoints),
-    servable: (prerender) => {
-      return (
-        !claimedBeforeFiles(bundle, prerender, patterns) &&
-        headersReproducible(bundle, prerender, patterns)
-      );
-    },
+    servable: (prerender) => !claimedBeforeFiles(bundle, prerender, patterns),
   });
   // One for each page and one for each page's data, however the build collapsed them.
   const pages = pageRoutes(routing.dynamicRoutes, bundle.config.basePath);
@@ -599,46 +650,20 @@ export function dynamicRouting(
       ...(members !== undefined && { members }),
     };
   });
-  // Redirects and rewrites Next.js evaluates ahead of its dynamic routes — and, for the ones
-  // ahead of the filesystem, of a shipped file too.
-  const reserved = (
-    routes: readonly Route[],
-    beforeFiles: boolean,
-    splitAfterFiles = false,
-  ): ReservedRoute[] => {
-    return routes.map((route) => {
-      const destination = splitAfterFiles ? dispatchDestination(route) : undefined;
-      return {
-        sourceRegex: route.sourceRegex,
-        ...conditionsOf(route),
-        ...(beforeFiles && { beforeFiles: true as const }),
-        ...(destination !== undefined && { dispatchDestination: destination }),
-      };
-    });
-  };
-  // A beforeFiles alias replaces its rule ahead of the filesystem: reserving that rule would
-  // send the request to the Function, which cannot carry the file. An afterFiles reservation only
-  // guards dynamic matching; direct static-file classification and its gate run before it.
   const aliases = edgeServedRewrites(bundle, patterns);
   const servedHere = new Set(aliases.map((served) => served.rule));
-  // The asset prefix's rewrite lands a file under the prefix on the file the edge finds there
-  // itself (`staticFileAssetPrefixOf`), so it does not claim such a file ahead of the filesystem;
-  // every other path under the prefix — a script that is not there, `_next/image` — it still
-  // claims from the dynamic routes, for the router to rewrite.
+  // The asset prefix's rewrite claims every path under the prefix that is no file — a script that
+  // is not there, `_next/image` — from the dynamic routes, for the router to rewrite.
   const prefixed = assetPrefixRewrite(bundle);
+  // An afterFiles reservation only guards dynamic matching; direct static-file classification and
+  // its gate run before it.
   const reservedRoutes: ReservedRoute[] = [
-    ...reserved(
-      routing.beforeMiddleware.filter(
-        (route) => route.status !== undefined || route.destination !== undefined,
-      ),
-      true,
-    ),
-    ...reserved(
-      routing.beforeFiles.filter((route) => !servedHere.has(route) && route !== prefixed),
-      true,
-    ),
-    ...reserved(prefixed === undefined ? [] : [prefixed], false),
-    ...reserved(routing.afterFiles, false, isSplitBundle(bundle)),
+    ...reservedAheadOfFiles(bundle, servedHere),
+    ...reservedRules(bundle, prefixed === undefined ? [] : [prefixed], { beforeFiles: false }),
+    ...reservedRules(bundle, routing.afterFiles, {
+      beforeFiles: false,
+      splitAfterFiles: isSplitBundle(bundle),
+    }),
     ...nextNamespaceRoutes(bundle),
   ];
   // Pathnames Next.js resolves exactly, ahead of its dynamic routes, that have no shell — under

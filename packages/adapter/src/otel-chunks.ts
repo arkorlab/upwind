@@ -27,11 +27,11 @@ import { VENDORED_OTEL_API } from './patches/vendored-otel.ts';
  * provider the application's instrumentation registers is the one every copy reads: one copy
  * answers as the copies did, and is the only one a Function compiles as it starts.
  *
- * Which modules those are is read off the tracer as Turbopack wrote it, before anything is bundled
- * (`tracerApiModules`): its `try` and its `catch`, each the require of one module by its id, then
- * what it takes of the one it got. A module is rewritten only where it is in a chunk's table under
- * that id alone, and carries the key the API keeps its state under — a copy of the API, whole. A
- * build whose tracer reads otherwise, or that Turbopack did not minify, keeps its copies.
+ * Which modules those are is read off the tracer as Turbopack wrote it, before any of them is
+ * rewritten (`tracerApiModules`): its `try` and its `catch`, each the require of one module by its
+ * id, then what it takes of the one it got. A module is rewritten only where it is in a chunk's
+ * table under that id alone, and carries the key the API keeps its state under — a copy of the API,
+ * whole. A build whose tracer reads otherwise, or that Turbopack did not minify, keeps its copies.
  */
 
 /** A module Turbopack wrote for the server, by the path the bundler read it at. */

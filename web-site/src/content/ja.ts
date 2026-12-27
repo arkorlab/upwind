@@ -33,6 +33,7 @@ export const ja = {
   nav: {
     skipToContent: '本文へ',
     docs: 'Docs',
+    community: 'コミュニティ',
     repository: 'GitHub',
     stars: 'スター {count} 件',
     npm: 'npm',

@@ -152,17 +152,17 @@ The same options write the same files, byte for byte.
 
 ### The build
 
-| Option                           | What it does                                                                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--after nothing`                | What each build finds: `nothing`, the last `build`, that and an `edit`, or what a CI job would `restore`.        |
-| `--bundler turbopack\|webpack`   | `upwind build`, or `next build --webpack` with the adapter named in `NEXT_ADAPTER_PATH`.                         |
-| `--runs 3`, `--label x`          | How many builds, and what to call them in the results: by default, the version of `upwind` that ran.             |
-| `--stop-above-mib 12000`         | Ends a build that holds more than this. By default, 85% of the machine's memory.                                 |
-| `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                  |
-| `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.        |
-| `--wrap 'systemd-run --scope …'` | A command to start the build with, such as one that limits its memory.                                           |
-| `--saved`                        | The adapter alone, on a build kept by `saved.ts` (below). `--after build` leaves it what it compiled last time.  |
-| `--split-mib 40`                 | With `--saved`: the adapter as a host configures it that takes several Functions, each of at most this many MiB. |
+| Option                           | What it does                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--after nothing`                | What each build finds: `nothing`, the last `build`, that and an `edit`, or what a CI job would `restore`.                                  |
+| `--bundler turbopack\|webpack`   | `upwind build`, or `next build --webpack` with the adapter named in `NEXT_ADAPTER_PATH`.                                                   |
+| `--runs 3`, `--label x`          | How many builds, and what to call them in the results: by default, the version of `upwind` that ran.                                       |
+| `--stop-above-mib 12000`         | Ends a build that holds more than this. By default, 85% of the machine's memory.                                                           |
+| `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                                            |
+| `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.                                  |
+| `--wrap 'systemd-run --scope …'` | A command to start the build with, such as one that limits its memory.                                                                     |
+| `--saved`                        | The adapter alone, on a build kept by `saved.ts` (below), whichever bundler made it. `--after build` leaves it what it compiled last time. |
+| `--split-mib 40`                 | With `--saved`: the adapter as a host configures it that takes several Functions, each of at most this many MiB.                           |
 
 A build this ends is reported as `stopped by this harness`, which is neither a success nor a failure
 of the build.

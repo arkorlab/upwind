@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { UPWIND_CONFIG_FILES } from '../config-files.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
 import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
@@ -95,8 +96,6 @@ export interface ProjectFacts {
 }
 
 const MANIFEST = 'package.json';
-/** Upwind's configuration files, in the adapter's order: the first that is there is the one read. */
-const UPWIND_CONFIGS = ['upwind.config.ts', 'upwind.jsonc', 'upwind.json'];
 
 /** A dependency's range as the manifest declares it, in either list. */
 function declared(manifest: Readonly<Record<string, unknown>>, name: string): string | undefined {
@@ -241,7 +240,7 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     isApp: here,
   });
   const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
-  const upwindConfig = await firstOf(projectDir, UPWIND_CONFIGS);
+  const upwindConfig = await firstOf(projectDir, UPWIND_CONFIG_FILES);
   const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },

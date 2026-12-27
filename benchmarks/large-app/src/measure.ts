@@ -31,6 +31,7 @@ import { stopOnSignals } from '../../build-comparison/src/lib/process.ts';
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
 import { beforeOf, prepare } from './before.ts';
 import { readOptions } from './generate.ts';
+import { savedBuild } from './saved.ts';
 import { runWatched, type WatchedRun } from './watched.ts';
 
 const MIB = 1024 ** 2;
@@ -110,6 +111,12 @@ function savedCommand(appDir: string, splitMib: string | undefined): Build {
   return { command: [process.execPath, replay, appDir, ...split], env: {} };
 }
 
+/** What compiled the build an application has, told as the adapter tells it (`server-bundler.ts`). */
+export function builtBy(appDir: string): string {
+  const runtime = path.join(appDir, '.next', 'server', 'webpack-runtime.js');
+  return existsSync(runtime) ? 'webpack' : 'turbopack';
+}
+
 /** The JavaScript Next.js wrote for the server, which is what the adapter bundles. */
 function serverJavaScript(appDir: string): { files: number; bytes: number } {
   const root = path.join(appDir, '.next', 'server');
@@ -181,6 +188,8 @@ async function main(): Promise<void> {
   // `.upwind` holds the data of its local database.
   const asked = await readOptions(appDir);
   const after = beforeOf(values.after);
+  if (values.saved) savedBuild(appDir);
+  const bundler = values.saved ? builtBy(appDir) : values.bundler;
   const packages = {
     next: installed(appDir, 'next'),
     upwind: installed(appDir, 'upwind'),
@@ -192,7 +201,7 @@ async function main(): Promise<void> {
   const stopAboveMib = Number(values['stop-above-mib'] ?? Math.floor((os.totalmem() / MIB) * 0.85));
   const { command, env } = values.saved
     ? savedCommand(appDir, values['split-mib'])
-    : buildCommand(appDir, values.bundler);
+    : buildCommand(appDir, bundler);
   const wrapped = [...values.wrap.split(' ').filter((word) => word !== ''), ...command];
   for (let run = 1; run <= Number(values.runs); run += 1) {
     prepare(appDir, after, values.saved);
@@ -223,7 +232,7 @@ async function main(): Promise<void> {
       startedAt,
       outcome,
       after,
-      bundler: values.bundler,
+      bundler,
       saved: values.saved,
       splitMib: values['split-mib'],
       app: asked,
@@ -238,7 +247,7 @@ async function main(): Promise<void> {
     appendFileSync(path.join(out, 'results.jsonl'), `${JSON.stringify(result)}\n`);
     const bundled = Object.values(watched.bundledBytes).reduce((sum, bytes) => sum + bytes, 0);
     process.stdout.write(
-      `${label} ${values.bundler} run ${run}: ${outcome}; ` +
+      `${label} ${bundler} run ${run}: ${outcome}; ` +
         `server JS ${mib(result.server.bytes)} MiB, bundled ${mib(bundled)} MiB; ` +
         `peak RSS ${mib(watched.peak.rssBytes)} MiB (compile ${mib(watched.phasePeak.compile?.rssBytes)}, ` +
         `pages ${mib(watched.phasePeak.pages?.rssBytes)}, adapter ${mib(watched.phasePeak.adapter?.rssBytes)}); ` +

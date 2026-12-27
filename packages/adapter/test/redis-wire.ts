@@ -2,9 +2,9 @@ import { createServer, type Server, type Socket } from 'node:net';
 
 /**
  * A Redis server as far as a suite's commands need one: `HELLO`, with which a client asks for
- * RESP3, `PING`, `SELECT` of the 16 databases there are, and `SET` and `GET` of one set of strings;
- * anything else is answered `OK`. What each connection asked is recorded, and which connection
- * asked it, so a suite can tell which requests shared one.
+ * RESP3, `PING`, `SELECT` of the 16 databases there are, `SET` and `GET` of one set of strings, and
+ * `CLUSTER SLOTS`, all of which are its own; anything else is answered `OK`. What each connection
+ * asked is recorded, and which connection asked it, so a suite can tell which requests shared one.
  */
 
 const CRLF = '\r\n';
@@ -57,6 +57,13 @@ export async function startRedisWire(port = 0): Promise<RedisWire> {
   const strings = new Map<string, string>();
   const sockets = new Set<Socket>();
   let connections = 0;
+  let listening = port;
+
+  /** A list of one entry: the slots from the first to the last, and the server that has them. */
+  function slots(): string {
+    const node = `*3${CRLF}${bulk('127.0.0.1')}:${String(listening)}${CRLF}${bulk('node')}`;
+    return `*1${CRLF}*3${CRLF}:0${CRLF}:16383${CRLF}${node}`;
+  }
 
   function answer([name = '', key = '', value = '']: readonly string[]): string {
     switch (name) {
@@ -75,6 +82,9 @@ export async function startRedisWire(port = 0): Promise<RedisWire> {
       }
       case 'GET': {
         return bulk(strings.get(key) ?? '');
+      }
+      case 'CLUSTER': {
+        return key.toUpperCase() === 'SLOTS' ? slots() : bulk('cluster_state:ok');
       }
       default: {
         return `+OK${CRLF}`;
@@ -108,8 +118,9 @@ export async function startRedisWire(port = 0): Promise<RedisWire> {
   });
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('no port');
+  listening = address.port;
   return {
-    port: address.port,
+    port: listening,
     commands,
     strings,
     sockets,

@@ -31,7 +31,7 @@ function refuseAncestor(projectDir: string, distDir: string): void {
   }
 }
 
-/** The project's directory whose every file the deployment serves, as Next.js's own server does. */
+/** The project's directory whose files the deployment serves: those Next.js's own server sends. */
 export const PUBLIC_DIR = 'public';
 
 /** The path `file` really has, its case included; what of it does not exist yet is kept as given. */
@@ -46,9 +46,9 @@ function realPath(file: string): string {
 
 /**
  * Refuse a build written where its files would be served: in `public/`, however the two are spelled
- * or linked. What is served there is every file, so the build's own would be — its server code, and
- * the keys Server Actions are encrypted and draft mode is signed with (GHSA-rq6j-fh97-5944). Next.js
- * refuses `public` as it is spelled, and from 16.5.2 wherever the path resolves to it.
+ * or linked. The files there are served, so the build's own would be: its server code, and the keys
+ * Server Actions are encrypted and draft mode is signed with (GHSA-rq6j-fh97-5944). Next.js refuses
+ * `public` as it is spelled, and from 16.5.2 wherever the path resolves to it.
  *
  * Not the legacy `static/`, which Next.js refuses with it: a deployment serves nothing from there.
  */
@@ -60,19 +60,25 @@ export function refusePublicDistDir(projectDir: string, distDir: string): void {
     beneath(realPath(publicDir), realPath(dist)) !== undefined
   ) {
     throw new AuditError(
-      `@stayingupwind/adapter: distDir must not be ${PUBLIC_DIR}/ or inside it, where every file is served: the build's server code and its keys would be public. Set distDir to a directory outside ${PUBLIC_DIR}/, and remove from ${PUBLIC_DIR}/ what an earlier build wrote there: ${dist}`,
+      `@stayingupwind/adapter: distDir must not be ${PUBLIC_DIR}/ or inside it, whose files are served: the build's server code and its keys would be public. Set distDir to a directory outside ${PUBLIC_DIR}/, and remove from ${PUBLIC_DIR}/ what an earlier build wrote there: ${dist}`,
     );
   }
 }
 
 /**
  * The files of a build that hold its keys: the one Server Actions are encrypted with, in the
- * manifest of them and in the build's cache, and draft mode's, likewise — which the 16.6 canaries
- * also write to a file of their own, `server/preview-props.json`.
+ * manifest of them and in the build's cache, and draft mode's, likewise, which newer releases also
+ * write to a file of their own (`server/preview-props.json`: 16.5.3 does, 16.2.0 does not). Both are
+ * in `middleware-manifest.json` too, in the environment of each function on the edge runtime, and
+ * Turbopack writes one beside each of those functions as well.
+ *
+ * A bundler's cache in the build has been given them as well, under names that say nothing
+ * (webpack's `index.pack`). It is never without the files above, and they refuse the build.
  */
 const KEY_FILES: ReadonlySet<string> = new Set([
   '.previewinfo',
   '.rscinfo',
+  'middleware-manifest.json',
   'prerender-manifest.json',
   'preview-props.json',
   'server-reference-manifest.js',

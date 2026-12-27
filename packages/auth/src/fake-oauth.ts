@@ -6,6 +6,7 @@ import { authorizePage } from './authorize-page.ts';
 import { type Identity, readCode, signCode } from './code.ts';
 import { DEV_PROVIDER_ID } from './dev-provider.ts';
 import { isLocalDevelopment } from './environment.ts';
+import { isLocalRequest } from './local-request.ts';
 import { overrideProviders } from './override-providers.ts';
 
 /**
@@ -31,6 +32,10 @@ import { overrideProviders } from './override-providers.ts';
  * the plugin refuses again here — once in the override, once in the endpoint. Two checks of the same
  * fact, because the cost of them is nothing and the cost of being wrong is an application whose
  * sign-in page hands out sessions to anybody who types an address into it.
+ *
+ * **Nor for anybody but the developer.** The endpoint is the only thing that issues an identity, and
+ * it issues one to a request for a name that is this machine's own (`local-request.ts`): a listener
+ * on loopback is also where a tunnel ends, and what a rebound name leads a browser to.
  */
 
 /** The plugin's name, as Better Auth and anything reading a plugin list sees it. */
@@ -169,6 +174,13 @@ export function fakeOAuth(): BetterAuthPlugin {
           // somewhere — the origin to come back to, the query the form filled in — so there is
           // nothing here to answer with, and `new URL('')` would make that a `TypeError` instead
           // of an answer.
+          return notFound();
+        }
+        if (!isLocalRequest(c.request.headers)) {
+          // Said in the terminal and not in the answer: whoever is asking may not be the developer.
+          c.context.logger.warn(
+            `upwind: the stand-in sign-in page answers only under localhost, a loopback address or the --hostname of \`upwind dev\`, and was asked for under ${JSON.stringify(c.request.headers.get('x-forwarded-host') ?? c.request.headers.get('host'))}`,
+          );
           return notFound();
         }
         const url = new URL(c.request.url);

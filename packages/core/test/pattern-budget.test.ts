@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { matcherHolds } from '../src/paas/payload-matcher.ts';
-import { anyConditionHolds } from '../src/request/conditions.ts';
+import { anyConditionHolds, conditionsHold } from '../src/request/conditions.ts';
 import {
   budgetPatterns,
   createPatternBudget,
@@ -232,5 +232,46 @@ describe('a request allowance for routing patterns', () => {
     expect(asked).toStrictEqual([false, false, false, false]);
     // With most of the allowance left for the rest of the request's rules.
     expect(current.remaining).toBeGreaterThan(createPatternBudget().remaining / 2);
+  });
+
+  /**
+   * As the router of the application's Function looks for it, whose answer the edge's has to be: a
+   * value it was not looked for in was read as one without it, for a header made long enough.
+   */
+  it('looks for a condition’s pattern inside a value of any length', () => {
+    const url = new URL('https://app.example.test/page');
+    const inside = { type: 'header' as const, key: 'x-flag', value: 'needle' };
+    const headers = new Headers({ 'x-flag': `${'a'.repeat(5000)}needle` });
+
+    expect(conditionsHold({ has: [inside] }, url, headers)).toBe(true);
+    expect(conditionsHold({ missing: [inside] }, url, headers)).toBe(false);
+  });
+
+  it('reads a value too long to look in as neither', () => {
+    const url = new URL('https://app.example.test/page');
+    const costly = { type: 'header' as const, key: 'x-flag', value: 'a+b' };
+    const headers = new Headers({ 'x-flag': `${'a'.repeat(5000)}c` });
+
+    expect(() => conditionsHold({ has: [costly] }, url, headers)).toThrow(
+      PatternBudgetExceededError,
+    );
+    expect(() => conditionsHold({ missing: [costly] }, url, headers)).toThrow(
+      PatternBudgetExceededError,
+    );
+  });
+
+  /** A build from before the adapter closed a rule's patterns has its Function take it for a match. */
+  it('reads the text of a pattern closed at both ends as neither', () => {
+    const url = new URL('https://app.example.test/page');
+    const closed = { type: 'header' as const, key: 'x-flag', value: '^on$' };
+    const headers = new Headers({ 'x-flag': '^on$' });
+
+    expect(() => conditionsHold({ has: [closed] }, url, headers)).toThrow(
+      PatternBudgetExceededError,
+    );
+    expect(() => conditionsHold({ missing: [closed] }, url, headers)).toThrow(
+      PatternBudgetExceededError,
+    );
+    expect(anyConditionHolds([closed], url, headers)).toBe(true);
   });
 });

@@ -3,8 +3,8 @@ import { createId } from '@stayingupwind/core/util';
 
 import { detailOf, type Logger } from '../logger.ts';
 import type { BlobStore } from './io.ts';
+import { queueDeletions } from './release.ts';
 import { REPAIR_PIN_PREFIX } from './repair-jobs.ts';
-import { queueDeletions } from './retention.ts';
 import { deleteMeta, readMeta, readScope, writeMeta } from './state.ts';
 
 /** An upload must be adopted within an hour; after that, only an existing reference keeps it. */

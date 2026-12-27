@@ -187,7 +187,11 @@ function prune(directory: string, shelf: Shelf, now: number): void {
   // worktree starts from the checkout that compiled something last (`worktree-files.ts`).
   const { atime, mtime } = statSync(directory);
   for (const { at } of expired) discard(at);
-  utimesSync(directory, atime, mtime);
+  try {
+    utimesSync(directory, atime, mtime);
+  } catch {
+    // Not to be written to, as nothing in it was to be removed: what it holds is read all the same.
+  }
 }
 
 function read(file: string, key: string): Entry | undefined {
