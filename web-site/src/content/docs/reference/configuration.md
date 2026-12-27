@@ -182,13 +182,16 @@ A secret is refused if:
 
 Each entry of `bindings` refers to a resource that is already on the account. A deploy binds it to every Function and never creates, changes or deletes it. Each kind takes only the identifiers that Cloudflare's Workers API takes for it, and any other key is an error, so a Wrangler entry cannot be passed through as it is.
 
-| `type`                 | Fields                                                                                 |
-| ---------------------- | -------------------------------------------------------------------------------------- |
-| `hyperdrive`           | `id`: 32 lowercase hexadecimal digits                                                  |
-| `service`              | `service`: a Worker name; `entrypoint`: an exported name, optional                     |
-| `durable-object`       | `className`: the class another Worker exports; `scriptName`: that Worker's name        |
-| `secrets-store-secret` | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-` |
-| `images`               | none                                                                                   |
+| `type`                                 | Fields                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `kv` :badge[Next release]{tone="next"} | `id`: 32 lowercase hexadecimal digits                                                     |
+| `r2` :badge[Next release]{tone="next"} | `bucket`: a bucket's name; `jurisdiction`: the one it was made in, such as `eu`, optional |
+| `d1` :badge[Next release]{tone="next"} | `id`: a UUID, in lowercase                                                                |
+| `hyperdrive`                           | `id`: 32 lowercase hexadecimal digits                                                     |
+| `service`                              | `service`: a Worker name; `entrypoint`: an exported name, optional                        |
+| `durable-object`                       | `className`: the class another Worker exports; `scriptName`: that Worker's name           |
+| `secrets-store-secret`                 | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-`    |
+| `images`                               | none                                                                                      |
 
 [Deploy to Cloudflare](/docs/deploy/cloudflare#resources-already-on-your-account) says what a deploy checks, the permissions it needs, and what is not supported yet.
 

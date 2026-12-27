@@ -355,6 +355,7 @@ export async function putLarge(key: string, data: Uint8Array, contentType: strin
 ## ローカルでの動作
 
 - **バケットは `UPWIND_R2` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動してもオブジェクトは残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いたバケットも使えます。** :badge[次のリリース]{tone="next"} `deploy.storage` と `deploy.bindings` の R2 バケットは、`UPWIND_R2` の代わりに、それぞれの名前でローカルにバインドされます。最初の 1 つが `UPWIND_R2` のオブジェクトを引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **API は同じです。** 条件や範囲を指定した読み取り、メタデータ、区切り文字付きの `list`、マルチパートアップロードはデプロイ先と同じように動作し、R2 が拒否するものはローカルランタイムも拒否します（[制限](#limits)を参照）。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行すると、ストレージは使えません。ビルド前に開発サーバーを停止してください。
 - **`next dev` や `next build` の直接実行、テストランナーではバケットが使えません。** デフォルトエクスポートは `` `blob` found no storage published in this run, so there is no R2 bucket to reach: … `` という例外を投げます。

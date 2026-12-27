@@ -354,6 +354,7 @@ export default async function Posts() {
 ## Locally
 
 - **One database, `UPWIND_D1`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Rows survive restarts. Delete `.upwind/` to start from empty.
+- **Or the databases you name.** :badge[Next release]{tone="next"} Each D1 database of `deploy.storage` and `deploy.bindings` is bound locally under its own name, in place of `UPWIND_D1`, and the first keeps the rows that one had. See [Two databases in one project](/docs/storage/overview#two-databases-in-one-project).
 - **Same engine as deployed.** The local runtime is the one Cloudflare's Workers run on, at the compatibility date the adapter builds Functions against.
 - **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage, and a page that reads the database while it prerenders fails the build. Stop the dev server before building.
 - **Prerendering reads it.** `generateStaticParams` and any statically rendered page read your local rows during `upwind build`, in one prerendering process. See [Storage during a build](/docs/storage/overview#storage-during-a-build).
@@ -430,13 +431,13 @@ With 0.9.0, use `ioredis`, or `redis` 5.8 or earlier with a client made inside e
 
 Upwind adds no limit of its own to queries: statement size, result size, database size and the number of databases are Cloudflare's D1 limits, which depend on your plan. See [Cloudflare's D1 documentation](https://developers.cloudflare.com/d1/). What Upwind does add:
 
-| Limit                             | Value                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| Local databases                   | One, `UPWIND_D1`. Additional names in `deploy.storage` are not published locally. |
-| Processes using local storage     | One per project at a time.                                                        |
-| Local storage start-up            | 20 seconds, after which the run publishes no storage and says so.                 |
-| Binding names in `deploy.storage` | `^[A-Za-z_$][\w$]{0,63}$`.                                                        |
-| D1 database name on the account   | At most 63 characters: longer names are shortened and suffixed with a hash.       |
+| Limit                             | Value                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Local databases                   | One, `UPWIND_D1`, :badge[Next release]{tone="next"} or those you name. With 0.9.0, names in `deploy.storage` are not published locally. |
+| Processes using local storage     | One per project at a time.                                                                                                              |
+| Local storage start-up            | 20 seconds, after which the run publishes no storage and says so.                                                                       |
+| Binding names in `deploy.storage` | `^[A-Za-z_$][\w$]{0,63}$`.                                                                                                              |
+| D1 database name on the account   | At most 63 characters: longer names are shortened and suffixed with a hash.                                                             |
 
 ## Troubleshooting
 
