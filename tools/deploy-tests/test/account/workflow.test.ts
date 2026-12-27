@@ -94,6 +94,6 @@ describe('the workflow that deploys to an account', () => {
     const scripts = text.split('\n').filter((line) => /^ +(?:run|if): .*\$\{\{ inputs/u.test(line));
 
     expect(scripts).toStrictEqual([]);
-    expect(text.match(/\$\{\{ inputs\.\w+ \}\}/gu)).toHaveLength(6);
+    expect(text.match(/\$\{\{ inputs\.\w+ \}\}/gu)).toHaveLength(7);
   });
 });
