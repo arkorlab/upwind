@@ -20,8 +20,10 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright-core';
 
+import { wallOf } from '../src/brand/upwind/card.ts';
 import { THEME_CHANGED, THEME_STORAGE_KEY } from '../src/components/docs/theme.ts';
 import { CHECK_COPY } from '../src/content/check.ts';
+import { PEOPLE } from '../src/content/community.ts';
 import { docsChrome } from '../src/lib/docs/chrome.ts';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1087,6 +1089,42 @@ async function run(origin) {
           }
         }),
     );
+
+    // 19: a card stands on no page, so a broken one is first seen by whoever a link was sent to. This
+    // one was once left out of the build: a Function drew it instead, without the fonts, and said 500.
+    for (const locale of LOCALES) {
+      await check(`${locale}: a link to the community page unfurls into the people on it`, () =>
+        on(`/${locale}/community`, 1280, async (page) => {
+          const { bytes, ...card } = await page.evaluate(
+            async (places) => {
+              const { content } = document.querySelector('meta[property="og:image"]');
+              const { pathname } = new URL(content);
+              const file = await (await fetch(pathname)).blob();
+              const picture = await createImageBitmap(file);
+              const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+              context.drawImage(picture, 0, 0);
+              return {
+                bytes: file.size,
+                pathname,
+                size: [picture.width, picture.height],
+                bare: places.filter(({ x, y, side }) => {
+                  const { data } = context.getImageData(x, y, side, side);
+                  return new Set(new Uint32Array(data.buffer)).size === 1;
+                }),
+              };
+            },
+            wallOf(PEOPLE.length + 1, 1200, 630),
+          );
+          assert.deepEqual(card, {
+            pathname: `${locale === 'ja' ? '/ja' : ''}/community/opengraph-image`,
+            size: [1200, 630],
+            bare: [],
+          });
+          // WhatsApp asks for less than 600 KB, the least of the apps a link is posted in.
+          assert.ok(bytes < 600_000, `the card weighs ${bytes} bytes`);
+        }),
+      );
+    }
   } finally {
     await browser.close();
   }

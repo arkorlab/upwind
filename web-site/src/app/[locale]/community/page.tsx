@@ -299,7 +299,8 @@ export async function generateMetadata(props: {
     title: meta.title,
     description: meta.description,
     siteName: site.siteName,
-    imageAlt: site.ogImageAlt,
+    imagePath: `${COMMUNITY_PATH}/opengraph-image`,
+    imageAlt: meta.imageAlt,
   });
 }
 

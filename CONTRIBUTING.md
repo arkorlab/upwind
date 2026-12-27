@@ -19,8 +19,9 @@ Function. Please open an issue before writing one of those, so the shape can be 
 
 When your pull request is merged, or a bug you reported is fixed, you are added to
 [the community page](https://upwind.surf/community): your name and picture as they are public on
-GitHub, and one line about what you did. If you would rather not be listed, feel free to say so in the
-pull request or the issue, or to reach out on [Discord](https://discord.gg/CvcmbJRmD7) at any time.
+GitHub, and one line about what you did. Your picture also appears in the preview image shown when
+somebody shares a link to the page. If you would rather not be listed, feel free to say so in the pull
+request or the issue, or to reach out on [Discord](https://discord.gg/CvcmbJRmD7) at any time.
 
 ## Repo layout
 

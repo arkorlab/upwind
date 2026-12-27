@@ -12,7 +12,7 @@
  * the ripples; `--print` draws it with one of Hokusai's prints instead, and is for the few releases
  * that should stop somebody scrolling.
  *
- * The Open Graph card is not here: the site draws its own, `src/app/[locale]/opengraph-image.tsx`.
+ * The Open Graph cards are not here: the site's build draws them, `src/lib/share-card.ts`.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
