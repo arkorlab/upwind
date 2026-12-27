@@ -39,7 +39,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時には動作確認済みのものだけを許可します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **ほかのサーバーへのリクエスト**。`fetch` のほか、多くのパッケージが使う `node:http` と `node:https` でも送れます。:badge[次のリリース]{tone="next"} リダイレクト、タイムアウト、アップロード、圧縮されたレスポンス、Cookie の扱いは Node.js と同じです。Stripe、OpenAI、Google、AWS のクライアントや、`axios`、`node-fetch`、`undici`、`got`（14 以降）は、そのまま動きます。`ws` で、ほかのサーバーの WebSocket に接続することもできます。
-- **TCP 接続**。`node:net` と `node:tls` で開けます。:badge[次のリリース]{tone="next"} [PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
+- **TCP 接続**。`node:net` と `node:tls` で開けます。:badge[次のリリース]{tone="next"} [PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。[`ssh2`](#ssh-connections-with-ssh2) を使った SSH 接続もできます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
 - **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。:badge[次のリリース]{tone="next"} `path.resolve` に渡した相対パスも、`node:fs` と同じくここを起点に解決します。
@@ -180,7 +180,7 @@ Node Container 用の成果物には Containers を実行できるホストが�
 
 [`ssh2`](https://github.com/mscdex/ssh2) と、`ssh2` を使って接続する `ssh2-sftp-client` や `node-ssh` などのパッケージは、Workers でそのまま動きます。`ssh2` の 2 つのネイティブアドオンは処理を速くするためのもので、なくても動作します。パッケージマネージャーがコンパイルしたかどうかにかかわらず、ビルドはアドオンを含めません。
 
-- **接続は、使うリクエストの処理中に開いてください。** リクエストが終わると接続も閉じます。モジュールスコープに置いたクライアントは、次のリクエストで失敗します。
+- **接続は、使うリクエストの処理中に開いてください。** リクエストが終わると接続も閉じます。モジュールスコープに置いたクライアントは、次のリクエストでは `No response from server`、それ以降は `Not connected` で失敗します。
 - **接続先には公開アドレスが必要です。** Cloudflare は[プライベートアドレスと Cloudflare 自身のアドレスへの接続を拒否します](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。プライベートネットワークのサーバーに接続する場合は、[Node.js 向けにビルド](/docs/deploy/node)し、そのネットワークに届く場所でアプリを動かしてください。
 - **使えないもの：** 接続を待ち受ける ssh2 の `Server`（`listen()` はエラーになりませんが、接続は届きません）、起動中の SSH エージェント（`agent`）、ChaCha20-Poly1305 と ML-KEM。最後の 2 つは Workers で使えないため、ssh2 は別の暗号と鍵交換で接続します。サーバーがほかの方式を許可していなければ、接続は `Handshake failed: no matching C->S cipher` または `no matching key exchange algorithm` で失敗します。
 - **対応するリリース：** `ssh2` 1.x と 2.x。
