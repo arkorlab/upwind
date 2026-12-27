@@ -108,7 +108,7 @@ The same options write the same files, byte for byte.
 | `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                  |
 | `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.        |
 | `--wrap 'systemd-run --scope …'` | A command to start the build with, such as one that limits its memory.                                           |
-| `--saved`                        | The adapter alone, on a build kept by `saved.ts` (below).                                                        |
+| `--saved`                        | The adapter alone, on a build kept by `saved.ts` (below), whichever bundler made it.                             |
 | `--split-mib 40`                 | With `--saved`: the adapter as a host configures it that takes several Functions, each of at most this many MiB. |
 
 A build this ends is reported as `stopped by this harness`, which is neither a success nor a failure

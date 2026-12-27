@@ -46,7 +46,7 @@ export const APP_OPTIONS = {
 
 type Values = { readonly [name in keyof typeof APP_OPTIONS]?: string | undefined };
 
-function wholeNumber(name: string, value: string): number {
+export function wholeNumber(name: string, value: string): number {
   const number = Number(value);
   const least = AT_LEAST_ONE.has(name) ? 1 : 0;
   if (!Number.isInteger(number) || number < least || value.trim() === '') {

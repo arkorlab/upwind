@@ -7,15 +7,12 @@
  * `--split-mib` has the adapter split the routes into Functions of that size, as a host that can
  * route to several configures it to (`functions.split`).
  */
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { deserialize } from 'node:v8';
 
-import { HANDED_FILE } from './generate.ts';
-import { DEPLOYMENT } from './saved.ts';
+import { DEPLOYMENT, savedBuild } from './saved.ts';
 
 interface AdapterModule {
   readonly default: Adapter;
@@ -38,16 +35,7 @@ const { values, positionals } = parseArgs({
 const app = path.resolve(positionals[0] ?? '.');
 const require = createRequire(path.join(app, 'package.json'));
 const file = path.resolve(values.adapter ?? require.resolve('@stayingupwind/adapter'));
-const handed = deserialize(readFileSync(path.join(app, HANDED_FILE))) as {
-  readonly projectDir: string;
-  readonly config: unknown;
-};
-// Every path in it is absolute. In a copy of the application, the adapter would read the build of the
-// one it was copied from, and write over what that one has in `.arkor`.
-const built = handed.projectDir;
-if (!existsSync(built) || realpathSync(built) !== realpathSync(app)) {
-  throw new Error(`${app} holds a build of ${built}: save one of its own`);
-}
+const handed = savedBuild(app);
 
 process.chdir(app);
 // What `upwind build` sets for the adapter, but for what it measures itself.

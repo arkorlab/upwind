@@ -10,7 +10,7 @@ import { deserialize, serialize } from 'node:v8';
 
 import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
 import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
-import { outcomeOf } from '../src/measure.ts';
+import { builtBy, outcomeOf } from '../src/measure.ts';
 import { appOptions, serverModules } from '../src/options.ts';
 import { enlarge } from '../src/saved.ts';
 import { type Measured, rows, spread } from '../src/table.ts';
@@ -28,6 +28,12 @@ const SMALL: AppOptions = {
   moduleKib: 4,
 };
 const MIB = 1024 ** 2;
+
+/** Runs one of the commands to its end. */
+function runCommand(name: 'measure' | 'replay' | 'saved', ...args: string[]) {
+  const file = path.join(import.meta.dirname, '../src', `${name}.ts`);
+  return spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', timeout: 20_000 });
+}
 
 let directory: string;
 
@@ -199,11 +205,7 @@ describe('a measurement', () => {
     const database = path.join(project, '.upwind', 'database');
     await mkdir(path.dirname(database), { recursive: true });
     await writeFile(database, 'rows');
-    const { status, stderr } = spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, '../src/measure.ts'), project, '--out', `${project}-results`],
-      { encoding: 'utf8' },
-    );
+    const { status, stderr } = runCommand('measure', project, '--out', `${project}-results`);
     assert.equal(status, 1);
     assert.match(stderr, /has no large-app\.json: it is not an application generate\.ts wrote/u);
     assert.equal(await readFile(database, 'utf8'), 'rows');
@@ -369,6 +371,56 @@ describe('a saved build', () => {
     );
   });
 
+  it("is made larger in a directory of any name, a route's and a quote in it", async () => {
+    const { app, handed } = await saved('r0000 "own"');
+    const out = path.join(directory, 'r0000 \\ "larger"');
+    enlarge(app, out, 2);
+    const made = deserialize(await readFile(path.join(out, HANDED_FILE))) as typeof handed;
+    assert.deepEqual(made, {
+      projectDir: out,
+      outputs: {
+        appPages: ['r0000', 'k1r0000'].map((name) => ({
+          pathname: `/${name}`,
+          filePath: `${out}/.next/server/app/${name}/page.js`,
+        })),
+      },
+    });
+  });
+
+  it('is made larger by a number of routes, and once', async () => {
+    const { app } = await saved('counted');
+    const out = path.join(directory, 'counted-larger');
+    for (const routes of [[], ['--routes', 'many'], ['--routes', 'Infinity']]) {
+      const { status, stderr } = runCommand('saved', 'enlarge', app, out, ...routes);
+      assert.equal(status, 1);
+      assert.match(stderr, /--routes takes a whole number from 0/u);
+    }
+    // Which finds no directory that those left behind.
+    enlarge(app, out, 2);
+    const chunk = path.join(out, '.next', 'server', 'chunks/ssr/app_k1r0000_page.js');
+    const written = await readFile(chunk, 'utf8');
+    assert.throws(() => enlarge(out, `${out}-again`, 3), /was made larger already/u);
+    assert.equal(await readFile(chunk, 'utf8'), written);
+  });
+
+  it('is not kept of a project that was not generated', async () => {
+    const project = path.join(directory, 'somebodys');
+    const built = path.join(project, '.next', 'BUILD_ID');
+    await mkdir(path.dirname(built), { recursive: true });
+    await writeFile(built, 'theirs');
+    const { status, stderr } = runCommand('saved', 'save', project);
+    assert.equal(status, 1);
+    assert.match(stderr, /has no large-app\.json: it is not an application generate\.ts wrote/u);
+    assert.equal(await readFile(built, 'utf8'), 'theirs');
+  });
+
+  it('is measured under the name of the bundler that made it', async () => {
+    const { app, server } = await saved('bundled');
+    assert.equal(builtBy(app), 'turbopack');
+    await writeFile(path.join(server, 'webpack-runtime.js'), '');
+    assert.equal(builtBy(app), 'webpack');
+  });
+
   it('is not one to measure where making it larger did not end', async () => {
     const { app, server } = await saved('odd');
     await writeFile(path.join(server, PAGE), 'exports.page = 7;\n');
@@ -382,13 +434,17 @@ describe('a saved build', () => {
     const { app } = await saved('original');
     const copy = path.join(directory, 'copy');
     await cp(app, copy, { recursive: true });
-    const { status, stderr } = spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, '../src/replay.ts'), copy, '--adapter', 'none'],
-      { encoding: 'utf8' },
-    );
-    assert.equal(status, 1);
-    assert.match(stderr, /copy holds a build of .*original: save one of its own/u);
+    const database = path.join(copy, '.upwind', 'database');
+    await mkdir(path.dirname(database));
+    await writeFile(database, 'rows');
+    for (const { status, stderr } of [
+      runCommand('replay', copy, '--adapter', 'none'),
+      runCommand('measure', copy, '--saved', '--out', `${copy}-results`),
+    ]) {
+      assert.equal(status, 1);
+      assert.match(stderr, /copy holds a build of .*original: save one of its own/u);
+    }
+    assert.equal(await readFile(database, 'utf8'), 'rows');
   });
 
   it('goes with the build it was kept of', async () => {
