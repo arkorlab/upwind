@@ -2,10 +2,12 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { readRecords } from './account/records.ts';
 import { fails, judge } from './judge.ts';
 import { populationOf } from './population.ts';
 import { type JestSuite, jestSuite, listedSuites } from './results.ts';
 import { isNodeLine, REVIEWED } from './reviewed.ts';
+import { isCompared, isLocal, targetOf, TARGET_ENV } from './target.ts';
 import { describe, laneOf, type ShardVerdict, shardFails } from './verdicts.ts';
 
 /**
@@ -17,6 +19,10 @@ import { describe, laneOf, type ShardVerdict, shardFails } from './verdicts.ts';
  * left no result, or a runner that did not finish: one that wrote no exit code beside the results
  * (`runner-exit-code.txt`), stopped at its step's time limit or never started.
  *
+ * Another adapter's shard (`target.ts`) is judged the same way, and its failures are results: they do
+ * not fail it. The suites it had no application for, from the deploy hooks' records (`--records`), are
+ * named in the verdict.
+ *
  * Where it ran, from the environment: the target (`TARGET`), the Node.js of its lane where it has one
  * (`NODE`), the shard (`SHARD`), the commit of Next.js (`NEXT_COMMIT`), and which suites the run
  * took (`POPULATION`, `population.ts`). The reviewed cases are read the same in either population.
@@ -25,6 +31,7 @@ const { values } = parseArgs({
   options: {
     'next-dir': { type: 'string' },
     results: { type: 'string' },
+    records: { type: 'string' },
   },
 });
 const nextDir = values['next-dir'];
@@ -41,11 +48,9 @@ function required(name: string): string {
   return value;
 }
 
-const target = required('TARGET');
-if (target !== 'cloudflare' && target !== 'node') {
-  throw new Error(
-    `judge-results: TARGET is one of this machine's, cloudflare or node, not ${target}`,
-  );
+const target = targetOf({ [TARGET_ENV]: required('TARGET') });
+if (!isLocal(target)) {
+  throw new Error(`judge-results: TARGET is one of this machine's, not ${target}`);
 }
 // The lane's Node.js, where the run names one: a major version, as the plan's matrix has it.
 const nodeAsked = process.env['NODE'];
@@ -104,6 +109,10 @@ const verdict: ShardVerdict = {
   shard,
   runnerFinished: existsSync(path.join(resultsDir, 'runner-exit-code.txt')),
   ended: endedByWatchdog(),
+  ...(isCompared(target) &&
+    values.records !== undefined && {
+      stopped: readRecords(values.records, new Set(listed)).stopped,
+    }),
   ...(population === 'skipped' && { population }),
 };
 writeFileSync(path.join(resultsDir, 'verdict.json'), `${JSON.stringify(verdict, undefined, 2)}\n`);

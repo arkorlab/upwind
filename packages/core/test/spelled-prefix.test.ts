@@ -153,6 +153,20 @@ describe('files listed by their request names', () => {
     expect(staticFileKey(manifest, '/%61ssets/_next/static/chunks/%5Bslug%5D.js')).toBeUndefined();
   });
 
+  it('escapes the file name while retaining the literal asset prefix', () => {
+    const chunk = '/%40a/_next/static/chunks/%40slot.js';
+    const manifest = {
+      ...shipping([chunk], { basePath: '/%40a/_next/site' }),
+      staticFileAssetPrefix: { basePath: '/%40a/_next/site', assetPrefix: '/%40a' },
+      schemaVersion: 7 as const,
+      staticFileRequestKeys: true as const,
+    };
+
+    expect(staticFileKey(manifest, chunk)).toBe(chunk);
+    expect(staticFileKey(manifest, '/@a/_next/static/chunks/@slot.js')).toBeUndefined();
+    expect(staticFileKey(manifest, '/@a/_next/static/chunks/%40slot.js')).toBeUndefined();
+  });
+
   it('retains literal percent names and a prefix past ASCII', () => {
     const bracketed = '/資産/_next/static/chunks/[slug].js';
     const percent = '/資産/_next/static/chunks/%5Bslug%5D.js';

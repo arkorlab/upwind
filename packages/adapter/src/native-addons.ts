@@ -1,5 +1,10 @@
 import { jsLiteral } from './codegen.ts';
-import { AuditError, auditFunction, type FunctionDependencies } from './dependencies.ts';
+import {
+  AuditError,
+  auditFunction,
+  type FunctionDependencies,
+  type FunctionWeight,
+} from './dependencies.ts';
 
 /** Next.js's existing per-entry trace; no package discovery or native module loading. */
 export interface NativeAddonEntryTrace {
@@ -19,7 +24,11 @@ function label(value: string): string {
   return jsLiteral(shortened);
 }
 
-/** Add bounded trace context to a refusal; a native asset alone is not proof it was invoked. */
+/**
+ * Add bounded trace context to a refusal; a native asset alone is not proof it was invoked. The
+ * names are shown `/`-separated, as every name the adapter itself holds them by is: a trace
+ * written on Windows names them with `\`, the separator of the machine that wrote it.
+ */
 export function nativeAddonAuditError(
   error: AuditError,
   traces: readonly NativeAddonEntryTrace[],
@@ -28,7 +37,7 @@ export function nativeAddonAuditError(
     .map((entry) => {
       const files = Object.entries(entry.assets)
         .filter(([, file]) => file.endsWith('.node'))
-        .map(([name]) => name)
+        .map(([name]) => name.replaceAll('\\', '/'))
         .toSorted((left, right) => left.localeCompare(right));
       return { id: entry.id, files };
     })
@@ -60,7 +69,7 @@ export function nativeAddonAuditError(
 export function auditNativeFunction(input: {
   readonly name: string;
   readonly sources: Parameters<typeof auditFunction>[1];
-  readonly dependencies: FunctionDependencies;
+  readonly dependencies: FunctionDependencies<FunctionWeight>;
   readonly output: string;
   readonly entryTraces: readonly NativeAddonEntryTrace[];
 }): void {

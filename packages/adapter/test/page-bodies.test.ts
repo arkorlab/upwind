@@ -88,6 +88,7 @@ describe('completed page bodies collected without Function copies', () => {
     ];
   }
 
+  /** What a build collects; with a range, held to what the same range leaves of a build without one. */
   async function collect(
     prerenders: Output[],
     options: Partial<Omit<PrerenderCollection, 'outputs' | 'blobs' | 'basePath' | 'rsc'>> = {},
@@ -95,7 +96,7 @@ describe('completed page bodies collected without Function copies', () => {
     const outDir = await mkdtemp(path.join(directory, 'bundle-'));
     const blobs = new BlobStore(outDir);
     await blobs.init();
-    const result = await collectPrerenders({
+    const collection: PrerenderCollection = {
       outputs: {
         prerenders,
         pages: [],
@@ -109,7 +110,13 @@ describe('completed page bodies collected without Function copies', () => {
       rsc: RSC,
       entrypoints: [ENTRY],
       ...options,
-    });
+    };
+    const { prerenders: records, shipped } = await collectPrerenders(collection);
+    if (options.unshippedBodies !== undefined) {
+      const whole = await collectPrerenders({ ...collection, unshippedBodies: undefined });
+
+      expect(whole.shippedWithout(options.unshippedBodies)).toStrictEqual(shipped);
+    }
     const uploaded = await Promise.all(
       (await readdir(path.join(outDir, 'blobs')))
         .toSorted((a, b) => a.localeCompare(b))
@@ -118,7 +125,7 @@ describe('completed page bodies collected without Function copies', () => {
           return { sha256, bytes };
         }),
     );
-    return { ...result, uploaded };
+    return { prerenders: records, shipped, uploaded };
   }
 
   it('keeps default output and all upload bytes identical when the range is absent', async () => {

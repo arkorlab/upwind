@@ -3,7 +3,6 @@ import type { AdapterOutput } from 'next';
 
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
 import { type BuildContext, collectEntrypoints } from './collect.ts';
-import type { FunctionDependencies } from './dependencies.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
@@ -63,7 +62,7 @@ export interface WorkflowParts {
   /** Where the workflow Function takes the SDK's queue, and which SDK it was built with. */
   readonly bundle: { readonly workflow?: WorkflowSpec };
   readonly functions: { readonly workflow?: WorkerFunctionSpec };
-  readonly dependencies: { readonly workflow?: FunctionDependencies };
+  readonly dependencies: { readonly workflow?: BuiltFunction['dependencies'] };
   readonly sourceMaps: readonly SourceMapRef[];
 }
 

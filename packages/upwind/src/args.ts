@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 
+import { type Answer, parseCommandArgs } from './command-args.ts';
 import { MAX_PORT } from './dev/listen.ts';
 import type { DevOptions } from './dev/serve.ts';
 import { WORKER_PORT_ENV } from './dev/worker-env.ts';
@@ -13,9 +13,7 @@ import { WORKER_PORT_ENV } from './dev/worker-env.ts';
  * this does not implement, and the message says what is understood. The bundler is left to Next.js's
  * own default, which is Turbopack, and which is also the only one the adapter can build.
  *
- * `--help` and `--version` are options here rather than tokens looked for in the arguments, so that a
- * flag that swallowed them — `--port --help`, where the port is what is actually missing — is the
- * error it is instead of a usage message that answers a question nobody asked.
+ * The options are the ones `commands.ts` gives `dev`, which its help shows (`command-args.ts`).
  */
 
 const DEFAULT_PORT = 3000;
@@ -28,7 +26,7 @@ const DEFAULT_PORT = 3000;
  * asked for, and not when the question was what the options are.
  */
 export type DevRequest =
-  | { readonly answer: 'help' | 'version' }
+  | { readonly answer: Answer }
   | { readonly answer: undefined; readonly options: DevOptions };
 
 /** Digits, and nothing else: what the message below promises, rather than what `Number` would take. */
@@ -65,30 +63,9 @@ function hostnameOf(value: string | undefined): string | undefined {
   return value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value;
 }
 
-function answerOf(values: {
-  readonly help?: boolean;
-  readonly version?: boolean;
-}): DevRequest['answer'] {
-  if (values.help === true) {
-    return 'help';
-  }
-  return values.version === true ? 'version' : undefined;
-}
-
 export function parseDevRequest(args: readonly string[]): DevRequest {
-  const { values, positionals } = parseArgs({
-    args: [...args],
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      hostname: { type: 'string', short: 'H' },
-      port: { type: 'string', short: 'p' },
-      'remote-ai': { type: 'boolean' },
-      version: { type: 'boolean', short: 'v' },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
-  const answer = answerOf(values);
+  const given = parseCommandArgs('dev', args);
+  const { answer, positionals } = given;
   if (answer !== undefined) {
     return { answer };
   }
@@ -103,9 +80,9 @@ export function parseDevRequest(args: readonly string[]): DevRequest {
       // Resolved here so every later use — the adapter's resolution, the config watch, Next.js's own
       // `dir` — is the same absolute path.
       projectDir: path.resolve(positionals[0] ?? '.'),
-      hostname: hostnameOf(values.hostname),
-      port: portOf(values.port),
-      remoteAi: values['remote-ai'] === true,
+      hostname: hostnameOf(given.value('hostname')),
+      port: portOf(given.value('port')),
+      remoteAi: given.flag('remote-ai'),
     },
   };
 }

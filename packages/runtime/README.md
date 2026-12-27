@@ -2,17 +2,21 @@
 
 The code a deployment's Function is: it answers a request out of what `next build` produced, through
 the routing tables, the middleware and the prerenders the bundle carries. It holds the parts of serving a Next.js
-application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included. The opt-in [native Node target](../../README.md#run-on-native-nodejs) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
+application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included. The opt-in [native Node.js target](https://upwind.surf/docs/deploy/node) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
 
 You do not install this to use it. `@stayingupwind/adapter` resolves it to a path and bundles it into
 each Function it builds, which is why it is published as TypeScript sources with no build step of its
 own, and why it must stay a package on disk rather than be inlined into the adapter.
 
-| Subpath            | What it is                                                                                                                                      |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `./function`       | The entry: one default export with `fetch` for the deployment runtime                                                                           |
-| `./cache-host`     | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
-| `./database-pools` | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
+| Subpath                                                    | What it is                                                                                                                                      |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                           |
+| `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
+| `./database-pools`                                         | What the adapter hands an application in place of `postgres`, `pg` and `@redis/client`: their module-scope clients, served one per request      |
+| `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)        |
+| `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                      |
+| `./node-{bindings,container}`                              | What an app Function built to run in a container starts from: its configuration and capabilities, and the server it runs                        |
+| `./node-{environment,http-bridge,resources,rewrite-fetch}` | What the adapter puts in the place of four Workers modules of `./function` in such a Function                                                   |
 
 ## What the adapter has to supply
 
@@ -61,8 +65,9 @@ A `"use cache"` value is served for as long as the handler kind it was written u
 `default` kind's is a miss once its `revalidate` has passed, as Next.js's own default handler has
 it under `next start`. The `remote` kind's is served stale from its `revalidate` until its
 `expire`, as the remote handler of a deployment on Vercel serves it: Next.js computes it again
-behind the response, which the request is kept going for, and a regeneration never reads it. That
-takes Next.js 16.4 or later, whose wrapper revalidates a stale entry apart from the response; on
+behind the response, which the request is kept going for, and a regeneration never reads it. Before
+a render is served one, the host is asked whether its data center holds a later value
+(`getNewerData` with `data-center`), for 50 ms at most. That takes Next.js 16.4 or later, whose wrapper revalidates a stale entry apart from the response; on
 16.2 and 16.3 the `remote` kind's is a miss past `revalidate` as well. So a host keeps a value, and
 answers `getData` with it, until its `expire` rather than its `revalidate`.
 
@@ -97,7 +102,7 @@ later one. A host that keeps the later one nearer, a copy in the Function's own 
 offers it through `readNewerRecord`, which the runtime asks only of an entry it found missing or no
 longer fresh, and `getNewerData`, which it asks only of a value it found no longer fresh — a value it
 found missing is `getData`'s to answer from what the host keeps nearer — never of one it is about to
-serve fresh; and it can hand back the record a commit wrote (`CommitOutcome.record`), which the
+serve fresh, and with `data-center` where nothing past the Function's own is to be asked, nor for the bytes of a value too large to travel inline (`readArtifact`); and it can hand back the record a commit wrote (`CommitOutcome.record`), which the
 isolate that published answers the entry's next request from. A regeneration whose lease finds a later generation standing than
 the one it judged (`AttemptOutcome.current`) gives the lease back rather than replace it with a
 render of the same thing, and an answer made from a regeneration ends once its publish has landed,
@@ -137,6 +142,15 @@ nothing of the visitor's — but the Function answers with what the render made,
 it: no lease, no upload, no record, no value of the data cache, no invalidation. The render runs
 within the request, so what the application reads of the request for itself — its headers, through
 the request context below — is that request's own.
+
+## Functions bound to an async context
+
+workerd ties a function bound with `AsyncResource`, or with `bind` and `snapshot` of
+`AsyncLocalStorage`, to the request that bound it, and refuses it in any other. A library that binds
+one as it loads, as `redis` 6.4 does for its command timeouts, loads within a request here, and
+would answer that request alone. The runtime wraps what binds a function (`bound-functions.ts`): one
+that workerd refuses runs in the request that calls it instead, outside the stores of the
+application, and never in those of the request that bound it.
 
 ## What libraries find on the global
 

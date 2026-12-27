@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
-import { resolveFromProject } from './next-app.ts';
+import { resolveFromProject } from '../resolve-from-project.ts';
 
 /**
  * Keep the agent files current, the way `next dev` does: `AGENTS.md`, and before Next.js 16.4 a

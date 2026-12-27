@@ -22,6 +22,7 @@ import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
   type BuildConfig,
   configureBuildSourceMaps,
+  configureBunWorkers,
   refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
@@ -41,6 +42,7 @@ import {
   middlewareMatchers,
   middlewareOutput,
 } from './collect.ts';
+import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
@@ -62,11 +64,14 @@ import { collectWorkerEntrypoints } from './go-route-modules.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
+import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
+import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
+import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
@@ -246,6 +251,7 @@ async function onBuildComplete(
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
     distDir: ctx.distDir,
@@ -427,6 +433,7 @@ async function onBuildComplete(
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   warnOfNoWorld(workflow, options.workflowWorldModule);
+  warnOfCronsNotRead(projectConfig, 'workers');
 }
 
 /**
@@ -763,6 +770,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
+        configureBunWorkers(config, projectDir);
         // Content-addressed `/_next/static/immutable/*`: shared across deployments, cached
         // forever. Asked for unconditionally. Before 16.4 Next.js refuses it for a static export,
         // turning the option off in `finalizeConfig` after this hook has run; such a build's
@@ -776,8 +784,12 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
-        // postgres.js reaches the Function's bundler, which serves its clients per request.
-        if (target === 'cloudflare') externalizeDatabaseDrivers(config);
+        // postgres.js and `redis` reach the Function's bundler, which serves their clients per
+        // request; so does the MCP server, whose JSON Schema validator it resolves to the Workers one.
+        if (target === 'cloudflare') {
+          externalizeDatabaseDrivers(config);
+          externalizeMcpServer(config);
+        }
         configureBuildSourceMaps(config, options.sourceMaps);
         if (options.clientInstrumentationSource !== undefined) {
           await injectClientInstrumentation(
@@ -789,8 +801,19 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       }
       return config;
     },
-    async onBuildComplete(ctx) {
-      const botPrerenders = capabilities.botPrerendersOf(ctx);
+    async onBuildComplete(handed) {
+      // First, before anything that can throw: what was declared is this build's alone, and is
+      // forgotten here whatever becomes of the build. It reads no output name but in a warning.
+      const botPrerenders = capabilities.botPrerendersOf(handed);
+      // A Windows build hands some output names over `\`-separated; everything below reads `/`.
+      const ctx = {
+        ...handed,
+        outputs: await posixOutputNames(handed.outputs, {
+          distDir: handed.distDir,
+          basePath: handed.config.basePath,
+          supportsImmutableAssets: handed.config.supportsImmutableAssets,
+        }),
+      };
       if (target === 'node') {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');

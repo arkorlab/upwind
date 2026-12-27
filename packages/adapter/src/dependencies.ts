@@ -90,7 +90,9 @@ export interface BundleDependencies {
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
 }
 
-export interface FunctionDependencies extends BundleDependencies {
+export interface FunctionDependencies<
+  Size extends FunctionWeight = FunctionSize,
+> extends BundleDependencies {
   /** The Function's modules, by name, with their type and byte length. */
   readonly modules: readonly {
     readonly name: string;
@@ -98,7 +100,7 @@ export interface FunctionDependencies extends BundleDependencies {
     readonly bytes: number;
   }[];
   /** What the Function weighs, as Cloudflare measures it. */
-  readonly size: FunctionSize;
+  readonly size: Size;
   /** The same record for the Function's edge bundle, when the build put entrypoints on it. */
   readonly edge?: BundleDependencies;
   /**
@@ -118,6 +120,12 @@ export interface FunctionSize {
    */
   readonly gzipBytes: number;
 }
+
+/**
+ * A Function's size before it is known to be uploaded (`deferSizeAudit`): what every limit is asked
+ * of. What it compresses to is asked by none, and left out until the layout is chosen.
+ */
+export type FunctionWeight = Partial<FunctionSize> & Pick<FunctionSize, 'bytes'>;
 
 /** What `bundleApp` collects while it runs, for `functionDependencies` to record afterwards. */
 export interface BundleTrace {
@@ -172,17 +180,17 @@ function displayPath(projectDir: string, file: string): string {
 }
 
 /** The Function as it will be uploaded: the modules it carries, and what they weigh together. */
-export interface FunctionUpload {
+export interface FunctionUpload<Size extends FunctionWeight = FunctionWeight> {
   readonly modules: readonly FunctionModule[];
-  readonly size: FunctionSize;
+  readonly size: Size;
 }
 
-export function functionDependencies(
+export function functionDependencies<Size extends FunctionWeight>(
   projectDir: string,
   distDir: string,
   trace: BundleTrace,
-  upload: FunctionUpload,
-): FunctionDependencies {
+  upload: FunctionUpload<Size>,
+): FunctionDependencies<Size> {
   return {
     ...bundleDependencies(projectDir, distDir, trace),
     modules: upload.modules.map((module) => moduleRecord(module)),
@@ -220,7 +228,10 @@ function mib(bytes: number): string {
  * (`withinTheLimit`), so that it lays them out again exactly where this audit would refuse them, or
  * where a host that takes less (`limitBytes`) would.
  */
-export function overLimit(size: FunctionSize, limitBytes = MAX_FUNCTION_BYTES): string | undefined {
+export function overLimit(
+  size: FunctionWeight,
+  limitBytes = MAX_FUNCTION_BYTES,
+): string | undefined {
   if (size.bytes > limitBytes) {
     return `${mib(size.bytes)}, over the ${mib(limitBytes)} limit`;
   }
@@ -314,18 +325,25 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'buffer',
   // Imported by Sentry's Node SDK and never called from a Function: a stub in workerd.
   'child_process',
+  // Imported by `rate-limiter-flexible` and `prom-client`, for the limiter and the registry an
+  // application shares between the processes of a cluster: a stub in workerd.
+  'cluster',
   'console',
   // workerd implements it with the real values — `O_RDONLY`, `SIGTERM` and the rest — rather than a
   // stub. Required by `graceful-fs`, so by `fs-extra` and everything built on it.
   'constants',
   'crypto',
   // Imported by OpenTelemetry's Node.js SDK, for an exporter a Function does not send through: a
-  // stub in workerd. Like `dns` and `http2`, it is found by `require` under the Function's
-  // compatibility date and flags, as `process` is not (see `loader-hooks.ts`).
+  // stub in workerd.
   'dgram',
   'diagnostics_channel',
   // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
   'dns',
+  // workerd provides it natively, but for the choice of servers. Imported by `redis`.
+  'dns/promises',
+  // Imported by `asap`, so by `formidable` and `superagent`, for a process that has entered a
+  // domain, which a Function never does; and by version 2 of `aws-sdk`: a stub in workerd.
+  'domain',
   'events',
   'fs',
   'fs/promises',
@@ -338,8 +356,9 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'net',
   'os',
   'path',
-  // workerd provides it natively; the match is exact, so the subpath needs a line of its own.
+  // workerd provides both natively; the match is exact, so each subpath needs a line of its own.
   'path/posix',
+  'path/win32',
   'perf_hooks',
   // workerd implements it in full, encoding and decoding both. Deprecated in Node.js and still
   // imported by `tough-cookie`, so by `request` and the HTTP clients that kept its cookie jar.
@@ -350,6 +369,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   // Imported by better-auth's Kysely adapter for the SQLite it can drive; not the one here.
   'sqlite',
   'stream',
+  // workerd provides it natively.
+  'stream/consumers',
   'stream/promises',
   'stream/web',
   'string_decoder',
@@ -360,6 +381,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'url',
   'util',
   'util/types',
+  // workerd answers the heap statistics `prom-client` reads, and nothing it serializes.
+  'v8',
   'worker_threads',
   'zlib',
 ]);
@@ -378,12 +401,33 @@ function isAllowedExternal(specifier: string, native = false): boolean {
   );
 }
 
+/**
+ * The built-ins the linked ES modules (`linked-externals.ts`) may import beyond `ALLOWED_BUILTINS`.
+ * `process` is not in that list because the app bundle never leaves it external: `stubPlugin`
+ * answers every `import` and `require` of it with the global (`PROCESS_SOURCE` in
+ * `loader-hooks.ts`). The linked modules are bundled without that plugin, so there it stays
+ * external — an `import` as it was written, and a bundled CommonJS module's `require` as a call of
+ * the one Rolldown makes with `createRequire(import.meta.url)` — and workerd answers both with the
+ * global under the Function's compatibility date and flags, as `linked-process-audit.test.ts` loads
+ * each to show.
+ */
+const LINKED_ESM_BUILTINS: ReadonlySet<string> = new Set(['process']);
+
 type AuditMode = 'worker' | 'node-placement' | 'node';
 
-function isAllowedTargetExternal(specifier: string, mode: AuditMode): boolean {
+function isAllowedTargetExternal(
+  specifier: string,
+  mode: AuditMode,
+  allowLinkedEsmBuiltins = false,
+): boolean {
   if (mode === 'node-placement')
     return isAllowedExternal(specifier, true) || isAllowedExternal(specifier);
-  return isAllowedExternal(specifier, mode === 'node');
+  return (
+    isAllowedExternal(specifier, mode === 'node') ||
+    (allowLinkedEsmBuiltins &&
+      isBuiltin(specifier) &&
+      LINKED_ESM_BUILTINS.has(specifier.replace(/^node:/u, '')))
+  );
 }
 
 /**
@@ -548,19 +592,47 @@ export function auditFunctionSize(kind: string, upload: FunctionUpload, deferred
   );
 }
 
+/**
+ * Refuse a Function one of whose modules is named as another's directory. workerd mounts every
+ * module under `/bundle` as a file system, which cannot hold both, and then answers every read there
+ * with an internal error: a linked package's subpath beside a deeper one of its own, say
+ * (`linked-externals.ts`). Deferred, as the size is, while a layout is only weighed: one that puts
+ * the two in Functions of their own has nothing to refuse. Every Worker of the layout uploaded is
+ * held to it (`appFunctionsOf`), whichever pass weighed it.
+ */
+export function auditModuleNames(
+  kind: string,
+  modules: readonly { readonly name: string }[],
+  deferred = false,
+): void {
+  if (deferred) return;
+  const names = new Set(modules.map((module) => module.name));
+  for (const name of names) {
+    for (let at = name.indexOf('/'); at !== -1; at = name.indexOf('/', at + 1)) {
+      const directory = name.slice(0, at);
+      if (names.has(directory)) {
+        throw new AuditError(
+          `@stayingupwind/adapter: the ${kind} Function carries a module named ${directory} and another under it, ${name}; workerd cannot mount a module as the directory of another`,
+        );
+      }
+    }
+  }
+}
+
 /** What would fail the Function in one of its bundles: the source as rendered, and its record. */
 function problemsIn(
   source: string,
   bundle: BundleDependencies,
   output: string,
-  mode: AuditMode = 'worker',
+  target: { readonly mode?: AuditMode; readonly linked?: boolean } = {},
 ): string[] {
+  const { mode = 'worker', linked = false } = target;
   const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
   const problems = forbidden
     .filter(([pattern]) => pattern.test(source) && isForbiddenCode(pattern, bundle))
     .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
   for (const external of bundle.externals) {
-    if (!isAllowedTargetExternal(external, mode)) {
+    if (!isAllowedTargetExternal(external, mode, linked)) {
       problems.push(
         `${external} is imported but not known to be provided by the deployment runtime`,
       );
@@ -589,7 +661,7 @@ function problemsIn(
 export function auditFunction(
   kind: string,
   sources: { readonly app: string; readonly edge?: string; readonly linked?: string },
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
 ): void {
   auditTarget(kind, sources, dependencies, { output, mode: 'worker' });
@@ -599,7 +671,7 @@ export function auditFunction(
 export function auditNodeFunction(
   kind: string,
   sources: Parameters<typeof auditFunction>[1],
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
 ): void {
   auditTarget(kind, sources, dependencies, { output, mode: 'node' });
@@ -609,7 +681,7 @@ export function auditNodeFunction(
 export function auditNativePlacement(
   kind: string,
   sources: Parameters<typeof auditFunction>[1],
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
 ): void {
   auditTarget(kind, sources, dependencies, { output, mode: 'node-placement' });
@@ -618,16 +690,18 @@ export function auditNativePlacement(
 function auditTarget(
   kind: string,
   sources: Parameters<typeof auditFunction>[1],
-  dependencies: FunctionDependencies,
+  dependencies: FunctionDependencies<FunctionWeight>,
   target: { output: string; mode: AuditMode },
 ): void {
   const { output, mode } = target;
-  const problems = problemsIn(sources.app, dependencies, output, mode);
+  const problems = problemsIn(sources.app, dependencies, output, { mode });
   if (sources.edge !== undefined && dependencies.edge !== undefined) {
-    problems.push(...problemsIn(sources.edge, dependencies.edge, output, mode));
+    problems.push(...problemsIn(sources.edge, dependencies.edge, output, { mode }));
   }
   if (sources.linked !== undefined && dependencies.linked !== undefined) {
-    problems.push(...problemsIn(sources.linked, dependencies.linked, output, mode));
+    problems.push(
+      ...problemsIn(sources.linked, dependencies.linked, output, { mode, linked: true }),
+    );
   }
   if (problems.length > 0) {
     const list = problems.map((problem) => `  - ${problem}`).join('\n');

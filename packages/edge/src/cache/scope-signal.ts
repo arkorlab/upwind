@@ -18,10 +18,11 @@ import { encodedScopeId } from './scope-identity.ts';
  * (`SCOPE_REVISION_HEADER`).
  *
  * What an isolate reads of a scope — a record held, a data center's copy of one, KV's answer — can
- * be from before an invalidation for half a minute and more, and the at-once headers on a Function's
- * response reach only the isolate it passed through. So the authority is asked what moved
- * (`ScopeSignalSource`): where the scope stands and its recent invalidations (`ScopeSignals`), which
- * the isolate takes into what condemns a record (`memory/invalidations.ts`). The answer is kept as
+ * be from before an invalidation for half a minute and more, and what a Function's response says its
+ * request invalidated, at once or with a window, reaches only the isolate it passed through
+ * (`cache/condemned.ts`). So the authority is asked what moved (`ScopeSignalSource`): where the
+ * scope stands and its recent invalidations (`ScopeSignals`), which the isolate takes into what
+ * condemns a record (`memory/invalidations.ts`). The answer is kept as
  * the data center's copy in the Cache API, for its other isolates to take in without asking, and
  * each isolate looks at the copy at most once every `HOLD_MS`. The isolate that asks claims the
  * question for its data center first (`claimQuestion`): the others that find the copy gone or old
@@ -514,6 +515,11 @@ export async function lookAtScope(look: ScopeLook, scopeId: string): Promise<voi
  * found it, and at least where a recent response confirmed it (`SCOPE_REVISION_HEADER`). A response
  * confirms no complete tag view: never advance `memory.scopes`, which `takeIn` uses to decide
  * whether an authority answer brings new invalidations.
+ *
+ * A window a response confirmed is told only beside something else that is. By itself it would keep
+ * the Function from asking its host where the scope stands (`scopeOf`, in the runtime), for as long
+ * as a response's revision is told, and hide an invalidation made since, an at-once one among them.
+ * Where the Function is told a revision anyway, and will not ask, it is told the latest.
  */
 export function withScopeRevision(
   runtime: EdgeRuntime,
@@ -521,16 +527,19 @@ export function withScopeRevision(
   request: Request,
 ): Request {
   const known = runtime.memory.scopes.get(scopeId);
-  const response = runtime.memory.invalidations.responseRevisionOf(scopeId);
+  const { invalidations } = runtime.memory;
+  const response = invalidations.responseRevisionOf(scopeId);
   if (known === undefined && response === undefined) {
     return request;
   }
+  const window = invalidations.windowRevisionOf(scopeId);
+  const confirmed = [response, window].filter((each) => each !== undefined);
   const scope = {
-    revision: Math.max(known?.revision ?? 0, response?.revision ?? 0),
+    revision: Math.max(known?.revision ?? 0, ...confirmed.map(({ revision }) => revision)),
     invalidatedAt:
-      response === undefined
+      confirmed.length === 0
         ? (known?.invalidatedAt ?? null)
-        : Math.max(known?.invalidatedAt ?? 0, response.observedAt),
+        : Math.max(known?.invalidatedAt ?? 0, ...confirmed.map(({ observedAt }) => observedAt)),
   };
   const headers = new Headers(request.headers);
   headers.set(SCOPE_REVISION_HEADER, scopeRevisionValue(scope));

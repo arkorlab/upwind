@@ -20,6 +20,10 @@ import { type Patch, Rewrite } from './types.ts';
  * does not match: 16.3.0's pages runtimes call `dynamicImportEsmDefault` `t$`, where 16.3.1's, the
  * same code otherwise, call it `tN`. A name is read as `[\w$]+`, then, as the other patches read
  * one; what each import is held to is still its shape, found once.
+ *
+ * But the name a pattern begins with is read by its last character alone, the rest staying where it
+ * is. Begun with a whole name, a pattern reads every name of the file to its end, and gives it back
+ * a character at a time, from each of its characters: thirty times as long for the same matches.
  */
 
 const NAME = 'cache-handlers';
@@ -29,14 +33,11 @@ const TARGET =
   /next-server\/(?:app-page|app-route|pages|pages-api)(?:-turbo)?(?:-experimental)?\.runtime\.prod\.js$/;
 /** Each of `cacheHandlers`, imported from under the project's output directory. */
 const HANDLERS_IMPORT =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a file of Next.js's, never over anything a request carries
-  /(?<interop>[\w$]+)\(await [\w$]+\([\w$]+\(`\$\{[\w$]+\}\/\$\{this\.distDir\}`,(?<value>[\w$]+)\)\)\)/gu;
+  /(?<interop>[\w$])\(await [\w$]+\([\w$]+\(`\$\{[\w$]+\}\/\$\{this\.distDir\}`,(?<value>[\w$]+)\)\)\)/gu;
 /** The `cacheHandler`, imported from under the output directory. */
 const HANDLER_IMPORT =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- as above
-  /(?<interop>[\w$]+)\(await [\w$]+\([\w$]+\(this\.distDir,(?<value>[\w$]+)\)\)\)/gu;
-// eslint-disable-next-line sonarjs/super-linear-regex -- as above
-const LEFTOVERS = [/\$\{this\.distDir\}`,[\w$]+\)/u, /[\w$]+\(this\.distDir,[\w$]+\)\)\)/u];
+  /(?<interop>[\w$])\(await [\w$]+\([\w$]+\(this\.distDir,(?<value>[\w$]+)\)\)\)/gu;
+const LEFTOVERS = [/\$\{this\.distDir\}`,[\w$]+\)/u, /[\w$]\(this\.distDir,[\w$]+\)\)\)/u];
 
 /** `text` for an `expand` template: a `$` of its own stands for itself rather than for a group. */
 function templated(text: string): string {

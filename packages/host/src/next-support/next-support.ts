@@ -54,26 +54,48 @@ export type NextSupport = 'full' | 'limited' | 'unsupported';
  * prerelease (`-canary.48`) and its build (`+…`). Anything else after the patch makes it no version
  * at all.
  */
-const VERSION =
-  /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<pre>[^+]*))?(?:\+(?<build>.*))?$/u;
-/** A prerelease or a build, as a semantic version writes one: identifiers joined by dots. */
-const IDENTIFIERS = /^[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*$/u;
+const NUMERIC_IDENTIFIER = /^(?:0|[1-9]\d*)$/u;
+const DIGITS = /^\d+$/u;
+const ALPHANUMERIC_IDENTIFIER = /^[0-9A-Za-z-]+$/u;
+const HAS_NON_DIGIT = /[A-Za-z-]/u;
+const CORE_PARTS = 3;
 
-/** Whether a prerelease or a build is one a semantic version may carry, or there is none. */
-function identifiersOrNone(text: string | undefined): boolean {
-  return text === undefined || IDENTIFIERS.test(text);
+/** Whether one dot-separated identifier is nonempty and made of the allowed characters. */
+function identifier(part: string): boolean {
+  return part !== '' && ALPHANUMERIC_IDENTIFIER.test(part);
+}
+
+/** Whether a prerelease is one a semantic version may carry, or there is none. */
+function prereleaseOrNone(text: string | undefined): boolean {
+  return (
+    text === undefined ||
+    text.split('.').every((part) => {
+      if (!identifier(part)) return false;
+      return DIGITS.test(part) ? NUMERIC_IDENTIFIER.test(part) : HAS_NON_DIGIT.test(part);
+    })
+  );
+}
+
+/** Whether a build is one a semantic version may carry, or there is none. */
+function buildOrNone(text: string | undefined): boolean {
+  return text === undefined || text.split('.').every((part) => identifier(part));
 }
 
 function versionTuple(version: string): readonly [number, number, number] | undefined {
-  const groups = VERSION.exec(version)?.groups;
-  if (
-    groups === undefined ||
-    !identifiersOrNone(groups['pre']) ||
-    !identifiersOrNone(groups['build'])
-  ) {
+  const plus = version.indexOf('+');
+  if (plus !== -1 && version.includes('+', plus + 1)) return undefined;
+  const withoutBuild = plus === -1 ? version : version.slice(0, plus);
+  const build = plus === -1 ? undefined : version.slice(plus + 1);
+  if (!buildOrNone(build)) return undefined;
+  const dash = withoutBuild.indexOf('-');
+  const core = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
+  const pre = dash === -1 ? undefined : withoutBuild.slice(dash + 1);
+  if (!prereleaseOrNone(pre)) return undefined;
+  const parts = core.split('.');
+  if (parts.length !== CORE_PARTS || parts.some((part) => !NUMERIC_IDENTIFIER.test(part))) {
     return undefined;
   }
-  return [Number(groups['major']), Number(groups['minor']), Number(groups['patch'])];
+  return [Number(parts[0]), Number(parts[1]), Number(parts[2])];
 }
 
 function compareTuples(a: readonly number[], b: readonly number[]): number {

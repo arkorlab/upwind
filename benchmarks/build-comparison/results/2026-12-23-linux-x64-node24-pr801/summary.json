@@ -1,0 +1,2046 @@
+{
+  "schemaVersion": 1,
+  "source": "results.json",
+  "features": [
+    {
+      "fixture": "core",
+      "target": "next",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "static-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cookie-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "og-image": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "core",
+      "target": "upwind",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "static-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cookie-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "og-image": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "core",
+      "target": "opennext",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "static-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cookie-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "og-image": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "core",
+      "target": "vinext",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "static-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cookie-page": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "og-image": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "next",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "static-shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-revalidation": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "upwind",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "static-shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-revalidation": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "opennext",
+      "status": "probes-failed",
+      "failure": "tag-revalidation: the shell entry was replaced after its tag was revalidated (still 40b1076e-fa59-49f0-b38e-d286582f5bdb after 74 requests over 20137 ms)",
+      "features": {
+        "static-shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-revalidation": {
+          "ok": false,
+          "skipped": null,
+          "firstFailure": "the shell entry was replaced after its tag was revalidated: still 40b1076e-fa59-49f0-b38e-d286582f5bdb after 74 requests over 20137 ms"
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "vinext",
+      "status": "probes-failed",
+      "failure": "static-shell-first: the shell is the one the build prerendered (its cache entry predates the server) (shell entry created at 2026-12-23T15:01:44.452Z, server started at 2026-12-23T15:01:43.012Z)",
+      "features": {
+        "static-shell-first": {
+          "ok": false,
+          "skipped": null,
+          "firstFailure": "the shell is the one the build prerendered (its cache entry predates the server): shell entry created at 2026-12-23T15:01:44.452Z, server started at 2026-12-23T15:01:43.012Z"
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-revalidation": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    }
+  ],
+  "timings": [
+    {
+      "fixture": "core",
+      "scenario": "clean",
+      "target": "next",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 2861.249,
+        "min": 2697.177,
+        "max": 3035.658
+      },
+      "adapterMs": null,
+      "otherMs": {
+        "n": 5,
+        "median": 343.97931699998935,
+        "min": 314.77118999983577,
+        "max": 368.78374299994493
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 3176.0201899998356,
+        "min": 3019.3984409999684,
+        "max": 3404.441742999945
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 596758528,
+        "min": 595161088,
+        "max": 612392960
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 571879424,
+        "min": 556982272,
+        "max": 575324160
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "next build",
+          "wallMs": {
+            "n": 5,
+            "median": 3176.0201899998356,
+            "min": 3019.3984409999684,
+            "max": 3404.441742999945
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 596758528,
+            "min": 595161088,
+            "max": 612392960
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "cached",
+      "target": "next",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 877.404,
+        "min": 822.649,
+        "max": 913.918
+      },
+      "adapterMs": null,
+      "otherMs": {
+        "n": 5,
+        "median": 346.42816299998015,
+        "min": 318.5074409999992,
+        "max": 385.69863999993913
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 1240.25071199995,
+        "min": 1141.1564409999992,
+        "max": 1263.1026399999391
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 366338048,
+        "min": 365142016,
+        "max": 367640576
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 322625536,
+        "min": 317894656,
+        "max": 324689920
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "next build",
+          "wallMs": {
+            "n": 5,
+            "median": 1240.25071199995,
+            "min": 1141.1564409999992,
+            "max": 1263.1026399999391
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 366338048,
+            "min": 365142016,
+            "max": 367640576
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "edit",
+      "target": "next",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 818.452,
+        "min": 761.696,
+        "max": 931.831
+      },
+      "adapterMs": null,
+      "otherMs": {
+        "n": 5,
+        "median": 342.94366899999045,
+        "min": 300.24941599997317,
+        "max": 366.41906899996286
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 1161.3956689999904,
+        "min": 1061.9454159999732,
+        "max": 1281.9292699999642
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 384339968,
+        "min": 380424192,
+        "max": 388190208
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 344440832,
+        "min": 340094976,
+        "max": 344854528
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "next build",
+          "wallMs": {
+            "n": 5,
+            "median": 1161.3956689999904,
+            "min": 1061.9454159999732,
+            "max": 1281.9292699999642
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 384339968,
+            "min": 380424192,
+            "max": 388190208
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "clean",
+      "target": "upwind",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 2569.826,
+        "min": 2340.5029999999997,
+        "max": 2721.624
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 1933.745,
+        "min": 1782.496,
+        "max": 2081.757
+      },
+      "otherMs": {
+        "n": 5,
+        "median": 734.8781879999988,
+        "min": 708.4866109999821,
+        "max": 811.7345750000495
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 5238.449187999999,
+        "min": 4831.485610999982,
+        "max": 5500.50257500005
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 1082736640,
+        "min": 1061163008,
+        "max": 1105985536
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 943046656,
+        "min": 921518080,
+        "max": 966057984
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`, less its `adapter-handle-build-complete` span. Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "upwind build",
+          "wallMs": {
+            "n": 5,
+            "median": 5238.449187999999,
+            "min": 4831.485610999982,
+            "max": 5500.50257500005
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 1082736640,
+            "min": 1061163008,
+            "max": 1105985536
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "cached",
+      "target": "upwind",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 971.6320000000003,
+        "min": 931.1280000000002,
+        "max": 1041.191
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 1726.101,
+        "min": 1569.29,
+        "max": 1833.671
+      },
+      "otherMs": {
+        "n": 5,
+        "median": 758.9282269999653,
+        "min": 734.1701510001085,
+        "max": 793.5570369999186
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 3531.0072269999655,
+        "min": 3264.778862999985,
+        "max": 3609.0321510001086
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 940449792,
+        "min": 935784448,
+        "max": 954499072
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 800411648,
+        "min": 796172288,
+        "max": 815661056
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`, less its `adapter-handle-build-complete` span. Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "upwind build",
+          "wallMs": {
+            "n": 5,
+            "median": 3531.0072269999655,
+            "min": 3264.778862999985,
+            "max": 3609.0321510001086
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 940449792,
+            "min": 935784448,
+            "max": 954499072
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "edit",
+      "target": "upwind",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 1028.5879999999997,
+        "min": 887.3699999999999,
+        "max": 1072.6779999999999
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 1757.052,
+        "min": 1562.435,
+        "max": 1924.225
+      },
+      "otherMs": {
+        "n": 5,
+        "median": 798.609948000068,
+        "min": 711.6796859999818,
+        "max": 827.0178879999353
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 3566.347948000068,
+        "min": 3161.4846859999816,
+        "max": 3823.920887999935
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 951541760,
+        "min": 927764480,
+        "max": 990912512
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 811786240,
+        "min": 788406272,
+        "max": 852566016
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`, less its `adapter-handle-build-complete` span. Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "upwind build",
+          "wallMs": {
+            "n": 5,
+            "median": 3566.347948000068,
+            "min": 3161.4846859999816,
+            "max": 3823.920887999935
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 951541760,
+            "min": 927764480,
+            "max": 990912512
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "clean",
+      "target": "opennext",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 3115.747,
+        "min": 2969.294,
+        "max": 3359.436
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 11305.715696000003,
+        "min": 10657.198269999988,
+        "max": 11599.810584000066
+      },
+      "otherMs": null,
+      "totalMs": {
+        "n": 5,
+        "median": 14421.462696000002,
+        "min": 13626.492269999988,
+        "max": 14959.246584000066
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 1326157824,
+        "min": 1270530048,
+        "max": 1335255040
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 1169145856,
+        "min": 1112481792,
+        "max": 1172643840
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js’s own `.next/trace-build`, written by the `next build` that `opennextjs-cloudflare build` runs. Adapter work is the rest of that command — reading its configuration before, patching and bundling after, and `pnpm` and Next.js’s CLI starting up in between, which cannot be told apart from it — plus the whole of `wrangler deploy --dry-run`, which makes the bundle a deploy uploads.",
+      "steps": [
+        {
+          "name": "opennextjs-cloudflare build",
+          "wallMs": {
+            "n": 5,
+            "median": 12170.708004000015,
+            "min": 11481.34708799998,
+            "max": 12857.876825999934
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 1326157824,
+            "min": 1270530048,
+            "max": 1335255040
+          }
+        },
+        {
+          "name": "wrangler deploy --dry-run",
+          "wallMs": {
+            "n": 5,
+            "median": 2125.3192789999302,
+            "min": 1914.30735800002,
+            "max": 2250.7546919999877
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 509911040,
+            "min": 498851840,
+            "max": 517951488
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "cached",
+      "target": "opennext",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 1241.143,
+        "min": 1159.585,
+        "max": 1323
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 11060.296139000064,
+        "min": 10732.934805999967,
+        "max": 11506.870008000053
+      },
+      "otherMs": null,
+      "totalMs": {
+        "n": 5,
+        "median": 12324.549841,
+        "min": 11911.750805999967,
+        "max": 12771.365008000052
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 1333317632,
+        "min": 1321512960,
+        "max": 1343938560
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 1167712256,
+        "min": 1167310848,
+        "max": 1174114304
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js’s own `.next/trace-build`, written by the `next build` that `opennextjs-cloudflare build` runs. Adapter work is the rest of that command — reading its configuration before, patching and bundling after, and `pnpm` and Next.js’s CLI starting up in between, which cannot be told apart from it — plus the whole of `wrangler deploy --dry-run`, which makes the bundle a deploy uploads.",
+      "steps": [
+        {
+          "name": "opennextjs-cloudflare build",
+          "wallMs": {
+            "n": 5,
+            "median": 10461.274045999977,
+            "min": 10087.930854999984,
+            "max": 10626.125204999931
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 1333317632,
+            "min": 1321512960,
+            "max": 1343938560
+          }
+        },
+        {
+          "name": "wrangler deploy --dry-run",
+          "wallMs": {
+            "n": 5,
+            "median": 2006.6770459999098,
+            "min": 1823.8199509999831,
+            "max": 2145.2398030001204
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 499580928,
+            "min": 486645760,
+            "max": 510578688
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "edit",
+      "target": "opennext",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 1168.598,
+        "min": 1118.853,
+        "max": 1349.72
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 11610.867324999988,
+        "min": 10471.558257000059,
+        "max": 13771.655071999967
+      },
+      "otherMs": null,
+      "totalMs": {
+        "n": 5,
+        "median": 12792.455324999988,
+        "min": 11590.411257000058,
+        "max": 15121.375071999966
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 1339506688,
+        "min": 1321500672,
+        "max": 1347735552
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 1174724608,
+        "min": 1150922752,
+        "max": 1175597056
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js’s own `.next/trace-build`, written by the `next build` that `opennextjs-cloudflare build` runs. Adapter work is the rest of that command — reading its configuration before, patching and bundling after, and `pnpm` and Next.js’s CLI starting up in between, which cannot be told apart from it — plus the whole of `wrangler deploy --dry-run`, which makes the bundle a deploy uploads.",
+      "steps": [
+        {
+          "name": "opennextjs-cloudflare build",
+          "wallMs": {
+            "n": 5,
+            "median": 10714.458184999996,
+            "min": 9728.586615000037,
+            "max": 12546.576303999987
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 1339506688,
+            "min": 1321500672,
+            "max": 1347735552
+          }
+        },
+        {
+          "name": "wrangler deploy --dry-run",
+          "wallMs": {
+            "n": 5,
+            "median": 2077.997139999992,
+            "min": 1814.5075380000053,
+            "max": 2574.7987679999787
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 498806784,
+            "min": 487530496,
+            "max": 508096512
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "clean",
+      "target": "vinext",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 6660.39219100005,
+        "min": 6080.711572,
+        "max": 6783.748888000031
+      },
+      "adapterMs": null,
+      "otherMs": null,
+      "totalMs": {
+        "n": 5,
+        "median": 6660.39219100005,
+        "min": 6080.711572,
+        "max": 6783.748888000031
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 1103142912,
+        "min": 1101053952,
+        "max": 1112080384
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 991641600,
+        "min": 989155328,
+        "max": 993587200
+      },
+      "splitMethod": "One `vite build`, which bundles, prerenders and writes the Workers output; it prints no timestamps and has no adapter step, so the whole command is the framework build.",
+      "steps": [
+        {
+          "name": "vite build",
+          "wallMs": {
+            "n": 5,
+            "median": 6660.39219100005,
+            "min": 6080.711572,
+            "max": 6783.748888000031
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 1103142912,
+            "min": 1101053952,
+            "max": 1112080384
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "cached",
+      "target": "vinext",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 5470.801386999898,
+        "min": 4823.6278409999795,
+        "max": 5578.127586000017
+      },
+      "adapterMs": null,
+      "otherMs": null,
+      "totalMs": {
+        "n": 5,
+        "median": 5470.801386999898,
+        "min": 4823.6278409999795,
+        "max": 5578.127586000017
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 844095488,
+        "min": 807260160,
+        "max": 929435648
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 831758336,
+        "min": 797880320,
+        "max": 912650240
+      },
+      "splitMethod": "One `vite build`, which bundles, prerenders and writes the Workers output; it prints no timestamps and has no adapter step, so the whole command is the framework build.",
+      "steps": [
+        {
+          "name": "vite build",
+          "wallMs": {
+            "n": 5,
+            "median": 5470.801386999898,
+            "min": 4823.6278409999795,
+            "max": 5578.127586000017
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 844095488,
+            "min": 807260160,
+            "max": 929435648
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "core",
+      "scenario": "edit",
+      "target": "vinext",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 5555.885080000036,
+        "min": 4432.551800000016,
+        "max": 6408.765076000011
+      },
+      "adapterMs": null,
+      "otherMs": null,
+      "totalMs": {
+        "n": 5,
+        "median": 5555.885080000036,
+        "min": 4432.551800000016,
+        "max": 6408.765076000011
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 864301056,
+        "min": 838533120,
+        "max": 901087232
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 849489920,
+        "min": 835457024,
+        "max": 893972480
+      },
+      "splitMethod": "One `vite build`, which bundles, prerenders and writes the Workers output; it prints no timestamps and has no adapter step, so the whole command is the framework build.",
+      "steps": [
+        {
+          "name": "vite build",
+          "wallMs": {
+            "n": 5,
+            "median": 5555.885080000036,
+            "min": 4432.551800000016,
+            "max": 6408.765076000011
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 864301056,
+            "min": 838533120,
+            "max": 901087232
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "scenario": "clean",
+      "target": "next",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 3102.769,
+        "min": 2968.421,
+        "max": 3638.483
+      },
+      "adapterMs": null,
+      "otherMs": {
+        "n": 5,
+        "median": 330.3249420000652,
+        "min": 321.6774959998979,
+        "max": 394.28807400004735
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 3433.093942000065,
+        "min": 3299.6260550000006,
+        "max": 4032.7710740000475
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 590438400,
+        "min": 574050304,
+        "max": 619446272
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 512823296,
+        "min": 510308352,
+        "max": 531918848
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "next build",
+          "wallMs": {
+            "n": 5,
+            "median": 3433.093942000065,
+            "min": 3299.6260550000006,
+            "max": 4032.7710740000475
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 590438400,
+            "min": 574050304,
+            "max": 619446272
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "scenario": "cached",
+      "target": "next",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 1009.163,
+        "min": 888.955,
+        "max": 1147.677
+      },
+      "adapterMs": null,
+      "otherMs": {
+        "n": 5,
+        "median": 361.1179170000255,
+        "min": 313.66092700000615,
+        "max": 405.2529490000793
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 1385.9371279999614,
+        "min": 1202.6159270000062,
+        "max": 1525.2769490000792
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 374427648,
+        "min": 371822592,
+        "max": 400576512
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 333152256,
+        "min": 331640832,
+        "max": 335327232
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "next build",
+          "wallMs": {
+            "n": 5,
+            "median": 1385.9371279999614,
+            "min": 1202.6159270000062,
+            "max": 1525.2769490000792
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 374427648,
+            "min": 371822592,
+            "max": 400576512
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "scenario": "edit",
+      "target": "next",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 919.596,
+        "min": 876.398,
+        "max": 1043.118
+      },
+      "adapterMs": null,
+      "otherMs": {
+        "n": 5,
+        "median": 333.88729000000376,
+        "min": 313.8938359999098,
+        "max": 348.8175030000443
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 1253.4832900000038,
+        "min": 1198.9853509999812,
+        "max": 1391.9355030000443
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 393375744,
+        "min": 390709248,
+        "max": 395665408
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 356401152,
+        "min": 351911936,
+        "max": 357216256
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`. No adapter. Outside is Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "next build",
+          "wallMs": {
+            "n": 5,
+            "median": 1253.4832900000038,
+            "min": 1198.9853509999812,
+            "max": 1391.9355030000443
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 393375744,
+            "min": 390709248,
+            "max": 395665408
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "scenario": "clean",
+      "target": "upwind",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 3024.9320000000002,
+        "min": 2845.156,
+        "max": 3580.2369999999996
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 2149.719,
+        "min": 2074.723,
+        "max": 2385.473
+      },
+      "otherMs": {
+        "n": 5,
+        "median": 735.3346580000116,
+        "min": 707.886266000075,
+        "max": 878.6111220000166
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 5867.981266000075,
+        "min": 5724.061653999961,
+        "max": 6662.895122000016
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 1081348096,
+        "min": 1074405376,
+        "max": 1126010880
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 941674496,
+        "min": 934563840,
+        "max": 987299840
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`, less its `adapter-handle-build-complete` span. Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "upwind build",
+          "wallMs": {
+            "n": 5,
+            "median": 5867.981266000075,
+            "min": 5724.061653999961,
+            "max": 6662.895122000016
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 1081348096,
+            "min": 1074405376,
+            "max": 1126010880
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "scenario": "cached",
+      "target": "upwind",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 1201.1670000000001,
+        "min": 957.4200000000001,
+        "max": 1317.8089999999997
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 1888.08,
+        "min": 1639.935,
+        "max": 2081.53
+      },
+      "otherMs": {
+        "n": 5,
+        "median": 755.7583640000371,
+        "min": 678.4081790000014,
+        "max": 816.7375949999914
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 3786.8643640000373,
+        "min": 3275.7631790000014,
+        "max": 4216.076594999991
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 974254080,
+        "min": 968470528,
+        "max": 983322624
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 834654208,
+        "min": 833241088,
+        "max": 843694080
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`, less its `adapter-handle-build-complete` span. Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "upwind build",
+          "wallMs": {
+            "n": 5,
+            "median": 3786.8643640000373,
+            "min": 3275.7631790000014,
+            "max": 4216.076594999991
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 974254080,
+            "min": 968470528,
+            "max": 983322624
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "scenario": "edit",
+      "target": "upwind",
+      "attempted": 5,
+      "ok": 5,
+      "failures": [],
+      "frameworkMs": {
+        "n": 5,
+        "median": 1139.4169999999997,
+        "min": 989.1019999999999,
+        "max": 1212.9419999999998
+      },
+      "adapterMs": {
+        "n": 5,
+        "median": 1839.075,
+        "min": 1745.484,
+        "max": 1967.113
+      },
+      "otherMs": {
+        "n": 5,
+        "median": 751.7534539999256,
+        "min": 693.6605629999644,
+        "max": 782.407716000153
+      },
+      "totalMs": {
+        "n": 5,
+        "median": 3784.0380989999976,
+        "min": 3428.246562999964,
+        "max": 3931.8084539999254
+      },
+      "peakTreeRssBytes": {
+        "n": 5,
+        "median": 997224448,
+        "min": 980373504,
+        "max": 1013256192
+      },
+      "maxProcessRssBytes": {
+        "n": 5,
+        "median": 859709440,
+        "min": 840634368,
+        "max": 873496576
+      },
+      "splitMethod": "Framework build is the `next-build` span of Next.js's own `.next/trace-build`, less its `adapter-handle-build-complete` span. Adapter work is that span: Next.js handing the build to the adapter, and the adapter bundling the Function and writing `.arkor/`. Outside both is the `upwind` command and Next.js’s own CLI starting up.",
+      "steps": [
+        {
+          "name": "upwind build",
+          "wallMs": {
+            "n": 5,
+            "median": 3784.0380989999976,
+            "min": 3428.246562999964,
+            "max": 3931.8084539999254
+          },
+          "peakTreeRssBytes": {
+            "n": 5,
+            "median": 997224448,
+            "min": 980373504,
+            "max": 1013256192
+          }
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "fixture": "core",
+      "target": "next",
+      "counted": true,
+      "runs": 16,
+      "workerBytes": null,
+      "workerJsBytes": null,
+      "workerOtherBytes": null,
+      "workerGzipBytes": null,
+      "workerFiles": null,
+      "assetsBytes": {
+        "n": 16,
+        "median": 573272,
+        "min": 573272,
+        "max": 573272
+      },
+      "assetsGzipBytes": {
+        "n": 16,
+        "median": 177372,
+        "min": 177372,
+        "max": 177372
+      },
+      "assetsFiles": {
+        "n": 16,
+        "median": 10,
+        "min": 10,
+        "max": 10
+      },
+      "largestFileBytes": {
+        "n": 16,
+        "median": 229518,
+        "min": 229518,
+        "max": 229518
+      },
+      "largestFile": {
+        "label": ".next/static/chunks/0uz31chd3ipy1.js",
+        "group": "assets",
+        "bytes": 229518
+      },
+      "largestWorkerFile": null,
+      "workerParts": [],
+      "reference": [
+        {
+          "label": ".next/server (Node.js server output, not a Worker)",
+          "files": 144,
+          "bytes": 4555995,
+          "gzipBytes": 1185356,
+          "largest": {
+            "path": ".next/server/chunks/ssr/[root-of-the-server]__1quryaap8wyui._.js.map",
+            "label": ".next/server/chunks/ssr/[root-of-the-server]__1quryaap8wyui._.js.map",
+            "bytes": 1467430,
+            "gzipBytes": 355007
+          }
+        }
+      ],
+      "notes": [
+        "Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only."
+      ]
+    },
+    {
+      "fixture": "core",
+      "target": "upwind",
+      "counted": true,
+      "runs": 16,
+      "workerBytes": {
+        "n": 16,
+        "median": 5922681,
+        "min": 5922679,
+        "max": 5922703
+      },
+      "workerJsBytes": {
+        "n": 16,
+        "median": 4069144,
+        "min": 4069144,
+        "max": 4069148
+      },
+      "workerOtherBytes": {
+        "n": 16,
+        "median": 1853537,
+        "min": 1853535,
+        "max": 1853555
+      },
+      "workerGzipBytes": {
+        "n": 16,
+        "median": 1803476,
+        "min": 1803443,
+        "max": 1803495
+      },
+      "workerFiles": {
+        "n": 16,
+        "median": 52,
+        "min": 52,
+        "max": 52
+      },
+      "assetsBytes": {
+        "n": 16,
+        "median": 610667,
+        "min": 610667,
+        "max": 610683
+      },
+      "assetsGzipBytes": {
+        "n": 16,
+        "median": 190179.5,
+        "min": 190158,
+        "max": 190197
+      },
+      "assetsFiles": {
+        "n": 16,
+        "median": 19,
+        "min": 19,
+        "max": 19
+      },
+      "largestFileBytes": {
+        "n": 16,
+        "median": 2147085,
+        "min": 2147085,
+        "max": 2147089
+      },
+      "largestFile": {
+        "label": "app Function: app.cjs",
+        "group": "worker",
+        "bytes": 2147089
+      },
+      "largestWorkerFile": {
+        "label": "app Function: app.cjs",
+        "bytes": 2147089
+      },
+      "workerParts": [
+        {
+          "label": "app Function (built by this build)",
+          "files": 47,
+          "bytes": 4414477,
+          "jsBytes": 2560922,
+          "gzipBytes": 1418058
+        },
+        {
+          "label": "shared Workers shipped in the `upwind` package (edge, cache, cache-read, prefetch, agent)",
+          "files": 5,
+          "bytes": 1508226,
+          "jsBytes": 1508226,
+          "gzipBytes": 385437
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
+        "This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed."
+      ]
+    },
+    {
+      "fixture": "core",
+      "target": "opennext",
+      "counted": true,
+      "runs": 16,
+      "workerBytes": {
+        "n": 16,
+        "median": 6581646,
+        "min": 6581646,
+        "max": 6581650
+      },
+      "workerJsBytes": {
+        "n": 16,
+        "median": 5005597,
+        "min": 5005597,
+        "max": 5005601
+      },
+      "workerOtherBytes": {
+        "n": 16,
+        "median": 1576049,
+        "min": 1576049,
+        "max": 1576049
+      },
+      "workerGzipBytes": {
+        "n": 16,
+        "median": 1689044,
+        "min": 1689037,
+        "max": 1689053
+      },
+      "workerFiles": {
+        "n": 16,
+        "median": 4,
+        "min": 4,
+        "max": 4
+      },
+      "assetsBytes": {
+        "n": 16,
+        "median": 629161,
+        "min": 629161,
+        "max": 629177
+      },
+      "assetsGzipBytes": {
+        "n": 16,
+        "median": 188301,
+        "min": 188294,
+        "max": 188308
+      },
+      "assetsFiles": {
+        "n": 16,
+        "median": 14,
+        "min": 14,
+        "max": 14
+      },
+      "largestFileBytes": {
+        "n": 16,
+        "median": 5005597,
+        "min": 5005597,
+        "max": 5005601
+      },
+      "largestFile": {
+        "label": ".build-comparison-upload/worker.js",
+        "group": "worker",
+        "bytes": 5005601
+      },
+      "largestWorkerFile": {
+        "label": ".build-comparison-upload/worker.js",
+        "bytes": 5005601
+      },
+      "workerParts": [
+        {
+          "label": "the Worker",
+          "files": 4,
+          "bytes": 6581650,
+          "jsBytes": 5005601,
+          "gzipBytes": 1689050
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: what `wrangler deploy --dry-run --outdir` wrote, less the source map — the modules a deploy uploads. Assets: `.open-next/assets`, less `_headers`, plus the cache seed in `.open-next/cache` (the prerendered pages), which a deploy copies into R2."
+      ]
+    },
+    {
+      "fixture": "core",
+      "target": "vinext",
+      "counted": true,
+      "runs": 16,
+      "workerBytes": {
+        "n": 16,
+        "median": 3441383,
+        "min": 3441383,
+        "max": 3441387
+      },
+      "workerJsBytes": {
+        "n": 16,
+        "median": 1607458,
+        "min": 1607458,
+        "max": 1607462
+      },
+      "workerOtherBytes": {
+        "n": 16,
+        "median": 1833925,
+        "min": 1833925,
+        "max": 1833925
+      },
+      "workerGzipBytes": {
+        "n": 16,
+        "median": 1261999,
+        "min": 1261993,
+        "max": 1262006
+      },
+      "workerFiles": {
+        "n": 16,
+        "median": 137,
+        "min": 137,
+        "max": 137
+      },
+      "assetsBytes": {
+        "n": 16,
+        "median": 494754,
+        "min": 494750,
+        "max": 494766
+      },
+      "assetsGzipBytes": {
+        "n": 16,
+        "median": 149369.5,
+        "min": 149365,
+        "max": 149384
+      },
+      "assetsFiles": {
+        "n": 16,
+        "median": 15,
+        "min": 15,
+        "max": 15
+      },
+      "largestFileBytes": {
+        "n": 16,
+        "median": 1378357,
+        "min": 1378357,
+        "max": 1378357
+      },
+      "largestFile": {
+        "label": ".cloudflare/output/v1/workers/default/bundle/_next/static/media/resvg.kUBXx0UJ.wasm",
+        "group": "worker",
+        "bytes": 1378357
+      },
+      "largestWorkerFile": {
+        "label": ".cloudflare/output/v1/workers/default/bundle/_next/static/media/resvg.kUBXx0UJ.wasm",
+        "bytes": 1378357
+      },
+      "workerParts": [
+        {
+          "label": "the Worker",
+          "files": 137,
+          "bytes": 3441387,
+          "jsBytes": 1607462,
+          "gzipBytes": 1261999
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: every module under `.cloudflare/output/v1/workers/default/bundle`, which is what `cf deploy --prebuilt` uploads without bundling again (its dry run reports the same total). Assets: `…/default/assets`, less `.assetsignore`, `_headers` and `.vite/`."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "next",
+      "counted": true,
+      "runs": 16,
+      "workerBytes": null,
+      "workerJsBytes": null,
+      "workerOtherBytes": null,
+      "workerGzipBytes": null,
+      "workerFiles": null,
+      "assetsBytes": {
+        "n": 16,
+        "median": 573777,
+        "min": 573777,
+        "max": 573777
+      },
+      "assetsGzipBytes": {
+        "n": 16,
+        "median": 177327,
+        "min": 177327,
+        "max": 177327
+      },
+      "assetsFiles": {
+        "n": 16,
+        "median": 10,
+        "min": 10,
+        "max": 10
+      },
+      "largestFileBytes": {
+        "n": 16,
+        "median": 229610,
+        "min": 229610,
+        "max": 229610
+      },
+      "largestFile": {
+        "label": ".next/static/chunks/0ke_wwew7o9pc.js",
+        "group": "assets",
+        "bytes": 229610
+      },
+      "largestWorkerFile": null,
+      "workerParts": [],
+      "reference": [
+        {
+          "label": ".next/server (Node.js server output, not a Worker)",
+          "files": 133,
+          "bytes": 7746137,
+          "gzipBytes": 2058806,
+          "largest": {
+            "path": ".next/server/chunks/_1dx4vgkzgoa5q._.js.map",
+            "label": ".next/server/chunks/_1dx4vgkzgoa5q._.js.map",
+            "bytes": 1552928,
+            "gzipBytes": 413466
+          }
+        }
+      ],
+      "notes": [
+        "Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "upwind",
+      "counted": true,
+      "runs": 16,
+      "workerBytes": {
+        "n": 16,
+        "median": 4128671,
+        "min": 4128666,
+        "max": 4128690
+      },
+      "workerJsBytes": {
+        "n": 16,
+        "median": 4034025,
+        "min": 4034025,
+        "max": 4034029
+      },
+      "workerOtherBytes": {
+        "n": 16,
+        "median": 94646,
+        "min": 94641,
+        "max": 94661
+      },
+      "workerGzipBytes": {
+        "n": 16,
+        "median": 1138044,
+        "min": 1138022,
+        "max": 1138077
+      },
+      "workerFiles": {
+        "n": 16,
+        "median": 45,
+        "min": 45,
+        "max": 45
+      },
+      "assetsBytes": {
+        "n": 16,
+        "median": 615559,
+        "min": 615555,
+        "max": 615575
+      },
+      "assetsGzipBytes": {
+        "n": 16,
+        "median": 192384,
+        "min": 192367,
+        "max": 192412
+      },
+      "assetsFiles": {
+        "n": 16,
+        "median": 21,
+        "min": 21,
+        "max": 21
+      },
+      "largestFileBytes": {
+        "n": 16,
+        "median": 2112668,
+        "min": 2112668,
+        "max": 2112672
+      },
+      "largestFile": {
+        "label": "app Function: app.cjs",
+        "group": "worker",
+        "bytes": 2112672
+      },
+      "largestWorkerFile": {
+        "label": "app Function: app.cjs",
+        "bytes": 2112672
+      },
+      "workerParts": [
+        {
+          "label": "app Function (built by this build)",
+          "files": 40,
+          "bytes": 2620462,
+          "jsBytes": 2525803,
+          "gzipBytes": 752624
+        },
+        {
+          "label": "shared Workers shipped in the `upwind` package (edge, cache, cache-read, prefetch, agent)",
+          "files": 5,
+          "bytes": 1508226,
+          "jsBytes": 1508226,
+          "gzipBytes": 385437
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
+        "This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "opennext",
+      "counted": false,
+      "runs": 1,
+      "workerBytes": {
+        "n": 1,
+        "median": 5150369,
+        "min": 5150369,
+        "max": 5150369
+      },
+      "workerJsBytes": {
+        "n": 1,
+        "median": 5150369,
+        "min": 5150369,
+        "max": 5150369
+      },
+      "workerOtherBytes": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "workerGzipBytes": {
+        "n": 1,
+        "median": 1078418,
+        "min": 1078418,
+        "max": 1078418
+      },
+      "workerFiles": {
+        "n": 1,
+        "median": 1,
+        "min": 1,
+        "max": 1
+      },
+      "assetsBytes": {
+        "n": 1,
+        "median": 639461,
+        "min": 639461,
+        "max": 639461
+      },
+      "assetsGzipBytes": {
+        "n": 1,
+        "median": 189061,
+        "min": 189061,
+        "max": 189061
+      },
+      "assetsFiles": {
+        "n": 1,
+        "median": 14,
+        "min": 14,
+        "max": 14
+      },
+      "largestFileBytes": {
+        "n": 1,
+        "median": 5150369,
+        "min": 5150369,
+        "max": 5150369
+      },
+      "largestFile": {
+        "label": ".build-comparison-upload/worker.js",
+        "group": "worker",
+        "bytes": 5150369
+      },
+      "largestWorkerFile": {
+        "label": ".build-comparison-upload/worker.js",
+        "bytes": 5150369
+      },
+      "workerParts": [
+        {
+          "label": "the Worker",
+          "files": 1,
+          "bytes": 5150369,
+          "jsBytes": 5150369,
+          "gzipBytes": 1078418
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: what `wrangler deploy --dry-run --outdir` wrote, less the source map — the modules a deploy uploads. Assets: `.open-next/assets`, less `_headers`, plus the cache seed in `.open-next/cache` (the prerendered pages), which a deploy copies into R2."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "vinext",
+      "counted": false,
+      "runs": 1,
+      "workerBytes": {
+        "n": 1,
+        "median": 1088195,
+        "min": 1088195,
+        "max": 1088195
+      },
+      "workerJsBytes": {
+        "n": 1,
+        "median": 1088195,
+        "min": 1088195,
+        "max": 1088195
+      },
+      "workerOtherBytes": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "workerGzipBytes": {
+        "n": 1,
+        "median": 358403,
+        "min": 358403,
+        "max": 358403
+      },
+      "workerFiles": {
+        "n": 1,
+        "median": 109,
+        "min": 109,
+        "max": 109
+      },
+      "assetsBytes": {
+        "n": 1,
+        "median": 487357,
+        "min": 487357,
+        "max": 487357
+      },
+      "assetsGzipBytes": {
+        "n": 1,
+        "median": 148460,
+        "min": 148460,
+        "max": 148460
+      },
+      "assetsFiles": {
+        "n": 1,
+        "median": 12,
+        "min": 12,
+        "max": 12
+      },
+      "largestFileBytes": {
+        "n": 1,
+        "median": 324847,
+        "min": 324847,
+        "max": 324847
+      },
+      "largestFile": {
+        "label": ".cloudflare/output/v1/workers/default/bundle/ssr/index.js",
+        "group": "worker",
+        "bytes": 324847
+      },
+      "largestWorkerFile": {
+        "label": ".cloudflare/output/v1/workers/default/bundle/ssr/index.js",
+        "bytes": 324847
+      },
+      "workerParts": [
+        {
+          "label": "the Worker",
+          "files": 109,
+          "bytes": 1088195,
+          "jsBytes": 1088195,
+          "gzipBytes": 358403
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: every module under `.cloudflare/output/v1/workers/default/bundle`, which is what `cf deploy --prebuilt` uploads without bundling again (its dry run reports the same total). Assets: `…/default/assets`, less `.assetsignore`, `_headers` and `.vite/`."
+      ]
+    }
+  ]
+}

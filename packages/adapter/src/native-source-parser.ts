@@ -20,6 +20,15 @@ function language(file: string): 'ts' | 'tsx' | 'jsx' | undefined {
   return /\.[cm]?jsx$/u.test(file) ? 'jsx' : undefined;
 }
 
+/**
+ * Whether the analysis parses something other than the text of `file`: TypeScript and JSX are
+ * lowered first, and lowering writes what it worked out — an `enum` member's value, where the
+ * member is read — which the text of the source need not show.
+ */
+export function isLoweredBeforeAnalysis(file: string): boolean {
+  return language(file) !== undefined;
+}
+
 function analysisCode(
   source: string,
   file: string,

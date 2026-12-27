@@ -14,7 +14,7 @@ import {
   unreleasableOriginResponse,
   VirtualClock,
 } from '../../core/test/fixtures/partial-prerender-document.ts';
-import { unsentCookieNames } from '../src/splice/cookies.ts';
+import { unsentCookieNames } from '../src/splice/index.ts';
 import { buildRecoveryBytes } from '../src/splice/recovery.ts';
 import { createSplice, type SpliceOptions } from '../src/splice/splice.ts';
 import {

@@ -1,0 +1,14 @@
+# This application is a project of its own, installed outside the repository's workspace.
+packages: []
+# Which dependencies may run an install script. Each of these ships its binary in a package per
+# platform and finds it there without its script, except where it says `true`.
+allowBuilds:
+  esbuild: true
+  sharp: false
+  workerd: false
+# Next.js's own releases, and Upwind's, are exempt from the cooldown on new releases.
+minimumReleaseAgeExclude:
+  - next
+  - '@next/*'
+  - upwind
+  - '@stayingupwind/*'

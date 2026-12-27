@@ -172,6 +172,22 @@ describe('build output paths in the Function', () => {
     }).not.toThrow();
   });
 
+  it('collects the prerender manifest the 16.6 canaries write for each route', async () => {
+    const name = path.join('server', 'manifests', 'app', 'page_prerender-manifest.json');
+    await mkdir(path.join(dist, path.dirname(name)), { recursive: true });
+    await writeFile(path.join(dist, name), '{"version":4}');
+
+    const modules = await collectManifests(project, dist, 'deployment', 'compileFunction');
+
+    expect(modules).toMatchObject([
+      {
+        name: `.upwind-build/${name.split(path.sep).join('/')}`,
+        contents: '{"version":4}',
+        routeFile: path.join(dist, name),
+      },
+    ]);
+  });
+
   it('ships traced build assets and project data without including an ancestor tree', async () => {
     const asset = path.join(dist, 'server', 'assets', 'template.js');
     await mkdir(path.dirname(asset));
@@ -278,6 +294,35 @@ describe('build output paths in the Function', () => {
     expect(module.exports.entries?.['/one']?.()).toBe(loaded);
     expect(require).toHaveBeenCalledExactlyOnceWith(path.join(dist, 'server', 'one.js'));
     expect(setDistDir).toHaveBeenCalledExactlyOnceWith('.upwind-build');
+  });
+
+  it.each([
+    { label: 'inside the project', paths: { external: false, runtimeDistDir: '.next' } },
+    { label: 'outside it', paths: { external: true, runtimeDistDir: '.upwind-build' } },
+  ])('loads a proxy only once the hook has registered, in a build $label', async ({ paths }) => {
+    const registered = Promise.withResolvers<undefined>();
+    const register = vi.fn<(...args: unknown[]) => Promise<undefined>>(() => registered.promise);
+    const proxy = { handler: vi.fn<() => void>() };
+    const require = vi.fn<(file: string) => unknown>((file) =>
+      file === '/next/registration.js' ? { ensureInstrumentationRegistered: register } : proxy,
+    );
+    const module: { exports: { entries?: Record<string, () => Promise<unknown>> } } = {
+      exports: {},
+    };
+    const source = appEntrySource(
+      [{ id: '/_middleware', filePath: '/proxy.js', registration: '/next/registration.js' }],
+      paths,
+    );
+    // eslint-disable-next-line sonarjs/code-eval -- evaluate this generated entry with a fake loader, not application code.
+    runInNewContext(source, { module, require, process: { cwd: () => '/bundle' } });
+    const loading = module.exports.entries?.['/_middleware']?.();
+
+    expect(register).toHaveBeenCalledExactlyOnceWith('/bundle', paths.runtimeDistDir);
+    expect(require).not.toHaveBeenCalledWith('/proxy.js');
+
+    registered.resolve(undefined);
+
+    await expect(loading).resolves.toBe(proxy);
   });
 
   it('normalizes an asynchronous external route before handing it to concurrent callers', async () => {

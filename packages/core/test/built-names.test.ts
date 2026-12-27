@@ -7,6 +7,7 @@ import {
   memberValuesOf,
   readablePathOf,
   requestPathOf,
+  spellingReaching,
   spellingsOf,
 } from '../src/manifest/built-names.ts';
 import { fileRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
@@ -41,6 +42,18 @@ function asked(path: string | undefined): string {
     throw new Error('no path a request asks by');
   }
   return new URL(path, 'https://app.test').pathname;
+}
+
+const FILE = {
+  sha256: 'a'.repeat(64),
+  byteLength: 1,
+  contentType: 'text/plain',
+  immutable: false,
+};
+
+/** Files named `names`, as a manifest ships them. */
+function shipping(names: readonly string[]) {
+  return { staticFiles: Object.fromEntries(names.map((name) => [name, FILE])) };
 }
 
 describe('the path a request asks for a built page by', () => {
@@ -137,18 +150,6 @@ describe('the path a request asks for a file by', () => {
 });
 
 describe('the path a request asks for a shipped file by', () => {
-  const FILE = {
-    sha256: 'a'.repeat(64),
-    byteLength: 1,
-    contentType: 'text/plain',
-    immutable: false,
-  };
-
-  /** Files named `names`, as a manifest ships them. */
-  function shipping(names: readonly string[]) {
-    return { staticFiles: Object.fromEntries(names.map((name) => [name, FILE])) };
-  }
-
   /**
    * The edge finds a file as spelled before it decodes one: where another file is named as a
    * request would spell this one, it is asked by a spelling no file is named as.
@@ -203,6 +204,145 @@ describe('the path a request asks for a shipped file by', () => {
 
   it('names no path for a file no request reaches', () => {
     expect(fileRequestPathOf(shipping(['//x.txt']), '//x.txt')).toBeUndefined();
+  });
+});
+
+/** A file of `public/` is filed under its name with each segment escaped (`encodeURIComponent`). */
+describe('the file a path that writes its name unescaped asks for', () => {
+  it.each([
+    ['/icon@2x.png', '/icon%402x.png'],
+    ['/C++.pdf', '/C%2B%2B.pdf'],
+    ['/a,b;c=d.txt', '/a%2Cb%3Bc%3Dd.txt'],
+    ['/12:30.txt', '/12%3A30.txt'],
+    ['/$5/photo[1].jpg', '/%245/photo%5B1%5D.jpg'],
+  ])('finds %s, as a browser writes it, and escaped', (written, key) => {
+    const manifest = shipping([key]);
+
+    expect(new URL(written, 'https://app.example').pathname).toBe(written);
+    expect(staticFileKey(manifest, written)).toBe(key);
+    expect(staticFileKey(manifest, key)).toBe(key);
+  });
+
+  it('finds a file named as the path is written first', () => {
+    expect(staticFileKey(shipping(['/a@b.txt', '/a%40b.txt']), '/a@b.txt')).toBe('/a@b.txt');
+  });
+
+  it('finds a file under a base path and behind a default locale', () => {
+    const manifest = {
+      ...shipping(['/@app/icon%402x.png']),
+      spelledPrefix: { basePath: '/@app', locales: ['en'] },
+    };
+
+    expect(staticFileKey(manifest, '/@app/icon@2x.png')).toBe('/@app/icon%402x.png');
+
+    const localized = {
+      ...shipping(['/docs/icon%402x.png']),
+      spelledPrefix: { basePath: '/docs', locales: ['en'] },
+      staticFileLocales: { basePath: '/docs', locales: ['en'] },
+    };
+
+    expect(staticFileKey(localized, '/docs/en/icon@2x.png')).toBe('/docs/icon%402x.png');
+  });
+
+  it('finds a file behind a default locale under a base path a URL keeps and the encoder escapes', () => {
+    const manifest = {
+      ...shipping(['/@app/icon%402x.png']),
+      spelledPrefix: { basePath: '/@app', locales: ['en', 'ja'] },
+      staticFileLocales: { basePath: '/@app', locales: ['en'] },
+    };
+
+    expect(staticFileKey(manifest, '/@app/en/icon@2x.png')).toBe('/@app/icon%402x.png');
+    expect(staticFileKey(manifest, '/@app/ja/icon@2x.png')).toBeUndefined();
+  });
+
+  it('escapes no path for what its base path alone holds', () => {
+    const manifest = {
+      ...shipping(['/@app/a%20b.txt', '/@app/en/a%2520b.txt']),
+      spelledPrefix: { basePath: '/@app', locales: ['en', 'ja'] },
+      staticFileLocales: { basePath: '/@app', locales: ['en'] },
+    };
+
+    expect(staticFileKey(manifest, '/@app/en/a%20b.txt')).toBe('/@app/a%20b.txt');
+  });
+
+  it.each(['/app', '/@app', '/%40app'])(
+    'finds a file under the base path %s as written',
+    (basePath) => {
+      const manifest = {
+        ...shipping([`${basePath}/icon%402x.txt`, `${basePath}/file.txt`]),
+        spelledPrefix: { basePath },
+      };
+
+      expect(staticFileKey(manifest, `${basePath}/icon@2x.txt`)).toBe(`${basePath}/icon%402x.txt`);
+      expect(staticFileKey(manifest, `${basePath}/icon%402x.txt`)).toBe(
+        `${basePath}/icon%402x.txt`,
+      );
+      expect(staticFileKey(manifest, `${basePath}/file.txt`)).toBe(`${basePath}/file.txt`);
+    },
+  );
+
+  it('finds no file under a base path that only escaping the path writes', () => {
+    const manifest = {
+      ...shipping(['/%40app/icon%402x.txt', '/%40app/file.txt']),
+      spelledPrefix: { basePath: '/%40app' },
+    };
+
+    expect(staticFileKey(manifest, '/@app/file.txt')).toBeUndefined();
+    expect(staticFileKey(manifest, '/@app/icon@2x.txt')).toBeUndefined();
+  });
+
+  it('finds a rewrite’s source by no spelling its rule does not match', () => {
+    const manifest = { staticFiles: { '/download%40latest': { ...FILE, status: 200 } } };
+
+    expect(staticFileKey(manifest, '/download%40latest')).toBe('/download%40latest');
+    expect(staticFileKey(manifest, '/download@latest')).toBeUndefined();
+  });
+
+  it('finds no page the build wrote as a file, which Next.js renders by its own name alone', () => {
+    const html = { ...FILE, contentType: 'text/html; charset=utf-8' };
+    const manifest = { staticFiles: { '/about%40us': html, '/a%40b.html': html } };
+
+    expect(staticFileKey(manifest, '/about%40us')).toBe('/about%40us');
+    expect(staticFileKey(manifest, '/about@us')).toBeUndefined();
+    expect(staticFileKey(manifest, '/a@b.html')).toBe('/a%40b.html');
+  });
+
+  it('finds nothing for a path that names no file escaped either', () => {
+    expect(staticFileKey(shipping(['/icon%402x.png']), '/icon@3x.png')).toBeUndefined();
+    expect(staticFileKey(shipping(['/a b.txt']), '/a+b.txt')).toBeUndefined();
+  });
+});
+
+/** What each spelling of a value of 40 bytes, more than could ever be tried, is read as. */
+function searching(read: (tried: number) => string | undefined) {
+  const value = '+'.repeat(40);
+  let tried = 0;
+  const spelling = spellingReaching(
+    '/page',
+    () => {
+      tried += 1;
+      return read(tried);
+    },
+    [{ readable: `/${value}`, values: ['', value] }],
+  );
+  return { spelling, tried };
+}
+
+describe('the search for a spelling that reaches a name', () => {
+  it('goes on past a file read twice, as written and escaped', () => {
+    const { spelling, tried } = searching((at) => (at < 3 ? '/file' : '/page'));
+
+    expect(spelling).toBeDefined();
+    expect(tried).toBe(3);
+  });
+
+  it('ends once a name is read a third time, or nothing is', () => {
+    expect(searching(() => '/file')).toStrictEqual({ spelling: undefined, tried: 3 });
+    expect(searching((at) => `/file-${at % 2}`)).toStrictEqual({ spelling: undefined, tried: 5 });
+    expect(searching((at) => (at === 1 ? undefined : '/page'))).toStrictEqual({
+      spelling: undefined,
+      tried: 1,
+    });
   });
 });
 

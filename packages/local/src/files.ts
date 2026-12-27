@@ -142,13 +142,15 @@ export async function fileVerdict(
   const { file } = asking;
   const at = new URL(asked, stack.site);
   // A file is claimed only by the rules ahead of the filesystem, as the edge judges it.
-  const samples = fileRequestsFor({
+  const requests = fileRequestsFor({
     manifest: stack.manifest,
     url: at,
     exact: true,
     prover: asking.prover,
     contentTypes: typesOf(stack, at, file),
   });
+  // One visitor's is the first of them, which every other is held to where all are asked.
+  const samples = stack.oneVisitor === true ? requests.slice(0, 1) : requests;
   const preferred = samples[0];
   if (preferred === undefined) return skipped(CLAIMED);
   // Validation's prover runs before browsers can warm middleware state for this pathname.

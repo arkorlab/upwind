@@ -137,6 +137,15 @@ describe('a shard judged against the reviewed cases', () => {
     expect(judged([native], ON_NODE).unexplained[0]?.why).toBe('not reviewed');
   });
 
+  it('holds what was read on Cloudflare’s runtime for another adapter there, if it fails the same', () => {
+    const native = jestCase('feed native', 'failed', ['the app Function would not run']);
+    const otherwise = jestCase('feed native', 'failed', ['Received: 500']);
+    const onVinext = { ...ON_CLOUDFLARE, target: 'vinext' } as const;
+
+    expect(judged([native], onVinext).cases.reviewed.environment).toBe(1);
+    expect(judged([otherwise], onVinext).cases.failed).toBe(1);
+  });
+
   it('prefers a case’s own reading to its suite’s', () => {
     const header = jestCase('feed header', 'failed', ['Received: null']);
 
@@ -934,6 +943,7 @@ function streamCancelVerdict(progressing: string, messages: string[] = []): Verd
 const RELEASE_16_5_0 = { version: '16.5.0', commit: '62f94d4a9a8fc30e79a6295413cfeba462ab75ac' };
 const RELEASE_16_5_1 = { version: '16.5.1', commit: '22ab07987c4de8e903097dd651c3a8ee99816a2a' };
 const RELEASE_16_5_2 = { version: '16.5.2', commit: '48b4194cf6864e85853d656e8f0a12ad090726bc' };
+const RELEASE_16_5_3 = { version: '16.5.3', commit: '975316f40fa35190800c810527eeeeba42f09310' };
 const OTEL_SUITE = 'test/e2e/app-dir/otel-middleware-trace/otel-middleware-trace.test.ts';
 const SPAN_END_SUITE = 'test/e2e/app-dir/otel-span-end/otel-span-end.test.ts';
 const SPAN_END_METRICS =
@@ -1014,38 +1024,49 @@ describe('the readings of 16.5', () => {
     expect(read.unexplained).toHaveLength(1);
   });
 
-  it('read the images of cyclic EXIF at 16.5.2 alone, each target by its own failure', () => {
-    const other = 'image-optimizer-sanitize-exif optimizes png with cyclic EXIF';
-    const at1652 = { release: RELEASE_16_5_2 };
+  it('hold for 16.5.3 as they do for 16.5.2', () => {
+    const at1653 = REVIEWED.filter(({ next }) => next.version === '16.5.3');
 
-    for (const node of ['24', '26'] as const) {
-      const onNode = { target: 'node', node, ...at1652 } as const;
-      const onCloudflare = { target: 'cloudflare', node, ...at1652 } as const;
+    expect(readingsOf('16.5.3')).not.toHaveLength(0);
+    expect(readingsOf('16.5.3')).toStrictEqual(readingsOf('16.5.2'));
 
-      for (const [name, message, where] of [
-        [EXIF_AVIF, AVIF_NOT_PASSED_ON, onNode],
-        [EXIF_AVIF, GAVE_UP, onCloudflare],
-        [other, GAVE_UP, onCloudflare],
-      ] as const) {
-        expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toStrictEqual([]);
-        expect(
-          judgedAt1650(EXIF_SUITE, name, [message], { ...where, release: RELEASE_16_5_1 })
-            .unexplained,
-        ).toHaveLength(1);
-      }
-
-      // The server's own optimizer held by an image is a failure of it, and so is another answer.
-      for (const [name, message, where] of [
-        [EXIF_AVIF, GAVE_UP, onNode],
-        [other, GAVE_UP, onNode],
-        [EXIF_AVIF, AVIF_NOT_PASSED_ON.replace('image/webp', 'image/jpeg'), onNode],
-        [EXIF_AVIF, AVIF_NOT_PASSED_ON, onCloudflare],
-        [other, `${GAVE_UP}\n    at fetch (node:internal/deps/undici/undici:1:1)`, onCloudflare],
-      ] as const) {
-        expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toHaveLength(1);
-      }
-    }
+    for (const entry of at1653) expect(entry.next).toStrictEqual(RELEASE_16_5_3);
   });
+
+  it.each([RELEASE_16_5_2, RELEASE_16_5_3])(
+    'read the images of cyclic EXIF at $version, each target by its own failure',
+    (release) => {
+      const other = 'image-optimizer-sanitize-exif optimizes png with cyclic EXIF';
+
+      for (const node of ['24', '26'] as const) {
+        const onNode = { target: 'node', node, release } as const;
+        const onCloudflare = { target: 'cloudflare', node, release } as const;
+
+        for (const [name, message, where] of [
+          [EXIF_AVIF, AVIF_NOT_PASSED_ON, onNode],
+          [EXIF_AVIF, GAVE_UP, onCloudflare],
+          [other, GAVE_UP, onCloudflare],
+        ] as const) {
+          expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toStrictEqual([]);
+          expect(
+            judgedAt1650(EXIF_SUITE, name, [message], { ...where, release: RELEASE_16_5_1 })
+              .unexplained,
+          ).toHaveLength(1);
+        }
+
+        // The server's own optimizer held by an image is a failure of it, and so is another answer.
+        for (const [name, message, where] of [
+          [EXIF_AVIF, GAVE_UP, onNode],
+          [other, GAVE_UP, onNode],
+          [EXIF_AVIF, AVIF_NOT_PASSED_ON.replace('image/webp', 'image/jpeg'), onNode],
+          [EXIF_AVIF, AVIF_NOT_PASSED_ON, onCloudflare],
+          [other, `${GAVE_UP}\n    at fetch (node:internal/deps/undici/undici:1:1)`, onCloudflare],
+        ] as const) {
+          expect(judgedAt1650(EXIF_SUITE, name, [message], where).unexplained).toHaveLength(1);
+        }
+      }
+    },
+  );
 
   it("read Google's tag manager only where the same suite's Google Analytics passed", () => {
     const suite = 'test/e2e/app-dir/third-parties/basic.test.ts';
@@ -1331,7 +1352,17 @@ describe('a shard judged by the workflow', () => {
     results: Record<string, unknown>,
     listed = Object.keys(results),
     runnerFinished = true,
-    { ended = [], population = '' }: { ended?: readonly string[]; population?: string } = {},
+    {
+      ended = [],
+      population = '',
+      target = 'node',
+      records = [],
+    }: {
+      ended?: readonly string[];
+      population?: string;
+      target?: string;
+      records?: readonly { readonly suite: string; readonly stage: string }[];
+    } = {},
   ) {
     const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-judge-results-'));
     dirs.push(base);
@@ -1352,11 +1383,17 @@ describe('a shard judged by the workflow', () => {
       mkdirSync(path.join(nextDir, path.dirname(suite)), { recursive: true });
       writeFileSync(path.join(nextDir, `${suite}.results.json`), JSON.stringify(body));
     }
-    const run = spawnSync(process.execPath, [script, '--next-dir', nextDir, '--results', output], {
+    const recorded = path.join(base, 'deploy-records');
+    mkdirSync(recorded);
+    for (const [index, record] of records.entries()) {
+      writeFileSync(path.join(recorded, `${String(index)}.json`), JSON.stringify(record));
+    }
+    const args = [script, '--next-dir', nextDir, '--results', output, '--records', recorded];
+    const run = spawnSync(process.execPath, args, {
       encoding: 'utf8',
       env: {
         PATH: process.env['PATH'],
-        TARGET: 'node',
+        TARGET: target,
         SHARD: '3',
         NEXT_COMMIT: RELEASE.commit,
         GITHUB_STEP_SUMMARY: summary,
@@ -1459,6 +1496,45 @@ describe('a shard judged by the workflow', () => {
     expect(run.status).toBe(1);
     expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
     expect(text).toContain('- `test/e2e/never-started.test.ts`: left no result (shard 3)');
+  });
+
+  const UNREAD = {
+    ...GATED_CASE,
+    fullName: 'expire-time something else',
+    failureMessages: ['Error: 500'],
+  };
+
+  it('names what another adapter failed, and what it did not build, without failing its shard', () => {
+    const { run, output, summary } = shard({ [GATED]: gatedResult([UNREAD]) }, [GATED], true, {
+      target: 'opennext',
+      records: [
+        { suite: GATED, stage: 'build' },
+        { suite: 'test/e2e/of-another-shard.test.ts', stage: 'build' },
+      ],
+    });
+    const verdict = JSON.parse(
+      readFileSync(path.join(output, 'verdict.json'), 'utf8'),
+    ) as ShardVerdict;
+    const text = readFileSync(summary, 'utf8');
+
+    expect(run.status).toBe(0);
+    expect(verdict).toMatchObject({ target: 'opennext', cases: { failed: 1 } });
+    expect(verdict.stopped).toStrictEqual({ [GATED]: 'build' });
+    expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
+    expect(text).toContain(`- \`${GATED}\`: not built (shard 3)`);
+  });
+
+  it('fails another adapter’s shard where a suite left no result, or none that can be read', () => {
+    const listed = [GATED, 'test/e2e/never-started.test.ts'];
+    const missing = shard({ [GATED]: gatedResult([GATED_CASE]) }, listed, true, {
+      target: 'vinext',
+    });
+    const unreadable = shard({ [GATED]: 'not a result of Jest’s' }, [GATED], true, {
+      target: 'vinext',
+    });
+
+    expect(missing.run.status).toBe(1);
+    expect(unreadable.run.status).toBe(1);
   });
 });
 

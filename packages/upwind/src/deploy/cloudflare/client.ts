@@ -61,6 +61,18 @@ export class CloudflareApiError extends Error {
   }
 }
 
+/**
+ * A request that was never made: the credentials gave no token for it, as a login whose token
+ * expired and could not be renewed gives none (`login.ts`). Nothing reached Cloudflare, so whatever
+ * the request would have changed is as it was.
+ */
+export class TokenUnavailableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'TokenUnavailableError';
+  }
+}
+
 /** The page a listed answer was, as Cloudflare numbers it. */
 export interface ResultInfo {
   readonly page?: number | undefined;
@@ -87,7 +99,8 @@ export interface RequestOptions {
 }
 
 export interface CloudflareClientOptions {
-  readonly apiToken: string;
+  /** The token, or what gives one before each attempt: a login's is renewed as it expires. */
+  readonly apiToken: string | (() => Promise<string>);
   readonly fetch?: typeof fetch | undefined;
   readonly baseUrl?: string | undefined;
   /** What a retry waits with; a test makes it instant. */
@@ -188,6 +201,38 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
   const send = options.fetch ?? fetch;
   const sleep = options.sleep ?? waitFor;
   const random = options.random ?? Math.random;
+  const { apiToken } = options;
+
+  /**
+   * The token for an attempt about to be made. A failure to give one ends the request there: as one
+   * never sent where this is its first attempt, and as what the last attempt came to where it is
+   * not — `earlier`, its status, or 0 where it got no answer — since that one was sent.
+   */
+  async function tokenFor(
+    method: string,
+    path: string,
+    earlier: number | undefined,
+  ): Promise<string> {
+    if (typeof apiToken === 'string') {
+      return apiToken;
+    }
+    try {
+      return await apiToken();
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      if (earlier === undefined) {
+        throw new TokenUnavailableError(`${method} ${path} was not sent: ${why}`, {
+          cause: error,
+        });
+      }
+      const answered =
+        earlier === 0 ? 'an attempt Cloudflare did not answer' : `Cloudflare answered ${earlier}`;
+      throw new CloudflareApiError(
+        `${method} ${path} could not be made again after ${answered}: ${why}`,
+        { cause: error, status: earlier, codes: [] },
+      );
+    }
+  }
 
   /**
    * How long to wait before the next attempt: as long as Cloudflare asked, and a little longer, or a
@@ -211,9 +256,11 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
   ): Promise<Response> {
     const { body, type } = bodyOf(request.body);
     const repeatable = request.repeatable ?? (method === 'GET' || method === 'HEAD');
+    // What the attempt before this one came to: its status, or 0 where it got no answer.
+    let earlier: number | undefined;
     for (let attempt = 1; ; attempt += 1) {
       const headers = new Headers(request.headers);
-      headers.set('authorization', `Bearer ${options.apiToken}`);
+      headers.set('authorization', `Bearer ${await tokenFor(method, path, earlier)}`);
       if (type !== undefined) {
         headers.set('content-type', type);
       }
@@ -234,6 +281,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
             { cause: error, status: 0, codes: [] },
           );
         }
+        earlier = 0;
         await sleep(waitBefore(attempt, undefined));
         continue;
       }
@@ -241,6 +289,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
       if (repeatable && again && attempt < MAX_ATTEMPTS) {
         // Read and dropped: an answer left unread holds its connection.
         await response.body?.cancel();
+        earlier = response.status;
         await sleep(waitBefore(attempt, response));
         continue;
       }

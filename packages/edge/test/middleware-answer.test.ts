@@ -1001,8 +1001,24 @@ describe('the headers routing collected, on another origin’s answer', () => {
 
     const response = await proxied({ by, upstream, middleware });
 
-    expect(response.headers.getSetCookie()).toStrictEqual(['origin=1; Path=/', 'mw=1; Path=/']);
+    expect(response.headers.getSetCookie()).toStrictEqual(['mw=1; Path=/', 'origin=1; Path=/']);
   });
+
+  /** The proxy writes the origin's over what the router collected (`res.setHeader`, in httpxy). */
+  it.each(PROXIES)(
+    'leave the origin the last word on a cookie both set, proxied by %s',
+    async (by) => {
+      const upstream = { 'set-cookie': 'choice=; Path=/; Max-Age=0' };
+      const middleware = { 'set-cookie': 'choice=mw; Path=/' };
+
+      const response = await proxied({ by, upstream, middleware });
+
+      expect(response.headers.getSetCookie()).toStrictEqual([
+        'choice=mw; Path=/',
+        'choice=; Path=/; Max-Age=0',
+      ]);
+    },
+  );
 
   /** A rule's `Connection` keeps the rule's own fields to one hop, and none of the origin's. */
   it.each(['the edge', 'the Function, the edge laying the rules'] as const)(

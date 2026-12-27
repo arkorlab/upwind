@@ -15,6 +15,28 @@ describe("where a browser may keep a navigation's cookies", () => {
     expect(scopesOf(page)).toStrictEqual({ ways: [{ scopes: new Map(), as: '' }] });
   });
 
+  it('keys scopes with the same ASCII-only cookie names the jar keeps', () => {
+    const sent = '\u{A0}sid=old';
+    const props = new URL('/_next/data/b/account.json', page);
+    const { ways } = scopesOf(page, sent);
+    const keys = ways.flatMap(({ scopes }) => [...scopes.keys()]);
+    const asked = ways.map(({ scopes }) =>
+      cookieFor(jarOf(sent, { document: page, scopes }), props),
+    );
+
+    expect(keys.some((key) => key.startsWith('\u{A0}sid'))).toBe(true);
+    expect(keys.some((key) => key.startsWith('sid'))).toBe(false);
+    expect(asked).toContain('\u{A0}sid=old');
+    expect(asked).toContain(undefined);
+  });
+
+  it('says a cookie sent without a name by its value', () => {
+    const { ways } = scopesOf(page, 'token; a=1');
+
+    expect(ways.some(({ as }) => as.includes('cookie token kept'))).toBe(true);
+    expect(ways.every(({ as }) => !as.includes('cookie  kept'))).toBe(true);
+  });
+
   it("keeps each name's apart from the others', as a browser may", () => {
     const sent = 'b=narrow; a=root';
     const props = new URL('/_next/data/b/account.json', page);

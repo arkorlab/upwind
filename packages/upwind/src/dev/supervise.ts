@@ -2,6 +2,8 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import os from 'node:os';
 
+import { note } from '@stayingupwind/telemetry';
+
 import { RESTART_EXIT_CODE } from './restart.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './worker-env.ts';
 
@@ -32,6 +34,8 @@ interface Outcome {
   readonly asked: boolean;
   /** The port the child bound, once it had one. */
   readonly port: number | undefined;
+  /** When the child first said which port it bound. */
+  readonly listenedAt: number | undefined;
 }
 
 /** The port a child reports, and nothing else: a message of any other shape is not this. */
@@ -63,9 +67,13 @@ async function runChild(
 ): Promise<Outcome> {
   let asked = false;
   let bound: number | undefined;
+  let listenedAt: number | undefined;
   const child = fork(entry, [...args], { env: childEnv(port), stdio: 'inherit' });
   child.on('message', (message: unknown) => {
     bound = portOf(message) ?? bound;
+    if (bound !== undefined) {
+      listenedAt ??= Date.now();
+    }
   });
   const forward = (signal: NodeJS.Signals): void => {
     // A restart after this is not a restart; it is a server the developer asked to stop coming back
@@ -90,7 +98,7 @@ async function runChild(
     // `events.once` rejects if the child emits `error` instead — a fork that never started is a
     // failure of this command, and is thrown from here.
     await once(child, 'exit');
-    return { code: child.exitCode, signal: child.signalCode, asked, port: bound };
+    return { code: child.exitCode, signal: child.signalCode, asked, port: bound, listenedAt };
   } finally {
     process.off('SIGINT', onInterrupt);
     process.off('SIGTERM', onTerminate);
@@ -116,16 +124,32 @@ function signalExitCode(signal: NodeJS.Signals | null, asked: boolean): number {
 
 export async function supervise(entry: string, args: readonly string[]): Promise<void> {
   let port: number | undefined;
+  let restarts = 0;
+  const startedAt = Date.now();
   for (;;) {
     // A restarted child is told which port to take, through the environment — see `worker-env.ts` for
     // why the arguments are left exactly as the developer wrote them.
     const outcome = await runChild(entry, args, port);
+    if (port === undefined && outcome.port !== undefined) {
+      // How long the first server took to be listening, from the developer's command: the wait a
+      // developer sees, and the one number about `upwind dev` most worth watching across releases.
+      note({ first_listen_ms: (outcome.listenedAt ?? startedAt) - startedAt });
+    }
     // The latest binding, not the first: a child that found the retained port taken moved up and said
     // so, and the one after it has to be told where the run actually is.
     port = outcome.port ?? port;
     if (!outcome.asked && outcome.code === RESTART_EXIT_CODE) {
+      restarts += 1;
+      note({ restarts });
       continue;
     }
+    note({
+      restarts,
+      stopped_by_signal: outcome.asked,
+      child_exit_code: outcome.code,
+      child_signal: outcome.signal,
+      ever_listened: port !== undefined,
+    });
     process.exitCode = outcome.code ?? signalExitCode(outcome.signal, outcome.asked);
     return;
   }

@@ -18,6 +18,11 @@ concurrency:
   group: independent-pages-profile-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   produce:
     # Ubuntu 24.04's Docker keeps the classic image store, where an image's ID is its config digest,
@@ -85,6 +90,14 @@ jobs:
             option: '--next=16.5.2 --server-minification=off'
             output: independent-pages-handler-profile-next-16.5.2-server-minification-off
             artifact: UNQUALIFIED-public-pages-handler-next-16.5.2-server-minification-off
+          - server-minification: default
+            option: '--next=16.5.3'
+            output: independent-pages-handler-profile-next-16.5.3
+            artifact: UNQUALIFIED-public-pages-handler-next-16.5.3
+          - server-minification: off
+            option: '--next=16.5.3 --server-minification=off'
+            output: independent-pages-handler-profile-next-16.5.3-server-minification-off
+            artifact: UNQUALIFIED-public-pages-handler-next-16.5.3-server-minification-off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

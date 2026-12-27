@@ -1,12 +1,11 @@
 import type { Locale } from '@/i18n/locales.ts';
 
-/**
- * Every word the documentation's frame puts on a screen: the header, the sidebar, the buttons. The
- * pages themselves are written in English; on the Japanese side the frame is Japanese and the page
- * says, once, that its text is not translated yet.
- */
+/** Labels for the documentation frame and the components embedded in a page. */
 export interface DocsChrome {
   readonly docs: string;
+  readonly site: string;
+  readonly table: string;
+  readonly details: string;
   readonly skipToContent: string;
   readonly home: string;
   readonly menu: string;
@@ -47,10 +46,17 @@ export interface DocsChrome {
   readonly llmsTxtDescription: string;
   readonly copyPrompt: string;
   readonly promptCopied: string;
+  /** The prompt is shown and selected as this is said. */
+  readonly promptCopyFailed: string;
   readonly showPrompt: string;
+  /** The words before the links that open a coding agent, each named by the agent. */
+  readonly openInAgent: string;
+  readonly openInAgentNote: string;
+  /** Says a prompt too long for a link by where it can be read. */
+  readonly promptByReference: (markdownUrl: string, title: string) => string;
   readonly promptEyebrow: string;
   readonly promptDefaultDescription: string;
-  readonly untranslated: string;
+  readonly statusSeparator: string;
   readonly status: Record<string, { readonly label: string; readonly description: string }>;
   readonly callout: Record<'note' | 'tip' | 'caution' | 'danger', string>;
   readonly footer: string;
@@ -58,6 +64,9 @@ export interface DocsChrome {
 
 const en: DocsChrome = {
   docs: 'Docs',
+  site: 'Site',
+  table: 'Table',
+  details: 'Details',
   skipToContent: 'Skip to content',
   home: 'Upwind home',
   menu: 'Menu',
@@ -84,7 +93,7 @@ const en: DocsChrome = {
   copied: 'Copied',
   copyFailed: 'Copy failed',
   copyCode: 'Copy code',
-  copyPage: 'Copy page',
+  copyPage: 'Copy page as Markdown',
   pageActions: 'Page actions',
   moreActions: 'More ways to read this page',
   copyPageDescription: 'Copy this page as Markdown for an LLM',
@@ -97,16 +106,22 @@ const en: DocsChrome = {
   llmsTxtDescription: 'Every page, indexed for agents',
   copyPrompt: 'Copy prompt',
   promptCopied: 'Prompt copied',
+  promptCopyFailed: 'Not copied: copy the selected text',
   showPrompt: 'Show the prompt',
+  openInAgent: 'Open in',
+  openInAgentNote:
+    'The prompt is filled in, and nothing runs until you send it. Codex needs its desktop app; if nothing opens, copy the prompt.',
+  promptByReference: (markdownUrl, title) =>
+    `Read ${markdownUrl} and do what its prompt for coding agents titled "${title}" says, in this project. Show me that prompt first, and wait for me to agree before you start.`,
   promptEyebrow: 'Hand this to your coding agent',
   promptDefaultDescription:
     'Paste into Claude Code, Codex, Cursor or any coding agent working in your project.',
-  untranslated: 'This page has not been translated yet; its text is in English.',
+  statusSeparator: '.',
   status: {
     'next-release': {
       label: 'Next release',
       description:
-        'In the repository, not yet in the npm release (Upwind 0.6.0). It ships with the next release.',
+        'In the repository, not yet in the npm release (Upwind 0.9.0). It ships with the next release.',
     },
     experimental: {
       label: 'Experimental',
@@ -118,11 +133,14 @@ const en: DocsChrome = {
     },
   },
   callout: { note: 'Note', tip: 'Tip', caution: 'Caution', danger: 'Danger' },
-  footer: 'Upwind is open source under the MIT and Apache 2.0 licences.',
+  footer: 'Upwind is made by Arkor, and is open source under the MIT and Apache 2.0 licences.',
 };
 
 const ja: DocsChrome = {
   docs: 'ドキュメント',
+  site: 'サイト',
+  table: '表',
+  details: '詳細',
   skipToContent: '本文へスキップ',
   home: 'Upwind ホーム',
   menu: 'メニュー',
@@ -139,7 +157,7 @@ const ja: DocsChrome = {
   searchHint: 'タイトル・見出し・本文を検索します。↑ ↓ で移動、Enter で開きます。',
   closeSearch: '検索を閉じる',
   theme: 'ダークとライトを切り替える',
-  repository: 'GitHub',
+  repository: 'リポジトリー',
   previous: '前へ',
   next: '次へ',
   editPage: 'このページを編集',
@@ -149,7 +167,7 @@ const ja: DocsChrome = {
   copied: 'コピーしました',
   copyFailed: 'コピーできませんでした',
   copyCode: 'コードをコピー',
-  copyPage: 'ページをコピー',
+  copyPage: 'ページをMarkdownでコピー',
   pageActions: 'ページの操作',
   moreActions: 'このページの別の読み方',
   copyPageDescription: 'このページを LLM 向けに Markdown でコピー',
@@ -158,20 +176,26 @@ const ja: DocsChrome = {
   openInClaude: 'Claude で開く',
   openInChatGpt: 'ChatGPT で開く',
   openInDescription: 'このページについて質問する',
-  llmsTxt: 'llms.txt',
+  llmsTxt: 'llms.ja.txt',
   llmsTxtDescription: 'エージェント向けの全ページ索引',
   copyPrompt: 'プロンプトをコピー',
   promptCopied: 'コピーしました',
+  promptCopyFailed: 'コピーできません。選択された文をコピーしてください',
   showPrompt: 'プロンプトを表示',
+  openInAgent: 'アプリで開く',
+  openInAgentNote:
+    'プロンプトが入力された状態で開き、送信するまで何も実行されません。Codex で開くにはデスクトップアプリが必要です。何も開かないときは、プロンプトをコピーしてください。',
+  promptByReference: (markdownUrl, title) =>
+    `${markdownUrl} を開き、コーディングエージェント向けのプロンプト「${title}」の内容を、このプロジェクトで実行してください。先にそのプロンプトを見せ、私が同意するまで始めないでください。`,
   promptEyebrow: 'コーディングエージェントに任せる',
   promptDefaultDescription:
     'Claude Code、Codex、Cursor など、プロジェクトで動いているコーディングエージェントに貼り付けてください。',
-  untranslated: 'このページはまだ翻訳されていません。本文は英語です。',
+  statusSeparator: '。',
   status: {
     'next-release': {
       label: '次のリリース',
       description:
-        'リポジトリにはあり、npm のリリース（Upwind 0.6.0）にはまだ含まれていません。次のリリースで入ります。',
+        'リポジトリーにはありますが、npm のリリース（Upwind 0.9.0）にはまだ含まれていません。次のリリースで利用できるようになります。',
     },
     experimental: {
       label: '実験的',
@@ -183,7 +207,8 @@ const ja: DocsChrome = {
     },
   },
   callout: { note: '注記', tip: 'ヒント', caution: '注意', danger: '危険' },
-  footer: 'Upwind は MIT と Apache 2.0 のライセンスで公開されているオープンソースです。',
+  footer:
+    'Upwind は Arkor が開発し、MIT と Apache 2.0 のライセンスで公開しているオープンソースです。',
 };
 
 export function docsChrome(locale: Locale): DocsChrome {

@@ -1,8 +1,8 @@
-import { parseCookieHeader } from '@stayingupwind/core/request';
-
 import {
   domainsAbove,
+  saidAs,
   scopePathsAbove,
+  sentPairs,
   type SentScope,
   sentScopeKey,
   trustworthy,
@@ -15,25 +15,27 @@ import {
  * (`carriedScopesOf`).
  */
 
-/** A cookie a navigation was sent with: its name, and which of those of its name it is. */
+/** A cookie a navigation was sent with: its name, what it is said by, and which of its name it is. */
 interface Occurrence {
   readonly name: string;
+  readonly said: string;
   readonly index: number;
   readonly count: number;
 }
 
 /** The cookies `sent` names, each as it is sent: a name sent twice, twice. */
 function occurrencesOf(sent: string): Occurrence[] {
-  const pairs = parseCookieHeader(sent);
+  const pairs = sentPairs(sent);
   const counts = new Map<string, number>();
   for (const { name } of pairs) {
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const seen = new Map<string, number>();
-  return pairs.map(({ name }) => {
+  return pairs.map((pair) => {
+    const { name } = pair;
     const index = seen.get(name) ?? 0;
     seen.set(name, index + 1);
-    return { name, index, count: counts.get(name) ?? 1 };
+    return { name, said: saidAs(pair), index, count: counts.get(name) ?? 1 };
   });
 }
 
@@ -158,9 +160,9 @@ function assignmentsOf(
   return ways;
 }
 
-/** A cookie of a navigation, in a verdict's words: its name, and which of its name it is. */
-function cookieWords({ name, index, count }: Occurrence): string {
-  return count === 1 ? `cookie ${name}` : `cookie ${name} #${String(index + 1)}`;
+/** A cookie of a navigation, in a verdict's words (`saidAs`), and which of its name it is. */
+function cookieWords({ said, index, count }: Occurrence): string {
+  return count === 1 ? `cookie ${said}` : `cookie ${said} #${String(index + 1)}`;
 }
 
 /**

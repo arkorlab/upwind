@@ -16,6 +16,7 @@ describe("a preview's settings", () => {
       checks: ['/'],
       storage: [],
       images: false,
+      bindings: [],
     });
   });
 
@@ -47,6 +48,7 @@ describe("a preview's settings", () => {
         { name: 'CACHE', kind: 'kv' },
       ],
       images: true,
+      bindings: [],
     });
   });
 

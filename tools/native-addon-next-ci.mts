@@ -5,7 +5,7 @@
  * <fixture> is one of `FIXTURES`. The adapter is named by `NEXT_ADAPTER_PATH`, so a fixture's own
  * Next.js config stays as it is. Optional diagnostic: append --server-minification=off. This is
  * a separate build condition.
- * The Linux runner must provide an empty, writable /bundle, Node24.24.0 or Node26.15.0, pnpm12.18.0 and a C++
+ * The Linux runner must provide an empty, writable /bundle, Node24.24.0 or Node26.15.1, pnpm12.18.0 and a C++
  * toolchain/Python for node-gyp. Run after the SDK's normal build. This is not a hosted measurement.
  */
 import assert from 'node:assert/strict';
@@ -44,6 +44,7 @@ const NEXT_RELEASES: Readonly<Record<string, string>> = {
   '16.5.0': '62f94d4a9a8fc30e79a6295413cfeba462ab75ac',
   '16.5.1': '22ab07987c4de8e903097dd651c3a8ee99816a2a',
   '16.5.2': '48b4194cf6864e85853d656e8f0a12ad090726bc',
+  '16.5.3': '975316f40fa35190800c810527eeeeba42f09310',
 };
 const NEXT_VERSION = process.env['UPWIND_NATIVE_NEXT'] ?? '16.4.3';
 const NEXT_COMMIT =
@@ -376,7 +377,7 @@ async function main(): Promise<void> {
   assert.equal(process.platform, 'linux');
   assert.equal(process.arch, 'x64');
   assert.ok(
-    NODE_VERSION === '24.24.0' || NODE_VERSION === '26.15.0',
+    NODE_VERSION === '24.24.0' || NODE_VERSION === '26.15.1',
     'Pinned producer Node required',
   );
   const report = record(process.report.getReport());
@@ -397,7 +398,7 @@ async function main(): Promise<void> {
     bundler: 'turbopack',
     serverMinification,
     diagnosticOnly: serverMinification === 'off',
-    nativeAddonCompatibility: NODE_VERSION === '26.15.0' ? 'node26-current-isolate-v1' : null,
+    nativeAddonCompatibility: NODE_VERSION === '26.15.1' ? 'node26-current-isolate-v1' : null,
   };
   const runnerTemp = process.env['RUNNER_TEMP'];
   assert.ok(runnerTemp !== undefined, 'Pass RUNNER_TEMP for the isolated control');

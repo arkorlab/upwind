@@ -1,6 +1,4 @@
-// eslint-disable-next-line n/no-unsupported-features/node-builtins -- synchronous same-realm hooks are available since Node 22.15; this CLI requires Node 24
-import { registerHooks } from 'node:module';
-
+import { registerNextTransform } from '../resources/source-loader.ts';
 import { NEXT_RESTART_SYMBOL } from './restart.ts';
 
 const state = { installed: false };
@@ -23,17 +21,9 @@ export function bridgeNextRestartSource(source: string): string {
 export function installNextRestartLoader(): void {
   if (state.installed) return;
   state.installed = true;
-  registerHooks({
-    load(url, context, nextLoad) {
-      const result = nextLoad(url, context);
-      if (
-        !url.endsWith('/next-devtools/server/restart-dev-server-middleware.js') ||
-        result.source === undefined
-      )
-        return result;
-      const source =
-        typeof result.source === 'string' ? result.source : new TextDecoder().decode(result.source);
-      return { ...result, source: bridgeNextRestartSource(source) };
-    },
+  registerNextTransform((url, source) => {
+    return url.endsWith('/next-devtools/server/restart-dev-server-middleware.js')
+      ? bridgeNextRestartSource(source)
+      : source;
   });
 }

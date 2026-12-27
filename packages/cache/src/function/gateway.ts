@@ -44,6 +44,7 @@ import {
 import {
   type ArtifactUpload,
   CacheHostError,
+  type DataReach,
   type FetchLike,
   nativeFetch,
   requestClock,
@@ -649,10 +650,11 @@ export class Gateway {
   /**
    * The bytes of an artifact by reference: a generation's output beside its record, or a data value
    * too large to travel inline. Only the authority's storage has them, and the read gateway none, so
-   * this isolate holds what it read and its data center keeps a copy (`artifacts.ts`).
+   * this isolate holds what it read and its data center keeps a copy (`artifacts.ts`): asked no
+   * further than those with `reach` at `data-center`.
    */
-  readArtifact(artifactId: string): Promise<Uint8Array | undefined> {
-    return this.#artifacts.read(artifactId);
+  readArtifact(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined> {
+    return this.#artifacts.read(artifactId, reach);
   }
 
   /** Where the scope's tags stand, read within the authority deadline (`/tags/revision`). */

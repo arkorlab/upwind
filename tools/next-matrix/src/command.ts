@@ -17,6 +17,11 @@ export async function run(
     cwd,
     timeout: options.timeout ?? BUILD_TIMEOUT_MS,
     maxBuffer: OUTPUT_LIMIT,
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1', ...options.env },
+    env: {
+      ...process.env,
+      NEXT_TELEMETRY_DISABLED: '1',
+      UPWIND_TELEMETRY_DISABLED: '1',
+      ...options.env,
+    },
   });
 }

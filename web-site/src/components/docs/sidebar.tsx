@@ -25,7 +25,7 @@ export interface SidebarGroup {
  *
  * The current page is marked from the slug the page already knows rather than from
  * `usePathname()`, which would make the sidebar a client island for something the server has
- * anyway. A group folds (`<details>`), and the one the reader is in is open.
+ * anyway. It stands on the black field. A group folds (`<details>`), and the one the reader is in is open.
  */
 export function Sidebar({
   groups,
@@ -46,11 +46,11 @@ export function Sidebar({
           return (
             <li key={group.id}>
               <details open={containsActive || group.id === 'get-started'} className="group/nav">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-ui-inline rounded-ui px-2 py-1.5 text-ui-label font-semibold hover:bg-subtle [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-ui-inline rounded-ui px-2 py-1.5 text-ui-label font-semibold [&::-webkit-details-marker]:hidden">
                   {group.title}
                   <Icon
                     name="chevron-right"
-                    className="size-3.5 text-muted transition-transform group-open/nav:rotate-90"
+                    className="size-3.5 opacity-60 transition-transform group-open/nav:rotate-90"
                   />
                 </summary>
                 <ul className="mt-1 space-y-px">
@@ -63,14 +63,12 @@ export function Sidebar({
                           aria-current={active ? 'page' : undefined}
                           className={cx(
                             'flex items-center justify-between gap-ui-inline rounded-ui px-2 py-1.5 transition-colors',
-                            active
-                              ? 'bg-accent font-medium text-fg'
-                              : 'text-muted hover:bg-subtle hover:text-fg',
+                            active ? 'font-semibold' : 'text-on-field-muted hover:text-on-field',
                           )}
                         >
                           <span className="min-w-0">{item.label}</span>
                           {item.marker === undefined ? null : (
-                            <span className="shrink-0 rounded-inset border-ui border-line px-1 text-[0.625rem]/4 font-medium text-muted">
+                            <span className="shrink-0 rounded-inset border-ui border-current px-1 text-[0.6875rem]/4 font-medium">
                               {item.marker}
                             </span>
                           )}

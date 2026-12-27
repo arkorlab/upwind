@@ -42,6 +42,7 @@ import {
   type SentRequest,
   unprovedVerdict,
 } from './landings.ts';
+import { routeAskedAt } from './part-landings.ts';
 import type { Part, PartKind } from './part-marks.ts';
 import type { Reading } from './reading.ts';
 import { classifiedReads, handedReads } from './routing-reads.ts';
@@ -266,6 +267,24 @@ function turnedAwayFailure(
 }
 
 /**
+ * Whether the edge could tell a page's whole payload is asked for: the route it looks for is the one
+ * the URL names, before any middleware runs, so a page one rewrites to — a locale's, at the bare
+ * path — is not found by it (`payloadRequest`).
+ */
+function namesPayload(
+  stack: CheckedStack,
+  url: URL,
+  headers: Readonly<Record<string, string>>,
+): boolean {
+  const named = routeAskedAt(stack, 'payload', { url, headers })?.route;
+  return (
+    named !== undefined &&
+    (named.payload !== undefined ||
+      (stack.manifest.cache !== undefined && named.cache?.kind === 'app-page'))
+  );
+}
+
+/**
  * Why a part the edge took for no part of a page (`rsc`, `next-internal`), or turned away before any
  * route (`TURNED_AWAY`), should have been answered as one (`classifyRequest`): a page's whole
  * payload is taken for none only where its route holds neither the payload nor a record it could
@@ -297,8 +316,7 @@ function generalHandoffFailure(
     }
     case 'rsc': {
       const generic =
-        (route.payload === undefined &&
-          (manifest.cache === undefined || route.cache?.kind !== 'app-page')) ||
+        !namesPayload(stack, url, read.asked) ||
         turnedAwayFor(stack, url, { headers: asked, props: false }) !== undefined ||
         isReserved(manifest, url, asked, true);
       return generic

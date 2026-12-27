@@ -59,6 +59,13 @@ export function routerAgentOf(navigation: Readonly<Record<string, string>>): str
   return routerBrowserOf(navigation)[USER_AGENT] ?? '';
 }
 
+/** How the browser a page asked as `navigation` is on navigates: as that says, or as Chrome does. */
+export function routerNavigationOf(
+  navigation: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  return browsers(navigation) ? navigation : ROUTER_NAVIGATION;
+}
+
 /** A browser a page's router runs in: as its requests name it, how it navigates, in a verdict's words. */
 interface Router {
   readonly browser: Readonly<Record<string, string>>;
@@ -76,7 +83,7 @@ function routersOf(navigation: Readonly<Record<string, string>>): Router[] {
   const routers = [
     {
       browser: routerBrowserOf(navigation),
-      navigation: browsers(navigation) ? navigation : ROUTER_NAVIGATION,
+      navigation: routerNavigationOf(navigation),
       as: '',
     },
   ];
@@ -105,7 +112,8 @@ export async function partsFailure(
   asked: PartsAsked,
 ): Promise<string | undefined> {
   const every = routersOf(asked.headers);
-  const routers = asked.onlyOwn === true ? every.slice(0, 1) : every;
+  const alone = asked.onlyOwn === true || stack.oneVisitor === true;
+  const routers = alone ? every.slice(0, 1) : every;
   const page = new URL(asked.requested, stack.site);
   const cookie = Object.entries(asked.headers).find(([name]) => name.toLowerCase() === COOKIE)?.[1];
   const sent = { cookie, to: asked.sentTo ?? page, scoped: asked.scoped };

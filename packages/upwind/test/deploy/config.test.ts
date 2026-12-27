@@ -20,6 +20,30 @@ describe("a deploy's settings", () => {
       checks: ['/'],
       cspNonce: undefined,
       logs: false,
+      bindings: [],
+    });
+  });
+
+  it('take the bindings to resources on the account, by name, in the order written', async () => {
+    const dir = projectWith({
+      adapterVersion: await ownVersion(),
+      config: {
+        file: 'upwind.config.ts',
+        crons: [],
+        deploy: {
+          bindings: {
+            DB: { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' },
+            IMAGES: { type: 'service', service: 'image-worker', entrypoint: 'Api' },
+          },
+        },
+      },
+    });
+
+    await expect(readDeploySettings(dir)).resolves.toMatchObject({
+      bindings: [
+        { name: 'DB', type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' },
+        { name: 'IMAGES', type: 'service', service: 'image-worker', entrypoint: 'Api' },
+      ],
     });
   });
 

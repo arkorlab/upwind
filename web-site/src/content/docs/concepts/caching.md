@@ -1,9 +1,171 @@
 ---
 title: Caching
-description: Where ISR, `"use cache"`, cached `fetch` and `revalidateTag` keep their entries in an Upwind deployment — the cache host chosen at build time, tags and keys, and your own cache handlers.
+description: ISR, `"use cache"`, cached `fetch`, `revalidateTag` and `updateTag` work in an Upwind deployment with nothing to configure. Where each entry is kept, how an invalidation reaches every isolate, and how to bring a cache handler or a cache host of your own.
 ---
 
-Under `next start`, Next.js keeps its cache in memory and on the server's disk. A Function has neither a disk nor a memory that outlives the isolate, and many isolates answer at once. So in an Upwind deployment the cache is not the Function's: it belongs to the **host**, and the Function reaches it through a module named when the bundle is built. This page explains how that choice is made, what each Next.js caching feature turns into, and what changes when you bring your own cache handler.
+**ISR, `"use cache"`, cached `fetch`, `revalidateTag`, `revalidatePath` and `updateTag` work in an Upwind deployment with nothing to configure.** `upwind build` builds Upwind's runtime cache in, and `upwind deploy` makes it on your Cloudflare account:
+
+| In your code                                    | In the deployment                                                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| ISR pages and Partial Prerendering shells       | The edge sends them from storage, and they are regenerated behind the response    |
+| `"use cache"`, cached `fetch`, `unstable_cache` | One cache for the whole deployment, which every isolate reads                     |
+| `revalidateTag`, `revalidatePath`, `updateTag`  | One call invalidates the entry for the whole deployment, whichever isolate ran it |
+
+Under `next start`, each server keeps a cache of its own, in memory and on its disk. Many isolates of a Function answer at once and none has a disk, so in a deployment the cache belongs to the **host** instead.
+
+To see it hold and be invalidated, run the [Cache Components example](/docs/deploy/cache-components), or `upwind preview` on a build of your own.
+
+## What each Next.js feature becomes
+
+Every cached thing is an **entry**. An entry is replaced by a new **generation** when it is regenerated. There are five kinds of entry:
+
+| Kind             | Made by                                                                          | One entry per                                                       |
+| ---------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `app-page`       | An App Router page: ISR, Partial Prerendering shells, `revalidate`               | Route and pathname                                                  |
+| `pages`          | A Pages Router page with `getStaticProps` and `revalidate`                       | Route and pathname                                                  |
+| `app-route`      | A route handler whose `GET` is cached                                            | Route and pathname                                                  |
+| `data:fetch`     | A `fetch` with `cache: 'force-cache'` or `next.revalidate`, and `unstable_cache` | Next.js's cache key                                                 |
+| `data:use-cache` | A `"use cache"` function or component                                            | Cache handler kind (`default`, `remote`, …) and Next.js's cache key |
+
+A route entry's generation holds every **representation** of the page: `html`, `rsc`, `pages-data`, `route-body`, and one `segment:<path>` per prefetch segment. They are regenerated together, so the document and its RSC payload never disagree.
+
+### ISR
+
+A prerendered page with `revalidate` starts life in the build. When Upwind deploys the bundle, it seeds the runtime cache with the build's generation of each route, with the lifetime the build gave it (`initialRevalidate`, `initialExpiration`). A host of your own does the same with its seed support.
+
+After that:
+
+1. A request within `revalidate` gets the current generation, from the edge.
+2. A request after `revalidate` but before expiry still gets it, stale, and the edge asks the Function to regenerate in the background (`x-arkor-regenerate: background`).
+3. A request with no valid generation waits for the render (`foreground`), and the commit follows.
+
+A regeneration takes a **lease** on the entry first, so a burst of requests renders the page once. If another isolate already published a newer generation, the lease is given back rather than rendering the same thing again. The bodies are uploaded, and the commit publishes them as the entry's current generation in one step.
+
+When a regeneration fails, because the render throws or answers a server error, nothing of it is published. The page's last generation keeps answering, even after it has expired, and is then sent with `Cache-Control: private, no-store` so that no other cache keeps it. A later request tries the regeneration again.
+
+Routes on the edge runtime have no ISR: Next.js runs no response cache for them. Their cached `fetch` calls still use the data cache.
+
+### `"use cache"`
+
+A `"use cache"` function's result is a `data:use-cache` entry, keyed by Next.js's own cache key and the handler kind. `cacheLife` profiles set its `revalidate` and `expire`; `cacheTag` tags it. With `cacheComponents`, the components a page caches are what makes its shell, and the shell is an `app-page` generation.
+
+How long an entry is served past its `revalidate` depends on the kind, as it does on Vercel:
+
+- `"use cache"` (the `default` kind) follows `next start`: past `revalidate` the entry is a miss, and the request that finds it so waits for the function to run again.
+- `"use cache: remote"` follows the remote handler of a deployment on Vercel: from `revalidate` until `expire` the entry is served stale, at once, and Next.js runs the function again behind the response; only past `expire` is it a miss. Before it serves a stale entry, the Function takes a newer one that another isolate of its data center has stored since, if it finds one within 50 ms. A regeneration never reads a stale entry, so a regenerated page is built from a fresh one. This takes Next.js 16.4 or later, whose `"use cache"` runs a stale entry's function again apart from the response; on 16.2 and 16.3 a `remote` entry is served as a `default` one.
+
+An entry a tag made stale (`revalidateTag(tag, profile)`) is served stale the same way, within those bounds and until the profile's `expire`, and computed again behind the response.
+
+### Cached `fetch` and `unstable_cache`
+
+Each is a `data:fetch` entry. A value a tag made stale is answered stale, and Next.js fetches it again behind the response. A regeneration never reads such a value, so a regenerated page is built from fresh data.
+
+## Tags and invalidation
+
+Every generation carries tags, and every invalidation names tags. There are three kinds:
+
+| Tag kind            | Where it comes from                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `next-explicit`     | Tags you give: `cacheTag()`, `fetch(url, { next: { tags } })`, `unstable_cache(…, { tags })` |
+| `next-implicit`     | Tags Next.js derives from a route: they start with `_N_T_`                                   |
+| `platform-delivery` | Tags the platform adds for its own delivery                                                  |
+
+Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout` for the root layout, one `_N_T_<prefix>/layout` per segment, the page itself (`_N_T_/blog/[slug]/page`), and the concrete pathname when the route has no unresolved parameters (`_N_T_/blog/hello`). The root page also gets `_N_T_/index`. `revalidatePath` works through these. A Pages Router page has no implicit tags: `revalidatePath` reaches it through its pathname alone.
+
+| Call                                 | What it does                                                                                                            |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `updateTag(tag)`                     | Expires the tagged entries at once. The next request waits for a fresh render, so a Server Action sees its own write    |
+| `revalidateTag(tag)` with no profile | The same: at once                                                                                                       |
+| `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
+| `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
+
+An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
+
+The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. Busy isolates learn of an invalidation within a few seconds. An idle one learns of it from its next request, which may still get the page as it was, as with any stale-while-revalidate cache. A client that needs its own write back at once takes it from the response of the Server Action that made it, which is never answered from before it.
+
+An invalidation that takes effect at once is also listed on the response, in `x-arkor-invalidated-tags`, so the edge stops serving what it holds before the caller reloads. The response waits until the host has recorded the invalidation, for at most two seconds.
+
+### Limits
+
+| Limit                                                             | Value          | Source                                |
+| ----------------------------------------------------------------- | -------------- | ------------------------------------- |
+| Length of one tag                                                 | 256 characters | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH` |
+| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128            | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`  |
+| Tags on one entry, including a page's accumulated tags            | 1,024          | Upwind                                |
+
+A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
+
+## Upwind's runtime cache
+
+`upwind preview` and `upwind deploy` bind Upwind's own runtime cache, `@stayingupwind/cache`. It is not published as a package of its own; the `upwind` CLI carries it.
+
+- **One authority per deployment.** Each deployment's scope is kept by one Durable Object with one SQLite database (`CacheScope`), the only writer of its entries, generations, tags, invalidations and leases.
+- **Gateways.** A Function reaches its scope through a gateway, with a token signed for that scope. Reads that need no authority are answered from storage by a read gateway.
+- **Under `upwind preview`**, the cache runs in the same Miniflare as the edge and the Functions. It starts from the build's generations, seeded as a deploy seeds them, and is gone when the preview stops.
+- **Under `upwind deploy`**, a project named `shop` gets the Workers `shop-cache` and `shop-cache-read`, reached only through service bindings, and the KV namespace `upwind:shop:cache-state`. Each deployment's scope is seeded from its bundle, and a deployment that is no longer kept loses its scope.
+
+### `--reset-cache-key`
+
+The cache and its read gateway share a key, which signs the token each deployment's Functions open their scope with. A deploy makes it once and keeps it. `upwind deploy --reset-cache-key` gives the runtime cache a new key, which closes the cache to every deployment but the one being made.
+
+- A deploy refuses to go on when the two Workers hold different keys and a deployment is live, and tells you to deploy with `--reset-cache-key`.
+- `upwind deployments` lists deployments made before the reset as `key reset`.
+- `upwind rollback` refuses to go back to one of them: its Functions hold a token of the old key.
+
+See [Deployments](/docs/deploy/deployments).
+
+### The Node.js target
+
+A build with `--target=node` keeps its cache on disk, in one process. `cacheHostModule` is refused for this target.
+
+- The cache defaults to `.upwind/node-cache/<deploymentId>/`, relative to the directory the server started in (the project directory, for `upwind start`), outside the build itself. When `node server.mjs` is started from inside the build directory, the default is `.upwind/node-cache/` in that directory's parent instead.
+- `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
+- One process owns a deployment's cache; a second process that opens it is refused.
+- A new build is a new deployment, with a new scope.
+
+See [Node.js](/docs/deploy/node).
+
+## Your own cache handlers
+
+You can still set `cacheHandler` or `cacheHandlers` in `next.config`. The adapter bundles each module into the app Function and warns:
+
+```console nocopy
+@stayingupwind/adapter: this build configures its own cache handler: cacheHandler (../cache-handler.mjs). It is bundled into the Function and takes what Next.js hands it from the platform’s cache …
+```
+
+What changes:
+
+|                                                | With your handler                                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `cacheHandler`                                 | Takes the data cache: `fetch` and `unstable_cache`. Next.js keeps no page in it on a Function, so pages stay in the host's cache |
+| `cacheHandlers.<kind>`                         | Takes that kind of `"use cache"`: `default`, `remote`, or a kind of your own                                                     |
+| `revalidateTag`, `revalidatePath`, `updateTag` | Still reach the host's cache, as well as your handler                                                                            |
+
+What to know before you rely on one:
+
+- **It runs in each isolate.** What it keeps in memory is that isolate's alone. Only a store every isolate reaches — a KV namespace, a database, an HTTP service — makes a cache shared.
+- **Writes are not held.** The host's cache module holds the response until its writes land; a handler's write is not held, and may be cut off when the response ends.
+- **Stale values are revalidated only as far as the request's work goes on.** A value Next.js answers stale is refreshed behind the response only while the request still runs.
+- **Imports are bundled; files are not.** What the handler imports travels with it. A file it reads at run time does not, since Next.js traces the handler only into the whole server's trace.
+- **No top-level `await`.** The Function's bundle is CommonJS, so an ES module that awaits at its top level fails the build.
+- **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
+- **A static export bundles none**, since its Function runs none of your code.
+
+## Cache keys and scopes
+
+Every deployment has its own **scope** (`scopeId`). An entry's id is derived from the scope, the key schema version, the entry's kind and a SHA-256 digest of its key material, and starts with `ent_`:
+
+- For a route entry: the kind, the route (`/blog/[slug]`) and the pathname, without a trailing slash except the root's.
+- For a data entry: the kind, the handler kind, and Next.js's own cache key.
+
+Two consequences:
+
+- **The same URL in two deployments is two entries.** A new deployment never reads an older one's cache, and an older one never reads what a newer one wrote. A rollback returns to the cache its deployment had.
+- **The raw key is never stored.** Next.js's data cache key may contain what a request carried; only its digest is kept, and a screen that shows an entry shows its kind, route and handler, never the key.
+
+Tag ids are derived per scope too (`tag_…`), so invalidating a tag in one deployment never touches another.
+
+`allowQuery` (the query names Next.js lets an ISR render see) and `allowHeader` (the request headers a regeneration may see) are recorded on a prerender. Neither is part of a key.
 
 ## The cache host is chosen at build time
 
@@ -57,156 +219,6 @@ That is correct, only slower. To serve the app with a cache, build it with `upwi
 ### In development
 
 `upwind dev` runs Next.js's own dev server, so caching in development is `next dev`'s: in memory and under `.next/`, exactly as without Upwind. Nothing on this page applies until the app is built.
-
-## What each Next.js feature becomes
-
-Every cached thing is an **entry**. An entry is replaced by a new **generation** when it is regenerated. There are five kinds of entry:
-
-| Kind             | Made by                                                                          | One entry per                                                       |
-| ---------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `app-page`       | An App Router page: ISR, Partial Prerendering shells, `revalidate`               | Route and pathname                                                  |
-| `pages`          | A Pages Router page with `getStaticProps` and `revalidate`                       | Route and pathname                                                  |
-| `app-route`      | A route handler whose `GET` is cached                                            | Route and pathname                                                  |
-| `data:fetch`     | A `fetch` with `cache: 'force-cache'` or `next.revalidate`, and `unstable_cache` | Next.js's cache key                                                 |
-| `data:use-cache` | A `"use cache"` function or component                                            | Cache handler kind (`default`, `remote`, …) and Next.js's cache key |
-
-A route entry's generation holds every **representation** of the page: `html`, `rsc`, `pages-data`, `route-body`, and one `segment:<path>` per prefetch segment. They are regenerated together, so the document and its RSC payload never disagree.
-
-### ISR
-
-A prerendered page with `revalidate` starts life in the build. When Upwind deploys the bundle, it seeds the runtime cache with the build's generation of each route, with the lifetime the build gave it (`initialRevalidate`, `initialExpiration`). A host of your own does the same with its seed support.
-
-After that:
-
-1. A request within `revalidate` gets the current generation, from the edge.
-2. A request after `revalidate` but before expiry still gets it, stale, and the edge asks the Function to regenerate in the background (`x-arkor-regenerate: background`).
-3. A request with no valid generation waits for the render (`foreground`), and the commit follows.
-
-A regeneration takes a **lease** on the entry first, so a burst of requests renders the page once. If another isolate already published a newer generation, the lease is given back rather than rendering the same thing again. The bodies are uploaded, and the commit publishes them as the entry's current generation in one step.
-
-Routes on the edge runtime have no ISR: Next.js runs no response cache for them. Their cached `fetch` calls still use the data cache.
-
-### `"use cache"`
-
-A `"use cache"` function's result is a `data:use-cache` entry, keyed by Next.js's own cache key and the handler kind. `cacheLife` profiles set its `revalidate` and `expire`; `cacheTag` tags it. With `cacheComponents`, the components a page caches are what makes its shell, and the shell is an `app-page` generation.
-
-How long an entry is served past its `revalidate` depends on the kind, as it does on Vercel:
-
-- `"use cache"` (the `default` kind) follows `next start`: past `revalidate` the entry is a miss, and the request that finds it so waits for the function to run again.
-- `"use cache: remote"` follows the remote handler of a deployment on Vercel: from `revalidate` until `expire` the entry is served stale, at once, and Next.js runs the function again behind the response; only past `expire` is it a miss. A regeneration never reads a stale entry, so a regenerated page is built from a fresh one. This takes Next.js 16.4 or later, whose `"use cache"` runs a stale entry's function again apart from the response; on 16.2 and 16.3 a `remote` entry is served as a `default` one. It is in the next release; 0.5.0 serves `remote` entries as it does `default` ones.
-
-An entry a tag made stale (`revalidateTag(tag, profile)`) is served stale the same way, within those bounds and until the profile's `expire`, and computed again behind the response.
-
-### Cached `fetch` and `unstable_cache`
-
-Each is a `data:fetch` entry. A value a tag made stale is answered stale, and Next.js fetches it again behind the response. A regeneration never reads such a value, so a regenerated page is built from fresh data.
-
-## Tags and invalidation
-
-Every generation carries tags, and every invalidation names tags. There are three kinds:
-
-| Tag kind            | Where it comes from                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `next-explicit`     | Tags you give: `cacheTag()`, `fetch(url, { next: { tags } })`, `unstable_cache(…, { tags })` |
-| `next-implicit`     | Tags Next.js derives from a route: they start with `_N_T_`                                   |
-| `platform-delivery` | Tags the platform adds for its own delivery                                                  |
-
-Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout` for the root layout, one `_N_T_<prefix>/layout` per segment, the page itself (`_N_T_/blog/[slug]/page`), and the concrete pathname when the route has no unresolved parameters (`_N_T_/blog/hello`). The root page also gets `_N_T_/index`. `revalidatePath` works through these. A Pages Router page has no implicit tags: `revalidatePath` reaches it through its pathname alone.
-
-| Call                                 | What it does                                                                                                            |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `updateTag(tag)`                     | Expires the tagged entries at once. The next request waits for a fresh render, so a Server Action sees its own write    |
-| `revalidateTag(tag)` with no profile | The same: at once                                                                                                       |
-| `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
-| `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
-
-An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
-
-The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. So an isolate may answer with the page as it was until it has learned of an invalidation. Busy isolates learn of one within a few seconds; one that has had no requests since learns of it only from its next request, which may itself get the old page, even minutes later. Waiting before the next request does not rule that out. A client that needs its own write back at once should take it from the response of the Server Action that made it, which is never answered from before it.
-
-An invalidation that takes effect at once is also listed on the response, in `x-arkor-invalidated-tags`, so the edge stops serving what it holds before the caller reloads. The response waits until the host has recorded the invalidation, for at most two seconds.
-
-### Limits
-
-| Limit                                                             | Value          | Source                                |
-| ----------------------------------------------------------------- | -------------- | ------------------------------------- |
-| Length of one tag                                                 | 256 characters | Next.js's `NEXT_CACHE_TAG_MAX_LENGTH` |
-| Tags in one call (`cacheTag`, a `fetch`'s tags, one invalidation) | 128            | Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`  |
-| Tags on one entry, including a page's accumulated tags            | 1,024          | Upwind                                |
-
-A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
-
-## Cache keys and scopes
-
-Every deployment has its own **scope** (`scopeId`). An entry's id is derived from the scope, the key schema version, the entry's kind and a SHA-256 digest of its key material, and starts with `ent_`:
-
-- For a route entry: the kind, the route (`/blog/[slug]`) and the pathname, without a trailing slash except the root's.
-- For a data entry: the kind, the handler kind, and Next.js's own cache key.
-
-Two consequences:
-
-- **The same URL in two deployments is two entries.** A new deployment never reads an older one's cache, and an older one never reads what a newer one wrote. A rollback returns to the cache its deployment had.
-- **The raw key is never stored.** Next.js's data cache key may contain what a request carried; only its digest is kept, and a screen that shows an entry shows its kind, route and handler, never the key.
-
-Tag ids are derived per scope too (`tag_…`), so invalidating a tag in one deployment never touches another.
-
-`allowQuery` (the query names Next.js lets an ISR render see) and `allowHeader` (the request headers a regeneration may see) are recorded on a prerender. Neither is part of a key.
-
-## Your own cache handlers
-
-You can still set `cacheHandler` or `cacheHandlers` in `next.config`. The adapter bundles each module into the app Function and warns:
-
-```console nocopy
-@stayingupwind/adapter: this build configures its own cache handler: cacheHandler (../cache-handler.mjs). It is bundled into the Function and takes what Next.js hands it from the platform’s cache …
-```
-
-What changes:
-
-|                                                | With your handler                                                                                                                |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `cacheHandler`                                 | Takes the data cache: `fetch` and `unstable_cache`. Next.js keeps no page in it on a Function, so pages stay in the host's cache |
-| `cacheHandlers.<kind>`                         | Takes that kind of `"use cache"`: `default`, `remote`, or a kind of your own                                                     |
-| `revalidateTag`, `revalidatePath`, `updateTag` | Still reach the host's cache, as well as your handler                                                                            |
-
-What to know before you rely on one:
-
-- **It runs in each isolate.** What it keeps in memory is that isolate's alone. Only a store every isolate reaches — a KV namespace, a database, an HTTP service — makes a cache shared.
-- **Writes are not held.** The host's cache module holds the response until its writes land; a handler's write is not held, and may be cut off when the response ends.
-- **Stale values are revalidated only as far as the request's work goes on.** A value Next.js answers stale is refreshed behind the response only while the request still runs.
-- **Imports are bundled; files are not.** What the handler imports travels with it. A file it reads at run time does not, since Next.js traces the handler only into the whole server's trace.
-- **No top-level `await`.** The Function's bundle is CommonJS, so an ES module that awaits at its top level fails the build.
-- **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
-- **A static export bundles none**, since its Function runs none of your code.
-
-## Upwind's runtime cache
-
-`upwind preview` and `upwind deploy` bind Upwind's own runtime cache, `@stayingupwind/cache`. It is not published as a package of its own; the `upwind` CLI carries it.
-
-- **One authority per deployment.** Each deployment's scope is kept by one Durable Object with one SQLite database (`CacheScope`), the only writer of its entries, generations, tags, invalidations and leases.
-- **Gateways.** A Function reaches its scope through a gateway, with a token signed for that scope. Reads that need no authority are answered from storage by a read gateway.
-- **Under `upwind preview`**, the cache runs in the same Miniflare as the edge and the Functions. It starts from the build's generations, seeded as a deploy seeds them, and is gone when the preview stops.
-- **Under `upwind deploy`**, a project named `shop` gets the Workers `shop-cache` and `shop-cache-read`, reached only through service bindings, and the KV namespace `upwind:shop:cache-state`. Each deployment's scope is seeded from its bundle, and a deployment that is no longer kept loses its scope.
-
-### `--reset-cache-key`
-
-The cache and its read gateway share a key, which signs the token each deployment's Functions open their scope with. A deploy makes it once and keeps it. `upwind deploy --reset-cache-key` gives the runtime cache a new key, which closes the cache to every deployment but the one being made.
-
-- A deploy refuses to go on when the two Workers hold different keys and a deployment is live, and tells you to deploy with `--reset-cache-key`.
-- `upwind deployments` lists deployments made before the reset as `key reset`.
-- `upwind rollback` refuses to go back to one of them: its Functions hold a token of the old key.
-
-See [Deployments](/docs/deploy/deployments).
-
-### The Node.js target
-
-A build with `--target=node` keeps its cache on disk, in one process. `cacheHostModule` is refused for this target.
-
-- The cache defaults to `.upwind/node-cache/<deploymentId>/`, relative to the directory the server started in (the project directory, for `upwind start`), outside the build itself. When `node server.mjs` is started from inside the build directory, the default is `.upwind/node-cache/` in that directory's parent instead.
-- `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
-- One process owns a deployment's cache; a second process that opens it is refused.
-- A new build is a new deployment, with a new scope.
-
-See [Node.js](/docs/deploy/node).
 
 ## Related
 

@@ -1,9 +1,10 @@
 /**
- * The readings of Next.js 16.5.0, 16.5.1 and 16.5.2 (`REVIEWED.md`): those of 16.4.5 read again, and
+ * The readings of Next.js 16.5.0 to 16.5.3 (`REVIEWED.md`): those of 16.4.5 read again, and
  * those 16.5 adds. One record holds the first two, since 16.5.1 changes no suite read here and none of
  * what Next.js serves but its native Go routes. 16.5.2, the security release of 2026-12-15, holds it
  * for the suites it leaves byte for byte, not for the two it rewrites, and adds the one of images whose
- * EXIF leads back to itself (`readingsAt1652`). `reviewed.ts` holds them beside every other release's.
+ * EXIF leads back to itself (`readingsAt1652`). 16.5.3 changes neither a suite read here nor what
+ * Next.js serves, and holds 16.5.2's. `reviewed.ts` holds them beside every other release's.
  *
  * Read from both targets: at 16.5.2 over the whole manifest under Node.js 24 (runs 49805473284 and
  * 49792639553), and over the suites it adds or changes under 26 (49805483333 and 49805490860); at
@@ -34,6 +35,10 @@ export const NEXT_16_5_1 = {
 export const NEXT_16_5_2 = {
   version: '16.5.2',
   commit: '48b4194cf6864e85853d656e8f0a12ad090726bc',
+};
+export const NEXT_16_5_3 = {
+  version: '16.5.3',
+  commit: '975316f40fa35190800c810527eeeeba42f09310',
 };
 
 /**
@@ -176,8 +181,8 @@ export function readingsAt165<Group extends { readonly record: string }>(
 }
 
 /**
- * The readings of 16.5.2: those of 16.5 (`at165`) whose suites, and the harness that runs them, it
- * leaves byte for byte, and what it adds.
+ * The readings of 16.5.2 and 16.5.3: those of 16.5 (`at165`) whose suites, and the harness that runs
+ * them, 16.5.2 leaves byte for byte, and what it adds.
  */
 export function readingsAt1652<Group extends { readonly record: string }>(
   at165: readonly Group[],

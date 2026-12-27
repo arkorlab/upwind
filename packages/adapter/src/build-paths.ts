@@ -67,12 +67,14 @@ export function refusePublicDistDir(projectDir: string, distDir: string): void {
 
 /**
  * The files of a build that hold its keys: the one Server Actions are encrypted with, in the
- * manifest of them and in the build's cache, and draft mode's, likewise.
+ * manifest of them and in the build's cache, and draft mode's, likewise — which the 16.6 canaries
+ * also write to a file of their own, `server/preview-props.json`.
  */
 const KEY_FILES: ReadonlySet<string> = new Set([
   '.previewinfo',
   '.rscinfo',
   'prerender-manifest.json',
+  'preview-props.json',
   'server-reference-manifest.js',
   'server-reference-manifest.json',
 ]);

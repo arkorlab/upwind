@@ -543,15 +543,14 @@ export async function propsHeadVerdict(
  * reason to ask no further. The first failure, in a verdict's words.
  */
 export async function partFailure(stack: CheckedStack, part: Part): Promise<string | undefined> {
-  // Each asked apart: the edge answers each in a coding of its own.
-  const identity = await askedVerdict(stack, part, undefined);
-  if (identity.kind === 'failed') {
-    return identity.reason;
-  }
-  for (const coding of [...PART_CODINGS, part.browserCodings ?? BROWSER_CODINGS]) {
-    const coded = await askedVerdict(stack, part, coding);
-    if (coded.kind === 'failed') {
-      return `asked for in ${acceptedInWords(coding)}, ${coded.reason}`;
+  const browsers = part.browserCodings ?? BROWSER_CODINGS;
+  // Each asked apart: the edge answers each in a coding of its own. One visitor's browser asks once.
+  const codings = stack.oneVisitor === true ? [browsers] : [undefined, ...PART_CODINGS, browsers];
+  for (const coding of codings) {
+    const asked = await askedVerdict(stack, part, coding);
+    if (asked.kind === 'failed') {
+      const how = coding === undefined ? '' : `asked for in ${acceptedInWords(coding)}, `;
+      return `${how}${asked.reason}`;
     }
   }
   return undefined;

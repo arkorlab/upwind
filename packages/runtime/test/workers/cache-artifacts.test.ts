@@ -341,6 +341,26 @@ describe('artifacts a deployment has read', () => {
     expect(read.handed).toStrictEqual([]);
   });
 
+  /** For a later value a read looks for in its own data center alone (`CacheHost.getNewerData`). */
+  it('reads no further than the copy where no further than the data center is to be asked', async () => {
+    const scopeId = scopeOfItsOwn();
+    const copied = await artifactOf(scopeId, textOf('a value another isolate read'));
+    const uncopied = await artifactOf(scopeId, textOf('a value only the authority holds'));
+    await readAndKeep(scopeId, copied);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const authority = authorityOf(new Map([[uncopied.id, uncopied.bytes]]));
+    const host = hostOf(scopeId, authority.fetchImpl);
+    const inDataCenter = async (artifact: Artifact): Promise<Uint8Array | undefined> => {
+      const read = await inRequest(() => host.readArtifact(artifact.id, 'data-center'));
+      return read.result;
+    };
+
+    await expect(inDataCenter(copied)).resolves.toStrictEqual(copied.bytes);
+    await expect(inDataCenter(uncopied)).resolves.toBeUndefined();
+    expect(authority.asked).toStrictEqual([]);
+  });
+
   it('keeps the copy all the same where no request is there to hand it to', async () => {
     const scopeId = scopeOfItsOwn();
     const artifact = await artifactOf(scopeId, textOf('a Pages Router page’s data'));

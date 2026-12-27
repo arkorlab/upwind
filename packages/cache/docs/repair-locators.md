@@ -40,7 +40,8 @@ the same version before a producer can be enabled.
 2. Audit the actual first-party runtime/cache-host bytes and record their complete main-module blob
    digests, host identity and host-source digest. The adapter bundles the runtime and cache host
    into the main module; `app.cjs` and `runtime.json` remain separate modules. The approval must
-   cover every actual app, split, middleware, workflow and Durable Object Function in the bundle.
+   cover every actual app, split, middleware, Go Proxy guest, workflow, Durable Object and
+   Cloudflare Workflow Function in the bundle.
    Verify the audited main module contains the decoder and cache host rather than a wrapper that
    imports an unapproved separate reader chunk. The first-party adapter's runtime bundler has
    `codeSplitting: false`, only Node/Cloudflare built-ins external, and bundles `cacheHostModule`

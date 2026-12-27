@@ -1,8 +1,11 @@
+import { GeistMono } from 'geist/font/mono';
+import { GeistSans } from 'geist/font/sans';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import '../globals.css';
 
+import { JapaneseFont } from '@/components/brand/japanese-font.tsx';
 import { ThemeScript } from '@/components/docs/theme-script.tsx';
 import { dictionary } from '@/content/dictionary.ts';
 import { htmlLang, locales } from '@/i18n/locales.ts';
@@ -48,11 +51,18 @@ export default async function RootLayout(
   return (
     // `suppressHydrationWarning`: the theme script puts the reader's scheme on `<html>` before React
     // hydrates it, which is the one difference between the server's document and the browser's.
-    <html lang={htmlLang[locale]} suppressHydrationWarning>
+    <html
+      lang={htmlLang[locale]}
+      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <ThemeScript />
       </head>
-      <body className="flex min-h-dvh flex-col antialiased">{props.children}</body>
+      <body className="flex min-h-dvh flex-col antialiased">
+        {locale === 'ja' ? <JapaneseFont /> : null}
+        {props.children}
+      </body>
     </html>
   );
 }

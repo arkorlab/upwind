@@ -28,7 +28,9 @@ function sortValue(value: unknown): unknown {
   }
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>;
-    const sorted: Record<string, unknown> = {};
+    // A key-free prototype keeps a key named `__proto__` as an own property instead of invoking
+    // Object.prototype's setter and dropping it from the serialized result.
+    const sorted = Object.create(null) as Record<string, unknown>;
     for (const key of Object.keys(record).toSorted(compareCodeUnits)) {
       const item = record[key];
       if (item !== undefined) {

@@ -1,5 +1,15 @@
 name: Deploy tests
 
+# The site and the README link the list of these runs as the record of the nightly tests. Each says what
+# it ran, so that a canary's failure, or one among the suites Next.js itself leaves out, does not read as
+# the supported release's.
+run-name: >-
+  ${{ github.event_name != 'schedule'
+  && format('{0}: Next.js {1}, {2}', inputs.target, inputs.nextjsRef, inputs.tests == 'all' && inputs.population || 'chosen suites')
+  || github.event.schedule == '23 17 * * *' && 'Nightly: the supported Next.js release'
+  || github.event.schedule == '23 18 * * *' && 'Nightly: the newest Next.js canary'
+  || 'Nightly: the suites Next.js leaves out when deployed' }}
+
 # Next.js's own deploy-mode suite, against whole deployments of what this adapter builds: on a host
 # (`target: host`), or on the runner, on Cloudflare's runtime (`cloudflare`, a local stack on workerd)
 # or on Node.js's (`node`, the native server `upwind start` runs) — `tools/deploy-tests/README.md`.
@@ -11,10 +21,12 @@ name: Deploy tests
 # are built and served under (24 and 26). A third run each night takes what that manifest leaves out,
 # with the cases the suites register otherwise or not at all when deployed (`population: skipped`,
 # `tools/deploy-tests/src/population.ts`): recorded on its own, since it is not the suite Next.js runs.
-# Every push to a pull request runs `node`
-# over the whole manifest against the supported release; a newer push to the same pull request cancels
-# the run before it. CI checks the hooks themselves on every pull request (`check:deploy-tests`,
-# `check:deploy-tests-local`).
+# No pull request runs it: CI checks the hooks themselves on every one (`check:deploy-tests`,
+# `check:deploy-tests-local`), and a branch that wants the suite is dispatched.
+#
+# Dispatched by hand alone, `opennext` and `vinext` run the same suites on the runner, built and
+# previewed on workerd by those adapters, to compare with `cloudflare`. No night's run takes them, and
+# their failures are results rather than failed shards; what they came to is in the run's artifacts.
 #
 # What follows of projects and queues is a host's: on the runner each application has a server of its
 # own, every shard runs at once, and each runs two suites at a time.
@@ -45,9 +57,6 @@ name: Deploy tests
 # for most of a job's six hours, or past them.
 
 on:
-  # Every push to a pull request: `node` over the whole manifest against the supported release. It
-  # needs no credential, so a pull request from a fork runs it too.
-  pull_request:
   # Every night, both targets on the runner over the whole manifest (`plan`), under Node.js 24 and 26:
   # the supported release first, then the latest published canary in a separate run, then what the
   # supported release skips in deploy mode in a third.
@@ -58,16 +67,18 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js'
+        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext'
         default: 'host'
         type: choice
         options:
           - host
           - cloudflare
           - node
+          - opennext
+          - vinext
       nextjsRef:
-        description: "Next.js release tag to test against (`v16.5.2`, `v16.6.0-canary.1`) — inside the adapter's supported range"
-        default: 'v16.5.2'
+        description: "Next.js release tag to test against (`v16.5.3`, `v16.6.0-canary.1`) — inside the adapter's supported range"
+        default: 'v16.5.3'
         type: string
       tests:
         description: 'Upstream test paths, space separated — or `all` for the whole manifest'
@@ -114,9 +125,12 @@ on:
 permissions: {}
 
 env:
-  # The supported release a night's first run and a pull request's run test against: the one a dispatch
-  # defaults to (`nextjsRef`), which moves with it. The other night's run resolves npm's canary below.
-  NIGHTLY_NEXTJS_REF: 'v16.5.2'
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+  # The supported release a night's first run tests against: the one a dispatch defaults to
+  # (`nextjsRef`), which moves with it. The night's second run resolves npm's canary below.
+  NIGHTLY_NEXTJS_REF: 'v16.5.3'
   # The pieces the runner's targets are cut into, a night's run and a dispatch that names none: as fine
   # as the plan cuts. Both targets in 64 pieces each is 128 jobs, inside the 256 a matrix holds, and
   # each piece about seventeen suites — a job a few minutes long beside its own setup.
@@ -136,12 +150,10 @@ env:
 
 # Never two runs on a host at once: they would be deploying into the same projects. The runner's
 # targets share nothing, so each of their runs is a group of its own — one group for them all would
-# hold one run and one waiting, and cancel the one waiting when another was dispatched. A pull request's
-# runs are a group of their own, one a pull request: a newer push cancels the run of the one before it,
-# and never another pull request's run, a night's or a dispatch.
+# hold one run and one waiting, and cancel the one waiting when another was dispatched.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('deploy-tests-pr-{0}', github.event.pull_request.number) || github.event_name != 'schedule' && inputs.target == 'host' && 'deploy-tests-host' || format('deploy-tests-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name != 'schedule' && inputs.target == 'host' && 'deploy-tests-host' || format('deploy-tests-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
   # Everything that can be answered before a runner does anything expensive: what the selection means,
@@ -181,18 +193,8 @@ jobs:
           set -euo pipefail
           # A night's run is both of the runner's targets over the whole manifest, cut as finely as
           # `RUNNER_SHARDS` says, or over what the supported release skips in deploy mode, cut as
-          # `SKIPPED_SHARDS` says; a pull request's, `node` alone, against the supported release; a
-          # dispatch is what it was asked for.
-          if [ "$EVENT" = 'pull_request' ]; then
-            targets='node'
-            nodes='24'
-            TESTS='all'
-            SHARDS="$RUNNER_SHARDS"
-            ONLY=''
-            CONCURRENCY=''
-            nextjs="$NIGHTLY_NEXTJS_REF"
-            population='upstream'
-          elif [ "$EVENT" = 'schedule' ]; then
+          # `SKIPPED_SHARDS` says; a dispatch is what it was asked for.
+          if [ "$EVENT" = 'schedule' ]; then
             targets='cloudflare node'
             nodes='24 26'
             TESTS='all'
@@ -251,8 +253,8 @@ jobs:
             exit 1
           fi
           case "$targets" in
-            host | cloudflare | node | 'cloudflare node') ;;
-            *) echo "target must be host, cloudflare or node, not '$targets'" >&2; exit 1 ;;
+            host | cloudflare | node | opennext | vinext | 'cloudflare node') ;;
+            *) echo "target must be host, cloudflare, node, opennext or vinext, not '$targets'" >&2; exit 1 ;;
           esac
           # The Node.js each application is built and served under. The harness itself runs on 24
           # (the job's own steps). A host builds and serves on its own runtime, so it takes 24 alone.
@@ -478,7 +480,7 @@ jobs:
       max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      # No token left in either checkout: a pull request's run builds and serves code from a fork.
+      # No token left in either checkout: the steps below install, build and serve code from elsewhere.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: adapter
@@ -504,7 +506,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.node == '26'
         with:
-          node-version: 26.15.0
+          node-version: 26.15.1
       - name: Note where the applications' Node.js is
         id: application-node
         if: matrix.node == '26'
@@ -631,10 +633,12 @@ jobs:
           fi
           echo "shard $SHARD: $count suite(s) listed" >>"$GITHUB_STEP_SUMMARY"
           # What the run below is given (`Run the suite`): on this machine's targets two minutes a suite,
-          # thirty at the least, and never past the job's own limit; on a host, that limit.
+          # four for another adapter, whose own packages and build come on top; thirty at the least, and
+          # never past the job's own limit; on a host, that limit.
           minutes=340
           if [ "$TARGET" != 'host' ]; then
             minutes=$((count * 2))
+            case "$TARGET" in opennext | vinext) minutes=$((count * 4)) ;; esac
             if [ "$minutes" -lt 30 ]; then minutes=30; fi
             if [ "$minutes" -gt 340 ]; then minutes=340; fi
           fi
@@ -724,6 +728,8 @@ jobs:
           NEXT_TEST_CLEANUP_SCRIPT_PATH: ${{ github.workspace }}/adapter/tools/deploy-tests/scripts/e2e-cleanup.sh
           # Where each application is served: a host, or this runner (`tools/deploy-tests/src/target.ts`).
           ADAPTER_TEST_TARGET: ${{ matrix.target }}
+          # Where the deploy hook records how far each application got, for another adapter's.
+          ADAPTER_TEST_RECORDS_DIR: ${{ runner.temp }}/deploy-records
           # The Node.js each application is built and served under, where it is not the harness's 24.
           ADAPTER_TEST_NODE_DIR: ${{ steps.application-node.outputs.dir }}
           # The runtime cache a host's builds are given, as the plan read it (`e2e-deploy.sh`).
@@ -745,6 +751,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ needs.plan.outputs.total }}
           CONCURRENCY: ${{ needs.plan.outputs.concurrency }}
+          LOG_LINE_BYTES: 20000
         # Paths are positional, after the flags, and `all` names none of them: with nothing positional
         # the runner takes everything its manifest allows. `-g` only where there is more than one piece,
         # since a single group is the whole list and asking for it warns about timing data it does not
@@ -768,8 +775,13 @@ jobs:
             runner=(node "$ADAPTER_DIR/tools/deploy-tests/src/runner-watchdog.ts" --next-dir . \
               --results "$RUNNER_TEMP/deploy-results" -- node run-tests.js)
           fi
+          # Lines are cut short in the log: a suite that failed with a page of a megabyte on one line had
+          # Actions take twelve minutes over each such line, and the shard an hour longer than its tests.
+          # The results are files of their own. Not a pipe, which would wait for whatever a suite left
+          # running with its end of it.
           # shellcheck disable=SC2086 -- both are several words, or none, on purpose
-          if "${runner[@]}" --type e2e -c "$CONCURRENCY" --retries 0 $group $paths; then
+          if "${runner[@]}" --type e2e -c "$CONCURRENCY" --retries 0 $group $paths \
+            > >(stdbuf -oL cut -b "1-$LOG_LINE_BYTES") 2>&1; then
             result=0
           else
             result=$?
@@ -813,6 +825,7 @@ jobs:
       # On this machine's targets, the shard's results judged against the cases `REVIEWED.md` reads
       # (`judge-results.ts`): what failed and is read there does not fail the shard, and anything else
       # that failed does, as does a suite that left no result. The verdict goes into the results kept.
+      # Another adapter's failures are named in it and fail nothing.
       - name: Judge this shard's results
         if: always() && matrix.target != 'host' && steps.inventory.outcome == 'success'
         env:
@@ -824,7 +837,7 @@ jobs:
           set -euo pipefail
           NEXT_COMMIT="$(git -C nextjs rev-parse HEAD)" \
             node adapter/tools/deploy-tests/src/judge-results.ts --next-dir nextjs \
-            --results "$RUNNER_TEMP/deploy-results"
+            --results "$RUNNER_TEMP/deploy-results" --records "$RUNNER_TEMP/deploy-records"
       # Named by the shard alone on a host, as a record reads them, and by the target and the Node.js as
       # well on this machine, whose two targets under two Node.js versions share a night's run.
       - name: Save this shard's results
@@ -838,9 +851,8 @@ jobs:
 
   # What a run on this machine's targets came to on each of them: every shard's verdict summed into
   # this job's summary (`report-results.ts`), with the shards that left none named. A host's run is
-  # read from its results instead, by whoever keeps its record. Not for a run that was cancelled: a
-  # newer push to a pull request cancels the run before it, which would otherwise hold the pull
-  # request's group until this job ended.
+  # read from its results instead, by whoever keeps its record. Not for a run that was cancelled, whose
+  # shards were cut off rather than judged.
   report:
     needs: [plan, deploy-tests]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.plan.outputs.matrix, '"target":"host"') }}

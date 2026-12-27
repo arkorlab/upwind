@@ -1,12 +1,14 @@
 import type { Server } from 'node:http';
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type createNextServer from 'next';
 
 import { packageVersion } from '../manifest.ts';
+import { resolveFromProject } from '../resolve-from-project.ts';
 import { installNextResourceCacheLoader } from '../resources/next-cache-loader.ts';
+import { registerNextTransform } from '../resources/source-loader.ts';
+import { prepareBunExternals } from './bun-externals.ts';
 import { installNextRestartLoader } from './next-restart-loader.ts';
 import { installNextRewriteLoader } from './next-rewrite-loader.ts';
 import { completeNextStartup } from './next-startup.ts';
@@ -45,20 +47,6 @@ export interface RunningNext {
   close: () => Promise<void>;
 }
 
-/**
- * Resolve a module as the project would, or nothing when the project has no such package.
- *
- * Rooted at the project's `package.json` so resolution starts in the project directory even when
- * `upwind` was invoked from somewhere else.
- */
-export function resolveFromProject(projectDir: string, specifier: string): string | undefined {
-  try {
-    return createRequire(path.join(projectDir, 'package.json')).resolve(specifier);
-  } catch {
-    return undefined;
-  }
-}
-
 export async function startNextApp(options: {
   readonly projectDir: string;
   readonly hostname: string | undefined;
@@ -76,8 +64,12 @@ export async function startNextApp(options: {
   installNextRestartLoader();
   installNextRewriteLoader();
   installWebSocketDev();
-  const module = (await import(pathToFileURL(entry).href)) as { default: NextFactory };
-  const app = module.default({
+  const bun = process.versions['bun'] !== undefined;
+  if (bun) registerNextTransform(prepareBunExternals);
+  const factory = bun
+    ? (createRequire(import.meta.url)(entry) as NextFactory)
+    : ((await import(pathToFileURL(entry).href)) as { default: NextFactory }).default;
+  const app = factory({
     dev: true,
     dir: options.projectDir,
     port: options.port,

@@ -113,10 +113,14 @@ describe('retained known Worker inheritance capability', () => {
       const program = parseAst(source);
 
       await expect(
-        assertRetainedNativeWorkerCapability(chunk(source), program, walk(program), {
-          traces: [trace],
-          nodeTarget: false,
-        }),
+        assertRetainedNativeWorkerCapability(
+          chunk(source),
+          () => ({ program, tree: walk(program) }),
+          {
+            traces: [trace],
+            nodeTarget: false,
+          },
+        ),
       ).resolves.toBeUndefined();
     },
   );

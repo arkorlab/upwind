@@ -46,17 +46,15 @@ const MARKS = [KEY, 'Failed to set fetch cache'];
 /**
  * `pendingRevalidates[pendingRevalidateKey] = pendingRevalidatePromise.then(() => cacheSetPromise)
  * .finally(…)`: the write, after any earlier one of the same key, registered in the store. As it
- * reads in the source and after a minifier alike.
+ * reads in the source and after a minifier alike. Of the store's name the last character alone,
+ * the rest staying where it is: a pattern begun with a whole name takes the square of the longest
+ * run of such characters, and a chunk may hold one of an application's (`cache-handlers.ts`).
  */
 const REGISTRATION =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a file `next build` wrote, never over anything a request carries
-  /(?<slot>[\w$]+\[[\w$]+\])\s*=\s*(?<write>[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\))\.finally\(/gu;
+  /(?<slot>[\w$]\[[\w$]+\])\s*=\s*(?<write>[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\))\.finally\(/gu;
 const KEPT =
   '$<slot>=(globalThis[Symbol.for("arkor.fetch-cache-write")]??(w=>w))($<write>).finally(';
-const LEFTOVERS = [
-  // eslint-disable-next-line sonarjs/super-linear-regex -- as `REGISTRATION`: once per build, over its output
-  /[\w$]+\[[\w$]+\]\s*=\s*[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\)\.finally\(/u,
-];
+const LEFTOVERS = [/[\w$]\[[\w$]+\]\s*=\s*[\w$]+\.then\(\(\)\s*=>\s*[\w$]+\)\.finally\(/u];
 
 export const fetchCacheWaitUntilPatch: Patch = {
   name: NAME,

@@ -15,6 +15,7 @@ function consumersOf(bundle: DeploymentBundle): readonly (readonly [string, Func
       ([name, spec]) => [`split:${name}`, spec] as const,
     ),
     ...(functions.middleware === undefined ? [] : [['middleware', functions.middleware] as const]),
+    ...(functions.goProxy === undefined ? [] : [['goProxy', functions.goProxy] as const]),
     ...(functions.workflow === undefined ? [] : [['workflow', functions.workflow] as const]),
     ...Object.entries(functions.durableObjects ?? {}).map(
       ([name, spec]) => [`durable-object:${name}`, spec] as const,

@@ -5,7 +5,8 @@ export type GuardedNodeVersion =
   | '24.24.0'
   | '26.13.0'
   | '26.13.1'
-  | '26.15.0';
+  | '26.15.0'
+  | '26.15.1';
 
 export function isGuardedNodeVersion(value: unknown): value is GuardedNodeVersion {
   return (
@@ -14,6 +15,7 @@ export function isGuardedNodeVersion(value: unknown): value is GuardedNodeVersio
     value === '24.24.0' ||
     value === '26.13.0' ||
     value === '26.13.1' ||
-    value === '26.15.0'
+    value === '26.15.0' ||
+    value === '26.15.1'
   );
 }

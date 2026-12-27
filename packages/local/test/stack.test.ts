@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +111,7 @@ async function defaultPortWorkers(): Promise<RunningWorkers> {
  * under the site's own.
  */
 const APP = `
+import { connect } from 'cloudflare:sockets';
 import data from './data.json';
 
 export default {
@@ -156,6 +159,11 @@ export default {
     }
     if (url.pathname === '/echo-port') {
       return Response.json({ url: request.url, method: request.method, body: await request.text() });
+    }
+    if (url.pathname === '/connect') {
+      const socket = connect(url.searchParams.get('server'));
+      await socket.writable.getWriter().write(new TextEncoder().encode('asked'));
+      return new Response(await new Response(socket.readable).text());
     }
     if (url.pathname.startsWith('/_upwind-local-check/') && url.hostname !== 'localhost') {
       return new Response('asked under ' + url.host, { status: 500 });
@@ -739,6 +747,24 @@ describe('a local stack', () => {
     });
     await expect(split.json()).resolves.toStrictEqual({ port: stack.url.port });
     expect(Number(stack.url.port)).toBeGreaterThan(0);
+  });
+
+  it('opens a TCP connection a Function asks for, as a database driver does', async () => {
+    const server = createServer((socket) => {
+      socket.once('data', (data) => socket.end(`${data.toString()}, and answered`));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(
+        new URL(`/connect?server=127.0.0.1:${String(port)}`, started().url),
+      );
+
+      await expect(response.text()).resolves.toBe('asked, and answered');
+    } finally {
+      server.close();
+    }
   });
 
   it('traces a request only under an id a check registered, which no Function sees', async () => {

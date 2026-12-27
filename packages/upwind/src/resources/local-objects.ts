@@ -7,7 +7,7 @@ import {
 } from '@stayingupwind/core/bundle';
 import { UPWIND_DURABLE_OBJECTS_ENV } from '@stayingupwind/core/paas';
 
-import { resolveFromProject } from '../dev/next-app.ts';
+import { resolveFromProject } from '../resolve-from-project.ts';
 import { watchDependencies, watchFile, watchManifests } from './watch-sources.ts';
 
 export interface LocalDurableObject {

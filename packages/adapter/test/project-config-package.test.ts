@@ -110,3 +110,73 @@ result.file = 'other.json';`,
     ).resolves.toMatchObject({ stdout: '', stderr: '' });
   });
 });
+
+describe('the published main entry', () => {
+  afterEach(async () => {
+    await Promise.all(
+      directories.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
+    );
+  });
+
+  it.each([
+    ['NodeNext', 'NodeNext'],
+    ['ESNext', 'Bundler'],
+  ])('carries its declarations under %s/%s', async (module, moduleResolution) => {
+    const root = await installedPackage();
+    await writeFile(
+      path.join(root, 'consumer.mts'),
+      `import adapter, {
+  BUNDLE_FILE,
+  createAdapter,
+  OUT_DIR_NAME,
+  readProjectConfig,
+  type AdapterOptions,
+  type RuntimeTarget,
+  type UpwindConfig,
+} from '@stayingupwind/adapter';
+export const config = {
+  crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],
+  deploy: { name: 'shop', storage: { UPWIND_D1: 'd1' } },
+} satisfies UpwindConfig;
+const target: RuntimeTarget = 'node';
+const options: AdapterOptions = { target, sourceMaps: 'project', unshippedOutputs: 'none' };
+export const name: string = createAdapter(options).name;
+export const defaultName: string = adapter.name;
+export const dir: '.arkor' = OUT_DIR_NAME;
+export const file: string = BUNDLE_FILE;
+export const crons: readonly { path: string }[] = (await readProjectConfig('.')).crons;
+// @ts-expect-error A target is cloudflare or node.
+export const wrong: RuntimeTarget = 'deno';
+// @ts-expect-error A key the configuration does not name.
+export const stray = { cron: [] } satisfies UpwindConfig;
+// @ts-expect-error The host's options are not the configuration's.
+export const mixed: AdapterOptions = { crons: [] };`,
+    );
+    await writeFile(
+      path.join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2023',
+          module,
+          moduleResolution,
+          strict: true,
+          noEmit: true,
+          // `next`'s own declarations need `@types/react`, which a project that installs it has and
+          // this one stages no copy of. What these declarations promise is held by the consumer
+          // below, and by `published-types.ts`, which compares them with the sources.
+          skipLibCheck: true,
+          types: [],
+        },
+        files: ['consumer.mts'],
+      }),
+    );
+    const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+
+    await expect(
+      execFile(process.execPath, [tsc, '-p', path.join(root, 'tsconfig.json')], {
+        cwd: root,
+        timeout: TYPECHECK_TIMEOUT_MS,
+      }),
+    ).resolves.toMatchObject({ stdout: '', stderr: '' });
+  });
+});

@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
  * parts are text nodes either way, never markup.
  */
 
-const INLINE_CODE = 'rounded-sm bg-subtle px-1 py-0.5 font-mono text-[0.9em]';
+const INLINE_CODE = 'font-mono text-[0.92em] tracking-normal wrap-anywhere';
 
 export function Prose({ children }: { readonly children: string }): ReactNode {
   const parts = children.split('`');

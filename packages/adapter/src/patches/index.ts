@@ -5,6 +5,7 @@ import { fastImmediatesPatch } from './fast-immediates.ts';
 import { fetchCacheWaitUntilPatch } from './fetch-cache-wait-until.ts';
 import { graphManifestsPatch } from './graph-manifests.ts';
 import { hangingInputAbortPatch } from './hanging-input-abort.ts';
+import { instrumentationRegistrationPatch } from './instrumentation-registration.ts';
 import { instrumentationPatch } from './instrumentation.ts';
 import { lazySourceMapPatch } from './lazy-source-map.ts';
 import { loadManifestPatch } from './load-manifest.ts';
@@ -51,6 +52,7 @@ export const PATCHES: readonly Patch[] = [
   hangingInputAbortPatch,
   useCacheCrossRequestPatch,
   instrumentationPatch,
+  instrumentationRegistrationPatch,
   cacheHandlersPatch,
   loadManifestPatch,
   resumeCacheLimitPatch,

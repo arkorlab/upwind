@@ -1,5 +1,5 @@
+import { resolveFromProject } from '../resolve-from-project.ts';
 import { type RestoreEnv, setEnv } from './env.ts';
-import { resolveFromProject } from './next-app.ts';
 
 /**
  * The adapter, named for a run.

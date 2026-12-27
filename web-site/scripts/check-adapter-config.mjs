@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const script = fileURLToPath(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../package.json', import.meta.url));
-const cases = ['unset', 'empty', 'explicit', 'vercel'];
+const cases = ['unset', 'empty', 'explicit', 'vercel', 'cli', 'cli-opt-out'];
 const CHILD_TIMEOUT_MS = 15_000;
 
 /** Bound retained diagnostics and replace fixture paths without changing the thrown error. */
@@ -37,31 +37,32 @@ async function checkOne(name, explicitAdapter) {
   const raw = (await import(pathToFileURL(path.join(root, 'next.config.ts')).href)).default;
   const installed = require.resolve('@stayingupwind/adapter');
   const fallback = name === 'unset' || name === 'empty';
-  assert.equal(raw.adapterPath, fallback ? installed : undefined, 'source config selection');
+  const siteAdapter = path.join(root, 'scripts/site-adapter.mjs');
+  const configured = name === 'cli' ? siteAdapter : fallback ? installed : undefined;
+  assert.equal(raw.adapterPath, configured, 'source config selection');
   const { default: loadConfig } = require('next/dist/server/config');
   const { PHASE_PRODUCTION_BUILD } = require('next/constants');
   const effective = await loadConfig(PHASE_PRODUCTION_BUILD, root, { silent: true });
-  const expected = fallback ? installed : name === 'explicit' ? explicitAdapter : undefined;
+  const expected =
+    configured ??
+    (name === 'cli-opt-out' ? installed : name === 'explicit' ? explicitAdapter : undefined);
   assert.equal(effective.adapterPath, expected, 'Next.js adapter selection');
   assert.equal(
     globalThis.__upwindSiteAdapterConfig,
     name === 'explicit' ? true : undefined,
     'the explicit adapter modifyConfig hook was not selected',
   );
+  const selection = name === 'cli' ? 'site-storage' : fallback ? 'project-installed' : 'omitted';
   return {
     name,
     status: 'success',
-    sourceAdapter: fallback ? 'project-installed' : 'omitted',
-    effectiveAdapter: fallback
-      ? 'project-installed'
-      : name === 'explicit'
-        ? 'explicit-environment'
-        : 'none',
+    sourceAdapter: selection,
+    effectiveAdapter: configured ? selection : expected ? 'explicit-environment' : 'none',
     explicitModifyConfigCalled: globalThis.__upwindSiteAdapterConfig === true,
   };
 }
 
-/** Retain all four results and a primary failure without running a build or contacting a host. */
+/** Retain each result and a primary failure without running a build or contacting a host. */
 async function main(output) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'website-adapter-config-'));
   const adapter = path.join(directory, 'adapter.mjs');
@@ -91,6 +92,13 @@ async function main(output) {
       if (name === 'empty') env.NEXT_ADAPTER_PATH = '';
       if (name === 'explicit') env.NEXT_ADAPTER_PATH = adapter;
       if (name === 'vercel') env.VERCEL = '1';
+      if (name === 'cli' || name === 'cli-opt-out') {
+        env.NEXT_ADAPTER_PATH = require.resolve('@stayingupwind/adapter');
+        env.UPWIND_BUILD_SPLIT_ROUTING = '1';
+        env.UPWIND_CACHE_HOST_MODULE = adapter;
+        delete env.UPWIND_UNSHIPPED_PRERENDER_BODIES;
+        if (name === 'cli-opt-out') env.UPWIND_UNSHIPPED_PRERENDER_BODIES = 'none';
+      }
       let stdout = '';
       try {
         stdout = execFileSync(process.execPath, [script, '--case', name, adapter], {

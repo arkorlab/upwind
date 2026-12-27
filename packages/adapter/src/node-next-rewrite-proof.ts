@@ -36,6 +36,7 @@ import { instrumentationPatch } from './patches/instrumentation.ts';
 import { resourceCacheBridgePatch } from './patches/resource-cache-bridge.ts';
 import type { AppliedPatch } from './patches/rolldown.ts';
 import { turbopackRuntimePatch } from './patches/turbopack-runtime.ts';
+import { targets } from './patches/types.ts';
 
 /** Next.js 16.4.3's instrumentation hook loader, by its path in the package and its reviewed bytes. */
 export const LOADER = 'dist/server/lib/router-utils/instrumentation-globals.external.js';
@@ -139,7 +140,7 @@ function instrumentationCallerRoot(
       approved === undefined ||
       approved.sha256 !== caller?.sha256 ||
       (approved.relative !== 'dist/server/route-modules/route-module.js' &&
-        !nodeCachePolicyPatch.target.test(approved.relative)) ||
+        !targets(nodeCachePolicyPatch, approved.relative)) ||
       path.join(approved.root, LOADER) !== loader.file ||
       graph.imports?.get(parent)?.some((edge) => edge.target === id) !== true ||
       (root !== undefined && root !== approved.root)
@@ -290,7 +291,7 @@ export function nodeNextBundledImports(
 }
 
 function patchFor(file: string) {
-  return POLICY_PATCHES.find((patch) => patch.target.test(file));
+  return POLICY_PATCHES.find((patch) => targets(patch, file));
 }
 
 /** Preview only completed native policies; do not expose instrumentation or mutate the ledger. */
@@ -306,7 +307,7 @@ export function previewCertifiedNodeNextPolicy(
   const record = state.records.get(file);
   const patch = NATIVE_POLICIES.find((policy) => policy.name === record?.patch);
   if (record === undefined || patch === undefined) return undefined;
-  if (!patch.target.test(file) || record.sha256 !== digest(code))
+  if (!targets(patch, file) || record.sha256 !== digest(code))
     refuse('inspection source lacks a matching native policy certificate');
   const result = patch.apply(code, file, input.patch);
   if (
@@ -363,7 +364,7 @@ export function rewriteCertifiedNodeNextFile(
     instrumentation: state.hook === undefined ? undefined : '/bundle/upwind/instrumentation.cjs',
   }).contents;
   for (const shared of SHARED_PATCHES) {
-    if (shared.target.test(file) && (shared.marker === undefined || shared.marker(contents)))
+    if (targets(shared, file) && (shared.marker === undefined || shared.marker(contents)))
       contents = shared.apply(contents, file, input.patch).contents;
   }
   state.archive.set(name, digest(contents));

@@ -211,6 +211,71 @@ describe('a later deployment', () => {
     expect(deploymentsOf(fake)[0]).toStrictEqual([{ version_id: 'v-old', percentage: 100 }]);
   });
 
+  it('holds a path written with `expect` to the statuses it names, and says what it got', async () => {
+    const fake = fakeCloudflare();
+    const edge = edgeOf(fake, [{ version_id: 'v-old', percentage: 100 }]);
+    const statuses: Readonly<Record<string, number>> = {
+      '/': 200,
+      '/account': 307,
+      '/checkout': 404,
+    };
+    edge.check = (path) => Promise.resolve(new Response('', { status: statuses[path] ?? 200 }));
+    const told: unknown[] = [];
+
+    await expect(
+      activate({
+        ...inputOf(fake, edge),
+        checks: [
+          '/',
+          { path: '/account', expect: [302, 307] },
+          { path: '/checkout', expect: [200] },
+        ],
+        checked: (results) => {
+          told.push(results);
+        },
+      }),
+    ).resolves.toStrictEqual({
+      kind: 'kept',
+      versionId: 'v-old',
+      reasons: ['/checkout was answered with 404, and deploy.checks expects 200'],
+    });
+    expect(told).toStrictEqual([
+      [
+        { path: '/', expect: undefined, status: 200, ok: true, reason: undefined },
+        { path: '/account', expect: [302, 307], status: 307, ok: true, reason: undefined },
+        {
+          path: '/checkout',
+          expect: [200],
+          status: 404,
+          ok: false,
+          reason: '/checkout was answered with 404, and deploy.checks expects 200',
+        },
+      ],
+    ]);
+    expect(deploymentsOf(fake)[0]).toStrictEqual([{ version_id: 'v-old', percentage: 100 }]);
+  });
+
+  it('fails a path answered with no deployment, whatever status it expects', async () => {
+    const fake = fakeCloudflare();
+    const edge = edgeOf(fake, [{ version_id: 'v-old', percentage: 100 }]);
+    edge.check = () => {
+      return Promise.resolve(
+        new Response('', {
+          status: 404,
+          headers: { [EDGE_DEBUG_HEADER]: 'error;reason=no-pointer' },
+        }),
+      );
+    };
+
+    await expect(
+      activate({ ...inputOf(fake, edge), checks: [{ path: '/gone', expect: [404] }] }),
+    ).resolves.toStrictEqual({
+      kind: 'kept',
+      versionId: 'v-old',
+      reasons: ['/gone was answered with no deployment'],
+    });
+  });
+
   it('leaves the live version all the traffic where the new one never answers as itself', async () => {
     const fake = fakeCloudflare();
     const edge = edgeOf(fake, [{ version_id: 'v-old', percentage: 100 }]);

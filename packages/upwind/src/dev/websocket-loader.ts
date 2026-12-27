@@ -1,11 +1,8 @@
-// eslint-disable-next-line n/no-unsupported-features/node-builtins -- synchronous same-realm hooks have been available since Node 22.15; this CLI requires Node 24
-import { registerHooks } from 'node:module';
-
 import { isWebSocketResponseBridgeSource, webSocketResponseBridge } from '@stayingupwind/core/next';
 
 import { installNextResourceCacheLoader } from '../resources/next-cache-loader.ts';
-import { isNextRuntimeModule } from '../resources/next-module.ts';
 import { getOrStartLocalResources } from '../resources/shared.ts';
+import { registerNextTransform } from '../resources/source-loader.ts';
 import { createDevWebSocketBridge, RAW_UPGRADE } from './websocket-bridge.ts';
 import { installWebSocketGlobals } from './websocket-globals.ts';
 
@@ -103,20 +100,13 @@ export function installWebSocketDev(): void {
       options.onDevServerCleanup?.(cleanup);
     },
   };
-  registerHooks({
-    load(url, context, nextLoad) {
-      const result = nextLoad(url, context);
-      if (!isNextRuntimeModule(url) || result.source === undefined) return result;
-      let source =
-        typeof result.source === 'string' ? result.source : new TextDecoder().decode(result.source);
-      if (url.endsWith('/next/dist/server/lib/router-server.js'))
-        source = bridgeRouterServer(source);
-      else if (url.endsWith('/next/dist/server/next.js')) source = eagerNextUpgradeListener(source);
-      else if (url.endsWith('/next/dist/server/lib/router-utils/proxy-request.js'))
-        source = bridgeProxyRequest(source);
-      if (isWebSocketResponseBridgeSource(source))
-        source = webSocketResponseBridge(source).contents;
-      return source === result.source ? result : { ...result, source };
-    },
+  registerNextTransform((url, original) => {
+    let source = original;
+    if (url.endsWith('/next/dist/server/lib/router-server.js')) source = bridgeRouterServer(source);
+    else if (url.endsWith('/next/dist/server/next.js')) source = eagerNextUpgradeListener(source);
+    else if (url.endsWith('/next/dist/server/lib/router-utils/proxy-request.js'))
+      source = bridgeProxyRequest(source);
+    if (isWebSocketResponseBridgeSource(source)) source = webSocketResponseBridge(source).contents;
+    return source;
   });
 }

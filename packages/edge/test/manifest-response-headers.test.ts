@@ -71,6 +71,45 @@ function manifestWith(
   });
 }
 
+/** A content type no response can carry: a line break inside it, not the whitespace around it. */
+const BROKEN_TYPE = 'text/html;\nbroken';
+
+/** What a Pages fallback is answered with: its shell's content types, and the page's headers. */
+interface FallbackParts {
+  readonly contentType?: string;
+  readonly encodings?: { readonly br: string; readonly gzip: string };
+  readonly headers?: Record<string, string>;
+}
+
+function bytesOf(letter: string): { readonly sha256: string; readonly byteLength: number } {
+  return { sha256: letter.repeat(64), byteLength: 1 };
+}
+
+function manifestWithFallback(parts: FallbackParts): ProjectManifest {
+  const { contentType = 'text/html', encodings, headers = {} } = parts;
+  return {
+    ...manifestWith({}, undefined),
+    schemaVersion: 8,
+    pagesFallbacks: {
+      '/p/[id]': {
+        staticPagePrivacy: 3,
+        route: '/p/[id]',
+        dataPathname: '/_next/data/b/p/[id].json',
+        shell: {
+          artifact: { ...bytesOf('c'), contentType, encoding: 'identity' },
+          ...(encodings !== undefined && {
+            encodings: {
+              br: { ...bytesOf('d'), contentType: encodings.br, encoding: 'br' },
+              gzip: { ...bytesOf('e'), contentType: encodings.gzip, encoding: 'gzip', crc32: 0 },
+            },
+          }),
+        },
+        headers,
+      },
+    },
+  };
+}
+
 async function coldRead(manifest: ProjectManifest, mode: 'schema' | 'digest') {
   const serialized = serializeManifest(manifest);
   const digest = await sha256HexOfText(serialized);
@@ -249,6 +288,43 @@ describe.each(['schema', 'digest'] as const)(
       async (control) => {
         const { manifest } = await fileWithType(`text/plain; name=a${control}b`);
         const subject = await coldRead(manifest, mode);
+
+        expect(subject.result.kind).toBe('missing');
+        expect(subject.memory.manifests.get(subject.manifestId)).toBeUndefined();
+        expect(subject.memory.absentManifests.get(subject.manifestId)).toBe(true);
+      },
+    );
+
+    it('accepts a Pages fallback with compressed variants, HTTP edge whitespace, and Unicode headers', async () => {
+      const spaced = '\r\n \ttext/html\t \r\n';
+      const subject = await coldRead(
+        manifestWithFallback({
+          contentType: spaced,
+          encodings: { br: 'text/html', gzip: 'text/html' },
+          headers: { 'x-unicode': '値', 'content-type': spaced },
+        }),
+        mode,
+      );
+
+      assert(subject.result.kind === 'found');
+      const fallback = subject.result.value.pagesFallbacks?.['/p/[id]'];
+
+      expect(fallback?.headers['x-unicode']).toBe('値');
+      expect(fallback?.shell.encodings?.br?.contentType).toBe('text/html');
+      expect(fallback?.shell.encodings?.gzip?.contentType).toBe('text/html');
+    });
+
+    it.each<[string, FallbackParts]>([
+      ['shell content type', { contentType: BROKEN_TYPE }],
+      ['br content type', { encodings: { br: BROKEN_TYPE, gzip: 'text/html' } }],
+      ['gzip content type', { encodings: { br: 'text/html', gzip: BROKEN_TYPE } }],
+      ['header value', { headers: { 'x-test': 'bad\nvalue' } }],
+      ['header value, for its NUL,', { headers: { 'x-test': 'bad\0value' } }],
+      ['header name', { headers: { 'bad name': 'ok' } }],
+    ])(
+      'refuses a Pages fallback whose %s cannot be sent, before retaining it',
+      async (_, parts) => {
+        const subject = await coldRead(manifestWithFallback(parts), mode);
 
         expect(subject.result.kind).toBe('missing');
         expect(subject.memory.manifests.get(subject.manifestId)).toBeUndefined();

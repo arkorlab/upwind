@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+
+import { type Answer, parseCommandArgs } from '../command-args.ts';
 
 /**
  * What `upwind build` understands: a directory and the runtime target.
@@ -10,9 +11,7 @@ import { parseArgs } from 'node:util';
  * needs one runs `next build` itself; the `next.config` a scaffolded project has names the adapter,
  * so that build produces the same bundle this one does.
  *
- * `--help` and `--version` are options here rather than tokens looked for in the arguments, for the
- * reason `args.ts` gives of `upwind dev`: it is the parser that knows where the options end, and a
- * directory named `--help` is named after a `--`.
+ * The options are the ones `commands.ts` gives `build`, which its help shows (`command-args.ts`).
  */
 
 export interface BuildOptions {
@@ -23,31 +22,12 @@ export interface BuildOptions {
 
 /** What `upwind build` was asked for: an answer about itself, or a build of this directory. */
 export type BuildRequest =
-  | { readonly answer: 'help' | 'version' }
+  | { readonly answer: Answer }
   | { readonly answer: undefined; readonly options: BuildOptions };
 
-function answerOf(values: {
-  readonly help?: boolean;
-  readonly version?: boolean;
-}): BuildRequest['answer'] {
-  if (values.help === true) {
-    return 'help';
-  }
-  return values.version === true ? 'version' : undefined;
-}
-
 export function parseBuildRequest(args: readonly string[]): BuildRequest {
-  const { values, positionals } = parseArgs({
-    args: [...args],
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-      target: { type: 'string' },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
-  const answer = answerOf(values);
+  const given = parseCommandArgs('build', args);
+  const { answer, positionals } = given;
   if (answer !== undefined) {
     return { answer };
   }
@@ -56,14 +36,15 @@ export function parseBuildRequest(args: readonly string[]): BuildRequest {
       `\`upwind build\` takes at most one directory, and was given ${positionals.length}`,
     );
   }
-  if (values.target !== undefined && values.target !== 'cloudflare' && values.target !== 'node') {
+  const target = given.value('target');
+  if (target !== undefined && target !== 'cloudflare' && target !== 'node') {
     throw new Error('`--target` must be `cloudflare` or `node`');
   }
   return {
     answer: undefined,
     options: {
       projectDir: path.resolve(positionals[0] ?? '.'),
-      ...(values.target !== undefined && { target: values.target }),
+      ...(target !== undefined && { target }),
     },
   };
 }

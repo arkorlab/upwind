@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 
+import { type Answer, parseCommandArgs } from '../command-args.ts';
 import { MAX_PORT } from '../dev/listen.ts';
 
 /**
@@ -23,10 +23,12 @@ export interface PreviewOptions {
   readonly check: boolean;
   /** Fire the build's cron jobs on their schedules while it serves. */
   readonly crons: boolean;
+  /** With `check`: print one JSON result on stdout, and everything else on stderr (`output.ts`). */
+  readonly json?: boolean | undefined;
 }
 
 export type PreviewRequest =
-  | { readonly answer: 'help' | 'version' }
+  | { readonly answer: Answer }
   | { readonly answer: undefined; readonly options: PreviewOptions };
 
 /** Where a preview serves when nothing names a port, as `upwind dev` and `next start` do. */
@@ -54,45 +56,38 @@ function portOf(value: string | undefined, check: boolean): number {
 }
 
 export function parsePreviewRequest(args: readonly string[]): PreviewRequest {
-  const { values, positionals } = parseArgs({
-    args: [...args],
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-      port: { type: 'string', short: 'p' },
-      'env-file': { type: 'string', multiple: true },
-      check: { type: 'boolean' },
-      crons: { type: 'boolean' },
-    },
-    allowPositionals: true,
-    strict: true,
-  });
-  if (values.help === true) {
-    return { answer: 'help' };
-  }
-  if (values.version === true) {
-    return { answer: 'version' };
+  const given = parseCommandArgs('preview', args);
+  const { answer, positionals } = given;
+  if (answer !== undefined) {
+    return { answer };
   }
   if (positionals.length > 1) {
     throw new Error(
       `\`upwind preview\` takes at most one directory, and was given ${positionals.length}`,
     );
   }
-  const check = values.check === true;
-  const crons = values.crons === true;
+  const check = given.flag('check');
+  const crons = given.flag('crons');
   if (check && crons) {
     throw new Error(
       '--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other',
+    );
+  }
+  const json = given.flag('json');
+  if (json && !check) {
+    throw new Error(
+      '--json prints the result of a check, and a preview that serves has none: give --check with it',
     );
   }
   return {
     answer: undefined,
     options: {
       projectDir: path.resolve(positionals[0] ?? '.'),
-      port: portOf(values.port, check),
-      envFiles: (values['env-file'] ?? []).map((file) => path.resolve(file)),
+      port: portOf(given.value('port'), check),
+      envFiles: given.values('env-file').map((file) => path.resolve(file)),
       check,
       crons,
+      json,
     },
   };
 }

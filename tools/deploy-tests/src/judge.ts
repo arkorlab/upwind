@@ -1,6 +1,7 @@
 import { failureOf, type JestSuite } from './results.ts';
-import type { NodeLine, Reading, ReviewedCase, RunnerTarget } from './reviewed.ts';
+import { type NodeLine, type Reading, type ReviewedCase, runsOn } from './reviewed.ts';
 import type { Symptom } from './symptoms.ts';
+import type { LocalTarget } from './target.ts';
 
 /**
  * A shard's results on this machine's targets, judged against the reviewed cases (`reviewed.ts`):
@@ -11,7 +12,7 @@ import type { Symptom } from './symptoms.ts';
 
 /** What a run measured: where, under which Node.js, and which release of Next.js. */
 export interface Measured {
-  readonly target: RunnerTarget;
+  readonly target: LocalTarget;
   /**
    * The major version of the Node.js the applications were built and served under, where the run
    * names one (its lane). Absent in a verdict from before there were lanes.
@@ -61,6 +62,17 @@ export function fails(verdict: Verdict): boolean {
   return verdict.unexplained.length > 0 || verdict.suites.missing.length > 0;
 }
 
+const UNREADABLE = "its result could not be read as Jest's";
+const INTERRUPTED = 'Jest said the run was interrupted';
+
+/** Whether a verdict lacks what a suite came to: it left no result, or none that says how it ended. */
+export function incomplete(verdict: Verdict): boolean {
+  return (
+    verdict.suites.missing.length > 0 ||
+    verdict.unexplained.some(({ why }) => why === UNREADABLE || why === INTERRUPTED)
+  );
+}
+
 /** Jest's statuses for a case that did not run. */
 const NOT_RUN: ReadonlySet<string> = new Set(['disabled', 'pending', 'skipped', 'todo']);
 
@@ -95,7 +107,7 @@ function reviewedFor(
       entry.next.version === measured.next.version &&
       entry.next.commit === measured.next.commit &&
       entry.suite === suite &&
-      (entry.targets === undefined || entry.targets.includes(measured.target)) &&
+      (entry.targets === undefined || entry.targets.includes(runsOn(measured.target))) &&
       (entry.nodes === undefined ||
         (measured.node !== undefined && entry.nodes.includes(measured.node)))
     );
@@ -186,7 +198,7 @@ function outcomeOf(
  */
 function suiteFailure(suite: JestSuite): string | undefined {
   if (suite.interrupted) {
-    return 'Jest said the run was interrupted';
+    return INTERRUPTED;
   }
   if (suite.runtimeError) {
     return 'Jest reported an error of the file outside its cases (a hook, or the file itself)';
@@ -258,7 +270,7 @@ export function judge(
     if (suite === undefined) {
       missing.push(path);
     } else if (suite === 'unreadable') {
-      tally.unexplained.push({ suite: path, why: "its result could not be read as Jest's" });
+      tally.unexplained.push({ suite: path, why: UNREADABLE });
     } else {
       const passed = new Set(
         suite.cases.filter(({ status }) => status === 'passed').map(({ fullName }) => fullName),

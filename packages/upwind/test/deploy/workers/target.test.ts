@@ -83,14 +83,14 @@ describe('staging and publishing through the deploy agent', () => {
       staticFiles: [{ pathname: '/robots.txt', blob: robots.blob, immutable: false }],
     });
     const sent: string[] = [];
-    // An agent that answers the query with nothing: one of another version, or not one at all.
+    // An agent of another version, which answers the query with something other than the list.
     const agent = agentClient({
       url: new URL('https://agent.example/'),
       key: AGENT_KEY,
       fetch: (input, init) => {
         const url = input instanceof Request ? input.url : input;
         sent.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
-        return Promise.resolve(new Response(null, { status: 404 }));
+        return Promise.resolve(Response.json({}));
       },
     });
     const bundleDir = path.dirname(path.join(dir, BUNDLE_PATH));

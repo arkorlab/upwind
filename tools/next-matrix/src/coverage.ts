@@ -45,6 +45,7 @@ const PACKAGE_PATCHES = [
   GRAPH_MANIFESTS,
   'hanging-input-abort',
   'instrumentation',
+  'instrumentation-registration',
   LOAD_MANIFEST,
   'resume-cache-limit',
   'task-timers',
@@ -102,13 +103,13 @@ export const FIXTURE_COVERAGE = {
   },
   'next-go-proxy': {
     adapterFile: ADAPTER_FILE,
-    proofVersions: ['16.5.0-rc.6', '16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: ['16.5.0-rc.6', '16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-go-proxy-path': {
     adapterFile: ADAPTER_FILE,
-    proofVersions: [NEXT_GO_RC5, '16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: [NEXT_GO_RC5, '16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     sourceFixture: 'next-go-proxy',
     goProxyFile: 'proxy-path.go.fixture',
     expected: GO_ROUTE_PATCHES,
@@ -116,25 +117,25 @@ export const FIXTURE_COVERAGE = {
   },
   'next-go-routes-single': {
     sourceFixture: 'next-go-routes',
-    proofVersions: [NEXT_GO_RC5, '16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: [NEXT_GO_RC5, '16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-go-routes': {
     adapterFile: ADAPTER_FILE,
-    proofVersions: [NEXT_GO_RC5, '16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: [NEXT_GO_RC5, '16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     expected: GO_ROUTE_PATCHES,
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-rust-routes': {
     adapterFile: ADAPTER_FILE,
-    proofVersions: ['16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: ['16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   'next-rust-routes-single': {
     sourceFixture: 'next-rust-routes',
-    proofVersions: ['16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: ['16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
@@ -142,7 +143,7 @@ export const FIXTURE_COVERAGE = {
     sourceFixture: 'next-rust-routes',
     adapterFile: ADAPTER_FILE,
     bundler: 'webpack',
-    proofVersions: ['16.5.0', '16.5.1', '16.5.2'],
+    proofVersions: ['16.5.0', '16.5.1', '16.5.2', '16.5.3'],
     expected: [WEBPACK_RUNTIME],
     chunks: [WEBPACK_RUNTIME],
   },
@@ -238,6 +239,12 @@ export const FIXTURE_COVERAGE = {
     adapterFile: ADAPTER_FILE,
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
+  },
+  // Prerenders of parameters the build never saw, done by the Function in workerd: what the patches
+  // that keep a prerender's tasks in order are for, and what no reading of a bundle shows.
+  'next-prerender-on-demand': {
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, 'fast-immediates', 'task-timers'],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
 } as const satisfies Readonly<Record<string, FixtureCoverage>>;
 

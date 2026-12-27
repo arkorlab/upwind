@@ -2,7 +2,7 @@
 // Copyright (c) 2025 Vercel, Inc.
 //
 // From test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts
-// at 48b4194cf6864e85853d656e8f0a12ad090726bc (v16.5.2).
+// at 975316f40fa35190800c810527eeeeba42f09310 (v16.5.3).
 //
 // Run by upwind's deploy tests among what Next.js skips in deploy mode
 // (tools/deploy-tests/README.md).

@@ -8,6 +8,12 @@ export interface Visit {
   readonly statement: Node;
 }
 
+export const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  'ArrowFunctionExpression',
+  'FunctionDeclaration',
+  'FunctionExpression',
+]);
+
 export function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && 'type' in value;
 }
@@ -16,6 +22,7 @@ export function isStatement(node: Node): boolean {
   return node.type.endsWith('Statement') || node.type.endsWith('Declaration');
 }
 
+/** Put every node under `visit` — each field that is one, or a list of them — on `pending`. */
 export function pushChildren(visit: Visit, pending: Visit[]): void {
   const { node } = visit;
   const statement = isStatement(node) ? node : visit.statement;

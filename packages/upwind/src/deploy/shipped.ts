@@ -17,8 +17,20 @@ import type { StackScripts } from '@stayingupwind/local';
  * repository's own sources, which has no `dist/`, bundles the Workers from the sources instead, as
  * the build of the published command does, and names the sources' host.
  *
+ * The Workers are minified, and the host is not. A Worker is uploaded as it is shipped, to every
+ * account a project is deployed on, so it is shipped with its whitespace and comments taken out and
+ * its syntax compressed — and with every name as it was written, since a Worker that fails on an
+ * account is read there from a stack trace and the module that was uploaded, with nothing to read
+ * either back through (`bundleWorker`, in `@stayingupwind/local`, says what that keeps and what it
+ * costs). The host is never uploaded as it is shipped: a project's build bundles it into each
+ * Function and minifies it there, so minifying it here would take nothing off an account. Shipped
+ * as it was written, what that build says of it names a line a person can read, and the imports it
+ * leaves out are rewritten in a text that quotes each as its source does (`cache-host.ts`), where
+ * a minifier prints a string however is shortest.
+ *
  * A Worker's digest is what tells a deploy whether the one on the account is already this code:
- * uploaded with it as a tag, a Worker whose tag is the same is not uploaded again.
+ * uploaded with it as a tag, a Worker whose tag is the same is not uploaded again. It is the digest
+ * of the module as shipped, so of the minified one.
  */
 
 /** The Workers of a project's own, by their role. */
@@ -49,9 +61,9 @@ export interface ShippedFile {
 
 /**
  * The Workers of the stack `upwind preview` serves a build on, of its own: its edge, its agent and
- * the router of what its Functions fetch. The cache's three it runs are the deploy's (`workers`),
- * which the stack bundles the same way from the same sources (`scripts/shipped.ts` holds the two to
- * the same bytes).
+ * the router of what its Functions fetch, each as it was written — none is uploaded anywhere. The
+ * cache's three it runs are the deploy's (`workers`), which the stack bundles the same way from the
+ * same sources, minified as they are (`scripts/shipped.ts` holds the two to the same bytes).
  */
 export const PREVIEW_ROLES = ['edge', 'agent', 'outbound'] as const;
 export type PreviewRole = (typeof PREVIEW_ROLES)[number];
@@ -160,14 +172,17 @@ export function assertUpwindOnly(entry: string, inputs: readonly string[], root:
   }
 }
 
-/** Bundle the five Workers from the sources, as the published command's build does. */
+/**
+ * Bundle the five Workers from the sources, as the published command's build does: each minified
+ * with its names kept, as every one of them is put on an account.
+ */
 export async function bundleWorkers(): Promise<Record<WorkerRole, WorkerScript>> {
   // Only here: the bundler is this repository's, and a published command never reaches this line.
   const { bundleWorker } = await import('@stayingupwind/local');
   const entries = workerEntries();
   const bundled = await Promise.all(
     WORKER_ROLES.map(async (role): Promise<readonly [WorkerRole, WorkerScript]> => {
-      const worker = await bundleWorker(entries[role]);
+      const worker = await bundleWorker(entries[role], { minify: true });
       assertUpwindOnly(worker.entry, worker.inputs, worker.root);
       return [role, { role, script: worker.script, sha256: sha256Of(worker.script) }];
     }),

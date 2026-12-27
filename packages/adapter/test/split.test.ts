@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RouteCode, ShippedBlob } from '../src/collect.ts';
 import type { BuiltFunction } from '../src/function.ts';
+import { linkedModuleName } from '../src/linked-externals.ts';
 import type { TextModule } from '../src/manifests.ts';
 import type { PlannedFunction } from '../src/plan.ts';
 import {
@@ -278,11 +279,11 @@ function routeReading(id: string, chunk: string): RouteCode {
   return { ...route(id), assets: { [`chunk${id}`]: chunk } };
 }
 
-describe('a plan of routes that import linked packages', () => {
+describe.each([
+  ['by a subpath', 'pkg-a-0123456789abcdef/entry', 'pkg-b-0123456789abcdef/entry'],
+  ['whole', 'pkg-a-0123456789abcdef', 'pkg-b-0123456789abcdef'],
+])('a plan of routes that import linked packages %s', (_how, packageA, packageB) => {
   afterEach(removeRoots);
-
-  const PACKAGE_A = 'pkg-a-0123456789abcdef/entry';
-  const PACKAGE_B = 'pkg-b-0123456789abcdef/entry';
 
   /** Two pages, each of whose chunks imports a linked package of three MiB of its own. */
   async function linkedApplication(): Promise<SplitInput> {
@@ -293,8 +294,8 @@ describe('a plan of routes that import linked packages', () => {
     await mkdir(chunks, { recursive: true });
     const chunkA = path.join(chunks, 'a.js');
     const chunkB = path.join(chunks, 'b.js');
-    await writeFile(chunkA, `module.exports = (t) => t.y("${PACKAGE_A}");`);
-    await writeFile(chunkB, `module.exports = (t) => t.y("${PACKAGE_B}");`);
+    await writeFile(chunkA, `module.exports = (t) => t.y("${packageA}");`);
+    await writeFile(chunkB, `module.exports = (t) => t.y("${packageB}");`);
     return {
       routes: [routeReading('/a', chunkA), routeReading('/b', chunkB)],
       shipped: [],
@@ -304,8 +305,9 @@ describe('a plan of routes that import linked packages', () => {
         [
           { name: 'index.mjs', type: 'esm', bytes: 100 * 1024 },
           { name: 'app.cjs', type: 'commonjs', bytes: 200 * 1024 },
-          { name: PACKAGE_A, type: 'esm', bytes: 3 * MIB },
-          { name: PACKAGE_B, type: 'esm', bytes: 3 * MIB },
+          // Under the names the Function carries them as, which a package imported whole is not.
+          { name: linkedModuleName(packageA), type: 'esm', bytes: 3 * MIB },
+          { name: linkedModuleName(packageB), type: 'esm', bytes: 3 * MIB },
         ],
         [
           { file: chunkA, bytes: 50 * 1024 },

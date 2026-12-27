@@ -1,7 +1,7 @@
 ---
 title: Database (D1)
 sidebar: Database
-description: Query the project's D1 database with `@stayingupwind/sdk/db` — prepared statements, batches, schema setup, Drizzle, cached pages that follow writes, and what changes when you deploy.
+description: Query the project's D1 database with `@stayingupwind/sdk/db` — prepared statements, batches, schema setup, Drizzle, Prisma, cached pages that follow writes, and what changes when you deploy.
 ---
 
 `@stayingupwind/sdk/db` is the project's SQL database: a Cloudflare D1 database, which speaks SQLite's SQL. Locally, `upwind dev` and `upwind build` give every project one, kept in `.upwind/`. Deployed, it is the D1 database your host attached. This page covers the whole API with examples, how to create your tables, how to use an ORM, how cached pages follow writes, and what to know before you deploy.
@@ -261,6 +261,39 @@ export function latestPosts() {
 - **For several databases**, pass `d1('NAME')` instead of `db`, after checking it is not `undefined`.
 - [`@stayingupwind/auth`](/docs/storage/auth) hands the same database to Better Auth, which reads D1 directly.
 
+### Prisma
+
+Prisma 7 runs on Workers with one more line in its schema, `runtime = "workerd"`:
+
+```prisma title="prisma/schema.prisma"
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  runtime  = "workerd"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+```
+
+Prisma's adapter for D1 takes the binding:
+
+```ts title="db/prisma.ts"
+import { PrismaD1 } from '@prisma/adapter-d1';
+import db from '@stayingupwind/sdk/db';
+
+import { PrismaClient } from '@/generated/prisma/client';
+
+export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
+```
+
+- **With PostgreSQL**, the provider is `postgresql` and the adapter is `new PrismaPg({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-pg`. The client can stay at module scope: [each request has connections of its own](#postgresql), and interactive transactions work.
+- **Without that line the build passes and every query fails**, with `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder`. Prisma's client for Node.js compiles WebAssembly as it runs, which Workers refuse. So does the client of the older `prisma-client-js` generator: change it to `prisma-client`.
+- **D1 has no transactions for Prisma to use.** Prisma warns about it, and runs the queries of a `$transaction` or a nested write one by one. Send writes that belong together with [`db.batch()`](#batch-statements).
+- **Prisma 8** needs no such line for PostgreSQL. The client `prisma orm init` writes runs on Workers as it is.
+- **For [a Node.js server](/docs/deploy/node)**, leave the line out.
+
 ## Cached pages that read the database
 
 When exactly one D1 database is published, Upwind ties `"use cache"` to it with no code of yours:
@@ -347,6 +380,51 @@ export default {
 - **`upwind preview` binds a fresh, empty database** under the same name, gone when the preview stops.
 
 A host other than `upwind deploy` attaches its own database; the SDK reads it the same way. The native Node.js target has no D1 database, and a build for it refuses `deploy.storage`.
+
+## PostgreSQL
+
+An app that keeps its data in PostgreSQL uses the driver it already has. On Workers a connection belongs to the request that opened it, so a pool kept at module scope would fail the second request that reaches it. In a Function built for Cloudflare, a module-scope client of `postgres` (postgres.js 3.x) or a `Pool` of `pg` serves each request from a client of its own, made from the options your code gave. The code those drivers document needs no change:
+
+```ts title="db/postgres.ts"
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
+```
+
+- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
+- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request.
+- **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
+- **`next dev`, prerendering and the Node.js target** use the drivers as they are.
+- **Prisma 7 takes one line in its schema.** See [Prisma](#prisma).
+- **`upwind preview` connects too,** so you can test against a real database before a deploy.
+
+## Redis
+
+:badge[Next release]{tone="next"} An app that uses `redis` (node-redis) keeps the one client its documentation describes: made at module scope, connected once, used by every request. In a Function built for Cloudflare, that client serves each request from a connection of its own, made from the options your code gave. The code needs no change:
+
+```ts title="lib/redis.ts"
+import { createClient } from 'redis';
+
+const client = createClient({ url: process.env.REDIS_URL });
+client.on('error', (error) => console.error('Redis:', error));
+
+export async function redis() {
+  if (!client.isOpen) await client.connect();
+  return client;
+}
+```
+
+- **A request's connection is its own.** It opens when the request first uses the client, and closes once the request and the work `after()` runs are done.
+- **To your code it stays one client.** What one request does to it, the next ones find done: `connect()`, `close()`, `select()`, a listener added with `client.on()`, a method of your own.
+- **Your app can go on without Redis.** One that checks `client.isReady` answers without Redis while it is down, and uses it again once it is back.
+- **Pub/Sub works within a request,** such as in a Route Handler that streams a channel's messages to the browser. Make the subscriber there, with `client.duplicate()`.
+- **Served this way:** what `createClient` and `createClientPool` make, from `redis` 4.1 and later or from `@redis/client`. A package that uses either, such as `@keyv/redis`, works too. Client-side caching (`clientSideCache`) is off, since each connection ends with its request.
+- **Left as they are:** `createCluster` and `createSentinel`. Make those inside the request. An `ioredis` client made at module scope works, but connects again in every request, after a short wait; one made inside the request is faster.
+- **`redis` and `@redis/client` are added to `serverExternalPackages`** by the build. Do not list them in `transpilePackages`: their clients are then not served per request. With pnpm and `next build --webpack`, add `@redis/client` to your own dependencies where only a package of yours, such as `@keyv/redis`, uses it.
+- **`next dev`, prerendering and the Node.js target** use the package as it is.
+
+With 0.9.0, use `ioredis`, or `redis` 5.8 or earlier with a client made inside each request.
 
 ## Limits
 

@@ -4,6 +4,7 @@ import {
   CloudflareApiError,
   createCloudflareClient,
   listPages,
+  TokenUnavailableError,
   unlessMissing,
 } from '../../src/deploy/cloudflare/client.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
@@ -138,5 +139,66 @@ describe('the Cloudflare client', () => {
     await expect(
       client.raw('PUT', '/accounts/account-1/r2/buckets/gone/objects/a', { body: 'hi' }),
     ).rejects.toMatchObject({ status: 404, notFound: true });
+  });
+
+  it('asks a login for its token before each attempt, and sends the one it gives', async () => {
+    const fake = fakeCloudflare();
+    fake.fail({ path: /\/workers\/subdomain$/u }, 503);
+    const sent: (string | null)[] = [];
+    const tokens = ['token-1', 'token-2'];
+    const client = createCloudflareClient({
+      apiToken: () => Promise.resolve(tokens.shift() ?? 'none'),
+      fetch: (input, init) => {
+        sent.push(new Request(input, init).headers.get('authorization'));
+        return fake.fetch(input, init);
+      },
+      sleep: () => Promise.resolve(),
+    });
+
+    await expect(
+      client.request('GET', '/accounts/account-1/workers/subdomain'),
+    ).resolves.toMatchObject({ result: { subdomain: 'example' } });
+    expect(sent).toStrictEqual(['Bearer token-1', 'Bearer token-2']);
+  });
+
+  it('sends nothing where the login gives no token, and says the request was not sent', async () => {
+    const fake = fakeCloudflare();
+    const client = createCloudflareClient({
+      apiToken: () => Promise.reject(new Error('the cf login has expired')),
+      fetch: fake.fetch,
+    });
+    const refused = client.request('PUT', '/accounts/account-1/r2/buckets/b/objects/a', {
+      body: 'hi',
+    });
+
+    await expect(refused).rejects.toBeInstanceOf(TokenUnavailableError);
+    await expect(refused).rejects.toThrow(
+      'PUT /accounts/account-1/r2/buckets/b/objects/a was not sent: the cf login has expired',
+    );
+    expect(fake.requests).toStrictEqual([]);
+  });
+
+  it('says what the attempt it sent came to where no token is given for the next', async () => {
+    const fake = fakeCloudflare();
+    fake.fail({ path: /\/workers\/subdomain$/u }, 503);
+    const tokens = ['token-1'];
+    const client = createCloudflareClient({
+      apiToken: () => {
+        const token = tokens.shift();
+        return token === undefined
+          ? Promise.reject(new Error('the cf login has expired'))
+          : Promise.resolve(token);
+      },
+      fetch: fake.fetch,
+      sleep: () => Promise.resolve(),
+    });
+    const refused = client.request('GET', '/accounts/account-1/workers/subdomain');
+
+    await expect(refused).rejects.not.toBeInstanceOf(TokenUnavailableError);
+    await expect(refused).rejects.toMatchObject({ status: 503 });
+    await expect(refused).rejects.toThrow(
+      'GET /accounts/account-1/workers/subdomain could not be made again after Cloudflare answered 503: the cf login has expired',
+    );
+    expect(fake.requests).toHaveLength(1);
   });
 });

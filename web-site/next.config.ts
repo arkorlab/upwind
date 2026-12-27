@@ -32,6 +32,15 @@ const vercel = process.env['VERCEL'];
 const onVercel = vercel !== undefined && vercel !== '';
 const namedAdapter = process.env['NEXT_ADAPTER_PATH'];
 const environmentNamesAdapter = namedAdapter !== undefined && namedAdapter !== '';
+const installedAdapter = createRequire(import.meta.url).resolve('@stayingupwind/adapter');
+
+// The CLI names the project's own adapter and supplies a cache host. For that pairing only,
+// let the site choose the size range of prerenders the host can serve from bundle storage.
+const cliWithStorage =
+  process.env['UPWIND_BUILD_SPLIT_ROUTING'] === '1' &&
+  namedAdapter === installedAdapter &&
+  Boolean(process.env['UPWIND_CACHE_HOST_MODULE']) &&
+  !process.env['UPWIND_UNSHIPPED_PRERENDER_BODIES'];
 
 /**
  * The documentation is Markdown under `src/content/docs/`, compiled when it is imported: a page is a
@@ -41,16 +50,18 @@ const environmentNamesAdapter = namedAdapter !== undefined && namedAdapter !== '
 const DOCS_LOADER = {
   loader: fileURLToPath(new URL('scripts/docs/loader.cjs', import.meta.url)),
   options: {
-    siteUrl: 'https://www.stayingupwind.com',
+    siteUrl: 'https://upwind.surf',
     contentDir: fileURLToPath(new URL('src/content/docs', import.meta.url)),
     repositoryPath: 'web-site/src/content/docs',
   },
 };
 
 const config: NextConfig = {
-  ...(onVercel || environmentNamesAdapter
-    ? {}
-    : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+  ...(!onVercel && cliWithStorage
+    ? { adapterPath: fileURLToPath(new URL('scripts/site-adapter.mjs', import.meta.url)) }
+    : onVercel || environmentNamesAdapter
+      ? {}
+      : { adapterPath: installedAdapter }),
   turbopack: {
     rules: {
       // A RegExp, which matches part of the path: Turbopack's project root can be the workspace's,
@@ -61,6 +72,40 @@ const config: NextConfig = {
         as: '*.js',
       },
     },
+  },
+  /*
+   * PostHog's paths end in a slash (`/e/`, `/flags/`), and Next.js would answer each of them at
+   * `/wind/…/` with a redirect to the path without it — one more round trip for every event the
+   * analytics relay forwards (`app/wind/[...path]/route.ts`; PostHog, "Next.js rewrites reverse
+   * proxy"). Pages keep that redirect: the proxy makes it for every path it matches
+   * (`middleware.ts`, `withoutTrailingSlash`).
+   */
+  skipTrailingSlashRedirect: true,
+  /*
+   * A page that moved, in both languages and as Markdown. `resources/common-questions` was a second
+   * page of questions beside the FAQ, and is part of it now under the same headings: a browser keeps
+   * a link's fragment across the redirect, so a link to one of its answers still opens that answer.
+   */
+  redirects() {
+    return Promise.resolve(
+      ['/docs/<page>', '/ja/docs/<page>', '/docs/<page>.md', '/docs/<page>.ja.md'].map((path) => ({
+        source: path.replace('<page>', 'resources/common-questions'),
+        destination: path.replace('<page>', 'resources/faq'),
+        permanent: true,
+      })),
+    );
+  },
+  /*
+   * The Agent Skill (`public/SKILL.md`, written by `scripts/skill.mjs`), as text: a file whose type
+   * is not said is a download, which an agent's fetch tool may refuse to read.
+   */
+  headers() {
+    return Promise.resolve([
+      {
+        source: '/SKILL.md',
+        headers: [{ key: 'content-type', value: 'text/markdown; charset=utf-8' }],
+      },
+    ]);
   },
   webpack(webpackConfig: { module: { rules: unknown[] } }) {
     webpackConfig.module.rules.push({

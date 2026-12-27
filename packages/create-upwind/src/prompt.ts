@@ -16,6 +16,14 @@ import { createInterface, type Interface } from 'node:readline/promises';
 /** The default is what an empty answer means, and Ctrl-D is the emptiest answer there is. */
 const NO_ANSWER = '';
 
+/** An explicit interrupt is cancellation, not an empty answer. */
+export class PromptCancelledError extends Error {
+  constructor() {
+    super('Cancelled.');
+    this.name = 'PromptCancelledError';
+  }
+}
+
 /** The answer an input that closed without one gives. */
 async function untilClosed(rl: Interface): Promise<string> {
   await once(rl, 'close');
@@ -49,7 +57,13 @@ export async function askDirectory(fallback: string): Promise<string> {
     // Ctrl-D raises, and the race catches a close that leaves the question unanswered and
     // unrejected. Either way this returns, because a scaffolder that ends having written nothing is
     // not an answer to `pnpm create upwind`.
+    const interrupted = new Promise<never>((_resolve, reject) => {
+      rl.once('SIGINT', () => {
+        reject(new PromptCancelledError());
+      });
+    });
     const answer = await Promise.race([
+      interrupted,
       askOnce(rl, `Where should the application go? (${fallback}) `),
       untilClosed(rl),
     ]);

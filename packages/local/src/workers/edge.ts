@@ -28,6 +28,7 @@ import { cspNonceModeSchema, edgePointerSchema } from '@stayingupwind/host/deliv
 import { WorkerEntrypoint } from 'cloudflare:workers';
 
 import { frontLineCf } from '../front-line-cf.ts';
+import { answeredBeforeDeployed } from './awaited-deployment.ts';
 import { GenerationEvidence, watchedGenerationMemory } from './generation-evidence.ts';
 import {
   BACKSTAGE_ROUTES,
@@ -545,12 +546,10 @@ export class Backstage extends WorkerEntrypoint<StandaloneEnv> {
       cspReportingPath: undefined,
     });
     // Handed it as the front line hands a deployment's validation its probe (`frontLineHeaders`).
-    const asked: IncomingRequest = new Request<unknown, IncomingRequestCfProperties>(url, {
-      headers: frontLineHeaders(request.headers),
-      redirect: 'manual',
-      signal: request.signal,
-      cf,
-    });
+    const { method, signal } = request;
+    const headers = frontLineHeaders(request.headers);
+    const init = { method, headers, redirect: 'manual', signal, cf };
+    const asked: IncomingRequest = new Request<unknown, IncomingRequestCfProperties>(url, init);
     return routeRequest({
       request: asked,
       url,
@@ -642,7 +641,14 @@ export class Backstage extends WorkerEntrypoint<StandaloneEnv> {
 }
 
 export default {
-  fetch(request, env, ctx): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
+    // The socket is open before the stack has deployed to it: nothing is read as a request to a
+    // site until the site is in place, and the standalone edge is not asked for a pointer before
+    // there is one, which it would remember as a site with none (`./awaited-deployment.ts`).
+    const early = await answeredBeforeDeployed(env);
+    if (early !== undefined) {
+      return early;
+    }
     // A check's request says it came over HTTPS, as validation's does: the edge and every Function
     // then see it under that origin, as deployed; a browser's comes under the socket's own.
     const origin = originOf(request);

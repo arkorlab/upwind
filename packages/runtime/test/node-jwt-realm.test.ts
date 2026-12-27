@@ -392,10 +392,12 @@ describe('private Node JWT initialization preconditions', () => {
     ['26.13.1', '26.13.0'],
     ['26.13.1', '26.15.0'],
     ['26.15.0', '26.13.1'],
+    ['26.15.0', '26.15.1'],
+    ['26.15.1', '26.15.0'],
     ['24.22.3', '24.24.0'],
     ['24.24.0', '24.22.3'],
-    ['24.24.0', '26.15.0'],
-    ['26.15.0', '24.24.0'],
+    ['24.24.0', '26.15.1'],
+    ['26.15.1', '24.24.0'],
   ])('captures Node %s and rejects switching to the reviewed loader %s', (nodeVersion, other) => {
     const own = fixture({ nodeVersion });
     assertNodeJwtRealm(own.realm);

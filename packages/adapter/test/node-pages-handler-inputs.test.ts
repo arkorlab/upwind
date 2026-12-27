@@ -18,7 +18,7 @@ const INPUTS = new URL('../../../tools/native-pages-handler-profile/', import.me
 const DEFAULT_FIXTURE = '2527f3cdc79784d6a1fd003332682d651f2b1b3bce5859eb2731e4f71b7a12d4';
 const INTEGRITY = /(integrity: )sha512-[\w+/]+=*/u;
 /** The releases a run asks for by name. */
-const LATER = ['16.4.4', '16.4.5', '16.4.6', '16.5.0', '16.5.1', '16.5.2'] as const;
+const LATER = ['16.4.4', '16.4.5', '16.4.6', '16.5.0', '16.5.1', '16.5.2', '16.5.3'] as const;
 /**
  * The later releases with an earlier one's dependencies, each with that release and its fixture
  * directory: their manifest and lock differ from its only in the release and its integrities.
@@ -29,8 +29,9 @@ const SAME_DEPENDENCIES = [
   ['16.4.6', '16.4.3', 'fixture'],
   ['16.5.1', '16.5.0', 'fixture-16.5.0'],
   ['16.5.2', '16.5.1', 'fixture-16.5.1'],
+  ['16.5.3', '16.5.2', 'fixture-16.5.2'],
 ] as const;
-/** The 16.4.x `getHandler` source, and that of 16.5.0 to 16.5.2. */
+/** The 16.4.x `getHandler` source, and that of 16.5.0 to 16.5.3. */
 const HANDLER_16_4 = 'b20671fb66060f58b98fe7677adf844d10697a97b463eb2390eb00831500bda1';
 const HANDLER_16_5 = 'ea9228213c0ac68034b880f2372f851a57c8cc3a59092a94237874178c40d945';
 /**
@@ -320,12 +321,13 @@ describe('fixed public Pages producer input selection without running the produc
     ['--next=16.5.0', '--next=16.4.6'],
     ['--next=16.5.1', '--next=16.5.0'],
     ['--next=16.5.2', '--next=16.5.1'],
-    ['--next=16.5.3'],
+    ['--next=16.5.3', '--next=16.5.2'],
+    ['--next=16.5.4'],
     ['/candidate/next.config.mjs'],
     ['--help'],
   ])('rejects an unknown or additional argument sequence %j', (...args) => {
     expect(() => pagesHandlerProfileInputs(args)).toThrow(
-      'Pass no arguments, or --next=16.4.4 or --next=16.4.5 or --next=16.4.6 or --next=16.5.0 or --next=16.5.1 or --next=16.5.2 and/or --server-minification=off in that order',
+      'Pass no arguments, or --next=16.4.4 or --next=16.4.5 or --next=16.4.6 or --next=16.5.0 or --next=16.5.1 or --next=16.5.2 or --next=16.5.3 and/or --server-minification=off in that order',
     );
   });
 
@@ -344,6 +346,8 @@ describe('fixed public Pages producer input selection without running the produc
     ['--next=16.5.1', '--server-minification=off'],
     ['--next=16.5.2'],
     ['--next=16.5.2', '--server-minification=off'],
+    ['--next=16.5.3'],
+    ['--next=16.5.3', '--server-minification=off'],
   ])('freezes the selected input plan %j', (...args) => {
     const profile = pagesHandlerProfileInputs(args);
 

@@ -22,7 +22,7 @@ import {
   type Representation,
   SEGMENT_PREFIX,
 } from './representations.ts';
-import { resumeUrlOf, staticRenderParameters } from './route-parameters.ts';
+import { entryParameters, resumeUrlOf, staticRenderParameters } from './route-parameters.ts';
 import {
   baseRequestMeta,
   concatShell,
@@ -32,7 +32,7 @@ import {
   type RoutedInput,
   stripPlatformHeaders,
 } from './serve.ts';
-import { findShell, generationPathname, isClassShell, type Store } from './store.ts';
+import { findShell, generationPathname, getStore, isClassShell, type Store } from './store.ts';
 
 /**
  * The visitor's answer from an entry's bytes — a render just made, or what a generation holds —
@@ -292,6 +292,26 @@ async function streamForVisitor(
 }
 
 /**
+ * What the entry's own render is told of the request (`baseRequestMeta`): of its parameters, the
+ * entry's where it is a class's, which leaves some unresolved. The visitor's values of those would
+ * be in a shell that is then resumed for them as if they were not.
+ */
+function entryRequestMeta(
+  input: RoutedInput,
+  { route, pathname }: RouteEntryDescriptor,
+): Record<string, unknown> {
+  const { parameters } = input;
+  if (parameters === undefined || !isClassShell(pathname, route)) {
+    return baseRequestMeta(input);
+  }
+  const params = entryParameters(getStore(), route, pathname);
+  return baseRequestMeta({
+    ...input,
+    parameters: params === undefined ? undefined : { params, query: parameters.query },
+  });
+}
+
+/**
  * A static render for this visitor alone, when the entry cannot be regenerated right now (a
  * lease held elsewhere, a host out of reach, a render too large for any generation): the
  * entry as a regeneration would have made it, kept by no one. `undefined` when it turns out to be
@@ -330,7 +350,7 @@ export async function renderForVisitor(
         handler: target.handler,
         request: new Request(url, { headers }),
         url: pathname,
-        requestMeta: { ...baseRequestMeta(input), ...meta.requestMeta },
+        requestMeta: { ...entryRequestMeta(input, target.descriptor), ...meta.requestMeta },
         waitUntil: input.waitUntil,
         run: input.run,
         expectNoResponse: meta.expectNoResponse,

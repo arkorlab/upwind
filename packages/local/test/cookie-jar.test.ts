@@ -6,6 +6,7 @@ import {
   cookiesAfter,
   jarKeyOf,
   jarOf,
+  sentPairs,
   storedAfter,
   unprovedHolding,
 } from '../src/cookie-jar.ts';
@@ -104,6 +105,13 @@ describe("the cookies a page's parts are asked with", () => {
       set: ['a=1'],
       cleared: false,
     });
+  });
+
+  it('trims only ASCII SP and HTAB around Clear-Site-Data types', () => {
+    expect(cookieChangesOf({ 'clear-site-data': ' \t"cookies"\t ' }).cleared).toBe(true);
+    expect(cookieChangesOf({ 'clear-site-data': ' \t"*"\t ' }).cleared).toBe(true);
+    expect(cookieChangesOf({ 'clear-site-data': '\u{A0}"cookies"\u{A0}' }).cleared).toBe(false);
+    expect(cookieChangesOf({ 'clear-site-data': '\u{A0}"*"\u{A0}' }).cleared).toBe(false);
   });
 
   it('tells jars apart by what they send, not by when their cookies end', () => {
@@ -243,6 +251,65 @@ describe("the cookies a page's parts are asked with", () => {
     // A nameless cookie, sent as its value alone.
     expect(cookiesAfter(undefined, ['token'], at('/account'))).toBe('token');
     expect(cookiesAfter(undefined, ['=token'], at('/account'))).toBe('token');
+  });
+
+  it('trims only ASCII space and tab from names, values and attributes', () => {
+    const noBreak = '\u{A0}';
+    const paths = {
+      document: new URL('https://site.example/dir/page'),
+      request: new URL('https://site.example/'),
+    };
+
+    expect(cookiesAfter(undefined, [`a=${noBreak}b; Path=/`], at('/account'))).toBe(
+      `a=${noBreak}b`,
+    );
+    expect(cookiesAfter(undefined, [`${noBreak}a=1; Path=/`], at('/account'))).toBe(
+      `${noBreak}a=1`,
+    );
+    expect(cookiesAfter(undefined, [`a=1; Path=${noBreak}/`], paths)).toBeUndefined();
+    expect(
+      cookiesAfter(undefined, [`a=1; Domain=${noBreak}site.example; Path=/`], at('/account')),
+    ).toBeUndefined();
+
+    const sent = `${noBreak}sid=old`;
+
+    expect(
+      cookiesAfter(sent, [`${noBreak}sid=; Max-Age=0; Path=/`], at('/account')),
+    ).toBeUndefined();
+    expect(cookiesAfter(sent, [`${noBreak}sid=new; Path=/`], at('/account'))).toBe(
+      `${noBreak}sid=new`,
+    );
+  });
+
+  it('counts the octets of a cookie and of an attribute as Latin-1 wire bytes, at their limits', () => {
+    const noBreak = '\u{A0}';
+    const value = `${'x'.repeat(4092)}${noBreak}${noBreak}`;
+
+    expect(cookiesAfter(undefined, [`a=${value}; Path=/`], at('/account'))).toBe(`a=${value}`);
+
+    // 1024 octets, which a browser keeps: the cookie is that path's, and not the page's own.
+    const longest = `/${'x'.repeat(1021)}${noBreak}${noBreak}`;
+
+    expect(cookiesAfter(undefined, [`a=1; Path=${longest}`], at('/account'))).toBeUndefined();
+    // One more, for which a browser ignores the attribute: the cookie is the page's own directory's.
+    expect(cookiesAfter(undefined, [`a=1; Path=${longest}x`], at('/account'))).toBe('a=1');
+  });
+
+  it('holds a cookie sent without a name as a nameless one, and sends it as it came', () => {
+    expect(sentPairs(' a = 1;; \u{A0}token\u{A0} ;\tb=\u{A0}2')).toStrictEqual([
+      { name: 'a', value: ' 1' },
+      { name: '', value: '\u{A0}token\u{A0}' },
+      { name: 'b', value: '\u{A0}2' },
+    ]);
+    expect(sentPairs()).toStrictEqual([]);
+    expect(sentPairs(' ; ')).toStrictEqual([]);
+
+    expect(cookiesAfter('token; a=1', [], at('/account'))).toBe('token; a=1');
+    // The same cookie as an answer sets nameless, which one named `token` is not.
+    expect(cookiesAfter('token', ['=other; Path=/'], at('/account'))).toBe('other');
+    expect(cookiesAfter('token', ['token=named; Path=/'], at('/account'))).toBe(
+      'token; token=named',
+    );
   });
 
   it('refuses one with a control character, no name and no value, more octets than a browser keeps, or a nameless one that reads as prefixed', () => {

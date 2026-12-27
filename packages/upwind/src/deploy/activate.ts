@@ -1,4 +1,3 @@
-import { EDGE_DEBUG_HEADER } from '@stayingupwind/core/request';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import {
@@ -8,6 +7,7 @@ import {
   type VersionShare,
   type WorkerDeployment,
 } from './cloudflare/workers.ts';
+import { askPaths, type CheckResult, type DeployCheck } from './path-checks.ts';
 import { READINESS_PATH, type Readiness } from './workers/protocol.ts';
 
 /**
@@ -40,9 +40,6 @@ const POLL_MS = 3000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const SECOND_MS = 1000;
 const FULL = 100;
-const SERVER_ERROR = 500;
-/** What the edge says when it serves no deployment (`handleStandalone`). */
-const NO_DEPLOYMENT = new Set(['reason=no-pointer', 'reason=pointer-unavailable']);
 
 export interface ActivateInput {
   readonly scope: AccountScope;
@@ -57,17 +54,20 @@ export interface ActivateInput {
   };
   /** Whether the version is live already: a project's first. */
   readonly first: boolean;
-  readonly checks: readonly string[];
+  /** `deploy.checks`: paths, each with the statuses it expects where it names any (`path-checks.ts`). */
+  readonly checks: readonly DeployCheck[];
   readonly message: string;
   readonly fetch?: typeof fetch | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   readonly now?: (() => number) | undefined;
+  /** Told how every path of `checks` was answered, each time they are asked. */
+  readonly checked?: ((results: readonly CheckResult[]) => void) | undefined;
 }
 
 /** What asking the edge takes: where it is reached, what it should answer, the paths to check. */
 export type Asking = Pick<
   ActivateInput,
-  'checks' | 'expected' | 'fetch' | 'now' | 'origin' | 'sleep'
+  'checked' | 'checks' | 'expected' | 'fetch' | 'now' | 'origin' | 'sleep'
 >;
 
 export type Activation =
@@ -178,44 +178,18 @@ async function answered(
   }
 }
 
-/** Why a path fails, asked through the version; nothing where it does not. */
-async function failureOf(
-  input: Asking,
-  path: string,
-  headers: Readonly<Record<string, string>>,
-): Promise<string | undefined> {
-  const send = input.fetch ?? fetch;
-  try {
-    const response = await send(new URL(path, input.origin), {
-      headers,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    await response.body?.cancel();
-    const said = (response.headers.get(EDGE_DEBUG_HEADER) ?? '').split(';');
-    if (said.some((part) => NO_DEPLOYMENT.has(part.trim()))) {
-      return `${path} was answered with no deployment`;
-    }
-    return response.status >= SERVER_ERROR
-      ? `${path} was answered with ${String(response.status)}`
-      : undefined;
-  } catch (error) {
-    return `${path} was not answered: ${error instanceof Error ? error.message : String(error)}`;
-  }
-}
-
+/** Why each path fails, asked through the version, as `path-checks.ts` judges it; none where all pass. */
 async function failures(
   input: Asking,
   headers: Readonly<Record<string, string>>,
 ): Promise<string[]> {
-  const found: string[] = [];
-  for (const path of input.checks) {
-    const failure = await failureOf(input, path, headers);
-    if (failure !== undefined) {
-      found.push(failure);
-    }
-  }
-  return found;
+  const results = await askPaths(input.checks, {
+    origin: input.origin,
+    headers,
+    fetch: input.fetch,
+  });
+  input.checked?.(results);
+  return results.flatMap((result) => (result.reason === undefined ? [] : [result.reason]));
 }
 
 /** Whether the edge's deployment is still the one this run made to check its version. */

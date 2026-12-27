@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { compareCodeUnits } from '@stayingupwind/core/util';
 import { describe, expect, it } from 'vitest';
 
 import { assertHostOnly, type BundledWorker, bundleWorker } from '../src/bundle.ts';
@@ -36,6 +37,64 @@ describe('a Worker of a local stack', () => {
       assertHostOnly(worker);
     }).not.toThrow();
     expect(worker.script).toContain('upwind-cache-token');
+  });
+
+  it('minifies the standalone cache a deployment runs, its entrypoints under the names a deployment binds', async () => {
+    const entry = fileURLToPath(import.meta.resolve('@stayingupwind/cache/standalone/worker'));
+
+    const written = await bundleWorker(entry);
+    const minified = await bundleWorker(entry, { minify: true });
+    const exported = minified.script.slice(minified.script.lastIndexOf('export{'));
+    const names = exported.slice('export{'.length, exported.indexOf('}')).split(',');
+
+    expect(minified.script.length).toBeLessThan(written.script.length * 0.75);
+    expect(minified.script).toContain('upwind-cache-token');
+    // Each under its own binding: renamed, one would read `a as CacheScope`.
+    expect(names).toStrictEqual(
+      expect.arrayContaining(['CacheControl', 'CacheScope', 'CacheSignals']),
+    );
+    // What the ownership check reads is the source graph, which minifying the output leaves whole.
+    expect(minified.inputs.toSorted(compareCodeUnits)).toStrictEqual(
+      written.inputs.toSorted(compareCodeUnits),
+    );
+    expect(() => {
+      assertHostOnly(minified);
+    }).not.toThrow();
+  });
+
+  it('minifies by taking out comments and whitespace, and keeps every name', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'upwind-local-'));
+    const entry = path.join(root, 'entry.js');
+    writeFileSync(
+      entry,
+      `/** A comment that says why, at length. */
+       const answering = function namedExpression(requestGiven) {
+         const longLocalName = requestGiven.length;
+         return longLocalName + longLocalName;
+       };
+       class DeclaredClass {}
+       const held = class ExpressedClass {};
+       export default () => [answering.name, DeclaredClass.name, held.name, answering('four')];`,
+    );
+
+    const written = await bundleWorker(entry);
+    const minified = await bundleWorker(entry, { minify: true });
+    const module = (await import(
+      `data:text/javascript;base64,${Buffer.from(minified.script).toString('base64')}`
+    )) as { default: () => unknown[] };
+
+    expect(written.script).toContain('A comment that says why');
+    expect(minified.script).not.toContain('A comment that says why');
+    expect(minified.script.trimEnd()).not.toContain('\n');
+    expect(minified.script).toContain('requestGiven');
+    expect(minified.script).toContain('longLocalName');
+    // The names a stack trace reads, the one a compressor drops as unread among them.
+    expect(module.default()).toStrictEqual([
+      'namedExpression',
+      'DeclaredClass',
+      'ExpressedClass',
+      8,
+    ]);
   });
 
   it('keeps Worker conditions and runtime imports while bundling dynamic imports into the same module', async () => {

@@ -28,7 +28,12 @@ const PAGES_FALLBACK_PRIVACY = 3;
  * Nor is what a version accepts ever narrowed: a reader of a version takes every manifest a
  * writer of it wrote, so that a rollout of the edge never refuses a manifest it served the day
  * before. What a manifest may not carry is refused where it is written — at the build and at
- * the upload — not where it is read.
+ * the upload — not where it is read. One thing is looked at where it is read as well, since a digest
+ * vouches for the bytes and not for what answering with them does: a header, a content type or a
+ * status no response can carry (`checkManifestContentTypes` in `@stayingupwind/edge`). A manifest
+ * with one would throw for each request it answers, and is read as none instead. The bundle's own
+ * schema refuses such a header and such a content type at the build (`bundle/schema.ts`,
+ * `bundle/blob.ts`), so no manifest a writer wrote is lost to it.
  *
  * 4: a build with a `basePath` is routed at the edge, its dynamic routes and its rules with it, and
  * a rule of `next.config` is matched without regard to case, as Next.js's router matches it. A

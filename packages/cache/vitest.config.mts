@@ -29,6 +29,9 @@ export default defineConfig({
     name: 'cache',
     include: ['test/**/*.test.ts'],
     exclude: ['test/native/**'],
+    // Each file's first test creates the databases Miniflare keeps its storage in, about thirty writes
+    // that each wait for the disk: past the default 5 s where one takes 200 ms.
+    testTimeout: 60_000,
     // Plugin 1.4.0 cannot read the host's module cache (cloudflare/workers-sdk#16163).
     fsModuleCache: false,
   },

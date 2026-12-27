@@ -17,9 +17,17 @@ They run over stores of the stack's own, which go when it is disposed. The build
 stack by the same assembly any deploy uses (`deployBundle`, from `@stayingupwind/deploy`), so the
 manifest the edge serves by is the one a deployment of that build would have.
 
+A Function's `fetch` of its own site reaches the stack's edge. Every other request, and every TCP
+connection it opens — to a PostgreSQL server, say — goes out to the network from this machine.
+
 `checkStack` asks a stack what every deployment's edge has to answer of it: each prerendered route,
 each file of the build and each app Function, as a browser and the router ask for them. It names
 every answer that is not what a deployment would give.
+
+`checkOnDemand` takes the routes that leaves: those that run the application's code for each request,
+whose answers are its own to give. It names each, and asks every Route Handler `OPTIONS`, which
+Next.js answers once the handler's code has loaded: one whose code needs what a Worker has not, such
+as a native addon, fails with the error it logged.
 
 Conditioned document header rules have their own requests checked, with the response's cookies
 carried into the router checks that follow. Distinct conditioned selectors whose branches the
@@ -60,20 +68,25 @@ shards and require every one to succeed. Without `--shard`, the check asks every
 | `--csp-nonce enforce\|report-only`, `--csp-strict-dynamic` | Has the edge mint a nonce for each document, with `'strict-dynamic'` beside it where asked          |
 | `--prover-agent <agent>`                                   | The user agent a check asks as                                                                      |
 | `--hostname <host>`                                        | The hostname a check names the site by; the stack is still reached at its own socket                |
+| `--gate <name>=<url>`                                      | Where a gate the build declares answers; the edge asks it there about each request of a gated route |
 | `--shard <index>/<total>`                                  | A check's share, with positive safe integers and `1 <= index <= total`; check only                  |
 
-Each of `--env-file`, `--kv`, `--r2` and `--d1` may be given more than once.
+Each of `--env-file`, `--kv`, `--r2`, `--d1` and `--gate` may be given more than once.
 
 ## From code
 
 Pass `checkStack(stack, { shard: { index: 1, total: 4 } })` for the same partition from code. Omit
-`shard` for a complete check. `CheckShard` describes the one-based index and total.
+`shard` for a complete check. `CheckShard` describes the one-based index and total. A `progress`
+callback is told which part of the build is being asked and how many answers have been judged
+(`CheckProgress`).
 
 | Export                           | What it is                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `startStack`                     | A build served as deployed, until the stack is disposed                                                                  |
 | `checkStack`                     | What every deployment's edge has to answer of a stack, and where it does not                                             |
+| `checkOnDemand`                  | The routes that run for each request, and the Route Handlers among them whose code does not load                         |
 | `deploymentFunctions`            | A build's Functions as Workers, bound as a deploy binds them                                                             |
 | `bundleWorker`, `assertHostOnly` | One of the stack's Workers bundled as `wrangler deploy` bundles one, and the check that it holds nothing of a host's own |
 | `agentTarget`                    | The deploy target that deploys a build to a stack, through the stack's deploy agent                                      |
 | `bundleStackScripts`             | The stack's own Workers, bundled ahead of time, for `startStack`'s `scripts` where upwind's sources are not              |
+| `BROWSER_NAVIGATION`             | The headers the check's desktop browser navigates to a page with, for a command that asks for one as it does             |

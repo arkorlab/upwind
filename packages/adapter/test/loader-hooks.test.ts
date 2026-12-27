@@ -84,10 +84,10 @@ describe('the module-loader hooks a Worker has nothing to hook with', () => {
 });
 
 /**
- * `node:process`, which workerd's `require` does not find although its `import` does: a CommonJS
+ * `node:process`, which workerd's `require` did not always find although its `import` did: a CommonJS
  * bundle asking for it is handed the global, which is that very module.
  */
-describe("the process module workerd's require does not find", () => {
+describe('the process module a CommonJS bundle requires', () => {
   it('is the global, under either spelling, and nothing that only starts like it', () => {
     expect(isStubbedModule('process')).toBe(true);
     expect(isStubbedModule('node:process')).toBe(true);
@@ -119,8 +119,8 @@ function hookedResolveFilename(request: string): string {
 }
 
 /**
- * workerd's `createRequire`, as far as the stub is concerned: the `require` it makes finds every
- * built-in but `node:process`, under either spelling, which it says is no such module.
+ * A `createRequire` as workerd's once was, and what the stub is for: the `require` it makes finds
+ * every built-in but `node:process`, under either spelling, which it says is no such module.
  */
 function workerdRequire(from: string): MadeRequire {
   return Object.assign(
@@ -162,11 +162,11 @@ function loadModuleStub(
 }
 
 /**
- * `node:module`, whose `createRequire` makes a `require` of workerd's that does not find
+ * `node:module`, whose `createRequire` makes a `require` of workerd's, which did not always find
  * `node:process` either: a package that loads its built-ins through one at run time, as esbuild's
  * output does, is handed the global for it, and everything else as workerd gives it.
  */
-describe('node:module, whose createRequire makes a require that does not find node:process', () => {
+describe('node:module, whose createRequire makes a require that is handed the global', () => {
   it('stands in for either spelling, and nothing that only starts like it', () => {
     expect(isStubbedModule('module')).toBe(true);
     expect(isStubbedModule('node:module')).toBe(true);
@@ -223,13 +223,19 @@ function functionRequire(builtin: ModuleLike): (id: string) => unknown {
   };
 }
 
-async function bundledCjs(entry: string, plugins: readonly Plugin[]): Promise<string> {
+async function bundledCjs(
+  entry: string,
+  plugins: readonly Plugin[],
+  file = 'entry.mjs',
+): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), 'adapter-create-require-'));
   roots.push(dir);
-  await writeFile(path.join(dir, 'entry.mjs'), entry);
+  const input = path.join(dir, file);
+  await mkdir(path.dirname(input), { recursive: true });
+  await writeFile(input, entry);
   await using build = await rolldown({
     cwd: dir,
-    input: path.join(dir, 'entry.mjs'),
+    input,
     platform: 'node',
     logLevel: 'silent',
     plugins: [...plugins],
@@ -339,6 +345,69 @@ describe("workerd's require, under the Function's compatibility date and flags",
     ).resolves.toStrictEqual({
       'plain.cjs': { isGlobal: true },
       'stubbed.cjs': { isGlobal: true },
+    });
+  }, 20_000);
+});
+
+/** What Next.js 16.6 puts in place of the global `Response` under Node.js, and what asks for it. */
+const FAST_RESPONSE = 'node-environment-extensions/fast-response.external';
+const NODE_ENVIRONMENT = 'node_modules/next/dist/server/node-environment.js';
+
+describe("next.js's own response, which reads what workerd's does not have", () => {
+  afterEach(async () => {
+    for (const runtime of runtimes.splice(0)) await runtime.dispose();
+    await removeRoots();
+  });
+
+  it('is left out under the name the compiled server runtime has for it, and nothing else is', () => {
+    const helpers = FAST_RESPONSE.replace('.external', '-helpers.external');
+
+    expect(isStubbedModule(`next/dist/server/${FAST_RESPONSE}.js`)).toBe(true);
+    expect(isStubbedModule(`next-10f02c336b0cb774/dist/server/${FAST_RESPONSE}.js`)).toBe(true);
+    expect(isStubbedModule(`next/dist/server/${helpers}.js`)).toBe(false);
+    expect(isStubbedModule('an-sdk/fast-response.external')).toBe(false);
+  });
+
+  it.each([
+    { importer: NODE_ENVIRONMENT, stubs: [`next/dist/server/${FAST_RESPONSE}`] },
+    {
+      importer: NODE_ENVIRONMENT.replace('/dist', '/dist/esm'),
+      stubs: [`next/dist/server/${FAST_RESPONSE}`],
+    },
+    { importer: 'node_modules/an-sdk/server/node-environment.js', stubs: [] },
+  ])('is told by its path from $importer', async ({ importer, stubs }) => {
+    const stubbed: string[] = [];
+    await bundledCjs(
+      `import './${FAST_RESPONSE}';\n`,
+      [
+        stubPlugin((specifier) => {
+          stubbed.push(specifier);
+        }),
+        // What another package has under the same name is its own.
+        { name: 'own', resolveId: (id) => (id.startsWith('./') ? { id, external: true } : null) },
+      ],
+      importer,
+    );
+
+    expect(stubbed).toStrictEqual(stubs);
+  });
+
+  /** Where the first of these loads, workerd has the accessor and the module can be carried again. */
+  it('would throw as it is loaded, and does not', async () => {
+    const reading = await bundledCjs(
+      "export const { get } = Object.getOwnPropertyDescriptor(Response.prototype, 'body');\n",
+      [],
+    );
+    const stubbed = await bundledCjs(
+      `import './${FAST_RESPONSE}';\nexport const native = Response.name;\n`,
+      [stubPlugin()],
+      NODE_ENVIRONMENT,
+    );
+    const loaded = await loadedInWorkerd({ 'reading.cjs': reading, 'stubbed.cjs': stubbed });
+
+    expect(loaded).toStrictEqual({
+      'reading.cjs': { error: expect.stringContaining('undefined') as string },
+      'stubbed.cjs': { native: 'Response' },
     });
   }, 20_000);
 });

@@ -1,5 +1,9 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { NextAdapter } from 'next';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { BuildContext } from '../src/collect.ts';
 import { environmentOptions } from '../src/environment-options.ts';
@@ -44,6 +48,34 @@ describe('native target selection', () => {
     );
   });
 
+  it.each([
+    [{ storage: { DB: 'd1' } }, 'Cloudflare storage bindings'],
+    [
+      { bindings: { DB: { type: 'hyperdrive', id: '0123456789abcdef0123456789abcdef' } } },
+      'the Cloudflare resources named in deploy.bindings (DB)',
+    ],
+  ])('refuses %j, which no Node server binds, and keeps the last build', async (deploy, said) => {
+    const projectDir = mkdtempSync(path.join(tmpdir(), 'upwind-native-refused-'));
+    onTestFinished(() => {
+      rmSync(projectDir, { recursive: true, force: true });
+    });
+    const distDir = path.join(projectDir, '.next');
+    const built = path.join(projectDir, '.arkor', 'node', 'server.mjs');
+    mkdirSync(distDir);
+    mkdirSync(path.dirname(built), { recursive: true });
+    writeFileSync(built, '');
+    writeFileSync(path.join(projectDir, 'upwind.json'), JSON.stringify({ deploy }));
+    const ctx = {
+      config: {},
+      projectDir,
+      distDir,
+      outputs: { middleware: undefined, appRoutes: [] },
+    } as unknown as BuildContext;
+
+    await expect(emitNativeDeployment(ctx, {})).rejects.toThrow(said);
+    expect(existsSync(built)).toBe(true);
+  });
+
   it('refuses an unknown target before building anything', () => {
     vi.stubEnv('UPWIND_BUILD_TARGET', 'workers');
 
@@ -75,6 +107,37 @@ describe('native target selection', () => {
     expect(process.env['UPWIND_BUILD_TARGET']).toBe('node');
     expect(config.experimental).not.toHaveProperty('cpus');
   });
+
+  it.each([
+    { target: 'node', storage: true, single: false },
+    { target: 'cloudflare', storage: false, single: false },
+    { target: 'cloudflare', storage: true, single: true },
+  ] as const)(
+    'configures Bun workers for $target builds with storage=$storage',
+    async ({ target, storage, single }) => {
+      vi.stubEnv('UPWIND_BUILD_TARGET', '');
+      vi.stubEnv('UPWIND_LOCAL_RESOURCES', storage ? '1' : undefined);
+      const config = {
+        experimental: { workerThreads: false, cpus: 3, memoryBasedWorkersCount: true },
+      } as Config;
+      const original = Object.getOwnPropertyDescriptor(process.versions, 'bun');
+      try {
+        Object.defineProperty(process.versions, 'bun', { value: '1.4.5', configurable: true });
+        await createAdapter({ target }).modifyConfig?.(config, {
+          ...BUILD,
+          projectDir: import.meta.dirname,
+        });
+
+        expect(config.experimental.workerThreads).toBe(true);
+        expect(config.experimental.cpus).toBe(single ? 1 : 3);
+        expect(config.experimental.memoryBasedWorkersCount).toBe(!single);
+        expect(config.experimental.useTypeScriptCli).toBe(false);
+      } finally {
+        if (original === undefined) Reflect.deleteProperty(process.versions, 'bun');
+        else Object.defineProperty(process.versions, 'bun', original);
+      }
+    },
+  );
 
   it('does not publish a native build target during development', async () => {
     vi.stubEnv('UPWIND_BUILD_TARGET', '');

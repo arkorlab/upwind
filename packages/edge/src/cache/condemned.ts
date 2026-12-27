@@ -33,15 +33,29 @@ import type { ScopeInvalidations } from '../memory/invalidations.ts';
  * let go of from memory, and the scope's absences from before it, and condemns nothing: without a
  * bound, a record rendered since would be condemned with the rest. Only this isolate hears of it;
  * another hears of the invalidation the way it hears of any other.
+ *
+ * A route handler that calls `revalidateTag` with a window answers the same way, under headers of
+ * their own (`WINDOWED_TAGS_HEADER`, `WINDOWED_REVISION_HEADER`), and what it invalidated is not
+ * condemned: Next.js serves it on, stale, and makes it again behind the response. But the record
+ * this isolate holds says nothing of the window. It was served as the fresh record it was read as,
+ * asking for no regeneration, until the isolate heard of the window from the authority — a couple
+ * of seconds on where nothing purges its copies (`cache/scope-signal.ts`) — and only the request
+ * after that began the regeneration. Told on the response, the isolate lets go of what it holds
+ * that the window reached, and judges a record by the window as by one the authority tells of
+ * (`takeWindowedInvalidation`): the next request reads the record again, and is served the
+ * authority's rewrite of it, stale and regenerated behind, or — where KV still answers with the
+ * record from before — is handed to the Function, which serves it so. The window is kept for less
+ * than the authority's, though: no longer than what else was told of the scope, and only while the
+ * scope has room to list it. Past that the isolate hears of it from the authority, as it did before.
  */
 
-/** In `INVALIDATED_TAGS_HEADER`, as upwind's `invalidatedTagsValue` writes it: every tag. */
+/** In a header upwind's `invalidatedTagsValue` wrote, of either kind: every tag. */
 const EVERY_TAG = '*';
 
 /**
- * The tags an `INVALIDATED_TAGS_HEADER` names, as upwind's `invalidatedTagsValue` writes them — each
- * a URI component, separated by commas — or `undefined` for every tag: `*`, or a list that cannot
- * be read, which may have named any.
+ * The tags an `INVALIDATED_TAGS_HEADER` or a `WINDOWED_TAGS_HEADER` names, as upwind's
+ * `invalidatedTagsValue` writes them — each a URI component, separated by commas — or `undefined`
+ * for every tag: `*`, or a list that cannot be read, which may have named any.
  */
 function namedTags(value: string): readonly string[] | undefined {
   if (value === EVERY_TAG) {
@@ -54,7 +68,10 @@ function namedTags(value: string): readonly string[] | undefined {
   }
 }
 
-/** The revision an `INVALIDATED_REVISION_HEADER` names; `undefined` for none, or one unreadable. */
+/**
+ * The revision an `INVALIDATED_REVISION_HEADER` or a `WINDOWED_REVISION_HEADER` names; `undefined`
+ * for none, or one unreadable.
+ */
 function revisionOf(bound: string | null): number | undefined {
   if (bound === null || !/^\d+$/u.test(bound)) {
     return undefined;
@@ -154,6 +171,31 @@ export function takeInvalidation(
   for (const pack of held) {
     memory.generations.delete(kvGenerationKey(pack.header.scopeId, pack.header.entryId));
   }
+}
+
+/**
+ * Take in what a Function's response said its request invalidated with a window — `value` of
+ * `WINDOWED_TAGS_HEADER`, `bound` of `WINDOWED_REVISION_HEADER` — against `scopeId`, as a window
+ * the authority tells of is taken in (`takeIn`, in `scope-signal.ts`), and let go of what memory
+ * holds that it reaches: a record from before it is stale, which the one held does not say.
+ *
+ * Nothing is condemned by it, whatever it says. A response that names the tags and the revision
+ * binds each tag to it. One that names every tag — more than its header carries — tags that cannot
+ * be read, more of them than a scope lists, or no revision that reads binds none
+ * (`takeWindowedResponse`): what memory holds that it may have reached is let go of, to be read
+ * again, and the isolate hears of the window itself from the authority, as it did before a response
+ * said any. Where the scope is only the deployment's until the manifest is read, what it holds is
+ * let go of once it is moved to the manifest's (`transferInvalidations`).
+ */
+export function takeWindowedInvalidation(
+  memory: EdgeMemory,
+  scopeId: string,
+  invalidated: { readonly value: string; readonly bound: string | null },
+): void {
+  const { value, bound } = invalidated;
+  memory.invalidations.takeWindowedResponse(scopeId, namedTags(value), revisionOf(bound));
+  const touches = invalidatedTagsMatcher(value, bound);
+  forgetHeld(memory, scopeId, (pack) => touches(nextTagsOf(pack), pack.header.revision));
 }
 
 /**

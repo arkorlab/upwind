@@ -19,11 +19,16 @@ const config: KnipConfig = {
       entry: ['tools/native-addon-next-ci.mts'],
     },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
-    // The PostgreSQL drivers `test/database-pools.test.ts` bundles are imported by the application
-    // it writes, not by a module of its own.
+    // The PostgreSQL drivers and Redis clients `test/database-pools.test.ts` bundles are imported by
+    // the application it writes, not by a module of its own. `test/published-types.ts` is read by
+    // `tsc` alone: it holds the main entry's declarations to the sources.
     'packages/adapter': {
-      entry: ['src/native/server.ts', 'src/rust-routes/webpack-wasm-loader.mjs'],
-      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres'],
+      entry: [
+        'src/native/server.ts',
+        'src/rust-routes/webpack-wasm-loader.mjs',
+        'test/published-types.ts',
+      ],
+      ignoreDependencies: ['arkor', 'drizzle-orm', 'pg', 'postgres', 'redis', 'redis-4', 'redis-5'],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement
     // as the SDK below, and named here for the same reason.
@@ -73,6 +78,8 @@ const config: KnipConfig = {
         'src/resources/entry.ts',
         'src/websocket-dev.ts',
         'src/deploy/workers/{agent,edge}.ts',
+        // A program the star question's suite runs under a PTY, by path.
+        'test/star/driver.ts',
       ],
       // Imported by `@stayingupwind/local`, which the command's `dist` bundles, and kept out of that
       // bundle for the Public Suffix List it carries: the command installs it instead.
@@ -88,6 +95,10 @@ const config: KnipConfig = {
         'src/install-npm.ts',
         'src/serve-cloudflare.ts',
         'src/runner-watchdog.ts',
+        // A job's on an account, started by a script, by a hook or by the workflow.
+        'src/account/{install-upwind,job,keep,probe,record,summarize,through-relay,write-plan}.ts',
+        'src/account/check-hooks.ts',
+        'test/account/fake-network.ts',
       ],
       // Local release-verification fixtures use the host's GnuPG installation.
       ignoreBinaries: ['gpg', 'gpgconf'],
@@ -103,12 +114,20 @@ const config: KnipConfig = {
   ignore: [
     'fixtures/**',
     'web-site/**',
+    'examples/next-cache-components/**',
     'examples/next-go/**',
     'examples/next-rust/**',
+    // The build comparison's fixtures and scripts: run by path, outside this workspace, against
+    // installs it makes for itself in a directory outside this repository.
+    'benchmarks/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
+    // Applications a coding agent is asked to try upwind on, each installed where it is copied to.
+    'tools/agent-eval/cases/**',
     // Cases copied out of Next.js's own suite, which the deploy tests write into its checkout.
     'tools/deploy-tests/supplements/**',
+    // Copied beside each application the deploy tests put on an account, and resolved there.
+    'tools/deploy-tests/adapters/**',
   ],
 };
 

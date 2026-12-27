@@ -18,7 +18,7 @@ Four names are looked for directly in the project directory, in this order. **Th
 | —     | a host's own names | Whatever the host passes as `hostConfigFiles` to `createAdapter` | every key        |
 | 4     | `vercel.json`      | Strict JSON                                                      | **`crons` only** |
 
-`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`.
+`vercel.json` is read only for `crons`. Everything else in it is Vercel's deployment configuration and is ignored, including its `functions`, which means something different there. A project that has both an `upwind.json` and a `vercel.json` gets only the `upwind.json`. When that file has no `crons` key and `vercel.json` has cron jobs, the build warns that they are not in the deployment. Copy them over, or write `crons: []` if they are not to run.
 
 If no file exists, the configuration is empty: no cron jobs, no hints, and the defaults below.
 
@@ -43,9 +43,9 @@ export default async () => ({
 
 ### Type checking the file
 
-There is no type to check the file against from npm. The adapter's source defines `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block), but the published package ships no declarations for its `.` entry, so `import type { UpwindConfig } from '@stayingupwind/adapter'` fails with `TS7016` (no declaration file).
+`@stayingupwind/adapter` declares `UpwindConfig` (the input shape of the schema below) and `DeployConfig` (the `deploy` block). Write `import type { UpwindConfig } from '@stayingupwind/adapter'`, and put `satisfies UpwindConfig` after the exported object: [Check the file with TypeScript](/docs/develop/configuration#check-the-file-with-typescript) has an example, and what `moduleResolution` it needs.
 
-Write a plain exported object, as above, or use `upwind.jsonc`. The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
+The build validates every key it reads either way, with the errors listed under [Validation errors](#validation-errors), so a mistake fails the build rather than the deployment.
 
 ### upwind.jsonc and upwind.json
 
@@ -78,13 +78,14 @@ For example:
 
 ## Top-level keys
 
-| Key                   | Type                                                  | Default       | Constraints                                       |
-| --------------------- | ----------------------------------------------------- | ------------- | ------------------------------------------------- |
-| `crons`               | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)           |
-| `functions.split`     | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)          |
-| `rootRewriteHint`     | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)         |
-| `documentRewriteHint` | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint) |
-| `deploy`              | object                                                | none          | See [`deploy`](#deploy)                           |
+| Key                    | Type                                                  | Default       | Constraints                                                                                        |
+| ---------------------- | ----------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
+| `crons`                | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)                                                            |
+| `deploy`               | object                                                | none          | See [`deploy`](#deploy)                                                                            |
+| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)                                                           |
+| `rootRewriteHint`      | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)                                                          |
+| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint)                                                  |
+| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none          | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
 
 Only `crons` is read from `vercel.json`.
 
@@ -135,6 +136,105 @@ Errors read `invalid cron expression "<schedule>": <detail>`, where the detail i
 :::note
 `upwind deploy` turns these schedules into Cloudflare Cron Triggers, whose own day-of-week numbering starts at Sunday = 1. You still write Vercel's numbering, Sunday = 0; the translation is Upwind's job.
 :::
+
+## deploy
+
+How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `upwind preview` reads it too, so a preview uses the same storage, secrets, hostnames and checks. The block is strict: an unknown key inside `deploy` is an error, unlike unknown keys at the top level.
+
+| Key          | Type                                                             | Default                    | Constraints                                                                                                     | Description                                                                                                             |
+| ------------ | ---------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string                                                           | from `package.json` `name` | 2–24 characters: lowercase letters, digits and single hyphens; starts with a letter; does not end with a hyphen | The project's name on the account. Every Worker, namespace and bucket is named from it.                                 |
+| `workersDev` | boolean                                                          | `true`                     | —                                                                                                               | Whether the edge answers on its `workers.dev` name.                                                                     |
+| `hostnames`  | string[]                                                         | `[]`                       | At most 100 lowercase hostnames, each with at least two labels                                                  | Other hostnames that a route or custom domain sends to the edge. You attach them yourself.                              |
+| `keep`       | integer                                                          | `5`                        | `0`–`50`                                                                                                        | How many deployments before the live one stay ready to roll back to. `--keep` overrides it.                             |
+| `storage`    | `Record<string, 'd1' \| 'kv' \| 'r2'>`                           | `{}`                       | Binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                                   | Storage every Function is bound to, by binding name.                                                                    |
+| `secrets`    | string[]                                                         | `[]`                       | At most 100 names, each `^[A-Za-z_]\w{0,127}$`                                                                  | Variables read from the deploy's environment and given to every Function as secrets.                                    |
+| `images`     | boolean                                                          | `false`                    | —                                                                                                               | Whether `next/image` uses Cloudflare Images.                                                                            |
+| `checks`     | `(string \| { path: string; expect: number[] })[]`               | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`; `expect` lists 1–10 statuses from `200` to `499`         | What a new deployment is asked for before it becomes the live one. See [Checks](#checks).                               |
+| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | off                        | Strict object                                                                                                   | When present, the edge mints a CSP nonce for each document. `mode` defaults to `'enforce'`, `strictDynamic` to `false`. |
+| `logs`       | boolean                                                          | `false`                    | —                                                                                                               | Whether Cloudflare keeps the Functions' logs.                                                                           |
+| `bindings`   | `Record<string, Binding>`                                        | `{}`                       | At most 64; binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                       | Resources already on the account, bound to every Function. See [Bindings](#bindings).                                   |
+
+### The project name
+
+If `deploy.name` is absent, the name comes from the package name: the scope is dropped, the rest is lowercased, every run of other characters becomes one hyphen, and it is cut at the first letter and to 24 characters. `@acme/Shop_Front` becomes `shop-front`. If that is still not a valid name, the deploy stops:
+
+```console nocopy
+the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
+```
+
+### Secrets
+
+Every name in `secrets` must have a value, either in the deploy's environment (which wins) or in an `--env-file`. A name that has neither stops the deploy:
+
+```console nocopy
+deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file sets; a Function deployed without it would fail on the first request that read it
+```
+
+A secret is refused if:
+
+- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`);
+- it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` or `bindings` names;
+- its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
+- its value is over 5120 bytes.
+
+### Bindings
+
+Each entry of `bindings` refers to a resource that is already on the account. A deploy binds it to every Function and never creates, changes or deletes it. Each kind takes only the identifiers that Cloudflare's Workers API takes for it, and any other key is an error, so a Wrangler entry cannot be passed through as it is.
+
+| `type`                 | Fields                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `hyperdrive`           | `id`: 32 lowercase hexadecimal digits                                                  |
+| `service`              | `service`: a Worker name; `entrypoint`: an exported name, optional                     |
+| `durable-object`       | `className`: the class another Worker exports; `scriptName`: that Worker's name        |
+| `secrets-store-secret` | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-` |
+| `images`               | none                                                                                   |
+
+[Deploy to Cloudflare](/docs/deploy/cloudflare#resources-already-on-your-account) says what a deploy checks, the permissions it needs, and what is not supported yet.
+
+### Checks
+
+A check is a path. `upwind preview --check`, `upwind deploy` and `upwind rollback` ask it once, without following a redirect, and judge it the same way. A check fails if nothing answers it, if the edge answers that it has no deployment, or if the status is 5xx. Any 3xx or 4xx status passes, so a path that answers 404 passes a check written as a string.
+
+To check the status too, write `{ path, expect }` with the statuses the path should answer with. The check then also fails on any other status, and the deploy prints what it expected and what it got. Use it for a redirect you mean to send, or for a 401 that a signed-out visitor should get. A 5xx status, an answer with no deployment and no answer still fail, whatever `expect` lists. `expect` accepts only statuses from `200` to `499`.
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    checks: [
+      '/',
+      { path: '/checkout', expect: [200] },
+      { path: '/account', expect: [307] },
+      { path: '/api/private', expect: [401] },
+    ],
+  },
+};
+```
+
+```console nocopy
+/checkout was answered with 404, and deploy.checks expects 200
+```
+
+### A complete example
+
+```ts title="upwind.config.ts"
+export default {
+  crons: [
+    { path: '/api/nightly', schedule: '0 3 * * *' },
+    { path: '/api/digest', schedule: '0 8 * * 1' },
+  ],
+  deploy: {
+    name: 'shop',
+    hostnames: ['shop.example.com'],
+    keep: 10,
+    storage: { DB: 'd1', SESSIONS: 'kv', UPLOADS: 'r2' },
+    secrets: ['CRON_SECRET', 'AUTH_SECRET', 'STRIPE_KEY'],
+    checks: ['/', '/products'],
+    cspNonce: { mode: 'report-only' },
+    logs: true,
+  },
+};
+```
 
 ## functions.split
 
@@ -189,66 +289,22 @@ Prefixes match whole segments and keep the rest of the path. Only anonymous HTML
 { "documentRewriteHint": { "fromPrefix": "/guides", "toPrefix": "/en/guides" } }
 ```
 
-## deploy
+## documentRewriteHints
 
-How [`upwind deploy`](/docs/reference/cli) sets up your project on Cloudflare. `upwind preview` reads it too, so a preview uses the same storage, secrets, hostnames and checks. The block is strict: an unknown key inside `deploy` is an error, unlike unknown keys at the top level.
+Several such rewrites: an array of 1 to 16 pairs, each under the rules of [`documentRewriteHint`](#documentrewritehint), with a different `fromPrefix` in each. Set one key or the other, not both.
 
-| Key          | Type                                                             | Default                    | Constraints                                                                                                     | Description                                                                                                             |
-| ------------ | ---------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string                                                           | from `package.json` `name` | 2–24 characters: lowercase letters, digits and single hyphens; starts with a letter; does not end with a hyphen | The project's name on the account. Every Worker, namespace and bucket is named from it.                                 |
-| `workersDev` | boolean                                                          | `true`                     | —                                                                                                               | Whether the edge answers on its `workers.dev` name.                                                                     |
-| `hostnames`  | string[]                                                         | `[]`                       | At most 100 lowercase hostnames, each with at least two labels                                                  | Other hostnames that a route or custom domain sends to the edge. You attach them yourself.                              |
-| `keep`       | integer                                                          | `5`                        | `0`–`50`                                                                                                        | How many deployments before the live one stay ready to roll back to. `--keep` overrides it.                             |
-| `storage`    | `Record<string, 'd1' \| 'kv' \| 'r2'>`                           | `{}`                       | Binding names match `^[A-Za-z_$][\w$]{0,63}$`                                                                   | Storage every Function is bound to, by binding name.                                                                    |
-| `secrets`    | string[]                                                         | `[]`                       | At most 100 names, each `^[A-Za-z_]\w{0,127}$`                                                                  | Variables read from the deploy's environment and given to every Function as secrets.                                    |
-| `images`     | boolean                                                          | `false`                    | —                                                                                                               | Whether `next/image` uses Cloudflare Images.                                                                            |
-| `checks`     | string[]                                                         | `['/']`                    | 1–20 paths, each with the same rules as a cron `path`                                                           | What a new deployment is asked for before it becomes the live one.                                                      |
-| `cspNonce`   | `{ mode?: 'enforce' \| 'report-only'; strictDynamic?: boolean }` | off                        | Strict object                                                                                                   | When present, the edge mints a CSP nonce for each document. `mode` defaults to `'enforce'`, `strictDynamic` to `false`. |
-| `logs`       | boolean                                                          | `false`                    | —                                                                                                               | Whether Cloudflare keeps the Functions' logs.                                                                           |
-
-### The project name
-
-If `deploy.name` is absent, the name comes from the package name: the scope is dropped, the rest is lowercased, every run of other characters becomes one hyphen, and it is cut at the first letter and to 24 characters. `@acme/Shop_Front` becomes `shop-front`. If that is still not a valid name, the deploy stops:
-
-```console nocopy
-the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
+```json title="upwind.json"
+{
+  "documentRewriteHints": [
+    { "fromPrefix": "/guides", "toPrefix": "/en/guides" },
+    { "fromPrefix": "/guides/api", "toPrefix": "/reference" }
+  ]
+}
 ```
 
-### Secrets
+Only the longest prefix that matches is tried, so a request reads at most one document ahead. Above, `/guides/api/auth` is taken for `/reference/auth`, never for `/en/guides/api/auth`.
 
-Every name in `secrets` must have a value, either in the deploy's environment (which wins) or in an `--env-file`. A name that has neither stops the deploy:
-
-```console nocopy
-deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file sets; a Function deployed without it would fail on the first request that read it
-```
-
-A secret is refused if:
-
-- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`);
-- it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` binding names;
-- its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
-- its value is over 5120 bytes.
-
-### A complete example
-
-```ts title="upwind.config.ts"
-export default {
-  crons: [
-    { path: '/api/nightly', schedule: '0 3 * * *' },
-    { path: '/api/digest', schedule: '0 8 * * 1' },
-  ],
-  deploy: {
-    name: 'shop',
-    hostnames: ['shop.example.com'],
-    keep: 10,
-    storage: { DB: 'd1', SESSIONS: 'kv', UPLOADS: 'r2' },
-    secrets: ['CRON_SECRET', 'AUTH_SECRET', 'STRIPE_KEY'],
-    checks: ['/', '/products'],
-    cspNonce: { mode: 'report-only' },
-    logs: true,
-  },
-};
-```
+Errors: `expected distinct source prefixes`, `choose either documentRewriteHint or documentRewriteHints`, and those of a single pair.
 
 ## Configuration that is not in the file
 

@@ -1,5 +1,4 @@
-// eslint-disable-next-line n/no-unsupported-features/node-builtins -- Inspection-only parser for the pinned hosted Node 24 strip mode; its output is never shipped.
-import { stripTypeScriptTypes } from 'node:module';
+import nodeModule from 'node:module';
 
 import { AuditError } from './dependencies.ts';
 
@@ -15,7 +14,8 @@ export function assertRawNodeSource(file: string, bytes: Uint8Array): void {
   try {
     // The hosted Node 24 runtime strips types, but does not transform enums or parameter fields.
     // Only validation is used here; original bytes and their digest stay unchanged.
-    stripTypeScriptTypes(Buffer.from(bytes).toString('utf8'), { mode: 'strip' });
+    // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Validate against the hosted Node 24 strip mode without shipping its output.
+    nodeModule.stripTypeScriptTypes(Buffer.from(bytes).toString('utf8'), { mode: 'strip' });
   } catch {
     throw new AuditError(
       'Raw TypeScript dependency requires compilation before native publication',

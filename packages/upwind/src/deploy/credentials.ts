@@ -13,6 +13,10 @@
  * initial environment (`/proc/<pid>/environ`), and the token was in it. The boundary is a build run
  * where the token is not: `upwind deploy --build-only` in a job without it, and `--prebuilt` in a
  * job with it.
+ *
+ * Where the environment holds no token, a command that reaches the account takes a login of `cf` or
+ * Wrangler instead (`login.ts`). That login stays where its CLI keeps it, in a file or the OS
+ * keychain of the same user, and is read before anything of the project's runs.
  */
 
 /** Where a deploy reads its API token. */
@@ -33,9 +37,31 @@ const CREDENTIAL_ENV: ReadonlySet<string> = new Set([
   'CLOUDFLARE_EMAIL',
 ]);
 
+/** The CLIs whose login a command can reach the account with, in the order it looks for one. */
+export const LOGIN_CLIS = ['cf', 'wrangler'] as const;
+export type LoginCli = (typeof LOGIN_CLIS)[number];
+
+/** A login of `cf` or Wrangler: which CLI's, and the profile of it the project's directory uses. */
+export interface CliLogin {
+  readonly cli: LoginCli;
+  readonly profile: string;
+}
+
 export interface CloudflareCredentials {
-  readonly apiToken: string;
+  /**
+   * The API token, or what gives one for each request: a login's token expires within hours and is
+   * renewed, and a build can take longer than one lasts.
+   */
+  readonly apiToken: string | (() => Promise<string>);
   /** The account named in the environment; the deploy asks the token which it may reach otherwise. */
+  readonly accountId: string | undefined;
+  /** The login the token is of; nothing for one from `CLOUDFLARE_API_TOKEN`. */
+  readonly login?: CliLogin | undefined;
+}
+
+/** What the environment held of the credentials, whether it held a token or not. */
+export interface EnvironmentCredentials {
+  readonly apiToken: string | undefined;
   readonly accountId: string | undefined;
 }
 
@@ -45,18 +71,38 @@ function present(value: string | undefined): string | undefined {
 }
 
 /**
+ * Read the token and the account and take every credential variable out of the environment, in that
+ * order. The account is kept without a token too: a login takes it where the token would have.
+ */
+export function takeEnvironmentCredentials(
+  env: Record<string, string | undefined> = process.env,
+): EnvironmentCredentials {
+  const apiToken = present(env[API_TOKEN_ENV]);
+  const accountId = present(env[ACCOUNT_ID_ENV]);
+  for (const name of CREDENTIAL_ENV) {
+    Reflect.deleteProperty(env, name);
+  }
+  return { apiToken, accountId };
+}
+
+/**
  * Read the credentials and take every credential variable out of the environment, in that order.
  * Nothing when no token was given: a run that only plans needs none.
  */
 export function takeCredentials(
   env: Record<string, string | undefined> = process.env,
 ): CloudflareCredentials | undefined {
-  const apiToken = present(env[API_TOKEN_ENV]);
-  const accountId = present(env[ACCOUNT_ID_ENV]);
-  for (const name of CREDENTIAL_ENV) {
-    Reflect.deleteProperty(env, name);
-  }
+  const { apiToken, accountId } = takeEnvironmentCredentials(env);
   return apiToken === undefined ? undefined : { apiToken, accountId };
+}
+
+/** What a command that reaches the account says where it has nothing to reach it with. */
+export const NO_CREDENTIALS =
+  'CLOUDFLARE_API_TOKEN is not set and no cf or wrangler login could be used';
+
+/** What a run calls the credentials it reaches the account with, in what it says. */
+export function credentialsName(credentials: CloudflareCredentials): string {
+  return credentials.login === undefined ? 'the API token' : `the ${credentials.login.cli} login`;
 }
 
 /** Whether a variable of this name is one a deploy never hands a Function, whatever it holds. */

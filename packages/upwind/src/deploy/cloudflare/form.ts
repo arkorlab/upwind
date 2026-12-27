@@ -51,6 +51,15 @@ export type WorkerBinding =
       readonly type: 'durable_object_namespace';
       readonly name: string;
       readonly class_name: string;
+      /** The Worker that defines the class, where it is not this one. */
+      readonly script_name?: string;
+    }
+  | { readonly type: 'hyperdrive'; readonly name: string; readonly id: string }
+  | {
+      readonly type: 'secrets_store_secret';
+      readonly name: string;
+      readonly store_id: string;
+      readonly secret_name: string;
     }
   | { readonly type: 'version_metadata'; readonly name: string }
   | { readonly type: 'images'; readonly name: string }

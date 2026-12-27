@@ -35,7 +35,13 @@ import {
   FALLBACK,
   markedRewrites,
 } from './rewritten-path.ts';
-import { appRouteParameters, routeQuery, spelledParameters } from './route-parameters.ts';
+import {
+  appRouteParameters,
+  readsAsUnresolved,
+  resolvedParams,
+  routeQuery,
+  spelledParameters,
+} from './route-parameters.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { matcherRoutes, routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
@@ -702,6 +708,8 @@ export function resolvedOf(
   const params = appRouteParameters(store, page, requestPathname);
   const spelled =
     params === undefined ? spelledParameters(store, page, requestPathname) : undefined;
+  const pathname = prerenderedName(store, requestPathname);
+  const unresolved = readsAsUnresolved(store, page, pathname, params ?? spelled);
   const url = handlerUrl(
     store,
     page,
@@ -710,13 +718,18 @@ export function resolvedOf(
   );
   return {
     route: page,
-    pathname: prerenderedName(store, requestPathname),
+    pathname,
     url,
     ...(params !== undefined && {
-      parameters: { params, query: renderQuery(target.query) },
+      parameters: {
+        params: unresolved ? resolvedParams(params) : params,
+        query: renderQuery(target.query),
+      },
     }),
     ...(spelled !== undefined && {
-      parameters: { params: spelled, query: renderQuery(target.query), resumeOnly: true },
+      parameters: unresolved
+        ? { params: resolvedParams(spelled), query: renderQuery(target.query) }
+        : { params: spelled, query: renderQuery(target.query), resumeOnly: true },
     }),
   };
 }

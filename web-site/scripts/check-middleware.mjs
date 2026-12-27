@@ -177,6 +177,13 @@ try {
     ['/en', true],
     ['/ja', true],
     ['/docs', true],
+    ['/docs/', true],
+    ['/windows', true],
+    // The analytics relay: PostHog's paths, forwarded as they are (`app/wind/`).
+    ['/wind', false],
+    ['/wind/e/', false],
+    ['/wind/flags/', false],
+    ['/wind/static/array.js', false],
     ['/robots.txt', false],
     ['/sitemap.xml', false],
     ['/_next/static/site.js', false],
@@ -243,6 +250,10 @@ try {
     { path: '/en', status: 308, location: '/', headers: { purpose: 'prefetch' } },
     { path: '/en', status: 308, location: '/', headers: { accept: 'text/x-component', rsc: '1' } },
     { path: '/en', status: 308, location: '/', method: 'POST' },
+    // `skipTrailingSlashRedirect` is for the relay's paths; a page keeps its one URL here.
+    { path: '/docs/?q=one', status: 308, location: '/docs?q=one' },
+    { path: '/ja/docs/get-started/', status: 308, location: '/ja/docs/get-started' },
+    { path: '/ja/', status: 308, location: '/ja', headers: { 'accept-language': 'ja' } },
   ];
   for (const test of cases) {
     const response = await request(address, test.path, MIDDLEWARE_ONLY_HEADER, test);

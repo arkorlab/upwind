@@ -30,6 +30,7 @@ export {
   onLoopbackOrigin,
   readMiddlewareResponse,
 } from './middleware.ts';
+export { unhandedCookies, unsentCookieNames, unsentCookies } from './middleware-cookies.ts';
 export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,
@@ -82,6 +83,8 @@ export {
   scopeRevisionValue,
   SERVED_GENERATION_HEADER,
   TEST_CLOCK_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from './protocol.ts';
 export {
   formatResourcesManifest,

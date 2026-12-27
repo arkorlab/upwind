@@ -7,6 +7,7 @@ import {
   releaseStream,
   withDeadline,
 } from '@stayingupwind/core/util';
+import type { DataReach } from '@stayingupwind/runtime/cache-host';
 
 import { putCopy } from './copy-body.ts';
 import { ArtifactRoom, type ReadBudget } from './read-budget.ts';
@@ -642,6 +643,14 @@ export class ArtifactCopies {
     return this.#copies;
   }
 
+  /** The data center's copy, held as any is, and nothing else (`read`). */
+  async #copyAlone(storage: CacheStorage, artifactId: string): Promise<Uint8Array | undefined> {
+    const key = copyUrl(this.#naming, this.#scopeId, artifactId);
+    const at = { copies: this.#copiesIn(storage), key, room: new ArtifactRoom(this.#budget) };
+    const copy = await this.#copyOf(at, artifactId);
+    return copy.kind === 'bytes' ? copy.bytes : undefined;
+  }
+
   async #throughCopy(copies: Copies, artifactId: string): Promise<Outcome> {
     const key = copyUrl(this.#naming, this.#scopeId, artifactId);
     // One room for the copy's read and the authority's beside it: the same bytes (`ArtifactRoom`).
@@ -797,13 +806,19 @@ export class ArtifactCopies {
    * The bytes answered are the ones held, shared with every later read in the isolate and never let
    * go on a clock: a caller copies them and must neither change nor transfer them, or every read
    * after it is answered with what it left.
+   *
+   * With `reach` at `data-center`, the bytes held or copied alone: a copy not read in time is none,
+   * and the authority is not asked.
    */
-  async read(artifactId: string): Promise<Uint8Array | undefined> {
+  async read(artifactId: string, reach?: DataReach): Promise<Uint8Array | undefined> {
     const held = this.#held.get(artifactId);
     if (held !== undefined) {
       return held;
     }
     const storage = cacheStorage();
+    if (reach === 'data-center') {
+      return storage === undefined ? undefined : await this.#copyAlone(storage, artifactId);
+    }
     const outcome =
       storage === undefined
         ? await this.#fromAuthorityKept(artifactId, undefined)

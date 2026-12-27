@@ -61,9 +61,13 @@ const MARKS = [INPUT_READY, '.waitForStage('];
  */
 const BOTH_ABORTS =
   /(?<head>\.waitForStage\([^;]*?\)\.then\(\(\)=>)(?<tick>[\w$]+|\([^)]{1,60}\))\(\(\)=>(?<controller>[\w$]+)\.abort\(\)\)(?<between>[\s\S]{0,200}?(?:else[\s{]*|:))\k<tick>\(\(\)=>\k<controller>\.abort\(\)\)/gu;
-/** The same two, on a timer that runs once the microtask queue is empty. */
+/**
+ * The same two, on a timer that runs once the microtask queue is empty. The space before the second is
+ * what keeps it a call of `setTimeout`: a minifier writes the branch as `else(0,p.scheduleOnNextTick)(…)`,
+ * nothing between the two, and a name put in the parenthesis's place would run into the `else`.
+ */
 const TIMER_ABORTS =
-  '$<head>setTimeout(()=>$<controller>.abort(),0)$<between>setTimeout(()=>$<controller>.abort(),0)';
+  '$<head>setTimeout(()=>$<controller>.abort(),0)$<between> setTimeout(()=>$<controller>.abort(),0)';
 
 export const hangingInputAbortPatch: Patch = {
   name: NAME,

@@ -13,7 +13,7 @@ import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ContinuationHandle, ContinuationStart } from '../../host/src/delivery/strategy.ts';
-import { takeInvalidation } from '../src/cache/condemned.ts';
+import { takeInvalidation, takeWindowedInvalidation } from '../src/cache/condemned.ts';
 import { type HostedDocumentInput, routeHostedDocument } from '../src/handlers/hosted-document.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import type { EdgeContext } from '../src/strategies/context.ts';
@@ -265,6 +265,15 @@ function invalidatedWithAWindow(test: Fixture): void {
   });
 }
 
+/**
+ * A response passed through this isolate said its request invalidated the page's tag with a window,
+ * at revision 2: the same window, heard of from the request that made it rather than from the
+ * authority a look later.
+ */
+function toldOfAWindowOnAResponse(test: Fixture): void {
+  takeWindowedInvalidation(test.edge.runtime.memory, SCOPE, { value: TAG, bound: '2' });
+}
+
 /** Nothing told: a record past its expiry says so itself. */
 function nothingTold(): void {
   // The record's own policy and timestamp put it past its expiry.
@@ -437,40 +446,50 @@ describe('the record that replaces one the edge does not serve, read for at the 
     },
   );
 
-  it('reads the authority behind a record invalidated with a window once a second, and serves what replaces it shell-first', async () => {
-    const test = await fixture({ renderedAt: T0 });
+  it.each([
+    { heard: 'from the authority', prepare: invalidatedWithAWindow },
+    { heard: 'on the response of the request that gave it', prepare: toldOfAWindowOnAResponse },
+  ])(
+    'reads the authority behind a record invalidated with a window, heard of $heard, once a second, and serves what replaces it shell-first',
+    async ({ prepare }) => {
+      const test = await fixture({ renderedAt: T0 });
 
-    invalidatedWithAWindow(test);
+      prepare(test);
 
-    await expect(test.visit()).resolves.toBe('the Function');
+      await expect(test.visit()).resolves.toBe('the Function');
 
-    await test.until(T0 + 500);
+      await test.until(T0 + 500);
 
-    // Within the second, another visitor's is handed on with no read of its own.
-    await expect(test.visit()).resolves.toBe('the Function');
-    expect(test.currentRecord).toHaveBeenCalledTimes(1);
+      // Within the second, another visitor's is handed on with no read of its own.
+      await expect(test.visit()).resolves.toBe('the Function');
+      expect(test.currentRecord).toHaveBeenCalledTimes(1);
 
-    await test.until(T0 + 1300);
+      await test.until(T0 + 1300);
 
-    // A second on, and once the authority holds the record that replaces it: read, and held.
-    await expect(test.visit()).resolves.toBe('the Function');
-    expect(test.held()).toBe(2);
+      // A second on, and once the authority holds the record that replaces it: read, and held.
+      await expect(test.visit()).resolves.toBe('the Function');
+      expect(test.held()).toBe(2);
 
-    await test.until(NEXT_VISIT_AT);
+      await test.until(NEXT_VISIT_AT);
 
-    await expect(test.visit()).resolves.toBe(`<html><body><p id="date">date 2</p>${SUFFIX}`);
-    expect(test.passthrough.mock.calls.map(([reason]) => reason)).toStrictEqual([
-      'invalidated',
-      'invalidated',
-      'invalidated',
-    ]);
-    expect(test.currentRecord.mock.calls).toStrictEqual([
-      [SCOPE, ENTRY_ID, 1],
-      [SCOPE, ENTRY_ID, 1],
-    ]);
+      await expect(test.visit()).resolves.toBe(`<html><body><p id="date">date 2</p>${SUFFIX}`);
+      // Handed to the Function each time, which serves the page stale: none of them a regeneration
+      // in the foreground, which is what a record condemned at once is answered with.
+      expect({
+        handedOn: test.passthrough.mock.calls.map(([reason]) => reason),
+        regeneratedInFront: test.dispatchApp.mock.calls.length,
+      }).toStrictEqual({
+        handedOn: ['invalidated', 'invalidated', 'invalidated'],
+        regeneratedInFront: 0,
+      });
+      expect(test.currentRecord.mock.calls).toStrictEqual([
+        [SCOPE, ENTRY_ID, 1],
+        [SCOPE, ENTRY_ID, 1],
+      ]);
 
-    await test.drain();
-  });
+      await test.drain();
+    },
+  );
 
   it.each([
     {
@@ -484,6 +503,13 @@ describe('the record that replaces one the edge does not serve, read for at the 
       record: 'invalidated with a window',
       renderedAt: T0,
       prepare: invalidatedWithAWindow,
+      body: 'the Function',
+      heldBefore: undefined,
+    },
+    {
+      record: 'invalidated with a window a response told of',
+      renderedAt: T0,
+      prepare: toldOfAWindowOnAResponse,
       body: 'the Function',
       heldBefore: undefined,
     },

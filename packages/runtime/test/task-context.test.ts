@@ -56,6 +56,25 @@ export default {
         clearImmediate(retained);
         return new Response('cleared');
       }
+      if (pathname === '/deadline') {
+        // The deadline of a Route Handler's body, as its prerender arms it: a task from inside the
+        // first task, cancelled by the last one as the immediate Next.js takes it for.
+        const ran = [];
+        let deadline;
+        await new Promise((resolve) => {
+          scheduler.taskTimer(() => {
+            ran.push('first');
+            deadline = scheduler.taskTimer(() => { ran.push('deadline'); });
+            setImmediate(() => { ran.push('immediate'); });
+          }, 0);
+          scheduler.taskTimer(() => {
+            ran.push('last');
+            if (request.method === 'POST') clearImmediate(deadline);
+            scheduler.taskTimer(resolve, 0);
+          }, 0);
+        });
+        return Response.json(ran);
+      }
       if (pathname === '/stream') {
         const tail = readOnceOverlapped(request);
         return new Response(new ReadableStream({
@@ -149,6 +168,16 @@ describe('task scheduling across Worker requests', () => {
     const cleared = await request('/clear');
 
     await expect(cleared.text()).resolves.toBe('cleared');
+  });
+
+  it('runs a deadline after the tasks scheduled before it, unless one cancels it', async () => {
+    const passed = await request('/deadline');
+
+    await expect(passed.json()).resolves.toStrictEqual(['first', 'immediate', 'last', 'deadline']);
+
+    const cancelled = await request('/deadline', 'cancel');
+
+    await expect(cancelled.json()).resolves.toStrictEqual(['first', 'immediate', 'last']);
   });
 
   it('keeps overlapping renders in the I/O context that owns their request body', async () => {

@@ -32,9 +32,9 @@
  *
  * `scripts/check-patches.ts` holds every patch to the kinds a published package can show. The one it
  * cannot show is `build-output`, and `tools/next-matrix` holds a patch to that by building an
- * application and reading what the adapter recorded. Pull-request CI runs the first and not the
- * second, so a rewrite that quietly stopped reaching one of its kinds would otherwise ship in a
- * Function and fail at the first request that needed it.
+ * application and reading what the adapter recorded. Pull-request CI runs the first, and the second
+ * for a few of its fixtures only, so a rewrite that quietly stopped reaching one of its kinds would
+ * otherwise ship in a Function and fail at the first request that needed it.
  */
 export type Copy = 'build-output' | 'esm-module' | 'module' | 'server-runtime' | 'vendored';
 
@@ -102,6 +102,16 @@ export interface Patch {
    */
   readonly reaches: readonly [Copy, ...Copy[]];
   apply(source: string, file: string, ctx: PatchContext): PatchResult;
+}
+
+/**
+ * Whether `patch` names `file`, a path as the platform writes it. A target is written with `/`
+ * separators whatever the platform's (`Patch.target`), so the path is read with them: on Windows a
+ * `\` in a path is a separator, never part of a name. Everything that asks whether a patch is for
+ * a file asks here, so that no caller has to remember the separators.
+ */
+export function targets(patch: Pick<Patch, 'target'>, file: string): boolean {
+  return patch.target.test(file.replaceAll('\\', '/'));
 }
 
 /**

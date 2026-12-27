@@ -1,5 +1,9 @@
 import type { ArtifactLocator, ShellEncodings } from '@stayingupwind/core/artifact';
-import type { ProjectManifest, RouteSegment } from '@stayingupwind/core/manifest';
+import type {
+  PagesFallbackEntry,
+  ProjectManifest,
+  RouteSegment,
+} from '@stayingupwind/core/manifest';
 import { filterShellResponseHeaders, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 
 import { retainSafePreloads } from './manifest-preloads.ts';
@@ -84,6 +88,17 @@ function checkFiles(check: Check, files: ProjectManifest['staticFiles'] | null):
   }
 }
 
+/**
+ * A Pages Router loading shell, and the headers it is answered with: `loadingPage` makes a `Headers`
+ * of the whole map (`fallback-page.ts`), so the names have to be ones it takes, and not the values
+ * alone, as where a route's headers are filtered first.
+ */
+function checkFallback(check: Check, entry: PagesFallbackEntry): void {
+  checkPart(check, entry.shell);
+  // eslint-disable-next-line no-new, sonarjs/constructor-for-side-effects -- it throws for a name or a value no header carries
+  new Headers(entry.headers);
+}
+
 /** Cold decode only: a digest authenticates bytes, not their safety as response headers. */
 export function checkManifestContentTypes(manifest: ProjectManifest): void {
   const check = headerCheck();
@@ -106,4 +121,7 @@ export function checkManifestContentTypes(manifest: ProjectManifest): void {
     retainSafePreloads(route);
   }
   checkFiles(check, manifest.staticFiles);
+  if (manifest.pagesFallbacks !== undefined) {
+    for (const entry of Object.values(manifest.pagesFallbacks)) checkFallback(check, entry);
+  }
 }

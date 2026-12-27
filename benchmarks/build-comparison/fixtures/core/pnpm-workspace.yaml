@@ -1,0 +1,14 @@
+# This application is a project of its own, installed outside any repository.
+packages: []
+# Which dependencies may run an install script. Each of these ships its binary in a package per
+# platform and finds it there without its script, except where it says `true`.
+allowBuilds:
+  sharp: false
+# Every version is pinned by the lockfile beside this file. Next.js's own releases, and Upwind's, are
+# exempt from the cooldown on new releases, as they are in this repository's other applications.
+minimumReleaseAgeExclude:
+  - next
+  - '@next/*'
+# No implicit install before a script: OpenNext runs `next build` through `pnpm run`, inside the time
+# that is measured.
+verifyDepsBeforeRun: false

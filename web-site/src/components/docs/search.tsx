@@ -4,8 +4,9 @@ import { useRouter } from 'next/navigation';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Locale } from '@/i18n/locales.ts';
+import { track } from '@/lib/analytics/client.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
-import { search, type SearchIndex, searchTerms } from '@/lib/docs/search.ts';
+import { FALLBACK_SLUGS, search, type SearchIndex, searchTerms } from '@/lib/docs/search.ts';
 
 import { cx } from './cx.ts';
 import { Icon } from './icon.tsx';
@@ -53,11 +54,14 @@ function Highlighted({
   );
 }
 
+/** How long a query has to stand before its results count as looked at. */
+const SETTLED_MS = 1000;
+
 /**
  * Search, Cloudflare's way: a wide field in the header that opens a dialog, ⌘K or Ctrl+K or `/`
  * from anywhere, results as the reader types, the arrow keys and Enter to choose one.
  *
- * The index is one JSON file (`/docs/search-index.json`), fetched the first time the dialog opens.
+ * The dialog fetches one index on first open. Switching locales remounts it with a new index path.
  */
 export function DocsSearch({
   locale,
@@ -90,14 +94,14 @@ export function DocsSearch({
         (event.key === '/' && !typing)
       ) {
         event.preventDefault();
-        openDialog();
+        openDialog('keyboard_shortcut');
       }
     }
     addEventListener('keydown', onKey);
     return () => {
       removeEventListener('keydown', onKey);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `openDialog` reads refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openDialog reads refs and the index path fixed for this locale
   }, []);
 
   // Whether the index is loading or loaded, as a ref: the shortcut's listener is the first render's,
@@ -110,9 +114,11 @@ export function DocsSearch({
     }
     requested.current = true;
     setState({ status: 'loading' });
+    let httpStatus: number | undefined;
     fetch(indexPath)
       .then(async (response) => {
         if (!response.ok) {
+          httpStatus = response.status;
           throw new Error(`${response.status}`);
         }
         return (await response.json()) as SearchIndex;
@@ -122,6 +128,10 @@ export function DocsSearch({
           setState({ status: 'ready', index });
         },
         () => {
+          track(
+            'docs:search_index_fail',
+            httpStatus === undefined ? {} : { http_status: httpStatus },
+          );
           // A failed fetch is tried again the next time the dialog opens.
           requested.current = false;
           setState({ status: 'failed' });
@@ -129,12 +139,21 @@ export function DocsSearch({
       );
   }
 
-  function openDialog(): void {
+  // Whether a result was chosen since the dialog last opened: closing without one is a search that
+  // did not find what it was for (`docs:search_dialog_cancel`).
+  const chose = useRef(false);
+  // Whether the dialog is on screen: results looked at are results in an open dialog.
+  const [open, setOpen] = useState(false);
+
+  function openDialog(trigger: 'button' | 'keyboard_shortcut'): void {
     if (dialog.current?.open === true) {
       input.current?.select();
       return;
     }
     dialog.current?.showModal();
+    setOpen(true);
+    chose.current = false;
+    track('docs:search_dialog_view', { search_trigger: trigger });
     load();
     input.current?.select();
   }
@@ -145,6 +164,28 @@ export function DocsSearch({
     [state, query],
   );
 
+  // A query the reader stopped typing at with the results in front of them, once each: what was
+  // looked for, and whether anything was found for it. Closing the dialog first, or an index that
+  // arrives once it is closed, is not looking at the results: the timer goes with the dialog.
+  const lastSettled = useRef('');
+  const ready = state.status === 'ready';
+  useEffect(() => {
+    const settled = query.trim();
+    if (!open || !ready || settled === '' || settled === lastSettled.current) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      lastSettled.current = settled;
+      track('docs:search_results_view', {
+        search_query_length: settled.length,
+        search_result_count: results.length,
+      });
+    }, SETTLED_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [open, query, ready, results.length]);
+
   function hrefOf(index: number): string | undefined {
     const result = results[index];
     if (result === undefined) {
@@ -153,9 +194,19 @@ export function DocsSearch({
     return `${docsHref(locale, result.slug)}${result.id === '' ? '' : `#${result.id}`}`;
   }
 
-  function go(index: number): void {
+  function go(index: number, method: 'pointer' | 'keyboard'): void {
     const href = hrefOf(index);
-    if (href !== undefined) {
+    const result = results[index];
+    if (href !== undefined && result !== undefined) {
+      chose.current = true;
+      track('docs:search_result_click', {
+        search_query_length: query.trim().length,
+        search_result_count: results.length,
+        search_result_position: index + 1,
+        destination_path: docsHref(locale, result.slug),
+        ...(result.id === '' ? {} : { destination_hash: result.id }),
+        search_input_method: method,
+      });
       dialog.current?.close();
       router.push(href);
     }
@@ -165,10 +216,12 @@ export function DocsSearch({
     <>
       <button
         type="button"
-        onClick={openDialog}
+        onClick={() => {
+          openDialog('button');
+        }}
         aria-label={labels.label}
         aria-haspopup="dialog"
-        className="inline-flex size-9 items-center justify-center gap-ui-inline rounded-ui text-muted transition-colors hover:bg-subtle md:h-9 md:w-full md:max-w-72 md:min-w-56 md:justify-start md:border-ui md:border-control-border md:bg-bg md:px-3 md:text-ui-body"
+        className="inline-flex size-11 items-center justify-center gap-ui-inline rounded-ui transition-colors md:h-10 md:w-full md:max-w-72 md:min-w-56 md:justify-start md:border-ui md:border-control-border md:bg-bg md:px-3 md:text-ui-body md:text-muted md:hover:bg-subtle"
       >
         <Icon name="search" className="size-4.5 md:size-4" />
         <span className="hidden flex-1 truncate text-left md:inline">{labels.placeholder}</span>
@@ -179,12 +232,24 @@ export function DocsSearch({
       <dialog
         ref={dialog}
         aria-label={labels.label}
+        // Its results are links, captured as search results rather than as any other link.
+        data-track-ignore
+        onClose={() => {
+          setOpen(false);
+          const settled = query.trim();
+          if (!chose.current && settled !== '') {
+            track('docs:search_dialog_cancel', {
+              search_query_length: settled.length,
+              search_result_count: results.length,
+            });
+          }
+        }}
         onClick={(event) => {
           if (event.target === event.currentTarget) {
             event.currentTarget.close();
           }
         }}
-        className="mx-auto mt-[10vh] w-[min(40rem,calc(100vw-2rem))] max-w-none rounded-ui border-ui border-line bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/40"
+        className="mx-auto mt-[10vh] w-[min(40rem,calc(100vw-2rem))] max-w-none rounded-ui border-ui border-frame bg-bg p-0 text-fg backdrop:bg-backdrop"
       >
         <div className="flex items-center gap-ui-inline border-b-ui border-line px-ui-stack">
           <Icon name="search" className="size-4 text-muted" />
@@ -208,6 +273,11 @@ export function DocsSearch({
               setSelected(0);
             }}
             onKeyDown={(event) => {
+              // Let the IME use the arrows and Enter to select and confirm a Japanese candidate.
+              // Safari can clear isComposing before delivering the confirmation key (229).
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                return;
+              }
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 setSelected((value) => Math.min(value + 1, Math.max(results.length - 1, 0)));
@@ -220,7 +290,7 @@ export function DocsSearch({
                 dialog.current?.close();
               } else if (event.key === 'Enter') {
                 event.preventDefault();
-                go(selected);
+                go(selected, 'keyboard');
               }
             }}
             className="h-12 min-w-0 flex-1 bg-transparent text-ui-title outline-none placeholder:text-muted"
@@ -242,9 +312,24 @@ export function DocsSearch({
             <p className="p-ui-stack text-ui-body text-danger">{labels.failed}</p>
           ) : null}
           {state.status === 'ready' && terms.length > 0 && results.length === 0 ? (
-            <p className="p-ui-stack text-ui-body text-muted">
-              {labels.noResults.replace('{query}', query.trim())}
-            </p>
+            <div className="p-ui-stack text-ui-body">
+              <p className="text-muted">{labels.noResults.replace('{query}', query.trim())}</p>
+              {/* Where the answer most often is, so that nothing found is not the end of the search. */}
+              <ul className="mt-3 space-y-2 font-medium">
+                {state.index.pages
+                  .filter((page) => FALLBACK_SLUGS.includes(page.slug))
+                  .map((page) => (
+                    <li key={page.slug}>
+                      <a
+                        href={docsHref(locale, page.slug)}
+                        className="underline underline-offset-4 hover:no-underline"
+                      >
+                        {page.title}
+                      </a>
+                    </li>
+                  ))}
+              </ul>
+            </div>
           ) : null}
           {terms.length === 0 ? (
             <p className="p-ui-stack text-ui-caption text-muted">{labels.hint}</p>
@@ -261,7 +346,7 @@ export function DocsSearch({
                   href={hrefOf(index)}
                   onClick={(event) => {
                     event.preventDefault();
-                    go(index);
+                    go(index, 'pointer');
                   }}
                   onMouseMove={() => {
                     setSelected(index);

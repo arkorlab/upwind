@@ -5,9 +5,11 @@ import {
   type AccountScope,
   createWorker,
   getScriptSubdomain,
+  listDeployments,
   listVersions,
   type ScriptSubdomain,
   setScriptSubdomain,
+  type WorkerDeployment,
   type WorkerVersion,
 } from './cloudflare/workers.ts';
 
@@ -31,6 +33,15 @@ export const UNREACHED: ScriptSubdomain = { enabled: false, previews_enabled: fa
 
 const encoder = new TextEncoder();
 const TAG_DIGITS = 16;
+/** How long an upload is given to be in the list of its Worker's deployments, and how often it is read. */
+const LISTED_WAIT_MS = 30_000;
+const LISTED_POLL_MS = 1000;
+
+function waitFor(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
 /** The form that uploads a shipped Worker. */
 export function shippedForm(
@@ -91,5 +102,35 @@ export async function holdReach(
   const now = await getScriptSubdomain(scope, name);
   if (now?.enabled !== reach.enabled || now.previews_enabled !== reach.previews_enabled) {
     await setScriptSubdomain(scope, name, reach);
+  }
+}
+
+/** What the wait for a deployment to be listed goes by; the process's own clock where not given. */
+export interface ListedWait {
+  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+  readonly now?: (() => number) | undefined;
+}
+
+/**
+ * A Worker's live deployment, read after an upload that made one.
+ *
+ * Cloudflare can take an upload and still list no deployment of the Worker right after it: a first
+ * `upwind deploy` then stopped with its site uploaded and nothing wrong. So a list with none is read
+ * again for a while. Nothing where it still has none.
+ */
+export async function deploymentAfterUpload(
+  scope: AccountScope,
+  name: string,
+  wait: ListedWait,
+): Promise<WorkerDeployment | undefined> {
+  const sleep = wait.sleep ?? waitFor;
+  const now = wait.now ?? Date.now;
+  const until = now() + LISTED_WAIT_MS;
+  for (;;) {
+    const [live] = (await listDeployments(scope, name)) ?? [];
+    if (live !== undefined || now() >= until) {
+      return live;
+    }
+    await sleep(LISTED_POLL_MS);
   }
 }

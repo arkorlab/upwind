@@ -68,6 +68,11 @@ on:
 
 permissions: {}
 
+env:
+  # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
+  # `create-upwind` reports no telemetry from here (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
 jobs:
   verify:
     # Trust in a release starts here, and this job holds no `id-token`: nothing it can be made to do

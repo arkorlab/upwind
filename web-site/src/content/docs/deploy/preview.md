@@ -4,13 +4,12 @@ description: Serve the `.arkor/` build on your machine the way a deployment serv
 sidebar: Preview
 ---
 
-`upwind preview` serves the build that `upwind build` left in `.arkor/`, on your machine, the way a deployment serves it: the edge in front, the runtime cache behind it, the Worker a Function reads the files its build left out of it from, and the build's Functions — all under one Miniflare, in Cloudflare's own `workerd` runtime. It is to `upwind build` what `next start` is to `next build`: it builds nothing and deploys nothing. Use it to see a production build before you deploy, and `upwind preview --check` to test one in CI.
+`upwind preview` shows you a deployment before you make it. It serves the build in `.arkor/` on your machine, in `workerd`, Cloudflare's own runtime, with the same edge, runtime cache and Functions a deployment has. `upwind preview --check` asks the build's routes, files and Functions once and exits, which makes it the test step of your CI. Neither needs a Cloudflare account.
 
 ## Before you begin
 
 - **Node.js 24.10 or later.**
-- **A build.** Run `upwind build` (or `upwind deploy --build-only`) first. A preview serves what is in `.arkor/` and never builds.
-- **No account and no credentials.** A preview reaches no Cloudflare account. `upwind` depends on Miniflare, which brings `workerd`, so there is nothing else to install.
+- **A build.** Run `upwind build` first. A preview serves what is in `.arkor/` and never builds.
 - **`upwind` and `@stayingupwind/adapter` at the same version**, as for a deploy.
 
 :::prompt{title="Preview the production build locally" description="Paste into a coding agent in your project."}
@@ -46,7 +45,7 @@ Do not deploy anything and do not change the Upwind config. Report the summary l
 
 4. Stop
 
-   Press Ctrl-C. The preview lets its stack go within 10 seconds; a second Ctrl-C stops it at once. It stops the same way on `SIGHUP` and `SIGTERM`.
+   Press Ctrl-C. The preview stops within 10 seconds, and a second Ctrl-C stops it at once. `SIGHUP` and `SIGTERM` stop it the same way. So does the end of the `npx` or `pnpm exec` that started it in the background, except on Windows.
 :::
 
 `upwind preview [directory]` serves the project in the directory you name, or the current one. An app made by `create-upwind` runs it as its `preview` script.
@@ -63,9 +62,9 @@ A preview starts the same pieces a deployment has, from the same `.arkor/`:
 | The Functions                       | One Worker each                     | One Worker each, under Miniflare                     |
 | Storage in `deploy.storage`         | D1, KV and R2 on the account        | Stores of the preview's own, **empty**               |
 | Cloudflare Images (`deploy.images`) | The `IMAGES` binding                | Miniflare's Images binding                           |
-| Native Cloudflare Workflows         | Not deployed by `upwind deploy` yet | Run from the build, with their own execution Workers |
+| Native Cloudflare Workflows         | Not deployed by `upwind deploy`     | Run from the build, with their own execution Workers |
 
-Because the edge, the cache and the Functions are the deployed code under `workerd`, a page that misbehaves here — a cache miss where you expected a hit, a header the edge drops, a Function that fails in a Worker — will very likely misbehave the same way when deployed. That is the point of previewing.
+The edge, the cache and the Functions are the deployed code under `workerd`. A cache miss where you expected a hit, a header the edge drops, a Function that fails in a Worker: you see it here, before a visitor does.
 
 ## The `deploy` settings a preview reads
 
@@ -76,8 +75,9 @@ A preview reads your project's `deploy` section the way a deploy reads it, so it
 | `secrets`                            | Each name is read from the environment, as a deploy reads it, and refused where a deploy would refuse it. A name nothing sets stops the preview.                                         |
 | `cspNonce`                           | The edge mints nonces as a deployed edge does.                                                                                                                                           |
 | `hostnames`                          | Treated as the site's own: a Function that asks its own site by one of these hostnames reaches the preview, not your deployment.                                                         |
-| `checks`                             | Each path is asked once the preview serves. A failing one is warned of: `<failure>, which a deploy would not switch to`.                                                                 |
+| `checks`                             | Each path is asked once the preview serves, and judged as a deploy judges it, `expect` included. A failing one is warned of: `<failure>, which a deploy would not switch to`.            |
 | `storage`                            | Each store is bound under its name, as a D1 database, KV namespace or R2 bucket of the preview's own — empty when it starts, gone when it stops.                                         |
+| `bindings`                           | Not bound: a preview reaches no account, and puts nothing in their place. It warns that they are bound only once deployed.                                                               |
 | `images`                             | The edge transforms `next/image` requests with Miniflare's Images binding: the same widths and formats, encoded by Miniflare's own encoder. Without it, images are answered as they are. |
 | `name`, `workersDev`, `keep`, `logs` | Not read: a preview reaches no account. Whether a deploy would take the project is `upwind deploy --dry-run`'s to say.                                                                   |
 
@@ -93,7 +93,7 @@ pnpm exec upwind preview --env-file .env.local
 
 `--env-file` adds every variable in the file, as for a deploy; repeat it for several files, a later one winning. A name in `deploy.secrets` that the environment sets wins over the files. `PORT` among the secrets is ignored with a warning: the Functions are given the port the preview serves on.
 
-Cloudflare credentials (`CLOUDFLARE_API_TOKEN` and the rest) are removed from the preview's environment before your config runs, as for a deploy, and an env file that sets one is refused. As for a deploy, that is [a reduction, not a boundary](/docs/deploy/cloudflare#what-happens-to-your-credentials): a preview needs no token, so run it where none is set.
+Cloudflare credentials (`CLOUDFLARE_API_TOKEN` and the rest) are removed from the preview's environment before your config runs, as for a deploy, and an env file that sets one is refused. A preview needs no token: run it where none is set.
 
 ### Storage
 
@@ -103,18 +103,22 @@ A preview's storage is **its own and empty**, as a new deployment's is. It does 
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
+**A database of your own**, such as PostgreSQL, is reached from your machine: a driver connects to the database its connection string names, one on `localhost` included. A deployed Function takes the address of a database [on the network](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting).
+
 ## Flags
 
 | Flag                  | Default                                             | What it does                                                                              |
 | --------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `-p`, `--port <port>` | `$PORT`, else `3000`; with `--check`, any free port | The port to listen on. `0` takes any free port. A whole number from 0 to 65535.           |
 | `--check`             | off                                                 | Ask the build once and stop, instead of serving. See [Check a build](#check-a-build).     |
+| `--json`              | off                                                 | With `--check`: print one JSON result on stdout, and everything else on stderr.           |
 | `--crons`             | off                                                 | Fire the build's cron jobs on their schedules while serving. See [Cron jobs](#cron-jobs). |
 | `--env-file <file>`   | none                                                | Give the Functions every variable in the file, as secrets. May repeat.                    |
-| `-h`, `--help`        |                                                     | Print the usage.                                                                          |
+| `-h`, `--help`        |                                                     | Print the help of `upwind preview`, with the flags most runs need.                        |
+| `--help-all`          |                                                     | Print the same help with every flag.                                                      |
 | `-v`, `--version`     |                                                     | Print Upwind's version.                                                                   |
 
-`--check` and `--crons` cannot be combined: `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`.
+`--check` and `--crons` cannot be combined: `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`. `--json` needs `--check`: `--json prints the result of a check, and a preview that serves has none: give --check with it`.
 
 ### Where it listens
 
@@ -133,19 +137,47 @@ An empty `PORT` names no port. A value that is not a whole number from 0 to 6553
 ::pm{type="exec" cmd="upwind preview --check"}
 
 ```console nocopy
-upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 42 of 42 answered as deployed; 1 of 1 deploy.checks answered
+upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 24 of 24 answered as deployed; 1 of 1 deploy.checks answered
+  the build's routes, files and Functions: 24 requests judged — 24 passed, 0 failed; 0 not judged, as the application's own to answer
+  deploy.checks: / 200, expected below 500 — passed
+  what the build lists was asked, in 1 s; no link was followed
 ```
 
-It asks two things:
+It asks three things:
 
 1. **The whole build**, as a deployment's edge has to answer it: every prerendered route, every file of the build, and every app Function. A path that cannot be judged is printed as `<path>: not judged, <reason>` and does not fail the check.
-2. **Each of `deploy.checks`**, as a deploy asks it before it switches: a path fails when it is answered with a 5xx, when the edge says it has no deployment, or when nothing answers within 15 seconds. Redirects are not followed; a 3xx or 4xx passes.
+2. **Each of `deploy.checks`**, as a deploy asks it before it switches: a path fails when it is answered with a 5xx, when the edge says it has no deployment, or when nothing answers within 15 seconds. Redirects are not followed; a 3xx or 4xx passes. A check written as `{ path, expect }` also fails on a status it does not list.
+3. **Whether each Route Handler loads.** `next build` loads your handlers on Node.js, so one that uses a package Workers cannot run builds, and then answers 500 to every request. The check sends each an `OPTIONS` request. Next.js answers it once the handler's code has loaded, without running your `GET` or `POST`; an `OPTIONS` the file exports does run. A 5xx fails the check, with the error that was logged. A handler that throws as it loads because a variable is missing fails too: give it the variable in `deploy.secrets` or with `--env-file`. In a project with `deploy.bindings`, which a preview does not bind, that handler is not judged instead.
 
-Each failure is printed with its path and reason, then the summary line. If the stack itself could not finish the check, it prints `<deployment>: the check could not finish: …` and exits 1.
+Each failure is printed with its path and reason, then the summary. If the stack itself could not finish the check, it prints `<deployment>: the check could not finish: …`. Either way it exits 1, and ends with [a summary of the failure](/docs/reference/cli#global-behaviour) you can paste into an issue.
+
+**While it runs**, the check shows on stderr which phase it is in and how long it has taken: reading the build, starting the stack, asking `deploy.checks`, then the build's routes, files and Functions with how many requests have been judged so far. On a terminal this is one line redrawn in place. In CI, a pipe or a file, it prints one line per phase and one every 30 seconds in a long phase, with no control characters.
+
+**When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks what the build lists: its routes, files and Functions, and some routes again as a browser would ask them. It does not crawl the site or follow links. A page or a handler that runs for each request it names, for you to [add to the check](#add-your-dynamic-pages), or to ask for once with [`upwind inspect`](/docs/reference/cli#upwind-inspect).
+
+**How it asks.** It asks as one visitor, up to eight pages or files at a time. Each page is asked for again as a browser asks for it, and for the parts the client router fetches; each file, for a range of it and on its entity tag.
+
+**`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. `warnings` has the [warnings](#warnings) as an array, and `notAsked` the pages and handlers that run for each request, each with its `path` and a `reason`. The progress and every other line go to stderr.
+
+**After a failed build.** When `upwind build` fails before it writes anything, as on an error in the app's code, `.arkor/` keeps the build before it. `--check` and `upwind inspect` then stop with exit code `1` and ask for a new build, rather than report on the old one. A serving preview still serves it, with a warning.
 
 :::tip
 `--check` serves nothing to a browser and listens on a free port, so it can run next to a dev server or another preview. Give `--port` only if your CI needs a fixed one.
 :::
+
+### Add your dynamic pages
+
+A page that runs for each request has no address in the build. Name one real address of each that matters in `deploy.checks`. Every check then asks it, and so does every deploy before it switches the traffic. It fails on a status you do not list:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    checks: ['/', { path: '/products/blue-shirt', expect: [200] }],
+  },
+};
+```
+
+A check judges the status, so read those pages once in the preview too. Signing in with your real provider, a value after it is revalidated, and [`upwind rollback`](/docs/deploy/deployments) are for a first deployment to show you, before your domain points at it.
 
 ## Cron jobs
 
@@ -179,40 +211,39 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 
 A preview says what it would serve differently from your project, instead of leaving you to find out:
 
-| Warning                                                                                                                                 | Meaning                                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `` the build is older than N files of the project (…), and serves them as they were before; build it again with `upwind build` ``       | Files under the project — sources, config, an `.env` file, a lockfile — changed after `.arkor/bundle.json` was written. Up to three are named. `node_modules`, `.next`, `.upwind`, `.git` and other written directories are not counted. |
-| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` `` | The build was made by an older Upwind or a plain `next build`. Build again with this Upwind.                                                                                                                                             |
-| `the storage deploy.storage names — … — is bound to stores of the preview's own…`                                                       | Storage starts empty.                                                                                                                                                                                                                    |
-| `the build declares N cron jobs, which a preview fires only with --crons`                                                               | See [Cron jobs](#cron-jobs).                                                                                                                                                                                                             |
-| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`       | Sign-in will refuse to answer unless your auth configuration names its secret. Set one of them in the environment or an env file.                                                                                                        |
-| `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                            | Remove `PORT` from the secrets.                                                                                                                                                                                                          |
+| Warning                                                                                                                                                       | Meaning                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` the build is older than N files of the project (…), and serves them as they were before; build it again with `upwind build` ``                             | Files under the project — sources, config, an `.env` file, a lockfile — changed after `.arkor/bundle.json` was written. Up to three are named. `node_modules`, `.next`, `.upwind`, `.git` and other written directories are not counted. |
+| `` the <name> Function was built without the runtime cache's host, so every cache read is a miss; build it again with `upwind build` ``                       | The build was made by an older Upwind or a plain `next build`. Build again with this Upwind.                                                                                                                                             |
+| `the storage deploy.storage names — … — is bound to stores of the preview's own…`                                                                             | Storage starts empty.                                                                                                                                                                                                                    |
+| `deploy.bindings — … — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here` | Test the code that reads them on a deployment.                                                                                                                                                                                           |
+| `the build declares N cron jobs, which a preview fires only with --crons`                                                                                     | See [Cron jobs](#cron-jobs).                                                                                                                                                                                                             |
+| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | Sign-in will refuse to answer unless your auth configuration names its secret. Set one of them in the environment or an env file.                                                                                                        |
+| `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | Remove `PORT` from the secrets.                                                                                                                                                                                                          |
 
 ## How a preview differs from a deployment
 
-- **Storage is empty and temporary.** Nothing persists across runs.
-- **One machine, the loopback only.** No `workers.dev`, no custom domain, no Cloudflare edge network or Cache in front.
-- **No checks before serving.** A deploy switches only after the checks pass; a preview serves at once and warns of failing checks.
-- **Cron jobs fire only with `--crons`**, and from your machine's clock.
-- **Native Cloudflare Workflows run**, from the build's artifacts, with their own execution Workers and the project's declared KV, R2 and D1 stores; their state lasts until the preview stops. `upwind deploy` does not deploy them yet.
-- **Route gates are not bound.** Requests to routes behind a gate are answered that the gate is unavailable.
-- **No account checks.** A preview does not check what a deploy checks against Cloudflare's limits and your account — a Function's size, the variables per Function, the Workers on the account, the project's name. Run `upwind deploy --dry-run` for those.
+- **Storage starts empty**, and is gone when the preview stops.
+- **`deploy.bindings` are not bound**, since a preview reaches no account.
+- **It is one machine, on the loopback only**, with no domain and no Cloudflare network in front.
+- **Cron jobs fire only with `--crons`**, from your machine's clock.
+- **Native Cloudflare Workflows run**, with their own execution Workers and the project's KV, R2 and D1 stores. Their state lasts until the preview stops.
+- **Your account and Cloudflare's limits are for `upwind deploy --dry-run` to check:** a Function's size, the variables per Function, the Workers on the account, the project's name.
 
 ## Troubleshooting
 
-| Message                                                                                                              | What to do                                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `preview`; the commands are `dev` and `build` ``                                                   | The installed `upwind` predates `upwind preview`. Update `upwind` and `@stayingupwind/adapter` together, to the same version. |
-| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | Build first.                                                                                                                  |
-| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | The build is from another version of the adapter. Build again.                                                                |
-| `something answers on port N already; serve on another with --port`                                                  | Stop what holds the port, or pass `--port`.                                                                                   |
-| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | Set `X`, or pass an env file that sets it.                                                                                    |
-| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | Builds that use the Workflow SDK cannot be previewed yet.                                                                     |
-| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | Builds with Durable Objects of their own cannot be previewed yet. Use `upwind dev`.                                           |
-| `Native-dependent Functions require a Container-capable host…`                                                       | The build has a Function that needs a Container. A preview cannot serve it.                                                   |
-| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | Use `upwind` and `@stayingupwind/adapter` from the same release or checkout.                                                  |
-| A page shows old content                                                                                             | A preview serves the last build. Run the build again; the staleness warning names changed files.                              |
-| A page fails with a storage SDK error that it found no storage                                                       | A preview binds only the storage `deploy.storage` names. Add the store there.                                                 |
+| Message                                                                                                              | What to do                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | Build first.                                                                                     |
+| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | The build is from another version of the adapter. Build again.                                   |
+| `something answers on port N already; serve on another with --port`                                                  | Stop what holds the port, or pass `--port`.                                                      |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | Set `X`, or pass an env file that sets it.                                                       |
+| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | Run the app with `upwind dev`, which runs its workflows.                                         |
+| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | Run the app with `upwind dev`, which runs its Durable Objects.                                   |
+| `Native-dependent Functions require a Container-capable host…`                                                       | The build has a Function that needs a Container. A preview cannot serve it.                      |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | Use `upwind` and `@stayingupwind/adapter` from the same release or checkout.                     |
+| A page shows old content                                                                                             | A preview serves the last build. Run the build again; the staleness warning names changed files. |
+| A page fails with a storage SDK error that it found no storage                                                       | A preview binds only the storage `deploy.storage` names. Add the store there.                    |
 
 ## Related
 

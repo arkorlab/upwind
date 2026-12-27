@@ -81,8 +81,8 @@ describe('the final RSC rewritten path after middleware', () => {
       expect(response.headers.get(REWRITTEN_PATH)).toBe(FINAL_PATH);
       expect(response.headers.get('x-ordinary')).toBe('middleware');
       expect(response.headers.getSetCookie()).toStrictEqual([
-        'origin=1; Path=/',
         'middleware=1; Path=/',
+        'origin=1; Path=/',
       ]);
       expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(BODY);
     },

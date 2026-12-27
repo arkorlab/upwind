@@ -152,6 +152,35 @@ describe('a trusted pack-reader rollout applied to an immutable bundle', () => {
     );
   });
 
+  it('includes the Go Proxy guest in the inventory and requires its approval', () => {
+    const value = bundle();
+    value.functions.goProxy = spec('8');
+
+    expect(scopePackReadersOf(value, approval())).toBeUndefined();
+
+    const approved = approval();
+    approved.functions.push({
+      mainModuleSha256: '8'.repeat(64),
+      hostIdentity: 'reviewed-first-party-host',
+      hostModuleSha256: 'f'.repeat(64),
+    });
+    const proof = scopePackReadersOf(value, approved);
+
+    expect(proof?.consumers.map((consumer) => consumer.name)).toStrictEqual([
+      'app',
+      'split:app-2',
+      'middleware',
+      'goProxy',
+      'workflow',
+      'durable-object:state',
+      'cloudflare-workflow:jobs',
+    ]);
+    expect(proof?.consumers.find((consumer) => consumer.name === 'goProxy')).toMatchObject({
+      mainModule: 'index.mjs',
+      mainModuleSha256: '8'.repeat(64),
+    });
+  });
+
   it('binds the inlined reader while allowing separate application bytes to change', () => {
     const value = bundle();
     value.functions.app.modules.push({

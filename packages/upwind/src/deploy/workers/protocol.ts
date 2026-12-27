@@ -27,6 +27,15 @@ export const AGENT_PATHS = {
  */
 export const METADATA_HEADER = 'x-upwind-metadata';
 
+/**
+ * On every answer of the agent's own. One without it is Cloudflare's, given in the agent's place:
+ * most often where the agent just uploaded is not there yet, by a 404 or a 500.
+ */
+export const AGENT_HEADER = 'x-upwind-agent';
+
+/** On every request a call to the agent is made of, the same: which of them are one call. */
+export const AGENT_CALL_HEADER = 'x-upwind-call';
+
 /** The shortest key the agent will hold: shorter, and it answers nothing. */
 export const AGENT_KEY_MIN_LENGTH = 32;
 

@@ -3,6 +3,8 @@ import {
   INVALIDATED_REVISION_HEADER,
   INVALIDATED_TAGS_HEADER,
   MISDIRECTED_STATUS,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -62,6 +64,57 @@ describe('action passthrough lifetime through invalidation receipt', () => {
     ]);
     expect((await response).headers.has(INVALIDATED_TAGS_HEADER)).toBe(false);
     expect(test.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * An Action that calls `revalidateTag('posts', 'max')`: what it reached is stale, not expired. Its
+   * receipt is taken in like any other, and the record this isolate held as fresh is let go of —
+   * but the next GET is the Function's to serve stale, where an at-once receipt has it regenerated
+   * in the foreground.
+   */
+  it('takes in a window an Action gave as a window, after it loses its client', async () => {
+    const test = await mutationLifetimeFixture();
+    const canceled = new AbortController();
+    const headers = Promise.withResolvers<Response>();
+    const accepted = Promise.withResolvers<undefined>();
+
+    test.dispatch.mockImplementation(async (_script, request) => {
+      await request.text();
+      accepted.resolve(undefined);
+      return headers.promise;
+    });
+
+    const response = test.serve(
+      new Request('https://app.test/', {
+        method: 'POST',
+        body: 'complete mutation body',
+        headers: { 'next-action': 'fixture-action' },
+        signal: canceled.signal,
+      }),
+    );
+    await accepted.promise;
+    canceled.abort();
+
+    headers.resolve(
+      new Response('updated', {
+        headers: { [WINDOWED_TAGS_HEADER]: 'posts', [WINDOWED_REVISION_HEADER]: '7' },
+      }),
+    );
+    await Promise.all(test.held);
+
+    expect(test.memory.invalidations.of(SCOPE)).toStrictEqual({
+      tags: new Map(),
+      every: undefined,
+      stale: new Map([['posts', 7]]),
+    });
+    expect(test.memory.generations.get(test.recordKey)).toBeUndefined();
+    expect(test.selection()).toMatchObject({ kind: 'passthrough', reason: 'invalidated' });
+    expect(test.unrelated()).toStrictEqual([
+      { decision: 'serve', unchanged: true },
+      { decision: 'serve', unchanged: true },
+    ]);
+    expect((await response).headers.has(WINDOWED_TAGS_HEADER)).toBe(false);
+    expect((await response).headers.has(WINDOWED_REVISION_HEADER)).toBe(false);
   });
 
   it.each([

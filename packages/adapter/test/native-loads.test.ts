@@ -146,6 +146,50 @@ describe('retained native capability proof', () => {
     },
   );
 
+  it('does not parse a chunk for markers when no trace offers a binary to mark', async () => {
+    const traces = [{ id: '/plain', assets: { entry } }];
+    const { chunk } = await bundled('module.exports = 42;\n', traces);
+    const proof = nativeLoadsPlugin(traces);
+
+    // Nothing wrote a marker, and the chunk spells none: there is nothing a parse could find, and
+    // text that would not parse shows that none was attempted.
+    await expect(
+      proof.retained({ ...chunk, code: 'this is not (a program' }),
+    ).resolves.toStrictEqual([]);
+  });
+
+  it('asks the text of a chunk that names a binary before it parses the chunk', async () => {
+    const addon = path.join(directory, 'traced.node');
+    await writeFile(addon, new Uint8Array([0, 1, 2]));
+    const traces = [{ id: '/og', assets: { entry, addon } }];
+    const { chunk } = await bundled('module.exports = 42;\n', traces);
+    const proof = nativeLoadsPlugin(traces);
+    const runtime = 'var{workerData}=require("worker_threads");module.exports=workerData;';
+
+    // The entry owns the binary its trace lists, so the chunk is audited for a Worker: one line
+    // of Turbopack's runtime answers that, and what follows it would not parse.
+    await expect(
+      proof.retained({ ...chunk, code: `${runtime}this is not (a program` }),
+    ).resolves.toStrictEqual([]);
+    // A chunk that keeps the module is parsed and judged as it always was.
+    await expect(
+      proof.retained({ ...chunk, code: 'var t=require("worker_threads");this is not (a program' }),
+    ).rejects.toThrow(/./u);
+  });
+
+  it('still refuses a marker the application spelled where no trace offers a binary', async () => {
+    const traces = [{ id: '/plain', assets: { entry } }];
+    const { chunk } = await bundled('module.exports = 42;\n', traces);
+    const proof = nativeLoadsPlugin(traces);
+
+    await expect(
+      proof.retained({ ...chunk, code: 'exports.forged = __UPWIND_NATIVE_CAPABILITY__("0");' }),
+    ).rejects.toThrow('unrecognized native capability marker');
+    await expect(
+      proof.retained({ ...chunk, code: 'exports.forged = __UPWIND_NATIVE_WORKER_CHILD__("0");' }),
+    ).rejects.toThrow('Unrecognized native child marker');
+  });
+
   it('leaves a guarded node-gyp-build fallback untouched when no trace names a native binary', async () => {
     const loader = path.join(directory, 'node_modules/node-gyp-build');
     await mkdir(loader, { recursive: true });
@@ -297,7 +341,7 @@ describe('retained native capability proof', () => {
   });
 
   // Each release's fixture as it publishes it: 16.5.0 reworded the stand-in's missing-binary error,
-  // and 16.5.1 and 16.5.2 publish 16.5.0's.
+  // and 16.5.1 to 16.5.3 publish 16.5.0's.
   const fixtureBindings = [
     ['16.4', 'fd4a2e414af0b19ae18ef43baed3eaa37a918db5'],
     ['16.5', 'd8b0867382e70b5f2e9e6b279e1c403138f0e801'],

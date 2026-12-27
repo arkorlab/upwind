@@ -10,6 +10,8 @@ import {
   MIDDLEWARE_SET_COOKIE_HEADER,
   type MiddlewareResult,
   ORIGINAL_URL_HEADER,
+  WINDOWED_REVISION_HEADER,
+  WINDOWED_TAGS_HEADER,
 } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
@@ -22,7 +24,7 @@ import {
   unsharedUnlessPublic,
 } from '@stayingupwind/core/request';
 
-import { takeInvalidation } from '../cache/condemned.ts';
+import { takeInvalidation, takeWindowedInvalidation } from '../cache/condemned.ts';
 import type { DetachedRegeneration } from '../cache/regenerate.ts';
 import type { EdgeHost } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
@@ -32,6 +34,7 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
+import { layOwnCookiesLast } from './answer-cookies.ts';
 import {
   functionAnswerLinkLaying,
   laterHeaderRules,
@@ -225,10 +228,12 @@ export interface PassthroughInput {
    */
   readonly scopeId?: string | undefined;
   readonly manifest?: ProjectManifest | undefined;
-  /** Take a mutation's invalidations when its routing manifest is still being read. */
-  readonly observeInvalidation?:
-    | ((invalidated: { readonly value: string; readonly bound: string | null }) => void)
-    | undefined;
+  /**
+   * Take a mutation's invalidations when its routing manifest is still being read: told that the
+   * answer said some, at once or with a window, which the isolate has kept against the deployment
+   * by then.
+   */
+  readonly observeInvalidation?: (() => void) | undefined;
   readonly reason: string;
   /** The pointer's own reason, before escaping it for the diagnostic header and metric. */
   readonly pointerReason?: string | undefined;
@@ -463,10 +468,26 @@ async function answeredAgain(
   }
 }
 
-/** Keep a mutation's next navigation from seeing a generation older than its invalidation. */
+/** What a response says its request invalidated one way: the tags, and the revision beside them. */
+function invalidatedUnder(
+  response: Response,
+  tagsHeader: string,
+  revisionHeader: string,
+): { readonly value: string; readonly bound: string | null } | undefined {
+  const value = response.headers.get(tagsHeader);
+  return value === null ? undefined : { value, bound: response.headers.get(revisionHeader) };
+}
+
+/**
+ * Keep a mutation's next navigation from seeing a generation older than its invalidation: expired,
+ * where it invalidated at once (`takeInvalidation`), and stale, to be regenerated behind that
+ * navigation rather than served as the fresh record this isolate read, where it gave a window
+ * (`takeWindowedInvalidation`). A Function from before the second header says only the first.
+ */
 function takeResponseInvalidation(input: PassthroughInput, response: Response): void {
-  const value = response.headers.get(INVALIDATED_TAGS_HEADER);
-  if (value === null) {
+  const atOnce = invalidatedUnder(response, INVALIDATED_TAGS_HEADER, INVALIDATED_REVISION_HEADER);
+  const windowed = invalidatedUnder(response, WINDOWED_TAGS_HEADER, WINDOWED_REVISION_HEADER);
+  if (atOnce === undefined && windowed === undefined) {
     return;
   }
   // Without a target or manifest, the deployment id is the provisional scope, as `fetchUpstream`
@@ -475,12 +496,13 @@ function takeResponseInvalidation(input: PassthroughInput, response: Response): 
   // scope; otherwise prefer the manifest's, and let the deferred observer take a provisional
   // deployment receipt there once that lookup lands.
   const scopeId = input.scopeId ?? input.manifest?.cache?.scopeId ?? input.app?.deploymentId;
-  const invalidated = { value, bound: response.headers.get(INVALIDATED_REVISION_HEADER) };
   if (scopeId !== undefined) {
-    takeInvalidation(input.runtime.memory, scopeId, invalidated);
+    const { memory } = input.runtime;
+    if (atOnce !== undefined) takeInvalidation(memory, scopeId, atOnce);
+    if (windowed !== undefined) takeWindowedInvalidation(memory, scopeId, windowed);
   }
   if (input.manifest === undefined) {
-    input.observeInvalidation?.(invalidated);
+    input.observeInvalidation?.();
   }
 }
 
@@ -492,7 +514,8 @@ function takeResponseInvalidation(input: PassthroughInput, response: Response): 
  * them, as Next.js's router collects the two ahead of the route. Fields the Function's later
  * routing phases set keep their precedence over both (`HEADER_RULES_AFTER_HEADER`), and so do the
  * ones another origin named on an answer the Function proxied (`standingOnProxied`), as Next.js
- * sends that origin's whatever its router collected.
+ * sends that origin's whatever its router collected. The answer's own cookies go beside both, after
+ * them (`layOwnCookiesLast`).
  */
 function layAfterMiddleware(
   headers: Headers,
@@ -513,6 +536,8 @@ function layAfterMiddleware(
     ? takeLaterRuleCookies(headers, answer, judgedRules, later)
     : undefined;
   const proxied = standingOnProxied(answer, headers, later);
+  // The answer's own cookies are first until every layer is laid, and go last then.
+  let ownCookies = headers.getSetCookie().length;
   if (deferred) {
     layConfiguredOver(headers, judgedRules, answer, {
       forwarding: input.forwarding,
@@ -520,19 +545,20 @@ function layAfterMiddleware(
       standing: proxied ?? standingOverRules(later, middleware.responseHeaders),
       proxied: proxied !== undefined,
     });
+    // A rule's cookie goes after them, and a rule's Connection may take every one off.
+    ownCookies = Math.min(ownCookies, headers.getSetCookie().length);
     // A missing path here means the configured Connection options removed it. Keep that
     // removal rather than restoring a value the forwarding rules rejected.
     if (!headers.has(REWRITTEN_PATH_HEADER)) rewrittenPath = null;
   }
-  // After the Worker's own, which may repeat the middleware's cookies as Next.js writes them back
-  // (`splice/cookies.ts`): a browser keeps the last of a cookie set twice, and the middleware's is
-  // the one it meant — a `Max-Age=0` that the copy before it lost, say.
   if (proxied === undefined) {
     const added = scopedMiddlewareHeaders(middleware.responseHeaders, scope, later);
     mergeMiddlewareResponseHeaders(headers, added, functionAnswerLinkLaying(deferred, judgedRules));
   } else {
     layMiddlewareOverProxied(headers, middleware.responseHeaders, scope, proxied);
   }
+  const own = { answer, count: ownCookies, middleware, proxied: proxied !== undefined };
+  layOwnCookiesLast(headers, own, input);
   if (laterCookies !== undefined) {
     for (const cookie of laterCookies) headers.append('set-cookie', cookie);
   }

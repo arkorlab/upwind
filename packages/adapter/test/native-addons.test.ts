@@ -49,6 +49,23 @@ describe('native addon context for a rejected Function graph', () => {
     );
   });
 
+  it('shows a trace a Windows build wrote with the separators every other name is shown by', () => {
+    const original = refusedGraph();
+    const failure = nativeAddonAuditError(original, [
+      {
+        id: '/native',
+        assets: {
+          [String.raw`node_modules\native-addon\build\Release\addon.node`]: '/build/addon.node',
+        },
+      },
+    ]);
+
+    expect(failure.message).toContain(
+      '"/native": "node_modules/native-addon/build/Release/addon.node"',
+    );
+    expect(failure.message).not.toContain(String.raw`node_modules\native-addon`);
+  });
+
   it('does not confuse a build-only package or another Function with an owned native trace', () => {
     const original = refusedGraph();
     const ordinary = {

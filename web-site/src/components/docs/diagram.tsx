@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import type { Locale } from '@/i18n/locales.ts';
+
 import { cx } from './cx.ts';
 import { Icon } from './icon.tsx';
 
@@ -12,6 +14,66 @@ import { Icon } from './icon.tsx';
  * The lines between boxes are connectors — what the diagram says — not the decorative borders
  * Arkor keeps to 1px and to the edges of surfaces.
  */
+
+const labels = {
+  build: {
+    en: 'upwind build · on your machine or in CI',
+    ja: 'upwind build · 手元の環境または CI',
+  },
+  app: { en: 'Your Next.js app', ja: '開発中の Next.js アプリ' },
+  bundle: {
+    en: '.arkor/ · one directory, the deployment bundle',
+    ja: '.arkor/ · デプロイ用バンドルを 1 つのディレクトリーに集約',
+  },
+  hash: { en: 'named by content hash', ja: '内容のハッシュで命名' },
+  code: { en: 'your code', ja: 'アプリのコード' },
+  proxy: { en: 'when there is a proxy.ts', ja: 'proxy.ts がある場合' },
+  upload: {
+    en: 'uploaded by upwind deploy, or taken by a host',
+    ja: 'upwind deploy でアップロード、またはホストに引き渡し',
+  },
+  host: { en: 'A host, at request time', ja: 'リクエストを受けたホスト' },
+  edge: { en: 'edge', ja: 'エッジ' },
+  storage: { en: 'storage', ja: 'ストレージ' },
+  staticFiles: {
+    en: 'static files · prerendered shells',
+    ja: '静的ファイル・プリレンダリング済みのシェル',
+  },
+  rendering: { en: 'rendering · PPR resume', ja: 'レンダリング・PPR の再開' },
+  request: { en: 'A request arrives', ja: 'リクエストの受信' },
+  browser: { en: 'Browser', ja: 'ブラウザー' },
+  routes: { en: "reads bundle.json's routes", ja: 'bundle.json のルートを読み取る' },
+  middleware: { en: '1 · Middleware, if any', ja: '1 · ミドルウェアがある場合' },
+  redirect: { en: 'redirect · rewrite · answer', ja: 'リダイレクト・書き換え・応答' },
+  file: { en: '2 · A file or a prerender', ja: '2 · ファイルまたはプリレンダリング結果' },
+  cachedObject: { en: 'static file, shell, ISR entry', ja: '静的ファイル、シェル、ISR エントリー' },
+  dynamic: { en: '3 · Anything dynamic', ja: '3 · 動的な処理' },
+  headers: { en: 'x-arkor-* headers', ja: 'x-arkor-* ヘッダー' },
+  readWrite: { en: 'the app Function reads and writes', ja: 'app Function が読み書き' },
+  bindings: {
+    en: 'Bindings, through @stayingupwind/sdk',
+    ja: '@stayingupwind/sdk 経由で使うバインディング',
+  },
+  dev: { en: 'upwind dev · one port', ja: 'upwind dev · 1 つのポート' },
+  frontDoor: { en: 'front door', ja: 'フロントドア' },
+  health: { en: 'status and health', ja: '実行状況とヘルスチェック' },
+  status: { en: 'answered by the front door', ja: 'フロントドアが応答' },
+  otherRequests: { en: 'everything else', ja: 'その他のリクエスト' },
+  tools: { en: 'Turbopack, HMR, error overlay', ja: 'Turbopack、HMR、エラーオーバーレイ' },
+  devServer: { en: 'your Next.js dev server', ja: 'プロジェクトの Next.js 開発サーバー' },
+  readStorage: {
+    en: 'your code reads storage through @stayingupwind/sdk',
+    ja: 'アプリが @stayingupwind/sdk 経由でストレージを読み取る',
+  },
+  state: {
+    en: '.upwind/ · local state, kept between runs',
+    ja: '.upwind/ · 再起動後も残るローカルの状態',
+  },
+} satisfies Record<string, Record<Locale, string>>;
+
+interface DrawingProps {
+  readonly locale: Locale;
+}
 
 function Node({
   children,
@@ -86,11 +148,11 @@ function Branch({
   );
 }
 
-function Architecture(): ReactNode {
+function Architecture({ locale }: DrawingProps): ReactNode {
   return (
     <>
-      <Panel title="upwind build · on your machine or in CI">
-        <Node>Your Next.js app</Node>
+      <Panel title={labels.build[locale]}>
+        <Node>{labels.app[locale]}</Node>
         <Right />
         <Node>next build</Node>
         <Right />
@@ -99,27 +161,27 @@ function Architecture(): ReactNode {
         </Node>
       </Panel>
       <Down />
-      <Panel title=".arkor/ · one directory, the deployment bundle">
+      <Panel title={labels.bundle[locale]}>
         <Node>bundle.json</Node>
-        <Node note="named by content hash">blobs</Node>
-        <Node note="your code">app Function</Node>
-        <Node note="when there is a proxy.ts">middleware Function</Node>
+        <Node note={labels.hash[locale]}>blobs</Node>
+        <Node note={labels.code[locale]}>app Function</Node>
+        <Node note={labels.proxy[locale]}>middleware Function</Node>
       </Panel>
-      <Down label="uploaded by upwind deploy, or taken by a host" />
+      <Down label={labels.upload[locale]} />
       <div className="rounded-ui border-ui border-line bg-surface p-ui-stack">
         <p className="mb-ui-related text-ui-caption font-medium text-muted">
-          A host, at request time
+          {labels.host[locale]}
         </p>
         <div className="flex flex-wrap items-start gap-ui-stack">
-          <Node strong>edge</Node>
+          <Node strong>{labels.edge[locale]}</Node>
           <div className="flex min-w-0 flex-col gap-ui-inline">
-            <Branch label="static files · prerendered shells">
-              <Node>storage</Node>
+            <Branch label={labels.staticFiles[locale]}>
+              <Node>{labels.storage[locale]}</Node>
             </Branch>
             <Branch label="proxy.ts">
               <Node>middleware Function</Node>
             </Branch>
-            <Branch label="rendering · PPR resume">
+            <Branch label={labels.rendering[locale]}>
               <Node>app Function</Node>
             </Branch>
           </div>
@@ -129,30 +191,30 @@ function Architecture(): ReactNode {
   );
 }
 
-function Request(): ReactNode {
+function Request({ locale }: DrawingProps): ReactNode {
   return (
     <>
-      <Panel title="A request arrives">
-        <Node>Browser</Node>
+      <Panel title={labels.request[locale]}>
+        <Node>{labels.browser[locale]}</Node>
         <Right />
-        <Node strong note="reads bundle.json's routes">
-          edge
+        <Node strong note={labels.routes[locale]}>
+          {labels.edge[locale]}
         </Node>
       </Panel>
       <Down />
       <div className="grid gap-ui-stack sm:grid-cols-3">
-        <Panel title="1 · Middleware, if any">
-          <Node note="redirect · rewrite · answer">middleware Function</Node>
+        <Panel title={labels.middleware[locale]}>
+          <Node note={labels.redirect[locale]}>middleware Function</Node>
         </Panel>
-        <Panel title="2 · A file or a prerender">
-          <Node note="static file, shell, ISR entry">storage</Node>
+        <Panel title={labels.file[locale]}>
+          <Node note={labels.cachedObject[locale]}>{labels.storage[locale]}</Node>
         </Panel>
-        <Panel title="3 · Anything dynamic">
-          <Node note="x-arkor-* headers">app Function</Node>
+        <Panel title={labels.dynamic[locale]}>
+          <Node note={labels.headers[locale]}>app Function</Node>
         </Panel>
       </div>
-      <Down label="the app Function reads and writes" />
-      <Panel title="Bindings, through @stayingupwind/sdk">
+      <Down label={labels.readWrite[locale]} />
+      <Panel title={labels.bindings[locale]}>
         <Node note="D1">db</Node>
         <Node note="Workers KV">kv</Node>
         <Node note="R2">blob</Node>
@@ -163,27 +225,27 @@ function Request(): ReactNode {
   );
 }
 
-function Development(): ReactNode {
+function Development({ locale }: DrawingProps): ReactNode {
   return (
     <>
-      <Panel title="upwind dev · one port">
-        <Node>Browser</Node>
+      <Panel title={labels.dev[locale]}>
+        <Node>{labels.browser[locale]}</Node>
         <Right />
         <Node strong note="localhost:3000">
-          front door
+          {labels.frontDoor[locale]}
         </Node>
       </Panel>
       <Down />
       <div className="grid gap-ui-stack sm:grid-cols-2">
         <Panel title="/__upwind/*">
-          <Node note="status and health">answered by the front door</Node>
+          <Node note={labels.health[locale]}>{labels.status[locale]}</Node>
         </Panel>
-        <Panel title="everything else">
-          <Node note="Turbopack, HMR, error overlay">your Next.js dev server</Node>
+        <Panel title={labels.otherRequests[locale]}>
+          <Node note={labels.tools[locale]}>{labels.devServer[locale]}</Node>
         </Panel>
       </div>
-      <Down label="your code reads storage through @stayingupwind/sdk" />
-      <Panel title=".upwind/ · local state, kept between runs">
+      <Down label={labels.readStorage[locale]} />
+      <Panel title={labels.state[locale]}>
         <Node note="D1">db</Node>
         <Node note="KV">kv</Node>
         <Node note="R2">blob</Node>
@@ -193,7 +255,7 @@ function Development(): ReactNode {
   );
 }
 
-const DIAGRAMS: Record<string, () => ReactNode> = {
+const DIAGRAMS: Record<string, (props: DrawingProps) => ReactNode> = {
   architecture: Architecture,
   request: Request,
   development: Development,
@@ -201,7 +263,15 @@ const DIAGRAMS: Record<string, () => ReactNode> = {
 
 export const DIAGRAM_NAMES: readonly string[] = Object.keys(DIAGRAMS);
 
-export function Diagram({ name, alt }: { readonly name: string; readonly alt: string }): ReactNode {
+export function Diagram({
+  locale,
+  name,
+  alt,
+}: {
+  readonly locale: Locale;
+  readonly name: string;
+  readonly alt: string;
+}): ReactNode {
   const Drawing = DIAGRAMS[name];
   if (Drawing === undefined) {
     return null;
@@ -209,7 +279,7 @@ export function Diagram({ name, alt }: { readonly name: string; readonly alt: st
   return (
     <figure role="img" aria-label={alt} className="my-8 min-w-0">
       <div aria-hidden="true">
-        <Drawing />
+        <Drawing locale={locale} />
       </div>
       <figcaption className="mt-ui-related text-reading-caption text-muted">{alt}</figcaption>
     </figure>

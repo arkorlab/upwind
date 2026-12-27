@@ -59,7 +59,9 @@ step. It runs as a Worker or under Node.
 | `./delivery`     | The shells a manifest needs placed under a delivery policy                                                  |
 | `./static-files` | The files the manifest serves: this build's, and those an open page of the deployment before still asks for |
 | `./cache-seed`   | The runtime cache a deployment starts with: its scope, and the build's generation of each route             |
+| `./pack-readers` | Whether a host's approval of audited cache readers holds for every Function of a bundle                     |
 | `./bindings`     | What every Function of a deployment is bound to beside its environment, the cache's gateways among them     |
+| `./prefetch`     | The binding a Function reads the blobs its build left out by, and the blobs it allows                       |
 | `./fingerprint`  | A deployment's fingerprint, which the edge's deployment checks read                                         |
 | `./pointer`      | The pointer that has the edge serve a site from a deployment's manifest                                     |
 

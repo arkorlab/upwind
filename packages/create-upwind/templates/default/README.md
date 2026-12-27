@@ -10,7 +10,9 @@ pnpm dev
 Next.js development server — the same dev bundler, the same HMR, the same error overlay — except for
 `/__upwind`, which upwind answers itself. Open
 [http://localhost:3000/__upwind](http://localhost:3000/__upwind) to see what it says about the run;
-it answers while the application is still compiling, and while a compile of it is failing.
+it answers while the application is still compiling, and while a compile of it is failing. Only
+`upwind dev` answers it: the starter page links to it in development, and to Upwind's documentation
+in a build — a preview or a deployment has no `/__upwind`.
 
 Edit `app/page.tsx` and the page updates.
 

@@ -62,7 +62,7 @@ export interface PageBodyLayout {
 export interface PageBodyLayouts extends PageBodyLayout {
   /**
    * What the app Functions carry with every body of the host's range left out, for a range left to
-   * the limit (`when: 'over-limit'`): collected only once a layout is past it, which most builds
+   * the limit (`when: 'over-limit'`): worked out only once a layout is past it, which most builds
    * never are. The least a build may ship, of which it leaves out only what it has to.
    */
   readonly shippedOverLimit?: (() => Promise<readonly ShippedBlob[]>) | undefined;
@@ -88,9 +88,8 @@ export interface BodiesLeftOut {
  * The build's prerenders, and the layout its app Functions start from.
  *
  * `collectPrerenders` applies whatever range it is handed; which builds a range applies to is decided
- * here. A range left to the limit is handed to it only by the fallback, which collects the same
- * outputs again — the same records, the same blobs, with the bodies in the range no longer shipped —
- * rather than every build holding a second layout that only a build past the limit would use.
+ * here. A range left to the limit is asked only by the fallback, of the bodies the build has read
+ * already, rather than every build holding a second layout that only a build past the limit would use.
  */
 export async function collectPageBodies(
   collection: PrerenderCollection,
@@ -98,7 +97,7 @@ export async function collectPageBodies(
   const range = collection.unshippedBodies;
   checkPageBodyRange(range);
   const pastTheLimitOnly = range?.when === 'over-limit';
-  const { prerenders, shipped } = await collectPrerenders(
+  const { prerenders, shipped, ...collected } = await collectPrerenders(
     pastTheLimitOnly ? { ...collection, unshippedBodies: undefined } : collection,
   );
   return {
@@ -106,7 +105,7 @@ export async function collectPageBodies(
     shipped,
     requireBundleBlobReader: range !== undefined && !pastTheLimitOnly,
     shippedOverLimit: pastTheLimitOnly
-      ? async () => (await collectPrerenders(collection)).shipped
+      ? () => Promise.resolve(collected.shippedWithout(range))
       : undefined,
     ...(range?.limitBytes !== undefined && { limitBytes: range.limitBytes }),
   };

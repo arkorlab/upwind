@@ -14,6 +14,7 @@ import {
 import { deploymentLabel, projectNames } from '../../src/deploy/names.ts';
 import { sha256Of } from '../../src/deploy/shipped.ts';
 import { type FakeCloudflare, type FakeVersion, fakeCloudflare } from './fake-cloudflare.ts';
+import { listingLate } from './late-listing.ts';
 
 const NAMES = projectNames('shop');
 const SCRIPT = 'export default {}; // edge';
@@ -131,6 +132,46 @@ describe("the edge's version for a deployment", () => {
         (service) => ({ type: 'service', name: functionBinding(service ?? ''), service }),
       ),
     ]);
+  });
+
+  it('is waited for where the account does not list a first deployment yet', async () => {
+    const fake = fakeCloudflare();
+    const late = listingLate(fake, NAMES.edge, 3);
+    const clock = { ms: 0 };
+    const version = await uploadEdgeVersion(
+      inputOf(fake, createId('dpl'), {
+        scope: late.scope,
+        now: () => clock.ms,
+        sleep: (ms) => {
+          clock.ms += ms;
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    expect(late.asked()).toBe(4);
+    expect(version).toStrictEqual({
+      versionId: fake.scripts.get(NAMES.edge)?.deployments[0]?.versions[0]?.version_id,
+      live: true,
+    });
+  });
+
+  it('fails, and says so, where the account never lists it', async () => {
+    const fake = fakeCloudflare();
+    const clock = { ms: 0 };
+    const input = inputOf(fake, createId('dpl'), {
+      scope: listingLate(fake, NAMES.edge, Infinity).scope,
+      now: () => clock.ms,
+      sleep: (ms) => {
+        clock.ms += ms;
+        return Promise.resolve();
+      },
+    });
+
+    await expect(uploadEdgeVersion(input)).rejects.toThrow(
+      'shop-edge was uploaded, and Cloudflare names no version of it live',
+    );
+    expect(clock.ms).toBe(30_000);
   });
 
   it('is uploaded with no traffic for every later deployment, and with images where asked', async () => {

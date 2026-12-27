@@ -35,6 +35,7 @@ import {
   unimplementedBackend,
   unplaceable,
 } from './delivery.ts';
+import { eachBlob } from './each-blob.ts';
 import { deploymentFingerprintOf } from './fingerprint.ts';
 import {
   publishDocumentViews,
@@ -67,12 +68,13 @@ export { type DeployRefusalCode, DeployRefusalError } from './refusal.ts';
  *
  * Each does as much in its one call as the build is large: a read of every blob (of a document's
  * twice, for its hints before anything is written), a write of every artifact, a seed of every
- * entry and, under a KV policy, a write and a read-back of every placement. That is for a process that may make as many calls out as it needs — a command under
- * Node, a local runner. A host that deploys from a Worker, whose every invocation has a cap on
- * them, calls neither: it spreads the pure modules they are made of over invocations of its own —
- * `shellsOf` (`./shells`) to import, `cacheEntryIdsOf` and `seedEntriesOf` (`./cache-seed`) to
- * seed in batches, `assembleManifest` (`./manifest`) to assemble, and `shellPlacementsOf`
- * (`./delivery`) to place.
+ * entry and, under a KV policy, a write and a read-back of every placement. Each step takes several
+ * blobs at once (`eachBlob`), and has ended before the one that relies on it begins. That is for a
+ * process that may make as many calls out as it needs — a command under Node, a local runner. A
+ * host that deploys from a Worker, whose every invocation has a cap on them, calls neither: it
+ * spreads the pure modules they are made of over invocations of its own — `shellsOf` (`./shells`)
+ * to import, `cacheEntryIdsOf` and `seedEntriesOf` (`./cache-seed`) to seed in batches,
+ * `assembleManifest` (`./manifest`) to assemble, and `shellPlacementsOf` (`./delivery`) to place.
  */
 
 /** The build's blobs, by digest: where its upload left them, or the directory it was built in. */
@@ -241,19 +243,22 @@ async function stageBlobs(target: DeployTarget, input: StageInput): Promise<Blob
     ...bundle.staticFiles.map((file) => file.blob),
   ];
   const checked = new Map<string, BlobRef>();
+  const others: Pick<ShellToEncode, 'byteLength' | 'contentType' | 'sha256'>[] = [];
   for (const ref of refs) {
     if (ref === undefined || checked.has(ref.sha256)) {
       continue;
     }
     checked.set(ref.sha256, { sha256: ref.sha256, byteLength: ref.byteLength });
-    if (shells.has(ref.sha256)) {
-      continue;
+    if (!shells.has(ref.sha256)) {
+      others.push(ref);
     }
+  }
+  await eachBlob(others, async (ref) => {
     const bytes = await blobOf(target.blobs, ref);
     if (!target.blobs.uploaded) {
       await target.bucket.put(blobObjectKey(ref.sha256), bytes, { contentType: ref.contentType });
     }
-  }
+  });
   await importShells(target, input);
   return [...checked.values()];
 }
@@ -308,15 +313,13 @@ async function preloadsOf(
   input: StageInput,
 ): Promise<Record<string, string[]>> {
   const preloads: Record<string, string[]> = {};
-  for (const shell of routedShells(target, input)) {
-    if (shell.kind !== DOCUMENT_KIND) {
-      continue;
-    }
+  const documents = routedShells(target, input).filter((shell) => shell.kind === DOCUMENT_KIND);
+  await eachBlob(documents, async (shell) => {
     const links = scanPreloadLinks(await blobOf(target.blobs, shell));
     if (links.length > 0) {
       preloads[shell.sha256] = links;
     }
-  }
+  });
   return preloads;
 }
 
@@ -326,7 +329,7 @@ async function preloadsOf(
  * build's documents together may be far larger than the process should hold at once.
  */
 async function importShells(target: DeployTarget, input: StageInput): Promise<void> {
-  for (const shell of routedShells(target, input)) {
+  await eachBlob(routedShells(target, input), async (shell) => {
     const bytes = await blobOf(target.blobs, shell);
     if (!target.blobs.uploaded) {
       await target.bucket.put(blobObjectKey(shell.sha256), bytes, {
@@ -338,7 +341,7 @@ async function importShells(target: DeployTarget, input: StageInput): Promise<vo
       contentType: shell.contentType,
       customMetadata: bucketMetadataOf(shell, input),
     });
-  }
+  });
 }
 
 /** The deployment's scope, and the build's generation of every entry; the scope's token back. */
@@ -561,9 +564,9 @@ async function requireBlobs(
       refs.set(file.previous.sha256, file.previous);
     }
   }
-  for (const ref of refs.values()) {
+  await eachBlob(refs.values(), async (ref) => {
     await storedAs(target, blobObjectKey(ref.sha256), ref, 'blob');
-  }
+  });
 }
 
 /**
@@ -681,9 +684,7 @@ export async function publishDeployment(
   for (const [id, serialized] of stored.objects) {
     await storeBucketManifest(target.bucket, id, serialized);
   }
-  for (const shell of placements) {
-    await placeShell(target, input.policy.shell.backend, shell);
-  }
+  await eachBlob(placements, (shell) => placeShell(target, input.policy.shell.backend, shell));
   for (const [id, serialized] of stored.objects) {
     await storeNamespaceManifest(target.edgeState, id, serialized);
   }

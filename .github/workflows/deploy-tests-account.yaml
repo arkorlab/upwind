@@ -1,0 +1,363 @@
+name: Deploy tests on Cloudflare
+
+# Next.js's own deploy-mode suite, with every application deployed to a Cloudflare account: by
+# `upwind deploy`, by OpenNext's command and by vinext's, on the same account and the same suites, so
+# that what each adapter does can be read side by side (`tools/deploy-tests/README.md`, "On a
+# Cloudflare account"). `deploy-tests.yaml` runs the same suite without one: on a runner, or on a host.
+#
+# An inventory and not a gate: a suite that fails is a result. The run fails where the run itself did
+# not work — a suite that left no result, an operation the token or the relay refused, something
+# still on the account at the end (`tools/deploy-tests/src/account/summary.ts`).
+#
+# **What the token can do, and who holds it.** Deploying a Worker takes a token that can write every
+# Worker of the account, and each application is somebody else's code, installed and built here. So no
+# job runs that code beside the token. `sweep`, `preflight` and `cleanup` run this repository's own
+# code alone, on Node.js alone, with nothing installed. In `suite` the token is one process's, under
+# a user of its own, and everything that is not this repository's runs as another
+# (`tools/deploy-tests/scripts/account-job.sh`); a step checks that before any application is built.
+#
+# **What is made, and what is deleted.** Everything is called `dt-<run id>-…`, and nothing else is
+# ever deleted (`tools/deploy-tests/src/account/names.ts`).
+#
+# **How much is asked of the API.** Cloudflare refuses an account's every request for five minutes past
+# 1,200 in five; a run keeps to half of that, cut between the jobs that run at once
+# (`tools/deploy-tests/src/account/budget.ts`).
+#
+# The settings are those of the `cloudflare-suite` environment, which is for `main` alone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      adapter:
+        description: 'What deploys the applications'
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - upwind
+          - opennext
+          - vinext
+      nextjsRef:
+        description: 'Next.js release tag to test against (`v16.5.3`)'
+        default: 'v16.5.3'
+        type: string
+      tests:
+        description: 'Upstream test paths, space separated — or `all` for the whole manifest, which takes hours'
+        default: >-
+          test/e2e/hello-world/hello-world.test.ts
+          test/e2e/app-dir/hello-world/hello-world.test.ts
+          test/e2e/app-dir/app-simple-routes/app-simple-routes.test.ts
+        type: string
+      shards:
+        description: 'How many pieces to cut `all` into for each adapter, 1 to 64'
+        default: '16'
+        type: string
+      only:
+        description: 'Run just this shard of that many — for taking a slice again on its own'
+        default: ''
+        type: string
+      parallel:
+        description: 'Jobs at once, 1 to 8: they share what a run may ask of the API'
+        default: '4'
+        type: string
+
+permissions: {}
+
+# One run at a time: two would each take the whole run's part of the API's budget.
+concurrency:
+  group: deploy-tests-account
+  cancel-in-progress: false
+
+env:
+  # Nothing this repository's CI runs is anyone using upwind (`docs/telemetry.md`).
+  UPWIND_TELEMETRY_DISABLED: '1'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      total: ${{ steps.plan.outputs.total }}
+      parallel: ${{ steps.plan.outputs.parallel }}
+      # What the run may ask of the API in five minutes, and what each of its jobs may.
+      budget: ${{ steps.plan.outputs.budget }}
+      job-budget: ${{ steps.plan.outputs.job-budget }}
+      nextjs: ${{ steps.plan.outputs.nextjs }}
+      tests: ${{ steps.plan.outputs.tests }}
+      started-at: ${{ steps.plan.outputs.started-at }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/deploy-tests
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - name: Work out the jobs
+        id: plan
+        env:
+          REF: ${{ github.ref }}
+          ADAPTER: ${{ inputs.adapter }}
+          NEXTJS_REF: ${{ inputs.nextjsRef }}
+          TESTS: ${{ inputs.tests }}
+          SHARDS: ${{ inputs.shards }}
+          ONLY: ${{ inputs.only }}
+          PARALLEL: ${{ inputs.parallel }}
+        run: node tools/deploy-tests/src/account/write-plan.ts
+
+  # What a run of a day ago or more left, where its own clean-up was cut off. Before anything asks
+  # whether the account has room, since that may be what fills it. Something of it that stays is a
+  # warning: it is not in this run's way.
+  sweep:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Its secrets and its branch rule, without a deployment of this repository's for every job.
+    environment:
+      name: cloudflare-suite
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/deploy-tests
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - name: Delete what earlier runs left
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_TESTS_DOMAIN: ${{ vars.DEPLOY_TESTS_DOMAIN }}
+          RUN_ID: ${{ github.run_id }}
+          API_BUDGET: ${{ needs.plan.outputs.budget }}
+        run: node tools/deploy-tests/src/account/job.ts sweep
+
+  # Whether a run can be made at all, before twenty minutes of building Next.js in every job: that the
+  # token may write what a deployment writes, that the domain reaches a Worker, and that the account
+  # has room.
+  preflight:
+    needs: [plan, sweep]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: cloudflare-suite
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/deploy-tests
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - name: Look at the account, and deploy to it once
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_TESTS_DOMAIN: ${{ vars.DEPLOY_TESTS_DOMAIN }}
+          RUN_ID: ${{ github.run_id }}
+          API_BUDGET: ${{ needs.plan.outputs.budget }}
+        run: node tools/deploy-tests/src/account/job.ts preflight
+
+  suite:
+    needs: [plan, preflight]
+    name: ${{ matrix.adapter }} ${{ matrix.shard }}/${{ needs.plan.outputs.total }}
+    runs-on: ubuntu-latest
+    # Under the six hours a job is allowed, with time after the suite for the relay to delete what is
+    # still on the account.
+    timeout-minutes: 350
+    environment:
+      name: cloudflare-suite
+      deployment: false
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      ACCOUNT_JOB: ${{ github.workspace }}/adapter/tools/deploy-tests/scripts/account-job.sh
+      SUITE: /srv/deploy-tests/adapter/tools/deploy-tests/scripts/account-suite.sh
+      # What the suite is told, all of it named again where it crosses to the suite's user.
+      ADAPTER_TEST_ADAPTER: ${{ matrix.adapter }}
+      TESTS: ${{ needs.plan.outputs.tests }}
+      SHARD: ${{ matrix.shard }}
+      TOTAL: ${{ needs.plan.outputs.total }}
+      CONCURRENCY: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: adapter
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vercel/next.js
+          ref: refs/tags/${{ needs.plan.outputs.nextjs }}
+          path: nextjs
+          fetch-depth: 25
+          persist-credentials: false
+      # The Node.js, the Corepack and the way each checkout's own pnpm is taken are `deploy-tests.yaml`'s.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - run: npm install --global corepack@0.36.0 && corepack enable
+      # The job's own user keeps `adapter` as it was checked out, for what it runs after the suite.
+      - name: Give both checkouts to the suite's user
+        id: checkouts
+        run: |
+          set -euo pipefail
+          echo "nextjs=$(git -C nextjs rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          "$ACCOUNT_JOB" setup
+          "$ACCOUNT_JOB" give adapter adapter
+          "$ACCOUNT_JOB" give nextjs nextjs
+      - name: Install this repository
+        run: '"$ACCOUNT_JOB" suite adapter "$SUITE" adapter'
+      - name: Build Next.js
+        timeout-minutes: 30
+        run: '"$ACCOUNT_JOB" suite nextjs "$SUITE" nextjs'
+      # Before anything that can fail for a reason of its own: a shard that stops after this leaves its
+      # suites named, and missing from its results, rather than unknown.
+      - name: List what this shard runs
+        id: inventory
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/deploy-results"
+          mkdir -p "$results"
+          "$ACCOUNT_JOB" suite nextjs "$SUITE" list >"$results/expected-tests.txt"
+          count="$(grep -Ec '^[[:space:]]*test/.+\.test\.[jt]sx?[[:space:]]*$' "$results/expected-tests.txt" || true)"
+          # Suites named that the manifest leaves out would run nothing, and pass.
+          if [ "$count" -eq 0 ] && [ "$TESTS" != 'all' ]; then
+            echo 'the deploy manifest leaves none of the suites named: the run would run none' >&2
+            exit 1
+          fi
+          echo "shard $SHARD: $count suite(s) listed" >>"$GITHUB_STEP_SUMMARY"
+      - name: Install Chromium, and the applications' pnpm
+        timeout-minutes: 20
+        run: '"$ACCOUNT_JOB" suite nextjs "$SUITE" browser'
+
+      # The one step of this job that is given the token.
+      - name: Start the relay
+        id: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_TESTS_DOMAIN: ${{ vars.DEPLOY_TESTS_DOMAIN }}
+          RUN_ID: ${{ github.run_id }}
+          API_BUDGET: ${{ needs.plan.outputs.job-budget }}
+        run: |
+          set -euo pipefail
+          url="$("$ACCOUNT_JOB" relay)"
+          # Both are in the addresses the adapters' commands and the suite print.
+          echo "::add-mask::$DEPLOY_TESTS_DOMAIN"
+          echo "::add-mask::$(jq --raw-output .subdomain /var/lib/dt-relay/ready.json)"
+          echo "ADAPTER_TEST_RELAY_URL=$url" >>"$GITHUB_ENV"
+      - name: Check that the suite's user cannot reach the token
+        run: '"$ACCOUNT_JOB" probe'
+      # Its exit code is no verdict: which suites failed is in the results, and whether each left one is
+      # what the report asks.
+      - name: Run the suite
+        timeout-minutes: 300
+        run: |
+          set -euo pipefail
+          if "$ACCOUNT_JOB" suite nextjs "$SUITE" run; then result=0; else result=$?; fi
+          printf '%s\n' "$result" >"$RUNNER_TEMP/deploy-results/runner-exit-code.txt"
+
+      # Ends whatever the suite left running, then the relay, which first deletes every application that
+      # is still there.
+      - name: Stop the relay
+        if: always() && steps.relay.outcome == 'success'
+        run: '"$ACCOUNT_JOB" stop "$RUNNER_TEMP/relay-report.json"'
+      # Names and statuses, never a message or an address: these are public (`results.ts`).
+      - name: Keep this shard's results
+        id: results
+        if: always() && steps.inventory.outcome == 'success'
+        env:
+          TARGET: account
+          CACHE: own
+          ADAPTER_COMMIT: ${{ github.sha }}
+          NEXT_COMMIT: ${{ steps.checkouts.outputs.nextjs }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          STARTED_AT: ${{ needs.plan.outputs.started-at }}
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/deploy-results"
+          FINISHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            node adapter/tools/deploy-tests/src/keep-results.ts \
+            --next-dir /srv/deploy-tests/nextjs --output "$results"
+          node adapter/tools/deploy-tests/src/account/keep.ts --output "$results" \
+            --records /srv/deploy-tests/records --report "$RUNNER_TEMP/relay-report.json"
+      - name: Save this shard's results
+        if: always() && steps.results.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: account-results-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.adapter }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/deploy-results
+          if-no-files-found: error
+          retention-days: 30
+
+  # What this run left where a shard was cut off before its relay could delete it, or `preflight`; it
+  # fails where something of the run's is still there at the end.
+  cleanup:
+    needs: [plan, sweep, preflight, suite]
+    if: ${{ always() && needs.sweep.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: cloudflare-suite
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/deploy-tests
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      - name: Delete what this run left
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_TESTS_DOMAIN: ${{ vars.DEPLOY_TESTS_DOMAIN }}
+          RUN_ID: ${{ github.run_id }}
+          API_BUDGET: ${{ needs.plan.outputs.budget }}
+        run: node tools/deploy-tests/src/account/job.ts cleanup
+
+  report:
+    needs: [plan, preflight, suite]
+    if: ${{ always() && needs.preflight.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/deploy-tests
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.24.0
+      # A shard that stopped before its results were kept left no artifact, and the report names it. Of
+      # every attempt, since running the failed jobs again leaves the others' results where they were.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: account-results-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/account-results
+      - name: Put the adapters side by side
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          UPWIND_COMMIT: ${{ github.sha }}
+          NEXTJS_REF: ${{ needs.plan.outputs.nextjs }}
+        run: node tools/deploy-tests/src/account/summarize.ts --dir "$RUNNER_TEMP/account-results"

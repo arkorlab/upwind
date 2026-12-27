@@ -17,6 +17,7 @@ describe('`upwind deploy` arguments', () => {
         message: undefined,
         dryRun: false,
         resetCacheKey: false,
+        json: false,
       },
     });
   });
@@ -47,6 +48,7 @@ describe('`upwind deploy` arguments', () => {
         message: 'fix',
         dryRun: true,
         resetCacheKey: false,
+        json: false,
       },
     });
   });

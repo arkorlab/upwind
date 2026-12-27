@@ -33,7 +33,12 @@ interface Share {
 export interface FakeScript {
   readonly name: string;
   readonly versions: FakeVersion[];
-  readonly deployments: { readonly id: string; readonly versions: readonly Share[] }[];
+  readonly deployments: {
+    readonly id: string;
+    readonly versions: readonly Share[];
+    /** What made it, as Cloudflare says (`workers/triggered_by`); none for one a test left bare. */
+    readonly annotations?: Readonly<Record<string, string>>;
+  }[];
   subdomain: { enabled: boolean; previews_enabled: boolean };
   migrationTag: string | undefined;
   readonly secrets: Map<string, string>;
@@ -88,6 +93,12 @@ export interface FakeCloudflare {
   readonly kv: Map<string, { id: string; title: string }>;
   readonly buckets: Map<string, Map<string, { bytes: Uint8Array; contentType: string }>>;
   readonly d1: Map<string, { uuid: string; name: string }>;
+  /** Hyperdrive configurations, by id: what a deploy binds and never makes. */
+  readonly hyperdrive: Map<string, { id: string; name: string }>;
+  /** Secrets Stores, by id, and the names of the secrets each holds: never their values. */
+  readonly secretsStores: Map<string, Set<string>>;
+  /** The scopes a secret has, by `<store>/<name>`, where it has its own rather than its store's. */
+  readonly secretScopes: Map<string, readonly string[]>;
   /** What answers each Worker's `workers.dev` name, by the Worker's name. */
   readonly workersDev: Map<string, WorkersDevHandler>;
   /** Every request to a `workers.dev` name: its method, and its host and path. */
@@ -239,6 +250,9 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
   const kv = new Map<string, { id: string; title: string }>();
   const buckets = new Map<string, Map<string, { bytes: Uint8Array; contentType: string }>>();
   const d1 = new Map<string, { uuid: string; name: string }>();
+  const hyperdrive = new Map<string, { id: string; name: string }>();
+  const secretsStores = new Map<string, Set<string>>();
+  const secretScopes = new Map<string, readonly string[]>();
   const linked = new Map<string, LinkedBucket>();
   const workersDev = new Map<string, WorkersDevHandler>();
   const workersDevRequests: LoggedRequest[] = [];
@@ -255,6 +269,10 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       readonly namespace_id?: string;
       readonly bucket_name?: string;
       readonly id?: string;
+      readonly service?: string;
+      readonly script_name?: string;
+      readonly store_id?: string;
+      readonly secret_name?: string;
     }[];
     const missing = bindings.find((binding) => {
       switch (binding.type) {
@@ -266,6 +284,20 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
         }
         case 'd1': {
           return !d1.has(binding.id ?? '');
+        }
+        case 'hyperdrive': {
+          return !hyperdrive.has(binding.id ?? '');
+        }
+        case 'service': {
+          return !scripts.has(binding.service ?? '');
+        }
+        case 'durable_object_namespace': {
+          return binding.script_name !== undefined && !scripts.has(binding.script_name);
+        }
+        case 'secrets_store_secret': {
+          return !(
+            secretsStores.get(binding.store_id ?? '')?.has(binding.secret_name ?? '') ?? false
+          );
         }
         default: {
           return false;
@@ -540,6 +572,40 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
       },
     },
     { method: 'GET', path: /^\/workers\/domains$/u, answer: () => envelope([]) },
+    {
+      method: 'GET',
+      path: /^\/hyperdrive\/configs\/([^/]+)$/u,
+      answer: (_, match) => {
+        const config = hyperdrive.get(match[1] ?? '');
+        return config === undefined ? notFound('hyperdrive config') : envelope(config);
+      },
+    },
+    {
+      method: 'GET',
+      path: /^\/secrets_store\/stores\/([^/]+)\/secrets$/u,
+      answer: (_, match, url) => {
+        const store = secretsStores.get(match[1] ?? '');
+        if (store === undefined) {
+          return notFound('store');
+        }
+        // Names alone, as Cloudflare lists a store's secrets: a value is never in a listing.
+        const search = url.searchParams.get('search') ?? '';
+        const names = [...store].filter((name) => name.includes(search));
+        return paged(
+          names.map((name) => {
+            return {
+              id: `secret-${name}`,
+              name,
+              store_id: match[1],
+              status: 'active',
+              scopes: secretScopes.get(`${match[1] ?? ''}/${name}`) ?? null,
+            };
+          }),
+          url,
+          100,
+        );
+      },
+    },
   ];
 
   const storageRoutes: readonly Route[] = [
@@ -757,6 +823,9 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     kv,
     buckets,
     d1,
+    hyperdrive,
+    secretsStores,
+    secretScopes,
     fail(match, status, failOptions = {}) {
       failures.push({
         method: match.method,

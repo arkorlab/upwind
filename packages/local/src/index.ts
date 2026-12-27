@@ -9,13 +9,23 @@ export {
   bundleWorker,
   type BundleWorkerOptions,
 } from './bundle.ts';
-export { type CheckFailure, type CheckOptions, type CheckResult, checkStack } from './check.ts';
+export {
+  type CheckFailure,
+  type CheckOptions,
+  type CheckPhase,
+  type CheckProgress,
+  type CheckResult,
+  checkStack,
+} from './check.ts';
+/** A body undone of its codings, for a command that reads a document an application answers coded. */
+export { decodedBody } from './decoding.ts';
 export {
   deploymentFunctions,
   type DeploymentFunctions,
   type FunctionBindings,
 } from './functions.ts';
 export { type LocalGate } from './gates.ts';
+export { checkOnDemand, type OnDemandResult } from './on-demand.ts';
 export {
   bundleStackScripts,
   type CspNonceSetting,
@@ -27,3 +37,8 @@ export {
 } from './stack.ts';
 export { agentTarget } from './target.ts';
 export { type CheckShard } from './sharding.ts';
+/**
+ * How the check's desktop browser navigates to a page: its agent, client hints, language and what
+ * it accepts — for a command that asks a page as a browser does, as the check asks it.
+ */
+export { ROUTER_NAVIGATION as BROWSER_NAVIGATION } from './browser-samples.ts';

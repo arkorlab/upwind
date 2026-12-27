@@ -9,6 +9,7 @@ import { fetchCacheWaitUntilPatch } from './patches/fetch-cache-wait-until.ts';
 import { instrumentationPatch } from './patches/instrumentation.ts';
 import { resourceCacheBridgePatch } from './patches/resource-cache-bridge.ts';
 import type { AppliedPatch } from './patches/rolldown.ts';
+import { targets } from './patches/types.ts';
 
 const SHARED_PATCHES = [fetchCacheWaitUntilPatch, resourceCacheBridgePatch];
 
@@ -40,7 +41,7 @@ export function rewritePinnedNodeNextFile(
   const { file, code } = original;
   const applied: AppliedPatch[] = [];
   let contents = code;
-  if (instrumentationPatch.target.test(file)) {
+  if (targets(instrumentationPatch, file)) {
     if (nextRelative(file) !== LOADER || digest(code) !== LOADER_SHA)
       refuse('pinned instrumentation loader');
     const result = instrumentationPatch.apply(code, file, {
@@ -49,7 +50,7 @@ export function rewritePinnedNodeNextFile(
     });
     applied.push({ patch: instrumentationPatch.name, file, result });
     contents = result.contents;
-  } else if (nodeCachePolicyPatch.target.test(file)) {
+  } else if (targets(nodeCachePolicyPatch, file)) {
     const relative = nextRelative(file);
     // The bytes of the release the package is, never another release's copy of the same file.
     const release =
@@ -61,7 +62,7 @@ export function rewritePinnedNodeNextFile(
     contents = result.contents;
   }
   for (const shared of SHARED_PATCHES) {
-    if (shared.target.test(file) && (shared.marker === undefined || shared.marker(contents))) {
+    if (targets(shared, file) && (shared.marker === undefined || shared.marker(contents))) {
       const result = shared.apply(contents, file, input.patch);
       applied.push({ patch: shared.name, file, result });
       contents = result.contents;

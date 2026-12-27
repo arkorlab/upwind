@@ -31,6 +31,7 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stampLogCorrelation } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
+import { layCookiesAhead } from './answer-cookies.ts';
 import { layConfiguredUnder } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import {
@@ -587,8 +588,9 @@ function recordMiddlewareAnswer(
  * it (`res.setHeader`, in httpxy). So a name the answer carries is the answer's, and routing's
  * stands only where the answer names none. Routing's are merged as the middleware's are on any
  * answer the edge hands on (`mergeScopedMiddlewareHeaders`): not the body's type, encoding, framing
- * or caching. A cookie is its own: routing's go out beside the answer's, scoped to the host, as on
- * every answer the edge hands on. A rule's name that no header can have is left off.
+ * or caching. A cookie is its own: routing's go out ahead of the answer's (`layCookiesAhead`), scoped
+ * to the host, as on every answer the edge hands on. A rule's name that no header can have is left
+ * off.
  *
  * The body's type is the answer's where it names one; where the answer names none, routing's
  * stands — the middleware's, else a rule's.
@@ -617,9 +619,7 @@ function layRouted(
     scopedMiddlewareHeaders(rewrite.responseHeaders, edge.forwarding),
     'over',
   );
-  for (const cookie of routed.getSetCookie()) {
-    headers.append(SET_COOKIE_HEADER, cookie);
-  }
+  layCookiesAhead(headers, routed.getSetCookie());
   // Each name once: a name `routed` repeats (none but `set-cookie` can) is taken once.
   const names = new Set(routed.keys());
   for (const name of names) {

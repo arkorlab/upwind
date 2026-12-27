@@ -19,6 +19,9 @@ allowBuilds:
   # command nothing here runs. A project that installs `upwind` gets this answer too, which is why
   # local storage does not ask anybody to approve a build script.
   workerd: false
+  # `false`: `posthog-js` brings `core-js`, whose install script prints a funding banner and does
+  # nothing else. The polyfills are files in the package; no build step makes them.
+  core-js: false
 
 # The supply-chain cooldown the repository holds every other install to (pnpm's default is a day;
 # written out so the policy is visible here too, as it is in the root workspace).

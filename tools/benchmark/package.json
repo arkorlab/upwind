@@ -5,7 +5,6 @@
   "description": "Measures the same public Next.js application on two hosts from GitHub Actions.",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

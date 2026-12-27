@@ -97,6 +97,11 @@ export function payloadFromUuid(uuid: string): IdPayload | undefined {
   if (hex.length !== UUID_HEX_LENGTH || !/^[0-9a-f]+$/u.test(hex)) {
     return undefined;
   }
+  // The version nibble is the UUID version: only version 4 is a UUIDv4, even though
+  // uuidFromPayload writes 4 back into the payload.
+  if (hex.charAt(VERSION_NIBBLE_INDEX) !== '4') {
+    return undefined;
+  }
   const versionless = hex.slice(0, VERSION_NIBBLE_INDEX) + hex.slice(VERSION_NIBBLE_INDEX + 1);
   const high = BigInt(`0x${versionless.slice(0, HIGH_NIBBLES)}`);
   const variantNibble = Number.parseInt(versionless[VARIANT_NIBBLE_INDEX] ?? '', HEX_RADIX);

@@ -423,6 +423,7 @@ describe('a data upload replacing a known broken canonical artifact', () => {
       expect(repaired.failed).toBe(false);
       await expect(valueOf(test, 'value')).resolves.toStrictEqual(test.bytes);
     },
+    REPAIR_TEST_TIMEOUT_MS,
   );
 
   it.each([

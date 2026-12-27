@@ -65,6 +65,7 @@ step. Its suites run inside workerd (`@cloudflare/vitest-plugin`).
 | `./reports`                                        | What the edge reports of a route as it serves it, for a host to act on                                                                   |
 | `./observability/{logger,metrics}`                 | Structured logging, and the measurements of each answer an observer is told                                                              |
 | `./handlers/{csp-nonce,layered-clients,responses}` | A document's CSP nonce, the clients sent a second brotli layer, and the edge's own responses                                             |
+| `./handlers/app-dispatch`                          | A request sent to the deployment's own app Function, and on to the one that holds its route where the build split them                   |
 | `./strategies/{asset-upstream,context}`            | How an asset is fetched and kept, and what every strategy is handed for a request                                                        |
 | `./request-context`                                | Request forwarding facts and the routing reason for a passthrough response                                                               |
 | `./internal/*`                                     | Every module by its file path, `.ts` included (`./internal/cache/decision.ts`), for suites and for a host that composes the parts itself |

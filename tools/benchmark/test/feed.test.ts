@@ -72,6 +72,13 @@ describe('public benchmark feed', () => {
     expect(() => parseMeasurement({ ...measurement, protocol: 999 })).toThrow(
       'unexpected benchmark protocol or targets',
     );
+    // A new measurement is of the present targets only: the address before this one is history.
+    expect(() => {
+      return parseMeasurement({
+        ...measurement,
+        targets: { ...measurement.targets, arkor: 'https://www.stayingupwind.com/' },
+      });
+    }).toThrow('unexpected benchmark protocol or targets');
     expect(() => {
       parseMeasurement({
         ...measurement,
@@ -114,6 +121,27 @@ describe('public benchmark feed', () => {
     };
 
     expect(parseIndex(historical)).toStrictEqual(historical);
+  });
+
+  it('adds a run at the present address to a feed of runs at the one before it, and changes none', () => {
+    const published = appendAttempt(undefined, success('100'), AT);
+    const before = {
+      ...published,
+      attempts: published.attempts.map((attempt) => {
+        return {
+          ...attempt,
+          targets: { ...attempt.targets, arkor: 'https://www.stayingupwind.com/' },
+        };
+      }),
+    };
+    const index = appendAttempt(parseIndex(before), success('101'), AT);
+
+    expect(parseIndex(index)).toStrictEqual(index);
+    expect(index.attempts[0]).toStrictEqual(before.attempts[0]);
+    expect(index.attempts.map((attempt) => attempt.targets.arkor)).toStrictEqual([
+      'https://www.stayingupwind.com/',
+      'https://upwind.surf/',
+    ]);
   });
 
   it('refuses a successful run without answered pairs or with an incomplete untruncated scenario', () => {

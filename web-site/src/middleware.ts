@@ -24,15 +24,18 @@ const PERMANENT_REDIRECT = 308;
 const TEMPORARY_REDIRECT = 307;
 
 /**
- * Everything but Next.js's own paths and anything with a dot in it.
+ * Everything but Next.js's own paths, the analytics relay, and anything with a dot in it.
  *
  * The dot is what keeps `/robots.txt`, `/sitemap.xml` and every asset out: those are one document
- * each, with no language, and a locale prefix would be a path they are not served at.
+ * each, with no language, and a locale prefix would be a path they are not served at. `/wind` and
+ * everything under it is PostHog's, through this site (`app/wind/`): `/wind/e/` rewritten to
+ * `/en/wind/e/` would be a 404 for every event, while `/wind/static/array.js`, which has a dot,
+ * still loaded — an integration that looks connected and sends nothing.
  */
 export const config = {
   // Next.js reads this statically, so it has to be a plain string literal.
   // eslint-disable-next-line unicorn/prefer-string-raw -- a tagged template cannot be analysed.
-  matcher: ['/((?!_next/|.*\\..*).*)'],
+  matcher: ['/((?!_next/|wind(?:/|$)|.*\\..*).*)'],
 };
 
 function joinPath(segments: readonly string[]): string {
@@ -136,7 +139,30 @@ function localeUrl(request: NextRequest, locale: Locale, segments: readonly stri
   return url;
 }
 
+/**
+ * A page's path with a trailing slash, redirected to the path without one — what Next.js did itself
+ * until `skipTrailingSlashRedirect` (`next.config.ts`), which the analytics relay needs, because
+ * PostHog's own paths end in a slash. Every page path passes this matcher, so every page keeps its
+ * one URL; the relay's paths are not matched, and keep their slash.
+ *
+ * Read from, and written to, the request's own URL rather than `nextUrl`: a `NextURL` remembers
+ * the slash it was made with and puts it back on whatever path it is given, so a redirect built
+ * from one would send `/docs/` to `/docs/`.
+ */
+function withoutTrailingSlash(request: NextRequest): NextResponse | undefined {
+  const url = new URL(request.url);
+  if (url.pathname === '/' || !url.pathname.endsWith('/')) {
+    return undefined;
+  }
+  url.pathname = url.pathname.replace(/\/+$/u, '') || '/';
+  return NextResponse.redirect(url, PERMANENT_REDIRECT);
+}
+
 export const middleware: NextProxy = (request) => {
+  const trailing = withoutTrailingSlash(request);
+  if (trailing !== undefined) {
+    return trailing;
+  }
   const segments = request.nextUrl.pathname.split('/').filter((segment) => segment !== '');
   const [first, ...rest] = segments;
 

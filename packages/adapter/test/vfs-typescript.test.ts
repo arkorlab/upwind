@@ -26,7 +26,7 @@ import { afterEach, assert, describe, expect, it } from 'vitest';
 
 import { AuditError } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
-import { bundleLinkedExternals } from '../src/linked-externals.ts';
+import { bundleLinkedExternals, linkedModuleName } from '../src/linked-externals.ts';
 import { type TracedFile, tracedFiles } from '../src/traced-files.ts';
 import { replaceTypescriptLibDirectory, typescriptLibDirectory } from '../src/vfs-typescript.ts';
 
@@ -516,7 +516,7 @@ describe('vfs TypeScript peer library resolution', () => {
       );
       const worker = `export default {async fetch() {
         try {
-          const api = await import('./${LINKED}');
+          const api = await import('./${linkedModuleName(LINKED)}');
           const exports = api;
           let result;
           ${explicit === true ? "result = [exports.directories('/custom/lib')];" : LOCAL_CALLS}
