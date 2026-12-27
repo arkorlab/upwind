@@ -135,23 +135,26 @@ export async function ssh2Holds(
   const ssh2 = createRequire(path.join(app, 'package.json'))('ssh2') as Ssh2;
   const { Miniflare } = await import('miniflare');
   await withSshServer(ssh2, async (account) => {
-    const asked = {
-      method: 'POST',
-      body: JSON.stringify(account),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+    // Each request has a time limit of its own: a whole build runs between the two.
+    const asking = () => {
+      return {
+        method: 'POST',
+        body: JSON.stringify(account),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      };
     };
     const runtime = new Miniflare({
       workers: [await functionWorker('ssh2', workerApp(bundle), out)],
     });
     try {
-      const response = await runtime.dispatchFetch(`https://ssh2.test${ROUTE}`, asked);
+      const response = await runtime.dispatchFetch(`https://ssh2.test${ROUTE}`, asking());
       assert.deepEqual(await response.json(), { output: 'ran uptime', addon: false });
     } finally {
       await runtime.dispose();
     }
     if (bundler === 'webpack') return;
     await onNode(app, async (origin) => {
-      const response = await fetch(`${origin}${ROUTE}`, asked);
+      const response = await fetch(`${origin}${ROUTE}`, asking());
       assert.deepEqual(await response.json(), { output: 'ran uptime', addon: true });
     });
   });
