@@ -93,14 +93,22 @@ const SOURCE = source(`const { GET: handler } = toNextHandler(config);
 
 export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };`);
 
-/** What it said up to 0.9.0. */
-const EARLIER_SOURCE = source(`export const dynamic = 'force-dynamic';
+/** What it said in the releases before: in 0.10.0, and up to 0.9.0. */
+const EARLIER_SOURCES: ReadonlySet<string> = new Set([
+  source('export const { GET, POST } = toNextHandler(config);'),
+  source(`export const dynamic = 'force-dynamic';
 
-export const { GET, POST } = toNextHandler(config);`);
+export const { GET, POST } = toNextHandler(config);`),
+]);
+
+/** Whether a route is one an earlier release wrote, and nobody has changed. */
+function isFormer(contents: string | undefined): boolean {
+  return contents !== undefined && EARLIER_SOURCES.has(contents);
+}
 
 /** Whether a route is one upwind wrote, in this release or an earlier one, and nobody has changed. */
 function isGenerated(contents: string | undefined): boolean {
-  return contents === SOURCE || contents === EARLIER_SOURCE;
+  return contents === SOURCE || isFormer(contents);
 }
 
 /** Where the route goes for a project whose `app` is this one. */
@@ -191,7 +199,7 @@ async function removeGenerated(appDir: string): Promise<void> {
 async function makeWay(file: string): Promise<boolean> {
   const aside = `${file}.${randomUUID()}`;
   await rename(file, aside);
-  if ((await contentsOf(aside)) === EARLIER_SOURCE) {
+  if (isFormer(await contentsOf(aside))) {
     await rm(aside);
     return true;
   }
@@ -247,7 +255,7 @@ export async function ensureAuthRoute(
     return;
   }
   const existing = await contentsOf(file);
-  if (existing !== undefined && existing !== EARLIER_SOURCE) {
+  if (existing !== undefined && !isFormer(existing)) {
     // Already ours and unchanged, or theirs now. Neither is written to, and neither is spoken about:
     // a developer who edited this file did so on purpose, and a warning every time a dev server
     // starts is not a conversation.
@@ -255,7 +263,7 @@ export async function ensureAuthRoute(
   }
   try {
     await mkdir(path.dirname(file), { recursive: true });
-    // An earlier release's is replaced, because the build it stops is the reason for the upgrade.
+    // An earlier release's is replaced, because what it could not do is a reason for the upgrade.
     if (existing !== undefined && !(await makeWay(file))) return;
     // Exclusively: between the read above and this line, an editor or a second `upwind` run may
     // have put a file here, and the whole rule is that a file this did not write is not this one's
