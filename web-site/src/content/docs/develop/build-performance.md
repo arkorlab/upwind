@@ -66,12 +66,12 @@ const config: NextConfig = {
 export default config;
 ```
 
-[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part follows the same option :badge[Next release]{tone="next"}, and the build says where it took it from.
+[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part and the record of the last type check follow the same option :badge[Next release]{tone="next"}, and the build says where it took them from.
 
 - **Once.** Only a worktree that has no cache takes one. From then on, each has its own.
 - **From the checkout that compiled something last**, the main one or another worktree, and in a monorepo from the same project there.
-- **By the rules above.** What the branch changed is compiled again, and so is what a new version of a package changes. The build writes the same code as one from nothing.
-- **Linked, not copied.** The files take no more room until a build writes new ones.
+- **By the rules above.** What the branch changed is compiled again, and so is what a new version of a package changes. The build writes the same code as one from nothing, and finds the same type errors.
+- **Linked, not copied.** The files take no more room until a build writes new ones. Only the record of the type check is a copy.
 - **Nothing else comes along:** no output, no data that pages fetched, no local database of `.upwind/`.
 
 A clone and a submodule start from nothing, because Git does not know them as checkouts of one repository.
