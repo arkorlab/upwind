@@ -175,6 +175,22 @@ describe("a deploy's requests", () => {
     await expect(response.text()).resolves.toBe('more than is taken');
   });
 
+  it('are refused by a status alone, where what goes with it breaks off', async () => {
+    const { origin } = await served((request, response) => {
+      response.writeHead(Number(request.url?.slice(1)), { 'content-length': 100 });
+      response.write('{', () => request.socket.destroy());
+    });
+    const ask = (status: number): Promise<Response> =>
+      deployFetch(`${origin}/${String(status)}`, { headers: CREDENTIAL });
+
+    const refused = await ask(429);
+
+    expect(refused.status).toBe(429);
+    await expect(refused.text()).resolves.toBe('');
+    await expect(ask(200)).rejects.toMatchObject({ code: 'ECONNRESET' });
+    await expect(ask(503)).rejects.toMatchObject({ code: 'ECONNRESET' });
+  });
+
   it('say how far they are until they are answered, where they are large', async () => {
     const said = vi.spyOn(console, 'log').mockImplementation(() => {
       // Read below.

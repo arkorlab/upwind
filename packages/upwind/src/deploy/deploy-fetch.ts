@@ -16,8 +16,8 @@ import { buffer } from 'node:stream/consumers';
  *   of a host goes over one connection. One that goes dead without a word fails what is asked after it
  *   as well, each attempt to make a request again among them, for as long as nothing notices. Over
  *   HTTP/1.1, the next attempt has a connection of its own.
- * - It gives a request up once its answer has taken five minutes, whether what it sends is slow or has
- *   stopped.
+ * - Over HTTP/1.1, as on Node.js 24, it gives a request up once its answer has taken five minutes,
+ *   however well a large one is still on its way.
  * - It says that a request failed, and not whether the server can have had all of it. A write that may
  *   have been made is not made again, and keeps the project locked until someone unlocks it by hand
  *   (`project-lock.ts`).
@@ -54,6 +54,8 @@ const QUIET_MS = 5000;
 
 const MS_PER_SECOND = 1000;
 const BYTES_PER_MB = 1_000_000;
+const CLIENT_ERROR = 400;
+const SERVER_ERROR = 500;
 
 export interface DeployFetchOptions {
   readonly sendingMs?: number | undefined;
@@ -101,8 +103,16 @@ function reasonOf(error: unknown): string {
 
 /** What a server answered, all of it read. */
 async function answerOf(message: IncomingMessage): Promise<Response> {
-  const bytes = await buffer(message);
   const { statusCode: status = 0, statusMessage: statusText = '' } = message;
+  let bytes: Uint8Array;
+  try {
+    bytes = await buffer(message);
+  } catch (error) {
+    // A refusal is known by its status, even where what it says broke off. Any other answer is not:
+    // what was made, or whether anything was, is in the rest of it.
+    if (status < CLIENT_ERROR || status >= SERVER_ERROR) throw error;
+    bytes = new Uint8Array();
+  }
   const headers = new Headers();
   for (const [name, values = []] of Object.entries(message.headersDistinct)) {
     for (const value of values) headers.append(name, value);
