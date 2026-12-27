@@ -2,7 +2,8 @@
 
 Branch: `claude/dazzling-knuth-ozs3o1`. Raw logs/artifacts are in the session scratchpad only
 (`orig/artifacts/<run>`, `orig/logs/<run>`), fetched with `gh api .../artifacts/<id>/zip` and `.../jobs/<id>/logs`.
-The session was moved to the cloud environment "upwind"; five blob hosts (sa0, sa6, sa8, sa14, sa32) were allowed.
+The session was moved to the cloud environment "upwind"; blob hosts sa0, sa5, sa6, sa7, sa8, sa10, sa12, sa14, sa17,
+sa19, sa31 and sa32 were allowed, each approved by the user.
 A new run's artifacts may be on another `productionresultssaN` host, which has to be allowed first.
 
 ## Done
@@ -12,7 +13,24 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
   Upwind 4,776 passed + 10 gates / 0 failed / 119 read; OpenNext 3,709 + 6 / 1,109 / 81; vinext 3,667 + 7 / 1,147 / 84.
   Raw Jest failures: Upwind 129, OpenNext 1,192, vinext 1,235.
 
+- Bundler for OpenNext, 203 suites at one commit: webpack fixes 18 cases of the Turbopack run and breaks 274. Turbopack is
+  the lane most favourable to OpenNext and stays. (The Turbopack repeat flipped 2 of 2,184 cases against the original.)
+- Reference `next start`, no adapter, all suites: run 52062062269. 4,777 passed, 128 failed, same case IDs. The 11 cases
+  upstream registers `test.failing` for deployments are all among the 128.
+- ORIGINAL runs on the 4,777 cases the reference passes: Upwind 4,756 / 21 failed, OpenNext 3,706 / 1,071, vinext
+  3,656 / 1,121. Upwind's 21 had been "not counted"; OpenNext passes 4 of them.
+- Harness fixes, on the branch: PORT for every preview; OpenNext and vinext set up in a workspace's application; OpenNext's
+  Worker ahead of its assets; its config out of a fixture's type check; the neutral comparison (`src/comparison.ts`).
+
+## Decisions
+
+- `experimental.maxPostponedStateSize` is NOT set for OpenNext in the suites: its documentation does not say to. Without it
+  a resumed page fails on workerd's 128 MiB zlib limit. Reported as a bug with a one-line workaround, and measured apart.
+- `comparable` = passes on the reference, for every adapter or none. No symptom written from an adapter's failure is used.
+
 ## Running (2026-12-27)
+
+- 52068652261: `compare` over 87 suites touched by the setup fixes, commit 4920254c.
 
 - Five agents: OpenNext, vinext, Upwind and harness, statistics, Cache Components and build. Their working data is in the
   scratchpad (`shared/`), their reproductions in `reproductions/`.

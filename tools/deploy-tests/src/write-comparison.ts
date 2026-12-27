@@ -36,9 +36,6 @@ if (dir === undefined || output === undefined) {
   throw new Error('write-comparison: --dir and --output are both required');
 }
 
-/** The target the cases are chosen by. */
-const REFERENCE = 'next';
-
 interface Shard {
   readonly target: string;
   readonly next: string;
@@ -93,6 +90,9 @@ if (releases.size !== 1 || harnesses.size !== 1) {
     `not one measurement: Next.js ${[...releases].join(', ')}, harness ${[...harnesses].join(', ')}`,
   );
 }
+/** The target the cases are chosen by. */
+const REFERENCE = 'next';
+
 const targets = [...new Set(compared.map(({ target }) => target))]
   .filter((target) => target !== REFERENCE)
   .toSorted((a, b) => a.localeCompare(b));
