@@ -6,6 +6,7 @@ import {
   callOf,
   chainedFrom,
   inGuardedBlock,
+  propertyName,
   rejectionHandlerOf,
   runsLater,
   usesIn,
@@ -83,9 +84,16 @@ function mayLeave(statement: Node): boolean {
   return false;
 }
 
-/** Whether `statement` ends in an error whichever way it goes. */
+/** The function of `Promise` that `node` calls, if it does. */
+function promiseFunction(node: Node | null): string | undefined {
+  if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return undefined;
+  return identifier(node.callee.object, 'Promise') ? propertyName(node.callee) : undefined;
+}
+
+/** Whether `statement` ends in an error whichever way it goes, or in a promise that rejects with it. */
 function alwaysThrows(statement: Node): boolean {
   if (statement.type === 'ThrowStatement') return true;
+  if (statement.type === 'ReturnStatement') return promiseFunction(statement.argument) === 'reject';
   if (statement.type === 'IfStatement') {
     const { consequent, alternate } = statement;
     return alternate !== null && alwaysThrows(consequent) && alwaysThrows(alternate);
@@ -149,9 +157,10 @@ function moduleLoaded(node: Node): string | undefined {
 
 /** Whether `handler`, handed a rejection, ends in an error whatever that is. */
 function rejects(handler: Node): boolean {
-  const isMadeThere =
-    handler.type === 'ArrowFunctionExpression' || handler.type === 'FunctionExpression';
-  return isMadeThere && handler.body !== null && alwaysThrows(handler.body);
+  if (handler.type !== 'ArrowFunctionExpression' && handler.type !== 'FunctionExpression')
+    return false;
+  const { body } = handler;
+  return body !== null && (alwaysThrows(body) || promiseFunction(body) === 'reject');
 }
 
 /** The parts of an expression that are its value, or in the list or object that is, each by its field. */
@@ -160,25 +169,23 @@ const VALUES: ReadonlySet<string> = new Set([
   'AssignmentExpression.right',
   'ConditionalExpression.alternate',
   'ConditionalExpression.consequent',
+  'LogicalExpression.left',
   'LogicalExpression.right',
   'ObjectExpression.properties',
   'Property.value',
   'SpreadElement.argument',
 ]);
 
-/** Whether `call` is one of `Promise.all`, which rejects as soon as one of what it is handed does. */
-function isPromiseAll(call: Node): boolean {
-  if (call.type !== 'CallExpression' || call.callee.type !== 'MemberExpression') return false;
-  const { object, property } = call.callee;
-  return identifier(object, 'Promise') && identifier(property, 'all');
-}
+/** The functions of `Promise` that make one that rejects with what they are handed, or part of it. */
+const ADOPTING: ReadonlySet<string | undefined> = new Set(['all', 'resolve']);
 
 /** What has the promise at `visit` for its value, or makes a promise that rejects when that does. */
 function holderOf(visit: Visit): Visit | undefined {
   const { up, key = '' } = visit;
   if (up === undefined) return undefined;
   const isValue = VALUES.has(`${up.node.type}.${key}`);
-  return isValue || (key === 'arguments' && isPromiseAll(up.node)) ? up : chainedFrom(visit);
+  const isAdopted = key === 'arguments' && ADOPTING.has(promiseFunction(up.node));
+  return isValue || isAdopted ? up : chainedFrom(visit);
 }
 
 /**
@@ -210,6 +217,13 @@ function isReturned({ up, key }: Visit): boolean {
 /** What a failure is where it has got to: an error, the rejection of the promise there, or either. */
 type Failure = 'either' | 'error' | 'rejection';
 
+/** What `call` fails with where the function at `fn` does, which it runs or is handed: that throws, or `isRejection`. */
+function failureOf(call: Visit, fn: Visit, isRejection: boolean): Failure {
+  if (isRejection || fn.key !== 'arguments') return 'rejection';
+  // `map` has thrown by the time `filter` is called on its list, which no promise has.
+  return call.key === 'object' && chainedFrom(call) === undefined ? 'error' : 'either';
+}
+
 /**
  * Whether nothing catches the `failure` at `visit`: no `try` around it, and nothing the promise is
  * handed to. That of a function goes on from the call that runs it where it is made, or may: `map`
@@ -221,10 +235,11 @@ function isUncaught(visit: Visit, failure: Failure): boolean {
   const isOut = failure === 'rejection' && isReturned(from);
   for (let at = from; at.up !== undefined; at = at.up) {
     if (mayEnd(at, isOut ? BY_FINALLY : ANY_END)) return false;
-    if (runsLater(at.up, at.key) || (isOut && FUNCTION_TYPES.has(at.up.node.type))) {
-      const call = callOf(at.up);
-      const next = at.up.key === 'arguments' ? 'either' : 'rejection';
-      return call === undefined || isUncaught(call, next);
+    const fn = at.up;
+    if (runsLater(fn, at.key) || (isOut && FUNCTION_TYPES.has(fn.node.type))) {
+      const call = callOf(fn);
+      const isRejection = isOut || ('async' in fn.node && fn.node.async);
+      return call === undefined || isUncaught(call, failureOf(call, fn, isRejection));
     }
   }
   return true;

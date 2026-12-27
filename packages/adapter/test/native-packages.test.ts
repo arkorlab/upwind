@@ -172,6 +172,23 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'makes sure that what a `try` returns is a promise, and one of an `import()`',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load(fallback) {
+          try { return Promise.resolve(import('./addon.js') ?? fallback); } catch { return fallback; }
+        }`,
+      },
+    ],
+    [
+      'loads each of its addons in a list, and goes on with those that have something',
+      {
+        'node_modules/package/index.js': `const names = ['Release', 'Debug'];
+        module.exports = names.map((each) => require('./build/' + each + '/a.node')).filter(Boolean);`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
       'returns an `import()` out of a `try` in a function it calls at once',
       {
         ...BOUND,
@@ -186,6 +203,15 @@ describe('the packages that need a native addon', () => {
         'node_modules/package/index.js': `export const load = (file) => import(file)
           .catch((cause) => { throw new Error('Has no addon', { cause }); });`,
         'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'says more of the failure of an `import()`, by a promise that rejects', // jspdf
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const load = () => import('./addon.js')
+          .catch((cause) => Promise.reject(new Error('Has no addon', { cause })))
+          .catch(function (error) { return Promise.reject(error); });`,
       },
     ],
     [

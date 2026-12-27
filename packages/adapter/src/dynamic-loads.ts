@@ -117,7 +117,7 @@ const PASSIVE_PROPERTIES: ReadonlySet<string> = new Set([
 ]);
 
 /** The name of the property `member` reads, where the code spells it: `a.name` or `a['name']`. */
-function propertyName(member: Node): string | undefined {
+export function propertyName(member: Node): string | undefined {
   if (member.type !== 'MemberExpression') {
     return undefined;
   }
