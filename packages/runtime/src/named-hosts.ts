@@ -1,17 +1,19 @@
 import dns, { type LookupAddress } from 'node:dns';
 import dnsPromises from 'node:dns/promises';
-import net, { type Socket } from 'node:net';
+import net, { isIP, isIPv6, type Socket } from 'node:net';
+import { TLSSocket } from 'node:tls';
 
 /**
  * The servers a client looks up itself.
  *
- * nodemailer, since its version 10, asks the name server for `smtp.gmail.com`, connects to one of
- * the addresses, and says which name the server has. workerd checks a server's certificate for the
- * host a connection was made to, whichever name it is told, so the certificate was checked for the
- * address, and no mail left over TLS: "proxy request failed, cannot connect to the specified
- * address". The connection is made by the name here, which workerd looks up as well. An address
- * that was not looked up for that name is left as it is: it may be one server of many, and the one
- * that is meant. undici's client asks the same of an address (`undici-clients.ts`).
+ * nodemailer, since its version 10, asks the name server for `smtp.gmail.com`, connects to the
+ * address it is told, or with a `lookup` that knows all of them, and says which name the server has.
+ * workerd checks a server's certificate for the host a connection was made to, whichever name it is
+ * told, so the certificate was checked for the address, and no mail left over TLS: "proxy request
+ * failed, cannot connect to the specified address". The connection is made by the name here, which
+ * workerd looks up as well. An address that was not looked up for that name is left as it is: it may
+ * be one server of many, and the one that is meant. undici's client asks the same of an address
+ * (`undici-clients.ts`).
  *
  * MongoDB's client asks for the service records behind a `mongodb+srv` address, which is what Atlas
  * hands out. workerd leaves the dot at the end of the names in them that Node.js takes off. A
@@ -19,21 +21,20 @@ import net, { type Socket } from 'node:net';
  * connected to each of them once more, in every request.
  */
 
-export interface HostOptions {
+/** What a client says of the server it connects to. */
+interface Target {
   readonly autoSelectFamily?: unknown;
   readonly family?: unknown;
+  readonly hints?: unknown;
   readonly host?: unknown;
   readonly lookup?: unknown;
   readonly servername?: unknown;
 }
 
 type Resolve = (...args: unknown[]) => unknown;
-type Lookup = (
-  name: string,
-  options: Readonly<Record<string, unknown>>,
-  answer: (error: unknown, found?: unknown, family?: unknown) => void,
-) => unknown;
-type Connect = (...args: unknown[]) => Socket;
+type Answer = (error: unknown, found?: unknown, family?: unknown) => void;
+type Lookup = (name: unknown, options: Target, answer: Answer) => unknown;
+type Connect = (this: Socket, ...args: unknown[]) => Socket;
 /** What the application is told where the name server gives this answer for a name. */
 type Tell = (name: string, answer: unknown) => unknown;
 
@@ -64,10 +65,17 @@ function addressesIn(answer: unknown): unknown[] {
     .map((each: unknown) => (each as { readonly address?: unknown } | null)?.address ?? each);
 }
 
+/** An address as a URL writes it, which is one of the many ways there are to write an IPv6 address. */
+function spelled(address: unknown): unknown {
+  const url = `http://[${String(address)}]`;
+  // One with a zone (`fe80::1%eth0`) has no place in a URL.
+  return isIPv6(String(address)) && URL.canParse(url) ? new URL(url).hostname : address;
+}
+
 function remembered(name: string, answer: unknown): unknown {
   const names = lookedUp();
   const known = names.get(name) ?? new Set();
-  for (const address of addressesIn(answer)) known.add(address);
+  for (const address of addressesIn(answer)) known.add(spelled(address));
   names.delete(name);
   names.set(name, known);
   const [oldest] = names.keys();
@@ -77,7 +85,7 @@ function remembered(name: string, answer: unknown): unknown {
 
 /** Whether the application was told `address` for `name`, by the name server. */
 export function isLookedUp(name: string, address: unknown): boolean {
-  return lookedUp().get(name)?.has(address) === true;
+  return lookedUp().get(name)?.has(spelled(address)) === true;
 }
 
 /** Service records with the names as Node.js gives them. Any other answer is given as it is. */
@@ -112,6 +120,10 @@ function calledBack(resolve: Resolve, tell: Tell): Resolve {
     };
     return Reflect.apply(resolve, this, [...args.slice(0, -1), told]);
   }
+  // `promisify` reads there what `lookup` tells of (`{ address, family }`).
+  for (const key of Object.getOwnPropertySymbols(resolve)) {
+    Reflect.set(resolved, key, Reflect.get(resolve, key));
+  }
   return resolved;
 }
 
@@ -122,50 +134,65 @@ function promised(resolve: Resolve, tell: Tell): Resolve {
   return resolved;
 }
 
-/** The addresses a client's own `lookup` has for a name at once, as one does that has asked before. */
-function addressesAtHand(lookup: Lookup, name: string): unknown[] {
-  const atHand: unknown[] = [];
-  lookup(name, { all: true }, (_error, found) => {
-    if (found !== undefined) atHand.push(...addressesIn(found));
-  });
-  return atHand;
+/** Whether the application was told each of `addresses` for `name`, by the name server. */
+function areLookedUp(name: unknown, addresses: readonly unknown[]): boolean {
+  if (typeof name !== 'string' || addresses.length === 0) return false;
+  return addresses.every((address) => isLookedUp(name, address));
 }
 
 /**
- * A client's own `lookup`, asked for every address of a name, as Node.js has asked since release 20:
- * some have no other answer than the list. workerd asks for one address, and is given the first.
+ * What a client's own `lookup` is asked for: every address there is, as Node.js has asked since
+ * release 20, but where the connection is to be of one family. Some have no other answer than the
+ * list, for which workerd does not ask.
  */
-function askedForAll(lookup: Lookup): Lookup {
-  return (name, options, answer) => {
-    return lookup(name, { ...options, all: true }, (error, found, family) => {
-      const [first] = [found].flat() as readonly (Partial<LookupAddress> | undefined)[];
-      answer(error, first?.address ?? first, first?.family ?? family);
-    });
+function wanted({ autoSelectFamily, family, hints }: Target): Target & { readonly all: boolean } {
+  return { all: autoSelectFamily !== false && family !== IPV4 && family !== IPV6, family, hints };
+}
+
+/** A `lookup` that tells workerd what the client's own has told: the first address, or an error. */
+function asTold(...[error, found, family]: Parameters<Answer>): Lookup {
+  const [first] = [found].flat() as readonly (Partial<LookupAddress> | undefined)[];
+  return (_name, _options, tell) => {
+    tell(error, first?.address ?? first, first?.family ?? family);
   };
 }
 
 /**
- * The options of a connection, by the server's name where its address was looked up for it. A
- * `lookup` that has yet to find one is left for workerd to ask: it may say no.
+ * Connects by the server's name where its client goes to an address that was looked up for it. A
+ * `lookup` of the client's own is asked first, and heeded: it may say no, or know of a server that
+ * the name server does not.
  */
-export function byName<T extends HostOptions>(options: T): T {
-  const { autoSelectFamily, family, host, servername } = options;
-  const lookup = typeof options.lookup === 'function' ? (options.lookup as Lookup) : undefined;
-  if (typeof servername === 'string' && lookedUp().has(servername)) {
-    const isNamed = host === servername;
-    const addresses =
-      isNamed && lookup !== undefined ? addressesAtHand(lookup, servername) : [host];
-    if (addresses.length > 0 && addresses.every((address) => isLookedUp(servername, address))) {
-      return { ...options, host: servername, lookup: undefined };
-    }
-  }
-  const isForAll = autoSelectFamily !== false && family !== IPV4 && family !== IPV6;
-  return lookup !== undefined && isForAll ? { ...options, lookup: askedForAll(lookup) } : options;
-}
-
 function connectingByName(connect: Connect): Connect {
-  return (options, ...rest) =>
-    connect(typeof options === 'object' && options !== null ? byName(options) : options, ...rest);
+  function connecting(this: Socket, ...args: unknown[]): Socket {
+    // `net.connect` hands them on as one array.
+    const [target, connected] = args.flat();
+    if (typeof target !== 'object' || target === null) return Reflect.apply(connect, this, args);
+    const { host = 'localhost', lookup, servername } = target as Target;
+    // Whom the server's certificate is to name, were it once the connection is turned to TLS.
+    const name = servername ?? (this instanceof TLSSocket ? host : undefined);
+    const goOn = (addresses: readonly unknown[], otherwise: Target): Socket => {
+      const byName = { ...target, host: name, lookup: undefined };
+      const chosen = areLookedUp(name, addresses) ? byName : otherwise;
+      return Reflect.apply(connect, this, [chosen, connected]);
+    };
+    if (typeof lookup !== 'function' || isIP(String(host)) !== 0) return goOn([host], target);
+    Reflect.set(this, 'connecting', true);
+    (lookup as Lookup)(host, wanted(target), (...told) => {
+      // Given up in the meantime.
+      if (!this.connecting) return;
+      Reflect.set(this, 'connecting', false);
+      const [refusal, found] = told;
+      const addresses = (refusal ?? undefined) === undefined ? addressesIn(found) : [];
+      try {
+        goOn(addresses, { ...target, lookup: asTold(...told) });
+      } catch (error) {
+        // What it told is no address.
+        this.destroy(error as Error);
+      }
+    });
+    return this;
+  }
+  return connecting;
 }
 
 /** Tells of the servers looked up as Node.js does, and connects to one by its name. */
@@ -185,8 +212,8 @@ export function installNamedHosts(): void {
       }
     }
   }
-  Object.assign(net, {
-    connect: connectingByName(net.connect as Connect),
-    createConnection: connectingByName(net.createConnection as Connect),
-  });
+  // What `net.connect` and `tls.connect` connect with too.
+  const { prototype } = net.Socket;
+  const connect = Reflect.get(prototype, 'connect') as Connect;
+  Object.assign(prototype, { connect: connectingByName(connect) });
 }

@@ -1,8 +1,5 @@
 import { isIP } from 'node:net';
-import type { Duplex } from 'node:stream';
 import tls, { type ConnectionOptions, type PeerCertificate, type TLSSocket } from 'node:tls';
-
-import { byName } from './named-hosts.ts';
 
 /**
  * Encrypted connections, as the clients of databases and mail servers open them with `node:tls`.
@@ -33,9 +30,6 @@ import { byName } from './named-hosts.ts';
 export type Check = NonNullable<ConnectionOptions['checkServerIdentity']>;
 type Connect = (...args: unknown[]) => TLSSocket;
 
-/** The name each connection's certificate was checked for. */
-const CHECKED_FOR = new WeakMap<TLSSocket, string>();
-
 /**
  * Whether workerd's own check is all that is left of `check`: the server named passes it whatever
  * certificate it has, and without a look at any part of it. A check that does look at one asks for
@@ -61,9 +55,9 @@ export function asksNoMore(check: Check, name: string): boolean {
   }
 }
 
-/** The host that a connection to be turned to TLS was made to, as both Node.js and workerd keep it. */
-function hostOf(socket: Duplex | undefined): string | undefined {
-  const host: unknown = socket === undefined ? undefined : Reflect.get(socket, '_host');
+/** The host that a connection was made to, as both Node.js and workerd keep it. */
+function hostOf(socket: unknown): string | undefined {
+  const { _host: host } = (socket ?? {}) as { readonly _host?: unknown };
   return typeof host === 'string' ? host : undefined;
 }
 
@@ -96,11 +90,6 @@ function asked(args: readonly unknown[]): ConnectionOptions {
   return { ...others, host } as ConnectionOptions;
 }
 
-/** The name a server's certificate is checked for. */
-function nameOf({ host, servername, socket }: ConnectionOptions): unknown {
-  return socket === undefined ? host : (servername ?? hostOf(socket));
-}
-
 /** What Node.js calls the server as it asks the client to check it. */
 function calledAs({ host, servername, socket }: ConnectionOptions): string {
   const names = [servername, host, hostOf(socket)];
@@ -109,20 +98,18 @@ function calledAs({ host, servername, socket }: ConnectionOptions): string {
 
 function checkedConnections(connect: Connect): Connect {
   return (...given) => {
-    const named = given.map((value) => (isOptions(value) ? byName(value) : value));
-    const server = calledAs(asked(named));
-    const args = named.map((value) => (isOptions(value) ? checked(value, server) : value));
-    const socket = connect(...args);
-    const name = nameOf(asked(args));
-    if (typeof name === 'string') CHECKED_FOR.set(socket, name);
-    return socket;
+    const server = calledAs(asked(given));
+    return connect(...given.map((value) => (isOptions(value) ? checked(value, server) : value)));
   };
 }
 
 /** As much of the server's certificate as is known: none of it until the connection is made. */
 function getPeerCertificate(this: TLSSocket): Partial<PeerCertificate> {
-  const name = CHECKED_FOR.get(this);
-  if (name === undefined || !this.authorized) return {};
+  // A connection that was turned to TLS was made by the socket that this one took over.
+  const host = hostOf(this) ?? hostOf(Reflect.get(this, '_parentWrap'));
+  if (host === undefined || !this.authorized) return {};
+  // An IPv6 address is kept as a URL has it.
+  const name = host.replaceAll(/[[\]]/gu, '');
   return {
     subject: { CN: name },
     subjectaltname: isIP(name) === 0 ? `DNS:${name}` : `IP Address:${name}`,
