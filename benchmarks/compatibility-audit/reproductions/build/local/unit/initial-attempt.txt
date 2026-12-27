@@ -1,0 +1,12 @@
+✖ cache-components: revalidation-ignored fails tag-revalidation and nothing else (62105.245305ms)
+ℹ tests 67
+ℹ suites 0
+ℹ pass 66
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 429280.764009
+✖ cache-components: revalidation-ignored fails tag-revalidation and nothing else (62105.245305ms)
+    actual: [ 'shell-arrival', 'tag-revalidation' ],
+    expected: [ 'tag-revalidation' ],

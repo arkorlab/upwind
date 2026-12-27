@@ -35,3 +35,21 @@ To observe the D1 writes and `waitUntil` path more closely, another fresh IP cop
 The [historical probe replay](replay-historical.json) ran against the original OpenNext build with the 25 MiB limit. It used a new state directory and a longer server startup budget of 600 seconds. Server readiness took 75.6 seconds. The runtime value changed after two polls in 623 ms. The shell value did not change after 37 polls in 20,111 ms. The other checks including hydration passed. A second copy tests the revised probes on the same compiled files. Use `node replay.mjs /copy /outside/fresh.log /checkout-at-cc079f54/benchmarks/build-comparison` for the historical script and omit the last argument for the revision. The copy procedure is in the [parent guide](../README.md#reproduction).
 
 The [revised probe replay](replay-corrected.json) took 129.7 seconds to reach readiness, including one timeout on the first document. The runtime value changed after two requests in 4,253 ms. The shell value stayed fixed through eight complete polls over 21,597 ms with zero HTTP failures. All other checks passed. The two probes agree on this observation with different HTTP behavior and request counts. This shared host cannot establish how much of the change in request count came from waiting for the whole document.
+
+## Timing sensitivity in the synthetic test server
+
+This concerns `test/fake-app.ts`, which shares its event loop with the unit tests. No product or real application uses that server. The [first full 67-test attempt](unit/initial-attempt.txt) under shared load passed 66 tests. The negative control designed to ignore tag updates also missed the shell lead threshold. [Five repetitions](unit/ordinary.ndjson) of that control on the same revision all produced the expected failure set. The original failed assertion recorded the failing probe names but no actual chunk times, so its trigger is uncertain.
+
+An isolated reproduction stalled the shared event loop for 650 ms after writing the synthetic shell. [All five trials](unit/stall-before.ndjson) saw the fast part within one millisecond of the shell. The test server previously started both delay timers immediately when writing the shell. It now yields a socket I/O turn before starting each delay. [Five more trials](unit/stall-after.ndjson) with the same induced stall met the original thresholds. The application code, production probes, buffering fault, assertion set and all CI benchmark results are unchanged.
+
+To repeat, run from `benchmarks/compatibility-audit/reproductions/build` with Node.js 24.24.0. Keep this diagnostic shim isolated from measurements.
+
+```bash
+prior="$(mktemp -d)"
+git -C "$(git rev-parse --show-toplevel)" archive 340ec27a benchmarks/build-comparison/{src,fixtures,test} | tar -x -C "$prior"
+node repeat-unit.mjs "$prior/benchmarks/build-comparison"
+node probe-stall.mjs "$prior/benchmarks/build-comparison"
+node probe-stall.mjs
+```
+
+The [full suite after the fixture correction](unit/after.txt) passed 67 of 67 tests with zero skips, including the intentionally buffered response and ignored revalidation. Run `node --test 'test/*.test.ts'` in the build-comparison directory.

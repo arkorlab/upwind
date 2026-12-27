@@ -1,0 +1,10 @@
+✔ cache-components: buffered-document fails shell-arrival, streaming and nothing else (30918.269916ms)
+✔ cache-components: revalidation-ignored fails tag-revalidation and nothing else (63083.758884ms)
+ℹ tests 67
+ℹ suites 0
+ℹ pass 67
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 444524.756598

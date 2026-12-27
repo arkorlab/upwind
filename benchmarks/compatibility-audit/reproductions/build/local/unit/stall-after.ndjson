@@ -1,0 +1,5 @@
+{"trial":1,"stalls":1,"ok":true,"timings":{"headers":808.7,"firstByte":823.9,"shell":824,"dynamicFast":1228.2,"dynamicSlow":2606,"end":2630.4},"failed":[]}
+{"trial":2,"stalls":2,"ok":true,"timings":{"headers":828,"firstByte":828.7,"shell":836.9,"dynamicFast":1242.4,"dynamicSlow":2450.9,"end":2457.6},"failed":[]}
+{"trial":3,"stalls":3,"ok":true,"timings":{"headers":680.6,"firstByte":681.6,"shell":681.8,"dynamicFast":1102.4,"dynamicSlow":2589.1,"end":2635},"failed":[]}
+{"trial":4,"stalls":4,"ok":true,"timings":{"headers":678.2,"firstByte":678.6,"shell":678.7,"dynamicFast":1087,"dynamicSlow":2335,"end":2359.6},"failed":[]}
+{"trial":5,"stalls":5,"ok":true,"timings":{"headers":968.6,"firstByte":996.5,"shell":996.9,"dynamicFast":1406.5,"dynamicSlow":2613.9,"end":2614.1},"failed":[]}

@@ -1,0 +1,5 @@
+{"trial":1,"stalls":1,"ok":false,"timings":{"headers":909.3,"firstByte":910.1,"shell":910.3,"dynamicFast":910.4,"dynamicSlow":1814.4,"end":1823.9},"failed":["the shell arrived at least 200 ms before the fast part"]}
+{"trial":2,"stalls":2,"ok":false,"timings":{"headers":689.5,"firstByte":689.6,"shell":689.7,"dynamicFast":689.7,"dynamicSlow":1636.7,"end":1637},"failed":["the shell arrived at least 200 ms before the fast part"]}
+{"trial":3,"stalls":3,"ok":false,"timings":{"headers":700,"firstByte":705.8,"shell":705.9,"dynamicFast":705.9,"dynamicSlow":1645.7,"end":1645.8},"failed":["the shell arrived at least 200 ms before the fast part"]}
+{"trial":4,"stalls":4,"ok":false,"timings":{"headers":695.9,"firstByte":696,"shell":712.6,"dynamicFast":713.2,"dynamicSlow":1610.5,"end":1610.7},"failed":["the shell arrived at least 200 ms before the fast part"]}
+{"trial":5,"stalls":5,"ok":false,"timings":{"headers":660.9,"firstByte":661,"shell":661.1,"dynamicFast":661.2,"dynamicSlow":1610.5,"end":1610.8},"failed":["the shell arrived at least 200 ms before the fast part"]}

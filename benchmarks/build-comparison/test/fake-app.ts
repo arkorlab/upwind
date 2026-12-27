@@ -206,12 +206,16 @@ export function startFakeApp(
       }, FAST_DELAY_MS / 2);
       return;
     }
-    setTimeout(() => {
+    // The fake server and its client share an event loop. Give socket I/O a turn
+    // before starting each delay. Otherwise a busy loop can deliver the shell
+    // and the fast part together even in a deliberately unbuffered control.
+    const afterSocketTurn = (ms: number, write: () => void) => {
+      setImmediate(() => setImmediate(() => setTimeout(write, ms)));
+    };
+    afterSocketTurn(FAST_DELAY_MS, () => {
       response.write(fastHtml);
-    }, FAST_DELAY_MS);
-    setTimeout(() => {
-      response.end(slowHtml);
-    }, SLOW_DELAY_MS);
+      afterSocketTurn(SLOW_DELAY_MS - FAST_DELAY_MS, () => response.end(slowHtml));
+    });
   };
 
   const revalidate = (url: URL, response: http.ServerResponse): void => {
