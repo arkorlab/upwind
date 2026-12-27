@@ -10,6 +10,7 @@ import { bundled, type BundleTrace, type CompiledWasmModule, compiledIn } from '
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { type AppliedPatch, externalsPlugin } from './patches/index.ts';
 import { ssh2Plugin } from './ssh2.ts';
@@ -17,6 +18,7 @@ import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
 import type { WasmCollector } from './wasm.ts';
+import { pathPlugin } from './working-directory.ts';
 
 /**
  * The packages a build leaves to the runtime as ES modules, carried as modules of the Function's own.
@@ -250,10 +252,12 @@ export async function bundleLinkedExternals(input: {
     platform: 'node',
     plugins: [
       globalObjectPlugin(),
-      // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
+      // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
+      // What `got` 12 to 15 loads (`http2-wrapper.ts`).
+      http2WrapperPlugin(),
       // And ssh2 without its optional native addons (`ssh2.ts`).
       ssh2Plugin((applied) => {
         patches.push(applied);
@@ -262,6 +266,7 @@ export async function bundleLinkedExternals(input: {
       embeddedWasmPlugin(input.wasm, (module) => {
         embedded.push(module);
       }),
+      pathPlugin(),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
     ],

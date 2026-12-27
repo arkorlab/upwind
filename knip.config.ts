@@ -20,10 +20,12 @@ const config: KnipConfig = {
     },
     // The native server, the Rust route's Webpack loader and the module that makes its instances are
     // loaded by generated paths.
-    // The PostgreSQL drivers and Redis clients in `test/database-pools.test.ts`, shiki's engine in
-    // `test/embedded-wasm.test.ts` and the SSH client in `test/ssh2.test.ts` are imported by the
-    // application each suite writes, not by a module of its own. `test/published-types.ts` is read by
-    // `tsc` alone: it holds the main entry's declarations to the sources.
+    // The database drivers `test/database-*.test.ts` bundle, the mailer of `test/mail-pools.test.ts`,
+    // shiki's engine in `test/embedded-wasm.test.ts` and the SSH client in `test/ssh2.test.ts` are
+    // imported by the applications these write, not by a module of their own, and
+    // `test/http2-wrapper.test.ts` bundles its package from where it is installed.
+    // `test/published-types.ts` is read by `tsc` alone: it holds the main entry's declarations to the
+    // sources.
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
@@ -32,16 +34,28 @@ const config: KnipConfig = {
         'test/published-types.ts',
       ],
       ignoreDependencies: [
+        '@neondatabase/serverless',
         '@shikijs/engine-oniguruma',
         'arkor',
         'drizzle-orm',
+        'http2-wrapper',
+        'ioredis',
+        'mariadb',
+        'mysql2',
+        'nodemailer',
         'pg',
         'postgres',
+        'postgres-4',
         'redis',
         'redis-4',
         'redis-5',
+        'sequelize-pool',
         'ssh2',
         'ssh2-1',
+        'undici',
+        'undici-6',
+        'undici-7',
+        'ws-7',
       ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

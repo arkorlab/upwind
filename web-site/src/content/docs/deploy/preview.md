@@ -103,7 +103,7 @@ A preview's storage is **its own and empty**, as a new deployment's is. It does 
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
-**A database of your own**, such as PostgreSQL, is reached from your machine: a driver connects to the database its connection string names, one on `localhost` included. A deployed Function takes the address of a database [on the network](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting).
+**[A database of your own](/docs/storage/external-databases)**, such as PostgreSQL, is reached from your machine: a driver connects to the database its connection string names, one on `localhost` included. A deployed Function takes the address of a database [on the network](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting).
 
 ## Flags
 
@@ -220,6 +220,10 @@ A preview says what it would serve differently from your project, instead of lea
 | `the build declares N cron jobs, which a preview fires only with --crons`                                                                                     | See [Cron jobs](#cron-jobs).                                                                                                                                                                                                             |
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | Sign-in will refuse to answer unless your auth configuration names its secret. Set one of them in the environment or an env file.                                                                                                        |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | Remove `PORT` from the secrets.                                                                                                                                                                                                          |
+
+**A log in the project.** :badge[Next release]{tone="next"} A file whose name ends in `.log` is not counted, unless it is under `public`. If `public` is a symbolic link, or has one in it, every log is counted, because the link is not followed to see what it serves. In 0.9.0 and earlier every log is counted: with `upwind build > build.log` the first warning is printed right after a build, and building again does not clear it. On those versions, keep the build's output outside the project.
+
+**`AGENTS.md` at the top of the project.** :badge[Next release]{tone="next"} It is not counted either: Next.js writes its rules for agents into it when its development server starts, and no build reads it. In 0.9.0 and earlier, a project built before `upwind dev` first ran is given the first warning once, naming `AGENTS.md`. The next build clears it.
 
 ## How a preview differs from a deployment
 

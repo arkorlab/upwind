@@ -130,6 +130,16 @@ npx --yes -p "node@^24.10" -p upwind@latest upwind migrate --dry-run
 npx --yes -p "node@^24.10" -c "next build"
 ```
 
+Vercel では、`package.json` でバージョンを指定します。Vercel はこの値を、プロジェクト設定の Node.js バージョンより優先します。
+
+```json title="package.json"
+{
+  "engines": { "node": "24.x" }
+}
+```
+
+:badge[次のリリース]{tone="next"} Vercel での `upwind build` は、プロジェクトの Node.js が 22 でもそのまま動きます。Vercel で実行するのは、プロジェクト自身の `next build` だからです。Yarn 1 は Node.js 22 への Upwind のインストールを拒否するため、Yarn 1 のプロジェクトでは上の指定を残してください。
+
 ## 開発サーバーの起動時
 
 ### Next.js がインストールされていない
@@ -433,6 +443,22 @@ Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます�
 
 プロジェクトで宣言できる cron ジョブは最大 100 件です。[スケジュール実行](/docs/storage/scheduled-work)をご覧ください。
 
+### スタイルシートに、どこでも使っていないクラスが入る
+
+**原因。** Tailwind CSS 4 は、`.gitignore` で除外されていないプロジェクトの全ファイルからクラス名を探します。
+
+- `.arkor/` が書かれていないと、前回のビルドのデプロイ用バンドルも対象になります。ビルドのたびに数 MB のコードを読み、その中の単語をクラス名として扱います。チェックアウトした直後の最初のビルドには読むバンドルがないため、次のビルドでスタイルシートの内容が変わります。
+- `.upwind/` が書かれていないと、ローカルのデータも対象になります。`upwind dev` の実行中に KV や R2 へ値を書き込むたびにスタイルシートがコンパイルし直され、値の中にクラス名と同じ単語があれば追加されます。
+
+**対処法。** Upwind の出力を除外します。
+
+```gitignore title=".gitignore"
+/.arkor/
+/.upwind/
+```
+
+:badge[次のリリース]{tone="next"} Upwind が両方のディレクトリーの中に専用の `.gitignore` を置くため、この 2 行がないプロジェクトでも、Next.js だけでビルドしたときと同じスタイルシートになります。
+
 ### その他のビルドエラー
 
 | メッセージ                                                                                                                                                                                                               | 原因と対処法                                                                                                                                                                                                                                                           |
@@ -495,9 +521,20 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 | `experimental.optimizeCss is not supported on this platform`                                                                                              | `experimental.optimizeCss` はビルド済みのスタイルシートをディスクから読みます。Function にはそのディスクがないため、初めて必要になるレンダリングで失敗します。無効にしてください                                                                                                                                                                                           |
 | `node:vm.<name> cannot run on workerd, which evaluates no code at run time; the Workflow SDK's workflows run on its QuickJS engine (WORKFLOW_VM=quickjs)` | Function 内で `node:vm` に到達した処理があります。Workflow SDK では QuickJS エンジンが Workers 上で動きます                                                                                                                                                                                                                                                                |
 | `@stayingupwind/adapter: refused a request body, because the limit its route sets is not a size: <limit>. …`。訪問者には `413`                            | :badge[次のリリース]{tone="next"} Pages Router の API ルートの `bodyParser.sizeLimit` が `unlimited` のように数字で始まっていません。`next start` では無制限になります。`4mb` のように指定してください                                                                                                                                                                     |
-| `EvalError: Code generation from strings disallowed for this context`                                                                                     | パッケージが `eval()` か `new Function()` を呼び出していますが、Workers はどちらも拒否します。`firebase-admin/firestore` は読み込み時に呼び出します。別のパッケージを使うか、[Node.js 向けにビルド](/docs/deploy/node)してください                                                                                                                                         |
+| `EvalError: Code generation from strings disallowed for this context`                                                                                     | パッケージが `eval()` か `new Function()` を呼び出していますが、Workers はどちらも拒否します。`firebase-admin/firestore` は読み込み時に呼び出します。別のパッケージを使うか、[Node.js 向けにビルド](/docs/deploy/node)してください。0.9.0 で `mysql2` を使っている場合は、[変更する点](/docs/storage/external-databases#with-090)をご覧ください                            |
 | `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder`                                                                         | パッケージが実行中に WebAssembly をコンパイルしていますが、Workers はこれを拒否します。Prisma 7 は、標準の設定ではコンパイルします。スキーマに [`runtime = "workerd"`](/docs/storage/database#prisma) を加えてください。:badge[次のリリース]{tone="next"} [WebAssembly を内蔵するパッケージ](/docs/develop/runtimes#packages-with-their-own-webassembly)がそのまま動きます |
+| `Cannot perform I/O on behalf of a different request`                                                                                                     | 前のリクエストが開いた接続などを、別のリクエストが使っています。データベースについては、[1 つのクライアントをすべてのリクエストで使う](/docs/storage/external-databases#one-client-for-every-request)をご覧ください                                                                                                                                                        |
+| `This promise was created by a request that has since ended, so it can never settle`                                                                      | `fetch` など、前のリクエストが始めた処理の Promise をモジュールに保持していて、そのリクエストが先に終わりました。処理を始めたリクエストの中で完了を待ち、結果の値を保持してください。:badge[次のリリース]{tone="next"} `client.connect()` のようなデータベースクライアントの処理は最後まで続くため、Promise を保持できます                                                 |
+| `upwind preview` の出力の `<method> <path> got no answer from the application: <reason>`                                                                  | :badge[次のリリース]{tone="next"} リクエストがレスポンスを返さずに終わり、訪問者には `502` が返りました。ほかのリクエストが始めた処理など、届かないものを待っていた場合がほとんどです                                                                                                                                                                                      |
+| `nodemailer` の `proxy request failed, cannot connect to the specified address`                                                                           | 0.9.0 では、`nodemailer` 10 と 11 が、Workers にない方法で暗号化した接続を開こうとします。`nodemailer@9` をインストールしてください。:badge[次のリリース]{tone="next"} 6 以降のすべてのリリースが動きます                                                                                                                                                                  |
 | `Could not load the "sharp" module using the linuxnull-x64 runtime`                                                                                       | `sharp` はネイティブアドオンで、Worker では読み込めません。ビルドは Node.js 上で行うため成功します。別のプラットフォーム向けにインストールし直しても解決しません。別のパッケージを使うか、[Node.js 向けにビルド](/docs/deploy/node)してください                                                                                                                            |
+| Stripe を呼び出すページやルートが応答しない、または `502` を返す                                                                                          | `stripe` 22 以前は、Workers では届かないイベントを待ってからリクエストを送ります。`stripe` を 23 に上げるか、クライアントに `httpClient: Stripe.createFetchHttpClient()` を渡してください。:badge[次のリリース]{tone="next"} そのまま動きます                                                                                                                              |
+| `Redirected request failed: Cannot read properties of undefined (reading 'getHeader')`                                                                    | `axios` が `node:http` でリダイレクトをたどっています。`axios.create({ adapter: 'fetch' })` で作ったクライアントを使ってください（`axios` 1.7 以降）。:badge[次のリリース]{tone="next"} `axios` はそのまま動きます                                                                                                                                                         |
+| `node-fetch` 3 や `google-auth-library` 10 以降が、圧縮されたレスポンスをそのまま渡す                                                                     | グローバルの `fetch` を使ってください。Google のクライアントには `transporterOptions: { fetchImplementation: fetch }` を渡します。:badge[次のリリース]{tone="next"} どちらもそのまま動きます                                                                                                                                                                               |
+| `openai` 4 や `@anthropic-ai/sdk` 0.41 以前の `Connection error.`、または `Cannot read properties of null (reading 'has')`                                | クライアントが `node-fetch` 2 でリクエストを送っています。クライアントに `fetch: globalThis.fetch` を渡すか、版を上げてください。`openai` 5 と `@anthropic-ai/sdk` 0.50 は、グローバルの `fetch` を使います。:badge[次のリリース]{tone="next"} そのまま動きます                                                                                                            |
+| AWS SDK でのアップロードに 1 秒か 6 秒余分にかかる、または応答が返らない                                                                                  | SDK はファイルを送る前に S3 へ確認しますが、Workers はその返事を渡しません。`s3.middlewareStack.remove('addExpectContinueMiddleware')` で、確認せずに送ってください。:badge[次のリリース]{tone="next"} 待たずに送ります                                                                                                                                                    |
+| `got` をインポートするルートの `Cannot read properties of undefined (reading 'constructor')`                                                              | `got` 14 と 15 は、Workers にない Node.js の内部の機能を使います。`got` を 16 に上げてください。:badge[次のリリース]{tone="next"} そのまま動きます                                                                                                                                                                                                                         |
+| `Invalid redirect value. Use "follow" or "manual".`                                                                                                       | Workers の `fetch` は `redirect: 'error'` を受け付けません。`redirect: 'manual'` を使い、ステータスが 300 から 399 の応答をエラーとして扱ってください                                                                                                                                                                                                                      |
 | `upwind dev` では正常なページやルートがデプロイ先で `500` を返す                                                                                          | ホスト上の Function のログを確認します。書き込み可能なディスク、常駐プロセス、ネイティブモジュールに依存するコードは開発中に動いても Function では動きません。[ランタイム](/docs/develop/runtimes)を参照                                                                                                                                                                   |
 
 ## プレビュー、デプロイ、起動

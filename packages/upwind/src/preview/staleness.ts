@@ -1,5 +1,5 @@
-import type { Dirent } from 'node:fs';
-import { opendir, stat } from 'node:fs/promises';
+import type { BigIntStats, Dirent } from 'node:fs';
+import { lstat, opendir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
@@ -32,6 +32,23 @@ const DEPENDENCIES = 'node_modules';
 /** Files a build or a tool rewrites as it runs, wherever they are. */
 const WRITTEN_FILES = new Set(['.DS_Store', 'next-env.d.ts']);
 const WRITTEN_SUFFIX = '.tsbuildinfo';
+/**
+ * How the name of a log ends, which the output of a command is kept in. `upwind build > build.log`
+ * leaves the log newer than the bundle, since Next.js prints its routes once the bundle is written,
+ * and the build the notice asks for writes the log again: the notice would never go.
+ */
+const LOG_SUFFIX = '.log';
+/**
+ * The directory Next.js serves as it is, by the path it and the adapter open it with
+ * (`static-files.ts`): a file in it is the application's, whatever it is called.
+ */
+const SERVED_DIRECTORY = 'public';
+/**
+ * Where `next dev` keeps its rules for agents, at the top of the project. It writes them the first
+ * time it starts and again when an upgrade changes them, and no build reads the file: a project
+ * built before then would be told that its build is older than `AGENTS.md`.
+ */
+const AGENT_RULES = 'AGENTS.md';
 /** How many entries are looked at, at most: a larger project is walked only that far. */
 const MAX_ENTRIES = 50_000;
 /** How many files are asked for their times at once. */
@@ -42,7 +59,10 @@ const NAMED = 3;
 export interface Changed {
   /** How many files are newer than the build, as far as the walk went. */
   readonly count: number;
-  /** The first of them, relative to the project, in the order the walk found them. */
+  /**
+   * The first of them, relative to the project, in the order the walk found them; logs counted
+   * because of a link (`changedSinceBuild`) come after the rest.
+   */
   readonly named: readonly string[];
 }
 
@@ -51,6 +71,10 @@ interface Listing {
   readonly entries: number;
   readonly directories: readonly string[];
   readonly files: readonly string[];
+  /** The logs passed over as a command's own. */
+  readonly logs: readonly string[];
+  /** Whether a link is among the entries, where the directory is one the application serves. */
+  readonly linked: boolean;
 }
 
 function skipped(entry: Dirent, top: boolean): boolean {
@@ -61,7 +85,11 @@ function skipped(entry: Dirent, top: boolean): boolean {
   if (entry.isDirectory()) {
     return entry.name === DEPENDENCIES || (top && WRITTEN_DIRECTORIES.has(entry.name));
   }
-  return WRITTEN_FILES.has(entry.name) || entry.name.endsWith(WRITTEN_SUFFIX);
+  return (
+    WRITTEN_FILES.has(entry.name) ||
+    entry.name.endsWith(WRITTEN_SUFFIX) ||
+    (top && entry.name === AGENT_RULES)
+  );
 }
 
 /** As many of a directory's entries as `budget` allows; none where it cannot be read. */
@@ -82,17 +110,94 @@ async function entriesOf(directory: string, budget: number): Promise<Dirent[]> {
   return read;
 }
 
-/** A directory's entries, relative to the project, within the budget left. */
-async function listing(projectDir: string, relative: string, budget: number): Promise<Listing> {
+/** What is at a path, a link there not followed; nothing where nothing is there. */
+async function entryAt(file: string): Promise<BigIntStats | undefined> {
+  try {
+    // As integers of any size: a file's number on NTFS does not fit a double.
+    return await lstat(file, { bigint: true });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two entries are the same place, as their volume tells one from another. */
+function samePlace(one: BigIntStats, other: BigIntStats | undefined): boolean {
+  return one.dev === other?.dev && one.ino === other.ino;
+}
+
+/** What the application serves of the project, as far as it is told without following a link. */
+interface Served {
+  /** The served directory as the walk names it; none where the project has none. */
+  readonly directory?: string;
+  /** Whether a link stands where the served directory would be. */
+  readonly linked: boolean;
+}
+
+/**
+ * The served directory, told from the directories at the top of the project.
+ *
+ * It is `public` where there is a directory of that name. Where there is not, the path may open
+ * one all the same. On a volume that does not tell cases apart, which macOS and Windows have by
+ * default, `public` opens `Public`: the adapter serves its files, and the walk names a directory
+ * as it is written, so a log in that one would pass for a command's own and an edit of it would go
+ * unsaid. It is known by the place it is at, and not by its name without the case: on a volume
+ * that does tell cases apart, `Public` is another directory, which nothing serves.
+ *
+ * A link called `public` opens what it leads to, and that is not looked for: every log counts
+ * then (`linked`). Telling where a link leads without opening it means following what it says as
+ * the system does, through further links, `..` and other paths to the project, and a reading of
+ * the names took another directory for the served one. Nor does the walk open a link: on Windows
+ * one may name a share on another machine, which opening it signs in to.
+ */
+async function servedAmong(projectDir: string, directories: readonly string[]): Promise<Served> {
+  if (directories.includes(SERVED_DIRECTORY)) {
+    return { directory: SERVED_DIRECTORY, linked: false };
+  }
+  const opened = await entryAt(path.join(projectDir, SERVED_DIRECTORY));
+  if (opened?.isDirectory() !== true) {
+    return { linked: opened?.isSymbolicLink() ?? false };
+  }
+  for (const name of directories) {
+    if (samePlace(opened, await entryAt(path.join(projectDir, name)))) {
+      return { directory: name, linked: false };
+    }
+  }
+  return { linked: false };
+}
+
+/** Whether a directory is the served one, or beneath it. */
+function isServed(relative: string, served: string | undefined): boolean {
+  return served !== undefined && (relative === served || relative.startsWith(`${served}/`));
+}
+
+/** Whether the entry of the directory is a log a command wrote, and no file the application serves. */
+function isLog(entry: Dirent, relative: string, served: string | undefined): boolean {
+  return entry.isFile() && entry.name.endsWith(LOG_SUFFIX) && !isServed(relative, served);
+}
+
+/**
+ * A directory's entries, relative to the project, within the budget left. `served` is the served
+ * directory as the walk names it (`servedAmong`).
+ */
+async function listing(
+  projectDir: string,
+  relative: string,
+  budget: number,
+  served: string | undefined,
+): Promise<Listing> {
   const read = await entriesOf(path.join(projectDir, relative), budget);
   const sorted = read.toSorted((a, b) => compareCodeUnits(a.name, b.name));
-  const counted = sorted.filter((entry) => !skipped(entry, relative === ''));
+  const counted = sorted.filter(
+    (entry) => !skipped(entry, relative === '') && !isLog(entry, relative, served),
+  );
   const named = (entry: Dirent): string =>
     relative === '' ? entry.name : `${relative}/${entry.name}`;
   return {
     entries: read.length,
     directories: counted.filter((entry) => entry.isDirectory()).map((entry) => named(entry)),
     files: counted.filter((entry) => entry.isFile()).map((entry) => named(entry)),
+    logs: sorted.filter((entry) => isLog(entry, relative, served)).map((entry) => named(entry)),
+    linked: isServed(relative, served) && read.some((entry) => entry.isSymbolicLink()),
   };
 }
 
@@ -136,11 +241,27 @@ export async function changedSinceBuild(
   // Breadth first, each directory's entries by name: the files nearest the project's root are the
   // ones named, and in the same order on every system.
   const queue = [''];
+  // Told once the top of the project is listed, which is first: nothing listed by then is in it.
+  let served: string | undefined;
+  // The logs passed over, and whether a link was met that may lead the application to one of them:
+  // `public` itself, or one in the served directory, which the adapter follows and the walk does
+  // not. Where it leads is not looked for, so every log counts then, as each did before logs were
+  // passed over.
+  const logs: string[] = [];
+  let linked = false;
   for (let next = queue.shift(); next !== undefined && entries < limit; next = queue.shift()) {
-    const listed = await listing(projectDir, next, limit - entries);
+    const listed = await listing(projectDir, next, limit - entries, served);
+    if (next === '') {
+      ({ directory: served, linked } = await servedAmong(projectDir, listed.directories));
+    }
+    linked ||= listed.linked;
+    logs.push(...listed.logs);
     entries += listed.entries;
     queue.push(...listed.directories);
     changed.push(...(await newer(projectDir, listed.files, builtAtMs)));
+  }
+  if (linked) {
+    changed.push(...(await newer(projectDir, logs, builtAtMs)));
   }
   return { count: changed.length, named: changed.slice(0, NAMED) };
 }

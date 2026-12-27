@@ -351,6 +351,10 @@ export default {
 クエリー、プリペアドステートメント、バッチ、スキーマの設定、Drizzle、書き込みをキャッシュ済みページに反映する仕組み。
 :::
 
+:::card{title="PostgreSQL、MySQL、MongoDB、Redis" href="/docs/storage/external-databases"}
+自分で用意したデータベースに、使っているドライバーのまま接続する方法。
+:::
+
 :::card{title="キーバリューストア（KV）" href="/docs/storage/kv"}
 プロジェクトの名前空間での `get`、`put`、`list`、有効期限、メタデータ。
 :::

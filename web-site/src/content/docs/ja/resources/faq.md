@@ -96,6 +96,10 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 `deploy.storage` に書くのは名前と種類で、既存のストアの ID は指定できません。このプロジェクトが作っていない同名のストアがアカウントにある場合は、そのストアには触れずにデプロイを止めます。
 
+### 今使っている PostgreSQL・MySQL・MongoDB・Redis はそのまま使えますか？
+
+使えます。アプリのドライバーも今のままです。そのまま動くクライアントと、それぞれの接続方法は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください。
+
 ### Hyperdrive の接続や Service Binding は、そのまま使えますか？
 
 使えます。`deploy.bindings` に書き、コードでは [`env` から読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。別の Worker の Durable Object、Secrets Store のシークレット、Cloudflare Images も同じ方法でバインドできます。[アカウントにすでにあるリソース](/docs/deploy/cloudflare#resources-already-on-your-account)をご覧ください。
