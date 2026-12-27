@@ -263,9 +263,17 @@ case "${JEST_SUITE_NAME:-}" in
   # such a wait reaches another one, which holds nothing. Built with VERCEL=1, use cache: remote is
   # the cache of the deployment itself, shared by every isolate as on Vercel, and kept stale until
   # its expire as there. Next.js 16.5.3 reads VERCEL nowhere else this fixture reaches.
+  #
+  # Not for `next start`, which is one process: the fixture names that handler for it, since the cache
+  # Next.js has there drops a stale entry, and says so (`next.config.ts`). Two of its cases failed on
+  # `next start` with VERCEL=1, and so counted for no adapter.
   *test/e2e/app-dir/non-ascii-cache-item-name/* | *test/e2e/app-dir/use-cache-streaming-revalidation/*)
-    export VERCEL=1
-    echo 'a fixture that leaves its cache to the deployment only on Vercel: built with VERCEL=1' >&2
+    if [ "$target" = next ] && [[ "$JEST_SUITE_NAME" == *use-cache-streaming-revalidation/* ]]; then
+      echo 'a fixture with a cache handler for next start: built and served with it' >&2
+    else
+      export VERCEL=1
+      echo 'a fixture that leaves its cache to the deployment only on Vercel: built with VERCEL=1' >&2
+    fi
     ;;
 esac
 
