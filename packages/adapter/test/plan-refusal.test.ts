@@ -5,7 +5,7 @@ import { blobModuleName } from '../src/blobs.ts';
 import type { RouteCode } from '../src/collect.ts';
 import { AuditError } from '../src/dependencies.ts';
 import type { BuiltFunction } from '../src/function.ts';
-import { auditPlan, holdsOf, type Refusal } from '../src/plan-refusal.ts';
+import { auditPlan, holdsOf, planWithRoom, type Refusal } from '../src/plan-refusal.ts';
 import type { PlannedFunction } from '../src/plan.ts';
 import { baseWeight, functionsOf, type SplitAccount, type SplitInput } from '../src/split.ts';
 
@@ -328,6 +328,76 @@ describe('a plan that no Worker would take', () => {
 
     expect(said).toContain('About 74.0 MiB is in every Worker');
     expect(said).not.toContain('words.dat');
+  });
+});
+
+/** `/a` and `/b`, each of `own` MiB, and of `read` more that its package reads. */
+function reading(own: number, read: number): Application {
+  const [words, maps] = ['node_modules/words/words.dat', 'node_modules/maps/world.bin'];
+  return {
+    units: [
+      [['/a'], ['f:data/a.json', `f:${words}`]],
+      [['/b'], ['f:data/b.json', `f:${maps}`]],
+    ],
+    weights: {
+      ...FRAMEWORK,
+      'f:data/a.json': own,
+      'f:data/b.json': own,
+      [`f:${words}`]: read,
+      [`f:${maps}`]: read,
+    },
+    ofPackages: [words, maps],
+  };
+}
+
+/** The routes of each Function, and what it is expected to weigh, in MiB. */
+function expected(functions: readonly PlannedFunction[]): [readonly string[], number][] {
+  return functions.map(({ ids, bytes }) => [ids, bytes / MIB]);
+}
+
+describe('the plan that is built for an application whose packages read files', () => {
+  it('is made without them where routes are together that do not fit even so', () => {
+    const account = accountOf(reading(35, 30));
+    const functions = functionsOf(account);
+    const built = planWithRoom(functions, account);
+
+    expect(expected(functions)).toStrictEqual([[['/a', '/b'], 134]]);
+    expect(expected(built)).toStrictEqual([
+      [['/a'], 39],
+      [['/b'], 39],
+    ]);
+    expect(auditPlan(built, account, false)).toBeUndefined();
+  });
+
+  it('is made without those every Function has, where no route fits beside them', () => {
+    const { units, weights } = reading(35, 0);
+    const spans = 'node_modules/tracing/spans.bin';
+    const account = accountOf({
+      units,
+      weights: { ...weights, [`f:${spans}`]: 40 },
+      ofPackages: [spans],
+    });
+    const functions = functionsOf(account);
+
+    expect(expected(functions)).toStrictEqual([[['/a', '/b'], 114]]);
+    expect(expected(planWithRoom(functions, account))).toStrictEqual([
+      [['/a'], 39],
+      [['/b'], 39],
+    ]);
+  });
+
+  it.each([
+    { where: 'the routes that are together fit without them', application: reading(5, 60) },
+    { where: 'no routes are together past the limit', application: reading(30, 30) },
+    {
+      where: 'what they do not fit with is no file of a package',
+      application: { ...reading(35, 30), ofPackages: [] },
+    },
+  ])('is the one made with them where $where', ({ application }) => {
+    const account = accountOf(application);
+    const functions = functionsOf(account);
+
+    expect(planWithRoom(functions, account)).toBe(functions);
   });
 });
 

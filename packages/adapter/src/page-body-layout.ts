@@ -391,7 +391,8 @@ export async function withinTheLimit<T extends LaidOut>(
   if (tooLarge !== undefined && (!replans || bodies.length === 0)) {
     refuse(tooLarge, needed);
   }
-  const enough = functions.every((each) => each.bytes <= limit);
+  // But for the files of its packages, for which no body of another Function makes room.
+  const enough = functions.every((each) => each.bytes - each.ofPackages <= limit);
   const mayCrowd = first.built.length >= MAX_APP_FUNCTIONS;
   const left = replans && (!enough || mayCrowd) ? bodies : needed;
   const uploadable = functions.every((each) => each.size.bytes <= MAX_FUNCTION_BYTES);

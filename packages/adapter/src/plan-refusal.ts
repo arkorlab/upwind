@@ -235,6 +235,37 @@ function lightestOf(account: SplitAccount, pagesMayGo: boolean): SplitAccount {
   return { ...account, input, units, base: baseWeight(input, units, account.items) };
 }
 
+/** The units of the account that a Function of those entrypoints holds. */
+function unitsHeld(ids: readonly string[], { units }: SplitAccount): PlanUnit[] {
+  const held = new Set(ids);
+  return units.filter((unit) => unit.ids.some((id) => held.has(id)));
+}
+
+/**
+ * The plan to build: `functions`, or one made as if the application's packages read no files, where
+ * routes are together in it that do not fit in one Function even without those.
+ *
+ * The planner puts routes together past the limit where it has no other plan: each is past it by
+ * itself, or there are more of them than a deployment has Functions for. What puts them past it may
+ * be files that a Function is built without where it has no room for them (`withRoom`). Two routes of
+ * 35 MiB, each with 30 more that its package reads, were put in one Function and refused, where a
+ * Function of its own takes each.
+ */
+export function planWithRoom(
+  functions: readonly PlannedFunction[],
+  account: SplitAccount,
+): readonly PlannedFunction[] {
+  const { single, limitBytes = MAX_FUNCTION_BYTES } = account.input;
+  if (single.packageModules.size === 0) return functions;
+  const lightest = lightestOf(account, false);
+  const crowded = functions.some(({ ids }) => {
+    const held = unitsHeld(ids, lightest);
+    const own = weightOf(new Set(held.flatMap((unit) => unit.items)), lightest);
+    return held.length > 1 && lightest.base.bytes + own > limitBytes * FILLED;
+  });
+  return crowded ? functionsOf(lightest) : functions;
+}
+
 /** Every unit with what it weighs beside what every Function carries, the heaviest first. */
 function byWeight(account: SplitAccount): { readonly unit: PlanUnit; readonly own: number }[] {
   return account.units
@@ -352,8 +383,7 @@ export function auditPlan(
 
 /** What the error says of a built Function past the limit, after its largest modules. */
 export function holdsOf(planned: PlannedFunction, account: SplitAccount): string {
-  const ids = new Set(planned.ids);
-  const held = account.units.filter((unit) => unit.ids.some((id) => ids.has(id)));
+  const held = unitsHeld(planned.ids, account);
   const [first] = held;
   const own = weightOf(new Set(held.flatMap((unit) => unit.items)), account);
   const alone = first === undefined || held.length > 1 ? undefined : nameOf(first, account);

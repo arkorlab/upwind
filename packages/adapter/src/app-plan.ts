@@ -5,7 +5,7 @@ import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { SplitBudget } from './function-options.ts';
 import type { BuiltFunction } from './function.ts';
 import { fitsWithoutBodies, pastLimit } from './page-body-layout.ts';
-import { auditPlan, holdsOf } from './plan-refusal.ts';
+import { auditPlan, holdsOf, planWithRoom } from './plan-refusal.ts';
 import type { PlannedFunction } from './plan.ts';
 import { overBudget, planSplit, type SplitInput } from './split.ts';
 
@@ -34,6 +34,8 @@ interface Weighed {
   readonly weigh?:
     | ((planned: Pick<PlannedFunction, 'name' | 'ids'>) => Promise<number>)
     | undefined;
+  /** Whether the build log has this plan already, of a layout made a second time. */
+  readonly said?: boolean | undefined;
 }
 
 export interface AppPlan {
@@ -101,10 +103,27 @@ function splitInputOf(
 }
 
 /**
+ * Says in the build log what becomes of a build that is `over` what one Function takes: its author
+ * expects one Worker, and should not be left to find several in the account. And of one that asked
+ * to be split, for which there is no `over`, only that it could not be.
+ */
+function announce(functions: readonly PlannedFunction[], over: string | undefined): void {
+  if (over === undefined) {
+    if (functions.length < 2) {
+      console.warn(
+        '@stayingupwind/adapter: this application is past the budgets for one Function, and its routes cannot be split any further: they stay in one',
+      );
+    }
+  } else if (functions.length > 1) {
+    console.log(
+      `@stayingupwind/adapter: with every route in it, the app server bundle would be ${over}. Building ${String(functions.length)} app Functions instead, each with some of the routes (functions.split).`,
+    );
+  }
+}
+
+/**
  * The plan of a build: split where the one Function is past the budgets, for a project that asked to
- * be, and for one that did not (`SplitBudget.onlyOverLimit`) only where it is `pastEveryLayout`. The
- * build log says which of the two it was, and how many Functions it came to: a build that took
- * several where its author expects one Worker should not leave them to find out from the account.
+ * be, and for one that did not (`SplitBudget.onlyOverLimit`) only where it is `pastEveryLayout`.
  */
 export async function appPlan(context: FunctionsContext, weighed: Weighed): Promise<AppPlan> {
   const { single, budget, reservedFunctions } = weighed;
@@ -116,33 +135,24 @@ export async function appPlan(context: FunctionsContext, weighed: Weighed): Prom
   if (asked ? !overBudget(single, budget) : over === undefined) {
     return { functions: [] };
   }
-  const { functions, account } = await planSplit({
+  const { functions: planned, account } = await planSplit({
     ...splitInputOf(context, weighed),
     budget,
     reservedFunctions,
   });
+  const functions = planWithRoom(planned, account);
   if (weighed.weigh !== undefined) {
     const refusal = auditPlan(functions, account, context.shippedOverLimit !== undefined);
     if (refusal !== undefined && (await weighed.weigh(refusal.settledBy)) > MAX_FUNCTION_BYTES) {
       throw refusal.error;
     }
   }
-  if (functions.length < 2) {
-    if (asked) {
-      console.warn(
-        '@stayingupwind/adapter: this application is past the budgets for one Function, and its routes cannot be split any further: they stay in one',
-      );
-    }
-  } else if (over !== undefined) {
-    console.log(
-      `@stayingupwind/adapter: with every route in it, the app server bundle would be ${over}. Building ${String(functions.length)} app Functions instead, each with some of the routes (functions.split).`,
-    );
-  }
+  if (weighed.said !== true) announce(functions, over);
   return {
     functions,
     holds: (name) => {
-      const planned = functions.find((each) => each.name === name);
-      return planned === undefined ? undefined : holdsOf(planned, account);
+      const found = functions.find((each) => each.name === name);
+      return found === undefined ? undefined : holdsOf(found, account);
     },
   };
 }

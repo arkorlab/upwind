@@ -679,8 +679,10 @@ async function withPackages(input: BuildFunctionInput): Promise<BuiltFunction> {
 
 /** What the package of each of these routes reads beside its code, in MiB. */
 const READS: ReadonlyMap<string, number> = new Map([
+  ['/atlas', 30],
   ['/browser', 62.5],
   ['/dictionary', 40],
+  ['/globe', 30],
   ['/words', 40],
 ]);
 
@@ -700,8 +702,9 @@ function readers(...ids: readonly string[]): FunctionsContext {
 }
 
 /**
- * Functions of 2 MiB of Next.js, of 30 for the package of `/large`, and of what those of the other
- * routes read, without which one past the limit is made unless its size is left to the caller.
+ * Functions of 2 MiB of Next.js, of 30 for the package of `/large`, of the bodies they are handed, and
+ * of what the packages of the other routes read, without which one past the limit is made unless its
+ * size is left to the caller.
  */
 function withPackageFiles(input: BuildFunctionInput): Promise<BuiltFunction> {
   const ids = input.entries.map(({ id }) => id);
@@ -714,6 +717,9 @@ function withPackageFiles(input: BuildFunctionInput): Promise<BuiltFunction> {
   const packageFiles = reading.map((id) => readBy(id));
   const loaded = [
     functionModule('app.cjs', 'commonjs', code),
+    ...input.blobs.map((blob) =>
+      functionModule(`blobs/${blob.sha256}`, 'data', blob.bytes.byteLength),
+    ),
     ...reading.map((id) => functionModule(readBy(id).name, 'data', (READS.get(id) ?? 0) * MIB)),
   ];
   const modules =
@@ -779,6 +785,49 @@ describe('app Functions whose packages read files of their own', () => {
       ['app-2', true],
       ['app-2', false],
       ['app-3', true],
+    ]);
+  });
+
+  it('are said to be split once where they are laid out again to make one without', async () => {
+    const context = {
+      ...readers('/browser', '/dictionary', '/large'),
+      shippedOverLimit: () => Promise.resolve([]),
+    };
+    const functions = await appFunctionsOf(context, MANIFEST, AIMS);
+
+    expect(sizes(functions).map(([, bytes]) => bytes / MIB)).toStrictEqual([32, 2, 42]);
+    expect(builds().map(({ name, deferred }) => [name, deferred])).toStrictEqual([
+      ['app', true],
+      ['app', true],
+      ['app-2', true],
+      ['app-3', true],
+      ['app', true],
+      ['app', true],
+      ['app-2', true],
+      ['app-2', false],
+      ['app-3', true],
+    ]);
+    expect(console.log).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Building 3 app Functions instead'),
+    );
+  });
+
+  it('are split as if there were none where every route is past the limit with its own', async () => {
+    const shipped = ['/atlas', '/globe'].map((id, at) => shippedBlob(String(at), 35 * MIB, id));
+    const context = { ...readers('/atlas', '/globe'), shipped };
+    const functions = await appFunctionsOf(context, MANIFEST, AIMS);
+
+    // 67 MiB each, 30 of them for its package. In one they come to 72 without a file of either.
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 37 * MIB],
+      ['app-2', 37 * MIB],
+    ]);
+    expect(weights()).toStrictEqual([
+      ['app', 132 * MIB],
+      ['app', 67 * MIB],
+      ['app', 37 * MIB],
+      ['app-2', 67 * MIB],
+      ['app-2', 37 * MIB],
     ]);
   });
 
