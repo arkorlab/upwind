@@ -10,9 +10,16 @@ export type Change = (code: RolldownMagicString, scope: string) => RolldownMagic
 
 const MODULE_EXPORTS = 'module.exports';
 
-/** Has the class a CommonJS module exports as `exported` served per request. */
+/**
+ * Has the class a CommonJS module exports as `exported` served per request. A release that exports it
+ * by another name, as MongoDB's driver did before release 4, is another client: it is left as it is.
+ */
 function serving(exported: string, scoped: string): Change {
-  return (code, scope) => code.append(`\n${exported}=require(${scope}).${scoped}(${exported});`);
+  return (code, scope) => {
+    return code.original.includes(`${exported} = `)
+      ? code.append(`\n${exported}=require(${scope}).${scoped}(${exported});`)
+      : code;
+  };
 }
 
 /** The same of an ES module, which exports the class as its default. */
