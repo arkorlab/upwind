@@ -126,6 +126,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/storage/database.md'),
     ja: async () => import('@/content/docs/ja/storage/database.md'),
   },
+  'storage/external-databases': {
+    en: async () => import('@/content/docs/storage/external-databases.md'),
+    ja: async () => import('@/content/docs/ja/storage/external-databases.md'),
+  },
   'storage/kv': {
     en: async () => import('@/content/docs/storage/kv.md'),
     ja: async () => import('@/content/docs/ja/storage/kv.md'),

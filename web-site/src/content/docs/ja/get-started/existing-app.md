@@ -424,6 +424,10 @@ Upwind は自分で追加した行以外にソースを変更しません。導�
 `upwind dev` の全機能とフラグ、`next dev` との違いを紹介します。
 :::
 
+:::card{title="PostgreSQL、MySQL、MongoDB、Redis" href="/docs/storage/external-databases"}
+アプリが使っているデータベースに、今のドライバーのまま接続する方法を説明します。
+:::
+
 :::card{title="ビルド出力" href="/docs/concepts/build-output"}
 `.arkor/` の中身をファイルごとに説明します。
 :::

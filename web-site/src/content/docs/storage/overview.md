@@ -351,6 +351,10 @@ Every message below is printed as written; the parts in angle brackets are fille
 Queries, prepared statements, batches, schema setup, Drizzle, and how cached pages follow writes.
 :::
 
+:::card{title="PostgreSQL, MySQL, MongoDB and Redis" href="/docs/storage/external-databases"}
+A database of your own, with the driver your app already uses.
+:::
+
 :::card{title="Key-value (KV)" href="/docs/storage/kv"}
 `get`, `put`, `list`, expiration and metadata on the project's namespace.
 :::

@@ -77,7 +77,7 @@ export const SERVED_GROUPS = [
     id: 'platform',
     items: [
       { id: 'database', slug: 'storage/database' },
-      { id: 'postgres', slug: 'storage/database', hash: 'postgresql' },
+      { id: 'postgres', slug: 'storage/external-databases', hash: 'postgresql' },
       { id: 'kv', slug: 'storage/kv' },
       { id: 'blob', slug: 'storage/blob' },
       { id: 'scheduled', slug: 'storage/scheduled-work' },

@@ -424,6 +424,10 @@ You can then also remove `.arkor/` and `.upwind/` from `.gitignore`.
 Everything `upwind dev` does, every flag, and what it does differently from `next dev`.
 :::
 
+:::card{title="PostgreSQL, MySQL, MongoDB and Redis" href="/docs/storage/external-databases"}
+Connect to the database your app already has, with the driver it uses now.
+:::
+
 :::card{title="Build output" href="/docs/concepts/build-output"}
 What is in `.arkor/`, file by file.
 :::

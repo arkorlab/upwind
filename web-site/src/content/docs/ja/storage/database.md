@@ -288,10 +288,10 @@ import { PrismaClient } from '@/generated/prisma/client';
 export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
 ```
 
-- **PostgreSQL で使う場合**は、`provider` を `postgresql` にし、アダプターには `@prisma/adapter-pg` の `new PrismaPg({ connectionString: process.env.DATABASE_URL })` を渡します。クライアントはモジュールスコープに置いたままで動きます。[接続はリクエストごとに用意され](#postgresql)、対話型トランザクションも使えます。
 - **この行がないと、0.9.0 ではビルドは成功しても、クエリーがすべて失敗します。** エラーは `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` です。Prisma の Node.js 用クライアントは実行中に WebAssembly をコンパイルしますが、Workers はこれを拒否します。以前からある `prisma-client-js` ジェネレーターも同じなので、`prisma-client` に変更してください。:badge[次のリリース]{tone="next"} どちらのクライアントも[そのまま動く](/docs/develop/runtimes#packages-with-their-own-webassembly)ので、この行は不要です。
 - **D1 では、Prisma のトランザクションを使えません。** Prisma は警告を出し、`$transaction` やネストした書き込みのクエリーを 1 つずつ実行します。まとめて反映したい書き込みには [`db.batch()`](#batch-statements) を使ってください。
 - **Prisma 8** を PostgreSQL で使う場合、この行は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
+- **PostgreSQL や MySQL で使う場合**は、[自分のデータベースで Prisma を使う方法](/docs/storage/external-databases#prisma)をご覧ください。
 - **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、この行を外してください。
 
 ## データベースを読み取るページのキャッシュ
@@ -383,48 +383,7 @@ export default {
 
 ## PostgreSQL
 
-データを PostgreSQL に置くアプリでは、使っているドライバーをそのまま使えます。Workers の接続は、それを開いたリクエストだけのものです。モジュールスコープにプールを置くと、本来は 2 つ目のリクエストで失敗します。Cloudflare 向けにビルドした Function では、モジュールスコープで作った `postgres`（postgres.js 3.x）のクライアントと `pg` の `Pool` が、渡されたオプションを使ってリクエストごとに専用のクライアントを用意します。ドライバーの公式ドキュメントどおりのコードを変更する必要はありません。
-
-```ts title="db/postgres.ts"
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-
-export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
-```
-
-- **接続はリクエストごとに独立しています。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストの完了時に閉じます。接続数に上限があるデータベースには、コネクションプーラーを経由して接続してください。
-- **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。
-- **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
-- **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
-- **Prisma 7 では、スキーマに 1 行加えます。** [Prisma](#prisma) をご覧ください。
-- **`upwind preview` からも接続できます。** デプロイ前に、実際のデータベースで試せます。
-
-## Redis
-
-:badge[次のリリース]{tone="next"} `redis`（node-redis）は、公式ドキュメントのとおり、モジュールスコープで作って一度だけ接続した 1 つのクライアントを、すべてのリクエストで使い回せます。Cloudflare 向けにビルドした Function では、そのクライアントが、渡されたオプションを使ってリクエストごとに専用の接続を用意します。コードを変更する必要はありません。
-
-```ts title="lib/redis.ts"
-import { createClient } from 'redis';
-
-const client = createClient({ url: process.env.REDIS_URL });
-client.on('error', (error) => console.error('Redis:', error));
-
-export async function redis() {
-  if (!client.isOpen) await client.connect();
-  return client;
-}
-```
-
-- **接続はリクエストごとに独立しています。** リクエストが初めてクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。
-- **コードから見ると、クライアントは 1 つのままです。** `connect()`、`close()`、`select()`、`client.on()` でのリスナーの登録、独自のメソッドの追加など、あるリクエストで行ったことは、以降のリクエストにも引き継がれます。
-- **Redis が止まっていても、アプリは応答を続けられます。** `client.isReady` を確かめるアプリは、Redis が止まっている間は Redis なしで応答し、復旧すると再び使います。
-- **Pub/Sub はリクエストの処理中に使えます。** チャンネルのメッセージをブラウザーにストリーミングする Route Handler などです。購読用のクライアントは、その中で `client.duplicate()` を使って作ってください。
-- **対象は `createClient` と `createClientPool` で作ったものです。** `redis` 4.1 以降と `@redis/client` に対応しています。`@keyv/redis` のように、これらを使うパッケージも動きます。クライアントサイドキャッシュ（`clientSideCache`）は、接続がリクエストごとに閉じるため、オフになります。
-- **次のものは対象外です。** `createCluster` と `createSentinel` は、リクエストの処理中に作ってください。`ioredis` のクライアントはモジュールスコープに置いても動きますが、リクエストのたびに少し待ってから接続し直します。リクエストの処理中に作るほうが高速です。
-- **`redis` と `@redis/client` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。pnpm と `next build --webpack` を使っていて、`@redis/client` を `@keyv/redis` などのパッケージだけが使う場合は、`@redis/client` をプロジェクト自身の依存関係にも追加してください。
-- **`next dev`、プリレンダリング、Node.js ターゲット**では、パッケージをそのまま使います。
-
-0.9.0 では、`ioredis` を使うか、`redis` 5.8 以前のクライアントをリクエストごとに作ってください。
+データを PostgreSQL、MySQL、MongoDB、Redis に置くアプリは、使っているドライバーのまま接続できます。動くドライバーとそれぞれの接続方法は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください。
 
 ## 制限
 
