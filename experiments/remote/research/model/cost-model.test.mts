@@ -67,7 +67,9 @@ test('a budget spent on the hours it buys leaves the margin it was given', () =>
   const machine = machineFor(byId('B'), 'e2');
   const hours = hoursForBudget(50, machine, 0.3);
   const disk = assumptions.diskGib * prices.gcp.balancedDiskGibMonth;
-  assert.ok(Math.abs(grossMargin(50, hours * runningHour(machine) + disk) - 0.3) < 1e-9);
+  const suspended = (730 - hours) * (16 / 1.15) * prices.gcp.suspendedMemoryGibHour;
+  const cost = hours * runningHour(machine) + disk + suspended;
+  assert.ok(Math.abs(grossMargin(50, cost) - 0.3) < 1e-9);
 });
 
 test('a budget below the price of the disk buys nothing', () => {

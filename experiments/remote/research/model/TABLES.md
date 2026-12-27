@@ -77,14 +77,14 @@ times the assumptions in `assumptions.json`. Nothing here was measured. USD, Tok
 
 ## Hours a month a budget buys, at a gross margin of 0% / 30% / 50%
 
-After the card fee and a 50 GiB disk.
+After the card fee, a 50 GiB disk, and a full machine's memory suspended for the rest of the month.
 
 | Machine | Memory | $5 | $10 | $20 | $50 | $100 |
 | --- | --- | --- | --- | --- | --- | --- |
-| e2-standard-4 | 16 GiB | 0 / 0 / 0 | 15 / 0 / 0 | 61 / 32 / 13 | 199 / 127 / 80 | 430 / 287 / 191 |
-| e2-highmem-4 | 32 GiB | 0 / 0 / 0 | 11 / 0 / 0 | 46 / 24 / 10 | 151 / 97 / 60 | 327 / 218 / 145 |
-| e2-highmem-8 | 64 GiB | 0 / 0 / 0 | 5 / 0 / 0 | 24 / 12 / 5 | 78 / 50 / 31 | 169 / 113 / 75 |
-| c4d-standard-8 | 31 GiB | 0 / 0 / 0 | 5 / 0 / 0 | 23 / 12 / 5 | 75 / 48 / 30 | 162 / 108 / 72 |
+| e2-standard-4 | 16 GiB | 0 / 0 / 0 | 0 / 0 / 0 | 47 / 18 / 0 | 188 / 115 / 66 | 424 / 277 / 180 |
+| e2-highmem-4 | 32 GiB | 0 / 0 / 0 | 0 / 0 / 0 | 24 / 2 / 0 | 133 / 77 / 39 | 314 / 202 / 126 |
+| e2-highmem-8 | 64 GiB | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 57 / 28 / 8 | 151 / 92 / 53 |
+| c4d-standard-8 | 31 GiB | 0 / 0 / 0 | 0 / 0 / 0 | 12 / 1 / 0 | 65 / 38 / 19 | 153 / 98 / 62 |
 
 ## What the customer would pay elsewhere a month, same hours
 

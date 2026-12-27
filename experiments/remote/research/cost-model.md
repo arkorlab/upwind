@@ -55,12 +55,14 @@ need, costs rise by 15 to 37% and B's margin falls to 10%.
 
 | Machine             | $5  | $10 | $20  | $50   | $100  |
 | ------------------- | --- | --- | ---- | ----- | ----- |
-| 4 vCPU, 16 GiB      | 0 h | 0 h | 32 h | 127 h | 287 h |
-| 4 vCPU, 32 GiB      | 0 h | 0 h | 24 h | 97 h  | 218 h |
-| 8 vCPU, 64 GiB      | 0 h | 0 h | 12 h | 50 h  | 113 h |
-| 8 vCPU, 31 GiB, C4D | 0 h | 0 h | 12 h | 48 h  | 108 h |
+| 4 vCPU, 16 GiB      | 0 h | 0 h | 18 h | 115 h | 277 h |
+| 4 vCPU, 32 GiB      | 0 h | 0 h | 2 h  | 77 h  | 202 h |
+| 8 vCPU, 64 GiB      | 0 h | 0 h | 0 h  | 28 h  | 92 h  |
+| 8 vCPU, 31 GiB, C4D | 0 h | 0 h | 1 h  | 38 h  | 98 h  |
 
-A working month at 8 hours a day is 168 hours. $20 is a budget for occasional large jobs, not for daily work.
+A working month at 8 hours a day is 168 hours. This keeps the disk and a full machine's suspended memory
+all month, which leaves $10 with nothing to spend even at no margin. Without that standing cost, $20 would
+still be a budget for occasional large jobs, not for daily work.
 
 ## Where remote compute makes no sense
 

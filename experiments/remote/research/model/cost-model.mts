@@ -134,7 +134,23 @@ export function grossMargin(revenue: number, cost: number, p: Prices = prices): 
   return (revenue * (1 - p.paymentFee.rate) - cost) / revenue;
 }
 
-/** Hours of a machine a monthly payment buys once the margin, the card fee and the disk are paid. */
+/** The running hours a month that cost `spendable`, with the disk and the suspended memory paid. */
+function hoursWithin(
+  spendable: number,
+  machine: Machine,
+  suspendedGib: number,
+  a: Assumptions,
+  p: Prices,
+): number {
+  const suspendedHour = suspendedGib * p.gcp.suspendedMemoryGibHour;
+  const standing = a.diskGib * p.gcp.balancedDiskGibMonth + a.hoursPerMonth * suspendedHour;
+  return Math.max(0, spendable - standing) / (runningHour(machine, a, p) - suspendedHour);
+}
+
+/**
+ * Hours of a machine a monthly payment buys once the margin, the card fee, the disk and the memory
+ * suspended for the rest of the month are paid. The machine is taken to be as full as it is sized to be.
+ */
 export function hoursForBudget(
   budget: number,
   machine: Machine,
@@ -142,9 +158,8 @@ export function hoursForBudget(
   a: Assumptions = assumptions,
   p: Prices = prices,
 ): number {
-  const spendable =
-    budget * (1 - p.paymentFee.rate - margin) - a.diskGib * p.gcp.balancedDiskGibMonth;
-  return Math.max(0, spendable) / runningHour(machine, a, p);
+  const spendable = budget * (1 - p.paymentFee.rate - margin);
+  return hoursWithin(spendable, machine, machine.gib / a.memoryHeadroom, a, p);
 }
 
 /** The price a month of the same work has elsewhere, or null where nothing is large enough. */
@@ -196,8 +211,6 @@ export function laptopBreakEvenHours(
   a: Assumptions = assumptions,
   p: Prices = prices,
 ): number {
-  const suspendedHour = laptop.gib * p.gcp.suspendedMemoryGibHour;
-  const standing = a.diskGib * p.gcp.balancedDiskGibMonth + a.hoursPerMonth * suspendedHour;
-  const affordable = laptop.price / a.laptopMonths / priceMultiple - standing;
-  return Math.max(0, affordable) / (runningHour(machine, a, p) - suspendedHour);
+  const affordable = laptop.price / a.laptopMonths / priceMultiple;
+  return hoursWithin(affordable, machine, laptop.gib, a, p);
 }

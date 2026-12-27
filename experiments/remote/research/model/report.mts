@@ -271,7 +271,7 @@ ${table(
 
 ## Hours a month a budget buys, at a gross margin of ${margins.map(percent).join(' / ')}
 
-After the card fee and a ${assumptions.diskGib} GiB disk.
+After the card fee, a ${assumptions.diskGib} GiB disk, and a full machine's memory suspended for the rest of the month.
 
 ${table(
   ['Machine', 'Memory', ...budgets.map((budget) => `$${budget}`)],
