@@ -11,11 +11,12 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  * The database drivers whose module-scope clients a Function serves one per request
  * (`@stayingupwind/runtime/database-pools`, which says why), and what the build does for them.
  *
- * - They are left out of the server chunks (`serverExternalPackages`), as `pg`, `mongodb`,
- *   `mongoose` and `sequelize` already are by Next.js's own list, so that the bundler sees the
- *   package being imported: each chunk then names it to the runtime, and the Function bundles it
+ * - They are left out of the server chunks (`serverExternalPackages`), as `pg`, `mongodb` and
+ *   `mongoose` already are by Next.js's own list, so that the bundler sees the package being
+ *   imported: each chunk then names it to the runtime, and the Function bundles it
  *   (`linked-externals.ts`). So is `@redis/client`, which `redis` is made on and other packages
- *   (`@keyv/redis`) import themselves.
+ *   (`@keyv/redis`) import themselves; and `sequelize`, whose pool is a package of its own that it
+ *   would take into the chunks with it (`sequelize-pool`).
  * - Where the Function's bundler resolves `postgres` (postgres.js), `pg`, `@neondatabase/serverless`
  *   or `@redis/client` to its entry, it resolves a module of its own instead, which hands the
  *   application the driver with its clients served per request. Of the others, the file that has the
@@ -305,6 +306,7 @@ const EXTERNALIZED = [
   'postgres',
   'redis',
   '@redis/client',
+  'sequelize',
   'undici',
 ];
 

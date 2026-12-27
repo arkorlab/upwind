@@ -1005,8 +1005,9 @@ it; until MongoDB's client has done what it was asked, in a session of the appli
 until Sequelize has the connection it asks for: it learns a server's version first, on a connection
 that is in no pool, and keeps the answer for every request.
 
-`modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
-does `postgres`; the rest are on Next.js's own list. Two more things are changed as they are loaded:
+`modifyConfig` leaves `ioredis`, `mariadb`, `mysql2`, `nodemailer` and `sequelize` out of the server
+chunks as it does `postgres`; `mongodb` is on Next.js's own list. Two more things are changed as they
+are loaded:
 
 - **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
   otherwise, which Workers refuse.

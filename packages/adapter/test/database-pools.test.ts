@@ -391,6 +391,7 @@ describe('externalizeDatabaseDrivers', () => {
       'postgres',
       'redis',
       '@redis/client',
+      'sequelize',
       'undici',
     ];
     // Nothing installed where the project is: a workspace package's copy is still linked.
