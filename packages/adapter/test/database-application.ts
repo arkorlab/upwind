@@ -316,6 +316,8 @@ export async function startApplication(
       }),
     );
     runtime = started;
+    // Waited for here, or the first request would, on the time of whichever test makes it.
+    await started.ready;
     const ask = async (pathname: string, headers = {}): Promise<Answer> => {
       const response = await started.dispatchFetch(`https://app.test${pathname}`, {
         headers,

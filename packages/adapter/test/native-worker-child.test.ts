@@ -27,16 +27,11 @@ describe('native child constructor classification', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  async function classify(
-    source: string,
-    commonjs = false,
-    nodeTarget = false,
-    nativeOwned = true,
-  ) {
+  async function classify(source: string, commonjs = false, nativeOwned = true) {
     const importer = commonjs ? path.join(directory, 'entry.cjs') : entry;
     await writeFile(importer, source);
     const assets = nativeOwned ? { entry: importer, binary } : { entry: importer };
-    const proof = nativeLoadsPlugin([{ id: '/native', assets }], { nodeTarget });
+    const proof = nativeLoadsPlugin([{ id: '/native', assets }], { nodeTarget: true });
     await using build = await rolldown({
       input: importer,
       platform: 'neutral',
@@ -168,7 +163,7 @@ describe('native child constructor classification', () => {
   it('does not refuse a returned capability without an owned native binary', async () => {
     const source = "import {Worker} from 'node:worker_threads';export const getWorker=()=>Worker;";
 
-    await expect(classify(source, false, false, false)).resolves.toStrictEqual([]);
+    await expect(classify(source, false, false)).resolves.toStrictEqual([]);
   });
 
   it('keeps the authored physical Node source unchanged after an analysis refusal', async () => {
@@ -211,7 +206,7 @@ describe('native child constructor classification', () => {
     "const threads=await import('node:worker_threads');export const value=Reflect.get(threads,'Worker');",
     "import {Worker} from 'node:worker_threads';export const value=Worker.bind(null);",
   ])('does not add a native-child refusal when no native binary is owned: %s', async (source) => {
-    await expect(classify(source, false, false, false)).resolves.toStrictEqual([]);
+    await expect(classify(source, false, false)).resolves.toStrictEqual([]);
   });
 
   it.each([
@@ -302,13 +297,11 @@ describe('native child constructor classification', () => {
     },
   );
 
-  it('keeps the old plain guarded Worker fallback but refuses it during strict Node recheck', async () => {
+  it('refuses a load of an addon whose failure is caught, which a Node.js server would not fail', async () => {
     const source =
       "try { process.dlopen(module, './optional.node'); } catch { module.exports = { fallback: true }; }\n";
-    const worker = await classify(source, true);
 
-    expect(worker).toStrictEqual([]);
-    await expect(classify(source, true, true)).rejects.toThrow('unclassified on the Node target');
+    await expect(classify(source, true)).rejects.toThrow('unclassified on the Node target');
   });
 
   it.each([

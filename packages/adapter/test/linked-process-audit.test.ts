@@ -142,6 +142,7 @@ describe('linked ES module process import audit', () => {
       }),
     );
     runtimes.push(runtime);
+    await runtime.ready;
     const response = await runtime.dispatchFetch('https://linked-process.test/', {
       signal: AbortSignal.timeout(5000),
     });

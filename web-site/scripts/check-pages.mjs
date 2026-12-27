@@ -20,8 +20,10 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright-core';
 
+import { wallOf } from '../src/brand/upwind/card.ts';
 import { THEME_CHANGED, THEME_STORAGE_KEY } from '../src/components/docs/theme.ts';
 import { CHECK_COPY } from '../src/content/check.ts';
+import { PEOPLE } from '../src/content/community.ts';
 import { docsChrome } from '../src/lib/docs/chrome.ts';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -831,7 +833,7 @@ async function run(origin) {
 
     // 16: three columns beside the row's name did not fit 320px in English, and the page clips.
     for (const locale of LOCALES) {
-      await check(`${locale} 320px: the comparison's last column is on the screen`, () =>
+      await check(`${locale} 320px: the comparison fits, with no tool's name on two lines`, () =>
         on(`/${locale}`, 320, async (page) => {
           const seen = await page.evaluate(() => {
             const table = document.querySelector('#proof table');
@@ -841,6 +843,14 @@ async function run(origin) {
               last: Math.round(last.right),
               box: Math.round(box.getBoundingClientRect().right),
               scrolls: box.scrollWidth > box.clientWidth,
+              // Japanese may break anywhere on this page: a name in its column stood as "OpenNe/xt".
+              broken: [...table.querySelectorAll('thead th:not(:first-child)')]
+                .filter((name) => {
+                  const text = document.createRange();
+                  text.selectNodeContents(name);
+                  return text.getClientRects().length > 1;
+                })
+                .map((name) => name.textContent),
               note: Math.round(
                 Math.max(
                   ...[...document.querySelectorAll('#proof li')].map(
@@ -852,6 +862,7 @@ async function run(origin) {
           });
           assert.ok(seen.box <= 320 && seen.note <= 320, JSON.stringify(seen));
           assert.ok(seen.last <= seen.box || seen.scrolls, JSON.stringify(seen));
+          assert.deepEqual(seen.broken, [], JSON.stringify(seen));
 
           // A clipped header can hide the entire theme switch without widening the document.
           const session = await page.context().newCDPSession(page);
@@ -1087,6 +1098,54 @@ async function run(origin) {
           }
         }),
     );
+
+    // 19: a card stands on no page, so a broken one is first seen by whoever a link was sent to. This
+    // one was once left out of the build: a Function drew it instead, without the fonts, and said 500.
+    for (const locale of LOCALES) {
+      await check(`${locale}: a link to the community page unfurls into the people on it`, () =>
+        on(`/${locale}/community`, 1280, async (page) => {
+          const { bytes, ...card } = await page.evaluate(
+            async (places) => {
+              const { content } = document.querySelector('meta[property="og:image"]');
+              const { pathname } = new URL(content);
+              const file = await (await fetch(pathname)).blob();
+              const picture = await createImageBitmap(file);
+              const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+              context.drawImage(picture, 0, 0);
+              return {
+                bytes: file.size,
+                pathname,
+                size: [picture.width, picture.height],
+                bare: places.filter(({ x, y, side }) => {
+                  const { data } = context.getImageData(x, y, side, side);
+                  return new Set(new Uint32Array(data.buffer)).size === 1;
+                }),
+              };
+            },
+            wallOf(PEOPLE.length + 1, 1200, 630),
+          );
+          assert.deepEqual(card, {
+            pathname: `${locale === 'ja' ? '/ja' : ''}/community/opengraph-image`,
+            size: [1200, 630],
+            bare: [],
+          });
+          // WhatsApp asks for less than 600 KB of the picture beside a link.
+          assert.ok(bytes < 600_000, `the card weighs ${bytes} bytes`);
+        }),
+      );
+    }
+
+    // 20: the middleware passes over a path with a dot in it, and a Function drew a card for each. The
+    // first way to stop that also took the English cards from the build's files, and they said 500.
+    await check('a card is a picture in both languages, and in no other', async () => {
+      for (const card of ['/opengraph-image', '/community/opengraph-image']) {
+        for (const pathname of [card, `/ja${card}`]) {
+          const { status, headers } = await fetch(`${origin}${pathname}`);
+          assert.deepEqual([status, headers.get('content-type')], [200, 'image/png'], pathname);
+        }
+        assert.equal((await fetch(`${origin}/x.1${card}`)).status, 404, `/x.1${card}`);
+      }
+    });
   } finally {
     await browser.close();
   }

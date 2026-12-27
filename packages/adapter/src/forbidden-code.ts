@@ -4,15 +4,34 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { isNode } from './load-visits.ts';
 
+/** Code Workers do not run, by what gives it away in a bundle's source. */
+interface ForbiddenCode {
+  readonly pattern: RegExp;
+  readonly what: string;
+  /**
+   * What a Function that has it goes without, where it runs all the same until a request gets there: a
+   * package's own use of it is told of, rather than refused (`auditFunction`).
+   */
+  readonly runsWithout?: string;
+}
+
 /**
- * What must not survive in a bundled app: each is a Function that fails to start or to serve. The
- * audit (`auditFunction`) looks for them in a bundle's source, and refuses one a module of it uses.
+ * What must not survive in a bundled app: each is a Function that fails to start, or to serve what
+ * gets there. The audit (`auditFunction`) looks for them in a bundle's source, and refuses one a module
+ * of it uses, or tells of it where the Function runs without (`runsWithout`).
  */
-export const FORBIDDEN_IN_APP: readonly (readonly [RegExp, string])[] = [
-  [/require\(["'`](?:node:)?vm["'`]\)/u, 'a use of node:vm'],
-  [/runInNewContext/u, 'a use of node:vm'],
-  [/require\(["'`](?:require|import)-in-the-middle/u, 'a module-loader hook'],
-  [/path\.resolve\(RUNTIME_ROOT,\s*chunkPath\)/u, 'a chunk loader that resolves paths'],
+export const FORBIDDEN_IN_APP: readonly ForbiddenCode[] = [
+  {
+    pattern: /require\(["'`](?:node:)?vm["'`]\)/u,
+    what: 'a use of node:vm',
+    runsWithout: 'node:vm',
+  },
+  { pattern: /runInNewContext/u, what: 'a use of node:vm', runsWithout: 'node:vm' },
+  { pattern: /require\(["'`](?:require|import)-in-the-middle/u, what: 'a module-loader hook' },
+  {
+    pattern: /path\.resolve\(RUNTIME_ROOT,\s*chunkPath\)/u,
+    what: 'a chunk loader that resolves paths',
+  },
 ];
 
 /** Whether `node` is `Reflect.get(…)`, which reads the property its second argument names. */
@@ -76,28 +95,28 @@ function matchesOf(pattern: RegExp, code: string): number[] {
 
 /**
  * The patterns of `FORBIDDEN_IN_APP` that the code of a module matches, as it was rendered into one
- * of `chunks`. A page is a module too, and what it says is in the bundle as text: a site that
- * documents `node:vm` has `runInNewContext` in its strings and runs none of it. A module is parsed
- * only where a pattern matches in it, which in most applications is nowhere.
+ * of `chunks`, each with the modules it matches in. A page is a module too, and what it says is in
+ * the bundle as text: a site that documents `node:vm` has `runInNewContext` in its strings and runs
+ * none of it. A module is parsed only where a pattern matches in it, which in most applications is
+ * nowhere.
  */
-export function forbiddenInChunks(chunks: readonly OutputChunk[]): string[] {
-  const found = new Set<string>();
+export function forbiddenInChunks(chunks: readonly OutputChunk[]): Map<string, string[]> {
+  const found = new Map<string, string[]>();
   for (const chunk of chunks) {
     for (const [file, { code }] of Object.entries(chunk.modules)) {
-      if (code !== null) {
-        for (const pattern of forbiddenIn(file, code)) {
-          found.add(pattern);
-        }
+      if (code === null) continue;
+      for (const pattern of forbiddenIn(file, code)) {
+        found.set(pattern, [...(found.get(pattern) ?? []), file]);
       }
     }
   }
-  return [...found];
+  return found;
 }
 
 /** The same for one module: the patterns its code matches, as `forbidden` in the record names them. */
 function forbiddenIn(file: string, code: string): string[] {
   const matched = FORBIDDEN_IN_APP.map(
-    ([pattern]) => [String(pattern), matchesOf(pattern, code)] as const,
+    ({ pattern }) => [String(pattern), matchesOf(pattern, code)] as const,
   ).filter(([, positions]) => positions.length > 0);
   if (matched.length === 0) {
     return [];

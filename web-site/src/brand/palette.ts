@@ -8,6 +8,7 @@ export const PALETTE = {
   light: {
     field: '#0a0a0a',
     'on-field': '#ffffff',
+    'on-field-muted': '#a8a8a8',
     bg: '#ffffff',
     fg: '#0a0a0a',
     muted: '#5f5f5f',
@@ -16,6 +17,7 @@ export const PALETTE = {
   dark: {
     field: '#050505',
     'on-field': '#f6f6f6',
+    'on-field-muted': '#a8a8a8',
     bg: '#1d1d1d',
     fg: '#f6f6f6',
     muted: '#b0b0b0',

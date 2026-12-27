@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { mayHoldDynamicLoad } from '../src/dynamic-load-scan.ts';
-import { dynamicLoadsOf } from '../src/dynamic-loads.ts';
+import { dynamicLoadsInModule, dynamicLoadsOf } from '../src/dynamic-loads.ts';
 
 /**
  * Uses of the loader the record reports. Each has to reach the parse, however it is written:
@@ -86,6 +86,10 @@ const NOT_REPORTED: readonly (readonly [string, string])[] = [
   ['a guarded load', 'if (typeof require === "function") module.exports = require("x");'],
   ['the main module compared', 'module.exports = require.main === module;'],
   ['the cache read', 'module.exports = Object.keys(require.cache);'],
+  [
+    'webpack’s loader of chunks asked for',
+    "module.exports = typeof require.ensure === 'function';",
+  ],
   ['the extensions read', 'module.exports = require.extensions[".js"];'],
   ["the main module's file", 'module.exports = require.main.filename;'],
   ["another object's method", 'module.exports = loader.require(name);'],
@@ -329,5 +333,23 @@ describe('a `require` the module binds itself', () => {
 
   it.each(OUT_OF_REACH)('leaves the loader what it is %s', (_name, source, text) => {
     expect(dynamicLoadsOf('entry.js', source).map((load) => load.text)).toStrictEqual([text]);
+  });
+});
+
+/** What Rolldown calls the loader a CommonJS module has in a bundle of ES modules. */
+describe('a `require` a bundle of ES modules makes', () => {
+  it('is the loader of the modules in it', () => {
+    const source = 'module.exports = (name) => [__require("node:fs"), __require$1(name)];';
+
+    expect(dynamicLoadsInModule('entry.js', source).map((load) => load.text)).toStrictEqual([
+      'require(name)',
+    ]);
+  });
+
+  it('is a module’s own where esbuild wrote it one', () => {
+    const source = `var __require = ((load) => load)((name) => { throw new Error(name); });
+    export const load = (name) => __require(name);`;
+
+    expect(dynamicLoadsInModule('entry.js', source)).toStrictEqual([]);
   });
 });

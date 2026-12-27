@@ -57,6 +57,7 @@ describe('the Go temporary filesystem', () => {
       }),
     );
     try {
+      await runtime.ready;
       await Promise.all(
         ['first', 'second'].map(async (value) => {
           const response = await runtime.dispatchFetch(`https://tmp.test/${value}`, {
