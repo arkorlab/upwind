@@ -701,8 +701,8 @@ describe('workflow security', () => {
     );
   });
 
-  /** What the deploy hook tells a build for `target` of the host's limit, handed `limit`. */
-  function limitTold(target: string, limit: string): string {
+  /** What the deploy hook tells a build for `target` in the variable `name`, handed `limit`. */
+  function told(name: string, target: string, limit: string): string {
     const hook = readFileSync(
       path.join(repository, 'tools/deploy-tests/scripts/e2e-deploy.sh'),
       'utf8',
@@ -714,10 +714,7 @@ describe('workflow security', () => {
     }
     const result = spawnSync(
       'bash',
-      [
-        '-c',
-        `set -euo pipefail\n${hook.slice(start, end)}\nesac\nprintf '%s' "\${UPWIND_FUNCTION_LIMIT_BYTES-unset}"`,
-      ],
+      ['-c', `set -euo pipefail\n${hook.slice(start, end)}\nesac\nprintf '%s' "\${${name}-unset}"`],
       {
         encoding: 'utf8',
         env: {
@@ -746,10 +743,25 @@ describe('workflow security', () => {
     expect(step).toMatch(
       /^ {10}ADAPTER_TEST_FUNCTION_LIMIT_BYTES: \$\{\{ matrix\.target == 'host' && env\.HOST_FUNCTION_LIMIT_BYTES \|\| '' \}\}$/mu,
     );
-    expect(limitTold('host', limit)).toBe(limit);
-    expect(limitTold('host', '')).toBe('unset');
-    expect(limitTold('cloudflare', limit)).toBe('unset');
-    expect(limitTold('node', limit)).toBe('unset');
+    expect(told('UPWIND_FUNCTION_LIMIT_BYTES', 'host', limit)).toBe(limit);
+    expect(told('UPWIND_FUNCTION_LIMIT_BYTES', 'host', '')).toBe('unset');
+  });
+
+  it('has a build for Cloudflare’s runtime split as `upwind deploy` does, over the limit a run names', () => {
+    const variables = [
+      'UPWIND_BUILD_SPLIT_ROUTING',
+      'UPWIND_BUILD_SPLIT_BY_SIZE',
+      'UPWIND_FUNCTION_LIMIT_BYTES',
+    ];
+    const all = (target: string, limit: string): string[] =>
+      variables.map((name) => told(name, target, limit));
+
+    expect(all('cloudflare', '')).toStrictEqual(['1', '1', 'unset']);
+    expect(all('cloudflare', '4194304')).toStrictEqual(['1', '1', '4194304']);
+    expect(all('account', '4194304')).toStrictEqual(['1', '1', '4194304']);
+    // A host says itself how its builds are split, and a native build has no Function to hold.
+    expect(all('host', '4194304')).toStrictEqual(['unset', 'unset', '4194304']);
+    expect(all('node', '4194304')).toStrictEqual(['unset', 'unset', 'unset']);
   });
 
   it('pins every downstream release checkout to the verification output', () => {

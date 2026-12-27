@@ -11,6 +11,7 @@ import {
 
 import type { AppFunctions } from './app-functions.ts';
 import type { FunctionSize } from './dependencies.ts';
+import type { BuiltFunction } from './function.ts';
 
 /** What the Function weighs uncompressed, which each module already says on its blob. */
 export function uncompressedBytes(modules: readonly FunctionModule[]): number {
@@ -27,6 +28,14 @@ export function moduleSizes(
       .filter((module) => types.includes(module.type))
       .map((module) => [module.name, module.blob.byteLength]),
   );
+}
+
+/** What a Function weighs without the files of its packages: the least it can be made as (`withRoom`). */
+export function leastBytes({
+  spec,
+  packageModules,
+}: Pick<BuiltFunction, 'packageModules' | 'spec'>): number {
+  return uncompressedBytes(spec.modules.filter(({ name }) => !packageModules.has(name)));
 }
 
 /**

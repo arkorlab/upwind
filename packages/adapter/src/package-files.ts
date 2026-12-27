@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import path from 'node:path';
 
 import type { FunctionModule } from '@stayingupwind/core/bundle';
-import { toHex } from '@stayingupwind/core/util';
+import { compareCodeUnits, toHex } from '@stayingupwind/core/util';
 
 import type { BuildPaths } from './build-paths.ts';
 import { MAX_FUNCTION_BYTES, packageOf, packageRootOf } from './dependencies.ts';
@@ -48,6 +48,11 @@ export function packagesNamed(code: string): ReadonlySet<string> {
       return place.startsWith(PACKAGES_DIR) ? name : `${STORED}${name}`;
     }),
   );
+}
+
+/** Whether the package by that name is one of those: `next` is not, which names itself all over. */
+export function isNamed(named: ReadonlySet<string>, name: string): boolean {
+  return name !== 'next' && (named.has(name) || named.has(`${STORED}${name}`));
 }
 
 /** What a package is published with for people, which its code never reads. */
@@ -129,16 +134,14 @@ function filesByPackage(
   named: ReadonlySet<string>,
 ): ReadonlyMap<string, PackageWeight & { readonly files: readonly PackageFile[] }> {
   const packages = new Map<string, { name: string; bytes: number; files: PackageFile[] }>();
-  // Next.js names itself all over, and reads its own files through the patches.
-  const isNamed = (name: string): boolean =>
-    name !== 'next' && (named.has(name) || named.has(`${STORED}${name}`));
   const listed = new Set(
     named.size === 0 ? [] : traces.flatMap(({ assets }) => Object.values(assets)),
   );
   for (const filePath of listed) {
     const name = packageOf(filePath);
     const root = packageRootOf(filePath);
-    if (name === undefined || root === undefined || !isNamed(name)) continue;
+    // Next.js reads its own files through the patches.
+    if (name === undefined || root === undefined || !isNamed(named, name)) continue;
     if (!isData(filePath) || isForPeople(filePath)) continue;
     const bytes = weightOf(filePath);
     if (bytes === undefined) continue;
@@ -207,6 +210,10 @@ function modulesWithout(
  * A Function's modules, without the files of the packages it has no room for: the largest first,
  * until the rest is within the limit. An application that fits without them goes on being built, and
  * is told of the package.
+ *
+ * The largest by all that goes with its files. A `.wasm` is in the Function twice, as a file and
+ * compiled, and by the file alone a dictionary of 20 MiB went before an engine of 15, and then the
+ * engine as well, where there was room for the dictionary without it.
  */
 export function withRoom(
   modules: readonly FunctionModule[],
@@ -227,7 +234,16 @@ export function withRoom(
     known.files.push(file);
     packages.set(root, known);
   }
-  const largestFirst = [...packages.values()].toSorted((a, b) => b.bytes - a.bytes);
+  const largestFirst = [...packages]
+    .map(([root, each]) => {
+      const names = [...modulesOf(new Set(each.files), wasm)];
+      return {
+        ...each,
+        root,
+        freed: names.reduce((all, name) => all + (weights.get(name) ?? 0), 0),
+      };
+    })
+    .toSorted((a, b) => b.freed - a.freed || compareCodeUnits(a.root, b.root));
   const left = new Set<string>();
   const leftOut: PackageWeight[] = [];
   let kept = [...modules];
