@@ -16,6 +16,7 @@ const HELP = `upwind-remote <command> [directory] --host <ssh destination>
   --ssh-config <file>      another file than ~/.ssh/config
   --port <port>            local port, 3000 unless set
   --env-file <file>        give the dev server these variables; no .env file is sent otherwise
+  --env <NAME>             give it this variable of yours, if it is set
   --include <path>         send a file that is held back because it looks like a secret
   --dev-command <command>  instead of the project's own; $PORT is the port to listen on
   --usd-per-hour <rate>    price of the machine, for the estimate printed when you leave
@@ -30,6 +31,7 @@ const { values, positionals } = parseArgs({
     'ssh-config': { type: 'string' },
     port: { type: 'string', default: '3000' },
     'env-file': { type: 'string', multiple: true, default: [] },
+    env: { type: 'string', multiple: true, default: [] },
     include: { type: 'string', multiple: true, default: [] },
     'dev-command': { type: 'string' },
     'usd-per-hour': { type: 'string' },
@@ -46,9 +48,12 @@ if (values.help || !command || !values.host) {
 }
 
 const project = readProject(resolve(directory), values['dev-command']);
-const env = Object.assign(
+const env: Record<string, string> = Object.assign(
   {},
   ...values['env-file'].map((file) => parseEnv(readFileSync(file, 'utf8'))),
+  ...values.env.map((name) =>
+    process.env[name] === undefined ? {} : { [name]: process.env[name] },
+  ),
 );
 const session = new RemoteSession({
   host: values.host,

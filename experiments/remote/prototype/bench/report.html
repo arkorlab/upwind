@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Upwind Remote measurements</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --page: #f7f7f5;
+        --surface: #ffffff;
+        --ink: #191919;
+        --ink-2: #666666;
+        --line: #e4e4e1;
+        --local: #257de0;
+        --prototype: #f47230;
+        --mutagen: #00b894;
+        --remote-first: #f2a600;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:where(:not([data-theme='light'])) {
+          color-scheme: dark;
+          --page: #111111;
+          --surface: #191919;
+          --ink: #efefef;
+          --ink-2: #9c9c9c;
+          --line: #303030;
+          --local: #338ced;
+          --prototype: #e76624;
+          --mutagen: #00a888;
+          --remote-first: #d28e05;
+        }
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --page: #111111;
+        --surface: #191919;
+        --ink: #efefef;
+        --ink-2: #9c9c9c;
+        --line: #303030;
+        --local: #338ced;
+        --prototype: #e76624;
+        --mutagen: #00a888;
+        --remote-first: #d28e05;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 32px 20px 64px;
+      }
+      h1 {
+        font-size: 26px;
+        margin: 0 0 4px;
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 2px;
+      }
+      p {
+        margin: 0 0 12px;
+        max-width: 72ch;
+        color: var(--ink-2);
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 14px 0;
+        position: sticky;
+        top: 0;
+        background: var(--page);
+        z-index: 2;
+      }
+      label {
+        font-size: 13px;
+        color: var(--ink-2);
+        display: grid;
+        gap: 2px;
+      }
+      select {
+        font: inherit;
+        font-size: 14px;
+        color: var(--ink);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 8px;
+        min-height: 36px;
+      }
+      :focus-visible {
+        outline: 2px solid var(--local);
+        outline-offset: 2px;
+      }
+      section {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 18px;
+        font-size: 13px;
+        margin-bottom: 6px;
+      }
+      .key {
+        display: inline-block;
+        width: 16px;
+        height: 0;
+        border-top: 3px solid;
+        vertical-align: middle;
+        margin-right: 6px;
+        border-radius: 2px;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      svg text {
+        fill: var(--ink-2);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      svg text.strong {
+        fill: var(--ink);
+      }
+      .grid {
+        stroke: var(--line);
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 5px 10px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      th {
+        color: var(--ink-2);
+        font-weight: 500;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      #tip {
+        position: fixed;
+        pointer-events: none;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+        box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+        display: none;
+        z-index: 5;
+      }
+      #tip b {
+        font-variant-numeric: tabular-nums;
+      }
+      @media (max-width: 560px) {
+        main {
+          padding: 20px 12px 48px;
+        }
+        section {
+          padding: 14px 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Upwind Remote measurements</h1>
+      <p>
+        Milliseconds from saving a file to the frame that shows the change in Chromium. Lower is
+        better.
+      </p>
+      <div class="filters">
+        <label
+          >Edit
+          <select id="scenario"></select
+        ></label>
+        <label
+          >Statistic
+          <select id="stat">
+            <option value="p50">Median</option>
+            <option value="p90">p90</option>
+            <option value="p95">p95</option>
+          </select></label
+        >
+        <label
+          >Measured on
+          <select id="where"></select
+        ></label>
+      </div>
+      <div id="charts"></div>
+    </main>
+    <div id="tip" role="status"></div>
+    <script>
+      const { runs, worktrees } = /*DATA*/ {};
+      const NAMES = {
+        local: 'Local next dev',
+        prototype: 'Upwind Remote prototype',
+        mutagen: 'Mutagen + ssh -L',
+        'remote-first': 'Lower bound: edited on the remote',
+      };
+      const ORDER = Object.keys(NAMES);
+      const $ = (id) => document.getElementById(id);
+      const el = (name, attributes = {}, ...children) => {
+        const svg = ['svg', 'path', 'line', 'circle', 'rect', 'text', 'g'].includes(name);
+        const node = svg
+          ? document.createElementNS('http://www.w3.org/2000/svg', name)
+          : document.createElement(name);
+        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+        node.append(...children);
+        return node;
+      };
+      const color = (target) => `var(--${target})`;
+      const tip = $('tip');
+      function show(event, title, rows) {
+        tip.replaceChildren(
+          el('div', {}, title),
+          ...rows.map(([target, value, note]) =>
+            el(
+              'div',
+              {},
+              target ? el('span', { class: 'key', style: `border-color:${color(target)}` }) : '',
+              el('b', {}, value),
+              ` ${note}`,
+            ),
+          ),
+        );
+        tip.style.display = 'block';
+        const box = tip.getBoundingClientRect();
+        const x = event.clientX ?? 0,
+          y = event.clientY ?? 0;
+        tip.style.left = `${Math.max(8, Math.min(x + 14, innerWidth - box.width - 8))}px`;
+        tip.style.top = `${Math.max(8, y - box.height - 12)}px`;
+      }
+      const hide = () => (tip.style.display = 'none');
+      const ticks = (max, n = 5) => {
+        const raw = max / n,
+          power = 10 ** Math.floor(Math.log10(raw));
+        const step = [1, 2, 2.5, 5, 10].find((s) => s * power >= raw) * power;
+        return Array.from(
+          { length: Math.floor(max / step + 1e-9) + 1 },
+          (_, i) => +(i * step).toFixed(6),
+        );
+      };
+      const W = 960;
+      const legend = (targets) =>
+        el(
+          'div',
+          { class: 'legend' },
+          ...targets.map((t) =>
+            el(
+              'span',
+              {},
+              el('span', { class: 'key', style: `border-color:${color(t)}` }),
+              NAMES[t],
+            ),
+          ),
+        );
+      function card(title, text, ...content) {
+        return el('section', {}, el('h2', {}, title), el('p', {}, text), ...content);
+      }
+
+      /** Lines over a numeric x: series are { target, points: [[x, y, note]] }. */
+      function lines(series, { xLabel, unit, height = 340, step = false }) {
+        const all = series.flatMap((s) => s.points);
+        const maxX = Math.max(...all.map((p) => p[0])),
+          maxY = Math.max(...all.map((p) => p[1])) * 1.05;
+        const L = 52,
+          R = 16,
+          T = 12,
+          B = 42;
+        const x = (v) => L + (v / (maxX || 1)) * (W - L - R),
+          y = (v) => height - B - (v / maxY) * (height - T - B);
+        const svg = el('svg', { viewBox: `0 0 ${W} ${height}`, role: 'img', 'aria-label': xLabel });
+        for (const t of ticks(maxY))
+          svg.append(
+            el('line', { class: 'grid', x1: L, x2: W - R, y1: y(t), y2: y(t) }),
+            el('text', { x: L - 8, y: y(t) + 4, 'text-anchor': 'end' }, String(t)),
+          );
+        const xs = [...new Set(all.map((p) => p[0]))].sort((a, b) => a - b);
+        for (const t of step ? ticks(maxX) : xs)
+          svg.append(
+            el('text', { x: x(t), y: height - B + 18, 'text-anchor': 'middle' }, String(t)),
+          );
+        svg.append(
+          el('text', { x: (L + W - R) / 2, y: height - 4, 'text-anchor': 'middle' }, xLabel),
+        );
+        for (const { target, points } of series) {
+          svg.append(
+            el('path', {
+              d: points
+                .map(([a, b], i) => `${i ? 'L' : 'M'}${x(a).toFixed(1)},${y(b).toFixed(1)}`)
+                .join(''),
+              fill: 'none',
+              stroke: color(target),
+              'stroke-width': 2,
+              'stroke-linejoin': 'round',
+            }),
+          );
+          if (!step)
+            for (const [a, b] of points)
+              svg.append(
+                el('circle', {
+                  cx: x(a),
+                  cy: y(b),
+                  r: 4,
+                  fill: color(target),
+                  stroke: 'var(--surface)',
+                  'stroke-width': 2,
+                }),
+              );
+        }
+        const cross = el('line', {
+          class: 'grid',
+          y1: T,
+          y2: height - B,
+          style: 'display:none;stroke:var(--ink-2)',
+        });
+        const area = el('rect', {
+          x: L,
+          y: T,
+          width: W - L - R,
+          height: height - T - B,
+          fill: 'transparent',
+        });
+        area.addEventListener('pointermove', (event) => {
+          const box = svg.getBoundingClientRect();
+          const at = ((((event.clientX - box.left) / box.width) * W - L) / (W - L - R)) * maxX;
+          const near = step
+            ? at
+            : xs.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a));
+          cross.setAttribute('x1', x(near));
+          cross.setAttribute('x2', x(near));
+          cross.style.display = '';
+          const rows = series.flatMap(({ target, points }) => {
+            const p = step
+              ? points.findLast((q) => q[0] <= near)
+              : points.find((q) => q[0] === near);
+            return p
+              ? [[target, `${p[1]}${unit}`, `${NAMES[target]}${p[2] ? `, ${p[2]}` : ''}`]]
+              : [];
+          });
+          show(event, `${xLabel}: ${step ? near.toFixed(0) : near}`, rows);
+        });
+        area.addEventListener('pointerleave', () => {
+          hide();
+          cross.style.display = 'none';
+        });
+        svg.append(cross, area);
+        return svg;
+      }
+
+      /** One row for each edit, a dot for each target at the statistic, and a line on to p95. */
+      function dots(rows, stat) {
+        const targets = ORDER.filter((t) => rows.some((r) => r.values[t]));
+        const max =
+          Math.max(...rows.flatMap((r) => Object.values(r.values).map((v) => v.p95))) * 1.04;
+        const L = 130,
+          R = 16,
+          H = 12 + targets.length * 9,
+          height = rows.length * H + 34;
+        const x = (v) => L + (v / max) * (W - L - R);
+        const svg = el('svg', {
+          viewBox: `0 0 ${W} ${height}`,
+          role: 'img',
+          'aria-label': 'Every edit',
+        });
+        for (const t of ticks(max, 8))
+          svg.append(
+            el('line', { class: 'grid', x1: x(t), x2: x(t), y1: 0, y2: height - 28 }),
+            el('text', { x: x(t), y: height - 8, 'text-anchor': 'middle' }, `${t} ms`),
+          );
+        rows.forEach((row, i) => {
+          svg.append(
+            el(
+              'text',
+              { class: 'strong', x: L - 12, y: i * H + H / 2 + 4, 'text-anchor': 'end' },
+              row.name,
+            ),
+          );
+          targets.forEach((target, j) => {
+            const v = row.values[target];
+            if (!v) return;
+            const at = i * H + 10 + j * 9;
+            const g = el(
+              'g',
+              { tabindex: 0, 'aria-label': `${row.name}, ${NAMES[target]}: ${v[stat]} ms` },
+              el('line', {
+                x1: x(v[stat]),
+                x2: x(v.p95),
+                y1: at,
+                y2: at,
+                stroke: color(target),
+                'stroke-width': 2,
+                'stroke-linecap': 'round',
+              }),
+              el('circle', {
+                cx: x(v[stat]),
+                cy: at,
+                r: 4.5,
+                fill: color(target),
+                stroke: 'var(--surface)',
+                'stroke-width': 1.5,
+              }),
+              el('rect', {
+                x: x(v[stat]) - 12,
+                y: at - 4.5,
+                width: Math.max(24, x(v.p95) - x(v[stat]) + 24),
+                height: 9,
+                fill: 'transparent',
+              }),
+            );
+            const tell = (event) =>
+              show(event, `${row.name}: ${NAMES[target]}`, [
+                [target, `${v.p50} ms`, 'median'],
+                [target, `${v.p95} ms`, 'p95'],
+                [null, String(v.n), 'updates'],
+                [null, String(v.failed), 'failed'],
+              ]);
+            g.addEventListener('pointermove', tell);
+            g.addEventListener('focus', () => {
+              const b = g.getBoundingClientRect();
+              tell({ clientX: b.left, clientY: b.top });
+            });
+            g.addEventListener('pointerleave', hide);
+            g.addEventListener('blur', hide);
+            svg.append(g);
+          });
+        });
+        return svg;
+      }
+      function table(head, rows) {
+        return el(
+          'div',
+          { class: 'scroll' },
+          el(
+            'table',
+            {},
+            el('thead', {}, el('tr', {}, ...head.map((h) => el('th', {}, h)))),
+            el(
+              'tbody',
+              {},
+              ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', {}, String(c ?? ''))))),
+            ),
+          ),
+        );
+      }
+
+      function render() {
+        hide();
+        const scenario = $('scenario').value,
+          stat = $('stat').value,
+          simulated = $('where').value === 'lab';
+        const out = [];
+        const mine = runs.filter((r) => r.simulated === simulated);
+        const clean = mine.filter(
+          (r) => !r.mbps && !r.loss && !r.jitter && !r.name.startsWith('settle'),
+        );
+        const sourceNote = simulated
+          ? 'SIMULATED network: one Linux machine as two, with an emulated link. Compilation is real, and local and remote have the same two processors.'
+          : 'Real network and machines.';
+        out.push(el('p', {}, sourceNote));
+
+        if (simulated) {
+          const local = clean.find((r) => r.target === 'local')?.summary[scenario];
+          const swept = clean.filter((r) => r.name.startsWith('rtt-') && r.summary[scenario]);
+          const series = ORDER.flatMap((target) => {
+            const points = swept
+              .filter((r) => r.target === target)
+              .map((r) => [r.rtt, r.summary[scenario][stat], `n=${r.summary[scenario].n}`])
+              .sort((a, b) => a[0] - b[0]);
+            return points.length ? [{ target, points }] : [];
+          });
+          if (series.length) {
+            const xs = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort(
+              (a, b) => a - b,
+            );
+            if (local)
+              series.unshift({
+                target: 'local',
+                points: xs.map((v) => [v, local[stat], 'no network']),
+              });
+            out.push(
+              card(
+                `${scenario}: time by round-trip time`,
+                'What each round trip costs is the slope of the line.',
+                legend(series.map((s) => s.target)),
+                lines(series, { xLabel: 'Round-trip time, ms', unit: ' ms' }),
+              ),
+            );
+          }
+        }
+        const full = simulated
+          ? clean.filter((r) => r.name.startsWith('all-'))
+          : clean.filter((r) => !r.name.endsWith('-iap'));
+        const names = [...new Set(full.flatMap((r) => Object.keys(r.summary)))];
+        if (names.length) {
+          const rows = names.map((name) => ({
+            name,
+            values: Object.fromEntries(
+              full.filter((r) => r.summary[name]?.n).map((r) => [r.target, r.summary[name]]),
+            ),
+          }));
+          out.push(
+            card(
+              simulated ? 'Every edit, at a round trip of 20 ms' : 'Every edit',
+              'The dot is the chosen statistic, and the line goes on to p95.',
+              legend(ORDER.filter((t) => full.some((r) => r.target === t))),
+              dots(rows, stat),
+            ),
+          );
+          const spread = full
+            .filter((r) => r.times[scenario]?.length)
+            .map((r) => {
+              const sorted = [...r.times[scenario]].sort((a, b) => a - b);
+              return {
+                target: r.target,
+                points: sorted.map((v, i) => [v, Math.round(((i + 1) / sorted.length) * 100)]),
+              };
+            });
+          if (spread.length)
+            out.push(
+              card(
+                `${scenario}: the whole distribution`,
+                'The share of updates, in percent, that were visible within a time. Every sample is in it, outliers too.',
+                legend(ORDER.filter((t) => spread.some((s) => s.target === t))),
+                lines(spread, { xLabel: 'Milliseconds', unit: '%', step: true, height: 300 }),
+              ),
+            );
+        }
+        if (worktrees.length) {
+          out.push(
+            card(
+              'Several worktrees',
+              'Development servers running at once, one for each Git worktree. Where remote, both sides share one machine here, and what each used is counted apart.',
+              table(
+                [
+                  'Run',
+                  'Server',
+                  'Worktrees',
+                  'Median ms',
+                  'p95 ms',
+                  'Slowest agent ms',
+                  'Failed',
+                  'Local MiB',
+                  'Local CPU s',
+                  'Remote MiB',
+                  'Remote CPU s',
+                ],
+                worktrees.map((w) => [
+                  w.name,
+                  w.server,
+                  w.worktrees,
+                  w.p50,
+                  w.p95,
+                  w.slowest,
+                  w.failed,
+                  w.localMiB,
+                  w.localCpu,
+                  w.remoteMiB,
+                  w.remoteCpu,
+                ]),
+              ),
+            ),
+          );
+        }
+        out.push(
+          card(
+            `Every run with ${scenario}`,
+            'All values are milliseconds.',
+            table(
+              [
+                'Run',
+                'Round trip',
+                'Mbit/s',
+                'Loss %',
+                'n',
+                'p50',
+                'p90',
+                'p95',
+                'p99',
+                'min',
+                'max',
+                'sd',
+                'Failed',
+                'Reloads',
+                'Stale',
+                'State lost',
+              ],
+              mine
+                .filter((r) => r.summary[scenario])
+                .map((r) => {
+                  const s = r.summary[scenario];
+                  return [
+                    r.name,
+                    r.rtt,
+                    r.mbps || (simulated ? 'no limit' : ''),
+                    r.loss,
+                    s.n,
+                    s.p50,
+                    s.p90,
+                    s.p95,
+                    s.p99 ?? '–',
+                    s.min,
+                    s.max,
+                    s.sd,
+                    s.failed,
+                    s.reloads,
+                    s.stale,
+                    s.stateLost,
+                  ];
+                }),
+            ),
+          ),
+        );
+        $('charts').replaceChildren(...out);
+      }
+
+      for (const name of [...new Set(runs.flatMap((r) => Object.keys(r.summary)))])
+        $('scenario').append(el('option', { value: name }, name));
+      if (runs.some((r) => r.simulated))
+        $('where').append(el('option', { value: 'lab' }, 'Lab, simulated network'));
+      if (runs.some((r) => !r.simulated))
+        $('where').append(el('option', { value: 'gcp' }, 'Google Cloud, real network'));
+      if ([...$('scenario').options].some((o) => o.value === 'client-text'))
+        $('scenario').value = 'client-text';
+      for (const id of ['scenario', 'stat', 'where']) $(id).addEventListener('change', render);
+      render();
+    </script>
+  </body>
+</html>

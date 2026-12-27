@@ -60,6 +60,12 @@ async function local({ root, port, localPrefix, devCommand }: TargetOptions): Pr
       detached: true,
     },
   );
+  // A run that is interrupted must not leave a server for the next one to find.
+  const kill = () => {
+    if (child.exitCode === null) process.kill(-child.pid!, 'SIGTERM');
+  };
+  process.on('exit', kill);
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => process.exit(1));
   await waitFor(port, child);
   return {
     url: `http://localhost:${port}`,
