@@ -641,10 +641,12 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   the lock, stops further writes and disables retries of that write: a timed-out request can still
   commit after its caller stops waiting. The one write still made takes the agent's key away as the
   run ends. A caught cleanup error cannot silently release this lock.
-  A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
-  Workers and stores it just made are not there yet, and these leave the same made twice as once, so
-  each is made again for up to two minutes. Once it is taken the lock is released as usual; if it never
-  is, the lock is kept.
+  A request that breaks off before Cloudflare has all of it is no such request: it was not made, so it
+  is made again on a new connection, for at least two minutes, and never keeps the lock.
+  What a deployment is staged with, its files, its Functions and its cache's seeds, leaves the same
+  made twice as once. So it is made again where its answer is lost, and where it is a `500`, which a
+  first deploy can meet while the Workers and stores it just made are not there yet. Once it is taken
+  the lock is released as usual; if it never is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete

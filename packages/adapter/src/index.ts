@@ -775,7 +775,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
           checkCustomWebpackChunks(config);
-          renderInOneProcessForStorage(config);
+          renderInOneProcessForStorage(config, context.nextVersion);
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
