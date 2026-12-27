@@ -123,7 +123,7 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     source:
       'Example based on actual Upwind CLI output (version {version}), for an app made for this. Your agent’s response may vary.',
     copy: 'Copy prompt to try my app',
-    copyNote: 'Paste it into your coding agent.',
+    copyNote: 'Paste it into Claude Code, Cursor or another agent.',
   },
   ja: {
     open: '実行結果の例を見る',
@@ -148,51 +148,51 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     step: {
       install: ['依存関係のインストールに成功', '依存関係のインストールに失敗'],
       build: ['ビルドに成功', 'ビルドに失敗'],
-      check: ['{judged}件すべてのリクエストに成功', '{judged}件中{passed}件のリクエストに成功'],
+      check: ['{judged} 件すべてのリクエストに成功', '{judged} 件中 {passed} 件のリクエストに成功'],
     },
-    page: 'GET {path} が{status}を返しました',
+    page: 'GET {path} が {status} を返しました',
     checkNote:
-      'ビルドに含まれるルート、ファイル、Functionを、ローカルのWorkersランタイムで確認しています。',
+      'ビルドに含まれるルート、ファイル、Function を、ローカルの Workers ランタイムで確認しています。',
     nothingRan: 'インストールとビルドは行っていません。',
     why: { fails: '失敗した理由', stopped: '停止した理由' },
     reason: {
       'opennext-context':
-        '`app/api/visits/route.ts` が、Upwindにはない、OpenNextの `getCloudflareContext()` を呼び出しています。これが原因かもしれないと報告しています。',
+        '`app/api/visits/route.ts` が、Upwind にはない、OpenNext の `getCloudflareContext()` を呼び出しています。これが原因かもしれないと報告しています。',
       'next-unsupported':
-        'アプリが使っているのはNext.js 15.5.0で、Upwindがビルドできるのは16.2から16.xです。Next.jsのアップグレードは別の作業になるため、自動では行いません。',
+        'アプリが使っているのは Next.js 15.5.0 で、Upwind がビルドできるのは 16.2 から 16.x です。Next.js のアップグレードは別の作業になるため、自動では行いません。',
     },
     manual: '手動で必要な作業',
     manualStep: {
-      opennext_scripts: 'OpenNextを実行する `preview` と `deploy` のスクリプトを置き換えます。',
-      kv_data: 'KV名前空間 `VISITS` のデータを移します。Upwindは新しい空の名前空間を作ります。',
+      opennext_scripts: 'OpenNext を実行する `preview` と `deploy` のスクリプトを置き換えます。',
+      kv_data: 'KV 名前空間 `VISITS` のデータを移します。Upwind は新しい空の名前空間を作ります。',
       opennext_context: '`getCloudflareContext()` を `@stayingupwind/sdk/kv` に置き換えます。',
-      opennext_dev: 'OpenNextでの開発をやめたら、`initOpenNextCloudflareForDev()` を削除します。',
+      opennext_dev: 'OpenNext での開発をやめたら、`initOpenNextCloudflareForDev()` を削除します。',
     },
     showUnverified: '未確認の項目を見る',
     unverified: {
-      deployment: '実際のデプロイ。デプロイは行わず、Cloudflareアカウントも使っていません。',
+      deployment: '実際のデプロイ。デプロイは行わず、Cloudflare アカウントも使っていません。',
       manual: '上の作業を終えたあとのアプリ。コピーでは、どの作業も行っていません。',
     },
     limits: [
       'コピーするのは今のコミットだけで、未コミットの変更は含まれません。',
       '`.env` ファイルは含まれません。その値が必要なアプリは、失敗することがあります。',
-      '動的なページとRoute Handlerは、指定したものだけを確認します。',
+      '動的なページと Route Handler は、指定したものだけを確認します。',
     ],
     limitsLink: '`upwind try` のコピーと確認の対象',
     showChanges: '変更内容を見る',
     changesNote:
       'コピーの中だけの変更です。同じ変更をプロジェクトに加えるときは `upwind migrate` を使います。',
     file: {
-      'package.json': 'Upwindを追加し、`dev` と `build` のコマンドを切り替えます。',
-      'next.config.ts': 'アダプターを指定します。Vercelでのビルドは今のまま変わりません。',
+      'package.json': 'Upwind を追加し、`dev` と `build` のコマンドを切り替えます。',
+      'next.config.ts': 'アダプターを指定します。Vercel でのビルドは今のまま変わりません。',
       '.gitignore': 'ビルド成果物とローカルストレージを除外します。',
     },
-    showOutput: 'CLIの出力を見る',
+    showOutput: 'CLI の出力を見る',
     outputNote:
-      '`upwind try --json`（バージョン{version}、Node.js {node}）の出力です。実行環境の要約は省いています。',
+      '`upwind try --json`（バージョン {version}、Node.js {node}）の出力です。実行環境の要約は省いています。',
     source:
-      '例として用意したアプリでの、実際のCLI出力（Upwind {version}）をもとにしています。AIエージェントによって回答の表現は異なります。',
+      '例として用意したアプリでの、実際の CLI 出力（Upwind {version}）をもとにしています。AI エージェントによって回答の表現は異なります。',
     copy: '自分のアプリで試す',
-    copyNote: 'プロンプトをコピーして、AIエージェントに貼り付けます。',
+    copyNote: 'プロンプトをコピーして、Claude Code や Cursor などに貼り付けます。',
   },
 };
