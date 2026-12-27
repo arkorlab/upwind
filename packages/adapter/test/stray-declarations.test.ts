@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlobStore } from '../src/blobs.ts';
 import { buildFunction } from '../src/function.ts';
 import type { RuntimeBundleInput } from '../src/runtime-bundle.ts';
-import { carriedFiles, filesReadBy, withFiles } from '../src/stray-declarations.ts';
+import {
+  carriedFiles,
+  filesReadBy,
+  namesDeclaration,
+  withFiles,
+} from '../src/stray-declarations.ts';
 import { WasmCollector } from '../src/wasm.ts';
 
 /**
@@ -56,23 +61,47 @@ describe('the type declarations a trace lists', () => {
     });
   }
 
-  /** The data modules of a Function whose one route is `code`. */
-  async function carriedBy(code: string, assets: Record<string, string>): Promise<string[]> {
+  /**
+   * The data modules of a Function whose one route is `code`: in its entrypoint, in a server chunk
+   * the entrypoint loads, or on the edge runtime.
+   */
+  async function carriedBy(
+    code: string,
+    assets: Record<string, string>,
+    where: 'chunk' | 'edge' | 'entrypoint' = 'entrypoint',
+  ): Promise<string[]> {
     const distDir = path.join(project, '.next');
     const outDir = path.join(project, '.arkor');
     const route = path.join(distDir, 'server/route.cjs');
-    await mkdir(path.dirname(route), { recursive: true });
+    const chunk = path.join(distDir, 'server/chunks/route.js');
+    await mkdir(path.dirname(chunk), { recursive: true });
     await writeFile(path.join(project, 'package.json'), '{"name":"upwind-strays"}\n');
-    await writeFile(route, code);
+    await writeFile(route, where === 'entrypoint' ? code : `require('./chunks/route.js');`);
+    await writeFile(chunk, where === 'entrypoint' ? '' : code);
+    const edge = {
+      id: '/route',
+      entryKey: 'route',
+      handlerExport: 'handler',
+      files: [chunk],
+      wasm: [],
+      inlineAssets: [],
+      env: {},
+    };
     const blobStore = new BlobStore(outDir);
     await blobStore.init();
     const { spec } = await buildFunction({
       kind: 'app',
       projectDir: project,
       outDir,
-      patch: { projectDir: project, distDir, chunks: [], instrumentation: undefined, wasm: [] },
-      entries: [{ id: '/route', filePath: route }],
-      edgeEntries: [],
+      patch: {
+        projectDir: project,
+        distDir,
+        chunks: [chunk],
+        instrumentation: undefined,
+        wasm: [],
+      },
+      entries: where === 'edge' ? [] : [{ id: '/route', filePath: route }],
+      edgeEntries: where === 'edge' ? [edge] : [],
       wasm: new WasmCollector(),
       manifests: [],
       runtimeManifest: '{}',
@@ -193,8 +222,9 @@ describe('the type declarations a trace lists', () => {
     'glob("**/*.d.{ts,mts,cts}")',
   ])('go up with code that says %s', async (code) => {
     const found = read(await traced(STRAYS));
+    const bundles = [{ namesDeclarations: false }, { namesDeclarations: namesDeclaration(code) }];
 
-    expect(namesOf(carriedFiles(found, ['', code]))).toStrictEqual(STRAYS);
+    expect(namesOf(carriedFiles(found, bundles))).toStrictEqual(STRAYS);
   });
 
   it.each([
@@ -203,8 +233,9 @@ describe('the type declarations a trace lists', () => {
     '["next.config.ts","next.config.mts"]',
   ])('do not with code that says %s', async (code) => {
     const found = read(await traced(STRAYS));
+    const bundles = [{ namesDeclarations: namesDeclaration(code) }, undefined];
 
-    expect(carriedFiles(found, [code])).toStrictEqual([]);
+    expect(carriedFiles(found, bundles)).toStrictEqual([]);
   });
 
   it('stay beside what else a Function is given', async () => {
@@ -216,15 +247,21 @@ describe('the type declarations a trace lists', () => {
     expect(namesOf(withStrays?.())).toHaveLength(OWN.length + STRAYS.length + more.length);
   });
 
-  it('are modules of a Function by what its own code says', async () => {
-    const assets = await traced([...OWN, ...STRAYS]);
-    const opens = `module.exports = require('node:fs').readFileSync('node_modules/zod/index.d.cts');`;
+  // A chunk is compiled apart from the bundle that loads it, whose own text says nothing of it.
+  it.each(['entrypoint', 'chunk', 'edge'] as const)(
+    'are modules of a Function by what its own code says, in its %s',
+    async (where) => {
+      const assets = await traced([...OWN, ...STRAYS]);
+      // As Turbopack's runtime has it, which is in every Function: no comment is in the code.
+      const mentions = '/// <reference path="./runtime-types.d.ts" />\nmodule.exports = 1;';
+      const opens = `module.exports = require('node:fs').readFileSync('node_modules/zod/index.d.cts');`;
 
-    await expect(carriedBy('module.exports = 1;', assets)).resolves.toStrictEqual(OWN);
-    await expect(carriedBy(opens, assets)).resolves.toStrictEqual([
-      'content/terms.md',
-      ...STRAYS,
-      'types/own.d.mts',
-    ]);
-  });
+      await expect(carriedBy(mentions, assets, where)).resolves.toStrictEqual(OWN);
+      await expect(carriedBy(opens, assets, where)).resolves.toStrictEqual([
+        'content/terms.md',
+        ...STRAYS,
+        'types/own.d.mts',
+      ]);
+    },
+  );
 });

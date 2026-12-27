@@ -5,7 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { NativeAddonEntryTrace } from '../src/native-addons.ts';
 import { nativeBindings, walk } from '../src/native-ast.ts';
-import { assertRetainedNativeWorkerCapability } from '../src/native-worker-retained.ts';
+import {
+  assertRetainedNativeWorkerCapability,
+  renderedBundle,
+} from '../src/native-worker-retained.ts';
 import { retainedWorkerCapabilityNodes } from '../src/native-worker.ts';
 import { dynamicNodeClosureRefusal } from '../src/node-closure-proof.ts';
 
@@ -110,17 +113,13 @@ describe('retained known Worker inheritance capability', () => {
     'keeps the owning-native-source gate independent for $id',
     async (trace) => {
       const source = `${WORKER}export class Thread extends Worker {}`;
-      const program = parseAst(source);
+      const retained = chunk(source);
 
       await expect(
-        assertRetainedNativeWorkerCapability(
-          chunk(source),
-          () => ({ program, tree: walk(program) }),
-          {
-            traces: [trace],
-            nodeTarget: false,
-          },
-        ),
+        assertRetainedNativeWorkerCapability(retained, [renderedBundle(retained)], {
+          traces: [trace],
+          nodeTarget: false,
+        }),
       ).resolves.toBeUndefined();
     },
   );

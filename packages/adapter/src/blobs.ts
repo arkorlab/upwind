@@ -12,6 +12,11 @@ export function blobModuleName(sha256: string): string {
   return `${BLOB_MODULE_PREFIX}${sha256}`;
 }
 
+/** Whether a Function's module is such a blob: a prerendered body, or a file the Function answers. */
+export function isBlobModule(name: string): boolean {
+  return name.startsWith(BLOB_MODULE_PREFIX);
+}
+
 /**
  * Content-addressed files under `<outDir>/blobs/<sha256>`. Writing the same bytes twice costs one
  * hash and no second write, so a shell that several routes share is stored once. The bytes are
