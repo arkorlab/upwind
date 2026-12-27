@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -605,5 +605,35 @@ describe('a plan of routes on both runtimes', () => {
     expect(new Set(plan.map((one) => one.ids.join(',')))).toStrictEqual(
       new Set(['/edge', '/node']),
     );
+  });
+
+  it('weighs what a route on the edge runtime fetches with that route, not with every Function', async () => {
+    const input = await bothRuntimes();
+    const font = path.join(input.distDir, 'server', 'edge', 'assets', 'font.ttf');
+    await mkdir(path.dirname(font), { recursive: true });
+    await writeFile(font, '');
+    await truncate(font, 40 * MIB);
+    const [node, edge] = input.routes;
+    const inlineAssets = [{ name: 'server/edge/assets/font.ttf', filePath: font }];
+    const { spec } = input.single;
+    const carried = { sha256: 'f'.repeat(64), byteLength: 40 * MIB, contentType: 'font/ttf' };
+    const { account } = await planSplit({
+      ...input,
+      routes: [node!, { ...edge!, edge: { ...edge!.edge!, inlineAssets } }],
+      single: {
+        ...input.single,
+        spec: {
+          ...spec,
+          modules: [...spec.modules, { name: 'font.ttf', type: 'data', blob: carried }],
+        },
+      },
+    });
+
+    // Left there, a route of 28 MiB beside it was taken for one no Worker holds.
+    expect(account.base.bytes).toBe(64 * 1024);
+    expect(account.units.map(({ ids, items }) => [ids, items.length])).toStrictEqual([
+      [['/node'], 1],
+      [['/edge'], 2],
+    ]);
   });
 });

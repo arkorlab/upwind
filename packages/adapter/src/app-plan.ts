@@ -90,6 +90,7 @@ function splitInputOf(
           ]),
     ],
     projectDir: ctx.projectDir,
+    config: ctx.config,
     repoRoot: ctx.repoRoot,
     distDir: ctx.distDir,
     limitBytes,

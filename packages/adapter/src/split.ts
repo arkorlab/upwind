@@ -22,8 +22,8 @@ import {
 } from './plan.ts';
 import { codeModules } from './source-maps.ts';
 import type { SplitBudget } from './split-budget.ts';
-import { ownFiles, reachedFiles } from './swept-traces.ts';
-import { tracedFiles } from './traced-files.ts';
+import { ownFiles, reachedFiles, type TracedBuild } from './swept-traces.ts';
+import { filesReadBy, inlineAssetFiles } from './traced-files.ts';
 
 /**
  * Splitting an application's routes across app Functions: what the Functions of a plan are weighed
@@ -102,7 +102,7 @@ export interface BasePart {
 }
 
 /** What the planner is handed, beyond the routes and the budgets. */
-export interface SplitInput {
+export interface SplitInput extends TracedBuild {
   readonly routes: readonly RouteCode[];
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -118,9 +118,6 @@ export interface SplitInput {
   readonly every: ReadonlySet<string>;
   /** What every Function carries besides its routes. */
   readonly base: readonly BasePart[];
-  readonly projectDir: string;
-  readonly repoRoot?: string | undefined;
-  readonly distDir: string;
   readonly budget: SplitBudget;
   /** The most a Function may weigh at all, for where the budgets cannot be held to (`PlanInput`). */
   readonly limitBytes?: number | undefined;
@@ -282,7 +279,7 @@ async function codeFilesOf(
   input: SplitInput,
   weights: Weights,
 ): Promise<{ readonly app: readonly string[]; readonly edge: readonly string[] }> {
-  const app = await reachedFiles(route, input.distDir, weights.required);
+  const app = await reachedFiles(route, input, weights.required);
   const edge =
     route.edge === undefined
       ? []
@@ -330,12 +327,10 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
       weights.items.set(`w:${module}`, { bytes, code: true });
     }
   }
-  const read = tracedFiles(
-    [{ assets: route.assets }],
-    input.projectDir,
-    input.distDir,
-    input.repoRoot,
-  );
+  const read =
+    route.edge === undefined
+      ? filesReadBy([route], input)
+      : inlineAssetFiles([route.edge], input.projectDir, input.distDir);
   for (const file of read) {
     const name = `f:${file.name}`;
     pieces.push(name);

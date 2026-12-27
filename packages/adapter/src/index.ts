@@ -89,7 +89,7 @@ import {
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
-import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { filesReadBy, type TracedFile } from './traced-files.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
@@ -149,17 +149,9 @@ function filesRead(
   return {
     app: build.exported
       ? []
-      : tracedFiles(
-          [...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook],
-          ctx.projectDir,
-          ctx.distDir,
-          ctx.repoRoot,
-        ),
-    middleware: tracedFiles([...own, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
-    workflow:
-      flow === undefined
-        ? []
-        : tracedFiles([flow, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
+      : filesReadBy([...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook], ctx),
+    middleware: filesReadBy([...own, ...hook], ctx),
+    workflow: flow === undefined ? [] : filesReadBy([flow, ...hook], ctx),
   };
 }
 

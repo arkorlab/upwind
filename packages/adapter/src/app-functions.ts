@@ -47,7 +47,7 @@ import {
   planRecord,
   routesOf,
 } from './split.ts';
-import { inlineAssetFiles, type TracedFile, tracedFiles } from './traced-files.ts';
+import { filesReadBy, inlineAssetFiles, type TracedFile } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
 import { collectWasm, type WasmChunk } from './wasm.ts';
 
@@ -259,11 +259,9 @@ export function partsOf(
       ...context.shipped.filter((blob) => carriesBlob(blob, held.routes, known)),
       ...context.staticBlobs,
     ]),
-    files: tracedFiles(
+    files: filesReadBy(
       [...own.map((route) => ({ runtime: runtimeOf(route), assets: route.assets })), ...base],
-      context.ctx.projectDir,
-      context.ctx.distDir,
-      context.ctx.repoRoot,
+      context.ctx,
     ),
     manifests: manifestsOf(context.manifests, [...own, ...base], [...context.routes, ...base]),
   };

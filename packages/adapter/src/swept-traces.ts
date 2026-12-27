@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { beneath, realPath } from './build-paths.ts';
 import { type RequiredPackages, withDependencies } from './package-closure.ts';
 import { PACKAGES_DIR } from './package-links.ts';
 
@@ -32,10 +33,8 @@ const IN_PACKAGES = `${path.sep}${PACKAGES_DIR}${path.sep}`;
 const PACKAGE_FILE = /(?:^|[/\\])node_modules[/\\]/u;
 
 interface Trace {
-  /** Whether it names all of `node_modules`. */
-  readonly swept: boolean;
-  /** Whether it names a `.d.ts`. */
-  readonly typed: boolean;
+  /** Where Next.js is, for a trace that names all of `node_modules`; none for any other. */
+  readonly next: readonly string[];
   /** Its entries that are no package's. */
   readonly own: readonly (readonly [name: string, file: string])[];
 }
@@ -50,16 +49,14 @@ const traces = new WeakMap<Assets, Trace>();
 function traceOf(assets: Assets): Trace {
   const known = traces.get(assets);
   if (known !== undefined) return known;
-  let swept = false;
-  let typed = false;
+  const next: string[] = [];
   const own: [string, string][] = [];
   for (const entry of Object.entries(assets)) {
     const [name, file] = entry;
-    if (file.endsWith(NEXT_COMMAND)) swept = true;
-    if (file.endsWith('.d.ts')) typed = true;
+    if (file.endsWith(NEXT_COMMAND)) next.push(path.resolve(file, '..', '..', '..'));
     if (!PACKAGE_FILE.test(name)) own.push(entry);
   }
-  const trace = { swept, typed, own };
+  const trace = { next, own };
   traces.set(assets, trace);
   return trace;
 }
@@ -69,16 +66,79 @@ export function ownFiles(assets: Assets): string[] {
   return traceOf(assets).own.map(([, file]) => file);
 }
 
+/** The build whose traces are read: where it is, and what its project has traced itself. */
+export interface TracedBuild {
+  readonly projectDir: string;
+  /** What the traces name their files from, where that is not the project. */
+  readonly repoRoot?: string | undefined;
+  readonly distDir: string;
+  readonly config?:
+    | {
+        /** For the routes a key names, globs from the project. */
+        readonly outputFileTracingIncludes?:
+          | Readonly<Record<string, readonly string[]>>
+          | undefined;
+      }
+    | undefined;
+}
+
+/** What in a glob stands for more than one name. */
+const WILDCARD = /[*?[\]{}()]/u;
+/** Where packages are, all of them or a scope's: a glob that goes on from there may name any. */
+const HOLDS_PACKAGES = /[/\\]node_modules(?:[/\\]@[^/\\]+)?$/u;
+/** The end of a glob that names no declaration: `**\/*.wasm`. */
+const OTHER_FILES = /\.(?![cm]?ts$)\w+$/u;
+
 /**
- * The entries of a trace its output may read as data: every one, unless the trace names all of
- * `node_modules`. No package's file is data then, for of what a package carries only a declaration
- * can be (`traced-files.ts`), and one the application asked for would not be alone. A trace has no
- * `.d.ts` by itself, Next.js leaving out every one, so an application that reads a package's types
- * names them in `outputFileTracingIncludes`; a trace that has one is taken at its word.
+ * Where the files are that a project has traced itself: each glob up to its first wildcard, as the
+ * project names the place and as it really is, for a package may be a link into a store. A glob that
+ * may name a declaration of any package there is has all of them.
  */
-export function dataEntries(assets: Assets): readonly (readonly [string, string])[] {
-  const { swept, typed, own } = traceOf(assets);
-  return swept && !typed ? own : Object.entries(assets);
+function placesIncluded({ projectDir, config }: TracedBuild): string[] {
+  const globs = Object.values(config?.outputFileTracingIncludes ?? {}).flat();
+  return globs.flatMap((glob) => {
+    const names = glob.replaceAll('\\', '/').split('/');
+    const wild = names.findIndex((name) => WILDCARD.test(name));
+    const fixed = wild === -1 ? names : names.slice(0, wild);
+    const place = path.resolve(projectDir, fixed.join('/'));
+    if (!HOLDS_PACKAGES.test(place) && beneath(place, projectDir) === undefined) {
+      return [place, realPath(place)];
+    }
+    return OTHER_FILES.test(glob) ? [] : [path.parse(place).root];
+  });
+}
+
+/** The data of each trace that names all of `node_modules`, as it was read (`readBy`). */
+const read = new WeakMap<Assets, Record<string, string>>();
+
+/**
+ * The outputs with what of its trace each may read as data: all of it, unless that is all of
+ * `node_modules`. Of what a package carries only a declaration can be data (`traced-files.ts`), and
+ * Next.js leaves every `.d.ts` out of a trace, so an application that reads a package's types names
+ * them in `outputFileTracingIncludes`. Of such a trace, then, it is what is no package's and what
+ * the project named: not each `.d.mts` and `.d.cts` that was there to be found.
+ */
+export function readBy(
+  outputs: readonly { readonly runtime?: string; readonly assets: Record<string, string> }[],
+  build: TracedBuild,
+): { readonly runtime?: string; readonly assets: Record<string, string> }[] {
+  return outputs.map((output) => {
+    const { next, own } = traceOf(output.assets);
+    if (next.length === 0) return output;
+    let assets = read.get(output.assets);
+    if (assets === undefined) {
+      const places = placesIncluded(build).map((place) => path.join(place, path.sep));
+      const named =
+        places.length === 0
+          ? []
+          : Object.entries(output.assets).filter(([, file]) =>
+              places.some((place) => path.join(file, path.sep).startsWith(place)),
+            );
+      assets = { ...Object.fromEntries(own), ...Object.fromEntries(named) };
+      read.set(output.assets, assets);
+    }
+    return { ...output, assets };
+  });
 }
 
 /** The directory of the package a file is in: the innermost `node_modules/<name>` on its path. */
@@ -97,24 +157,28 @@ function packageDirectory(file: string): string | undefined {
  *
  * - each that Turbopack left out of the output's chunks, which name it through a link of the build's
  *   own (`.next/node_modules/pg-587764f78a6c7a9c`) that the trace lists beside it, with every package
- *   it requires in turn;
+ *   it requires in turn. The link is known by its name: of one out of the project, into a store or
+ *   another of `turbopackAdditionalRoots`, the trace has the copy Next.js writes for an output that
+ *   is moved (`.next/adapter/synthetic_symlinks`), which leads nowhere from where it is;
+ * - Next.js, with every package it requires. Which of its files the output loads cannot be told from
+ *   such a trace, and it names `@vercel/og`, of 2 MiB, whether or not the output draws an image. An
+ *   output weighed without what it does load would have its Function come out larger than planned,
+ *   and past the limit;
  * - one whose directory begins with a dot, as that of Prisma's generated client does
  *   (`node_modules/.prisma/client`): the tracer looks into none, so one it names is read.
- *
- * Next.js's own files are not among them. Which of those the output loads cannot be told from such a
- * trace, and it names `@vercel/og`, of 2 MiB, whether or not the output draws an image. They are
- * weighed with what every Function carries, but for those another route is found to need.
  */
 export async function reachedFiles(
   output: { readonly assets: Assets; readonly wasm: readonly string[] },
-  distDir: string,
+  { projectDir, distDir, repoRoot = projectDir }: TracedBuild,
   required: RequiredPackages,
 ): Promise<readonly string[]> {
   const files = [...Object.values(output.assets), ...output.wasm];
-  if (!traceOf(output.assets).swept) return files;
-  const links = path.join(distDir, PACKAGES_DIR, path.sep);
+  const { next } = traceOf(output.assets);
+  if (next.length === 0) return files;
+  const links = path.join(path.relative(repoRoot, distDir), PACKAGES_DIR, path.sep);
+  const linked = Object.keys(output.assets).filter((name) => name.startsWith(links));
   const packages = await withDependencies(
-    files.filter((file) => file.startsWith(links)),
+    [...next, ...linked.map((name) => path.join(repoRoot, name))],
     required,
   );
   const reached = new Set(packages.map(({ real }) => real));

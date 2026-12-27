@@ -16,7 +16,7 @@ import {
   PACKAGES_DIR,
   storedIn,
 } from './package-links.ts';
-import { dataEntries } from './swept-traces.ts';
+import { readBy, type TracedBuild } from './swept-traces.ts';
 
 /**
  * The files an application reads through `node:fs` while it serves a request, as the build traced
@@ -330,7 +330,7 @@ export function tracedFiles(
   const listed = new Map<string, string>();
   for (const output of outputs) {
     if (output.runtime === 'edge' || output.runtime === 'go') continue;
-    for (const [given, filePath] of dataEntries(output.assets)) {
+    for (const [given, filePath] of Object.entries(output.assets)) {
       const logical = logicalName(given);
       if (listed.get(logical) === filePath) continue;
       listed.set(logical, filePath);
@@ -345,6 +345,14 @@ export function tracedFiles(
     linkTypes(files, packageLinks(context, assets), { projectDir, repoRoot, context, assets });
   }
   return [...files.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The data files those outputs of a build read, of which one may be traced with all of `node_modules`. */
+export function filesReadBy(
+  outputs: Parameters<typeof tracedFiles>[0],
+  build: TracedBuild,
+): TracedFile[] {
+  return tracedFiles(readBy(outputs, build), build.projectDir, build.distDir, build.repoRoot);
 }
 
 /**
