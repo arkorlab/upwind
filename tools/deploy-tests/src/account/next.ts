@@ -34,11 +34,20 @@ function outputs(directory: string, depth = DEPTH): string[] {
     .toSorted((a, b) => a.split(path.sep).length - b.split(path.sep).length);
 }
 
-/** The project a build was of, by what the build itself says: its output may be outside it. */
+/**
+ * Where a build is served from: the directory that holds its `.next`, where that is a project too, since
+ * Nx copies one beside what it built and tells `next.config` of the output as it builds alone; or else
+ * the project the build says it was of, whose configuration names the output.
+ */
 export function builtProject(appDir: string): { readonly dir: string; readonly buildId: string } {
   const [output] = outputs(appDir);
   if (output === undefined) {
     throw new Error('next build left no output to serve');
+  }
+  const buildId = readFileSync(path.join(output, 'BUILD_ID'), 'utf8').trim();
+  const beside = path.dirname(output);
+  if (path.basename(output) === '.next' && existsSync(path.join(beside, 'package.json'))) {
+    return { dir: beside, buildId };
   }
   const { appDir: dir } = JSON.parse(readFileSync(path.join(output, MANIFEST), 'utf8')) as {
     readonly appDir?: unknown;
@@ -46,7 +55,7 @@ export function builtProject(appDir: string): { readonly dir: string; readonly b
   if (typeof dir !== 'string') {
     throw new TypeError(`${MANIFEST} does not name the project it was built from`);
   }
-  return { dir, buildId: readFileSync(path.join(output, 'BUILD_ID'), 'utf8').trim() };
+  return { dir, buildId };
 }
 
 /** The application's own build, `prebuild` and `postbuild` included, as the hook runs it for upwind. */

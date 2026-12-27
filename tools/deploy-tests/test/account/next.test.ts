@@ -47,6 +47,13 @@ describe('an application Next.js serves with no adapter', () => {
     });
   });
 
+  it('is served beside its build where the project was copied there, as Nx does', () => {
+    const appDir = built('dist/apps/web/.next', 'apps/web');
+    writeFileSync(path.join(appDir, 'dist/apps/web/package.json'), '{}');
+
+    expect(builtProject(appDir).dir).toBe(path.join(appDir, 'dist/apps/web'));
+  });
+
   it('is not taken for a copy of a build, nor for one of a package it installs', () => {
     const appDir = built('.next');
     write(appDir, 'a/node_modules/other/.next', '.', 'installed');
