@@ -13,6 +13,8 @@ const FAILING_TEST_PASSED = 'Failing test passed even though it was supposed to 
 
 /** One case of a suite, as kept. */
 export interface KeptCase {
+  readonly invocations?: number;
+  readonly numPassingAsserts?: number;
   readonly ancestorTitles: readonly string[];
   readonly title: string;
   readonly fullName: string;
@@ -98,6 +100,10 @@ function jestCase(value: unknown): JestCase {
   const entry = recordOf(value, 'a case');
   const status = stringOf(entry['status'], "a case's status");
   return {
+    ...(typeof entry['invocations'] === 'number' && { invocations: entry['invocations'] }),
+    ...(typeof entry['numPassingAsserts'] === 'number' && {
+      numPassingAsserts: entry['numPassingAsserts'],
+    }),
     ancestorTitles: stringsOf(entry['ancestorTitles'], "a case's ancestor titles"),
     title: stringOf(entry['title'], "a case's title"),
     fullName: stringOf(entry['fullName'], "a case's full name"),

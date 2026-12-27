@@ -13,6 +13,7 @@ import {
   NEXT_16_5_1,
   NEXT_16_5_2,
   NEXT_16_5_3,
+  RESERVED_PAGES_ERROR_ROUTE,
   readingsAt165,
   readingsAt1652,
 } from './reviewed-16-5.ts';
@@ -578,6 +579,5 @@ export const REVIEWED: readonly ReviewedCase[] = [
   ...entriesOf(NEXT_16_5_1, AT_16_5),
   // And for 16.5.2, but for the suites it rewrites.
   ...entriesOf(NEXT_16_5_2, AT_16_5_2),
-  // 16.5.3 changes none of the suites read.
-  ...entriesOf(NEXT_16_5_3, AT_16_5_2),
+  ...entriesOf(NEXT_16_5_3, [...AT_16_5_2, RESERVED_PAGES_ERROR_ROUTE]),
 ];

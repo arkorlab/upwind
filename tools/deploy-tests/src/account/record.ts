@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { observedVersions } from './versions.ts';
+
 /**
  * How far an application got, written by the deploy hook as it ends:
  *
  *   node src/account/record.ts <build|deploy|served>
  *
- * A suite whose application was never served fails every one of its cases, and its result says so
- * and not why. This is what tells a build an adapter does not take from a deployment that failed:
- * the suite's path and the stage it stopped in, and nothing of what was said.
+ * Each invocation is an attempt. A stopped attempt alone cannot identify blocked cases.
  */
 
 const [stage] = process.argv.slice(2);
@@ -22,5 +22,9 @@ const suite = /\.test\.[jt]sx?$/u.test(running)
 
 if (directory !== undefined && directory !== '' && suite !== undefined && stage !== undefined) {
   mkdirSync(directory, { recursive: true });
-  writeFileSync(path.join(directory, `${randomUUID()}.json`), JSON.stringify({ suite, stage }));
+  const versions = observedVersions(process.cwd(), process.env['ADAPTER_TEST_TARGET']);
+  writeFileSync(
+    path.join(directory, `${randomUUID()}.json`),
+    JSON.stringify({ suite, stage, versions }),
+  );
 }

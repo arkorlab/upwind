@@ -39,10 +39,10 @@ const SOURCE = `    it(
     it('should soft-navigate to the formAction url of the submitter', async () => {})
 `;
 
-function responseOf(url: string, prefetch: string | undefined) {
+function responseOf(url: string, prefetch: string | undefined, extra: Record<string, string> = {}) {
   return {
     url: () => url,
-    request: () => ({ headers: () => ({ 'next-router-prefetch': prefetch }) }),
+    request: () => ({ headers: () => ({ 'next-router-prefetch': prefetch, ...extra }) }),
   };
 }
 
@@ -105,6 +105,16 @@ describe('upstream Form prefetch preparation', () => {
         expect(predicate(responseOf('https://fixture.test/search?_rsc=abc', '1'))).toBe(true);
         expect(predicate(responseOf('https://fixture.test/search?query=a', undefined))).toBe(false);
         expect(predicate(responseOf('https://fixture.test/other', '1'))).toBe(false);
+
+        const search = 'https://fixture.test/search?_rsc=vi';
+        const shell = { 'x-vinext-rsc-render-mode': 'prefetch-loading-shell' };
+
+        expect(predicate(responseOf(search, undefined, { ...shell, rsc: '1' }))).toBe(true);
+        expect(predicate(responseOf(search, undefined, shell))).toBe(false);
+        expect(predicate(responseOf(search, undefined, { rsc: '1' }))).toBe(false);
+        expect(
+          predicate(responseOf('https://fixture.test/other', undefined, { ...shell, rsc: '1' })),
+        ).toBe(false);
 
         trace.push('observe');
         return responseReady.promise;

@@ -4,7 +4,7 @@
  * what Next.js serves but its native Go routes. 16.5.2, the security release of 2026-12-15, holds it
  * for the suites it leaves byte for byte, not for the two it rewrites, and adds the one of images whose
  * EXIF leads back to itself (`readingsAt1652`). 16.5.3 changes neither a suite read here nor what
- * Next.js serves, and holds 16.5.2's. `reviewed.ts` holds them beside every other release's.
+ * Next.js serves. At 16.5.3 we also read the previously missed reserved error route gate.
  *
  * Read from both targets: at 16.5.2 over the whole manifest under Node.js 24 (runs 49805473284 and
  * 49792639553), and over the suites it adds or changes under 26 (49805483333 and 49805490860); at
@@ -22,6 +22,8 @@ import {
   runtimeLogsRefused,
   spansNeverRead,
 } from './symptoms.ts';
+
+const GATE = 'deploy-gate' as const;
 
 /** The releases they hold for. */
 export const NEXT_16_5_0 = {
@@ -76,7 +78,7 @@ const SPAN_END_CLOCK = 'still validates application clock reads inside startActi
  */
 const ADDED = [
   {
-    reading: 'deploy-gate',
+    reading: GATE,
     record: 'proxy-normalization-config',
     cases: {
       'test/e2e/routing-server/router/proxy-normalization-config/proxy-normalization-config.test.ts':
@@ -87,7 +89,7 @@ const ADDED = [
     },
   },
   {
-    reading: 'deploy-gate',
+    reading: GATE,
     record: 'rsc-contract',
     cases: {
       'test/e2e/routing-server/router/rsc-contract/rsc-contract.test.ts': [
@@ -189,3 +191,15 @@ export function readingsAt1652<Group extends { readonly record: string }>(
 ): readonly (Group | (typeof IMAGE_CDN_16_5_2)[number])[] {
   return [...at165.filter(({ record }) => !REWRITTEN_AT_16_5_2.has(record)), ...IMAGE_CDN_16_5_2];
 }
+
+// The adapter gate in docs-route-selection was invisible until a different adapter
+// satisfied the documented 404. Upstream then reported the successful body as failed.
+export const RESERVED_PAGES_ERROR_ROUTE = {
+  reading: GATE,
+  record: 'reserved-pages-error-route',
+  cases: {
+    'test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts': [
+      'documented route selection boundaries keeps the reserved Pages error route inaccessible',
+    ],
+  },
+} as const;

@@ -1024,11 +1024,23 @@ describe('the readings of 16.5', () => {
     expect(read.unexplained).toHaveLength(1);
   });
 
-  it('hold for 16.5.3 as they do for 16.5.2', () => {
+  it('carry 16.5.2 forward with the additional adapter gate at 16.5.3', () => {
     const at1653 = REVIEWED.filter(({ next }) => next.version === '16.5.3');
 
     expect(readingsOf('16.5.3')).not.toHaveLength(0);
-    expect(readingsOf('16.5.3')).toStrictEqual(readingsOf('16.5.2'));
+    expect(readingsOf('16.5.3').slice(0, -1)).toStrictEqual(readingsOf('16.5.2'));
+
+    const gate = at1653.at(-1)!;
+
+    expect(gate.record).toBe('reserved-pages-error-route');
+
+    for (const target of ['cloudflare', 'opennext', 'vinext'] as const) {
+      const lane = { target, next: RELEASE_16_5_3 };
+
+      expect(gateVerdict(gate, lane).cases.gates).toBe(1);
+      expect(gateVerdict(gate, lane, 'passed', []).cases.failed).toBe(1);
+      expect(gateVerdict(gate, lane, 'failed', ['unrelated']).cases.failed).toBe(1);
+    }
 
     for (const entry of at1653) expect(entry.next).toStrictEqual(RELEASE_16_5_3);
   });
@@ -1509,6 +1521,7 @@ describe('a shard judged by the workflow', () => {
       target: 'opennext',
       records: [
         { suite: GATED, stage: 'build' },
+        { suite: GATED, stage: 'served' },
         { suite: 'test/e2e/of-another-shard.test.ts', stage: 'build' },
       ],
     });
@@ -1519,6 +1532,8 @@ describe('a shard judged by the workflow', () => {
 
     expect(run.status).toBe(0);
     expect(verdict).toMatchObject({ target: 'opennext', cases: { failed: 1 } });
+    expect(verdict.attempts).toStrictEqual({ [GATED]: { build: 1, deploy: 0, served: 1 } });
+    expect(text).toContain('at least one stopped attempt');
     expect(verdict.stopped).toStrictEqual({ [GATED]: 'build' });
     expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
     expect(text).toContain(`- \`${GATED}\`: not built (shard 3)`);
@@ -1583,6 +1598,7 @@ describe('a run’s verdicts summed for its report', () => {
     });
 
     expect(run.status).toBe(0);
+    expect(run.stdout).toContain('cannot establish a compatibility rate');
     expect(run.stdout).toContain('| 4 | 15 | 2 | 4 | 0 | 0 | 2 | 0 |');
     expect(run.stdout).toContain('**1 shard left no verdict:** 2.');
   });
@@ -1616,6 +1632,31 @@ describe('a run’s verdicts summed for its report', () => {
     expect(under26).toContain('`node, Node.js 26`');
     expect(under26).toContain('| 2 | 3 | 1 | 2 | 0 | 0 | 1 | 0 |');
     expect(under26).toContain('**1 shard left no verdict:** 2.');
+  });
+
+  it.each(['duplicate', 'mixed'] as const)('rejects a %s lane before summing it', (kind) => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-report-results-'));
+    dirs.push(base);
+    const first = verdictOf(1, 10);
+    const other =
+      kind === 'duplicate'
+        ? first
+        : { ...verdictOf(2, 10), next: { ...first.next, commit: 'other' } };
+    for (const [index, item] of [first, other].entries()) {
+      const dir = path.join(base, String(index));
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, 'verdict.json'), JSON.stringify(item));
+    }
+    const run = spawnSync(process.execPath, [script, '--dir', base], {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'] },
+    });
+
+    expect(run.status).not.toBe(0);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(
+      kind === 'duplicate' ? 'Duplicate shard' : 'Mixed Next.js revisions',
+    );
   });
 
   it('finds the one artifact a run kept, unpacked without a directory of its own', () => {

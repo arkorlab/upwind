@@ -38,6 +38,14 @@ harness (`test/lib`). Two suites change, each under `test/e2e/app-dir`:
 The copies of what Next.js skips in deploy mode are taken from 16.5.3 (`src/population.ts`): all twelve
 suites' directories are as 16.5.2 had them.
 
+### Reserved Pages error route
+
+At [16.5.3, lines 72–79](https://github.com/vercel/next.js/blob/975316f40fa35190800c810527eeeeba42f09310/test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts#L72-L79),
+`@gate !(deploy && adapter)` inverts the 404 assertion on GET `/_error` for every adapter.
+OpenNext and vinext met it (jobs 159930227933 and 159974810711). Upwind's Jest pass
+(job 160677316105) means its body failed. The artifact does not tell us which response
+or exception caused that failure. The previous table had all three backwards.
+
 ## Next.js 16.5.2
 
 The security release of 2026-12-15 (commit `48b4194cf6864e85853d656e8f0a12ad090726bc`), 16.5.1 with

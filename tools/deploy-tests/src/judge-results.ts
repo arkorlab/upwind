@@ -7,7 +7,7 @@ import { fails, judge } from './judge.ts';
 import { populationOf } from './population.ts';
 import { type JestSuite, jestSuite, listedSuites } from './results.ts';
 import { isNodeLine, REVIEWED } from './reviewed.ts';
-import { isCompared, isLocal, targetOf, TARGET_ENV } from './target.ts';
+import { isLocal, targetOf, TARGET_ENV } from './target.ts';
 import { describe, laneOf, type ShardVerdict, shardFails } from './verdicts.ts';
 
 /**
@@ -109,10 +109,7 @@ const verdict: ShardVerdict = {
   shard,
   runnerFinished: existsSync(path.join(resultsDir, 'runner-exit-code.txt')),
   ended: endedByWatchdog(),
-  ...(isCompared(target) &&
-    values.records !== undefined && {
-      stopped: readRecords(values.records, new Set(listed)).stopped,
-    }),
+  ...(values.records !== undefined && readRecords(values.records, new Set(listed))),
   ...(population === 'skipped' && { population }),
 };
 writeFileSync(path.join(resultsDir, 'verdict.json'), `${JSON.stringify(verdict, undefined, 2)}\n`);
