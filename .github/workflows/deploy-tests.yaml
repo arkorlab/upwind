@@ -149,6 +149,13 @@ on:
         options:
           - '1'
           - '0'
+      edgeRoutes:
+        description: "For a diagnosis: the applications' Edge routes as they are written, or on Node.js"
+        default: 'as-written'
+        type: choice
+        options:
+          - as-written
+          - nodejs
 
 permissions: {}
 
@@ -203,6 +210,7 @@ jobs:
       vinext-cache: ${{ steps.plan.outputs.vinext-cache }}
       upwind: ${{ steps.plan.outputs.upwind }}
       next-adapter: ${{ steps.plan.outputs.next-adapter }}
+      edge-routes: ${{ steps.plan.outputs.edge-routes }}
     steps:
       - name: Work out the shards
         id: plan
@@ -222,6 +230,7 @@ jobs:
           VINEXT_CACHE: ${{ inputs.vinextCache }}
           UPWIND_REF: ${{ inputs.upwindRef }}
           NEXT_ADAPTER: ${{ inputs.nextAdapter }}
+          EDGE_ROUTES: ${{ inputs.edgeRoutes }}
           # Counted, never printed: the count is not a project anybody can name, the ids are.
           PROJECT_IDS: ${{ secrets.ADAPTER_TEST_PROJECT_IDS }}
           PROJECT_ID: ${{ secrets.ADAPTER_TEST_PROJECT_ID }}
@@ -353,6 +362,12 @@ jobs:
           case "$next_adapter" in
             0 | 1) ;;
             *) echo "nextAdapter must be 0 or 1, not '$next_adapter'" >&2; exit 1 ;;
+          esac
+          # Whether the applications are the suites' own, or have their Edge routes on Node.js.
+          edge_routes="${EDGE_ROUTES:-as-written}"
+          case "$edge_routes" in
+            as-written | nodejs) ;;
+            *) echo "edgeRoutes must be as-written or nodejs, not '$edge_routes'" >&2; exit 1 ;;
           esac
           selection="$(printf '%s' "$TESTS" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
           if [ -z "$selection" ]; then
@@ -524,6 +539,7 @@ jobs:
             echo "vinext-cache=$vinext_cache"
             echo "upwind=$upwind"
             echo "next-adapter=$next_adapter"
+            echo "edge-routes=$edge_routes"
           } >>"$GITHUB_OUTPUT"
           # One shard asked for by name is one job: nothing of the rest of the split runs, so nothing
           # about how many could have run at once is true of it.
@@ -555,6 +571,10 @@ jobs:
           if [ "$next_adapter" = 0 ]; then
             echo 'the suites are told that no adapter of Next.js made the deployment' \
               >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # Said as well, since the applications are then not the suites'.
+          if [ "$edge_routes" = nodejs ]; then
+            echo "a diagnosis: the applications' Edge routes run on Node.js" >>"$GITHUB_STEP_SUMMARY"
           fi
           # Said as well, since a cached build answers caching suites a release's adapter fails.
           if [ "$cache" = hosted ]; then
@@ -858,6 +878,8 @@ jobs:
           ADAPTER_TEST_CACHE: ${{ needs.plan.outputs.cache }}
           # Which of its caches vinext's applications are set up with (`src/account/vinext.ts`).
           ADAPTER_TEST_VINEXT_CACHE: ${{ needs.plan.outputs.vinext-cache }}
+          # Whether the applications' Edge routes are run on Node.js instead (`src/edge-to-node.ts`).
+          ADAPTER_TEST_EDGE_ROUTES: ${{ needs.plan.outputs.edge-routes }}
           # The host to deploy to, and nothing on the runner's targets. Secrets rather than anything
           # written down here: which host runs this suite is whoever dispatched it, and a project id in a
           # log is a project somebody can name. The token itself is not among them — it is in the file
@@ -945,6 +967,7 @@ jobs:
           VINEXT_CACHE: ${{ needs.plan.outputs.vinext-cache }}
           UPWIND_REF: ${{ needs.plan.outputs.upwind }}
           NEXT_ENABLE_ADAPTER: ${{ needs.plan.outputs.next-adapter }}
+          EDGE_ROUTES: ${{ needs.plan.outputs.edge-routes }}
         run: |
           set -euo pipefail
           NEXT_COMMIT="$(git -C nextjs rev-parse HEAD)" FINISHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \

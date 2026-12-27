@@ -92,7 +92,7 @@ const harnesses = new Set(compared.map(({ harness }) => harness));
 const upwinds = new Set(
   compared
     .filter(({ target }) => target === 'cloudflare')
-    .map(({ upwind }) => upwind ?? 'as the harness has it'),
+    .map(({ upwind = 'as the harness has it' }) => upwind),
 );
 if (releases.size !== 1 || harnesses.size !== 1 || upwinds.size > 1) {
   throw new Error(

@@ -295,6 +295,17 @@ serve() {
   printf '%s\n' "$url"
 }
 
+# A diagnosis, and never the comparison: the application's Edge routes on Node.js, whatever builds it
+# (`src/edge-to-node.ts`).
+case "${ADAPTER_TEST_EDGE_ROUTES:-as-written}" in
+  as-written) ;;
+  nodejs) node "${tool_dir}/src/edge-to-node.ts" "$PWD" ;;
+  *)
+    echo 'ADAPTER_TEST_EDGE_ROUTES must be as-written or nodejs when set' >&2
+    exit 1
+    ;;
+esac
+
 if [ "$own_build" = 0 ]; then
   node "${tool_dir}/src/main.ts" build 2>&1 | tee .adapter-build-output.log >&2
   # The markers first, as below: the harness reads the first of each.

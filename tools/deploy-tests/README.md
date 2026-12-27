@@ -223,6 +223,11 @@ some cases, and expects some answers, only of one that an adapter made (`NEXT_EN
 default here). OpenNext and vinext are not adapters in that sense, and neither is `next start`, so a
 comparison says how many of its cases are of this kind.
 
+`-f edgeRoutes=nodejs` is for a diagnosis alone. It writes every Edge route of an application as one of
+Node.js before anything builds it (`src/edge-to-node.ts`). OpenNext supports no Edge route, and one of
+them stops the build of a whole suite that is about something else; this says what that suite comes to
+otherwise. Read it beside a run of `next` with the same input.
+
 To compare, dispatch `compare`: `cloudflare`, `opennext`, `vinext` and `next` in one run, from one
 commit, with one `nextjsRef`. Name the release of Upwind as well, `-f upwindRef=v0.9.0`: the other
 adapters are measured as npm has them, and without it the run is of this commit's own packages, which no

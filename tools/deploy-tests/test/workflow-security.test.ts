@@ -522,6 +522,18 @@ describe('workflow security', () => {
     expect(existsSync(result.output)).toBe(false);
   });
 
+  it('leaves the Edge routes of the applications as written, unless a dispatch says otherwise', () => {
+    const asked = plan('v16.4.3', { TARGET: 'opennext', EDGE_ROUTES: 'nodejs' });
+    const unsaid = plan('v16.4.3', { TARGET: 'opennext' });
+    const unknown = plan('v16.4.3', { TARGET: 'opennext', EDGE_ROUTES: 'none' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('edge-routes=nodejs\n');
+    expect(asked.summary).toContain('a diagnosis');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('edge-routes=as-written\n');
+    expect(unknown.status).not.toBe(0);
+    expect(existsSync(unknown.output)).toBe(false);
+  });
+
   it('tells the suites that an adapter made the deployment, unless a dispatch says otherwise', () => {
     const asked = plan('v16.4.3', { TARGET: 'next', NEXT_ADAPTER: '0' });
     const unsaid = plan('v16.4.3', { TARGET: 'next' });

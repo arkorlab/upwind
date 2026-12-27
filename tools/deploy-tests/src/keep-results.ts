@@ -20,7 +20,8 @@ import { keptSuite, listedSuites } from './results.ts';
  * a run of the suite as upstream selects it says nothing, and its metadata is as it always was. So
  * does one built with webpack (`BUNDLER`), and one with Turbopack, Next.js's default, does not; one of
  * a release of Upwind rather than of the commit's own (`UPWIND_REF`); and one whose suites were told
- * that no adapter of Next.js made the deployment (`NEXT_ENABLE_ADAPTER`).
+ * that no adapter of Next.js made the deployment (`NEXT_ENABLE_ADAPTER`), or whose applications had
+ * their Edge routes on Node.js (`EDGE_ROUTES`).
  */
 const { values } = parseArgs({
   options: {
@@ -79,6 +80,7 @@ const metadata = {
   ...(['cloudflare', 'node'].includes(process.env['TARGET'] ?? '') &&
     (process.env['UPWIND_REF'] ?? '') !== '' && { upwind: process.env['UPWIND_REF'] }),
   ...(process.env['NEXT_ENABLE_ADAPTER'] === '0' && { nextAdapter: false }),
+  ...(process.env['EDGE_ROUTES'] === 'nodejs' && { edgeRoutes: 'nodejs' }),
 };
 mkdirSync(output, { recursive: true });
 writeFileSync(path.join(output, 'metadata.json'), `${JSON.stringify(metadata, undefined, 2)}\n`);
