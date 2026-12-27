@@ -16,7 +16,7 @@ import path from 'node:path';
 
 import { parse as parseJsonc } from 'jsonc-parser';
 
-import type { BuildContext } from './collect.ts';
+import { type BuildContext, orDefault } from './collect.ts';
 import { isUnder } from './fs.ts';
 import { startsFromAnother, takeLatest } from './worktree-files.ts';
 
@@ -222,12 +222,15 @@ export function beginTypeCheck(
   projectDir: string,
   distDir: string,
 ): void {
-  if (config.typescript.ignoreBuildErrors === true) return;
+  const { ignoreBuildErrors, tsconfigPath } = orDefault<
+    Partial<BuildContext['config']['typescript']>
+  >(config.typescript, {});
+  if (ignoreBuildErrors === true) return;
   const record = path.join(distDir, RECORD);
   const note = noteOf(record);
   const takes = startsFromAnother(config);
   try {
-    const now = whereImportsLead(projectDir, config.typescript.tsconfigPath);
+    const now = whereImportsLead(projectDir, tsconfigPath);
     const before = textOf(note);
     if (before !== now) {
       // Before the record, and written after it: another checkout may be reading the two.
