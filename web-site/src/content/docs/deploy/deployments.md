@@ -163,7 +163,7 @@ upwind: could not acquire the project lock upwind--shop--deploy-lock: …. Anoth
 
 A request whose outcome is unknown (a timeout on a write, for example) also keeps the lock, stops further writes, and is not retried, because it may still complete after the command stopped waiting. The command prints `retained the project lock …` with the requests in doubt.
 
-:badge[Next release]{tone="next"} **What a broken connection cuts off is sent again**, as when a laptop changes networks, on a new connection and for at least two minutes. Cloudflare carries out no request it did not receive in full, so this never keeps the lock. The new deployment's files and Functions are also sent again when their answer is lost, because sending them twice changes nothing. On a slow connection, an upload has an hour, and the deploy says how far it is every 30 seconds. One that stops moving is sent again.
+:badge[Next release]{tone="next"} **What a broken connection cuts off is sent again**, as when a laptop changes networks, on a new connection and for at least two minutes. Cloudflare carries out no request it did not receive in full, so such a request never keeps the lock. The new deployment's files and Functions are also sent again when their answer is lost, because sending them twice changes nothing. On a slow connection, an upload has an hour, and the deploy says how far it is every 30 seconds. One that stops moving is sent again.
 
 :::caution[Releasing a stuck lock]
 1. Stop every deploy, rollback and destroy of the project on every machine, including CI jobs that may resume or retry.
