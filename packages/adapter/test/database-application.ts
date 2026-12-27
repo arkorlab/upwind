@@ -62,12 +62,21 @@ export interface RunningApplication {
 }
 
 /** What the runtime has ready before any of the application is evaluated (`environment.ts`). */
-const ENVIRONMENT = `
-import { installBufferWrites } from ${JSON.stringify(runtimeModule('buffer-writes'))};
-import { installRequestContext } from ${JSON.stringify(REQUEST_CONTEXT)};
-installRequestContext();
-installBufferWrites();
-`;
+const INSTALLED: ReadonlyMap<string, string> = new Map([
+  ['builtin-arguments', 'installBuiltinArguments'],
+  ['client-requests', 'installClientRequests'],
+  ['debug-lines', 'installDebugLines'],
+  ['named-hosts', 'installNamedHosts'],
+  ['request-context', 'installRequestContext'],
+  ['tls-connections', 'installTlsConnections'],
+]);
+
+const ENVIRONMENT = [...INSTALLED]
+  .map(
+    ([name, install]) =>
+      `import { ${install} } from ${JSON.stringify(runtimeModule(name))};\n${install}();\n`,
+  )
+  .join('');
 
 /** A request is served inside the runtime's request context, as a Function serves it. */
 const ENTRY = `

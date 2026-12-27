@@ -1009,8 +1009,8 @@ What these packages find different on Workers, the runtime answers:
   workerd's check left in. It connects to a server whose certificate workerd takes, and to no other.
 - **Hosts a client has looked up itself** (`named-hosts.ts`), as `nodemailer` does since release 10. The
   connection is made by the name, so that the certificate is checked for it.
-- **`Buffer`'s writes for one encoding** (`buffer-writes.ts`), which go to the end of the buffer where no
-  length is given, as on Node.js. `mariadb` signs in with one.
+- **Arguments a call leaves out** (`builtin-arguments.ts`), as Node.js lets it. `mariadb` signs in with a
+  `buffer.utf8Write()` that names no length, and code that encrypts a text often names no encoding.
 
 A module of Workers, such as `cloudflare:sockets`, is `undefined` to a `require` at the compatibility
 date a Function is built for, and `app.cjs` is CommonJS. There `workersModulesPlugin` asks `process`

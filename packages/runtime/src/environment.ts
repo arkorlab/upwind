@@ -1,6 +1,6 @@
 import { installActionRedirects } from './action-redirects.ts';
 import { installBoundFunctions } from './bound-functions.ts';
-import { installBufferWrites } from './buffer-writes.ts';
+import { installBuiltinArguments } from './builtin-arguments.ts';
 import { installClientRequests } from './client-requests.ts';
 import { installDebugLines } from './debug-lines.ts';
 import { installEmbeddedWasm } from './embedded-wasm.ts';
@@ -17,22 +17,22 @@ import { installWorkflowSdk } from './workflow.ts';
 
 /**
  * What the Function's environment must be before any of Next.js is evaluated: the scheduler its
- * prerenders' task boundaries run on (`tasks.ts`), the `fetch` its own will wrap, which takes off
- * a cache mode workerd would throw on (`fetch-cache-mode.ts`) and keeps the redirects Next.js
- * follows for a Server Action on the application's origin (`action-redirects.ts`), the hook its data
- * cache hands a write to (`fetch-cache-writes.ts`), the symbol the application's storage bindings
- * are read from, which its modules may look at as they are evaluated (`resources.ts`), the runner
+ * prerenders' task boundaries run on (`tasks.ts`), the `fetch` its own will wrap, which takes off a
+ * cache mode workerd would throw on (`fetch-cache-mode.ts`) and keeps the redirects Next.js follows
+ * for a Server Action on the application's origin (`action-redirects.ts`), the hook its data cache
+ * hands a write to (`fetch-cache-writes.ts`), the symbol the application's storage bindings are
+ * read from, which its modules may look at as they are evaluated (`resources.ts`), the runner
  * Sentry's SDK reads its random values in, which a copy of it resolves at its first read
  * (`random-safe-context.ts`), the functions a module binds to an async context as it is evaluated,
- * for every request to call (`bound-functions.ts`), the WebAssembly packages carry in their own code
- * (`embedded-wasm.ts`), what `node:http` tells of the requests the application makes with it
+ * for every request to call (`bound-functions.ts`), the WebAssembly packages carry in their own
+ * code (`embedded-wasm.ts`), what `node:http` tells of the requests the application makes with it
  * (`client-requests.ts`), the debug lines of its packages, which are to stay out of its logs
- * (`debug-lines.ts`), the writes a driver fills its packets with (`buffer-writes.ts`), the host it
- * connects to where it has looked up the address itself (`named-hosts.ts`) and the options it asks
- * for an encrypted connection with (`tls-connections.ts`), and, in a deployment that carries the
+ * (`debug-lines.ts`), the arguments Node.js does without (`builtin-arguments.ts`), the host it
+ * connects to where it has looked up the address itself (`named-hosts.ts`), the options it asks for
+ * an encrypted connection with (`tls-connections.ts`), and, in a deployment that carries the
  * Workflow SDK, the engine its workflows run on (`workflow.ts`). Native Headers also keep Web IDL's
- * pair-iterator alias (`headers-iterator.ts`). Imported by `function.ts` for its effect alone, ahead
- * of everything but the deployment's own WebAssembly, which it hands out.
+ * pair-iterator alias (`headers-iterator.ts`). Imported by `function.ts` for its effect alone,
+ * ahead of everything but the deployment's own WebAssembly, which it hands out.
  */
 
 installHeadersIterator();
@@ -46,7 +46,7 @@ installRandomSafeContext();
 installEmbeddedWasm();
 installClientRequests();
 installDebugLines();
-installBufferWrites();
+installBuiltinArguments();
 installNamedHosts();
 installTlsConnections();
 // A build without the Workflow SDK is bundled with this `false`, and carries none of it.
