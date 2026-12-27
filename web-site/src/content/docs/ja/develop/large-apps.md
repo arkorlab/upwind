@@ -37,7 +37,7 @@ description: アプリが 1 つの Function に収まらない場合の動作、
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are …
 ```
 
-アプリのコードは `app.cjs` など 1 つか少数のモジュールにまとめられるため、そのコードに入っているビルド済みファイルとパッケージも大きい順に 5 つ表示します :badge[次のリリース]{tone="next"}。
+:badge[次のリリース]{tone="next"} アプリのコードは `app.cjs` など 1 つか少数のモジュールにまとめられるため、そのコードに入っているビルド済みファイルとパッケージも大きい順に 5 つ表示します。小さなモジュールの合計がどのモジュールよりも大きいときは、その個数と合計サイズも表示します。[プリレンダリング済みページ](#large-prerendered-pages)と `public/` の小さなファイルの合計や、同じ名前のファイルの合計です。
 
 上限内なら `.arkor/dependencies.json` に、各 Function の非圧縮サイズと gzip 圧縮後のサイズ、含まれるパッケージとファイルごとのバイト数、分割した場合は分割計画を記録します。レビューで差分を見れば、どの依存関係で Function が大きくなったかわかります。
 

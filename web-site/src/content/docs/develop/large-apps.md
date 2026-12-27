@@ -37,7 +37,7 @@ The build weighs each Function after bundling it. Over the limit, it fails and n
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are …
 ```
 
-Your app's code is bundled into one or a few of those modules, such as `app.cjs`, so the message also names the five heaviest of the built files and packages in that code :badge[Next release]{tone="next"}.
+:badge[Next release]{tone="next"} Your app's code is bundled into one or a few of those modules, such as `app.cjs`, so the message also names the five heaviest of the built files and packages in that code. Where many small modules weigh more together than any one of these, it says how many and how much: your [prerendered pages](#large-prerendered-pages) and the small files of `public/`, or the files of one name.
 
 A build that fits writes `.arkor/dependencies.json`, which records each Function's size uncompressed and gzipped, the packages and files that went into it with their bytes, and, for a split build, the plan. It is meant to be read in review: a dependency that grows a Function shows up in the diff.
 

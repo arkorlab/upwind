@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { FunctionModule } from '@stayingupwind/core/bundle';
 
+import { isBlobModule } from './blobs.ts';
 import type { DynamicLoad } from './dynamic-loads.ts';
 import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
 import type { AppliedPatch } from './patches/index.ts';
@@ -254,21 +255,25 @@ function heaviest(parts: readonly Part[]): string {
 }
 
 /**
- * The modules of one file name, where they weigh more together than any module by itself. Every route
- * has manifests of its own, each too small to be named among the heaviest: 200 routes that may render
- * 800 client components between them carried 98 MiB of `page_client-reference-manifest.json`.
+ * The modules of one kind, where they weigh more together than any module by itself: the files of one
+ * name, or the pages and public files, which are named by their digests (`blobModuleName`). Each is
+ * too small to be named among the heaviest: 200 routes that may render 800 client components between
+ * them carried 98 MiB of `page_client-reference-manifest.json`, and 700 files of 100 KiB in `public/`
+ * are more than a Function holds.
  */
-function heaviestName(modules: readonly Part[]): string[] {
-  const named = new Map<string, { count: number; bytes: number }>();
+function heaviestKind(modules: readonly Part[]): string[] {
+  const kinds = new Map<string, { count: number; bytes: number }>();
   for (const { name, bytes } of modules) {
-    const last = path.posix.basename(name);
-    const { count, bytes: before } = named.get(last) ?? { count: 0, bytes: 0 };
-    named.set(last, { count: count + 1, bytes: before + bytes });
+    const kind = isBlobModule(name)
+      ? 'prerendered pages and small files of public/'
+      : `named ${path.posix.basename(name)}`;
+    const { count, bytes: before } = kinds.get(kind) ?? { count: 0, bytes: 0 };
+    kinds.set(kind, { count: count + 1, bytes: before + bytes });
   }
-  const [first] = [...named].toSorted(([, left], [, right]) => right.bytes - left.bytes);
+  const [first] = [...kinds].toSorted(([, left], [, right]) => right.bytes - left.bytes);
   if (first === undefined || first[1].count === 1) return [];
-  const [name, { count, bytes }] = first;
-  return [`${String(count)} of them are named ${name}, ${mib(bytes)} together`];
+  const [kind, { count, bytes }] = first;
+  return [`${String(count)} of them are ${kind}, ${mib(bytes)} together`];
 }
 
 /** What each file and package came to in a Function's code, over all of its bundles. */
@@ -662,7 +667,7 @@ export function auditFunctionSize(
   throw new AuditError(
     [
       `@stayingupwind/adapter: the ${kind} server bundle is ${over}; its largest modules are ${heaviest(modules)}`,
-      ...heaviestName(modules),
+      ...heaviestKind(modules),
       ...(parts.length > 0
         ? [
             `Its code is ${String(parts.length)} built files and packages, the largest of them ${heaviest(parts)}`,
