@@ -11,7 +11,7 @@ style. What is easiest to get wrong:
   `pnpm build` before anything type-aware: siblings read the SDK and auth packages through their
   `dist/`.
 - **Check what you changed:** `pnpm test packages/<name>`, `pnpm --filter <package> typecheck`,
-  `pnpm exec eslint packages/<name>` (`pnpm lint` does every package, in more than ten minutes),
+  `pnpm lint packages/<name>` (with no name it takes every package, and more than ten minutes),
   `pnpm format:write` and `pnpm knip`.
 - **`web-site/` is its own project**, with its own lockfile and its own `AGENTS.md`. It is built with the
   published `upwind`, not with this source, and a merge to `main` deploys it. Each documentation page

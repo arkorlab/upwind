@@ -112,7 +112,7 @@ CI also runs `pnpm audit --audit-level low` over both lockfiles — the reposito
 What to know when you run them:
 
 - **`pnpm build` comes first, and the order matters.** `@stayingupwind/sdk` and `@stayingupwind/auth` are read through their built `dist`, because an app's own bundler reads them. A package that imports one resolves to declarations that do not exist until `build` has run.
-- **`pnpm lint` is slow**: it lints in three processes, one after another, each with a heap of up to 8 GB, because the whole workspace does not fit in one. Lint what you changed with `pnpm exec eslint packages/<name>`.
+- **`pnpm lint` is slow**: it lints in three processes, one after another, each with a heap of up to 8 GB, because the whole workspace does not fit in one. Lint what you changed with `pnpm lint packages/<name>`.
 - **A suite lives under its package's `test/`**, as `*.test.ts`. `pnpm test` stops at one kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's suites.
 
 ### Checks against Next.js itself

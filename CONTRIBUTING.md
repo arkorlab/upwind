@@ -153,8 +153,8 @@ To check just the core package, run `pnpm --filter @stayingupwind/core typecheck
 
 `pnpm lint` is type-aware, and the whole workspace in one process runs out of an 8 GB heap. It lints
 in three processes, one after another, each with a heap of up to 8 GB, and takes more than ten
-minutes; CI runs the three side by side. To lint what you changed, name it:
-`pnpm exec eslint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
+minutes; CI lints the same three parts side by side. To lint what you changed, name it:
+`pnpm lint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
 to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.
