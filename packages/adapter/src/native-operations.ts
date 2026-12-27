@@ -37,7 +37,9 @@ function directNative(call: Call, context: NativeOperationContext): Candidate | 
   if (path.isAbsolute(specifier))
     throw new AuditError('Absolute native imports are not relocatable');
   if (context.guards.has(call.start))
-    throw new AuditError('A guarded native load has no proved Worker-safe representation');
+    throw new AuditError(
+      `A guarded native load has no proved Worker-safe representation: require(${JSON.stringify(specifier)}) in ${context.importer}`,
+    );
   return { kind: 'direct', binary: createRequire(context.importer).resolve(specifier) };
 }
 

@@ -309,7 +309,8 @@ describe('ssh2Plugin', { timeout: 60_000 }, () => {
     };
   }
   const SSH: Readonly<Record<string, Route>> = { '/ssh': asking('ssh', 'ssh2') };
-  const REFUSAL = 'A guarded native load has no proved Worker-safe representation';
+  const REFUSAL =
+    'A guarded native load has no proved Worker-safe representation: require("./crypto/build/Release/sshcrypto.node") in';
 
   /** Change a file of an installed package, which has what is looked for in it. */
   async function edited(file: string, from: string, to: string): Promise<void> {

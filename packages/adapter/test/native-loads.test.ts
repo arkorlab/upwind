@@ -218,7 +218,9 @@ describe('retained native capability proof', () => {
       bundled(
         "try { module.exports=require('./addon.node'); } catch { module.exports={wasm:true}; }\n",
       ),
-    ).rejects.toThrow('guarded native load');
+    ).rejects.toThrow(
+      `A guarded native load has no proved Worker-safe representation: require("./addon.node") in ${entry}`,
+    );
   });
 
   it('preserves the precise plain process.dlopen fallback on the existing Worker audit path', async () => {
