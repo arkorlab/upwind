@@ -16,7 +16,12 @@ import { turbopackRootPatch } from './turbopack-root.ts';
 import { turbopackRuntimePatch } from './turbopack-runtime.ts';
 import type { Patch } from './types.ts';
 import { useCacheCrossRequestPatch } from './use-cache-cross-request.ts';
-import { vercelOgFontPatch, vercelOgImageResponsePatch, vercelOgPatch } from './vercel-og.ts';
+import {
+  vercelOgFontPatch,
+  vercelOgImageResponsePatch,
+  vercelOgPatch,
+  vercelOgWebpackPatch,
+} from './vercel-og.ts';
 import { runtimeWasmLoaderPatch, wasmLoaderPatch } from './wasm-loader.ts';
 import { webpackRuntimePatch } from './webpack-runtime.ts';
 import { webSocketResponsePatch } from './websocket-response.ts';
@@ -46,6 +51,7 @@ export const PATCHES: readonly Patch[] = [
   wasmLoaderPatch,
   runtimeWasmLoaderPatch,
   vercelOgPatch,
+  vercelOgWebpackPatch,
   vercelOgImageResponsePatch,
   vercelOgFontPatch,
   cacheSignalTimersPatch,

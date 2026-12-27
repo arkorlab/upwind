@@ -118,6 +118,7 @@ Upwind builds webpack output for Cloudflare Workers, experimentally. What it cov
 - Static exports.
 - SSR and Partial Prerendering pages on Next.js's default Node.js route runtime, including serving a prerendered shell and resuming its dynamic part.
 - Rust Route Handlers.
+- :badge[Next release]{tone="next"} Images from `next/og`, in a Route Handler, an `opengraph-image` file, a Pages Router API route or `proxy.ts`. Up to 0.10.0, a webpack build of an application with one of them fails, on `a load the bundler could not follow: sharp/dist/libvips.mjs` or on `yoga.wasm is imported as WebAssembly but no output's trace named it`.
 
 To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build; see [Caching](/docs/concepts/caching#a-plain-next-build).
 
@@ -315,6 +316,7 @@ The full list is [`PATCHES`](https://github.com/arkorlab/upwind/blob/main/packag
 | `turbopack-root`                     | Build output                                     | Tells the Turbopack runtime where it is inside the Function, so files referred to by URL resolve under `/bundle`                                      |
 | `wasm-loader`, `runtime-wasm-loader` | Build output                                     | Load WebAssembly the Function carries instead of reading it off disk: `wasm-loader` for 16.3 and later, `runtime-wasm-loader` for 16.2                |
 | `vercel-og`                          | Build output                                     | Points `next/og` at the edge build of `@vercel/og`                                                                                                    |
+| `vercel-og-webpack`                  | Build output                                     | The same in a webpack build, which writes the import into each file that draws an image :badge[Next release]{tone="next"}                             |
 | `workflow-quickjs-modules`           | Build output                                     | Hands the Workflow SDK from 5.12 its engine, whose WebAssembly is files of an installed package, compiled at upload :badge[Next release]{tone="next"} |
 | `vercel-og-image-response`           | Module                                           | The same for an app's own `@vercel/og` import, without the Cache Components branch                                                                    |
 | `vercel-og-font`                     | Vendored                                         | Reads the fallback font from the Function                                                                                                             |
