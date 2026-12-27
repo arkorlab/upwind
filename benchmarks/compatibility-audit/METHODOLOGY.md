@@ -62,8 +62,10 @@ case of its file. So each count is also given by test file and by cause.
 
 ## How a failure was given a cause
 
-Every failed case of the published runs was read, and none was sampled. Each belongs to exactly one group, and
-each group has a classification, the phase it fails in, the evidence, and what would show it wrong.
+Every failed case of the published runs is filed under one cause, and none was sampled or extrapolated. Most
+were filed by the error in their own result, their suite's log and the files of their fixture, and only some by
+running the case again: the confidence and the uncertainty of each cause say which. Each cause has a
+classification, the phase it fails in, the evidence, and what would show it wrong.
 
 - **Phase and cause are separate.** "The build failed" is where a case stopped, and never why.
 - **Confirmed** means that a change of one thing removed the failure, or that the line responsible was found
