@@ -1366,8 +1366,12 @@ The webhook route the SDK generates stays an application route.
   at build time.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
-  both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
-  Function. An alias the project set itself is left as it is.
+  both to modules that refuse (`turbopack.resolveAlias`, and `resolve.alias` where the build is
+  Webpack's), which keeps about a megabyte out of every Function. An alias the project set itself is
+  left as it is.
+- **`ws` goes on without its accelerators.** Under Webpack `withWorkflow` leaves `bufferutil` and
+  `utf-8-validate` to be required as the code runs. `ws` requires each in a `try` and does without
+  it, so where neither is installed a Function may miss both.
 - **The World is the host's.** `createAdapter({ workflowWorldModule })` names a module exporting
   `createWorld()`, which the adapter registers from the instrumentation hook, before any route
   runs, where the SDK looks for its World. A build without one warns: every run would fail where it

@@ -455,9 +455,20 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'zlib',
 ]);
 
+/**
+ * The two native accelerators `ws` requires, each in a `try`, and does without. A webpack build that
+ * makes externals of them leaves a `require` of each name in a module of its own, where nothing says
+ * that the caller handles its failure (`guardedRequires`): `withWorkflow` does it to every project of
+ * the Workflow SDK, whose `@vercel/functions` reaches `ws`, and so do the recipes for `ws` under
+ * webpack. A name is left here only where the package is not installed, so the `require` fails in the
+ * Function as it does under Node.js, and `ws` goes on in JavaScript.
+ */
+const WS_ACCELERATORS: ReadonlySet<string> = new Set(['bufferutil', 'utf-8-validate']);
+
 function isAllowedExternal(specifier: string, native = false): boolean {
   if (native) return isBuiltin(specifier);
   return (
+    WS_ACCELERATORS.has(specifier) ||
     [
       'cloudflare:email',
       'cloudflare:node',

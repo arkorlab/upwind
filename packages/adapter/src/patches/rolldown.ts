@@ -147,8 +147,11 @@ export function stubPlugin(
   };
 }
 
-/** A module Turbopack wrote for the server: the application's own code and what it bundled. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
+/**
+ * A module the build wrote for the server: the application's own code and what it bundled, in a chunk
+ * or, where webpack has a package that one route alone asks for, in that route's own file.
+ */
+const SERVER_CHUNK = /[/\\]server[/\\](?:app|chunks)[/\\]/u;
 
 /**
  * `node:vm`, as the server chunks import it — stubbed (`NODE_VM_SOURCE` in `loader-hooks.ts`) in

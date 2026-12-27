@@ -109,6 +109,16 @@ describe('the Function a workflow runs in', () => {
     expect(workflow?.spec.modules.map(({ type }) => type)).toContain('wasm');
   });
 
+  it('answers the `node:vm` a route compiled by Webpack has in its own file', async () => {
+    const workflow = await built(
+      `const vm = require('node:vm');
+      module.exports = { engine: Buffer.from('${ENGINE}', 'base64'), run: () => new vm.Script('') };`,
+    );
+
+    expect(workflow?.dependencies.stubs).toContain('node:vm');
+    expect(workflow?.dependencies.externals).not.toContain('node:vm');
+  });
+
   it('is not built of an SDK whose engine is not found in it, which could run nothing', async () => {
     await expect(built('module.exports = { engine: undefined };')).rejects.toThrow(
       '@stayingupwind/adapter: `workflow` 5.5.0 loads the engine it runs workflows on in a way this release of Upwind does not know',
