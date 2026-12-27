@@ -46,6 +46,7 @@ export {
   toDnsLabel,
   uuidFromPayload,
 } from './id.ts';
+export { splitJoinedCookies } from './cookies.ts';
 export { crc32 } from './crc32.ts';
 export { isDeadlineError, withDeadline } from './deadline.ts';
 export {

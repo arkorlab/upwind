@@ -38,6 +38,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 
 - **Web APIs**: `fetch`, `Request`, `Response`, `Headers`, `URL`, streams, `crypto.subtle`, `TextEncoder`, `structuredClone`, `WebSocketPair`.
 - **Node.js built-ins**, under `nodejs_compat`. Under that flag every built-in import resolves, but the ones `workerd` does not implement are stubs that throw when used. So the build holds imports to a list known to work (see [Unknown imports](#unknown-imports)).
+- **Requests to other servers**, with `fetch`, or with `node:http` and `node:https`, as many packages make them. :badge[Next release]{tone="next"} Redirects, timeouts, uploads, compressed answers and cookies are as on Node.js, so the clients of Stripe, OpenAI, Google and AWS, and `axios`, `node-fetch` and `got` 14 and later, run as they are.
 - **`process.env`**, filled from the Function's text and secret bindings. See [Environment variables](/docs/develop/environment-variables#at-request-time-on-cloudflare).
 - **`globalThis.AsyncLocalStorage`**, set from `node:async_hooks` before any Next.js module runs, because Next.js reads it from the global and `workerd` keeps it only in the module.
 - **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk.

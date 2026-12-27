@@ -1,5 +1,6 @@
 import { installActionRedirects } from './action-redirects.ts';
 import { installBoundFunctions } from './bound-functions.ts';
+import { installClientRequests } from './client-requests.ts';
 import { installEmbeddedWasm } from './embedded-wasm.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
@@ -20,8 +21,9 @@ import { installWorkflowSdk } from './workflow.ts';
  * Sentry's SDK reads its random values in, which a copy of it resolves at its first read
  * (`random-safe-context.ts`), the functions a module binds to an async context as it is evaluated,
  * for every request to call (`bound-functions.ts`), the WebAssembly packages carry in their own code
- * (`embedded-wasm.ts`), and, in a deployment that carries the Workflow SDK, the engine its workflows
- * run on (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias
+ * (`embedded-wasm.ts`), what `node:http` tells of the requests the application makes with it
+ * (`client-requests.ts`), and, in a deployment that carries the Workflow SDK, the engine its
+ * workflows run on (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias
  * (`headers-iterator.ts`). Imported by `function.ts` for its effect alone, ahead of everything but
  * the deployment's own WebAssembly, which it hands out.
  */
@@ -35,6 +37,7 @@ installFetchCacheWrites();
 installResources();
 installRandomSafeContext();
 installEmbeddedWasm();
+installClientRequests();
 // A build without the Workflow SDK is bundled with this `false`, and carries none of it.
 if (__ARKOR_WORKFLOW_SDK__) {
   installWorkflowSdk();

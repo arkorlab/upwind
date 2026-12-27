@@ -38,6 +38,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時には動作確認済みのものだけを許可します（[提供が確認できないインポート](#unknown-imports)を参照）。
+- **ほかのサーバーへのリクエスト**。`fetch` のほか、多くのパッケージが使う `node:http` と `node:https` でも送れます。:badge[次のリリース]{tone="next"} リダイレクト、タイムアウト、アップロード、圧縮されたレスポンス、Cookie の扱いは Node.js と同じです。Stripe、OpenAI、Google、AWS のクライアントや、`axios`、`node-fetch`、`got`（14 以降）は、そのまま動きます。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
 - **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。

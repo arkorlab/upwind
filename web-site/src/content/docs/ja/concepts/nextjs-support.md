@@ -34,6 +34,7 @@ sidebar: Next.js の対応状況
 | Python Functions（`api/**/*.py`、実験的）                                  | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照                                   |
 | PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）                            | モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/database#postgresql)）。Prisma 7 では[スキーマに 1 行](/docs/storage/database#prisma)追加 |
 | Redis（`redis`）                                                           | :badge[次のリリース]{tone="next"} モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/database#redis)）                                       |
+| ほかのサービスのクライアント（Stripe、OpenAI、Google、AWS、`axios`）       | :badge[次のリリース]{tone="next"} そのまま動きます。[`node:http` で送ったリクエスト](/docs/develop/runtimes#what-the-runtime-provides)に、Node.js と同じ応答が返ります         |
 | MCP のルートハンドラー（`@next/mcp`）                                      | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                               |
 | Webpack ビルド（実験的）                                                   | [バンドラー](#bundlers)を参照                                                                                                                                                  |
 

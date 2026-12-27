@@ -152,6 +152,28 @@ would answer that request alone. The runtime wraps what binds a function (`bound
 that workerd refuses runs in the request that calls it instead, outside the stores of the
 application, and never in those of the request that bound it.
 
+## Requests an application makes with `node:http`
+
+workerd makes a request of `node:http` or `node:https` with a `fetch`, and tells the application less of
+it than Node.js does. The runtime completes it (`client-requests.ts`), for the packages that call other
+servers' APIs count on each part:
+
+- **The request's socket.** Whoever listens for `socket` is given one, a tick later, which is open
+  already. Stripe's client writes its request then, up to its version 22, and `follow-redirects`, which
+  `axios` asks through, starts the clock of a `timeout`. A timeout set on it is the request's own, and to
+  destroy it is to give up the request.
+- **Leave to send its body**, where the request asks for it first (`Expect: 100-continue`), as the AWS
+  SDK's do ahead of a file. Whoever listens for `continue` is told a tick later: the whole request is
+  sent at once, so there is no server to wait for.
+- **Headers given as lists**, as `node-fetch` 2 gives every one of them, ahead of a body. workerd reads a
+  property of the request there that it leaves null.
+- **`abort()`** ends a request that has no answer yet with the error "socket hang up", which `urllib` 2
+  waits for.
+- **The answer's `rawHeaders`**, which `node-fetch` 3 reads every header from, with the names in
+  lowercase; **its `req`** and **its `socket`**, the request it answers, which `follow-redirects` reads
+  at a redirect, and that request's socket; and **its `set-cookie`** as a list, which cookie jars take
+  one by one.
+
 ## What libraries find on the global
 
 Two things an application's libraries look for on the global, answered from the request being
