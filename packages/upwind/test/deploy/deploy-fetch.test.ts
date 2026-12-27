@@ -223,14 +223,14 @@ describe("a deploy's requests", () => {
 
   it('follow a redirect only where they carry no credential: those ask the site', async () => {
     const { origin } = await served((request, response) => {
-      if (request.url === '/old') response.writeHead(307, { location: '/new' });
-      response.end(request.url);
+      if (request.url === '/old') response.writeHead(307, { location: '/new' }).end();
+      else response.end('the new page');
     });
 
     const visitor = await deployFetch(`${origin}/old`);
     const own = await deployFetch(`${origin}/old`, { headers: CREDENTIAL });
 
-    await expect(visitor.text()).resolves.toBe('/new');
+    await expect(visitor.text()).resolves.toBe('the new page');
     expect([own.status, own.headers.get('location')]).toStrictEqual([307, '/new']);
   });
 });
