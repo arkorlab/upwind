@@ -17,6 +17,7 @@ import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
 import type { WasmCollector } from './wasm.ts';
+import { pathPlugin } from './working-directory.ts';
 
 /**
  * The packages a build leaves to the runtime as ES modules, carried as modules of the Function's own.
@@ -259,6 +260,7 @@ export async function bundleLinkedExternals(input: {
       embeddedWasmPlugin(input.wasm, (module) => {
         embedded.push(module);
       }),
+      pathPlugin(),
       externalsPlugin((specifier) => externals.add(specifier)),
       linkedModuleURLsPlugin(),
     ],

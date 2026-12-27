@@ -42,7 +42,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **TCP 接続**。`node:net` と `node:tls` で開けます。:badge[次のリリース]{tone="next"} [PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
-- **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。
+- **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。:badge[次のリリース]{tone="next"} `path.resolve` に渡した相対パスも、`node:fs` と同じくここを起点に解決します。
 
 ### ランタイムが提供しないもの
 

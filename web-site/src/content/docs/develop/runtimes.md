@@ -42,7 +42,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **Connections over TCP**, with `node:net` and `node:tls`. :badge[Next release]{tone="next"} The [drivers of PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) work as on Node.js, and `nodemailer` sends mail over ports 465 and 587. Cloudflare blocks port 25. With 0.9.0, send mail with `nodemailer@9` over port 465.
 - **`process.env`**, filled from the Function's text and secret bindings. See [Environment variables](/docs/develop/environment-variables#at-request-time-on-cloudflare).
 - **`globalThis.AsyncLocalStorage`**, set from `node:async_hooks` before any Next.js module runs, because Next.js reads it from the global and `workerd` keeps it only in the module.
-- **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk.
+- **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk. :badge[Next release]{tone="next"} `path.resolve` takes a relative path from there, as `node:fs` does.
 
 ### What it does not provide
 
