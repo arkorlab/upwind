@@ -44,6 +44,8 @@ import type { AppliedPatch } from './patches/index.ts';
  * - Only a load in a `try` whose `catch` keeps its failure in (`nativeOperationGuards`), in ssh2's
  *   own file, of the releases below. Any other is classified as it was, `cpu-features` asked for by
  *   the application or by another package among them.
+ * - The class ssh2 compresses with, which it takes from the private handle of a zlib stream, is
+ *   given the names Node.js's has (`WORKERS_ZLIB_HANDLE`).
  *
  * Only for the Cloudflare target: a Node.js server loads the addons its install compiled.
  */
@@ -76,6 +78,22 @@ function withoutAddon(source: string, addon: string): Edit[] {
     .map(({ start, end }) => ({ start, end, text }));
 }
 
+/**
+ * ssh2 deflates and inflates a connection packet by packet, in turn, which no public call of
+ * `node:zlib` does: it takes the class behind Node.js's streams, and drives that. The one behind
+ * workerd's does the same, but `init` is `initialize` there, and what is assigned to `onerror` in
+ * Node.js is handed to `setErrorHandler`, which tells it the message last. Only a connection the
+ * application asks to compress (`algorithms.compress`) ever makes one.
+ */
+const ZLIB_HANDLE = 'createInflate()._handle.constructor';
+const WORKERS_ZLIB_HANDLE = `((Handle)=>"init" in Handle.prototype?Handle:class extends Handle{init(...settings){this.initialize(...settings)}set onerror(handler){this.setErrorHandler((errno,code,message)=>handler.call(this,message,errno,code))}})(${ZLIB_HANDLE})`;
+
+function withWorkersZlib(source: string): Edit[] {
+  const start = source.indexOf(ZLIB_HANDLE);
+  if (start === -1 || start !== source.lastIndexOf(ZLIB_HANDLE)) return [];
+  return [{ start, end: start + ZLIB_HANDLE.length, text: WORKERS_ZLIB_HANDLE }];
+}
+
 /** What is rewritten in each of ssh2's files, by its path in the package; and what the record says. */
 const REWRITES: ReadonlyMap<
   string,
@@ -95,6 +113,7 @@ const REWRITES: ReadonlyMap<
       edits: (source: string) => withoutAddon(source, './crypto/build/Release/sshcrypto.node'),
     },
   ],
+  ['lib/protocol/zlib.js', { note: "compressing with workerd's zlib", edits: withWorkersZlib }],
 ]);
 
 /**
@@ -107,7 +126,7 @@ export function ssh2Plugin(onApplied: (applied: AppliedPatch) => void): Plugin {
   return {
     name: 'upwind-ssh2',
     transform: {
-      filter: { id: /\/lib\/protocol\/(?:constants|crypto)\.js$/u },
+      filter: { id: /\/lib\/protocol\/(?:constants|crypto|zlib)\.js$/u },
       async handler(source, id) {
         const owner = await owningPackage(id, packages);
         if (owner?.name !== SSH2 || !knownRelease(owner.version)) return null;

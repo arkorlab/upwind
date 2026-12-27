@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -248,6 +249,7 @@ function rewritten(root: string, bundle: FunctionCode['app'] | undefined): strin
 const REWRITTEN = [
   'ssh2: node_modules/ssh2/lib/protocol/constants.js: without cpu-features',
   'ssh2: node_modules/ssh2/lib/protocol/crypto.js: without sshcrypto.node',
+  "ssh2: node_modules/ssh2/lib/protocol/zlib.js: compressing with workerd's zlib",
 ];
 
 describe('ssh2Plugin', { timeout: 60_000 }, () => {
@@ -430,6 +432,38 @@ async function inWorkerd(root: string, code: FunctionCode): Promise<Miniflare> {
   );
 }
 
+/**
+ * What ssh2's packets are through the class it takes from a zlib stream: read back as they were
+ * written, one after another; and what is said of a packet that is not deflated, and of one that
+ * inflates to more than 2.0 lets a packet be.
+ */
+const ZLIB = `
+const { deflateSync } = require('node:zlib');
+const { ZlibPacketReader, ZlibPacketWriter } = require('ssh2/lib/protocol/zlib.js');
+const read = (packet) => {
+  try {
+    return new ZlibPacketReader().read(packet).length;
+  } catch ({ message, errno = null, code = null }) {
+    return { message, errno, code };
+  }
+};
+exports.answer = () => {
+  const writer = new ZlibPacketWriter({ _cipher: { allocPacket: (length) => Buffer.alloc(length + 5) } });
+  const reader = new ZlibPacketReader();
+  const packets = ['a packet', 'another packet', 'packet '.repeat(20_000)].map((text) => {
+    const packet = writer.finalize(Buffer.from(text), false).subarray(5);
+    return [packet.length < 1000, String(reader.read(packet)) === text];
+  });
+  writer.cleanup();
+  reader.cleanup();
+  return {
+    packets,
+    corrupt: read(Buffer.from('not a deflated packet')),
+    large: read(deflateSync(Buffer.alloc(1_000_000))),
+  };
+};
+`;
+
 describe.each(Object.keys(RELEASES) as Release[])(
   'ssh2 %s in workerd, installed with both of its addons',
   { timeout: 60_000 },
@@ -450,7 +484,8 @@ describe.each(Object.keys(RELEASES) as Release[])(
       server = await startSshServer();
       root = await temporaryDirectory();
       await install(root, release, COMPILED);
-      runtime = await inWorkerd(root, await functionOf(root, LOADING));
+      const zlib = { file: 'app/zlib/route.js', code: ZLIB };
+      runtime = await inWorkerd(root, await functionOf(root, { ...LOADING, '/zlib': zlib }));
     });
 
     afterAll(async () => {
@@ -469,6 +504,32 @@ describe.each(Object.keys(RELEASES) as Release[])(
         });
       },
     );
+
+    it('compresses a connection that asks to be', async () => {
+      const compress = ['zlib@openssh.com'];
+
+      await expect(answer('/webpack', { algorithms: { compress } })).resolves.toStrictEqual({
+        agreed: [...compress, ...compress],
+        answered: true,
+        directory: DIRECTORY,
+      });
+    });
+
+    it('makes of a compressed packet what it does on Node.js', async () => {
+      const file = path.join(root, '.next/server/app/zlib/route.js');
+      const { answer: onNode } = createRequire(file)(file) as { answer: () => unknown };
+      const answered = await answer('/zlib', {});
+
+      expect(answered).toStrictEqual(onNode());
+      expect(answered).toMatchObject({
+        packets: [
+          [true, true],
+          [true, true],
+          [true, true],
+        ],
+        corrupt: { message: 'incorrect header check', errno: -3, code: 'Z_DATA_ERROR' },
+      });
+    });
 
     it('goes no further with a host key it is told to refuse, or a password the server does', async () => {
       await expect(answer('/webpack', { refuseHostKey: true })).resolves.toMatch(
