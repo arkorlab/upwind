@@ -14,8 +14,8 @@ This directory is a project of its own. It is outside the repository's pnpm work
 no package of it, and is independent of [`tools/benchmark`](../../tools/benchmark), which measures
 two public deployments over the network. This one measures builds, on one machine.
 
-- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — the latest results, in tables and in sentences
-  ready to quote.
+- [`REPORT.md`](REPORT.md) ([日本語](REPORT.ja.md)) — historical results with scope corrections.
+- [Audit](../compatibility-audit/reproductions/build/README.md) — independent recount, dedicated reruns, and limitations.
 - [`results/`](results) — measured results, one directory per run: `results.json` (every build,
   every probe), `summary.json` (medians and ranges), and the tables as `summary.md` and, in
   Japanese, `summary.ja.md`.
@@ -56,9 +56,28 @@ reads it, and the harness refuses such a directory rather than measure that.
 | `--targets next,upwind,opennext,vinext` | Which targets. Default: all four.                                                               |
 | `--rounds 5`                            | Timed rounds (`bench.ts`).                                                                      |
 | `--scenarios clean,cached,edit`         | Which scenarios (`bench.ts`).                                                                   |
+| `--routes static` or `--routes ssr`     | Add 32 pages to a freshly prepared `core` app and verify every added route twice.               |
 | `--preflight-only`                      | Build, serve and probe each application once; time nothing.                                     |
 | `--include-mismatched`                  | Time applications that failed the preflight too. Their runs fail and are listed, never counted. |
 | `--no-browser`                          | Skip the Chromium hydration check in the preflight.                                             |
+
+### Compare larger route sets
+
+Run the two route profiles separately. Each adds 32 independent App Router files to `core` and keeps
+its original pages, cookie checks, OG image, assets, edit-token check and preflight hydration check.
+Each additional static page must have the expected route name and the same timestamp before server
+startup on two requests. Each additional SSR page must render after startup and return the correct
+cookie value for two visitors. The numbers describe this synthetic workload. These pages do little
+computation. Prepare each app in a new work directory so another run cannot inherit its extra routes.
+
+```bash
+root="$(mktemp -d)"
+for profile in static ssr; do
+  node src/prepare.ts --work-dir "$root/apps-$profile" --fixtures core
+  node src/bench.ts --work-dir "$root/apps-$profile" --fixtures core --routes "$profile" \
+    --rounds 5 --scenarios clean --include-mismatched --out "$root/measured/$profile"
+done
+```
 
 ### Measure this checkout's Upwind
 

@@ -25,6 +25,7 @@ import {
 } from './lib/workspace.ts';
 import { WIRE_MARKERS } from './probes/cache-components.ts';
 import { type FeatureResult, type FixtureName, runProbes } from './probes/index.ts';
+import { probeRoutes, type RouteProfile } from './probes/routes.ts';
 import type { Phase, Step, Target, TargetName } from './targets/types.ts';
 
 export type Scenario = 'clean' | 'cached' | 'edit';
@@ -103,6 +104,7 @@ export interface RunRecord {
 }
 
 export interface CaseInput {
+  readonly routes?: { readonly profile: RouteProfile };
   readonly id: string;
   readonly fixture: FixtureName;
   readonly target: Target;
@@ -320,19 +322,22 @@ export async function runCase(input: CaseInput): Promise<RunRecord> {
     return record('server-failed', server.failure, serveLog);
   }
   try {
-    const report = await runProbes(fixture, {
+    const context = {
       initialResponse: server.initialResponse,
       baseUrl: server.baseUrl,
       serverStartedAtMs: server.startedAtMs,
       editToken: input.editToken,
       fixtureDir: fixtureDir(fixture),
       browser: input.browser,
-    });
+    };
+    const report = await runProbes(fixture, context);
+    const features = [...report.features];
+    if (input.routes) features.push(await probeRoutes(context, input.routes.profile));
     verification = {
-      ok: report.ok,
+      ok: features.every((feature) => feature.ok),
       serverReadyMs: server.readyMs,
       serverWarmup: server.warmup,
-      features: compact(report.features, input.keepPassingChecks),
+      features: compact(features, input.keepPassingChecks),
     };
   } finally {
     await server.stop();

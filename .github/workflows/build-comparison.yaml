@@ -1,6 +1,11 @@
 name: Local build and Cache Components comparison
 on:
   workflow_dispatch:
+    inputs:
+      routes:
+        description: Run the additional static and SSR route profiles in place of the standard fixtures
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -28,12 +33,14 @@ jobs:
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
           echo "NODE_PATH=$RUNNER_TEMP/tools/node_modules" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install --with-deps chromium --only-shell
-      - name: Check probes and install the frozen fixture dependencies
-        run: |
-          node --test 'test/*.test.ts'
-          node src/prepare.ts --work-dir "$RUNNER_TEMP/apps"
+      - name: Check probes
+        run: node --test 'test/*.test.ts'
+      - name: Install the frozen fixture dependencies
+        if: ${{ !inputs.routes }}
+        run: node src/prepare.ts --work-dir "$RUNNER_TEMP/apps"
       # Only local build-only and dry-run commands. No account or production configuration.
       - name: Measure serially on the same runner and retain unsuccessful attempts
+        if: ${{ !inputs.routes }}
         run: |
           for fixture in core cache-components; do
             scenarios=clean,cached,edit
@@ -43,6 +50,16 @@ jobs:
             python3 ../compatibility-audit/reproductions/build/recount.py "$out/results.json" "$out/audit"
           done
           python3 ../compatibility-audit/reproductions/build/inspect.py "$RUNNER_TEMP/apps" > "$out/audit/rendered.json"
+      - name: Measure both route sets on one runner and probe all routes twice
+        if: inputs.routes
+        run: |
+          for profile in static ssr; do
+            out="$RUNNER_TEMP/measured/$profile"
+            apps="$RUNNER_TEMP/apps-$profile"
+            node src/prepare.ts --work-dir "$apps" --fixtures core
+            node src/bench.ts --work-dir "$apps" --rounds 5 --fixtures core --routes "$profile" --scenarios clean --include-mismatched --out "$out"
+            python3 ../compatibility-audit/reproductions/build/recount.py "$out/results.json" "$out/audit"
+          done
       - name: Preserve raw observations, including an interrupted run
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -50,7 +67,7 @@ jobs:
           name: build-comparison-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/measured
-            ${{ runner.temp }}/apps/logs
-            ${{ runner.temp }}/apps/prepared.json
+            ${{ runner.temp }}/apps*/logs
+            ${{ runner.temp }}/apps*/prepared.json
           retention-days: 30
           if-no-files-found: warn
