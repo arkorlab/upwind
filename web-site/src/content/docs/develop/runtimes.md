@@ -187,7 +187,7 @@ The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 1
 - **`ssh2` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`. List it in `serverExternalPackages` yourself for `next dev` and the Node.js target, as Next.js cannot build a compiled addon into its output.
 - **With `next build --webpack`, your project needs the same version of `ssh2` as the package that uses it**, such as `node-ssh`. Next.js bundles any other copy, and the build stops at `cpufeatures.node` or `cpu-features`. Find the version with `npm ls ssh2` or `pnpm why ssh2`, and add that one to your own dependencies. pnpm always needs this. npm does only where your project has another version of `ssh2`. Turbopack never does.
 
-With 0.9.0, `ssh2` does not run in a Worker: [build for Node.js](/docs/deploy/node).
+With 0.10.0, the build stops at the addons of `ssh2`: [build for Node.js](/docs/deploy/node).
 
 ## Python Functions
 

@@ -187,7 +187,7 @@ Containers を実行できるホスト向けに、アダプターはアドオン
 - **`ssh2` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。`next dev` と Node.js ターゲットでは、`serverExternalPackages` に自分で指定してください。Next.js は、コンパイル済みのアドオンを出力に含められないためです。
 - **`next build --webpack` では、プロジェクトの `ssh2` を、`node-ssh` など `ssh2` を使うパッケージと同じバージョンにしてください。** 別のコピーがあると Next.js がそれをバンドルし、ビルドが `cpufeatures.node` か `cpu-features` のところで止まります。`npm ls ssh2` か `pnpm why ssh2` でバージョンを調べ、同じものをプロジェクト自身の依存関係に追加してください。pnpm では必ず必要です。npm では、プロジェクトが別のバージョンの `ssh2` を使っている場合だけ必要です。Turbopack では不要です。
 
-0.9.0 では、`ssh2` は Worker で動きません。[Node.js 向けにビルド](/docs/deploy/node)してください。
+0.10.0 では、ビルドが `ssh2` のアドオンのところで止まります。[Node.js 向けにビルド](/docs/deploy/node)してください。
 
 ## Python Functions
 
