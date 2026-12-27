@@ -77,13 +77,15 @@ export interface MatcherPathnames {
   readonly ofNoLocale: readonly string[];
 }
 
+/** Each of these paths, and what it decodes to. */
+function withDecoded(paths: readonly string[]): readonly string[] {
+  return [...new Set(paths.flatMap((path) => [path, decodedPath(path) ?? path]))];
+}
+
 export function matcherPathnames(
   bundle: Pick<DeploymentBundle, 'config'>,
   pathname: string,
 ): MatcherPathnames {
   const { internal, routed } = ruledPathnames(bundle, pathname);
-  const spelled = (paths: readonly string[]): readonly string[] => {
-    return [...new Set(paths.flatMap((path) => [path, decodedPath(path) ?? path]))];
-  };
-  return { routed: spelled([routed]), ofNoLocale: spelled([routed, internal]) };
+  return { routed: withDecoded([routed]), ofNoLocale: withDecoded([routed, internal]) };
 }

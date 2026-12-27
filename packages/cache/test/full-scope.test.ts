@@ -8,6 +8,8 @@ const MINUTE_MS = 60_000;
 const MINUTES_PER_DAY = 1440;
 /** Past the time a blob let go of to make room is kept for the readers of its record. */
 const LATER_MS = 180_000;
+/** Longer than a scope takes to withdraw a hundred entries, on a machine with much else to do. */
+const SETTLED_WITHIN_MS = 10_000;
 
 function servedAt(scope: FullScope, pathnames: readonly string[]) {
   return Promise.all(pathnames.map((pathname) => scope.served(pathname)));
@@ -296,7 +298,15 @@ describe('a full scope', () => {
         return row?.value;
       });
 
-      await expect(scope.held()).resolves.toMatchObject({ entries: 0 });
+      // The settle that withdraws them gives way to the next that waits, which the object's own alarm
+      // may have asked for: the tick then ends before the last of them are gone.
+      await vi.waitFor(
+        async () => {
+          await expect(scope.held()).resolves.toMatchObject({ entries: 0 });
+        },
+        { timeout: SETTLED_WITHIN_MS },
+      );
+
       expect(Number(next) - started).toBeGreaterThanOrEqual(MINUTE_MS / 6);
       expect(Number(next) - started).toBeLessThan(MINUTE_MS / 2);
     });

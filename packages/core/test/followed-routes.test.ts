@@ -41,6 +41,14 @@ interface Built {
   readonly pathnames?: readonly string[];
 }
 
+/** As an adapter writes a rule with parameters a request may leave out (`slashed-groups.ts`). */
+function rewriteOf(index: number, to: string): Route {
+  return {
+    sourceRegex: `^/old-${index}(?<withSlasha>/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?<withSlashb>/([^/]+?))?(?:/)?$`,
+    destination: `${to}$withSlasha$withSlashb`,
+  };
+}
+
 /** A build of an open class and a gated one, the pathnames given prerendered as the open one's. */
 function buildOf({ dynamicRoutes = [], afterFiles = [], pathnames = [] }: Built): DeploymentBundle {
   const bundle = fixtureBundle();
@@ -151,14 +159,7 @@ describe('what the checks of a build’s gates may cost', () => {
     expect(refusals(bundle)).toStrictEqual([REFUSAL]);
   });
 
-  /** As an adapter writes a rule with parameters a request may leave out (`slashed-groups.ts`). */
   it('reads each path of a rewrite with parameters left out, however many rules there are', () => {
-    const rewriteOf = (index: number, to: string): Route => {
-      return {
-        sourceRegex: `^/old-${index}(?<withSlasha>/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?<withSlashb>/([^/]+?))?(?:/)?$`,
-        destination: `${to}$withSlasha$withSlashb`,
-      };
-    };
     const rewrites = Array.from({ length: 1000 }, (_, index) => rewriteOf(index, `/new-${index}`));
     const onto = rewriteOf(1000, '/members');
 

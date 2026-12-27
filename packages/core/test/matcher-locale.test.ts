@@ -17,7 +17,8 @@ type Source = keyof typeof NAMED;
 const SOURCES = Object.keys(NAMED) as Source[];
 
 function asksForLocale(source: Source, basePath = ''): string {
-  return `^${basePath.replaceAll('/', String.raw`\/`)}${DATA}${LOCALE}${NAMED[source]}`;
+  const base = basePath.replaceAll('/', String.raw`\/`);
+  return `^${base}${DATA}${LOCALE}${NAMED[source]}`;
 }
 
 /** Paths as the router has them: behind a locale, or under `_next/`, where it puts none. */

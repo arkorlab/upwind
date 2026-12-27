@@ -30,6 +30,7 @@ export {
   type LinkLaying,
   MIDDLEWARE_SET_COOKIE_HEADER,
   middlewareApplies,
+  middlewareAppliesAt,
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
   onLoopbackOrigin,

@@ -363,15 +363,25 @@ function decodedPathname(pathname: string): string | undefined {
  * A matcher is written as a path reads (`/vercel copy.svg`), and a request carries it escaped
  * (`/vercel%20copy.svg`), so a pathname that matches none as it came is tried again decoded, as
  * `@next/routing` tries it (`shouldInvokeMiddlewareForRequest`). One that does not decode is not.
- *
- * `pathname` is what the patterns are matched on where that is not the path the request came at.
  */
 export function middlewareApplies(
   matchers: readonly MiddlewareMatcher[],
   flags: PatternFlags,
   url: URL,
   headers: Headers,
-  pathname: string = url.pathname,
+): boolean {
+  return middlewareAppliesAt(url.pathname, matchers, flags, { url, headers });
+}
+
+/**
+ * The same (`middlewareApplies`) with the patterns matched on `pathname`, where that is not the path
+ * the request came at.
+ */
+export function middlewareAppliesAt(
+  pathname: string,
+  matchers: readonly MiddlewareMatcher[],
+  flags: PatternFlags,
+  { url, headers }: { readonly url: URL; readonly headers: Headers },
 ): boolean {
   const compiled = compiledRules(matchers, flags);
   if (matchesAny(compiled, pathname, url, headers)) {

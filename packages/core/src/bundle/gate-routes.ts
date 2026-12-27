@@ -576,11 +576,14 @@ function readerOf(build: BuildLandings, allowance: GateAllowance): Reader {
   return {
     routeOf: routeOfPathname(build),
     foldOf: (named) => (named.includes('[') ? classes : AS_WRITTEN),
-    servesItself: (name, path) =>
-      ((pages.has(name) || files.has(name)) &&
-        isPagePath(withoutTrailingSlash(requestSpelling(path)), name)) ||
-      // A page the build wrote as a file is named with no extension, and read as any page is.
-      (files.has(name) && !namesNoFile(name)),
+    servesItself: (name, path) => {
+      return (
+        ((pages.has(name) || files.has(name)) &&
+          isPagePath(withoutTrailingSlash(requestSpelling(path)), name)) ||
+        // A page the build wrote as a file is named with no extension, and read as any page is.
+        (files.has(name) && !namesNoFile(name))
+      );
+    },
     landingsOf: dynamicLandings(build, allowance),
     optimizers: imageOptimizerNames(build.config),
   };

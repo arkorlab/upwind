@@ -1,7 +1,7 @@
 import type { RouteHas } from '@stayingupwind/core/bundle';
 import type { MiddlewareMatcher } from '@stayingupwind/core/manifest';
 import {
-  middlewareApplies,
+  middlewareAppliesAt,
   type MiddlewareMatching,
   middlewareRuns,
 } from '@stayingupwind/core/paas';
@@ -121,7 +121,7 @@ function ruleCouldApply(
   const pathname = rulePathname(rule, rulePathnamesOf(manifest.localeRouting, asked));
   return couldApply(rule, ({ sourceRegex, ...conditions }, flags) => {
     return (
-      middlewareApplies([{ sourceRegex }], flags, asked, headers, pathname) &&
+      middlewareAppliesAt(pathname, [{ sourceRegex }], flags, { url: asked, headers }) &&
       conditionsHold(conditions, asked, headers, flags === '' ? 'next' : 'router')
     );
   });

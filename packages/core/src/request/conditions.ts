@@ -411,11 +411,12 @@ export function withCookiesRead<Matcher extends Conditioned>(
   headers: Headers,
 ): readonly Matcher[] {
   const repeated = (condition: RouteHas): boolean => repeatsCookie(condition, headers);
-  const asked = matchers.some(
-    ({ has = [], missing = [] }) =>
+  const asked = matchers.some(({ has = [], missing = [] }) => {
+    return (
       has.some((condition) => repeated(condition)) ||
-      missing.some((condition) => repeated(condition)),
-  );
+      missing.some((condition) => repeated(condition))
+    );
+  });
   if (!asked) {
     return matchers;
   }
@@ -471,7 +472,8 @@ function matchIn(
   if (pattern === '') {
     return null;
   }
-  for (const closing of TRIED[reading]) {
+  const closings = TRIED[reading];
+  for (const closing of closings) {
     const compiled = patternOf(condition, pattern, closing);
     const match = compiled === undefined ? null : execWithin(compiled, held);
     if (match !== null) {

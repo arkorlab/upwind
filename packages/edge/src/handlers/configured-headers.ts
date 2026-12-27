@@ -188,7 +188,8 @@ export function layStoredConfiguredOver(
   scope: PassthroughResponseContext,
   entityHeaders: ReadonlySet<string>,
 ): void {
-  for (const [name, value] of configuredFields(configured?.headers ?? {}, entityHeaders)) {
+  const fields = configuredFields(configured?.headers ?? {}, entityHeaders);
+  for (const [name, value] of fields) {
     setConfigured(headers, name, value, scope);
   }
 }

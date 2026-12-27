@@ -12,7 +12,7 @@ import {
   rulePathnamesOf,
 } from '../request/locale-routing.ts';
 import { asksForNoLocale, behindLocale, withoutLocaleAsked } from '../request/matcher-locale.ts';
-import { middlewareApplies } from './middleware.ts';
+import { middlewareApplies, middlewareAppliesAt } from './middleware.ts';
 
 /** What of a manifest says whether the application's middleware runs for a request. */
 export type MiddlewareMatching = Pick<
@@ -138,9 +138,8 @@ export function middlewareRuns(manifest: MiddlewareMatching, url: URL, headers: 
   }
   const { behindLocale: localized, ofNoLocale } = readMatchers(matchers);
   const paths = matchedPathnames(manifest, url);
-  const holds = (asked: readonly MiddlewareMatcher[], pathname: string | undefined): boolean => {
-    return pathname !== undefined && middlewareApplies(asked, flags, url, headers, pathname);
-  };
+  const holds = (asked: readonly MiddlewareMatcher[], pathname: string | undefined): boolean =>
+    pathname !== undefined && middlewareAppliesAt(pathname, asked, flags, { url, headers });
   return (
     paths.some((pathname) => holds(localized, behindLocale(basePath, pathname))) ||
     [...new Set([url.pathname, ...paths])].some((pathname) => holds(ofNoLocale, pathname))

@@ -78,9 +78,9 @@ function layFields(
   rules: ConfiguredHeaders,
   scope: PassthroughResponseContext,
 ): readonly string[] {
-  return configuredFields(rules.headers, DOCUMENT_ENTITY_HEADERS).flatMap(([name, value]) => {
-    return setConfigured(headers, name, value, scope) || !isHeaderName(name) ? [] : [name];
-  });
+  return configuredFields(rules.headers, DOCUMENT_ENTITY_HEADERS).flatMap(([name, value]) =>
+    setConfigured(headers, name, value, scope) || !isHeaderName(name) ? [] : [name],
+  );
 }
 
 /**

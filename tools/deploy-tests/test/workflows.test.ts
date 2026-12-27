@@ -80,8 +80,8 @@ describe('every workflow', () => {
       'release.yaml',
     ]);
     // Started by a release, the checks share no group with a merge, whose run would take their place.
-    expect(under('concurrency', workflows.get('ci.yaml') ?? '')).toContain(
-      '\n  group: ci-${{ inputs.revision && github.run_id || github.ref }}\n',
+    expect(under('concurrency', workflows.get('ci.yaml') ?? '')).toMatch(
+      /^ {2}group: ci-\$\{\{ inputs\.revision && github\.run_id \|\| github\.ref \}\}$/mu,
     );
   });
 

@@ -41,13 +41,13 @@ import {
   standingOverRules,
   takeLaterRuleCookies,
 } from './configured-headers.ts';
-import { cspMarkers, type NonceSetting } from './csp-nonce.ts';
+import type { NonceSetting } from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import { type AbandonedShellReads, observeMetric, observeRequestMetric } from './observer.ts';
+import { passthroughDebug } from './passthrough-debug.ts';
 import { takeResponseInvalidation } from './passthrough-invalidation.ts';
 import { detachedLifetime, mutationSettled, outlivesClient } from './passthrough-lifetime.ts';
 import {
-  type AnsweredNonce,
   answeredNonce,
   type OfferedNonce,
   offerNonce,
@@ -60,12 +60,10 @@ import {
   badGatewayResponse,
   forwardedResponse,
   mergeScopedMiddlewareHeaders,
-  safeDiagnosticField,
   scopedMiddlewareHeaders,
 } from './responses.ts';
 import {
   type Dispatched,
-  dispatchedOf,
   dispatchedSoFar,
   dispatchesMade,
   fetchUpstream,
@@ -406,36 +404,6 @@ function requestInit(request: Request): RequestInit & { duplex?: 'half' } {
     signal: request.signal,
     ...(hasBody && { body: request.body, duplex: 'half' }),
   };
-}
-
-function diagnosticIdentity(value: string): string {
-  // Headers trim terminal spaces, so an identity cannot leave one unescaped.
-  return safeDiagnosticField(value).replaceAll(' ', '%20');
-}
-
-/**
- * What `x-arkor-edge` says of a passthrough: why. And for a validated request to a deployment split
- * across app Workers, which one it asked first — what a probe of each is judged by, and what an
- * edge that does not know the probe's claim never says.
- */
-function passthroughDebug(
-  input: PassthroughInput,
-  answer: Response,
-  nonce: AnsweredNonce | undefined,
-): string {
-  // Foreground regeneration must identify the already selected deployment and its loaded policy.
-  // This only extends the existing header; dispatch and the original response stream are unchanged.
-  const identity =
-    input.reason === 'regenerate' && input.metrics !== undefined && input.app !== undefined
-      ? `;m=${diagnosticIdentity(input.metrics.manifestId)};policy=${input.metrics.policyId};scope=${diagnosticIdentity(input.app.deploymentId)}`
-      : '';
-  const csp =
-    nonce === undefined
-      ? ''
-      : cspMarkers(nonce.value, nonce.setting.mode, nonce.setting.strictDynamic);
-  const debug = `passthrough;reason=${input.reason}${identity}${csp}`;
-  const dispatched = input.validated === true ? dispatchedOf(answer) : undefined;
-  return dispatched === undefined ? debug : `${debug};fn=${dispatched.asked}`;
 }
 
 /**

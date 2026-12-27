@@ -47,6 +47,11 @@ function compact() {
   return candidate;
 }
 
+/** The Function the manifest names for a request of this path. */
+function named(manifest: ProjectManifest, path: string): string | undefined {
+  return functionFor(manifest, new URL(path, 'https://example.test'), new Headers());
+}
+
 describe('split exact path storage', () => {
   it('restores independent membership and ownership with canonical bytes across insertion orders', async () => {
     const candidate = compact();
@@ -87,8 +92,6 @@ describe('split exact path storage', () => {
    */
   it('names the Function of a page by every path its router finds the page by', () => {
     const asWritten = { ...site(), routesAsWritten: true as const };
-    const named = (manifest: ProjectManifest, path: string): string | undefined =>
-      functionFor(manifest, new URL(path, 'https://example.test'), new Headers());
 
     for (const path of ['/%6Fwner-only', '/%6fwner%2Donly']) {
       expect(named(site(), path)).toBe('app-2');
