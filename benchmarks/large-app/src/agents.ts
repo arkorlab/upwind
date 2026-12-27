@@ -109,7 +109,7 @@ function editsIn(directory: string): Set<string> {
   for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const text = readFileSync(path.join(entry.parentPath, entry.name), 'latin1');
-    for (const [, at = ''] of text.matchAll(/data-edited["'`:=\s]+(\d{13})/gu)) found.add(at);
+    for (const [, at = ''] of text.matchAll(/data-edited["'`:=\s]+(\d+-\d+)/gu)) found.add(at);
   }
   return found;
 }

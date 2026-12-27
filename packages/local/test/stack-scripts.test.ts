@@ -7,7 +7,7 @@ import type { BlobRef, DeploymentBundle } from '@stayingupwind/core/bundle';
 import { createId } from '@stayingupwind/core/util';
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { bundleStackScripts, type LocalStack, startStack } from '../src/stack.ts';
+import { bundleStackScripts, type ServedStack, startStack } from '../src/stack.ts';
 
 /**
  * A stack given its Workers bundled ahead of time, as a command that ships them bundled gives them:
@@ -93,7 +93,7 @@ async function writeBundle(dir: string): Promise<string> {
 }
 
 describe('a stack given its Workers', () => {
-  const state: { dir?: string; stack?: LocalStack } = {};
+  const state: { dir?: string; stack?: ServedStack } = {};
 
   beforeAll(async () => {
     const scripts = await bundleStackScripts();

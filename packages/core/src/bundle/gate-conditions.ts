@@ -1,12 +1,15 @@
 import { EDGE_BYPASS_COOKIE, NEXT_DATA_HEADER } from '../request/constants.ts';
 import { handedOnAsSent } from '../request/headers.ts';
 import type { RouteHas } from './carried.ts';
+import type { GateAllowance } from './followed-routes.ts';
 import {
   type BuildRerouting,
+  gateAllowance,
   gatedEitherWay,
   isOptimizerPath,
   rewritesOnto,
 } from './gate-routes.ts';
+import { BuildPatternBudgetExceededError } from './pattern-budget.ts';
 
 /**
  * What of a request the rules a gate is found by ask for, held to what the edge and the
@@ -34,11 +37,15 @@ interface ConditionedRouting {
   };
 }
 
+/** The header the edge writes again to take its own cookie out of it (`EDGE_BYPASS_COOKIE`). */
+const COOKIE_HEADER = 'cookie';
+
 /**
  * What `condition` asks for that the router is not handed as the visitor sent it: a header the edge
  * takes off what it hands on, or writes there itself (`handedOnAsSent`), or the cookie it takes off
- * (`EDGE_BYPASS_COOKIE`). `x-nextjs-data` is none: the edge judges it as the router does
- * (`routerDataHeaders`). `undefined` for a condition both read alike.
+ * (`EDGE_BYPASS_COOKIE`) — by its name, or in the `cookie` header read whole: sent alone, it is a
+ * `cookie` header to the edge and none to the router. `x-nextjs-data` is none: the edge judges it as
+ * the router does (`routerDataHeaders`). `undefined` for a condition both read alike.
  */
 function readApart(condition: RouteHas): string | undefined {
   const { type, key } = condition;
@@ -47,7 +54,8 @@ function readApart(condition: RouteHas): string | undefined {
   }
   if (type === 'header') {
     const name = key.toLowerCase();
-    return name === NEXT_DATA_HEADER || handedOnAsSent(name) ? undefined : `the ${name} header`;
+    const alike = name === NEXT_DATA_HEADER || (name !== COOKIE_HEADER && handedOnAsSent(name));
+    return alike ? undefined : `the ${name} header`;
   }
   return type === 'cookie' && key === EDGE_BYPASS_COOKIE ? `the ${key} cookie` : undefined;
 }
@@ -106,6 +114,9 @@ function hasMiddleware(bundle: GatedBundle): boolean {
   );
 }
 
+/** A build is refused for any one of what its gates may not do: past this many, no more is sought. */
+const MOST_ISSUES = 100;
+
 /**
  * What of a bundle's gates no host could ask: a `gates` that declares none; a route the build ships
  * as a file, which is answered from storage before any route is looked for, or the image
@@ -124,45 +135,67 @@ function hasMiddleware(bundle: GatedBundle): boolean {
  * gate that is not its own, which declaring a gate says must not happen: the build is refused
  * rather than served so.
  */
+function* declaredGateIssues(
+  bundle: GatedBundle,
+  gates: Readonly<Record<string, string>>,
+  allowance: GateAllowance,
+): Generator<string, void, undefined> {
+  const routes = Object.keys(gates);
+  if (routes.length === 0) {
+    yield 'gates declares no gate; a bundle that declares none leaves it out';
+    return;
+  }
+  const { i18n } = bundle.config;
+  if (i18n !== undefined && i18n !== null) {
+    yield 'a build with i18n may declare no gate: the edge leaves its dynamic routes to its Function';
+  }
+  if (hasMiddleware(bundle)) {
+    yield 'a build with a middleware may declare no gate: the edge runs the middleware itself only for the requests it serves as documents, and one it hands on runs it in the Function, where a rewrite onto a gated route reaches that route with no gate asked';
+  }
+  if (bundle.routing.shouldNormalizeNextData) {
+    yield 'a build whose router reads a Pages Router data URL as the page it names (shouldNormalizeNextData) may declare no gate: Next.js has it do so only for a build with a middleware';
+  }
+  yield* judgedApart(bundle);
+  yield* gatedEitherWay(bundle, gates, allowance);
+  const entrypoints = new Set(bundle.entrypoints.map((entry) => entry.pathname));
+  const files = new Set(bundle.staticFiles.map((file) => file.pathname));
+  for (const route of routes) {
+    if (files.has(route)) {
+      yield `gates names ${route}, which the build ships as a file, served before any gate`;
+    } else if (isOptimizerPath(bundle, route)) {
+      yield `gates names ${route}, the image optimizer's path, answered as the optimizer's before any gate`;
+    } else if (!entrypoints.has(route)) {
+      yield `gates names ${route}, which is no route of this build`;
+    }
+  }
+  yield* rewritesOnto(bundle, routes, allowance);
+}
+
+/**
+ * What is wrong with a bundle's gates (`declaredGateIssues`), none for a bundle that declares none.
+ * A build whose routing patterns cost more than following its pathnames through them may
+ * (`GateAllowance`) is refused for that, as any other step over a build's patterns refuses one.
+ */
 export function gateIssues(bundle: GatedBundle): string[] {
   const { gates } = bundle;
   if (gates === undefined) {
     return [];
   }
-  const routes = Object.keys(gates);
-  if (routes.length === 0) {
-    return ['gates declares no gate; a bundle that declares none leaves it out'];
-  }
+  const allowance = gateAllowance(bundle);
   const issues: string[] = [];
-  const { i18n } = bundle.config;
-  if (i18n !== undefined && i18n !== null) {
-    issues.push(
-      'a build with i18n may declare no gate: the edge leaves its dynamic routes to its Function',
-    );
-  }
-  if (hasMiddleware(bundle)) {
-    issues.push(
-      'a build with a middleware may declare no gate: the edge runs the middleware itself only for the requests it serves as documents, and one it hands on runs it in the Function, where a rewrite onto a gated route reaches that route with no gate asked',
-    );
-  }
-  if (bundle.routing.shouldNormalizeNextData) {
-    issues.push(
-      'a build whose router reads a Pages Router data URL as the page it names (shouldNormalizeNextData) may declare no gate: Next.js has it do so only for a build with a middleware',
-    );
-  }
-  const entrypoints = new Set(bundle.entrypoints.map((entry) => entry.pathname));
-  const files = new Set(bundle.staticFiles.map((file) => file.pathname));
-  issues.push(...judgedApart(bundle), ...gatedEitherWay(bundle, gates));
-  for (const route of routes) {
-    if (files.has(route)) {
-      issues.push(`gates names ${route}, which the build ships as a file, served before any gate`);
-    } else if (isOptimizerPath(bundle, route)) {
-      issues.push(
-        `gates names ${route}, the image optimizer's path, answered as the optimizer's before any gate`,
-      );
-    } else if (!entrypoints.has(route)) {
-      issues.push(`gates names ${route}, which is no route of this build`);
+  try {
+    for (const issue of declaredGateIssues(bundle, gates, allowance)) {
+      allowance.write(issue.length);
+      issues.push(issue);
+      if (issues.length === MOST_ISSUES) {
+        break;
+      }
     }
+  } catch (error) {
+    if (!(error instanceof BuildPatternBudgetExceededError)) {
+      throw error;
+    }
+    issues.push(error.message);
   }
-  return [...issues, ...rewritesOnto(bundle, routes)];
+  return issues;
 }

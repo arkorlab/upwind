@@ -6,7 +6,7 @@ description: Write Durable Object classes beside your Next.js app, run them loca
 
 A Durable Object is a class of yours that Cloudflare runs as one instance per name, anywhere in the world, with its own strongly consistent storage. Use one where many requests must agree: a counter, a rate limiter, a chat room, a document being edited, a queue. With Upwind you write the class in your project, run it under `upwind dev`, and call it from your routes through `@stayingupwind/sdk/durable-object`.
 
-**In production,** a host that registers the class runs it. On your own Cloudflare account, deploy the class with Wrangler as a Worker of its own, and [bind its namespace](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`. Your routes then [read it from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code).
+**In production,** a host that registers the class runs it. On your own Cloudflare account, deploy the class with Wrangler as a Worker of its own, and [bind its namespace](/docs/deploy/cloudflare#resources-already-on-your-account) in `deploy.bindings`. Your routes then [read it from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code), :badge[Next release]{tone="next"} or by name with `durableObject()`, as below.
 
 ```ts title="app/api/visits/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
@@ -75,7 +75,7 @@ export class Counter extends DurableObject<Env> {
 - **It is bundled on its own**, apart from every Next.js Function, into a small Worker of its own. Nothing of Next.js is in it, and nothing of it is in your app's Functions.
 - **Storage is SQLite.** Every namespace is created with SQLite storage: `this.ctx.storage.sql`, and the key-value methods `this.ctx.storage.get` and `put`, both work.
 - **What it may import.** Anything your project can bundle, `cloudflare:*` modules, and Node.js built-ins (the class runs with `nodejs_compat`; a `require()` of a built-in becomes an import of it). An imported `.wasm` file travels with it as a compiled WebAssembly module. The bare specifier `server-only` is an empty module in the class's bundle, as in Next.js's server bundles.
-- **Its `env`** is what the host binds. Locally, it is the same storage your app sees — `env.UPWIND_D1`, `env.UPWIND_KV`, `env.UPWIND_R2`, the other registered namespaces, and any local Workers AI binding — so an object and a route read the same rows.
+- **Its `env`** is what the host binds. Locally, it is the same storage your app sees — `env.UPWIND_D1`, `env.UPWIND_KV`, `env.UPWIND_R2`, the other registered namespaces, and any local Workers AI binding — so an object and a route read the same rows. :badge[Next release]{tone="next"} Stores your configuration file names are there [under those names](/docs/storage/overview#two-databases-in-one-project).
 - **Never import it as a value from Next.js code.** Use `import type`, as above. A value import would pull a module that imports `cloudflare:workers` into your app's bundle.
 
 :::note[Type-checking the class]

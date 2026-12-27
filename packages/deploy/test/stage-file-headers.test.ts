@@ -125,7 +125,7 @@ describe('a staged deployment', () => {
     });
   });
 
-  it('says nothing applies where the edge judges its rules itself', async () => {
+  it('says nothing applies where every edge judges its rules itself', async () => {
     const result = await staged(false);
 
     expect(result.fileHeaders).toStrictEqual({ kind: 'not-applicable' });

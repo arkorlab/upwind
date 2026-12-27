@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { OWNER_KEY, readAccount, resolveAccount } from '../../src/deploy/account.ts';
+import {
+  type AccountView,
+  type Deployer,
+  OWNER_KEY,
+  readAccount,
+  resolveAccount,
+} from '../../src/deploy/account.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { projectNames } from '../../src/deploy/names.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
@@ -13,10 +19,32 @@ function scopeOf(fake: ReturnType<typeof fakeCloudflare>) {
 }
 
 const NAMES = projectNames('shop');
+/** A package the project is named after, by no configuration. */
+const BY: Deployer = { file: undefined, named: false, packageName: 'shop' };
 
-function mark(project: string, made: Record<string, string> = {}): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ v: 1, project, made }));
+function mark(
+  project: string,
+  made: Record<string, string> = {},
+  extra: Record<string, unknown> = {},
+): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify({ v: 1, project, made, ...extra }));
 }
+
+/** The account of a project whose mark says this beside its name, read by another package. */
+async function readBy(
+  by: Partial<Deployer>,
+  extra: Record<string, unknown>,
+  project = 'shop',
+): Promise<AccountView> {
+  const fake = fakeCloudflare();
+  fake.buckets.set(
+    NAMES.artifactsBucket,
+    new Map([[OWNER_KEY, { bytes: mark(project, {}, extra), contentType: 'application/json' }]]),
+  );
+  return readAccount(scopeOf(fake), NAMES, { ...BY, packageName: '@other/shop', ...by });
+}
+
+const OURS = { package: '@acme/shop' };
 
 describe('reading the account', () => {
   it('finds the only account the token reaches, and refuses to guess between several', async () => {
@@ -41,7 +69,7 @@ describe('reading the account', () => {
       migrationTag: undefined,
       secrets: new Map(),
     });
-    const view = await readAccount(scopeOf(fake), NAMES);
+    const view = await readAccount(scopeOf(fake), NAMES, BY);
 
     expect(view).toMatchObject({
       subdomain: 'example',
@@ -56,7 +84,7 @@ describe('reading the account', () => {
   it('refuses an account with no workers.dev subdomain, where a deploy reaches it', async () => {
     const fake = fakeCloudflare();
     fake.subdomain = undefined;
-    const view = await readAccount(scopeOf(fake), NAMES);
+    const view = await readAccount(scopeOf(fake), NAMES, BY);
 
     expect(view.subdomain).toBeUndefined();
     expect(view.problems).toStrictEqual([expect.stringMatching(/no workers\.dev subdomain/u)]);
@@ -66,7 +94,7 @@ describe('reading the account', () => {
     const fake = fakeCloudflare();
     fake.buckets.set(NAMES.artifactsBucket, new Map());
 
-    expect((await readAccount(scopeOf(fake), NAMES)).problems).toStrictEqual([
+    expect((await readAccount(scopeOf(fake), NAMES, BY)).problems).toStrictEqual([
       expect.stringMatching(/was not made by upwind deploy for shop/u),
     ]);
 
@@ -75,13 +103,13 @@ describe('reading the account', () => {
       new Map([[OWNER_KEY, { bytes: mark('other'), contentType: 'application/json' }]]),
     );
 
-    expect((await readAccount(scopeOf(fake), NAMES)).problems).toHaveLength(1);
+    expect((await readAccount(scopeOf(fake), NAMES, BY)).problems).toHaveLength(1);
   });
 
   it('says how to clear a bucket of its name that holds no mark, and whose a marked one is', async () => {
     const fake = fakeCloudflare();
     fake.buckets.set(NAMES.artifactsBucket, new Map());
-    const [unmarked] = (await readAccount(scopeOf(fake), NAMES)).problems;
+    const [unmarked] = (await readAccount(scopeOf(fake), NAMES, BY)).problems;
 
     expect(unmarked).toContain('it holds no owner mark');
     expect(unmarked).toContain(
@@ -92,7 +120,7 @@ describe('reading the account', () => {
       NAMES.artifactsBucket,
       new Map([[OWNER_KEY, { bytes: mark('other'), contentType: 'application/json' }]]),
     );
-    const [marked] = (await readAccount(scopeOf(fake), NAMES)).problems;
+    const [marked] = (await readAccount(scopeOf(fake), NAMES, BY)).problems;
 
     expect(marked).toContain('was not made by upwind deploy for shop but for other');
     expect(marked).not.toContain('delete it');
@@ -114,11 +142,60 @@ describe('reading the account', () => {
         ],
       ]),
     );
-    const view = await readAccount(scopeOf(fake), NAMES);
+    const view = await readAccount(scopeOf(fake), NAMES, BY);
 
     expect(view.owner?.project).toBe('shop');
     expect(view.problems).toStrictEqual([
       expect.stringMatching(/KV namespace upwind:shop:cache-state is already on the account/u),
     ]);
+  });
+
+  describe('whose package the project is', () => {
+    it("refuses another package's, naming both and what goes on", async () => {
+      const { refusals, takenOver, problems } = await readBy({ file: 'upwind.jsonc' }, OURS);
+
+      expect(refusals).toStrictEqual([
+        "the project shop was last deployed by the package @acme/shop, and this is the package @other/shop, whose name comes to the same project name; set deploy.name in upwind.jsonc: to another name, to make this package a project of its own, or to 'shop', to go on with that project, as after renaming its package",
+      ]);
+      expect(problems).toStrictEqual(refusals);
+      expect(takenOver).toBeUndefined();
+    });
+
+    it('goes on with it where the configuration names the project, and says whose it was', async () => {
+      const { refusals, takenOver, problems } = await readBy({ named: true }, OURS);
+
+      expect(refusals).toStrictEqual([]);
+      expect(problems).toStrictEqual([]);
+      expect(takenOver).toBe(
+        'shop was last deployed by the package @acme/shop, and this is the package @other/shop: deploy.name says it is the same project',
+      );
+    });
+
+    it.each([
+      ['its own', { package: '@other/shop' }],
+      ['one whose mark names no package, as 0.8.0 wrote it', {}],
+      ['one whose mark names it in no way it reads', { package: 7 }],
+    ])('goes on with %s', async (_, extra) => {
+      await expect(readBy({}, extra)).resolves.toMatchObject({
+        refusals: [],
+        takenOver: undefined,
+        problems: [],
+      });
+    });
+
+    it('tells a package without a name from one with a name', async () => {
+      const [refused] = (await readBy({}, { package: '' })).refusals;
+
+      expect(refused).toContain(
+        'was last deployed by a package without a name, and this is the package @other/shop',
+      );
+    });
+
+    it("says of a bucket another project's mark is in only that it is that project's", async () => {
+      const { refusals, problems } = await readBy({}, { package: '@acme/web' }, 'web');
+
+      expect(refusals).toStrictEqual([]);
+      expect(problems).toStrictEqual([expect.stringMatching(/for shop but for web/u)]);
+    });
   });
 });

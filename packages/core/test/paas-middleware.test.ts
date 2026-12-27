@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  mergeMiddlewareResponseHeaders,
-  middlewareApplies,
-  readMiddlewareResponse,
-} from '../src/paas/middleware.ts';
+import { middlewareApplies } from '../src/paas/middleware-matchers.ts';
+import { mergeMiddlewareResponseHeaders, readMiddlewareResponse } from '../src/paas/middleware.ts';
 
 const REQUEST_URL = new URL('https://app.example.app/?utm=1');
 

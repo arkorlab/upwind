@@ -287,6 +287,11 @@ async function credentialsFor(
   taken: EnvironmentCredentials,
   projectDir: string,
 ): Promise<CloudflareCredentials | undefined> {
+  const { credentialsProblem } = await import('./deploy/credentials.ts');
+  const problem = credentialsProblem(taken);
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
   if (taken.apiToken !== undefined) {
     return environmentOnly(taken);
   }
@@ -538,9 +543,22 @@ async function startRun(command: string | undefined, rest: readonly string[]): P
   );
 }
 
+/** Whether `upwind build`, given these arguments, is Vercel's own build of the project. */
+async function buildsForVercel(rest: readonly string[]): Promise<boolean> {
+  const { parseBuildRequest } = await import('./build/args.ts');
+  const vercel = await import('./build/vercel.ts');
+  try {
+    const request = parseBuildRequest(rest);
+    return request.answer === undefined && vercel.buildsForVercel(request.options);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether this Node.js is too old to run the command asked for, which is then said and the run ended
- * (`node-version.ts`). Not asked of help or of a version, which run on it.
+ * (`node-version.ts`). Not asked of help or of a version, which run on it, nor of a build on Vercel,
+ * which is the project's own `next build` (`build/vercel.ts`).
  */
 async function refusedByNode(argv: readonly string[]): Promise<boolean> {
   const [command = '', ...rest] = argv;
@@ -548,7 +566,7 @@ async function refusedByNode(argv: readonly string[]): Promise<boolean> {
     return false;
   }
   const unsupported = await unsupportedNode((await ownVersion()) ?? 'latest');
-  if (unsupported === undefined) {
+  if (unsupported === undefined || (command === 'build' && (await buildsForVercel(rest)))) {
     return false;
   }
   try {

@@ -90,11 +90,14 @@ describe('the Function a workflow runs in', () => {
       routes: [],
       shipped: [],
       staticBlobs: [],
-      files: { app: [], middleware: [] },
+      files: { app: { files: [] }, middleware: { files: [] } },
       workflowSdk: true,
       previewData: false,
     };
-    const input: WorkflowFunctionInput = { runtimeManifest: { routing: {} }, files: [] };
+    const input: WorkflowFunctionInput = {
+      runtimeManifest: { routing: {} },
+      files: { files: [] },
+    };
     return buildWorkflowFunction({ flow, sdk: '5.5.0', outputs, hosts: [] }, context, input);
   }
 
@@ -108,7 +111,7 @@ describe('the Function a workflow runs in', () => {
 
   it('is not built of an SDK whose engine is not found in it, which could run nothing', async () => {
     await expect(built('module.exports = { engine: undefined };')).rejects.toThrow(
-      '@stayingupwind/adapter: found no WebAssembly in `workflow` 5.5.0',
+      '@stayingupwind/adapter: `workflow` 5.5.0 loads the engine it runs workflows on in a way this release of Upwind does not know',
     );
   });
 });

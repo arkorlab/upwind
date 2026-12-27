@@ -3,21 +3,26 @@ import { createServer, type Server, type Socket } from 'node:net';
 /**
  * A PostgreSQL server as far as a suite's queries need one: the protocol's startup with no
  * password, the simple query, and the extended protocol postgres.js prepares every query with.
- * `select <n> as <name>` answers one row, one int4 column; the catalog query postgres.js asks for
- * the array types with answers one type; `begin`, `commit` and `rollback` move the transaction
- * status; anything else answers no rows. What each connection asked is recorded, and which
+ * `select <n> as <name>` answers one row, one int4 column, and `select list as <name>` one of a type
+ * the database was given; the catalog queries postgres.js asks for the array types with, in its
+ * release 3 and in its release 4, answer one type; `begin`, `commit` and `rollback` move the
+ * transaction status; anything else answers no rows. What each connection asked is recorded, and which
  * connection asked it, so a suite can tell which requests shared one.
  */
 
+const CHAR = 18;
 const INT4 = 23;
 const OID = 26;
 const INT4_ARRAY = 1007;
+/** A type the application's database has, and that of a list of it. */
+const OWN = 16_384;
+const OWN_ARRAY = 16_385;
 const PROTOCOL_3 = 196_608;
 const SSL_REQUEST = 80_877_103;
 const CANCEL_REQUEST = 80_877_102;
 const HEADER = 5;
 const STARTUP_HEADER = 8;
-const SELECT_ONE = /^select (?<value>\d+) as (?<name>\w+)$/iu;
+const SELECT_ONE = /^select (?<value>\d+|list) as (?<name>\w+)$/iu;
 const FIRST_WORD = /^\w+/u;
 
 interface Column {
@@ -52,7 +57,22 @@ function resultOf(text: string): Result {
   const selected = SELECT_ONE.exec(text.trim());
   if (selected?.groups !== undefined) {
     const { value = '', name = '' } = selected.groups;
-    return { columns: [{ name, type: INT4 }], rows: [[value]], tag: 'SELECT 1' };
+    return value === 'list'
+      ? { columns: [{ name, type: OWN_ARRAY }], rows: [['{a,b}']], tag: 'SELECT 1' }
+      : { columns: [{ name, type: INT4 }], rows: [[value]], tag: 'SELECT 1' };
+  }
+  if (text.includes('typelem::int as element')) {
+    return {
+      columns: [
+        { name: 'oid', type: INT4 },
+        { name: 'element', type: INT4 },
+        { name: 'delimiter', type: CHAR },
+        { name: 'base', type: INT4 },
+        { name: 'kind', type: CHAR },
+      ],
+      rows: [[String(OWN_ARRAY), String(OWN), ',', '0', 'b']],
+      tag: 'SELECT 1',
+    };
   }
   if (text.includes('pg_catalog.pg_type')) {
     return {

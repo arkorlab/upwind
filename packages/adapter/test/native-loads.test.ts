@@ -57,6 +57,7 @@ const FILES = {
   'the module, as webpack has it':
     "exports.modules={1:(e)=>{e.exports=require('node:worker_threads')}};",
   'a field of it read': READS_A_FIELD,
+  'a field of it read, past a return': `if(exports.check)return;${READS_A_FIELD}`,
   'a field of it written': "require('node:worker_threads').isMainThread=globalThis.other;",
   'a field written through a helper':
     "const load=globalThis.traced(require);load('node:worker_threads').isMainThread=globalThis.other;",
@@ -251,12 +252,14 @@ describe('retained native capability proof', () => {
     );
 
     // Their syntax trees together are more than Node.js's heap holds, of an application of 34 MiB.
-    expect(longest()).toBe(READS_A_FIELD.length);
+    const one = longest();
+
+    expect(one).toBeLessThan(2 * READS_A_FIELD.length);
 
     await expect(
       proof.retained(chunk, [READS_A_FIELD, FILES['a field of it written']]),
     ).rejects.toThrow(STARTS_A_WORKER);
-    expect(longest()).toBeGreaterThan(READS_A_FIELD.length);
+    expect(longest()).toBeGreaterThan(one);
   });
 
   it('finds a native load in a file compiled apart, and a marker the application spelled there', async () => {

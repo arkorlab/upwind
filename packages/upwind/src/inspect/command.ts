@@ -1,5 +1,5 @@
 import {
-  type LocalStack,
+  type ServedStack,
   startStack,
   type StackOptions,
   BROWSER_NAVIGATION,
@@ -11,7 +11,7 @@ import { shippedStackScripts } from '../deploy/shipped.ts';
 import { recordStage } from '../diagnostics.ts';
 import { setJson, toJson } from '../output.ts';
 import { ageOf, buildToServe } from '../preview/build.ts';
-import { storageOf } from '../preview/command.ts';
+import { storageOf, storesOf } from '../preview/command.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
@@ -58,7 +58,7 @@ const REQUESTS: readonly (readonly [string, Readonly<Record<string, string>>])[]
 
 export interface InspectIo {
   /** Starts the stack, where a test runs one of its own. */
-  readonly start?: ((options: StackOptions) => Promise<LocalStack>) | undefined;
+  readonly start?: ((options: StackOptions) => Promise<ServedStack>) | undefined;
 }
 
 /** One request, and its answer read to the end; why there was none, where there was none. */
@@ -117,7 +117,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(settings.storage),
+    reserved: reservedNames(storesOf(settings)),
   });
   const progress = progressOf();
   const stackOptions: StackOptions = {
@@ -126,7 +126,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     env: Object.fromEntries(secrets),
     hostnames: settings.hostnames,
     cspNonce: settings.cspNonce,
-    storage: storageOf(settings.storage),
+    storage: storageOf(storesOf(settings)),
     images: settings.images,
     scripts: await shippedStackScripts(),
     log: (message) => {
@@ -138,7 +138,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
   progress.phase(
     'starting the stack: the edge, the runtime cache and the Functions, under workerd',
   );
-  let stack: LocalStack;
+  let stack: ServedStack;
   try {
     stack = await (io.start ?? startStack)(stackOptions);
   } catch (error) {

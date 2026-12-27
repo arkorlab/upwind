@@ -141,6 +141,17 @@ test('a short name is a word, not the inside of one', () => {
   finds('storage/kv', [['en', 'KV']]);
   finds('storage/blob', [['en', 'R2']]);
   finds('storage/database', [['en', 'D1']]);
+  finds('storage/external-databases', [
+    ['en', 'PostgreSQL'],
+    ['en', 'MySQL'],
+    ['en', 'MongoDB'],
+    ['en', 'Redis'],
+    ['en', 'Hyperdrive'],
+    ['ja', 'PostgreSQL'],
+    ['ja', 'MySQL'],
+    ['ja', 'MongoDB'],
+    ['ja', 'Redis'],
+  ]);
 });
 
 test('what was found before is still found', () => {

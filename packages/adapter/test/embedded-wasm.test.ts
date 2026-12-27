@@ -14,9 +14,8 @@ import { rolldown } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
-import type { CompiledWasmModule } from '../src/dependencies.ts';
 import { bundleEdge, type EdgeEntry } from '../src/edge.ts';
-import { embeddedWasmPlugin } from '../src/embedded-wasm.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from '../src/embedded-wasm.ts';
 import { type FunctionCode, functionCode, sourceOf } from '../src/function-code.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { bundleRuntimeModule } from '../src/runtime-bundle.ts';
@@ -82,7 +81,7 @@ const PACKAGE_FILE = '/project/node_modules/package/index.js';
 /** What a package's code is once its WebAssembly is out of it, and what was taken. */
 async function taken(source: string) {
   const wasm = new WasmCollector();
-  const embedded: CompiledWasmModule[] = [];
+  const embedded: EmbeddedWasm[] = [];
   await using bundle = await rolldown({
     input: PACKAGE_FILE,
     platform: 'node',
@@ -92,12 +91,13 @@ async function taken(source: string) {
         resolveId: (id) => (id === PACKAGE_FILE ? id : null),
         load: (id) => (id === PACKAGE_FILE ? source : null),
       },
-      embeddedWasmPlugin(wasm, (module) => {
+      embeddedWasmPlugin((module) => {
         embedded.push(module);
       }),
     ],
   });
   const { output } = await bundle.generate({ format: 'cjs', exports: 'named' });
+  const { compiledWasmModules = [] } = carried(wasm, embedded);
   const module = { exports: {} as Record<string, unknown> };
   // eslint-disable-next-line sonarjs/code-eval -- the source a case below writes, run to be tested
   runInNewContext(output[0].code, {
@@ -116,7 +116,7 @@ async function taken(source: string) {
     code: output[0].code,
     exports: module.exports,
     modules: wasm.modules.map(({ bytes }) => bytes),
-    embedded,
+    embedded: compiledWasmModules,
   };
 }
 
