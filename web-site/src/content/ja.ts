@@ -23,7 +23,7 @@ const LIMITS = `ファイルの編集、Next.js のアップグレード、サ�
  */
 export const ja = {
   meta: {
-    title: 'Upwind — The open-source Next.js adapter',
+    title: 'Upwind — Next.jsをCloudflareにデプロイするオープンソースのアダプター',
     description:
       'Upwind は、オープンソースの Next.js アダプターです。既存の Next.js アプリを Cloudflare Workers や自分の Node.js サーバーにデプロイでき、next build、Cache Components、Partial Prerendering をそのまま使えます。',
     siteName: 'Upwind',
