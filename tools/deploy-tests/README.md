@@ -213,6 +213,11 @@ cases, so its results are compared by case and never added to a run with Turbopa
 end-to-end applications are built with webpack first and with Turbopack second. vinext builds with
 Vite, and takes no bundler.
 
+`-f vinextCache=response-store` gives vinext the Workers Response Store, the cache its documentation
+recommends, instead of KV, which it documents as well. A comparison has KV: the local preview has no
+Workers Cache, which the Response Store is built on, so on this machine an application gets less from
+it than on an account (`src/account/vinext.ts`).
+
 To compare, dispatch `compare`: `cloudflare`, `opennext`, `vinext` and `next` in one run, from one
 commit, with one `nextjsRef`. The run ends in one comparison (`src/comparison.ts`), in its summary and
 as an artifact, `comparison-<run>-<attempt>`: `comparison.json`, and `comparison.csv` with every case

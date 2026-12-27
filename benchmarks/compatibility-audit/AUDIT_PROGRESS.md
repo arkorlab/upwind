@@ -3,7 +3,7 @@
 Branch: `claude/dazzling-knuth-ozs3o1`. Raw logs/artifacts are in the session scratchpad only
 (`orig/artifacts/<run>`, `orig/logs/<run>`), fetched with `gh api .../artifacts/<id>/zip` and `.../jobs/<id>/logs`.
 The session was moved to the cloud environment "upwind"; blob hosts sa0, sa5, sa6, sa7, sa8, sa10, sa12, sa14, sa17,
-sa19, sa31 and sa32 were allowed, each approved by the user.
+sa19, sa31, sa32, sa2, sa11 and sa4 were allowed, each approved by the user.
 A new run's artifacts may be on another `productionresultssaN` host, which has to be allowed first.
 
 ## Done
@@ -38,15 +38,31 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
 
 - `experimental.maxPostponedStateSize` is NOT set for OpenNext in the suites: its documentation does not say to. Without it
   a resumed page fails on workerd's 128 MiB zlib limit. Reported as a bug with a one-line workaround, and measured apart.
-- vinext's primary cache is the one its documentation recommends, Response Store, if the local preview can serve it at all;
-  decided before its result was seen. The other is reported beside it.
+- vinext's primary cache is KV. The plan had been the Response Store, which its documentation recommends, as long as the
+  local preview could serve it. It serves it without its edge half (`ctx.cache is absent`), and 27 more comparable cases
+  fail of 226 files. That is our simulation's lack, so it is not charged to vinext. Both runs are published.
 - `comparable` = passes on the reference, for every adapter or none. No symptom written from an adapter's failure is used.
 
-## Running (2026-12-27)
+## Since
 
-- 52073617895: OpenNext, 23 suites of the adapter flag and the workspaces. 52073615630 (kv) and 52073613650
-  (response-store): vinext, the 226 suites that name or failed on caching. All of commit 0b0d4b96.
-- Which of the last two is which is in each artifact's `metadata.json` (`vinextCache`).
+- 52073617895 (OpenNext, 23 suites, commit 0b0d4b96): 85 failed cases pass, none broke, 2 still fail. The adapter flag, the
+  workspaces and the type check were ours.
+- 52073615630 (vinext, KV) and 52073613650 (vinext, Response Store), 226 suites, commit 0b0d4b96: comparable failures 610 and
+  637; the published run had 612 on the same cases.
+- OpenNext's Cache Components failures, diagnosed locally with the Worker's task order patched: two causes explain 182 of the
+  203 that could be tried. 21 stay unresolved.
+- Cache Components checks and build times audited. "Static shell arrives first" failed vinext for something else than its name.
+  The probes are split (`benchmarks/build-comparison`), and the benchmark is being run again with 10 rounds.
+- The `/_error` case: Upwind answers 200 where Next.js answers 404, and the published table counts it as a pass.
+- An independent rebuttal reviewer reads the method, the setup and the classification before the full run is dispatched.
+
+## Next
+
+1. The rebuttal's findings; then the full `compare` run from one commit.
+2. Repeats of every case that moved, at least 5.
+3. Report, claims, and the wording of the site in a commit of its own.
+
+## Earlier runs and agents
 
 - Five agents: OpenNext, vinext, Upwind and harness, statistics, Cache Components and build. Their working data is in the
   scratchpad (`shared/`), their reproductions in `reproductions/`.
