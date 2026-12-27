@@ -288,6 +288,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=a%2Fb');
   });
 
+  /** The handler decodes a value once more than its query does, so a `%` of it is escaped twice. */
   it('names a value whose percent sign the build keeps as it is, which a request escapes', () => {
     const resolved = resolvedOf(
       storeOf(['/100%/docs/[[...slug]]'], '/[team]/docs/[[...slug]]'),
@@ -296,7 +297,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/100%25/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=100%25');
+    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=100%2525');
   });
 
   it('decodes a value once, as routing decodes the values it names', () => {
@@ -307,7 +308,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/%2520/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=%2520');
+    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPteam=%252520');
   });
 
   it('names a parameter whose name has a period', () => {
@@ -354,7 +355,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     expect(resolved.url).toBe('/manual?nxtPslug=');
   });
 
-  it('names a member’s value spelled as its own placeholder, which the build says is a page', () => {
+  /**
+   * Next.js takes such a value in the query for a parameter left unresolved, and puts it over the one
+   * it has: the metadata holds the values, and the query none of them.
+   */
+  it('gives a member’s value spelled as its own placeholder, which the build says is a page', () => {
     const manifest = manifestOf('/blog/[post]', []);
     const store = storeFrom({
       ...manifest,
@@ -368,10 +373,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/blog/%5Bpost%5D', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPpost=%5Bpost%5D');
+    expect(resolved.url).toBe('/alias');
+    expect(resolved.parameters).toStrictEqual({ params: { post: '[post]' }, query: {} });
   });
 
-  it('names nothing a class holds the placeholder of, though its entries do not vary on it', () => {
+  it('gives a value spelled as a placeholder a class holds, though its entries do not vary on it', () => {
     const template = '/[lang]/[region]/posts/[id]';
     const store = storeFrom({
       ...manifestOf(template, []),
@@ -385,7 +391,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/alias', ORIGIN), rewrite: new URL('/de/fr/posts/[id]', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/alias?nxtPlang=de&nxtPregion=fr');
+    expect(resolved.url).toBe('/alias');
+    expect(resolved.parameters).toStrictEqual({
+      params: { lang: 'de', region: 'fr', id: '[id]' },
+      query: {},
+    });
   });
 
   it('names nothing of a route whose static segments are not its template’s', () => {
@@ -441,7 +451,8 @@ describe('a locale’s prerender, in an application with i18n', () => {
   /**
    * `i18n` puts no locale in front of an App Router route, and an application part way from one
    * router to the other has both: its `[locale]` segment is the App Router's own, and read without
-   * `en` the class lined up with nothing, and the locale was named nowhere again.
+   * `en` the class lined up with nothing, and the locale was named nowhere again. Nor does its
+   * handler read a locale off the path it is handed: the one asked for is what the page says it is at.
    */
   it('reads an App Router class as it is, beside it', () => {
     const manifest = manifestOf(PAGE, ['/en/docs/[[...slug]]']);
@@ -457,6 +468,6 @@ describe('a locale’s prerender, in an application with i18n', () => {
       { url: new URL('/docs', ORIGIN), rewrite: new URL('/en/docs', ORIGIN) },
     );
 
-    expect(resolved.url).toBe('/en/docs?nxtPslug=&nxtPlocale=en');
+    expect(resolved.url).toBe('/docs?nxtPslug=&nxtPlocale=en');
   });
 });

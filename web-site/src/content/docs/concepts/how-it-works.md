@@ -68,12 +68,12 @@ In `phase-production-build`, the adapter changes only what it has to. These are 
 
 - **Content-addressed assets.** It sets `supportsImmutableAssets`, so Next.js writes `/_next/static/immutable/*` files that are safe to cache forever. Next.js 16.2 ignores this setting; see [Next.js support](/docs/concepts/nextjs-support#what-a-build-before-163-does-not-carry).
 - **One render process when storage is bound.** When `upwind build` has bound your project's local storage (it sets `UPWIND_LOCAL_RESOURCES=1`) and you have not set `experimental.cpus`, it sets `experimental.cpus` to `1` and says so. A directory of local storage belongs to one runtime at a time, so a page that reads storage while it prerenders would fail in every process but one. Set `experimental.cpus` yourself to decide otherwise. On Bun it is always one process, whatever you set.
-- **Packages left out of the server chunks.** For the Cloudflare target, it adds `postgres` and `@modelcontextprotocol/server` to `serverExternalPackages`, unless you list them there or in `transpilePackages`. The Function's bundler then sees each import, and gives you a [PostgreSQL client that works per request](/docs/storage/external-databases) and an MCP server that checks schemas without generating code. :badge[Next release]{tone="next"} It adds `@neondatabase/serverless`, `ioredis`, `mariadb`, `mysql2`, `nodemailer`, `redis` and `@redis/client` too, so that [their clients](/docs/storage/external-databases#what-works) work per request.
+- **Packages left out of the server chunks.** For the Cloudflare target, it adds `postgres` and `@modelcontextprotocol/server` to `serverExternalPackages`, unless you list them there or in `transpilePackages`. The Function's bundler then sees each import, and gives you a [PostgreSQL client that works per request](/docs/storage/external-databases) and an MCP server that checks schemas without generating code. :badge[Next release]{tone="next"} It adds `@neondatabase/serverless`, `ioredis`, `mariadb`, `mysql2`, `nodemailer`, `redis`, `@redis/client`, `sequelize` and `undici` too, so that [their clients](/docs/storage/external-databases#what-works) work per request.
 - **Source maps**, when the host asked for them: `productionBrowserSourceMaps` and `experimental.serverSourceMaps` are turned on, and every `.map` is later moved out of the static files so the deployment does not publish your source.
 - **Client instrumentation** from the host, when the host passed one: written into the build and named in Next.js's `instrumentationClientInject` (Next.js 16.3 or later).
 - **The Workflow SDK's World**, when the app uses the SDK: its built-in Worlds are aliased away, because a Function has neither a file system nor Vercel's queue.
 
-It also refuses, before the build starts, a `distDir` in `public/`, where everything is served.
+It also refuses, before the build starts, a `distDir` in `public/`, whose files are served.
 
 In `phase-development-server` it reserves `/__upwind` in the dev server's routing, when `upwind dev` is in front. See [The front door and /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice). In both phases, it sets up the bundler for [Rust Route Handlers](/docs/develop/rust) where the app has any.
 
@@ -154,7 +154,7 @@ The runtime routes each request with Next.js's own `@next/routing`, using the ro
 
 The edge is what a request reaches first. It reads the bundle's routing tables and decides, for each request, whether it can answer from storage or has to wake a Function:
 
-- **Static files** — everything under `/_next/static/`, `public/`, and the small files Next.js emits — come from storage, under the blob named in `staticFiles`.
+- **Static files** — the files under `/_next/static/` and [in `public/`](/docs/concepts/build-output#staticfiles), and the small files Next.js emits — come from storage, under the blob named in `staticFiles`.
 - **Prerendered pages** come from storage. With Partial Prerendering, the edge sends the static shell at once and splices in the Function's continuation as it streams.
 - **The middleware** runs in the `middleware` Function before anything else, when the request matches its matchers.
 - **`/_next/image`** is optimized at the edge, within the `images` configuration the bundle carries.

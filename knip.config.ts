@@ -18,7 +18,8 @@ const config: KnipConfig = {
       // CI invokes the pinned official native fixture control directly.
       entry: ['tools/native-addon-next-ci.mts'],
     },
-    // The native server and the Rust route's Webpack loader are loaded by generated paths.
+    // The native server, the Rust route's Webpack loader and the module that makes its instances are
+    // loaded by generated paths.
     // The database drivers `test/database-*.test.ts` bundle, the mailer of `test/mail-pools.test.ts`
     // and shiki's engine in `test/embedded-wasm.test.ts` are imported by the applications these
     // write, not by a module of their own, and `test/http2-wrapper.test.ts` bundles its package from
@@ -27,6 +28,7 @@ const config: KnipConfig = {
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
+        'src/rust-routes/instances.mjs',
         'src/rust-routes/webpack-wasm-loader.mjs',
         'test/published-types.ts',
       ],

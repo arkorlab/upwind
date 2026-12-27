@@ -61,10 +61,10 @@ export default {
 
 Each job has exactly two fields:
 
-| Field      | Rules                                                                                                                                                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `path`     | Starts with `/`, then printable ASCII with no spaces (`!` to `~`); not `//…`; at most 512 characters. A query string is allowed (`/api/cron/sync?full=1`). It is a path, never a URL: the host decides where it is sent. |
-| `schedule` | A cron expression in the dialect below, read in UTC.                                                                                                                                                                     |
+| Field      | Rules                                                                                                                                                                                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | Starts with `/`, then printable ASCII with no spaces (`!` to `~`); not `//…`; at most 512 characters. A query string is allowed (`/api/cron/sync?full=1`). It is a path, never a URL: the host decides where it is sent. :badge[Next release]{tone="next"} No `\` before the query, since a URL reads one there as `/`. |
+| `schedule` | A cron expression in the dialect below, read in UTC.                                                                                                                                                                                                                                                                    |
 
 - **At most 100 jobs** per project.
 - **The same path may run on several schedules** (as `/api/cron/digest` does above), but not twice on the same schedule: `/api/cron/digest is scheduled twice on "0 8 * * 1"`.
@@ -206,6 +206,8 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 
 The same secret reaches your Functions, where the route compares it. A deploy of a project with jobs and no `CRON_SECRET` warns: `the project declares cron jobs, and CRON_SECRET is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name CRON_SECRET in deploy.secrets`.
 
+Use letters and digits alone. A job is sent the value in a header, which cannot hold a line break or, on every host, a character beyond ASCII, and which drops a space or a line break at its end, so that your route compares two different values and answers 401. :badge[Next release]{tone="next"} A deploy or a rollback of a project with jobs warns of such a value, `upwind preview --crons` refuses it, and neither prints it.
+
 A rollback reads `CRON_SECRET` the same way. Where neither the environment nor an `--env-file` sets it, the rollback keeps the value the edge's newest version holds, and says so. A deployment gone back to across a change of `CRON_SECRET` compares jobs against the value it was deployed with, and refuses them until it is deployed again.
 
 ## Elsewhere
@@ -236,6 +238,7 @@ A rollback reads `CRON_SECRET` the same way. Where neither the environment nor a
 | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `@stayingupwind/adapter: <file>: crons.<n>.schedule: invalid cron expression …`                                         | The schedule is outside the dialect.                                                                                         | Rewrite it as above; for both a day of the month and a weekday, declare two jobs. |
 | `@stayingupwind/adapter: <file>: crons.<n>.path: expected a path beginning with "/"`                                    | The path is a URL, is relative, or has a space or non-ASCII character.                                                       | Write the path alone, percent-encoded.                                            |
+| `@stayingupwind/adapter: <file>: crons.<n>.path: expected no "\" in the path, which a URL reads as "/"`                 | :badge[Next release]{tone="next"} The path has a backslash.                                                                  | Write `/` there, or `%5C` for a backslash that belongs to a name.                 |
 | `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified …` during the build | The project's `package.json` has no `"type"`, so Node.js reparses `upwind.config.ts` as an ES module once it finds `export`. | Nothing: the jobs are read all the same.                                          |
 | Jobs in `vercel.json` are ignored                                                                                       | An `upwind.config.ts`, `upwind.jsonc` or `upwind.json` exists, and only the first file found is read.                        | Move the jobs into that file.                                                     |
 | The route answers 401 to every firing                                                                                   | `CRON_SECRET` is not in `deploy.secrets`, or has no value when deploying.                                                    | Name it in `deploy.secrets` and set it.                                           |

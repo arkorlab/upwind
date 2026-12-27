@@ -1,6 +1,6 @@
 import { staticFallbackParametersFor } from '../bundle/fallback-pages.ts';
-import { pageOfPagesData, pagesDataPathnameAtPrefix } from '../bundle/pages-data.ts';
-import { findStaticPage, findPagesFallback, isReserved } from '../manifest/index.ts';
+import { pagesDataPathnameAtPrefix } from '../bundle/pages-data.ts';
+import { findStaticPage, findPagesFallback, isReserved, propsPageAt } from '../manifest/index.ts';
 import { anyConditionHolds } from './conditions.ts';
 import { isBotUserAgent } from './constants.ts';
 import { dataRequestHeaders } from './headers.ts';
@@ -16,15 +16,7 @@ function targetOf(input: ClassifyInput) {
   )
     return;
   const prefix = manifest.pagesDataPrefix;
-  const dataPage =
-    prefix === undefined
-      ? undefined
-      : pageOfPagesData(
-          prefix,
-          manifest.pagesDataBasePath ?? '',
-          url.pathname,
-          manifest.trailingSlash === true,
-        );
+  const dataPage = propsPageAt(manifest, url.pathname);
   const isData = dataPage !== undefined;
   const pathname = dataPage ?? url.pathname;
   const staticPage = findStaticPage(manifest, pathname);

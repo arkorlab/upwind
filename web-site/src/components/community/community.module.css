@@ -1,0 +1,401 @@
+/*
+ * The community page: the wall of the people behind Upwind on the black field, and under it the two
+ * places where they meet, one on the field and one on the paper.
+ *
+ * The wall is a checkerboard. Every face touches others only at its corners, so each stands on the
+ * black by itself however loud its neighbour is, and together they run at the 45° every edge of this
+ * site is drawn with. What is said of somebody is in the tile beside their face, in the same row:
+ * under it, as captions are elsewhere, it stood beside somebody else's, and was read as theirs.
+ */
+.page {
+  container-type: inline-size;
+  overflow-x: clip;
+}
+
+/*
+ * The wall, and the title in the room its first columns leave. One grid, so that whatever grows, a
+ * translation or a reader's text size, moves the rows and never runs over a face.
+ *
+ * `--tile` is the least a tile measures. A row is taller where its words need more, and the faces in
+ * that row are as tall as it is.
+ */
+.wall {
+  --tile: 50cqw;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--tile), auto);
+}
+
+.people {
+  display: contents;
+}
+
+.intro {
+  position: relative;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  padding: 1.5rem var(--gutter) 3rem;
+}
+
+/* Held to the screen's width as the title is, or a reader's larger text would push it into the title. */
+.label {
+  position: absolute;
+  top: 1.75rem;
+  right: min(var(--gutter), 5.2cqw);
+  font-size: min(var(--text-ui-label), 4.4cqw);
+}
+
+.title {
+  margin-left: -0.04em;
+  font-size: 10.8cqw;
+  font-weight: 650;
+  line-height: 0.98;
+  letter-spacing: -0.058em;
+}
+
+.title:lang(ja) {
+  margin-left: 0;
+  font-size: 12cqw;
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.045em;
+  font-feature-settings: 'palt';
+}
+
+/* On a phone the label hangs down beside its first lines. */
+.lead {
+  --beside-label: calc(100% - min(4.25rem, 17.5cqw));
+  max-width: min(27em, var(--beside-label));
+  margin-top: 1.25rem;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.lead:lang(ja) {
+  max-width: min(31em, var(--beside-label));
+  font-size: 1rem;
+  line-height: 1.75;
+  word-break: auto-phrase;
+}
+
+.button {
+  display: inline-flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+  padding: 0.25rem 1.25rem;
+  border: 1px solid;
+  font-size: var(--text-ui-title);
+  font-weight: 600;
+  line-height: 1.4;
+  transition-duration: 150ms;
+  transition-property: color, background-color;
+}
+
+.button > svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* A face and what is said of it, side by side. */
+.person {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
+}
+
+.face {
+  position: relative;
+}
+
+/* Out of the flow, so that the picture's own size does not set the row's. */
+.face > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/*
+ * Half way down the face it belongs to, and so away from the ones above and below it. Its lines end
+ * where they end, and need little room there. A word longer than the tile is broken: at a reader's
+ * larger text it ran over the next face.
+ */
+.said {
+  min-width: 0;
+  align-self: center;
+  padding: 0.75rem clamp(0.375rem, 12cqw - 2rem, 0.75rem) 0.75rem clamp(0.75rem, 4cqw, 1rem);
+  overflow-wrap: anywhere;
+}
+
+/* Sized by its tile: a name of 19 letters is one line in the narrowest there is. */
+.name {
+  font-size: clamp(0.8125rem, 4.3cqw, 1.0625rem);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+/* The face goes where the name goes, and says so. */
+.person:has(.face:hover) .name a {
+  text-decoration-line: underline;
+}
+
+.did {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Sized by its tile too: 「読めるようにしました。」 is one phrase, and lost its last two letters to a line. */
+.did:lang(ja) {
+  font-size: clamp(0.78rem, 3.9cqw, 0.8125rem);
+  line-height: 1.6;
+  word-break: auto-phrase;
+}
+
+.sent {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* Under the wall, as a print's credit is under the print. */
+.listed {
+  padding: 1.25rem var(--gutter) 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.listed:lang(ja) {
+  line-height: 1.75;
+  word-break: auto-phrase;
+}
+
+/* A phone has one person to a row, and the face changes sides from each to the next. */
+@container not (min-width: 40rem) {
+  .person:nth-child(odd) > .face {
+    order: 1;
+  }
+
+  .person:nth-child(odd) > .said {
+    padding-left: var(--gutter);
+  }
+}
+
+@container (min-width: 40rem) {
+  .title {
+    font-size: 9.4cqw;
+  }
+
+  .title:lang(ja) {
+    font-size: 8.4cqw;
+  }
+
+  .wall {
+    --tile: 25cqw;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .said {
+    padding-inline: 0.875rem 0.375rem;
+  }
+
+  .name {
+    font-size: clamp(0.8125rem, 2.15cqw, 1.0625rem);
+  }
+
+  .did:lang(ja) {
+    font-size: clamp(0.78rem, 1.9cqw, 0.875rem);
+  }
+
+  /* Two to a row, then one a tile further along. */
+  .person:nth-child(3n + 1) {
+    grid-column: 1 / span 2;
+  }
+
+  .person:nth-child(3n + 2) {
+    grid-column: 3 / span 2;
+  }
+
+  .person:nth-child(3n) {
+    grid-column: 2 / span 2;
+  }
+}
+
+.places {
+  position: relative;
+}
+
+.place {
+  position: relative;
+  padding: 3.5rem var(--gutter) 4.5rem;
+}
+
+/* Under the point of the field above, whose sand falls further the wider the page is. */
+.discord {
+  padding-top: calc(2rem + 10cqw);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 0.28em;
+  font-size: 11cqw;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: var(--tracking-display);
+}
+
+.words {
+  max-width: 27em;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.words:lang(ja) {
+  font-size: 1rem;
+  line-height: 1.75;
+  word-break: auto-phrase;
+}
+
+/* The same number as the `wide` variant in `app/globals.css`, which says why it is this one. */
+@container (min-width: 75rem) {
+  .wall {
+    --tile: calc(100cqw / 7);
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    padding-top: 1.4cqw;
+  }
+
+  /* Three columns wide and two tiles tall: the first three people hang beside it. */
+  .intro {
+    grid-row: 1 / span 2;
+    grid-column: 1 / span 3;
+    padding: 0.6cqw 0 1.5cqw var(--gutter);
+  }
+
+  /* The title slip of a print is in the picture's upper corner: here, in the tile left empty beside the title. */
+  .label {
+    top: 0;
+    right: auto;
+    left: 100%;
+    font-size: max(var(--text-ui-label), 1.04cqw);
+  }
+
+  .title {
+    font-size: 5.5cqw;
+  }
+
+  .title:lang(ja) {
+    font-size: 6.7cqw;
+  }
+
+  .lead {
+    max-width: none;
+    margin-top: 1.5cqw;
+    font-size: clamp(1rem, 1.25cqw, 1.5rem);
+  }
+
+  .lead:lang(ja) {
+    max-width: none;
+    font-size: clamp(0.9375rem, 1.2cqw, 1.5rem);
+  }
+
+  /* The two stand side by side at every width there is, in Japanese too. */
+  .button {
+    min-height: max(3rem, 3.2cqw);
+    padding-inline: clamp(1rem, 1.35cqw, 1.75rem);
+    font-size: clamp(0.9375rem, 1.18cqw, 1.375rem);
+  }
+
+  /* Three to a row, and every other row a tile further along. */
+  .person:nth-child(6n + 4) {
+    grid-column: 1 / span 2;
+  }
+
+  .person:nth-child(6n + 5) {
+    grid-column: 3 / span 2;
+  }
+
+  .person:nth-child(6n) {
+    grid-column: 5 / span 2;
+  }
+
+  .person:nth-child(6n + 1) {
+    grid-column: 2 / span 2;
+  }
+
+  .person:nth-child(6n + 2) {
+    grid-column: 4 / span 2;
+  }
+
+  .person:nth-child(6n + 3) {
+    grid-column: 6 / span 2;
+  }
+
+  /* But in the first row, which has room beside the title for one alone. */
+  .person:first-child {
+    grid-column: 5 / span 2;
+  }
+
+  .said {
+    padding: 0.8cqw 0.9cqw 0.8cqw 1.05cqw;
+  }
+
+  .name {
+    font-size: max(0.9375rem, 1.2cqw);
+  }
+
+  .did {
+    font-size: max(0.8125rem, 0.98cqw);
+  }
+
+  .did:lang(ja) {
+    font-size: max(0.78rem, 0.92cqw);
+  }
+
+  .sent {
+    font-size: max(0.78rem, 0.88cqw);
+  }
+
+  .listed {
+    padding-block: 1.4cqw 1.8cqw;
+    font-size: max(0.8125rem, 0.95cqw);
+  }
+
+  /* As tall as its field is wide of it (`BESIDE_FIELD`), and taller where the words are. */
+  .places {
+    display: grid;
+    grid-template-columns: 60cqw minmax(0, 1fr);
+    min-height: 47cqw;
+  }
+
+  .place {
+    padding: 0;
+  }
+
+  .github {
+    padding: 6cqw 18cqw 4cqw var(--gutter);
+  }
+
+  .discord {
+    padding: 20.5cqw var(--gutter) 5cqw 0;
+  }
+
+  .heading {
+    font-size: 5cqw;
+  }
+
+  .words {
+    font-size: clamp(1.0625rem, 1.45cqw, 1.4375rem);
+  }
+
+  .words:lang(ja) {
+    font-size: clamp(1rem, 1.3cqw, 1.3125rem);
+  }
+}

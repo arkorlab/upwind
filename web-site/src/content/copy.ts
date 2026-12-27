@@ -30,6 +30,7 @@ export interface Copy {
   readonly nav: {
     readonly skipToContent: string;
     readonly docs: string;
+    readonly community: string;
     readonly repository: string;
     /** Said after the repository's name, with `{count}` where the number goes. */
     readonly stars: string;

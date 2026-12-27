@@ -4,15 +4,16 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { installNamedHosts } from '../../src/named-hosts.ts';
+import { installNamedHosts, isLookedUp } from '../../src/named-hosts.ts';
 
 /** What a name server says of `_mongodb._tcp.cluster0.example.net`, with a dot at each name's end. */
 const ANSWERS: Readonly<Record<string, readonly string[]>> = {
+  AAAA: ['2001:DB8:0:0:0:0:0:1'],
   SRV: ['0 5 27017 node1.example.net.', '0 5 27017 node2.example.net.', '0 0 0 .'],
   TXT: ['"authSource=admin&replicaSet=set."'],
 };
 
-const TYPES: Readonly<Record<string, number>> = { SRV: 33, TXT: 16 };
+const TYPES: Readonly<Record<string, number>> = { AAAA: 28, SRV: 33, TXT: 16 };
 
 const SERVICE = '_mongodb._tcp.cluster0.example.net';
 
@@ -72,5 +73,13 @@ describe('the servers a client looks up', () => {
     await expect(promisify(dns.resolve)(SERVICE, 'TXT')).resolves.toStrictEqual([
       ['authSource=admin&replicaSet=set.'],
     ]);
+  });
+
+  it('are known by their addresses, however one is written', async () => {
+    await dns.promises.resolve6('node2.example.net');
+
+    expect(isLookedUp('node2.example.net', '2001:db8::1')).toBe(true);
+    expect(isLookedUp('node2.example.net', '2001:db8::2')).toBe(false);
+    expect(isLookedUp('node3.example.net', '2001:db8::1')).toBe(false);
   });
 });

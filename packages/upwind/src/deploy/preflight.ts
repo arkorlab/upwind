@@ -14,7 +14,7 @@ import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 
 import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
-import { cronProblems } from './crons.ts';
+import { cronProblems, cronSecretProblem } from './crons.ts';
 import { isHostBound, reservedNames } from './env.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
 import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
@@ -283,8 +283,9 @@ async function wrongAtRuntime(bundleDir: string, bundle: DeploymentBundle): Prom
 /**
  * What may be wrong at runtime, where only the project's code knows whether it is: a sign-in with
  * no secret in the environment, which is right where the project's auth configuration names its
- * own; and cron jobs sent with no secret, which is right where their routes check none. An empty
- * value is no secret, as the auth package and Vercel read it.
+ * own; and cron jobs sent with no secret, or with one a header does not carry as it is written,
+ * which is right where their routes check none. An empty value is no secret, as the auth package
+ * and Vercel read it.
  */
 function mayBeWrong(input: CheckInput, bundle: DeploymentBundle): string[] {
   const warnings: string[] = [];
@@ -295,10 +296,15 @@ function mayBeWrong(input: CheckInput, bundle: DeploymentBundle): string[] {
       `the project signs users in, and none of ${AUTH_SECRETS.join(', ')} is among the secrets with a value; unless its auth configuration names its secret itself, sign-in will refuse to answer — name one in deploy.secrets or an --env-file`,
     );
   }
-  if ((bundle.crons?.length ?? 0) > 0 && (input.secrets.get(CRON_SECRET) ?? '') === '') {
-    warnings.push(
-      `the project declares cron jobs, and ${CRON_SECRET} is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name ${CRON_SECRET} in deploy.secrets`,
-    );
+  if ((bundle.crons?.length ?? 0) > 0) {
+    const secret = input.secrets.get(CRON_SECRET) ?? '';
+    const problem =
+      secret === ''
+        ? `the project declares cron jobs, and ${CRON_SECRET} is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name ${CRON_SECRET} in deploy.secrets`
+        : cronSecretProblem(secret);
+    if (problem !== undefined) {
+      warnings.push(problem);
+    }
   }
   return warnings;
 }

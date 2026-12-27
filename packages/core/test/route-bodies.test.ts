@@ -250,8 +250,8 @@ describe('host delivery of a complete route body', () => {
         app: { ...input.app, functions: { 'app-2': 'documents', 'app-3': 'images' } },
         filesystemPages: [own],
         dynamicRoutes: [{ sourceRegex: '^/docs/([^/]+?)$', route: '/docs/[slug]' }],
-        gates: { [document]: 'document-access', [body]: 'body-access' },
-        gatedPathnames: { [document]: document, [body]: body },
+        gates: { [own]: 'page-access' },
+        gatedPathnames: { [own]: own },
       });
       const asked = request(manifest, NAVIGATION, '/docs/a%2Fb');
       const isDocument = winner === 'document';
@@ -267,7 +267,7 @@ describe('host delivery of a complete route body', () => {
         document: isDocument ? document : undefined,
         body: isDocument ? undefined : body,
         function: isDocument ? 'app-2' : 'app-3',
-        gate: { route: own, name: isDocument ? 'document-access' : 'body-access' },
+        gate: { route: own, name: 'page-access' },
       });
     },
   );
@@ -282,8 +282,8 @@ describe('host delivery of a complete route body', () => {
       exactPathnames: [own],
       filesystemPages: [own],
       dynamicRoutes: [{ sourceRegex: '^/docs/([^/]+?)$', route: '/docs/[slug]' }],
-      gates: { [own]: 'page-access', [member]: 'body-access' },
-      gatedPathnames: { [own]: own, [member]: member },
+      gates: { [own]: 'page-access' },
+      gatedPathnames: { [own]: own },
     });
     const asked = request(manifest, NAVIGATION, '/docs/a%2Fb');
 

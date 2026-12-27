@@ -28,6 +28,11 @@ const PROJECTION_CONCURRENCY = 8;
 const META_TAG_REVISION = 'tags_projected_revision';
 const META_RETIRED_TAG_REVISION = 'tags_deleted_revision';
 
+/** The revision up to which KV has the record of every tag that has a row (`projectPermanentTags`). */
+export function tagsProjectedThrough(sql: SqlStorage): number {
+  return Number(readMeta(sql, META_TAG_REVISION) ?? '0');
+}
+
 interface TagProjectionDeps {
   readonly sql: SqlStorage;
   readonly scopeId: string;

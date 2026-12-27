@@ -81,7 +81,7 @@ export function isVfsName(logical: string): boolean {
 }
 
 /** Whether the package manifest at `manifest` gives its package the name `name`. */
-export function isPackageNamed(manifest: string, name: string): boolean {
+function isPackageNamed(manifest: string, name: string): boolean {
   const identity: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
   return (
     typeof identity === 'object' &&

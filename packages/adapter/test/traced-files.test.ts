@@ -277,7 +277,7 @@ describe('explicit declaration data traces', () => {
     );
   });
 
-  it('rejects package symlinks escaping the project and mismatched package identities', async () => {
+  it('rejects package symlinks escaping the project', async () => {
     const outside = await declarationPackage(root, 'typescript', '5.9.2', {
       'lib/lib.d.ts': 'outside',
     });
@@ -285,20 +285,29 @@ describe('explicit declaration data traces', () => {
     const assets = { 'node_modules/typescript/lib/lib.d.ts': outside.files['lib/lib.d.ts']! };
 
     expect(() => tracedFiles([{ assets }], project, dist)).toThrow('declaration');
+  });
 
-    await rm(path.join(project, 'node_modules', 'typescript'));
-    const other = await declarationPackage(project, 'different', '1.0.0', {
-      'lib/lib.d.ts': 'wrong package',
-    });
-    await aliasPackage(project, 'typescript', other.root);
+  it('holds a package under the directory it is installed in, whatever its manifest says', async () => {
+    const names = [
+      // An npm alias, `"zod-v3": "npm:zod@^3"`, and a client Prisma generates.
+      'node_modules/zod-v3/index.d.cts',
+      'node_modules/@acme/zod/index.d.ts',
+      'node_modules/.prisma/client/index.d.ts',
+    ];
+    const assets: Record<string, string> = {};
+    for (const name of names) {
+      const file = path.join(project, name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(path.join(path.dirname(file), 'package.json'), '{"name":"zod"}');
+      await writeFile(file, 'export {};');
+      assets[name] = file;
+    }
 
-    expect(() => {
-      return tracedFiles(
-        [{ assets: { 'node_modules/typescript/lib/lib.d.ts': other.files['lib/lib.d.ts']! } }],
-        project,
-        dist,
-      );
-    }).toThrow('declaration');
+    expect(tracedFiles([{ assets }], project, dist)).toStrictEqual(
+      names
+        .map((name) => ({ name, filePath: path.join(project, name) }))
+        .toSorted((a, b) => a.name.localeCompare(b.name)),
+    );
   });
 
   it('rejects a declaration symlink leaving its legitimate package inside the project', async () => {

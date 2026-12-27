@@ -196,7 +196,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   });
 
   const bound = await listen(server, options.port, options.hostname ?? '127.0.0.1');
-  using localAuth = attestLocalAuth(bound);
+  using localAuth = attestLocalAuth(bound, options.hostname);
   devSession.address = displayAddress(options.hostname, bound.port);
   // The supervisor is told, so that a restart lands on this port rather than on another one the kernel
   // picks for a `--port 0` run, or on a port that has since been taken by something else. `connected`

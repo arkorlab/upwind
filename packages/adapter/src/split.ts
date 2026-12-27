@@ -21,7 +21,7 @@ import {
   type PlanUnit,
 } from './plan.ts';
 import { codeModules } from './source-maps.ts';
-import { tracedFiles } from './traced-files.ts';
+import { type Build, filesReadBy } from './stray-declarations.ts';
 
 /**
  * Splitting an application's routes across app Functions: when to, on what budgets, and what each
@@ -101,7 +101,7 @@ export interface BasePart {
 }
 
 /** What the planner is handed, beyond the routes and the budgets. */
-export interface SplitInput {
+export interface SplitInput extends Build {
   readonly routes: readonly RouteCode[];
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -117,9 +117,6 @@ export interface SplitInput {
   readonly every: ReadonlySet<string>;
   /** What every Function carries besides its routes. */
   readonly base: readonly BasePart[];
-  readonly projectDir: string;
-  readonly repoRoot?: string | undefined;
-  readonly distDir: string;
   readonly budget: PlanBudget;
   readonly reservedFunctions?: number | undefined;
 }
@@ -315,17 +312,12 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
       weights.items.set(`w:${module}`, { bytes, code: true });
     }
   }
-  const read = tracedFiles(
-    [{ assets: route.assets }],
-    input.projectDir,
-    input.distDir,
-    input.repoRoot,
-  );
+  const read = filesReadBy([{ assets: route.assets }], input);
   const traced = new Set(Object.values(route.assets).map((file) => path.resolve(file)));
   const ofPackages = input.single.packageFiles.filter(({ filePath }) =>
     traced.has(path.resolve(filePath)),
   );
-  for (const file of [read, ofPackages].flat()) {
+  for (const file of [read.files, ofPackages].flat()) {
     const name = `f:${file.name}`;
     pieces.push(name);
     const bytes = weights.data.get(file.name) ?? (await sizeOf(file.filePath));

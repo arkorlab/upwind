@@ -24,12 +24,13 @@ const REFUSED_NAMES = 'workerd-autogate-starttls-reject-expected-server-hostname
 
 /**
  * The Worker connects to a server as the clients of databases and mail servers do, and answers what
- * came of it. Its name server knows one name, as an address of this machine.
+ * came of it. Its name server knows one name, as two addresses of this machine.
  */
 const WORKER = `
 import dns from 'node:dns';
 import net from 'node:net';
 import tls from 'node:tls';
+import { promisify } from 'node:util';
 import { installNamedHosts } from './named-hosts.ts';
 import { installTlsConnections } from './tls-connections.ts';
 
@@ -40,7 +41,7 @@ globalThis.fetch = async () =>
   Response.json({
     Status: 0,
     Question: [{ name: 'localhost', type: 1 }],
-    Answer: [{ name: 'localhost', type: 1, TTL: 60, data: '127.0.0.1' }],
+    Answer: ['127.0.0.1', '127.0.0.2'].map((data) => ({ name: 'localhost', type: 1, TTL: 60, data })),
   });
 
 /** What the server says first, and what is told of its certificate; or why it says nothing. */
@@ -59,20 +60,28 @@ async function outcome(connect) {
 }
 
 /** Turns the connection to TLS once the server has said that it does. */
-async function turned(port, options, host = 'localhost') {
+async function turned(port, options, to = { host: 'localhost' }) {
   const { servername } = options;
-  const socket = net.connect({ host, port, servername });
+  const socket = net.connect({ ...to, port, servername });
   return await new Promise((resolve) => {
     socket.once('data', () => resolve(outcome(() => tls.connect({ ...options, socket }))));
   });
 }
 
-/** The address the application is told for the server, where it looks the name up itself. */
+/** The addresses the application is told for the server, where it looks the name up itself. */
 async function lookedUp() {
-  const [address] = await new Promise((resolve, reject) => {
+  return await new Promise((resolve, reject) => {
     dns.resolve4('localhost', (error, addresses) => (error ? reject(error) : resolve(addresses)));
   });
-  return address;
+}
+
+/** A \`lookup\` that has looked them up before, and tells of them a while after it is asked. */
+async function knowing() {
+  const addresses = await lookedUp();
+  return (_name, { all }, answer) => {
+    const found = addresses.map((address) => ({ address, family: 4 }));
+    setImmediate(() => (all ? answer(null, found) : answer(null, addresses[0], 4)));
+  };
 }
 
 const checkServerIdentity = () => undefined;
@@ -117,29 +126,55 @@ const ROUTES = {
   '/turned': (port) =>
     turned(port, { servername: 'localhost', rejectUnauthorized: false, checkServerIdentity }),
   '/turned-unnamed': (port) => turned(port, {}),
-  /** As nodemailer does, whichever way the server of the mail encrypts. */
+  /** As nodemailer does for a server of one address, whichever way the server encrypts. */
   '/looked-up': async (port) => {
-    const host = await lookedUp();
+    const [host] = await lookedUp();
     return await outcome(() => tls.connect({ host, port, servername: 'localhost' }));
   },
-  '/turned-looked-up': async (port) =>
-    await turned(port, { servername: 'localhost' }, await lookedUp()),
-  /** The same, by a \`lookup\` of its own that has the address, as nodemailer 11 has one. */
-  '/looked-up-before': async (port) => {
-    const address = await lookedUp();
-    const lookup = (_name, _options, answer) => answer(null, [{ address, family: 4 }]);
+  '/turned-looked-up': async (port) => {
+    const [host] = await lookedUp();
+    return await turned(port, { servername: 'localhost' }, { host });
+  },
+  '/promised': () => promisify(dns.lookup)('localhost', { family: 4 }),
+  /** As it does for one of several, which it has a \`lookup\` of its own tell of. */
+  '/known': async (port) => {
+    const lookup = await knowing();
     return await outcome(() =>
       tls.connect({ host: 'localhost', port, servername: 'localhost', lookup }),
     );
   },
-  /** One that says no, once it has asked. */
+  '/turned-known': async (port) => {
+    const lookup = await knowing();
+    return await turned(port, { servername: 'localhost' }, { host: 'localhost', lookup });
+  },
+  /** As a client does that leaves it to Node.js to name the server. */
+  '/known-unnamed': async (port) => {
+    const lookup = await knowing();
+    return await outcome(() => tls.connect({ host: 'localhost', port, lookup }));
+  },
+  /** One that says no, of an address it was told as well. */
   '/screened': async (port) => {
-    await lookedUp();
+    const [address] = await lookedUp();
     const lookup = (name, _options, answer) =>
-      setTimeout(() => answer(new Error('not to ' + name)));
+      setTimeout(() => answer(new Error('not to ' + name), address, 4));
     return await outcome(() =>
       tls.connect({ host: 'localhost', port, servername: 'localhost', lookup }),
     );
+  },
+  /** One that knows of none. */
+  '/lost': (port) => {
+    const lookup = (_name, _options, answer) => setTimeout(() => answer(null, []));
+    return outcome(() => tls.connect({ host: 'localhost', port, lookup }));
+  },
+  /** Given up before the address is there. */
+  '/given-up': async (port) => {
+    const asked = Promise.withResolvers();
+    const lookup = (_name, _options, answer) => asked.resolve(answer);
+    const socket = net.connect({ host: 'localhost', port, lookup });
+    const given = outcome(() => socket.destroy(new Error('given up')));
+    const answer = await asked.promise;
+    answer(null, '127.0.0.1', 4);
+    return { ...(await given), isClosed: socket.destroyed };
   },
   /** As Node.js asks one: for every address there is, and for one where a family is named. */
   '/listed': (port) => {
@@ -153,7 +188,7 @@ const ROUTES = {
   },
   /** One server of many, whichever name it shows a certificate for. */
   '/another-address': (port) =>
-    outcome(() => tls.connect({ host: '127.0.0.2', port, servername: 'localhost' })),
+    outcome(() => tls.connect({ host: '127.0.0.3', port, servername: 'localhost' })),
 };
 
 export default {
@@ -271,7 +306,14 @@ describe('a TLS connection made with node:tls', () => {
     return await response.json();
   }
 
-  it.each(['/unchecked', '/pinned-for-another', '/positional', '/looked-up', '/looked-up-before'])(
+  it.each([
+    '/unchecked',
+    '/pinned-for-another',
+    '/positional',
+    '/looked-up',
+    '/known',
+    '/known-unnamed',
+  ])(
     'is made to a server with a certificate that is taken, and to no other: %s',
     async (pathname) => {
       await expect(outcome(pathname, 'trusted')).resolves.toStrictEqual(CONNECTED);
@@ -279,7 +321,7 @@ describe('a TLS connection made with node:tls', () => {
     },
   );
 
-  it.each(['/turned', '/turned-unnamed', '/turned-looked-up'])(
+  it.each(['/turned', '/turned-unnamed', '/turned-looked-up', '/turned-known'])(
     'is made of a connection to such a server, and of no other: %s',
     async (pathname) => {
       await expect(outcome(pathname, 'turning')).resolves.toStrictEqual(CONNECTED);
@@ -296,9 +338,24 @@ describe('a TLS connection made with node:tls', () => {
     },
   );
 
-  it('is refused where a lookup of the application refuses the server', async () => {
+  it('has the address looked up for it with its family, also where a promise tells of it', async () => {
+    await expect(outcome('/promised', 'trusted')).resolves.toStrictEqual({
+      address: '127.0.0.1',
+      family: 4,
+    });
+  });
+
+  it('is refused where a lookup of the application refuses the server, or finds none', async () => {
     await expect(outcome('/screened', 'trusted')).resolves.toStrictEqual({
       refused: 'not to localhost',
+    });
+    await expect(outcome('/lost', 'trusted')).resolves.toStrictEqual(REFUSED);
+  });
+
+  it('is not made any more once it is given up, whatever the lookup tells then', async () => {
+    await expect(outcome('/given-up', 'trusted')).resolves.toStrictEqual({
+      refused: 'given up',
+      isClosed: true,
     });
   });
 

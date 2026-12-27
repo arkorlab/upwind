@@ -179,7 +179,7 @@ From a new empty directory outside this project, so that npm does not read the p
    /.upwind/
    ```
 
-   `.arkor/` is rewritten by every build. `.upwind/` holds your local D1, KV and R2 data and a development auth secret; no deployment reads it. Neither belongs in git.
+   `.arkor/` is rewritten by every build. `.upwind/` holds your local D1, KV and R2 data and a development auth secret; no deployment reads it. Neither belongs in git, and Tailwind CSS would [take the words in them for class names](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses).
 
 5. Run the dev server
 

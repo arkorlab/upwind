@@ -27,6 +27,7 @@ import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import { FUNCTION_BANNER } from './patches/index.ts';
 import { carriesMaps, codeModules, functionSourceMaps, sourcemapOutput } from './source-maps.ts';
+import { carriedFiles } from './stray-declarations.ts';
 import type { TracedFile } from './traced-files.ts';
 import { type CarriedWasm, type WasmCollector, wasmModuleName } from './wasm.ts';
 
@@ -281,6 +282,11 @@ async function dataModules(
   );
 }
 
+/** The source of one bundle, as the audit reads it. */
+export function sourceOf(blobStore: BlobStore, bundle: CodeBundle): string {
+  return bundle.modules.map(({ blob }) => blobStore.text(blob)).join('\n');
+}
+
 /** Bundle a Function's code and register its modules as blobs. */
 async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<FunctionCode> {
   const { blobStore } = input;
@@ -314,16 +320,6 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     wasm: input.wasm,
     traces: input.entryTraces ?? [],
   });
-  // What the application reads there is among its own files already, a declaration say.
-  const read = new Set(input.files.map((file) => file.name));
-  const found = packageFiles(
-    input.entryTraces ?? [],
-    new Set([app.named, linked?.named ?? []].flatMap((each) => [...each])),
-    { projectDir: input.projectDir, paths: buildPaths(input.projectDir, distDir) },
-  );
-  const beside = found.files.filter((file) => !read.has(file.name));
-  const files = await dataModules(input, [...input.files, ...beside]);
-  const native = bothUses(app.native, linked?.native);
   const registered = async (
     module: string,
     bundle: { readonly outFile: string; readonly trace: BundleTrace },
@@ -331,13 +327,32 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     const blob = await blobStore.putFile(bundle.outFile, contentTypeFor(bundle.outFile));
     return { modules: [{ name: module, type: 'commonjs', blob }], trace: bundle.trace };
   };
-  return {
+  const bundles = {
     app: await registered(names.app, app),
     edge: edge === undefined ? undefined : await registered(names.edge, edge),
     linked:
       linked === undefined
         ? undefined
         : { modules: await linkedModules(blobStore, linked), trace: linked.trace },
+  };
+  const own = carriedFiles(
+    input,
+    Object.values(bundles).flatMap((bundle) =>
+      bundle === undefined ? [] : [sourceOf(blobStore, bundle)],
+    ),
+  );
+  // A file that the application reads as well is among its own already.
+  const read = new Set(own.map((file) => file.name));
+  const found = packageFiles(
+    input.entryTraces ?? [],
+    new Set([app.named, linked?.named ?? []].flatMap((each) => [...each])),
+    { projectDir: input.projectDir, paths: buildPaths(input.projectDir, distDir) },
+  );
+  const beside = found.files.filter((file) => !read.has(file.name));
+  const files = await dataModules(input, [...own, ...beside]);
+  const native = bothUses(app.native, linked?.native);
+  return {
+    ...bundles,
     native,
     files,
     packageFiles: beside,
@@ -368,8 +383,8 @@ const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_TH
 /**
  * What tells the code of one Function of a build from another's: its routes, by the ids of their
  * traces, and every field of its input that is not named above, so that one added later is in it.
- * What JSON leaves out, a `Map` and a `Set` of the patches' context, is read out of the chunks, which
- * it does not.
+ * What JSON leaves out says no more: a `Map` and a `Set` of the patches' context are read out of the
+ * chunks, which it does not, and the strays (`FilesRead`) out of the traces of those routes.
  */
 function codeKey(input: BuildFunctionInput): string {
   const fields = Object.entries(input).filter(([field]) => !NOT_IN_THE_KEY.has(field));
@@ -388,9 +403,4 @@ export async function functionCode(
   const code = input.bundled.get(key) ?? bundleCode(input, workDir);
   input.bundled.set(key, code);
   return code;
-}
-
-/** The source of one bundle, as the audit reads it. */
-export function sourceOf(blobStore: BlobStore, bundle: CodeBundle): string {
-  return bundle.modules.map(({ blob }) => blobStore.text(blob)).join('\n');
 }

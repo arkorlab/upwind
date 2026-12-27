@@ -71,6 +71,7 @@ Next.js では、エクスポートしたファイルの名前は `out/` 内の�
 - **ルートのドキュメント**はどちらも `out/index.html` で、`/` で配信します。`basePath` があれば、末尾のスラッシュの有無のうちリダイレクト先になる方で配信します。
 - **`trailingSlash` を有効にしない場合、サブディレクトリーの `index.html` はディレクトリーのインデックスではありません**。末尾のセグメントが文字どおり `index` というルートなので、そのまま残ります。
 - **HTML 以外のファイル**（`_next/static`、RSC ペイロード、`public/` のファイル）はすべて元の名前のままです。
+- **`public/` のファイルのうち、ファイル名自体がドットで始まるものは除外します** :badge[次のリリース]{tone="next"}。`next build` は `out/` にコピーしますが、`public/.env` は配信されません。`public/.well-known/security.txt` は配信されます。これは[どのアプリでも同じです](/docs/concepts/build-output#staticfiles)。
 
 ### 無期限にキャッシュされるファイル
 

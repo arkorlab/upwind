@@ -51,6 +51,27 @@ async function origin(request: IncomingMessage, response: ServerResponse): Promi
   );
 }
 
+/** An origin that answers with no more than `first`, and never ends: only its client can. */
+async function heldOrigin(first?: string): Promise<{
+  readonly server: Server;
+  readonly target: URL;
+  readonly asked: Promise<undefined>;
+  readonly left: Promise<undefined>;
+}> {
+  const asked = Promise.withResolvers<undefined>();
+  const left = Promise.withResolvers<undefined>();
+  const server = createServer((request, response) => {
+    response.once('close', () => {
+      left.resolve(undefined);
+    });
+    request.resume();
+    if (first !== undefined) response.write(first);
+    asked.resolve(undefined);
+  });
+  const target = new URL(`http://127.0.0.1:${await listen(server)}/target`);
+  return { server, target, asked: asked.promise, left: left.promise };
+}
+
 describe('external rewrites over real Node HTTP', () => {
   it.each([
     { method: 'GET', body: undefined, expectedBody: '' },
@@ -140,6 +161,54 @@ describe('external rewrites over real Node HTTP', () => {
       }
     },
   );
+
+  // Left to run, it kept the origin working for nobody, and its answer had nowhere to go.
+  describe('a client that leaves', () => {
+    // A mutation's as well, as `next start` ends the request it proxies.
+    it.each([{ method: 'GET' }, { method: 'POST', body: 'uploaded' }])(
+      'ends the $method it had an origin asked',
+      async (init) => {
+        const held = await heldOrigin();
+        const client = new AbortController();
+        try {
+          const answer = externalRewrite(
+            new Request('https://incoming.example/source', { ...init, signal: client.signal }),
+            held.target,
+          );
+          await held.asked;
+          client.abort(new Error('client disconnected'));
+
+          await expect(held.left).resolves.toBeUndefined();
+          // Nobody is there to read it, and nothing is said to have failed.
+          expect((await answer).status).toBe(502);
+        } finally {
+          await close(held.server);
+        }
+      },
+    );
+
+    it('ends the answer it was being sent', async () => {
+      const held = await heldOrigin('the first of it');
+      const client = new AbortController();
+      const gone = new Error('client disconnected');
+      try {
+        const answer = await externalRewrite(
+          new Request('https://incoming.example/source', { signal: client.signal }),
+          held.target,
+        );
+        const reader = answer.body?.getReader();
+
+        expect(new TextDecoder().decode((await reader?.read())?.value)).toBe('the first of it');
+
+        client.abort(gone);
+
+        await expect(reader?.read()).rejects.toBe(gone);
+        await expect(held.left).resolves.toBeUndefined();
+      } finally {
+        await close(held.server);
+      }
+    });
+  });
 
   it('requests an identity byte range and preserves its offsets and bytes', async () => {
     let encoding: string | undefined;

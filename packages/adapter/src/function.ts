@@ -59,6 +59,7 @@ import type { PrerenderedEntries } from './prerendered-entries.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { codeModules, type SourceMapsOption } from './source-maps.ts';
+import type { FilesRead } from './stray-declarations.ts';
 import type { TracedFile } from './traced-files.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource } from './wasm.ts';
 
@@ -102,7 +103,7 @@ export interface EntryModule {
  */
 export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
-export interface BuildFunctionInput {
+export interface BuildFunctionInput extends FilesRead {
   readonly goRoutes?: boolean | undefined;
   readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
@@ -145,8 +146,6 @@ export interface BuildFunctionInput {
   readonly requireBundleBlobReader?: boolean | undefined;
   /** Blobs to ship inside the Function (prerendered bodies and postponed states). */
   readonly blobs: readonly { sha256: string; bytes: Uint8Array }[];
-  /** The files the entries read through `node:fs`, at their paths in the project (`traced-files.ts`). */
-  readonly files: readonly TracedFile[];
   readonly blobStore: BlobStore;
   /**
    * Carry a map from this Function's bundle back to the sources it was built from; `'project'`, to
