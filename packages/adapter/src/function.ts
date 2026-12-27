@@ -12,7 +12,7 @@ import {
 } from '@stayingupwind/core/bundle';
 
 import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
-import { buildCache } from './build-cache.ts';
+import { buildCache, COMPILED_FILES } from './build-cache.ts';
 import {
   auditTracedFiles,
   AuditError,
@@ -354,7 +354,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   const size: FunctionWeight =
     input.deferSizeAudit === true || bytes > MAX_FUNCTION_BYTES
       ? { bytes }
-      : await functionSize(input.outDir, modules);
+      : await functionSize(input.outDir, modules, buildCache(distDir, COMPILED_FILES));
   const dependencies: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
     ...(edge !== undefined && {
