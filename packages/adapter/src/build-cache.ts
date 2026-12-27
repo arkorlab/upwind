@@ -126,14 +126,15 @@ function isEntry(value: unknown): value is Entry {
 }
 
 /**
- * The adapter as it runs: the bytes of every file beside this one. A release changes them, and so
- * does a rebuild of a checkout, which no version number tells apart.
+ * The adapter as it runs: the bytes of every file beside this one and below. A release changes them,
+ * and so does a rebuild of a checkout, or an edit of the sources one runs from, with the patches in
+ * a directory of their own: none of which a version number tells apart.
  */
 function adapterCode(): string {
   const directory = import.meta.dirname;
-  const files = readdirSync(directory, { withFileTypes: true })
+  const files = readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((each) => each.isFile())
-    .map((each) => each.name)
+    .map((each) => path.relative(directory, path.join(each.parentPath, each.name)))
     .toSorted((first, second) => first.localeCompare(second, 'en'));
   const hash = createHash('sha256');
   for (const file of files) {

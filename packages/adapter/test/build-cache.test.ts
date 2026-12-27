@@ -147,6 +147,32 @@ describe('what a build keeps for the next', () => {
     await expect(readdir(missing)).rejects.toThrow('ENOENT');
   });
 
+  it('answers afresh once the code of the adapter changed, below its directory too', async () => {
+    buildCache(distDir).remember('question', ['input'], () => 'of the code before');
+    // As it runs from its sources, which keep the patches in a directory of their own.
+    const edited = path.join(import.meta.dirname, '..', 'src', 'patches', 'index.ts');
+    vi.resetModules();
+    vi.doMock(import('node:fs'), async (original) => {
+      const actual = await original();
+      return {
+        ...actual,
+        readFileSync: ((file: string) => {
+          return file === edited
+            ? `${actual.readFileSync(file, 'utf8')}// edited`
+            : actual.readFileSync(file);
+        }) as unknown as typeof actual.readFileSync,
+      };
+    });
+    try {
+      const { buildCache: changed } = await import('../src/build-cache.ts');
+
+      expect(changed(distDir).remember('question', ['input'], () => 'fresh')).toBe('fresh');
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
+  });
+
   it('answers all the same where the code of the adapter cannot be read', async () => {
     // A file only another user reads, beside the adapter's own: the key says which adapter it is.
     vi.resetModules();
