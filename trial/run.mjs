@@ -5,9 +5,10 @@
  *
  *   node trial/run.mjs <work dir>
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const here = import.meta.dirname;
@@ -38,6 +39,13 @@ function step(name, body) {
   try { said = String(body() ?? ''); } catch (error) { ok = false; said = String(error?.stack ?? error); }
   console.log(said); console.log('::endgroup::');
   console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${said.split('\n')[0]}`);
+  results.push({ name, ok, said: said.split('\n')[0] });
+}
+
+async function stepAsync(name, body) {
+  let ok = true; let said = '';
+  try { said = String(await body()); } catch (error) { ok = false; said = String(error?.stack ?? error); }
+  console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${said}`);
   results.push({ name, ok, said: said.split('\n')[0] });
 }
 
@@ -124,7 +132,34 @@ step('the checkout as it was', () => { writeFileSync(path.join(app, 'units/packa
 const node = { UPWIND_BUILD_TARGET: 'node' };
 step('Node.js: first build', () => { rmSync(path.join(app, '.next'), { recursive: true, force: true }); return build(app, node); });
 step('Node.js: after an edit', () => { edit(app); return build(app, node); });
-step('Node.js: its answers', () => { const done = must(run('node', [path.join(root, 'benchmarks/large-app/src/check.ts'), app, '--out', path.join(work, 'check'), '--command', 'upwind start'], root, node), 'the check'); return done.text.trim().split('\n').at(-1); });
+await stepAsync('Node.js: its answers', async () => {
+  // The harness's own check starts servers as Linux and macOS do.
+  const { readOptions } = await import(pathToFileURL(path.join(root, 'benchmarks/large-app/src/generate.ts')).href);
+  const { routesOf } = await import(pathToFileURL(path.join(root, 'benchmarks/large-app/src/app.ts')).href);
+  const routes = routesOf(await readOptions(app));
+  const port = 4391;
+  const server = spawn(path.join(app, 'node_modules', '.bin', windows ? 'upwind.CMD' : 'upwind'), ['start', '--port', String(port)], { cwd: app, env: { ...base, ...node, PORT: String(port) }, shell: windows, detached: !windows });
+  let log = ''; for (const stream of [server.stdout, server.stderr]) stream.on('data', (chunk) => { log += chunk; });
+  try {
+    const url = `http://127.0.0.1:${port}`;
+    for (let i = 0; ; i += 1) { try { if ((await fetch(url)).ok) break; } catch {} if (i > 150) throw new Error(`no answer: ${log}`); await delay(200); }
+    let asked = 0; const wrong = [];
+    for (const { name, kind } of routes.answering) {
+      const { answer } = await import(pathToFileURL(path.join(app, 'lib', name, 'answer.js')).href);
+      for (const n of [1, 7, 4242]) {
+        const response = await fetch(kind === 'page' ? `${url}/${name}` : `${url}/api/${name}?n=${n}`, { headers: { 'x-n': String(n) } });
+        const text = await response.text(); asked += 1;
+        const given = (kind === 'page' ? /data-answer="(\d+)"/u : /"answer":(\d+)/u).exec(text)?.[1];
+        if (response.status !== 200 || given !== String(answer(n))) wrong.push(`${name} ${n}: ${response.status} ${given}`);
+      }
+    }
+    for (const page of routes.prerendered) { const text = await (await fetch(`${url}/${page}`)).text(); asked += 1; if (!text.includes(`data-page="${page}"`)) wrong.push(page); }
+    if (wrong.length > 0) throw new Error(`${wrong.length} of ${asked} wrong: ${wrong.join('; ')}\n${log}`);
+    return `${asked} of ${asked} responses right`;
+  } finally {
+    if (windows) spawnSync('taskkill', ['/PID', String(server.pid), '/T', '/F']); else process.kill(-server.pid, 'SIGTERM');
+  }
+});
 
 console.log('\n== what came of it on', process.platform, process.arch, process.version);
 for (const { name, ok, said: text } of results) console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${text.slice(0, 400)}`);
