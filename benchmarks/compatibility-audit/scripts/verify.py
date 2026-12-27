@@ -52,6 +52,8 @@ def check(folder,prefix):
     for t in located:
         r=records[t['adapter']][t['id']]
         assert (r['run'],r['job'])==(t['run'],t['job'])
+        if t['first_kind']=='deploy-script':
+            assert r['status']=='blocked', (r['id'],r['adapter'])
     groups=json.loads((folder/'root-causes.json').read_text())
     assert Counter((t['adapter'],t['group'],t['code']) for t in cases if t['code'])==Counter({(g['adapter'],g['id'],g['code']):g['affected_cases'] for g in groups})
     assert sum(t['code']=='14' for t in cases)==len(table(folder,'unresolved-cases.csv'))

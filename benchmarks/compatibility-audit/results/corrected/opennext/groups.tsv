@@ -1,0 +1,47 @@
+suite	phase	code	group	error	name
+test/e2e/404-page-custom-error/404-page-custom-error.test.ts	build	14	ON-DEV	Could not resolve ./dev/next-dev-server	.*
+test/e2e/app-dir/app-esm-js/index.test.ts	build	14	ON-DEV	Could not resolve ./dev/next-dev-server	.*
+test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/app-middleware/app-middleware.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/app-static/app-static.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/app/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/app/useReportWebVitals.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/edge-runtime-node-compatibility/edge-runtime-node-compatibility.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/edge-x-middleware-set-cookie/edge-x-middleware-set-cookie.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/metadata-dynamic-routes/index.test.ts	build	12	ON-RSC	Could not resolve react-server-dom-webpack/client	.*
+test/e2e/app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/rsc-basic/rsc-basic-external-browser-runtime.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/rsc-basic/rsc-basic-react-experimental.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts	startup	08	ON-PORT	Wrangler could not bind a loopback port. This application did not reach its assertion.	.*
+test/e2e/app-dir/treeshake-client/treeshake-client.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/app-dir/treeshake-mw/mw.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts	build	14	ON-SIBLING	Could not resolve sibling-	.*
+test/e2e/app-dir/turbopack-tree-shaking-chunkgroup/turbopack-tree-shaking-chunkgroup.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/app-dir/use-cache-output-export/use-cache-output-export.test.ts	build	14	ON-STANDALONE	ENOENT .next/standalone/.next	.*
+test/e2e/edge-api-endpoints-can-receive-body/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/edge-async-local-storage/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/edge-can-use-wasm-files/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/edge-compiler-can-import-blob-assets/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/edge-pages-support/edge-document.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/edge-pages-support/index.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/edge-runtime-pages-api-route/edge-runtime-pages-api-route.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/edge-runtime-uses-edge-light-import-specifier-for-packages/edge-runtime-uses-edge-light-import-specifier-for-packages.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/esm-externals/esm-externals.test.ts	build	14	ON-EXTERNALS	Could not resolve fail	.*
+test/e2e/import-conditions/import-conditions.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/middleware-general/test/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/middleware-general/test/node-runtime.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/middleware-request-header-overrides/test/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/middleware-src-node/middleware-src-node.test.ts	build	14	ON-STANDALONE	ENOENT .next/standalone/.next	.*
+test/e2e/middleware-src/middleware-src.test.ts	build	14	ON-STANDALONE	ENOENT .next/standalone/.next	.*
+test/e2e/module-layer/module-layer.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/next-image-new/loader-config-edge-runtime/loader-config-edge-runtime.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/og-api/index.test.ts	build	14	ON-OG	ENOENT copying .next/server/edge/assets/Geist-Regular	.*
+test/e2e/react-current-version/react-current-version.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/react-version/react-version.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/streaming-ssr-edge/streaming-ssr-edge.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/streaming-ssr/index.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/styled-jsx-dynamic/index.test.ts	build	14	ON-STYLED	Could not resolve styled-jsx/style.js	.*
+test/e2e/switchable-runtime/index.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/turbopack-tree-shaking-pages/turbopack-tree-shaking-pages.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/twoslash/index.test.ts	build	14	ON-TWOSLASH	Could not resolve typescript-	.*
+test/e2e/typescript/typescript.test.ts	build	14	ON-DEV	Could not resolve ./dev/next-dev-server	.*

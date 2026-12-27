@@ -538,7 +538,7 @@
       "tests": "test/e2e/app-dir/import-meta-glob-monorepo/import-meta-glob-monorepo.test.ts test/e2e/app-dir/non-root-project-monorepo/non-root-project-monorepo.test.ts test/e2e/app-dir/nx-handling/nx-handling.test.ts test/e2e/app-dir/upward-distdir/upward-distdir.test.ts test/e2e/relay-graphql-swc-multi-project/relay-graphql-swc-multi-project.test.ts"
     },
     "remediation": "Resolve the declared nested app and output directories at build and preview.",
-    "after": "Independent HTTP and targeted 52060014227 in results/nested.csv.",
+    "after": "Initial 8/12 in 52060014227 (results/nested.csv) and the remaining Nx 4/4 after split build in 52062085872 (results/nx.csv).",
     "confidence": "medium",
     "uncertainty": "Local observation or scope only. Does not establish production impact or a count of defects.",
     "phases": {

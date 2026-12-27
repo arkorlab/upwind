@@ -1,0 +1,39 @@
+suite	phase	code	group	error
+test/e2e/app-dir/cached-navigations-sync-io/cached-navigations-sync-io.partial-prefetching.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation from vinext/dist/shims/cache.js
+test/e2e/app-dir/cached-navigations-sync-io/cached-navigations-sync-io.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation from vinext/dist/shims/cache.js
+test/e2e/app-dir/conflicting-page-segments/conflicting-page-segments.test.ts	expected	04	vinext-parallel-message	Expected two parallel pages, received two routes that resolve to the same path
+test/e2e/app-dir/import-meta-glob-text-type/import-meta-glob-text-type.test.ts	build	10	vinext-glob-text	PARSE_ERROR Invalid Character in text asset
+test/e2e/app-dir/metadata-invalid-image-file/metadata-invalid-image-file.test.ts	expected	04	vinext-favicon-message	Expected Processing image failed, received Failed to read metadata image dimensions
+test/e2e/app-dir/next-font/next-font.test.ts	build	11	vinext-font-path	Rolldown failed to resolve import font2_roboto-mono-regular.woff2
+test/e2e/app-dir/nx-handling/nx-handling.test.ts	build	03	vinext-nx-peers	react-dom/server does not provide an export named renderToReadableStream (React 19.0.0)
+test/e2e/app-dir/proxy-and-middleware-conflict/proxy-and-middleware-conflict.test.ts	expected	04	vinext-proxy-conflict	Expected rejection, test passed
+test/e2e/app-dir/proxy-missing-export/proxy-missing-export.test.ts	expected	04	vinext-proxy-message	Proxy is missing expected function export name, diagnostic differed
+test/e2e/app-dir/proxy-with-middleware/proxy-with-middleware.test.ts	expected	04	vinext-proxy-conflict	Expected rejection, test passed
+test/e2e/app-dir/scss/npm-import-bad/npm-import-bad.test.ts	expected	04	vinext-scss-message	Expected Can't resolve, received ENOENT nprogress/nprogress.css
+test/e2e/app-dir/scss/npm-import-tilde/npm-import-tilde.test.ts	build	10	vinext-tilde-alias	ENOENT ~nprogress/nprogress.css
+test/e2e/app-dir/scss/webpack-error/webpack-error.test.ts	expected	04	vinext-sass-message	Expected ./styles/global.scss, received Preprocessor dependency sass-embedded not found
+test/e2e/app-dir/segment-cache/cached-navigations/cached-navigations-partial-prefetching.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation and prefetch from vinext/dist/shims/cache.js
+test/e2e/app-dir/segment-cache/dynamic-on-hover/dynamic-on-hover.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation from vinext/dist/shims/cache.js
+test/e2e/app-dir/segment-cache/prefetch-app-shell/prefetch-app-shell.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation and prefetch from vinext/dist/shims/cache.js
+test/e2e/app-dir/segment-cache/prefetch-fallback-static/prefetch-fallback-static.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation from vinext/dist/shims/cache.js
+test/e2e/app-dir/segment-cache/prefetch-runtime/prefetch-runtime.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT prefetch from vinext/dist/shims/cache.js
+test/e2e/app-dir/segment-cache/prefetch-static-shell/prefetch-static-shell.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation and prefetch from vinext/dist/shims/cache.js
+test/e2e/app-dir/static-to-partial-rsc/static-to-partial-rsc.test.ts	build	11	vinext-cache-stages	MISSING_EXPORT navigation and prefetch from vinext/dist/shims/cache.js
+test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts	build	14	vinext-additional-roots	Cannot resolve next/dist/shared/lib/router/utils/format-url from linked package
+test/e2e/app-dir/turbopack-postcss-multiple-configs/turbopack-postcss-multiple-configs.test.ts	build	14	vinext-local-postcss	ReferenceError module is not defined in ES module scope
+test/e2e/app-dir/turbopack-resolve-alias-false/turbopack-resolve-alias-false.test.ts	build	10	vinext-false-alias	Rolldown failed to resolve import some-lib
+test/e2e/app-dir/webpack-loader-fs/webpack-loader-fs.test.ts	build	10	vinext-loader-fs	PARSE_ERROR expected semicolon in untransformed source
+test/e2e/app-dir/webpack-loader-import-module/webpack-loader-import-module.test.ts	build	10	vinext-loader-import	MISSING_EXPORT sharedValue from app/file.test-file.ts
+test/e2e/app-dir/webpack-loader-module-type/webpack-loader-module-type.test.ts	build	10	vinext-loader-module	PARSE_ERROR expected semicolon in untransformed source
+test/e2e/app-dir/webpack-loader-resolve/webpack-loader-resolve.test.ts	startup	10	vinext-loader-resolve	Cannot read properties of undefined (reading 'slice') in test-file-loader.js:5 (this.resourceQuery)
+test/e2e/app-dir/webpack-loader-resource-query/webpack-loader-resource-query.test.js	build	10	vinext-loader-query	PARSE_ERROR Invalid Character # in MDX
+test/e2e/babel/index.test.ts	build	14	vinext-babel-flow	PARSE_ERROR Flow is not supported
+test/e2e/conflicting-public-file-page/conflicting-public-file-page.test.ts	expected	04	vinext-conflict-public	Expected rejection, test passed
+test/e2e/dynamic-optional-routing/dynamic-optional-routing.test.ts	mixed	14	vinext-optional-routing	Received promise resolved instead of rejected when param is not explicitly defined
+test/e2e/esm-externals/esm-externals.test.ts	build	14	vinext-esm-externals	Rolldown failed to resolve import fail in app-esm-package1/correct.mjs
+test/e2e/import-assertion/import-assertion.test.ts	build	14	vinext-extensionless-json	PARSE_ERROR expected semicolon at data:2:8
+test/e2e/import-attributes/import-attributes.test.ts	build	14	vinext-extensionless-json	PARSE_ERROR expected semicolon at data:2:8
+test/e2e/import-meta-env/import-meta-env.test.ts	build	14	vinext-import-meta-env	Rolldown failed to resolve import this-server-only-package-does-not-exist
+test/e2e/module-ids/module-ids.test.ts	build	04	vinext-empty-module-ids	MISSING_EXPORT foo from module-with-long-name.js, two empty non-mode tests
+test/e2e/script-loader/partytown-missing.test.ts	expected	04	vinext-partytown-message	Missing Partytown package rejected, installation diagnostic differed
+test/e2e/turbopack-import-with-type/index.test.ts	build	14	vinext-import-type	MISSING_EXPORT default from app/api/some.js

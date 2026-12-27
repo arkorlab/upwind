@@ -29,7 +29,7 @@ FIX = {
     'ON-RESUME-LIMIT':('Respect the runtime output bound. Do not silently reduce the input limit.', '25mb diagnostic met 7/7 in five sweeps. See reproductions/opennext/POSTPONED.md for the differing limits.'),
     'ON-RSC':('Isolate the ImageResponse cache branch with the resolved cacheComponents flag.', 'Diagnostic define only. Bundling succeeded in the Node-only reduction. This does not establish that 21 blocked bodies would pass. See reproductions/opennext/FOLLOWUP.md.'),
     'ON-PAGES-FALLBACK':('Fix the AWS seed transformation of fallback:true Pages routes upstream.', 'Diagnostic single copied entry only. Five 500s became five 200s. No change to the comparison.'),
-    'ON-PATH':('Resolve the declared nested app and output directories at build and preview.', 'Independent HTTP and targeted 52060014227 in results/nested.csv.'),
+    'ON-PATH':('Resolve the declared nested app and output directories at build and preview.', 'Initial 8/12 in 52060014227 (results/nested.csv) and the remaining Nx 4/4 after split build in 52062085872 (results/nx.csv).'),
     'ON-TYPES':('Use explicit .mjs config outside TypeScript inputs.', '7/7 passed in 52055572662.'),
     'ON-ASSETS':('Route static requests through the Worker first.', '9/9 passed in 52055572662.'),
     'reserved-error':('Apply the v16.5.3 gate to every adapter.', 'Fixed scoring in 950af844. See corrected/changes.csv.'),

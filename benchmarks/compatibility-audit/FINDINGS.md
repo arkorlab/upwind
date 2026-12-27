@@ -8,7 +8,7 @@ Withdraw the comparative scorecard. Keep dated raw results in technical document
 | ------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Same 4,905 non-pending registrations                                            | SUPPORTED                     | The historical tuples and multiplicities agree. The three executions had different sets of assertions that actually ran.    |
 | Upwind 4,786 passed and 0 failed as a compatibility result                      | MISLEADING                    | Reconstructable as an old CI verdict only. Includes a failed 404 body, force-passes, placeholders and different exclusions. |
-| OpenNext 1,109 failures as a compatibility result                               | MISLEADING                    | Includes 557 build blockages, a missed inversion, and at least 16 failures that cleared in configuration controls.          |
+| OpenNext 1,109 failures as a compatibility result                               | MISLEADING                    | Includes 557 build blockages, a missed inversion, and 28 failures that cleared in configuration controls.                   |
 | vinext 1,147 failures as a compatibility result                                 | MISLEADING                    | Includes a known preview environment omission, private build conventions and 175 cases blocked in hooks.                    |
 | Historical CI counts when explicitly labeled and accompanied by the corrections | SUPPORTED_WITH_QUALIFICATIONS | Reconciled against the archived ZIPs. Never convert them to a product defect or compatibility rate.                         |
 | Upwind supports the tested Cache Components example                             | SUPPORTED_WITH_QUALIFICATIONS | Local checks on this application.                                                                                           |
@@ -31,20 +31,22 @@ These grades cover the meaning of the claims, including variants of the wording 
 
 ## Suggested public comparison
 
-| Historical local observation, December 25–26 2026 | Upwind 0.9.0 | OpenNext 1.21.2     | vinext 1.4.9  |
-| ------------------------------------------------- | ------------ | ------------------- | ------------- |
-| Raw Jest passed / failed                          | 4,776 / 129  | 3,713 / 1,192       | 3,670 / 1,235 |
-| Pending                                           | 6,161        | 6,161               | 6,161         |
-| Shell before both delayed markers                 | Yes          | Yes with 25mb limit | Yes           |
-| Runtime tag change observed                       | Yes          | Yes                 | Yes           |
-| Shell tag change observed in ~20 seconds          | Yes          | No with 25mb limit  | Yes           |
+| Matched local observations, December 27 2026 | Upwind 0.9.0 | OpenNext 1.21.2     | vinext 1.4.9  |
+| -------------------------------------------- | ------------ | ------------------- | ------------- |
+| Raw Jest passed / failed                     | 4,777 / 128  | 3,766 / 1,139       | 3,707 / 1,198 |
+| Pending                                      | 6,161        | 6,161               | 6,161         |
+| Shell before both delayed markers            | Yes          | Yes with 25mb limit | Yes           |
+| Runtime tag change observed                  | Yes          | Yes                 | Yes           |
+| Shell tag change observed in ~20 seconds     | Yes          | No with 25mb limit  | Yes           |
+
+The first two rows are the matched deployment runs. The last three rows concern the separate cache fixture with six trials per target. See [the full deployment table](results/corrected/TABLES.md) and [the cache results](reproductions/build/ci/README.md). The exact older counts remain in [the historical table](results/TABLES.md).
 
 ### English
 
-We ran the same Next.js 16.5.3 deployment test registrations on local workerd. These are historical Jest results from a prepared checkout. Failed rows include blocked builds and expected failures whose bodies passed. Passed rows include placeholders and failed bodies. We found mistakes in our setup and scoring, including one that gave Upwind credit for a failed 404 assertion. We have withdrawn the zero-failure claim. The cache checks cover one example. Please see the audit before drawing conclusions about a particular application.
+We ran the same Next.js 16.5.3 deployment test registrations on local workerd. These are raw Jest results from the same corrected harness. The products use different workerd releases. The runs blocked 4, 539 and 174 cases respectively before their assertions. Failed rows include blocked builds and expected failures whose bodies passed. Passed rows include placeholders and failed bodies. We found mistakes in our setup and scoring, including one that gave Upwind credit for a failed 404 assertion. We have withdrawn the zero-failure claim. The cache checks cover one example. Please see the audit before drawing conclusions about a particular application.
 
 ### 日本語
 
-Next.js 16.5.3 のデプロイ用テストを、同じ登録ケースでローカルの workerd 上で実行しました。表は準備処理を加えた当時の Jest 記録です。失敗にはビルドで止まったケースや、期待失敗の指定により本体が成功しても失敗と記録されたケースが含まれます。成功にも空のテストや本体の失敗が含まれます。Upwind の 404 検査を誤って成功とした点を含め、当方の設定と判定に誤りがありました。「失敗 0 件」を撤回します。キャッシュの検証はサンプルアプリ 1 本に限られます。利用予定のアプリで何が動くかを判断する際には、監査結果もご覧ください。
+Next.js 16.5.3 のデプロイ用テストを、同じ登録ケースでローカルの workerd 上で実行しました。表は修正した共通ハーネスによる Jest の記録です。製品間で workerd のバージョンが異なります。検査に到達しなかったのは順に4、539、174件です。失敗にはビルドで止まったケースや、期待失敗の指定により本体が成功しても失敗と記録されたケースが含まれます。成功にも空のテストや本体の失敗が含まれます。Upwind の 404 検査を誤って成功とした点を含め、当方の設定と判定に誤りがありました。「失敗 0 件」を撤回します。キャッシュの検証はサンプルアプリ 1 本に限られます。利用予定のアプリで何が動くかを判断する際には、監査結果もご覧ください。
 
-Use the detailed [English](../../web-site/src/content/docs/resources/comparison.md) and [Japanese](../../web-site/src/content/docs/ja/resources/comparison.md) text for build times. Keep the two dates, different build endpoints and OpenNext override adjacent to the numbers. Omit numeric rankings from the landing page.
+Use the detailed [English](../../web-site/src/content/docs/resources/comparison.md) and [Japanese](../../web-site/src/content/docs/ja/resources/comparison.md) text for build times. Keep the historical and rerun dates, different build endpoints and OpenNext override adjacent to the numbers. The landing page should identify the table as raw results and avoid any rankings. The old OpenNext median of 9.048057 s rounds directly to 9.0 s at one decimal, or 9.05 s at two. The previously displayed 9.1 s is misleading.

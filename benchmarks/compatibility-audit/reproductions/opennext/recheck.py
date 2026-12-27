@@ -97,6 +97,10 @@ for i in range(1, total + 1):
             registered = Counter(r["fullName"] for r in result["cases"])
             raw = {r["fullName"] for r in result["cases"] if r["status"] == "failed"}
             block = log.partition("❌ " + suite + " output")[2].split("end of " + suite + " output")[0]
+            # Runner summaries can be spliced into Jest output, even inside "Custom".
+            # Join only the exact two-line interruption for the file being read.
+            block = block.replace(
+                f"{suite} failed due to Error: failed with code: 1\n{suite} failed to pass within 0 retries\n", "")
             diagnostics = defaultdict(list)
             # A Next build prints an indented "●  (SSG)" legend before its final diagnostics.
             for entry in re.split(r"^  ● ", block, flags=re.M)[1:]:

@@ -1,0 +1,79 @@
+{
+  "opennext": {
+    "changes_by_signal": {
+      "ON-ASSETS | fail -> pass": 9,
+      "ON-BROWSER | fail -> pass": 6,
+      "ON-PATH | fail -> pass": 12,
+      "ON-PORT | pass -> fail": 1,
+      "ON-TYPES | fail -> pass": 7,
+      "cyclic-exif-in-miniflares-images | pass -> set-aside": 2,
+      "reserved-error | fail -> pass": 1,
+      "unresolved | fail -> pass": 25,
+      "unresolved | pass -> fail": 3
+    },
+    "original_to_corrected": {
+      "fail -> fail": 1049,
+      "fail -> pass": 60,
+      "pass -> fail": 4,
+      "pass -> pass": 3709,
+      "pass -> set-aside": 2,
+      "set-aside -> set-aside": 81
+    },
+    "through_intermediate": {
+      "fail -> fail -> fail": 1049,
+      "fail -> fail -> pass": 12,
+      "fail -> pass -> pass": 48,
+      "pass -> fail -> fail": 3,
+      "pass -> fail -> pass": 16,
+      "pass -> pass -> fail": 1,
+      "pass -> pass -> pass": 3693,
+      "pass -> set-aside -> set-aside": 2,
+      "set-aside -> set-aside -> set-aside": 81
+    }
+  },
+  "upwind": {
+    "changes_by_signal": {
+      "cyclic-exif-in-miniflares-images | set-aside -> pass": 1,
+      "reserved-error | pass -> fail": 1
+    },
+    "original_to_corrected": {
+      "pass -> fail": 1,
+      "pass -> pass": 4785,
+      "set-aside -> pass": 1,
+      "set-aside -> set-aside": 118
+    },
+    "through_intermediate": {
+      "pass -> fail -> fail": 1,
+      "pass -> pass -> pass": 4785,
+      "set-aside -> pass -> pass": 1,
+      "set-aside -> set-aside -> set-aside": 118
+    }
+  },
+  "vinext": {
+    "changes_by_signal": {
+      "form-prefetch | fail -> pass": 1,
+      "reserved-error | fail -> pass": 1,
+      "unresolved | fail -> pass": 1,
+      "unresolved | pass -> fail": 3,
+      "vinext-http-prerender | fail -> pass": 37,
+      "vinext-preview-id | fail -> pass": 1
+    },
+    "original_to_corrected": {
+      "fail -> fail": 1106,
+      "fail -> pass": 41,
+      "pass -> fail": 3,
+      "pass -> pass": 3671,
+      "set-aside -> set-aside": 84
+    },
+    "through_intermediate": {
+      "fail -> fail -> fail": 1105,
+      "fail -> fail -> pass": 38,
+      "fail -> pass -> fail": 1,
+      "fail -> pass -> pass": 3,
+      "pass -> fail -> fail": 2,
+      "pass -> pass -> fail": 1,
+      "pass -> pass -> pass": 3671,
+      "set-aside -> set-aside -> set-aside": 84
+    }
+  }
+}

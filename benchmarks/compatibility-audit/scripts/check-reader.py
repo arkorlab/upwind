@@ -61,4 +61,8 @@ with tempfile.TemporaryDirectory() as tmp:
         '  ● a › ctest/foo.test.ts failed due to Error: failed with code: 1\n'
         'test/foo.test.ts failed to pass within 0 retries\nd\n    Error\n')
     require(set(messages(sample))=={('test/foo.test.ts','a b '),('test/foo.test.ts','a cd')},'interleaving')
+    sample.write_text('FAIL test/foo.test.ts\n  ● a › b\n'
+        '    Custest/foo.test.ts failed due to Error: failed with code: 1\n'
+        'test/foo.test.ts failed to pass within 0 retries\ntom deploy script failed: Node\n')
+    require(messages(sample)['test/foo.test.ts','a b']==[(2,'Custom deploy script failed: Node')],'failure interruption')
     print('clean archive accepted, six corruptions rejected, title parsing passed')

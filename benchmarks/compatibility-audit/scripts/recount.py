@@ -50,7 +50,18 @@ def messages(path):
                 title = title.removesuffix(suffix) + lines[j+1]
                 j += 2
             name = title.replace(' › ', ' ')
-            body = ' '.join(x.strip() for x in lines[j:j+6] if x.strip())[:180]
+            # The same insertion can interrupt the first word of the failure.
+            # Preserve the original heading line as the physical evidence reference.
+            parts=[]
+            while j<len(lines) and len(parts)<6:
+                part=lines[j]
+                if (part.endswith(suffix) and j+2<len(lines) and
+                        lines[j+1]==f'{suite} failed to pass within 0 retries'):
+                    part=part.removesuffix(suffix)+lines[j+2]
+                    j+=2
+                parts.append(part)
+                j+=1
+            body = ' '.join(x.strip() for x in parts if x.strip())[:180]
             found[suite, name].append((i+1, body))
     return found
 

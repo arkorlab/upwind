@@ -18,8 +18,8 @@ python3 scripts/check-reader.py "$D"
 # Also repeat the optional static screen from the tracked case matrix.
 python3 scripts/screen.py "$N"
 python3 scripts/classify.py "$D"
-python3 scripts/metrics.py
 python3 reproductions/assertions/inspect_failures.py "$D" "$N" results/case-matrix.csv reproductions/assertions/locations.csv
+python3 scripts/metrics.py
 bash scripts/fetch.sh "$D" 52054735622 52054715992 52054707038 52055515912 52055525033 52055533423 52055540853 52055547400 52055572662 52060014227 52062085872
 python3 scripts/probes.py "$D"
 bash scripts/fetch.sh "$D" 52056088517 52056093602 52056102054

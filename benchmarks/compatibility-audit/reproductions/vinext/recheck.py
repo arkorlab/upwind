@@ -127,7 +127,14 @@ def main(run, upstream, out):
             rule = rules.get(suite)
             reasons = SIGNALS.get(rule["group"].removeprefix("vinext-")) if rule else None
             failed = any(item["suite"] == suite for item in verdict["unexplained"])
-            if rule and not failed and rule["error"].endswith("test passed"):
+            if (rule and rule["group"]=="vinext-esm-externals" and phase=="build" and
+                    'Rolldown failed to resolve import "fail"' in logs.get(suite,'') and
+                    'app-esm-package1/correct.mjs' in logs[suite]):
+                # Both synthetic packages deliberately import "fail" behind an impossible branch.
+                # Preserve which module was reported first. The cause of resolution remains open.
+                groups[suite]=[suite, "build", "14", rule["group"],
+                               "Rolldown failed to resolve import fail in app-esm-package1/correct.mjs"]
+            elif rule and not failed and rule["error"].endswith("test passed"):
                 groups[suite] = list(rule.values())
             elif (reasons and matching(logs.get(suite, ""), reasons)
                   and (rule["phase"] not in ("build", "startup")
