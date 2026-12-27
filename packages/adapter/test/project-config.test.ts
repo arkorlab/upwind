@@ -518,12 +518,59 @@ export default { crons: [{ path, schedule: '0 5 * * *' }] };
     });
   });
 
-  it('is read as CommonJS where it is written as CommonJS', async () => {
-    const dir = await projectDir({
-      'package.json': '{"name":"shop"}',
-      'upwind.config.ts': `const path: string = '/api/cron';
+  it.each([
+    [
+      'has a comment above it',
+      `/**
+ * What \`upwind deploy\` reads. Not \`module.exports\`:
+ */
+export default { crons: [{ path: '/api/cron' as string, schedule: '0 5 * * *' }] };
+`,
+    ],
+    [
+      'is an export list’s',
+      `const config = { crons: [{ path: '/api/cron' as string, schedule: '0 5 * * *' }] };
+export { config as default };
+`,
+    ],
+  ])('is an ES module where its default export %s', async (_, source) => {
+    for (const manifest of ['{"name":"shop"}', '{"name":"shop","type":"commonjs"}']) {
+      const dir = await projectDir({ 'package.json': manifest, 'upwind.config.ts': source });
+
+      await expect(readByNode(dir)).resolves.toStrictEqual({
+        config: { file: 'upwind.config.ts', crons: [CRON] },
+        said: '',
+      });
+    }
+  });
+
+  it.each([
+    [
+      'it is written as CommonJS',
+      `const path: string = '/api/cron';
 module.exports = { crons: [{ path, schedule: '0 5 * * *' }] };
 `,
+    ],
+    [
+      'only a comment of it has a default export',
+      `/*
+export default { crons: [] };
+*/
+module.exports = { crons: [{ path: '/api/cron' as string, schedule: '0 5 * * *' }] };
+`,
+    ],
+    [
+      'only a text of it has a default export',
+      `const example: string = \`
+export default { crons: [] };
+\`;
+module.exports = { crons: example === '' ? [] : [{ path: '/api/cron', schedule: '0 5 * * *' }] };
+`,
+    ],
+  ])('is read as CommonJS where %s', async (_, source) => {
+    const dir = await projectDir({
+      'package.json': '{"name":"shop"}',
+      'upwind.config.ts': source,
     });
 
     await expect(readByNode(dir)).resolves.toStrictEqual({

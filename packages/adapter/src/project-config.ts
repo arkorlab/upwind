@@ -388,8 +388,36 @@ function parseJsonFile(file: string, source: string, jsonc: boolean): unknown {
   return value;
 }
 
-/** What makes a config an ES module, whatever its package says: a default export in that syntax. */
+/** A line that begins a default export, in the syntax of an ES module. */
 const DEFAULT_EXPORT = /^[\t ]*export[\t ]+default\b/mu;
+/** What may hold such a line as text: a block comment, or a template. */
+const HOLDS_LINES = /\/\*|`/u;
+
+/** Whether an export is the default, by itself (`export default`) or of a list (`as default`). */
+function isDefault(exported: { readonly kind: string; readonly name: string | null }): boolean {
+  return exported.kind === 'Default' || exported.name === 'default';
+}
+
+/**
+ * Whether the config is written as an ES module: whether it has a default export in that syntax.
+ *
+ * A line that begins one says so, unless a comment or a template opens above it and may hold the
+ * line as text: an example left in a comment made an ES module of a config that ends in
+ * `module.exports`, and the build stopped. There, and where no line begins one, because the export
+ * may be a list's, the config is parsed. The others are not: the parser takes 6 ms to load, and each
+ * render worker of a build reads the config.
+ */
+async function isEsModule(absolute: string): Promise<boolean> {
+  const source = await readFile(absolute, 'utf8');
+  const line = DEFAULT_EXPORT.exec(source);
+  if (line !== null && !HOLDS_LINES.test(source.slice(0, line.index))) {
+    return true;
+  }
+  const { parseSync } = await import('oxc-parser');
+  return parseSync(absolute, source)
+    .module.staticExports.flatMap(({ entries }) => entries)
+    .some(({ exportName, isType }) => !isType && isDefault(exportName));
+}
 
 /**
  * Import the config as the ES module its `export default` says it is.
@@ -404,10 +432,7 @@ async function importConfig(absolute: string): Promise<{ readonly default?: unkn
   const { href } = pathToFileURL(absolute);
   const load = async (): Promise<{ readonly default?: unknown }> =>
     (await import(href)) as { readonly default?: unknown };
-  if (
-    process.versions['bun'] !== undefined ||
-    !DEFAULT_EXPORT.test(await readFile(absolute, 'utf8'))
-  ) {
+  if (process.versions['bun'] !== undefined || !(await isEsModule(absolute))) {
     return load();
   }
   // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Every release of Node 24 has the synchronous hooks.
