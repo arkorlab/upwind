@@ -289,7 +289,7 @@ export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
 ```
 
 - **PostgreSQL で使う場合**は、`provider` を `postgresql` にし、アダプターには `@prisma/adapter-pg` の `new PrismaPg({ connectionString: process.env.DATABASE_URL })` を渡します。クライアントはモジュールスコープに置いたままで動きます。[接続はリクエストごとに用意され](#postgresql)、対話型トランザクションも使えます。
-- **この行がないと、ビルドは成功しても、クエリーがすべて失敗します。** エラーは `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` です。Prisma の Node.js 用クライアントは実行中に WebAssembly をコンパイルしますが、Workers はこれを拒否します。以前からある `prisma-client-js` ジェネレーターも同じなので、`prisma-client` に変更してください。
+- **この行がないと、0.9.0 ではビルドは成功しても、クエリーがすべて失敗します。** エラーは `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` です。Prisma の Node.js 用クライアントは実行中に WebAssembly をコンパイルしますが、Workers はこれを拒否します。以前からある `prisma-client-js` ジェネレーターも同じなので、`prisma-client` に変更してください。:badge[次のリリース]{tone="next"} どちらのクライアントも[そのまま動く](/docs/develop/runtimes#packages-with-their-own-webassembly)ので、この行は不要です。
 - **D1 では、Prisma のトランザクションを使えません。** Prisma は警告を出し、`$transaction` やネストした書き込みのクエリーを 1 つずつ実行します。まとめて反映したい書き込みには [`db.batch()`](#batch-statements) を使ってください。
 - **Prisma 8** を PostgreSQL で使う場合、この行は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
 - **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、この行を外してください。

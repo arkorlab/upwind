@@ -136,6 +136,7 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 | `./paas/go-proxy`  | Go プロキシーのバインディング `UPWIND_GO_PROXY` と、それをホストする Function の判定                                 |
 | `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、リクエスト先の Function を指定するヘッダー                      |
 | `./source-archive` | コンパクトなソースマップと一緒に保存する元のソース                                                                   |
+| `./embedded-wasm`  | :badge[次のリリース]{tone="next"} パッケージのコードから取り出した WebAssembly の代わりに置くデータ                  |
 
 ## 非公開パッケージ
 

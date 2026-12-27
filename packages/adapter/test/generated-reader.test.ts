@@ -24,7 +24,6 @@ function plugin(required: boolean, hostModule: string | undefined = HOST): Plugi
   return generatedModulesPlugin({
     modules: { app: 'app.cjs', edge: 'edge.cjs' },
     edge: false,
-    wasm: false,
     cacheHostModule: hostModule,
     requireBundleBlobReader: required,
   });
