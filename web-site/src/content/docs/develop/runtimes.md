@@ -177,8 +177,8 @@ The classification is strict. It recognizes direct `.node` loads, `process.dlope
 [`ssh2`](https://github.com/mscdex/ssh2) runs on Workers as it is, and so do packages that connect through it, such as `ssh2-sftp-client` and `node-ssh`. Its two native addons only make it faster, and the build leaves them out, whether or not your package manager compiled them.
 
 - **Open a connection in the request that uses it.** It closes with that request, so a client kept at module scope fails in the next one.
-- **The server needs a public address.** Cloudflare [refuses private ones, and its own](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting).
-- **Not available:** ssh2's `Server`, which listens; a running SSH agent (`agent`); and ChaCha20-Poly1305 and ML-KEM, which ssh2 does not find on Workers. A connection agrees on another cipher and key exchange.
+- **The server needs a public address.** Cloudflare [refuses private ones, and its own](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting). For a server on a private network, [build for Node.js](/docs/deploy/node) and run the app where it can reach that network.
+- **Not available:** ssh2's `Server`, which listens; a running SSH agent (`agent`); and ChaCha20-Poly1305 and ML-KEM, which ssh2 does not find on Workers. A connection agrees on another cipher and key exchange, and fails where the server allows no other: `Handshake failed: no matching C->S cipher`, or `no matching key exchange algorithm`.
 - **Releases:** `ssh2` 1.x and 2.x.
 - **`ssh2` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`. List it in `serverExternalPackages` yourself for `next dev` and the Node.js target, as Next.js cannot build a compiled addon into its output. With pnpm and `next build --webpack`, add `ssh2` to your own dependencies where only a package of yours, such as `node-ssh`, uses it.
 
