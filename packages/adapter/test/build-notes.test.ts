@@ -20,6 +20,7 @@ describe('what the adapter tells the command that runs a build', () => {
   beforeEach(async () => {
     work.dir = await mkdtemp(path.join(tmpdir(), 'upwind-notes-'));
     vi.stubEnv(UPWIND_BUILD_NOTES_ENV, file());
+    vi.stubEnv('UPWIND_BUILD_BEGUN', '');
   });
 
   afterEach(async () => {
@@ -35,13 +36,24 @@ describe('what the adapter tells the command that runs a build', () => {
     await mkdir(path.join(distDir, cache), { recursive: true });
     beginBuild({ experimental } as BuildConfig, work.dir);
     // As before Next.js 16.3, or where the application turned it off.
-    beginBuild({ experimental: {} } as BuildConfig, work.dir);
+    beginBuild({ distDir: 'dist', experimental: {} } as BuildConfig, work.dir);
 
     await expect(notes()).resolves.toStrictEqual([
       { distDir: path.join(work.dir, 'out', 'next'), caches: [] },
       { distDir, caches: [cache] },
-      { distDir },
+      { distDir: path.join(work.dir, 'dist') },
     ]);
+  });
+
+  it('is what was there as the build began, for the processes that read the configuration later', async () => {
+    const experimental = { turbopackFileSystemCacheForBuild: true };
+    const distDir = path.join(work.dir, '.next');
+    beginBuild({ experimental } as BuildConfig, work.dir);
+    // Of this build itself.
+    await mkdir(path.join(distDir, 'cache/turbopack/v16.5.3-975316f4'), { recursive: true });
+    beginBuild({ experimental } as BuildConfig, work.dir);
+
+    await expect(notes()).resolves.toStrictEqual([{ distDir, caches: [] }]);
   });
 
   it('is not where a static export puts the finished site', async () => {

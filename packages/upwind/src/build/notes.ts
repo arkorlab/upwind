@@ -24,16 +24,12 @@ export interface NotesFile {
   readonly take: () => AdapterNotes;
 }
 
-/**
- * The notes of a file, a JSON object to a line. Of two that tell the same thing the first is right:
- * each process of a build that reads the configuration has the adapter begin anew, and the first of
- * them did before anything was built.
- */
+/** The notes of a file, a JSON object to a line. */
 function notesIn(text: string): AdapterNotes {
   let notes: AdapterNotes = {};
   for (const line of text.split('\n')) {
     try {
-      notes = { ...(JSON.parse(line) as AdapterNotes), ...notes };
+      notes = { ...notes, ...(JSON.parse(line) as AdapterNotes) };
     } catch {
       // The end of the file, or a line cut off as the build was.
     }

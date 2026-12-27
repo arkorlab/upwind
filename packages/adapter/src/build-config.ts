@@ -104,11 +104,19 @@ function buildDirOf(config: BuildConfig, projectDir: string): string {
 }
 
 /**
+ * Where the build that has begun is written, for the processes it starts: each of them reads the
+ * configuration as well, and what is done once for a build has been done by the first.
+ */
+const BEGUN_ENV = 'UPWIND_BUILD_BEGUN';
+
+/**
  * What comes before everything else of a production build. A build in the served `public/` is refused
  * before it empties the directory and writes to it.
  */
 export function beginBuild(config: BuildConfig, projectDir: string): void {
   const distDir = buildDirOf(config, projectDir);
   refusePublicDistDir(projectDir, distDir);
+  if (process.env[BEGUN_ENV] === distDir) return;
+  process.env[BEGUN_ENV] = distDir;
   noteStart(config, distDir);
 }
