@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { BuildOptions, Built } from './adapter.ts';
-import { applicationEnv, install, run } from './run.ts';
+import { applicationEnv, install, NO_NEXT_ADAPTER, run } from './run.ts';
 
 /**
  * Next.js with no adapter: the application's own `next build`, served by `next start` on Node.js. Not
@@ -60,7 +60,7 @@ export function builtProject(appDir: string): { readonly dir: string; readonly b
 
 /** The application's own build, `prebuild` and `postbuild` included, as the hook runs it for upwind. */
 export async function buildNext(appDir: string, { deadline }: BuildOptions): Promise<Built> {
-  const options = { cwd: appDir, env: applicationEnv(), deadline };
+  const options = { cwd: appDir, env: applicationEnv(NO_NEXT_ADAPTER), deadline };
   await install(options);
   const { scripts } = JSON.parse(readFileSync(path.join(appDir, 'package.json'), 'utf8')) as {
     readonly scripts?: Readonly<Record<string, unknown>>;

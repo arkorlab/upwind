@@ -12,7 +12,7 @@ import {
 import { NO_TOKEN, PLACEHOLDER_ACCOUNT } from './client.ts';
 import { adapterFile, depend, pinned, readManifest, writeManifest } from './manifest.ts';
 import { packageOf, projectOf } from './project.ts';
-import { applicationEnv, install, run, type Variables } from './run.ts';
+import { applicationEnv, install, NO_NEXT_ADAPTER, run, type Variables } from './run.ts';
 
 /**
  * OpenNext's Cloudflare adapter, as its documentation sets a project up: its own build around the
@@ -164,7 +164,7 @@ async function build(
   // Read by the build as well, for the date and the flags; the name is the deployment's to give.
   writeConfig(appDir, 'dt', [], images);
   writeAssetHeaders(path.join(appDir, app));
-  const options = { cwd: base, env: applicationEnv(), deadline };
+  const options = { cwd: base, env: applicationEnv(NO_NEXT_ADAPTER), deadline };
   await install({ ...options, cwd: appDir });
   // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
   // it, which `applicationEnv` sees to.

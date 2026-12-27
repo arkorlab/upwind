@@ -7,6 +7,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { configurePreview, previewedIn, PREVIEW_ENV, previewCommand } from './account/local.ts';
 import { startCommand } from './account/next.ts';
+import { NO_NEXT_ADAPTER } from './account/run.ts';
 import { bundleProject } from './bundle-project.ts';
 import type { EnvEntry } from './client.ts';
 import { deploymentEnvironment } from './fixture-env.ts';
@@ -161,6 +162,7 @@ export function serverEnvironment(
       ...application,
       ...base,
       ...PREVIEW_ENV,
+      ...NO_NEXT_ADAPTER,
       ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
     };
   }
@@ -177,6 +179,7 @@ export function serverEnvironment(
       ...base,
       NEXT_TELEMETRY_DISABLED: '1',
       NEXT_PRIVATE_TEST_MODE: 'e2e',
+      ...NO_NEXT_ADAPTER,
       ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
       ...(loader !== undefined && { __NEXT_NODE_NATIVE_TS_LOADER_ENABLED: loader }),
     };

@@ -36,6 +36,14 @@ export function applicationEnv(extra: Variables = {}): NodeJS.ProcessEnv {
   };
 }
 
+/**
+ * What a build that is no Next.js adapter's is told, as upstream's own harness tells Vercel's builder
+ * where it runs without one. Four fixtures (`cache-components` and three more) name a stub of an adapter
+ * in their `next.config` unless they are told this, or given an adapter: `next build` then runs that
+ * stub, and what it leaves is not what OpenNext reads. 66 of its Cache Components cases failed on it.
+ */
+export const NO_NEXT_ADAPTER = { NEXT_ENABLE_ADAPTER: '0' } as const;
+
 export interface RunOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;

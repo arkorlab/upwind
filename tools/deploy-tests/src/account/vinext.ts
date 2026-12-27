@@ -26,7 +26,7 @@ import {
 } from './manifest.ts';
 import { cloudflareVariables } from './opennext.ts';
 import { projectOf } from './project.ts';
-import { applicationEnv, install, run } from './run.ts';
+import { applicationEnv, install, NO_NEXT_ADAPTER, run } from './run.ts';
 
 /**
  * vinext, as `vinext init --platform=cloudflare` sets a project up: the application built by Vite,
@@ -135,7 +135,11 @@ async function build(
   writeManifest(appDir, vinextManifest(own, filesOf(appDir)));
   const options = {
     cwd: appDir,
-    env: applicationEnv({ __NEXT_TEST_MODE: 'e2e', VINEXT_NEXT_DEPLOY_CACHE_CONTROL: '1' }),
+    env: applicationEnv({
+      ...NO_NEXT_ADAPTER,
+      __NEXT_TEST_MODE: 'e2e',
+      VINEXT_NEXT_DEPLOY_CACHE_CONTROL: '1',
+    }),
     deadline,
   };
   // A workspace is installed from its root, whose own dependencies its packages may use.

@@ -17,6 +17,13 @@ describe('the environment a server on this machine starts with', () => {
     });
   });
 
+  it.each(['vinext', 'next'] as const)('says to %s that no Next.js adapter is in use', (target) => {
+    // Or four fixtures name a stub of one in the configuration it reads.
+    vi.stubEnv('NEXT_ENABLE_ADAPTER', '1');
+
+    expect(serverEnvironment(target, {})).toMatchObject({ NEXT_ENABLE_ADAPTER: '0' });
+  });
+
   it.each(['opennext', 'cloudflare'] as const)(
     'leaves them out for %s, which is given them another way',
     (target) => {
