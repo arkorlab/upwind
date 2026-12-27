@@ -2,7 +2,6 @@ import { appendFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { FunctionModule, SourceMapRef } from '@stayingupwind/core/bundle';
-import { standInFor } from '@stayingupwind/core/embedded-wasm';
 import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
@@ -29,7 +28,7 @@ import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts'
 import { FUNCTION_BANNER } from './patches/index.ts';
 import { carriesMaps, codeModules, functionSourceMaps, sourcemapOutput } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
-import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
+import { type CarriedWasm, type WasmCollector, wasmModuleName } from './wasm.ts';
 
 /**
  * What a Function is given beside its code: data that goes into modules of its own, where the runtime
@@ -60,8 +59,8 @@ export interface FunctionCode {
   readonly linked: CodeBundle | undefined;
   /** The native addons its packages need. */
   readonly native: NativeUse;
-  /** The WebAssembly its bundles read, after the module that publishes it to them. */
-  readonly wasm: readonly FunctionModule[];
+  /** The WebAssembly its bundles and its packages read. */
+  readonly wasm: readonly CarriedWasm[];
   readonly sourceMaps: SourceMapRef[];
   /** What it reads through `node:fs`: the application's files, and then its packages'. */
   readonly files: readonly FunctionModule[];
@@ -231,28 +230,17 @@ async function linkedModules(
   );
 }
 
-/**
- * The WebAssembly the bundles read, as modules of the Function's, after the one that publishes it
- * (`wasmEntrySource`): stored, and not kept in memory for every Function of a build that splits its
- * routes.
- */
-async function wasmModules(blobStore: BlobStore, wasm: WasmCollector): Promise<FunctionModule[]> {
-  const read = wasm.modules;
-  const modules: FunctionModule[] = [
-    {
-      name: WASM_ENTRY_MODULE,
-      type: 'esm',
-      blob: await blobStore.putText(wasmEntrySource(read), 'text/javascript'),
-    },
-  ];
-  for (const module of read) {
-    modules.push({
-      name: wasmModuleName(module.sha256),
-      type: 'wasm',
-      blob: await blobStore.put(module.bytes, 'application/wasm'),
-    });
-  }
-  return modules;
+/** The WebAssembly a Function reads: stored, and not kept in memory for every Function of a split build. */
+async function carriedWasm(blobStore: BlobStore, wasm: WasmCollector): Promise<CarriedWasm[]> {
+  return Promise.all(
+    wasm.modules.map(async ({ bytes, ...read }) => {
+      const blob = await blobStore.put(bytes, 'application/wasm');
+      return {
+        ...read,
+        module: { name: wasmModuleName(read.sha256), type: 'wasm' as const, blob },
+      };
+    }),
+  );
 }
 
 /** The maps of a Function's own code, as the host asked for them: none, whole, or the project's. */
@@ -279,22 +267,15 @@ async function builtSourceMaps(
   );
 }
 
-/**
- * The files a Function reads, as modules beside its code. WebAssembly is one it reads to compile,
- * which Workers refuse: the module goes with the Function's own, compiled as it is uploaded, and the
- * stand-in that names it is what the file says (`embedded-wasm.ts`).
- */
+/** The files a Function reads, as modules beside its code, and compiled as well where one is WebAssembly. */
 async function dataModules(
   { blobStore, wasm }: Pick<FunctionCodeInput, 'blobStore' | 'wasm'>,
   files: readonly TracedFile[],
 ): Promise<FunctionModule[]> {
   return Promise.all(
     files.map(async ({ name, filePath }) => {
-      const sha256 = filePath.endsWith('.wasm') ? await wasm.embedFile(filePath) : undefined;
-      const blob =
-        sha256 === undefined
-          ? await blobStore.putFile(filePath, contentTypeFor(filePath))
-          : await blobStore.put(standInFor(sha256), 'application/wasm');
+      if (filePath.endsWith('.wasm')) await wasm.read(filePath, name);
+      const blob = await blobStore.putFile(filePath, contentTypeFor(filePath));
       return { name, type: 'data' as const, blob };
     }),
   );
@@ -361,7 +342,7 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     files,
     packageFiles: beside,
     tooLarge: found.tooLarge,
-    wasm: await wasmModules(blobStore, input.wasm),
+    wasm: await carriedWasm(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.
     sourceMaps:
       certainFailures(native, input.prerendered).length > 0

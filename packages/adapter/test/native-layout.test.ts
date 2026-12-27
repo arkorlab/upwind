@@ -69,6 +69,7 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
     inputs: input.entries.map((entry) => ({ file: entry.filePath, bytes: WORKER_ROUTE_BYTES })),
     wasm: [],
     packageFiles: [],
+    packageModules: new Set(),
   });
 }
 

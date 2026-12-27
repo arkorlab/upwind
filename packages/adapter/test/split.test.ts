@@ -272,6 +272,7 @@ function builtWith(
     inputs,
     wasm: [],
     packageFiles: [],
+    packageModules: new Set(),
   };
 }
 

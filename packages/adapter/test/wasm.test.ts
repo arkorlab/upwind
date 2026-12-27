@@ -12,6 +12,7 @@ import {
 import {
   arkorWasmGlobal,
   collectWasm,
+  readWithout,
   WasmCollector,
   wasmChunks,
   wasmEntrySource,
@@ -153,12 +154,25 @@ describe('wasmCollector', () => {
 
   it('ships the module a file is, for code that reads the file, and nothing of another file', async () => {
     const collector = new WasmCollector();
-    const module = await file('module.wasm', ADD);
+    await collector.read(await file('module.wasm', ADD), 'data/module.wasm');
+    await collector.read(await file('copy.wasm', ADD), 'data/copy.wasm');
     const other = await file('other.wasm', new TextEncoder().encode('a page about WebAssembly'));
+    await collector.read(other, 'data/other.wasm');
 
-    await expect(collector.embedFile(module)).resolves.toBe(ADD_SHA);
-    await expect(collector.embedFile(other)).resolves.toBeUndefined();
-    expect(collector.modules.map(({ sha256 }) => sha256)).toStrictEqual([ADD_SHA]);
+    expect(collector.modules).toStrictEqual([
+      { sha256: ADD_SHA, bytes: ADD, globals: [], files: ['data/module.wasm', 'data/copy.wasm'] },
+    ]);
+  });
+
+  it('goes with the last file that is the module, unless something else reads it', () => {
+    const files = ['a.wasm', 'b.wasm'];
+    const read = { sha256: 'aa', globals: [], files };
+    const named = { sha256: 'bb', globals: ['wasm_57e7'], files };
+    const embedded = { sha256: 'cc', globals: [], embedded: true as const, files };
+    const all = [read, named, embedded];
+
+    expect(readWithout(all, new Set(['a.wasm']))).toStrictEqual(all);
+    expect(readWithout(all, new Set(files))).toStrictEqual([named, embedded]);
   });
 
   it('knows a file it was offered, and says nothing of one it was not', async () => {
@@ -183,8 +197,8 @@ describe('wasmCollector', () => {
 describe('wasmEntrySource', () => {
   it('imports each module once and publishes it under every name that reads it', () => {
     const source = wasmEntrySource([
-      { sha256: 'aa', bytes: ADD, globals: ['wasm_57e7', '__arkorWasm_aa'] },
-      { sha256: 'bb', bytes: OTHER, globals: ['__arkorWasm_bb'] },
+      { sha256: 'aa', globals: ['wasm_57e7', '__arkorWasm_aa'] },
+      { sha256: 'bb', globals: ['__arkorWasm_bb'] },
     ]);
 
     expect(source).toContain("import wasm0 from './wasm/aa.wasm';");
@@ -196,10 +210,13 @@ describe('wasmEntrySource', () => {
     expect(source).not.toContain('export');
   });
 
-  it('publishes a module taken out of a package’s code by its digest, for the runtime to answer', () => {
+  it.each([
+    ['taken out of a package’s code', { embedded: true as const }],
+    ['in a file the Function reads', { files: ['data/module.wasm'] }],
+  ])('publishes a module %s by its digest, for the runtime to answer', (_title, read) => {
     const source = wasmEntrySource([
-      { sha256: 'aa', bytes: ADD, globals: [], embedded: true },
-      { sha256: 'bb', bytes: OTHER, globals: ['__arkorWasm_bb'] },
+      { sha256: 'aa', globals: [], ...read },
+      { sha256: 'bb', globals: ['__arkorWasm_bb'] },
     ]);
 
     expect(source).toContain("import wasm0 from './wasm/aa.wasm';");

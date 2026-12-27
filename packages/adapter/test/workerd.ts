@@ -9,6 +9,7 @@ import type { FunctionCode } from '../src/function-code.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { bundleRuntimeModule } from '../src/runtime-bundle.ts';
 import { codeModules } from '../src/source-maps.ts';
+import { WASM_ENTRY_MODULE, wasmEntrySource } from '../src/wasm.ts';
 
 const ENVIRONMENT = fileURLToPath(new URL('../../runtime/src/environment.ts', import.meta.url));
 
@@ -56,8 +57,9 @@ export async function functionInWorkerd(input: {
     edge: code.edge !== undefined,
     cacheHostModule: undefined,
   });
+  const compiled = code.wasm.map(({ module }) => module);
   const modules = await Promise.all(
-    [code.app, code.edge, code.linked, { modules: code.wasm }, { modules: code.files }]
+    [code.app, code.edge, code.linked, { modules: compiled }, { modules: code.files }]
       .flatMap((bundle) => bundle?.modules ?? [])
       .map(async ({ name, type, blob }) => {
         return {
@@ -81,6 +83,11 @@ export async function functionInWorkerd(input: {
               type: 'ESModule',
               path: '/bundle/index.mjs',
               contents: await readFile(index, 'utf8'),
+            },
+            {
+              type: 'ESModule',
+              path: `/bundle/${WASM_ENTRY_MODULE}`,
+              contents: wasmEntrySource(code.wasm),
             },
             ...modules,
           ],

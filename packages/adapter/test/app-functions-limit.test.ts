@@ -99,6 +99,7 @@ function builtFunction(
     inputs: [],
     wasm: [],
     packageFiles: [],
+    packageModules: new Set(),
   };
 }
 

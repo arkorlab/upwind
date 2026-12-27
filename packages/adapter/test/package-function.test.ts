@@ -1,13 +1,14 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { sha256Hex } from '@stayingupwind/core/artifact';
 import { fromHex } from '@stayingupwind/core/util';
 import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
 import { type FunctionCode, functionCode } from '../src/function-code.ts';
-import { WasmCollector } from '../src/wasm.ts';
+import { WasmCollector, wasmModuleName } from '../src/wasm.ts';
 import { type Files, type Project, projectWith } from './packages.ts';
 import { functionInWorkerd } from './workerd.ts';
 
@@ -160,12 +161,17 @@ describe('a Function whose packages read files of their own', { timeout: 60_000 
     ]);
   });
 
-  it('carries WebAssembly once, compiled, and says so where the file was', () => {
-    const file = code.files.find(({ name }) => name === 'node_modules/tokens/tokens_bg.wasm');
-    const compiled = code.wasm.filter(({ type }) => type === 'wasm');
+  it('carries WebAssembly as the file it is, which may be for a browser, and compiled', async () => {
+    const name = 'node_modules/tokens/tokens_bg.wasm';
+    const sha256 = await sha256Hex(SCALE);
+    const file = code.files.find((each) => each.name === name);
+    const module = {
+      name: wasmModuleName(sha256),
+      type: 'wasm',
+      blob: { sha256, byteLength: SCALE.byteLength, contentType: 'application/wasm' },
+    };
 
-    expect(compiled).toHaveLength(1);
-    expect(compiled[0]?.blob.byteLength).toBe(SCALE.byteLength);
-    expect(file?.blob.byteLength).not.toBe(SCALE.byteLength);
+    expect(file?.blob.sha256).toBe(sha256);
+    expect(code.wasm).toStrictEqual([{ sha256, globals: [], files: [name], module }]);
   });
 });

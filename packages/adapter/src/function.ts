@@ -48,7 +48,7 @@ import {
   type NativeUse,
   placeableLoads,
 } from './native-packages.ts';
-import { withRoom } from './package-files.ts';
+import { modulesOf, withRoom } from './package-files.ts';
 import {
   type AppliedPatch,
   OG_FONT_FILE,
@@ -60,7 +60,7 @@ import { bundleRuntimeModule } from './runtime-bundle.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { codeModules, type SourceMapsOption } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
-import type { WasmCollector } from './wasm.ts';
+import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource } from './wasm.ts';
 
 /**
  * The runtime the user Function is uploaded against. Pinned rather than following the platform's own
@@ -238,6 +238,8 @@ export interface BuiltFunction {
   readonly wasm: readonly CompiledWasmModule[];
   /** The files its packages read from their own directories (`package-files.ts`). */
   readonly packageFiles: readonly TracedFile[];
+  /** The modules it has for those alone, which it is built without past the limit (`withRoom`). */
+  readonly packageModules: ReadonlySet<string>;
 }
 
 /**
@@ -291,6 +293,15 @@ function auditWasmLoader(
   }
 }
 
+/** The module that publishes the WebAssembly the others read, which is ahead of them all. */
+async function wasmEntry(
+  blobStore: BlobStore,
+  wasm: FunctionCode['wasm'],
+): Promise<FunctionModule> {
+  const blob = await blobStore.putText(wasmEntrySource(wasm), 'text/javascript');
+  return { name: WASM_ENTRY_MODULE, type: 'esm', blob };
+}
+
 /** Register each traced data module in its original order before the Function audit. */
 async function addFunctionData(
   input: BuildFunctionInput,
@@ -312,7 +323,10 @@ async function addFunctionData(
       blob: await input.blobStore.put(blob.bytes, 'application/octet-stream'),
     });
   }
-  modules.push(...code.wasm);
+  modules.push(
+    await wasmEntry(input.blobStore, code.wasm),
+    ...code.wasm.map(({ module }) => module),
+  );
   // `next/og`'s fallback font, when the bundle carries the library that reads it. Only then: it
   // is 126 KiB an application that renders no image never has to carry.
   const font = await ogFallbackFont(code.app.trace.patches);
@@ -327,6 +341,21 @@ async function addFunctionData(
   // Function's own may hold as well (`auditTracedFiles`).
   auditTracedFiles(name, modules, code.files);
   modules.push(...code.files);
+}
+
+/** The modules of `loaded` a Function has room for, and the packages whose files it does without. */
+async function modulesWithRoom(
+  input: BuildFunctionInput,
+  loaded: FunctionModule[],
+  code: FunctionCode,
+): Promise<Pick<ReturnType<typeof withRoom>, 'leftOut' | 'modules'>> {
+  // One the caller is still weighing (`deferSizeAudit`) may yet lose page bodies, or routes, instead.
+  if (input.deferSizeAudit === true) return { modules: loaded, leftOut: [] };
+  const { modules, wasm, leftOut } = withRoom(loaded, code);
+  if (leftOut.length === 0) return { modules, leftOut };
+  // What is published is what is there.
+  const entry = await wasmEntry(input.blobStore, wasm);
+  return { modules: modules.map((each) => (each.name === entry.name ? entry : each)), leftOut };
 }
 
 /** Why a Function would not run in a Node Container, for more than its addons; nothing where it would. */
@@ -398,11 +427,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     ...(linked?.modules ?? []),
   ];
   await addFunctionData(input, loaded, code);
-  // One the caller is still weighing (`deferSizeAudit`) may yet lose page bodies, or routes, instead.
-  const { modules, leftOut } =
-    input.deferSizeAudit === true
-      ? { modules: loaded, leftOut: [] }
-      : withRoom(loaded, code.packageFiles);
+  const { modules, leftOut } = await modulesWithRoom(input, loaded, code);
   const size: FunctionWeight =
     input.deferSizeAudit === true
       ? { bytes: uncompressedBytes(modules) }
@@ -458,5 +483,6 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       ...[app, edge, linked].flatMap((bundle) => bundle?.trace.compiledWasmModules ?? []),
     ],
     packageFiles: code.packageFiles,
+    packageModules: modulesOf(new Set(code.packageFiles.map((file) => file.name)), code.wasm),
   };
 }

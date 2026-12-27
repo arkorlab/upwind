@@ -920,6 +920,9 @@ and carried as any other `.wasm` is, and the package runs as it was published:
 - **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
   and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
   package decodes the stand-in with the decoder it brought, and gets its own module back.
+- **A `.wasm` file a package reads**, as tiktoken does, goes up as it is with the package's other
+  files (`package-files.ts`), since a route may as well send it to a browser. Its module goes up
+  beside it, compiled, and the runtime knows the file's bytes by their sha256.
 - **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
   workerd allows no I/O outside a request. That one expression decompresses with `node:zlib` instead,
   which is none.

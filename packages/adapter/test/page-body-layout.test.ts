@@ -317,7 +317,7 @@ interface LaidOutFunctions {
     readonly built: {
       readonly spec: { readonly modules: readonly FunctionModule[] };
       readonly dependencies: { readonly size: FunctionSize };
-      readonly packageFiles?: readonly { readonly name: string }[];
+      readonly packageModules?: ReadonlySet<string>;
     };
   }[];
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
@@ -387,7 +387,7 @@ function appFunctions(
           built: {
             spec: { modules },
             dependencies: { size },
-            packageFiles: [{ name: PACKAGE_FILE }],
+            packageModules: new Set([PACKAGE_FILE]),
           },
         };
       });

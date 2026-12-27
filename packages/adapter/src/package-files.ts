@@ -8,6 +8,7 @@ import type { BuildPaths } from './build-paths.ts';
 import { MAX_FUNCTION_BYTES, packageOf, packageRootOf } from './dependencies.ts';
 import { uncompressedBytes } from './function-size.ts';
 import { isData, type TracedFile } from './traced-files.ts';
+import { type CarriedWasm, readWithout } from './wasm.ts';
 
 /**
  * The files of packages a Function reads while it serves a request: the WebAssembly tiktoken counts
@@ -169,6 +170,32 @@ export function packageFiles(
   };
 }
 
+/** What a Function carries for the packages in it: their files, and the WebAssembly it reads anywhere. */
+export interface PackageCargo {
+  readonly packageFiles: readonly TracedFile[];
+  readonly wasm: readonly CarriedWasm[];
+}
+
+/** The modules that are in a Function for these files alone: each, and the WebAssembly that one is. */
+export function modulesOf(
+  files: ReadonlySet<string>,
+  wasm: PackageCargo['wasm'],
+): ReadonlySet<string> {
+  const read = new Set(readWithout(wasm, files));
+  const names = new Set(files);
+  for (const each of wasm) {
+    if (!read.has(each)) names.add(each.module.name);
+  }
+  return names;
+}
+
+function modulesWithout(
+  modules: readonly FunctionModule[],
+  names: ReadonlySet<string>,
+): FunctionModule[] {
+  return modules.filter(({ name }) => !names.has(name));
+}
+
 /**
  * A Function's modules, without the files of the packages it has no room for: the largest first,
  * until the rest is within the limit. An application that fits without them goes on being built, and
@@ -176,29 +203,33 @@ export function packageFiles(
  */
 export function withRoom(
   modules: readonly FunctionModule[],
-  carried: readonly TracedFile[],
-): { readonly modules: FunctionModule[]; readonly leftOut: readonly PackageWeight[] } {
-  const roots = new Map(carried.map(({ name, filePath }) => [name, packageRootOf(filePath)]));
-  const packages = new Map<string, { name: string; bytes: number }>();
-  for (const { name: module, blob } of modules) {
-    const root = roots.get(module);
+  { packageFiles: carried, wasm }: PackageCargo,
+): {
+  readonly modules: FunctionModule[];
+  readonly wasm: readonly CarriedWasm[];
+  readonly leftOut: readonly PackageWeight[];
+} {
+  const packages = new Map<string, { name: string; bytes: number; files: string[] }>();
+  const weights = new Map(modules.map(({ name, blob }) => [name, blob.byteLength]));
+  for (const { name: file, filePath } of carried) {
+    const root = packageRootOf(filePath);
     if (root === undefined) continue;
     const name = packageOf(`${root}${path.sep}`) ?? root;
-    const bytes = (packages.get(root)?.bytes ?? 0) + blob.byteLength;
-    packages.set(root, { name, bytes });
+    const known = packages.get(root) ?? { name, bytes: 0, files: [] };
+    known.bytes += weights.get(file) ?? 0;
+    known.files.push(file);
+    packages.set(root, known);
   }
-  const largestFirst = [...packages].toSorted(([, a], [, b]) => b.bytes - a.bytes);
-  let bytes = uncompressedBytes(modules);
-  const without = new Set<string>();
+  const largestFirst = [...packages.values()].toSorted((a, b) => b.bytes - a.bytes);
+  const left = new Set<string>();
   const leftOut: PackageWeight[] = [];
-  for (const [root, each] of largestFirst) {
-    if (bytes <= MAX_FUNCTION_BYTES) break;
-    bytes -= each.bytes;
-    without.add(root);
-    leftOut.push(each);
+  let kept = [...modules];
+  for (const { name, bytes, files } of largestFirst) {
+    if (uncompressedBytes(kept) <= MAX_FUNCTION_BYTES) break;
+    for (const file of files) left.add(file);
+    leftOut.push({ name, bytes });
+    kept = modulesWithout(modules, modulesOf(left, wasm));
   }
-  return {
-    modules: modules.filter(({ name }) => !without.has(roots.get(name) ?? '')),
-    leftOut,
-  };
+  const names = modulesOf(left, wasm);
+  return { modules: kept, wasm: wasm.filter(({ module }) => !names.has(module.name)), leftOut };
 }

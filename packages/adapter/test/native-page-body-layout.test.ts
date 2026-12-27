@@ -98,6 +98,7 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
     inputs: [],
     wasm: [],
     packageFiles: [],
+    packageModules: new Set(),
   });
 }
 

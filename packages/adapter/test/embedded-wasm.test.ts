@@ -521,7 +521,7 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
   });
 
   it('carries each module once, compiled, and none of it in its code', () => {
-    const compiled = code.wasm.filter(({ type }) => type === 'wasm').map(({ name }) => name);
+    const compiled = code.wasm.map(({ module }) => module.name);
     const bundles = [code.app, code.edge, code.linked].filter((bundle) => bundle !== undefined);
     const sources = bundles.map((bundle) => sourceOf(blobStore, bundle)).join('\n');
 

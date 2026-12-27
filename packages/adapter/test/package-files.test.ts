@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPaths } from '../src/build-paths.ts';
 import { packageFiles, packagesNamed, withRoom } from '../src/package-files.ts';
+import type { CarriedWasm } from '../src/wasm.ts';
 import { type Files, projectWith } from './packages.ts';
 
 const MIB = 1_048_576;
@@ -157,7 +158,7 @@ describe('a Function without the room for all its packages read', () => {
   ])('leaves out %s', (_title, code, expected) => {
     const own = [moduleOf('app.cjs', code), moduleOf('data/own.json', 1)];
     const modules = [...own, ...CARRIED.map(([name, mib]) => moduleOf(name, mib))];
-    const { modules: kept, leftOut } = withRoom(modules, files);
+    const { modules: kept, leftOut } = withRoom(modules, { packageFiles: files, wasm: [] });
 
     expect(leftOut.map(({ name }) => name)).toStrictEqual(expected);
     expect(kept).toStrictEqual(
@@ -165,5 +166,33 @@ describe('a Function without the room for all its packages read', () => {
         expected.every((left) => !name.startsWith(`node_modules/${left}/`)),
       ),
     );
+  });
+
+  it('leaves out the WebAssembly a package read, unless something else reads it', () => {
+    const [file, other] = ['node_modules/engine/engine.wasm', 'node_modules/other/engine.wasm'];
+    const compiled = (name: string, read: Partial<CarriedWasm>): CarriedWasm => {
+      const module = { ...moduleOf(name, 10), type: 'wasm' as const };
+      return { sha256: name, globals: [], module, ...read };
+    };
+    const wasm = [
+      compiled('its own', { files: [file] }),
+      compiled('in another package', { files: [file, other] }),
+      compiled('by the code', { files: [file], globals: ['wasm_57e7'] }),
+    ];
+    const carried = [moduleOf(file, 20), moduleOf(other, 1)];
+    const modules = [moduleOf('app.cjs', 20), ...wasm.map(({ module }) => module), ...carried];
+    const fitted = withRoom(modules, {
+      packageFiles: [file, other].map((name) => ({ name, filePath: `/project/${name}` })),
+      wasm,
+    });
+
+    expect(fitted.leftOut).toStrictEqual([{ name: 'engine', bytes: 20 * MIB }]);
+    expect(fitted.modules.map(({ name }) => name)).toStrictEqual([
+      'app.cjs',
+      'in another package',
+      'by the code',
+      other,
+    ]);
+    expect(fitted.wasm).toStrictEqual(wasm.slice(1));
   });
 });

@@ -120,8 +120,8 @@ interface LaidOut {
         | { readonly modules: FunctionUpload['modules']; readonly runtime?: undefined }
         | { readonly runtime: 'node-container' };
       readonly dependencies: { readonly size: FunctionUpload['size'] };
-      /** The files of its packages among its modules, which it is built without past the limit (`withRoom`). */
-      readonly packageFiles?: readonly { readonly name: string }[] | undefined;
+      /** The modules it has for its packages' files, and is built without past the limit (`withRoom`). */
+      readonly packageModules?: ReadonlySet<string> | undefined;
     };
   }[];
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
@@ -153,7 +153,7 @@ interface Weighed {
   /** The modules left in it, by name, and what they weigh. */
   readonly modules: Map<string, FunctionModule>;
   bytes: number;
-  /** How much of that is files of its packages. */
+  /** How much of that is there for the files of its packages. */
   readonly ofPackages: number;
 }
 
@@ -172,8 +172,8 @@ function weighedFunctions(laidOut: LaidOut, limit: number): Weighed[] {
     if (built.spec.runtime === 'node-container') return [];
     const modules = new Map(built.spec.modules.map((module) => [module.name, module]));
     const { size } = built.dependencies;
-    const ofPackages = (built.packageFiles ?? []).reduce(
-      (total, file) => total + (modules.get(file.name)?.blob.byteLength ?? 0),
+    const ofPackages = [...(built.packageModules ?? [])].reduce(
+      (total, module) => total + (modules.get(module)?.blob.byteLength ?? 0),
       0,
     );
     return [{ name, size, over: pastLimit(size, limit), modules, bytes: size.bytes, ofPackages }];

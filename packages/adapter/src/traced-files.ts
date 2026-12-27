@@ -58,7 +58,7 @@ export interface TracedFile {
 
 /**
  * What the bundler reads, or the Function cannot: never a file an application reads as data. A
- * `.wasm` is one it may read, to compile what it says (`dataModules`, in `function-code.ts`).
+ * `.wasm` is one it may read, to have it compiled or to send it (`WasmCollector.read`).
  */
 const NOT_DATA: ReadonlySet<string> = new Set([
   '.cjs',
