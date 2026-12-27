@@ -147,7 +147,6 @@ describe('a hook that asks to be kept past its run', () => {
     const again = await write(runId, hookReceived('hook_1', '1'), resume);
 
     expect(again.event?.eventId).toBe(first.event?.eventId);
-    expect(again.hook).toMatchObject({ hookId: 'hook_1' });
   });
 
   it('gives its token back at once where it is disposed of, before the end or after', async () => {

@@ -146,14 +146,28 @@ function pageBeside(write: Write, committed: Event): Partial<EventPage> {
   return { ...page, cursor: null, hasMore: page.events.length < unseen };
 }
 
-/** What the write changed, as the SDK reads each of them. */
+/**
+ * The writes whose answer the runtime takes a payload of an entity's from: the input a run is replayed
+ * with, and the one a step is run with.
+ */
+const ANSWERED_WHOLE: ReadonlySet<string> = new Set(['run_started', 'step_started']);
+
+/**
+ * What the write changed, as the SDK reads each of them: without its payloads where nobody takes them
+ * from the answer. The end of a step would otherwise bring back its input and its last error, and its
+ * result three times over, read for nothing, and past what one RPC message carries for large ones.
+ */
 function changedBy(write: Write): Partial<WriteResult> {
   const { tables } = write.context;
   const { hook, run, step, wait } = write.draft.changed();
+  const resolveData = ANSWERED_WHOLE.has(write.data.eventType) ? 'all' : 'none';
   return {
-    ...(run !== undefined && { run: tables.whole(run), maxEvents: MAX_EVENTS_PER_RUN }),
-    ...(step !== undefined && { step: tables.whole(step) }),
-    ...(hook !== undefined && { hook: tables.whole(hook) }),
+    ...(run !== undefined && {
+      run: tables.whole(run, resolveData),
+      maxEvents: MAX_EVENTS_PER_RUN,
+    }),
+    ...(step !== undefined && { step: tables.whole(step, resolveData) }),
+    ...(hook !== undefined && { hook: tables.whole(hook, resolveData) }),
     ...(wait !== undefined && { wait }),
   };
 }
@@ -210,7 +224,7 @@ function madeAlready(write: Write): WriteResult | undefined {
   const event = context.tables.event(1);
   return {
     ...(event !== undefined && { event: shownEvent(event, resolveOwn(write)) }),
-    run: context.tables.whole(run),
+    run: context.tables.whole(run, 'none'),
     maxEvents: MAX_EVENTS_PER_RUN,
   };
 }
@@ -249,14 +263,9 @@ function resumedAlready(write: Write): WriteResult | undefined {
     throw entityConflict(`Resume "${options.resumeId}" was written with another payload`);
   }
   const event = context.tables.event(resume.slot);
-  const hook = context.tables.hook(resume.hookId, context.now);
-  return {
-    ...(event !== undefined && {
-      event: shownEvent(event, resolveOwn(write)),
-      ...pageBeside(write, event),
-    }),
-    ...(hook !== undefined && { hook: context.tables.whole(hook) }),
-  };
+  return event === undefined
+    ? {}
+    : { event: shownEvent(event, resolveOwn(write)), ...pageBeside(write, event) };
 }
 
 /**
@@ -280,7 +289,7 @@ function startedAlready(write: Write): WriteResult | undefined {
  * fail the hook it awaits, so it goes in the log as the event the SDK has for it.
  */
 function tokenTaken(write: Write): WriteResult | undefined {
-  const { context, data, draft, tokenHolder } = write;
+  const { data, tokenHolder } = write;
   if (tokenHolder === undefined || data.eventType !== 'hook_created') {
     return undefined;
   }
@@ -290,11 +299,7 @@ function tokenTaken(write: Write): WriteResult | undefined {
     eventData: { token: data.eventData.token, conflictingRunId: tokenHolder },
   } as unknown as AnyEventRequest;
   const event = record(write, placed(write, conflict));
-  return {
-    event: shownEvent(event, resolveOwn(write)),
-    ...(draft.run !== undefined && { run: context.tables.whole(draft.run) }),
-    ...pageBeside(write, event),
-  };
+  return { event: shownEvent(event, resolveOwn(write)), ...pageBeside(write, event) };
 }
 
 /**

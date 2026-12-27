@@ -93,6 +93,32 @@ describe('what one event may carry', () => {
   });
 });
 
+describe('what a write is answered with', () => {
+  it('is within what one answer may carry, however large all that its step holds is', async () => {
+    const runId = await createRun(await deployed());
+    const about = { correlationId: 'step_1' };
+    const size = LARGEST - 1000;
+    const payload = new Uint8Array(size);
+    await write(runId, { eventType: 'run_started' });
+    await write(runId, stepCreated(payload));
+    await write(runId, { ...about, eventType: 'step_started' });
+    await write(runId, { ...about, eventType: 'step_retrying', eventData: { error: payload } });
+    const { event, step } = await write(runId, { ...about, eventType: 'step_started' });
+    const end = await write(
+      runId,
+      { ...about, eventType: 'step_completed', eventData: { result: payload } },
+      { sinceCursor: event?.eventId },
+    );
+
+    // By its length: bytes this many are minutes to compare.
+    expect([step?.input, step?.error]).toMatchObject([{ length: size }, { length: size }]);
+    expect(end).toMatchObject({ hasMore: false, step: { attempt: 2, status: 'completed' } });
+    expect(end.events).toMatchObject([
+      { eventId: end.event?.eventId, eventData: { result: { length: size } } },
+    ]);
+  });
+});
+
 describe('a page of what a run holds', () => {
   it('ends where its payloads come to what one answer may carry, and goes on from there', async () => {
     const runId = await createRun(await deployed());

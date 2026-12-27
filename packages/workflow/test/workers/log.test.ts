@@ -290,7 +290,7 @@ describe('a run that is made', () => {
 });
 
 describe('a step of a run', () => {
-  it('goes from made to done, each event answered with the step as it stands', async () => {
+  it('goes from made to done, each event answered with the step, its input as it is to run', async () => {
     const runId = await startedRun();
     await makeStep(runId, 'step_1');
     const { step: started } = await write(runId, {
@@ -311,7 +311,10 @@ describe('a step of a run', () => {
       eventData: { result: bytes('3') },
     });
 
-    expect(completed).toMatchObject({ status: 'completed', output: bytes('3') });
+    expect(completed).toMatchObject({ attempt: 1, status: 'completed' });
+    // Nobody reads them off this answer, which has the result in its event already.
+    expect(completed).not.toHaveProperty('input');
+    expect(completed).not.toHaveProperty('output');
     await expect(world.steps.get(runId, 'step_1')).resolves.toMatchObject({
       input: bytes('["step_1"]'),
       output: bytes('3'),
