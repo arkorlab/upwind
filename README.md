@@ -104,7 +104,7 @@ npm create upwind@latest <name>
 | **Caching**          | `"use cache"`, ISR, `revalidateTag`, `updateTag`, cached `fetch`                                                                                                                                                    |
 | **Requests**         | `proxy.ts`, `middleware.ts`, the edge runtime, i18n, Draft Mode, WebSockets                                                                                                                                         |
 | **Images**           | `next/image` and `next/og`. Set `deploy.images: true` to have Cloudflare resize them                                                                                                                                |
-| **Storage**          | D1, KV and R2. On your laptop there is [nothing to configure](https://upwind.surf/docs/storage/overview)                                                                                                            |
+| **Storage**          | D1, KV and R2, with [the data you already have](https://upwind.surf/docs/deploy/cloudflare#stores-you-already-have). On your laptop there is [nothing to configure](https://upwind.surf/docs/storage/overview)      |
 | **Databases**        | PostgreSQL (`pg`, `postgres`, Drizzle, Prisma), MySQL (`mysql2`, Drizzle), MongoDB (`mongodb`, Mongoose) and Redis (`redis`, `ioredis`). [How to connect each](https://upwind.surf/docs/storage/external-databases) |
 | **Services**         | Cron jobs, and sign-in with Better Auth                                                                                                                                                                             |
 | **Languages**        | Route Handlers in [Rust](https://upwind.surf/docs/develop/rust), and experimentally in [Go](https://upwind.surf/docs/develop/go). WebAssembly                                                                       |
@@ -149,7 +149,7 @@ npx upwind deploy --dry-run    # says what a deploy would make
 npx upwind deploy
 ```
 
-A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also makes the D1, KV and R2 stores you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
+A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also binds the D1, KV and R2 stores you have, makes the new ones you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
 
 **To a Node.js server,** with no Cloudflare account:
 

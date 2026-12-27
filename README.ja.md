@@ -104,7 +104,7 @@ npm create upwind@latest <name>
 | **キャッシュ**             | `"use cache"`、ISR、`revalidateTag`、`updateTag`、`fetch` のキャッシュ                                                                                                                                                 |
 | **リクエスト**             | `proxy.ts`、`middleware.ts`、Edge ランタイム、i18n、Draft Mode、WebSocket                                                                                                                                              |
 | **画像**                   | `next/image`、`next/og`。`deploy.images: true` で Cloudflare が画像を変換します                                                                                                                                        |
-| **ストレージ**             | D1、KV、R2。手元では[設定が要りません](https://upwind.surf/ja/docs/storage/overview)                                                                                                                                   |
+| **ストレージ**             | D1、KV、R2。[今あるデータ](https://upwind.surf/ja/docs/deploy/cloudflare#stores-you-already-have)もそのまま使えます。手元では[設定が要りません](https://upwind.surf/ja/docs/storage/overview)                          |
 | **データベース**           | PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）、MySQL（`mysql2`、Drizzle）、MongoDB（`mongodb`、Mongoose）、Redis（`redis`、`ioredis`）。[それぞれの接続方法](https://upwind.surf/ja/docs/storage/external-databases) |
 | **サービス**               | cron ジョブ、Better Auth でのサインイン                                                                                                                                                                                |
 | **ほかの言語**             | [Rust](https://upwind.surf/ja/docs/develop/rust) の Route Handler、WebAssembly。[Go](https://upwind.surf/ja/docs/develop/go) の Route Handler は実験的に対応                                                           |
@@ -149,7 +149,7 @@ npx upwind deploy --dry-run    # デプロイで作るものを表示する
 npx upwind deploy
 ```
 
-公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてから、トラフィックを切り替えます。設定に書いた D1、KV、R2 の作成と、cron ジョブの登録も行います。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
+公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてから、トラフィックを切り替えます。今ある D1、KV、R2 をつなぎ、設定に書いた新しいストアを作り、cron ジョブも登録します。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
 
 **Node.js サーバーへ。** Cloudflare アカウントは要りません。
 

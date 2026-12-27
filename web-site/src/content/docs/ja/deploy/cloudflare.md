@@ -489,18 +489,18 @@ export default {
 };
 ```
 
-| `type`                                 | フィールド                                                                                         | バインドの形式（Workers のアップロード API）                                            |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `kv` :badge[次のリリース]{tone="next"} | `id`: 名前空間の ID（16 進数 32 桁）                                                               | `kv_namespace`                                                                          |
-| `r2` :badge[次のリリース]{tone="next"} | `bucket`: バケット名、`jurisdiction`: 管轄区域を指定して作ったバケットの場合に `eu` など（省略可） | `r2_bucket`                                                                             |
-| `d1` :badge[次のリリース]{tone="next"} | `id`: データベースの ID（UUID）                                                                    | `d1`                                                                                    |
-| `hyperdrive`                           | `id`: 設定の ID（16 進数 32 桁）                                                                   | `hyperdrive`                                                                            |
-| `service`                              | `service`: Worker、`entrypoint`（省略可）                                                          | `service`                                                                               |
-| `durable-object`                       | `className`、`scriptName`                                                                          | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
-| `secrets-store-secret`                 | `storeId`、`secretName`                                                                            | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
-| `images`                               | なし                                                                                               | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
+| `type`                 | フィールド                                                                                         | バインドの形式（Workers のアップロード API）                                            |
+| ---------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `kv`                   | `id`: 名前空間の ID（16 進数 32 桁）                                                               | `kv_namespace`                                                                          |
+| `r2`                   | `bucket`: バケット名、`jurisdiction`: 管轄区域を指定して作ったバケットの場合に `eu` など（省略可） | `r2_bucket`                                                                             |
+| `d1`                   | `id`: データベースの ID（UUID）                                                                    | `d1`                                                                                    |
+| `hyperdrive`           | `id`: 設定の ID（16 進数 32 桁）                                                                   | `hyperdrive`                                                                            |
+| `service`              | `service`: Worker、`entrypoint`（省略可）                                                          | `service`                                                                               |
+| `durable-object`       | `className`、`scriptName`                                                                          | `script_name` 付きの `durable_object_namespace`。別の Worker が所有する名前空間         |
+| `secrets-store-secret` | `storeId`、`secretName`                                                                            | `secrets_store_secret`。コードでは `await env.NAME.get()` を呼び出す                    |
+| `images`               | なし                                                                                               | `images`。自分のコード用。エッジへの Images のバインドは引き続き `deploy.images` で行う |
 
-### すでにあるストアを使う :badge[次のリリース]{tone="next"}
+### すでにあるストアを使う
 
 **今あるデータをそのまま使えます。** KV 名前空間と D1 データベースは ID で、R2 バケットは名前で指定します。
 
