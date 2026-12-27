@@ -5,6 +5,7 @@ import path from 'node:path';
 import { UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
 import type { NextAdapter } from 'next';
 
+import { noteStart } from './build-notes.ts';
 import { refusePublicDistDir } from './build-paths.ts';
 import { orDefault } from './collect.ts';
 import { keepMapsThrough } from './kept-maps.ts';
@@ -102,4 +103,10 @@ export function refusePublicBuild(config: BuildConfig, projectDir: string): void
   if (config.output !== 'export') {
     refusePublicDistDir(projectDir, orDefault(config.distDir, '.next'));
   }
+}
+
+/** What comes before everything else of a production build. */
+export function beginBuild(config: BuildConfig, projectDir: string): void {
+  refusePublicBuild(config, projectDir);
+  noteStart(config, projectDir);
 }

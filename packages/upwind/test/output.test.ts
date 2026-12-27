@@ -133,7 +133,14 @@ describe('arguments a command with --json could not use', () => {
       error: { message: expect.stringContaining('--keep takes a whole number') as unknown },
     });
     expect({ plain: plain.stdout, after: after.stdout }).toStrictEqual({ plain: '', after: '' });
-    expect(run(['build', '--json']).stdout).toBe('');
+    expect(JSON.parse(run(['build', '--json', '--target=edge']).stdout)).toMatchObject({
+      command: 'build',
+      ok: false,
+      exitCode: 1,
+      error: { message: expect.stringContaining('`--target` must be') as unknown },
+    });
+    // A command that has no such result.
+    expect(run(['dev', '--json']).stdout).toBe('');
   });
 });
 

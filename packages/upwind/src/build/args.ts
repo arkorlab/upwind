@@ -18,6 +18,9 @@ export interface BuildOptions {
   /** The application's directory: what `next build [dir]` would have been given. */
   readonly projectDir: string;
   readonly target?: 'cloudflare' | 'node' | undefined;
+  /** Say what each part of the build took, and not only the whole. */
+  readonly report?: boolean | undefined;
+  readonly json?: boolean | undefined;
 }
 
 /** What `upwind build` was asked for: an answer about itself, or a build of this directory. */
@@ -45,6 +48,8 @@ export function parseBuildRequest(args: readonly string[]): BuildRequest {
     options: {
       projectDir: path.resolve(positionals[0] ?? '.'),
       ...(target !== undefined && { target }),
+      ...(given.flag('report') && { report: true }),
+      ...(given.flag('json') && { json: true }),
     },
   };
 }

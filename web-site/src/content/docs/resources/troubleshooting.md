@@ -401,6 +401,23 @@ A build run by `upwind build` or `upwind deploy` first [leaves its largest prere
 
 **Fix.** Look at what the message names: a large dependency imported on the server by mistake, data files bundled in, or a library that has a lighter entry point. If the app is simply large, [split it into several Functions](/docs/develop/large-apps) with `functions.split`, on a host that offers it.
 
+### The build was killed :badge[Next release]{tone="next"}
+
+```text nocopy
+upwind: memory ran out during this build, and the system killed one of its processes. There is <n> MiB here, for the build and all that runs beside it. The same build will most likely end the same way again: see …
+upwind: this build was killed (SIGKILL) before it could say why. A container or a CI does that to one that takes more memory than it is given. There is <n> MiB here: see …
+```
+
+**Cause.** The build needed more memory than the machine or the container had left, and the system ended one of its processes. Before the next release nothing says so: the output stops in the middle, or Next.js reports a worker that `exited with code: null and signal: SIGKILL`, and the last lines are about whatever came before.
+
+**Fix.** Building again changes nothing by itself. In the order of what is quickest to try:
+
+- **Run one build at a time.** Two at once need twice the memory, and so does a dev server beside a build.
+- **Keep the cache of the last build.** A build that reuses it compiles less, and [needs less memory](/docs/develop/build-performance#what-builds-were-measured-to-take).
+- **Give the build more memory:** a larger CI runner, a higher limit of the container (`docker run --memory`), or a larger virtual machine for Docker Desktop.
+
+A build that ends with `JavaScript heap out of memory` ran into something else: the limit Node.js sets itself, which can be lower than the memory there is. Raise it with `NODE_OPTIONS=--max-old-space-size=<MiB>`, to no more than the machine has.
+
 ### Configuration file errors
 
 Upwind reads one configuration file beside `next.config`: the first that exists of `upwind.config.ts`, `upwind.jsonc`, `upwind.json`, and `vercel.json` (from which only `crons` is read). Its errors start with the file name:

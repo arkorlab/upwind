@@ -14,10 +14,12 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
 import type { InputOptions, Plugin } from 'rolldown';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
+import { noteServerFiles } from '../src/build-notes.ts';
 import { bundleDependencies } from '../src/dependencies.ts';
 import { functionCode } from '../src/function-code.ts';
 import type { BuildFunctionInput } from '../src/function.ts';
@@ -231,6 +233,24 @@ describe('the server files an earlier build compiled', () => {
     expect(built.compiled).toStrictEqual(['plain.js']);
     await expect(built.load('plain.js')).resolves.toStrictEqual({ plain: 2 });
     expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+  });
+
+  it('are counted, for the command that runs the build to say', async () => {
+    const notes = path.join(root, 'notes.jsonl');
+    // Those of the tests before this one, which nobody asked for.
+    noteServerFiles();
+    vi.stubEnv(UPWIND_BUILD_NOTES_ENV, notes);
+    await build(CHUNKS);
+    noteServerFiles();
+    await build({ ...CHUNKS, 'plain.js': 'exports.plain = 2;' });
+    noteServerFiles();
+    vi.unstubAllEnvs();
+    const lines = (await readFile(notes, 'utf8')).trimEnd().split('\n');
+
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toStrictEqual([
+      { serverFiles: { compiled: 3, reused: 0 } },
+      { serverFiles: { compiled: 1, reused: 2 } },
+    ]);
   });
 
   it('have the WebAssembly that was in them carried by every Function they are in', async () => {

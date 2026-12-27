@@ -116,6 +116,9 @@ async function build(rest: readonly string[]): Promise<void> {
     await answer(request.answer, 'build');
     return;
   }
+  if (request.options.json === true) {
+    startJsonOutput('build');
+  }
   noteProject(request.options.projectDir);
   const { runBuild } = await import('./build/run.ts');
   await runBuild(request.options);

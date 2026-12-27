@@ -10,6 +10,7 @@ import {
 import type { AdapterOutput } from 'next';
 
 import type { BlobStore } from './blobs.ts';
+import { noteServerFiles } from './build-notes.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from './collect.ts';
 import { auditFunctionSize, auditModuleNames } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
@@ -487,9 +488,8 @@ export async function appFunctionsOf<
   for (const { name, built } of functions.built) {
     if (!isNodeContainerFunction(built.spec)) auditModuleNames(name, built.spec.modules);
   }
-  const { outDir, ctx } = context;
-  const built = await withCompressedSizes({ outDir, distDir: ctx.distDir }, functions.built);
-  return { ...functions, built };
+  noteServerFiles();
+  return { ...functions, built: await withCompressedSizes(context, functions.built) };
 }
 
 /**

@@ -20,10 +20,10 @@ import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functi
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
+  beginBuild,
   type BuildConfig,
   configureBuildSourceMaps,
   configureBunWorkers,
-  refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
@@ -766,7 +766,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
-        refusePublicBuild(config, projectDir);
+        beginBuild(config, projectDir);
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();

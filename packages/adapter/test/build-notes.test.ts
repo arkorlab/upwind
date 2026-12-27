@@ -1,0 +1,65 @@
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { BuildConfig } from '../src/build-config.ts';
+import { countServerFile, noteServerFiles, noteStart } from '../src/build-notes.ts';
+
+describe('what the adapter tells the command that runs a build', () => {
+  const work = { dir: '' };
+  const file = (): string => path.join(work.dir, 'notes.jsonl');
+
+  async function notes(): Promise<unknown[]> {
+    const lines = (await readFile(file(), 'utf8')).trimEnd().split('\n');
+    return lines.map((line) => JSON.parse(line) as unknown);
+  }
+
+  beforeEach(async () => {
+    work.dir = await mkdtemp(path.join(tmpdir(), 'upwind-notes-'));
+    vi.stubEnv(UPWIND_BUILD_NOTES_ENV, file());
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(work.dir, { recursive: true, force: true });
+  });
+
+  it('is where the build is written, and what is there of an earlier one', async () => {
+    const cache = path.join('cache', 'turbopack', 'v16.5.3-975316f4');
+    noteStart({ distDir: 'out/next' } as BuildConfig, work.dir);
+    await mkdir(path.join(work.dir, '.next', cache), { recursive: true });
+    noteStart({} as BuildConfig, work.dir);
+
+    await expect(notes()).resolves.toStrictEqual([
+      { distDir: path.join(work.dir, 'out', 'next'), caches: [] },
+      { distDir: path.join(work.dir, '.next'), caches: [cache] },
+    ]);
+  });
+
+  it('is how many of the server files it compiled, each counted once', async () => {
+    // A file two Functions hold: compiled for the first, and there for the second.
+    countServerFile('server/chunks/a.js', 'compiled');
+    countServerFile('server/chunks/a.js', 'reused');
+    countServerFile('server/chunks/b.js', 'reused');
+    countServerFile('server/chunks/c.js', 'reused');
+    noteServerFiles();
+    noteServerFiles();
+
+    await expect(notes()).resolves.toStrictEqual([
+      { serverFiles: { compiled: 1, reused: 2 } },
+      { serverFiles: { compiled: 0, reused: 0 } },
+    ]);
+  });
+
+  it('is nothing where nobody asked, or where it cannot be written', async () => {
+    vi.stubEnv(UPWIND_BUILD_NOTES_ENV, path.join(work.dir, 'no', 'such', 'directory'));
+    noteServerFiles();
+    vi.stubEnv(UPWIND_BUILD_NOTES_ENV, '');
+    noteServerFiles();
+
+    await expect(readFile(file(), 'utf8')).rejects.toThrow('ENOENT');
+  });
+});

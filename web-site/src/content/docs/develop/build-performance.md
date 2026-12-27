@@ -115,6 +115,44 @@ Next.js's own recipe restores all of it, `fetch-cache/` too: what `fetch` return
 
 **Restore only what a branch you trust has saved**, because what a build restores ends up in what it deploys. On GitHub that is how the step above works: a cache saved by a pull request can be restored by that pull request alone, and `main` restores what `main` saved. On a CI that shares one cache between all branches, give pull requests a prefix of their own.
 
+## See what a build took :badge[Next release]{tone="next"}
+
+Every `upwind build` ends with what it took, and with what it could use of an earlier build:
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+`--report` says where that went, and what the build before took:
+
+```console nocopy
+                      time  CPU time  peak memory
+Compile the app      0.5 s     0.8 s      441 MiB
+Read the routes      0.8 s     2.0 s      387 MiB
+Prerender pages      0.6 s     1.5 s      483 MiB
+Make the deployment  0.7 s     1.3 s      558 MiB
+All the rest         0.6 s     0.8 s
+The whole build      3.3 s     6.4 s      558 MiB
+The build before     3.0 s     5.9 s      539 MiB
+```
+
+- **CPU time** is that of all the build's processes together: four cores at work for one second are four seconds. It is what a build costs a machine that does something else as well, such as another agent's build.
+- **Peak memory** is the most they held at one moment. Files that they share, such as Node.js itself, are counted once. Compare it with what your CI runner or container has.
+- **A part that is not there** did not run, or was over at once: there is no type check in an app without TypeScript, for example.
+
+| The part            | What happens in it                                                                | What makes it shorter                                                        |
+| ------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Compile the app     | Turbopack or webpack compiles your source                                         | [Next.js's cache](#what-a-build-reuses)                                      |
+| Check the types     | TypeScript                                                                        | `incremental` in `tsconfig.json`, which `create-next-app` turns on           |
+| Read the routes     | Next.js loads every route, to read its configuration                              | Less work at the top level of your modules                                   |
+| Prerender pages     | The static pages are rendered, and wait for the data they fetch                   | Fewer of them, or faster data                                                |
+| Make the deployment | Upwind compiles the server files for the Function, audits it and writes `.arkor/` | [The files an earlier build compiled](#when-a-server-file-is-compiled-again) |
+| All the rest        | Next.js starts, reads `next.config` and writes its manifests                      |                                                                              |
+
+If a build had to compile everything, the report also says how to have the next one start from its cache, in CI or in a new worktree. If it took nearly all the memory there is, it says that too.
+
+For a program or an agent to read, `upwind build --json` prints the same as [one JSON result](/docs/reference/cli#what-it-says-at-the-end). CPU time and memory are read from `/proc`, which only Linux has. Elsewhere a build says how long it took.
+
 ## What builds were measured to take
 
 A generated application with 13 MiB of server code, 40 routes that render per request and 20 prerendered pages. Each number is the median, with the range of all the builds in brackets.
@@ -128,7 +166,7 @@ A generated application with 13 MiB of server code, 40 routes that render per re
 | One page edited, with only the cache restored | 0.9.0        | 5.9 s (5.9–6.5)    | 10.4 s (10.1–11.3) | 1,840 MiB (1,797–1,873) |
 | One page edited, with only the cache restored | Next release | 3.1 s (3.0–3.2)    | 5.9 s (5.7–6.1)    | 733 MiB (717–739)       |
 
-Four builds of each kind, and eight of an edited page, the two versions in turns on 2026-12-27; none failed. Next.js 16.5.3 with Turbopack, Node.js 26.15.1, on a Linux virtual machine with 4 vCPUs of an Intel Xeon at 2.10 GHz and 15 GiB of memory. CPU time and memory are those of all the build's processes together. Restoring the cache is not counted: here it took a third of a second to unpack, and a CI downloads it first.
+Four builds of each kind, and eight of an edited page, the two versions in turns on 2026-12-27; none failed. Next.js 16.5.3 with Turbopack, Node.js 26.15.1, on a Linux virtual machine with 4 vCPUs of an Intel Xeon at 2.10 GHz and 15 GiB of memory. CPU time and memory are those of all the build's processes together. The memory counts a file that they share once for each of them, so `--report` shows less for the same build. Restoring the cache is not counted: here it took a third of a second to unpack, and a CI downloads it first.
 
 - **From the first build to the ones after it** is mostly Next.js's doing: Turbopack compiles your source once. That works in 0.9.0 too.
 - **From 0.9.0 to the next release** is Upwind's: it no longer holds the whole Function in memory to compile it, and no longer compiles again what has not changed.

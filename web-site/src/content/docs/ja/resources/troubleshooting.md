@@ -401,6 +401,23 @@ PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/
 
 **対処法。** メッセージに表示されたものを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。アプリ自体が大きい場合は、対応ホストで `functions.split` を使って[複数の Function に分割します](/docs/develop/large-apps)。
 
+### ビルドが強制終了された :badge[次のリリース]{tone="next"}
+
+```text nocopy
+upwind: memory ran out during this build, and the system killed one of its processes. There is <n> MiB here, for the build and all that runs beside it. The same build will most likely end the same way again: see …
+upwind: this build was killed (SIGKILL) before it could say why. A container or a CI does that to one that takes more memory than it is given. There is <n> MiB here: see …
+```
+
+**原因。** ビルドに必要なメモリが、マシンやコンテナーに残っていた量を超え、システムがビルドのプロセスを 1 つ終了させました。次のリリースより前のバージョンでは、その説明がどこにも表示されません。出力が途中で止まるか、Next.js がワーカーについて `exited with code: null and signal: SIGKILL` と報告するだけで、最後の行に出ているのは直前の別の処理の内容です。
+
+**対処法。** もう一度ビルドするだけでは変わりません。すぐに試せる順に次のとおりです。
+
+- **ビルドは一度に 1 つだけ実行します。** 2 つ同時に動かせば 2 倍のメモリが必要です。ビルドの隣で開発サーバーを動かす場合も同じです。
+- **前回のビルドのキャッシュを残します。** キャッシュを使うビルドはコンパイルする量が少なく、[必要なメモリも減ります](/docs/develop/build-performance#what-builds-were-measured-to-take)。
+- **ビルドに使えるメモリを増やします。** より大きい CI ランナーにする、コンテナーの上限（`docker run --memory`）を上げる、Docker Desktop の仮想マシンに割り当てるメモリを増やす、といった方法があります。
+
+`JavaScript heap out of memory` で終わるビルドは別の原因です。Node.js が自分で決めている上限に達しており、この上限はマシンのメモリより小さいことがあります。`NODE_OPTIONS=--max-old-space-size=<MiB>` で、マシンのメモリを超えない範囲で引き上げてください。
+
 ### 設定ファイルのエラー
 
 Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます。`upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json`（`crons` だけを読み取ります）の順で最初に見つかったファイルです。エラーはそのファイル名で始まります。
