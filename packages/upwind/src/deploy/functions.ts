@@ -19,6 +19,7 @@ import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
 import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
+import { SITE_HOST_VARIABLE, worldBindings } from './workflow-world.ts';
 
 /**
  * A deployment's Functions, each a Worker of its own: made unreachable first (`ensureWorker`), so
@@ -57,6 +58,8 @@ export interface FunctionsInput {
   readonly existing: ReadonlySet<string>;
   /** `deploy.bindings`: resources already on the account, bound to every Function as they are. */
   readonly bindings?: readonly ExistingBinding[] | undefined;
+  /** The host the site is served on. */
+  readonly originHost: string;
 }
 
 /** A module's bytes, read from the build and checked against the digest its bundle names. */
@@ -81,6 +84,16 @@ function storageBinding({ binding: name, kind, id }: MadeStorage): WorkerBinding
 
 function secretBinding([name, text]: readonly [string, string]): WorkerBinding {
   return { type: 'secret_text', name, text };
+}
+
+/** What the workflow Function is bound to: what every one is, and the site's host unless it is told. */
+function workflowBindings(
+  bindings: readonly WorkerBinding[],
+  originHost: string,
+): readonly WorkerBinding[] {
+  return bindings.some((binding) => binding.name === SITE_HOST_VARIABLE)
+    ? bindings
+    : [...bindings, { type: 'plain_text', name: SITE_HOST_VARIABLE, text: originHost }];
 }
 
 /** What every Function of the deployment is bound to. */
@@ -126,6 +139,8 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
         ...(binding.props !== undefined && { props: binding.props }),
       };
     }),
+    // Every one of them: an app Function starts runs, reads them and answers their hooks.
+    ...(bundle.functions.workflow === undefined ? [] : worldBindings(names)),
   ];
 }
 
@@ -138,6 +153,7 @@ function specsOf(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
     specs.set('middleware', bundle.functions.middleware);
   }
   if (bundle.functions.goProxy !== undefined) specs.set('goProxy', bundle.functions.goProxy);
+  if (bundle.functions.workflow !== undefined) specs.set('workflow', bundle.functions.workflow);
   return specs;
 }
 
@@ -214,7 +230,11 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
         if (spec === undefined) {
           throw new Error(`the build has no Function called ${script.name}`);
         }
-        await uploadOne(input, script.scriptName, spec, callerBindings);
+        const own =
+          script.name === 'workflow'
+            ? workflowBindings(callerBindings, input.originHost)
+            : callerBindings;
+        await uploadOne(input, script.scriptName, spec, own);
       } catch (error) {
         queue.length = 0;
         throw error;

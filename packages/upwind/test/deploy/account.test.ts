@@ -9,6 +9,8 @@ import {
 } from '../../src/deploy/account.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { projectNames } from '../../src/deploy/names.ts';
+import { infraTag } from '../../src/deploy/uploads.ts';
+import { LONG_AGO, uploadVersion } from './edge-history.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
 function scopeOf(fake: ReturnType<typeof fakeCloudflare>) {
@@ -148,6 +150,36 @@ describe('reading the account', () => {
     expect(view.problems).toStrictEqual([
       expect.stringMatching(/KV namespace upwind:shop:cache-state is already on the account/u),
     ]);
+  });
+
+  it('knows the Workers its workflows run on by what was uploaded to them, as its others', async () => {
+    const fake = fakeCloudflare();
+    fake.buckets.set(
+      NAMES.artifactsBucket,
+      new Map([[OWNER_KEY, { bytes: mark('shop'), contentType: 'application/json' }]]),
+    );
+    const world = [NAMES.workflow, NAMES.workflowDispatch];
+    for (const name of world) {
+      uploadVersion(fake, name, { tag: 'my own', createdOn: LONG_AGO });
+    }
+    const read = (workflows: boolean): Promise<AccountView> =>
+      readAccount(scopeOf(fake), NAMES, BY, { workflows });
+
+    const refused = world.map(
+      (name) => expect.stringContaining(`the Worker ${name} is already on`) as unknown,
+    );
+
+    await expect(read(true)).resolves.toMatchObject({ projectWorkers: world, refusals: refused });
+    // In nobody's way for a deploy that makes neither, and nothing of the project's to delete.
+    await expect(read(false)).resolves.toMatchObject({ projectWorkers: [], problems: [] });
+
+    for (const name of world) {
+      uploadVersion(fake, name, { tag: infraTag('a script', {}), createdOn: LONG_AGO });
+    }
+    const theirsNoMore = { projectWorkers: world, refusals: [], problems: [] };
+
+    await expect(read(true)).resolves.toMatchObject(theirsNoMore);
+    await expect(read(false)).resolves.toMatchObject(theirsNoMore);
   });
 
   describe('whose package the project is', () => {

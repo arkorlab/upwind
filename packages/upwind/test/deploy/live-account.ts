@@ -3,6 +3,15 @@ import path from 'node:path';
 
 import type { DeploymentBundle } from '@stayingupwind/core/bundle';
 import { compareCodeUnits } from '@stayingupwind/core/util';
+import { createWorldOver } from '@stayingupwind/workflow/client';
+import {
+  DISPATCH_DEPLOYMENT_HEADER,
+  DISPATCH_MISSING_HEADER,
+  WORKFLOW_HOOK_TOKEN_BINDING,
+  WORKFLOW_PROJECT_BINDING,
+  WORKFLOW_RUN_BINDING,
+  type WorkflowNamespaces,
+} from '@stayingupwind/workflow/protocol';
 
 import type { DeployOptions } from '../../src/deploy/args.ts';
 import type { CloudflareCredentials } from '../../src/deploy/credentials.ts';
@@ -12,7 +21,14 @@ import {
   READINESS_PATH,
 } from '../../src/deploy/workers/protocol.ts';
 import { ownVersion } from '../../src/manifest.ts';
-import { bundleOf, deployableFunction, moduleOf, projectDir, writeBundle } from './bundle.ts';
+import {
+  bundleOf,
+  deployableFunction,
+  moduleOf,
+  projectDir,
+  workflowsOf,
+  writeBundle,
+} from './bundle.ts';
 import {
   bindingText,
   type FakeCloudflare,
@@ -23,7 +39,13 @@ import {
   textBindings,
 } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
-import { AGENT_BINDINGS_HEADER, AGENT_KEY, type RunningStack, runStack } from './workers/stack.ts';
+import {
+  AGENT_BINDINGS_HEADER,
+  AGENT_KEY,
+  type Dispatch,
+  type RunningStack,
+  runStack,
+} from './workers/stack.ts';
 
 /**
  * An account a deploy runs against from end to end: Cloudflare's API in memory (`fakeCloudflare`),
@@ -37,6 +59,11 @@ import { AGENT_BINDINGS_HEADER, AGENT_KEY, type RunningStack, runStack } from '.
  * pointer that version was uploaded with, and whether the manifest that pointer names is in the
  * stack's stores; the site's pages as the test says (`site`), a 200 where it says nothing. The
  * project's bucket keeps its objects in the stack's, so the API and the agent see the same ones.
+ *
+ * The World of the project's workflows runs as well, reached by the agent only where the agent was
+ * uploaded bound to it, and by a test as a deployment's Functions reach it (`world`). What it
+ * delivers goes where the dispatcher last uploaded would send it: to a workflow Function bound there
+ * under its deployment's id, and on the account still.
  */
 
 const BEARER = 'Bearer ';
@@ -52,6 +79,12 @@ export interface LiveAccount {
   readonly keys: Set<string>;
   /** The version override each request to the edge named, by its path; `-` for none. */
   readonly overrides: string[];
+  /** The World of the project's workflows, as a deployment's Functions reach it. */
+  readonly world: ReturnType<typeof createWorldOver>;
+  /** Its namespaces, for what only a deploy asks of it. */
+  readonly namespaces: WorkflowNamespaces;
+  /** The workflow Functions deliveries were made to, by their Workers' names, in order. */
+  readonly delivered: string[];
   /** What the site answers besides the edge's readiness; a 200 wherever it answers nothing. */
   site?: ((request: Request, version: FakeVersion) => Response | undefined) | undefined;
   /** What a run reaches the account with, and a clock that moves only as the run waits. */
@@ -61,6 +94,57 @@ export interface LiveAccount {
     readonly now: () => number;
   };
   dispose(): Promise<void>;
+}
+
+interface UploadedBinding {
+  readonly type: string;
+  readonly name: string;
+  readonly service?: string;
+}
+
+/** What a version of a Worker was uploaded bound to. */
+export function boundIn(version: FakeVersion | undefined): readonly UploadedBinding[] {
+  return (version?.metadata['bindings'] ?? []) as readonly UploadedBinding[];
+}
+
+/** Which of the stack's agents is bound to what this version of the account's was uploaded with. */
+function agentRunning(version: FakeVersion): string {
+  return boundIn(version).some((binding) => binding.name === WORKFLOW_PROJECT_BINDING)
+    ? 'agent-with-workflows'
+    : 'agent';
+}
+
+const HTTP_GONE = 410;
+
+/** The project's dispatcher, as the account holds it now. */
+function dispatcherOf(fake: FakeCloudflare, project: string, delivered: string[]): Dispatch {
+  return (headers) => {
+    const deploymentId = headers.get(DISPATCH_DEPLOYMENT_HEADER);
+    const dispatcher = fake.scripts.get(`${project}-workflow-dispatch`)?.versions[0];
+    const workflow = boundIn(dispatcher).find(
+      (binding) => binding.type === 'service' && binding.name === deploymentId,
+    )?.service;
+    if (workflow === undefined) {
+      return new Response(null, { status: HTTP_GONE, headers: { [DISPATCH_MISSING_HEADER]: '1' } });
+    }
+    if (!fake.scripts.has(workflow)) {
+      return new Response(`the dispatcher is bound to ${workflow}, which is not there`, {
+        status: 500,
+      });
+    }
+    delivered.push(workflow);
+    return new Response(null, { status: 204 });
+  };
+}
+
+/** The World's objects of a running stack, as a Function is bound to them. */
+async function worldIn(stack: RunningStack): Promise<WorkflowNamespaces> {
+  const [run, hookToken, project] = await Promise.all(
+    [WORKFLOW_RUN_BINDING, WORKFLOW_HOOK_TOKEN_BINDING, WORKFLOW_PROJECT_BINDING].map((binding) =>
+      stack.mf.getDurableObjectNamespace(binding, 'workflow'),
+    ),
+  );
+  return { run, hookToken, project } as unknown as WorkflowNamespaces;
 }
 
 /** The agent: the stack's, asked with the stack's own key once the account's has been checked. */
@@ -79,7 +163,7 @@ async function forwardToAgent(
     return new Response(null, { status: 401 });
   }
   account.keys.add(given);
-  const target = await account.stack.url('agent');
+  const target = await account.stack.url(agentRunning(version));
   const url = new URL(request.url);
   const headers = new Headers({
     authorization: `${BEARER}${AGENT_KEY}`,
@@ -119,7 +203,9 @@ function pointerOf(version: FakeVersion): { manifestId?: string; deploymentId?: 
 /** An account, empty, and the stack behind it; one per test, since a bucket has one owner mark. */
 export async function liveAccount(project: string): Promise<LiveAccount> {
   const fake = fakeCloudflare();
-  const stack = await runStack();
+  const delivered: string[] = [];
+  const stack = await runStack({ dispatch: dispatcherOf(fake, project, delivered) });
+  const namespaces = await worldIn(stack);
   const edgeState = await stack.mf.getKVNamespace('EDGE_STATE', 'agent');
   const artifacts = await stack.mf.getR2Bucket('ARTIFACTS', 'agent');
   const clock = { now: 0 };
@@ -129,6 +215,9 @@ export async function liveAccount(project: string): Promise<LiveAccount> {
     credentials: { apiToken: 'token', accountId: undefined },
     keys: new Set(),
     overrides: [],
+    world: createWorldOver(() => namespaces),
+    namespaces,
+    delivered,
     io: {
       fetch: fake.fetch,
       sleep: (ms) => {
@@ -225,9 +314,17 @@ export async function deployableProject(
 /** A build of a new deployment in the project, as `upwind deploy --build-only` leaves one. */
 export function buildIn(
   dir: string,
-  extra: Pick<Partial<DeploymentBundle>, 'crons'> = {},
+  {
+    workflows = false,
+    ...extra
+  }: Pick<Partial<DeploymentBundle>, 'crons'> & { readonly workflows?: boolean } = {},
 ): DeploymentBundle {
-  const bundle = bundleOf(deployableFunction(dir), extra);
+  const app = deployableFunction(dir);
+  const { function: workflowFunction, workflow } = workflowsOf(dir);
+  const bundle = bundleOf(app, {
+    ...extra,
+    ...(workflows && { workflow, functions: { app, workflow: workflowFunction } }),
+  });
   const robots = moduleOf(dir, 'robots.txt', 'text', `User-agent: *\n# ${bundle.deploymentId}\n`);
   const built = {
     ...bundle,

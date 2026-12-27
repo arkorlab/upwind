@@ -8,10 +8,12 @@ import {
   deploymentOfScript,
   functionScriptName,
   functionScripts,
+  isWorkflowScript,
   projectNameFromPackage,
   projectNames,
+  workflowScriptName,
 } from '../../src/deploy/names.ts';
-import { refuseMissingGoProxy } from '../../src/deploy/rollback-bundles.ts';
+import { refuseMissingGoProxy, refuseMissingWorkflow } from '../../src/deploy/rollback-bundles.ts';
 import { bundleOf } from './bundle.ts';
 
 const FUNCTION = {
@@ -45,6 +47,8 @@ describe("a project's name", () => {
       cacheRead: 'shop-cache-read',
       prefetch: 'shop-prefetch',
       agent: 'shop-agent',
+      workflow: 'shop-workflow',
+      workflowDispatch: 'shop-workflow-dispatch',
       edgeStateTitle: 'upwind:shop:edge-state',
       cacheStateTitle: 'upwind:shop:cache-state',
       artifactsBucket: 'shop-artifacts',
@@ -124,6 +128,46 @@ describe("a deployment's Workers", () => {
     expect(() => {
       refuseMissingGoProxy(kept, 'shop', [runtime.scriptName]);
     }).toThrow(/Go Proxy guest/u);
+  });
+
+  it('keeps the workflow Function with its deployment, for no request to be routed to', () => {
+    const bundle = { deploymentId, functions: { app: FUNCTION, workflow: FUNCTION } };
+    const workflow = `shop-${deploymentLabel(deploymentId)}-wf`;
+    const app = `shop-${deploymentLabel(deploymentId)}-app`;
+
+    expect(functionScripts('shop', bundle)).toStrictEqual([
+      { name: 'app', scriptName: app },
+      { name: 'workflow', scriptName: workflow },
+    ]);
+    expect(appRuntimeOf('shop', bundle)).toStrictEqual({ deploymentId, scriptName: app });
+    expect(workflowScriptName('shop', deploymentId)).toBe(workflow);
+    expect(deploymentOfScript('shop', workflow)).toBe(deploymentId);
+    expect(
+      [workflow, app, 'shop-workflow', 'shop-workflow-dispatch'].map((name) =>
+        isWorkflowScript('shop', name),
+      ),
+    ).toStrictEqual([true, false, false, false]);
+    expect(deploymentOfScript('shop', 'shop-workflow')).toBeUndefined();
+    expect(deploymentOfScript('shop', 'shop-workflow-dispatch')).toBeUndefined();
+  });
+
+  it('are not gone back to without what their workflows run on', () => {
+    const names = projectNames('shop');
+    const workflow = workflowScriptName('shop', deploymentId);
+    const kept = bundleOf(FUNCTION, {
+      deploymentId,
+      functions: { app: FUNCTION, workflow: FUNCTION },
+    });
+    const refused = (scripts: readonly string[], bundle = kept) => {
+      return () => {
+        refuseMissingWorkflow(bundle, names, scripts);
+      };
+    };
+
+    expect(refused([workflow, names.workflow])).not.toThrow();
+    expect(refused([names.workflow])).toThrow(`its workflows run on ${workflow}, no longer`);
+    expect(refused([])).toThrow(`${workflow} and shop-workflow, no longer on the account`);
+    expect(refused([], bundleOf(FUNCTION, { deploymentId }))).not.toThrow();
   });
 
   it('are one app Function where the build did not split', () => {

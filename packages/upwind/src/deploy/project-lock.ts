@@ -28,12 +28,13 @@ const SERVER_ERROR = 500;
  * own that is unknown.
  *
  * What a deploy stages, the files it sends through the agent and the Functions it uploads, leaves
- * the same made twice as once (`staged`). So it is made again where its answer was lost, as a
- * connection that breaks off loses it, or was a server error: a first deploy meets a 500 from
- * Cloudflare, where the agent just uploaded is not there yet, and from the agent, where what it is
- * bound to is not. The attempt that is taken finds, or leaves, what the others may have written, and
- * so settles them; a write of which none is taken keeps the lock. What takes something away, a purge
- * or a scope's retirement, is as uncertain after one failure as any other write.
+ * the same made twice as once (`staged`), and so does what it tells the World of the project's
+ * workflows of a deployment. So it is made again where its answer was lost, as a connection that
+ * breaks off loses it, or was a server error: a first deploy meets a 500 from Cloudflare, where the
+ * agent just uploaded is not there yet, and from the agent, where what it is bound to is not. The
+ * attempt that is taken finds, or leaves, what the others may have written, and so settles them; a
+ * write of which none is taken keeps the lock. What takes something away, a purge or a scope's
+ * retirement, is as uncertain after one failure as any other write.
  *
  * There is no timeout or takeover. A lost create answer or a stopped process leaves the bucket for
  * an operator to remove, after every command using it has stopped. A read of its presence cannot
@@ -76,12 +77,22 @@ function writes(method: string): boolean {
   return normalized !== 'GET' && normalized !== 'HEAD' && normalized !== 'OPTIONS';
 }
 
-/** What a build's staging posts to the cache; the rest it puts, each name taking one set of bytes. */
-const SEEDS: ReadonlySet<string> = new Set([AGENT_PATHS.seedEntries, AGENT_PATHS.seedScope]);
+/**
+ * What is posted to the agent, and made twice leaves what once does: a build's staging to the cache,
+ * the rest of which is put, each name taking one set of bytes; and whether runs may start on a
+ * deployment, and which one is live, as the World of the project's workflows is told.
+ */
+const POSTED_AGAIN: ReadonlySet<string> = new Set([
+  AGENT_PATHS.makeDeploymentLive,
+  AGENT_PATHS.registerDeployment,
+  AGENT_PATHS.retireDeployment,
+  AGENT_PATHS.seedEntries,
+  AGENT_PATHS.seedScope,
+]);
 
-/** Whether an agent write is one of a build's staging, which made twice leaves what once does. */
+/** Whether an agent write made twice leaves what once does. */
 function staged(method: string, pathname: string): boolean {
-  return method === 'PUT' || SEEDS.has(pathname);
+  return method === 'PUT' || POSTED_AGAIN.has(pathname);
 }
 
 function unknownOutcome(error: unknown): boolean {

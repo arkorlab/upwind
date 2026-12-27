@@ -17,6 +17,7 @@ import {
   bindingProblems,
   checkBindings,
   ownStoreProblems,
+  ownWorldProblems,
 } from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { capacityProblems, describePlan, planJson } from './plan-view.ts';
@@ -291,11 +292,11 @@ function preflightForDeploy(
 }
 
 /**
- * The bindings of `deploy.bindings` to a store of the project's own, which are refused. By all that
- * the project's mark records (`recordedStores`): a store that a stopped deploy made and did not
- * record is one that a destroy finds and deletes with the rest.
+ * The bindings of `deploy.bindings` to a store of the project's own, or to a Worker its workflows run
+ * on, which are refused. The stores by all that the project's mark records (`recordedStores`): one that
+ * a stopped deploy made and did not record is one that a destroy finds and deletes with the rest.
  */
-async function ownStoresBound(
+async function ownResourcesBound(
   scope: AccountScope,
   { bindings, project }: DeploySettings,
   account: AccountView,
@@ -305,7 +306,10 @@ async function ownStoresBound(
   }
   const names = projectNames(project);
   const made = account.owner === undefined ? {} : await recordedStores(scope, names, account.owner);
-  return ownStoreProblems(bindings, names, made);
+  return [
+    ...ownWorldProblems(bindings, names, account.projectWorkers),
+    ...ownStoreProblems(bindings, names, made),
+  ];
 }
 
 /** What `upwind deploy` exits with. */
@@ -416,9 +420,13 @@ export async function runDeploy(
   const inspectAccount = async (
     account: AccountView,
     from: AccountScope,
-  ): Promise<number | undefined> => inspect(account, await ownStoresBound(from, settings, account));
+  ): Promise<number | undefined> =>
+    inspect(account, await ownResourcesBound(from, settings, account));
   if (options.dryRun) {
-    return (await inspectAccount(await readAccount(scope, names, settings), scope)) ?? 0;
+    const account = await readAccount(scope, names, settings, {
+      workflows: plan.bundle.functions.workflow !== undefined,
+    });
+    return (await inspectAccount(account, scope)) ?? 0;
   }
   if ((bound?.problems.length ?? 0) > 0) {
     // Refused before the lock, which is the first thing a deploy writes.

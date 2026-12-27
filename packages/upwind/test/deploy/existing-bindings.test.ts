@@ -17,6 +17,7 @@ import {
   type ExistingBinding,
   existingBindingsOf,
   ownStoreProblems,
+  ownWorldProblems,
   uploadBindingOf,
 } from '../../src/deploy/existing-bindings.ts';
 import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
@@ -295,6 +296,34 @@ describe('checking the bindings against the account', () => {
       found: bindings.map((binding) => describeBinding(binding)),
       inherited: [],
     });
+  });
+});
+
+describe('a binding to a Worker the workflows run on', () => {
+  const bindings: ExistingBinding[] = [
+    { name: 'FLOWS', type: 'service', service: NAMES.workflow },
+    {
+      name: 'RUNS',
+      type: 'durable-object',
+      className: 'WorkflowRun',
+      scriptName: NAMES.workflow,
+    },
+    { name: 'SENDS', type: 'service', service: NAMES.workflowDispatch },
+    { name: 'IMAGES_API', type: 'service', service: 'image-worker' },
+  ];
+
+  it('is refused, once upwind has made them for the project', () => {
+    const made = [NAMES.edge, NAMES.workflow, NAMES.workflowDispatch];
+
+    expect(ownWorldProblems(bindings, NAMES, made)).toStrictEqual([
+      `deploy.bindings.FLOWS names ${NAMES.workflow}, a Worker upwind deploy makes and replaces for shop; bind a Worker of your own`,
+      `deploy.bindings.RUNS names ${NAMES.workflow}, a Worker upwind deploy makes and replaces for shop; bind a Worker of your own`,
+      `deploy.bindings.SENDS names ${NAMES.workflowDispatch}, a Worker upwind deploy makes and replaces for shop; bind a Worker of your own`,
+    ]);
+  });
+
+  it('is bound where the Worker of that name is the account’s own', () => {
+    expect(ownWorldProblems(bindings, NAMES, [NAMES.edge])).toStrictEqual([]);
   });
 });
 

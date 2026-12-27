@@ -21,6 +21,7 @@ import { resourcesManifestOf } from './existing-bindings.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
 import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
 import { CRON_SECRET } from './workers/protocol.ts';
+import { SITE_HOST_VARIABLE } from './workflow-world.ts';
 
 /**
  * What a deploy checks of a build before it reaches for an account: everything that would refuse
@@ -66,7 +67,9 @@ const MAX_WORKER_VARIABLES = 128;
 /** How many Workers an account may hold on Workers Paid. */
 export const MAX_ACCOUNT_WORKERS = 500;
 /** The project's own Workers beside its Functions: edge, cache, cache-read, prefetch, agent. */
-export const PROJECT_WORKERS = 5;
+const PROJECT_WORKERS = 5;
+/** The two more its workflows run on, for a project that has any (`workflow-world.ts`). */
+const WORLD_WORKERS = 2;
 
 /**
  * The text bindings a deploy gives every Function beside its secrets: the deployment's id, the
@@ -96,7 +99,8 @@ export interface Preflight {
   readonly functions: readonly FunctionScript[];
   /**
    * Workers the project holds at most, at a deploy's peak: its own, and the Functions of each kept
-   * deployment, the live one, and the one being deployed.
+   * deployment, the live one, and the one being deployed. Not the workflow Functions older
+   * deployments keep for the runs they have to finish, which the build cannot say.
    */
   readonly projectedWorkers: number;
   /** Every reason the deployment would be refused, in the order found. */
@@ -202,7 +206,7 @@ function* previewReservedBindings(input: CheckInput, bundle: DeploymentBundle) {
   }
 }
 
-/** What the build has that this command cannot run yet: workflows, Durable Objects, gates. */
+/** What the build has that this command cannot run yet: Cloudflare Workflows, Durable Objects, gates. */
 function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] {
   const problems: string[] = [];
   if (
@@ -211,11 +215,6 @@ function unsupported(bundle: DeploymentBundle, previewOwned: boolean): string[] 
   ) {
     problems.push(
       'the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service',
-    );
-  }
-  if (bundle.functions.workflow !== undefined) {
-    problems.push(
-      'the build runs workflows, and a self-hosted deployment runs no workflow World yet',
     );
   }
   const objects = new Set((bundle.durableObjects ?? []).map((object) => object.name));
@@ -248,6 +247,29 @@ function clashing(settings: DeploySettings): string[] {
       ];
 }
 
+/** More variables than one of the Functions may hold, or a list of its stores longer than one may be. */
+function variablesBeyond({ functions }: DeploymentBundle, input: CheckInput): string[] {
+  const problems: string[] = [];
+  // One variable more where there is anything for the SDK to find by name (`functions.ts`).
+  const manifest = resourcesManifestOf(input.settings.storage, input.settings.bindings);
+  const every = HOST_VARIABLES + input.secrets.size + (manifest === undefined ? 0 : 1);
+  // The workflow Function has one more, unless a secret of the project's is it (`functions.ts`).
+  const variables =
+    functions.workflow === undefined || input.secrets.has(SITE_HOST_VARIABLE) ? every : every + 1;
+  if (variables > MAX_WORKER_VARIABLES) {
+    problems.push(
+      `${every > MAX_WORKER_VARIABLES ? 'each' : 'the workflow'} Function would hold ${variables} variables and secrets, over the ${MAX_WORKER_VARIABLES} a Worker may on Workers Paid`,
+    );
+  }
+  const listed = Buffer.byteLength(manifest ?? '', 'utf8');
+  if (listed > MAX_VARIABLE_BYTES) {
+    problems.push(
+      `the names of deploy.storage and deploy.bindings come to ${listed} bytes in the list every Function is given of them, over the ${MAX_VARIABLE_BYTES} a Worker's variable may hold; bind fewer, or give them shorter names`,
+    );
+  }
+  return problems;
+}
+
 /** What Cloudflare would refuse of a Function, or take and break: its size, its variables, a module's name. */
 function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   const problems: string[] = [];
@@ -258,25 +280,14 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   ) {
     problems.push(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
   }
-  // One variable more where there is anything for the SDK to find by name (`functions.ts`).
-  const manifest = resourcesManifestOf(input.settings.storage, input.settings.bindings);
-  const variables = HOST_VARIABLES + input.secrets.size + (manifest === undefined ? 0 : 1);
-  if (variables > MAX_WORKER_VARIABLES) {
-    problems.push(
-      `each Function would hold ${variables} variables and secrets, over the ${MAX_WORKER_VARIABLES} a Worker may on Workers Paid`,
-    );
-  }
-  const listed = Buffer.byteLength(manifest ?? '', 'utf8');
-  if (listed > MAX_VARIABLE_BYTES) {
-    problems.push(
-      `the names of deploy.storage and deploy.bindings come to ${listed} bytes in the list every Function is given of them, over the ${MAX_VARIABLE_BYTES} a Worker's variable may hold; bind fewer, or give them shorter names`,
-    );
-  }
+  problems.push(...variablesBeyond(bundle, input));
+  const { workflow } = bundle.functions;
   const specs: (readonly [string, FunctionSpec])[] = [...appFunctions(bundle)];
   if (bundle.functions.middleware !== undefined) {
     specs.push(['middleware', bundle.functions.middleware]);
   }
   if (bundle.functions.goProxy !== undefined) specs.push(['goProxy', bundle.functions.goProxy]);
+  if (workflow !== undefined) specs.push(['workflow', workflow]);
   for (const [name, candidate] of specs) {
     const spec = workerCliFunction(candidate);
     if (spec.modules.some((module) => module.name === METADATA_PART)) {
@@ -294,15 +305,23 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   return problems;
 }
 
-/** What the deployment would run and get wrong: a cache it cannot reach. */
+/** What the deployment would run and get wrong: a cache it cannot reach, workflows that never start. */
 async function wrongAtRuntime(bundleDir: string, bundle: DeploymentBundle): Promise<string[]> {
   const problems: string[] = [];
-  for (const [name, spec] of appFunctions(bundle)) {
+  const { workflow } = bundle.functions;
+  const specs: (readonly [string, FunctionSpec])[] = [...appFunctions(bundle)];
+  if (workflow !== undefined) specs.push(['workflow', workflow]);
+  for (const [name, spec] of specs) {
     if (!(await carriesCacheHost(bundleDir, spec))) {
       problems.push(
         `the ${name} Function was built without the runtime cache's host, so it would answer every cache read a miss; build it with \`upwind deploy\` or \`upwind deploy --build-only\``,
       );
     }
+  }
+  if (!(await carriesWorkflowWorld(bundleDir, bundle))) {
+    problems.push(
+      'the build uses the Workflow SDK, and was built without the World a deployment runs it on, so no workflow would start; build it with `upwind deploy` or `upwind deploy --build-only`',
+    );
   }
   return problems;
 }
@@ -368,7 +387,8 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
   const functions = functionScripts(settings.project, bundle);
   // At a deploy's peak: the deployments kept and the live one are all still there while the new
   // one's Functions are uploaded, and the oldest of them go only once the new one is live.
-  const projectedWorkers = functions.length * (settings.keep + 2) + PROJECT_WORKERS;
+  const world = bundle.functions.workflow === undefined ? 0 : WORLD_WORKERS;
+  const projectedWorkers = functions.length * (settings.keep + 2) + PROJECT_WORKERS + world;
   if (projectedWorkers > MAX_ACCOUNT_WORKERS) {
     problems.push(
       `keeping ${settings.keep} deployments of ${functions.length} Functions each would take ${projectedWorkers} Workers, over the ${MAX_ACCOUNT_WORKERS} an account on Workers Paid may hold; lower deploy.keep`,
