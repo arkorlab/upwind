@@ -340,7 +340,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 | `other`                              | その他の同梱ファイル。生成したエントリーやスタブ                                                                                                                                          |
 | `externals`                          | Function 自身のリゾルバーに委ねる指定子。Node.js 組み込みモジュール                                                                                                                       |
 | `stubs`                              | 空のモジュールに解決される指定子（`require-in-the-middle` など）                                                                                                                          |
-| `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`                                                                                                                          |
+| `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`。:badge[次のリリース]{tone="next"} `ssh2` のコードの書き換えも含む                                                       |
 | `dynamicRequires`                    | バンドラーが追跡できなかった `require` や `import()` の呼び出し。エラー処理がない場合はビルドが失敗するが、Turbopack ランタイム自身の読み込みなどアダプターが安全と把握している一部は例外 |
 | `guardedRequires`                    | 上記のうち、`try` 内にあり `catch` で失敗を処理する読み込み。記録のみで拒否はしない                                                                                                       |
 | `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも記録                                         |

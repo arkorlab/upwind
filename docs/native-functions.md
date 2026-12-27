@@ -27,6 +27,11 @@ Configured selector overrides remain refused. Applications that change native-lo
 environment variables before loading an addon are unsupported; startup checks do not prove
 that application code leaves those variables unchanged.
 
+The guarded loads of one package are not refused, because what follows them is known. `ssh2`, of 1.x
+and 2.x, goes on with `node:crypto` without its two addons, so in a Worker's build both loads fail as
+they do where an install compiled neither, and its routes stay on Workers
+(`packages/adapter/src/ssh2.ts`).
+
 Routes sharing one built module remain together. Pages Router pages and API routes remain together
 because `res.revalidate()` can render another page. Shared middleware, error pages and instrumentation
 remain part of their owning Functions. A shared native dependency cannot silently move an explicitly
