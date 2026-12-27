@@ -100,7 +100,9 @@ to, for OpenNext and for the reference (`edgeRoutes=nodejs`), and says what thos
   that moved between two runs for no change of ours were run five more times, all lanes together (all but one
   case, which had failed because the browser on the runner did not start), and
   [`results/repeats.csv`](results/repeats.csv) has each result. The headline is of the corrected run alone,
-  whatever the repeats say: none of them replaces a result in it.
+  whatever the repeats say: none of them replaces a result in it. That was decided before they ran. They came out
+  against Upwind: the corrected run has the fewest failures of Upwind's that any of the six would give, and the most
+  of the other two's, which the report says beside the number.
 
 ## How a failure was given a cause
 

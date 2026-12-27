@@ -130,7 +130,7 @@
     "remediation": "Clean the EXIF before the Images binding, as the Node.js target does, and try the suite against Cloudflare Images.",
     "result_after_remediation": "The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.",
     "confidence": "high for the local run",
-    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: Upwind does so on its Node.js target (packages/runtime/src/native/image-exif.ts), and on Workers hands the file to Images as it is. For 929e73db0c01 Next.js serves the AVIF without optimizing it, and Upwind would still ask Images for a WebP, so that case may fail on Cloudflare too.",
+    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: Upwind does so on its Node.js target (packages/runtime/src/native/image-exif.ts), and on Workers hands the file to Images as it is. For 929e73db0c01 Next.js serves the AVIF without optimizing it, and Upwind would still ask Images for a WebP, so that case may fail on Cloudflare too. 537963bbdd3f and 4b27ba25453c passed in the corrected run, and pass in 2 and 1 of its 5 repeats (results/repeats.csv). So a run of Upwind has 20 to 22 failures, and the corrected one has the fewest.",
     "cause": "shown"
   },
   {

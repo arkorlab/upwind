@@ -351,7 +351,7 @@ LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases:
 - **Reproduce:** `benchmarks/compatibility-audit/reproductions/shared/images-exif`
 - **Remedy:** Right to leave out of a local lane
 - **After it:** not counted
-- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: OpenNext hands the file to the Images binding as it is.
+- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: OpenNext hands the file to the Images binding as it is. 537963bbdd3f and 4b27ba25453c each pass in 1 of the 5 repeats (results/repeats.csv).
 
 ### ON-ESM-JS
 
@@ -1702,7 +1702,7 @@ CONFIRMED_ADAPTER_BUG · fails at: assertion · cause: shown · failed cases: 9 
 - **Sources:** cloudflare/vinext main after 1.4.9: 2d63a4557 (#5358); 3ec36dee2 (#5344)
 - **Reproduce:** `gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/navigation-focus/navigation-focus.test.ts' ; benchmarks/compatibility-audit/reproductions/vinext/focus`
 - **Remedy:** A vinext release with both.
-- **What remains uncertain:** router-hash-navigation and the parallel route scroll cases were put here by their symptom.
+- **What remains uncertain:** router-hash-navigation and the parallel route scroll cases were put here by their symptom. ab8c9232ee56 passes in 4 of the 5 repeats, and 809435292d16 in 1 (results/repeats.csv).
 
 ### V-R3
 
@@ -1719,7 +1719,7 @@ LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases:
 - **Reproduce:** `benchmarks/compatibility-audit/reproductions/shared/images-exif`
 - **Remedy:** Leave uncounted for every adapter.
 - **After it:** measured (suites that need the refused host left out): node: 2 of 10 pass
-- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: vinext hands the file to the Images binding as it is.
+- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: vinext hands the file to the Images binding as it is. 537963bbdd3f passes in 4 of the 5 repeats (results/repeats.csv).
 
 ### V-A12
 
@@ -2257,7 +2257,7 @@ LOCAL_PREVIEW_LIMITATION · fails at: assertion · cause: shown · failed cases:
 - **Reproduce:** `benchmarks/compatibility-audit/reproductions/shared/images-exif`
 - **Remedy:** Clean the EXIF before the Images binding, as the Node.js target does, and try the suite against Cloudflare Images.
 - **After it:** The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.
-- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: Upwind does so on its Node.js target (packages/runtime/src/native/image-exif.ts), and on Workers hands the file to Images as it is. For 929e73db0c01 Next.js serves the AVIF without optimizing it, and Upwind would still ask Images for a WebP, so that case may fail on Cloudflare too.
+- **What remains uncertain:** Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: Upwind does so on its Node.js target (packages/runtime/src/native/image-exif.ts), and on Workers hands the file to Images as it is. For 929e73db0c01 Next.js serves the AVIF without optimizing it, and Upwind would still ask Images for a WebP, so that case may fail on Cloudflare too. 537963bbdd3f and 4b27ba25453c passed in the corrected run, and pass in 2 and 1 of its 5 repeats (results/repeats.csv). So a run of Upwind has 20 to 22 failures, and the corrected one has the fewest.
 
 ### UPW-06-edge-compression
 

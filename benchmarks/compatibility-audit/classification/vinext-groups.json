@@ -67,7 +67,7 @@
     "remediation": "Leave uncounted for every adapter.",
     "result_after_remediation": "measured (suites that need the refused host left out): node: 2 of 10 pass",
     "confidence": "high for the local run",
-    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: vinext hands the file to the Images binding as it is.",
+    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: vinext hands the file to the Images binding as it is. 537963bbdd3f passes in 4 of the 5 repeats (results/repeats.csv).",
     "experiments": {
       "node": {
         "read -> failed": 8,
@@ -860,7 +860,7 @@
     "reproduction": "gh workflow run deploy-tests.yaml -f target=vinext -f tests='test/e2e/app-dir/navigation-focus/navigation-focus.test.ts' ; benchmarks/compatibility-audit/reproductions/vinext/focus",
     "remediation": "A vinext release with both.",
     "confidence": "high",
-    "uncertainty": "router-hash-navigation and the parallel route scroll cases were put here by their symptom.",
+    "uncertainty": "router-hash-navigation and the parallel route scroll cases were put here by their symptom. ab8c9232ee56 passes in 4 of the 5 repeats, and 809435292d16 in 1 (results/repeats.csv).",
     "cause": "shown"
   },
   {

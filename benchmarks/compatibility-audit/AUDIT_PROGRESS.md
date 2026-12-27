@@ -82,20 +82,23 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
   - The FAQ still said that nothing failed, the run on an account was given for Upwind alone, and the front pages gave the
     build time of the app where Upwind leads by most. All of it is corrected on the site.
 
-## Runs, all of commit 80756ca8
+- The five repeats: 101 of 105 comparable cases end the same way in all of them. Two pictures and two of vinext's focus cases do
+  not. With their results Upwind would fail 20 to 22, OpenNext 946 to 948 and vinext 1,106 to 1,109.
 
-| Run                                                         | What                                                                    | State  |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------- | ------ |
-| 52083649287                                                 | `compare`, every suite, `upwindRef=v0.9.0`: the corrected run           | Read   |
-| 52083657030                                                 | `next`, every suite: the reference a second time                        | Read   |
-| 52083664485                                                 | `compare`, 25 suites, `nextAdapter=0`: what is asked of an adapter only | Read   |
-| 52083671900                                                 | `opennext`, 14 suites, `edgeRoutes=nodejs`: diagnosis                   | Read   |
-| 52083679298                                                 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          | Read   |
-| 52099145498 52099155179 52099166961 52099176363 52099185563 | `compare`, the 7 suites of the cases that moved: five repeats           | Queued |
+## Runs, of commit 80756ca8, and the repeats of c7c2bef5, which has the same harness
+
+| Run                                                         | What                                                                    | State |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------- | ----- |
+| 52083649287                                                 | `compare`, every suite, `upwindRef=v0.9.0`: the corrected run           | Read  |
+| 52083657030                                                 | `next`, every suite: the reference a second time                        | Read  |
+| 52083664485                                                 | `compare`, 25 suites, `nextAdapter=0`: what is asked of an adapter only | Read  |
+| 52083671900                                                 | `opennext`, 14 suites, `edgeRoutes=nodejs`: diagnosis                   | Read  |
+| 52083679298                                                 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          | Read  |
+| 52099145498 52099155179 52099166961 52099176363 52099185563 | `compare`, the 7 suites of the cases that moved: five repeats           | Read  |
 
 ## Next
 
-1. Read the repeats, and put them into the report.
+Nothing is left to run. What was not resolved is in [REPORT.md](REPORT.md#12-not-resolved).
 
 ## Earlier runs and agents
 

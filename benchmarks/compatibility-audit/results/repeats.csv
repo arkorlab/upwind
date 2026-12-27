@@ -1,0 +1,37 @@
+id,suite,case,target,passed of 5,52099145498,52099155179,52099166961,52099176363,52099185563
+537963bbdd3f,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif does not invent orientation from a truncated value array,next start,5,passed,passed,passed,passed,passed
+537963bbdd3f,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif does not invent orientation from a truncated value array,upwind,2,failed,passed,passed,failed,failed
+537963bbdd3f,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif does not invent orientation from a truncated value array,opennext,1,failed,passed,failed,failed,failed
+537963bbdd3f,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif does not invent orientation from a truncated value array,vinext,4,failed,passed,passed,passed,passed
+4b27ba25453c,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif optimizes exif-orientation-sshort-big-endian.jpg and preserves orientation,next start,5,passed,passed,passed,passed,passed
+4b27ba25453c,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif optimizes exif-orientation-sshort-big-endian.jpg and preserves orientation,upwind,1,failed,failed,passed,failed,failed
+4b27ba25453c,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif optimizes exif-orientation-sshort-big-endian.jpg and preserves orientation,opennext,1,failed,passed,failed,failed,failed
+4b27ba25453c,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif optimizes exif-orientation-sshort-big-endian.jpg and preserves orientation,vinext,0,failed,failed,failed,failed,failed
+ab8c9232ee56,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to a scrollable segment,next start,5,passed,passed,passed,passed,passed
+ab8c9232ee56,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to a scrollable segment,upwind,5,passed,passed,passed,passed,passed
+ab8c9232ee56,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to a scrollable segment,opennext,5,passed,passed,passed,passed,passed
+ab8c9232ee56,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to a scrollable segment,vinext,4,failed,passed,passed,passed,passed
+809435292d16,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to an interactive segment,next start,5,passed,passed,passed,passed,passed
+809435292d16,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to an interactive segment,upwind,5,passed,passed,passed,passed,passed
+809435292d16,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to an interactive segment,opennext,5,passed,passed,passed,passed,passed
+809435292d16,test/e2e/app-dir/navigation-focus/navigation-focus.test.ts,navigation-focus navigation to an interactive segment,vinext,1,failed,passed,failed,failed,failed
+bb81f8cea210,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ and / folders should warn about middleware on export,next start,3,failed,passed,passed,passed,failed
+bb81f8cea210,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ and / folders should warn about middleware on export,upwind,5,passed,passed,passed,passed,passed
+bb81f8cea210,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ and / folders should warn about middleware on export,opennext,0,failed,failed,failed,failed,failed
+bb81f8cea210,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ and / folders should warn about middleware on export,vinext,0,failed,failed,failed,failed,failed
+980233aaaf75,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ folder should warn about middleware on export,next start,3,passed,passed,failed,passed,failed
+980233aaaf75,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ folder should warn about middleware on export,upwind,5,passed,passed,passed,passed,passed
+980233aaaf75,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ folder should warn about middleware on export,opennext,0,failed,failed,failed,failed,failed
+980233aaaf75,test/e2e/middleware-src/middleware-src.test.ts,middleware-src Middleware in src/ folder should warn about middleware on export,vinext,0,failed,failed,failed,failed,failed
+e94c02f866f9,test/e2e/prerender.test.ts,Prerender should not error when rewriting to fallback dynamic SSG page,next start,5,passed,passed,passed,passed,passed
+e94c02f866f9,test/e2e/prerender.test.ts,Prerender should not error when rewriting to fallback dynamic SSG page,upwind,5,passed,passed,passed,passed,passed
+e94c02f866f9,test/e2e/prerender.test.ts,Prerender should not error when rewriting to fallback dynamic SSG page,opennext,0,failed,failed,failed,failed,failed
+e94c02f866f9,test/e2e/prerender.test.ts,Prerender should not error when rewriting to fallback dynamic SSG page,vinext,5,passed,passed,passed,passed,passed
+146b150b18fd,test/e2e/routing-server/http/docs-http-contract/docs-http-contract.test.ts,documented HTTP contracts immutable hashed assets override configured cache headers,next start,0,failed,failed,failed,failed,failed
+146b150b18fd,test/e2e/routing-server/http/docs-http-contract/docs-http-contract.test.ts,documented HTTP contracts immutable hashed assets override configured cache headers,upwind,5,passed,passed,passed,passed,passed
+146b150b18fd,test/e2e/routing-server/http/docs-http-contract/docs-http-contract.test.ts,documented HTTP contracts immutable hashed assets override configured cache headers,opennext,0,failed,failed,failed,failed,failed
+146b150b18fd,test/e2e/routing-server/http/docs-http-contract/docs-http-contract.test.ts,documented HTTP contracts immutable hashed assets override configured cache headers,vinext,5,passed,passed,passed,passed,passed
+23f392ffcad4,test/e2e/routing-server/router/docs-url-policy/docs-url-policy.test.ts,documented trailing slash policy=true serves /.well-known/acme/challenge without appending a slash,next start,5,passed,passed,passed,passed,passed
+23f392ffcad4,test/e2e/routing-server/router/docs-url-policy/docs-url-policy.test.ts,documented trailing slash policy=true serves /.well-known/acme/challenge without appending a slash,upwind,5,passed,passed,passed,passed,passed
+23f392ffcad4,test/e2e/routing-server/router/docs-url-policy/docs-url-policy.test.ts,documented trailing slash policy=true serves /.well-known/acme/challenge without appending a slash,opennext,0,failed,failed,failed,failed,failed
+23f392ffcad4,test/e2e/routing-server/router/docs-url-policy/docs-url-policy.test.ts,documented trailing slash policy=true serves /.well-known/acme/challenge without appending a slash,vinext,5,passed,passed,passed,passed,passed

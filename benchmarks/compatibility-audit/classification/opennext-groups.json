@@ -562,7 +562,7 @@
     "remediation": "Right to leave out of a local lane",
     "result_after_remediation": "not counted",
     "confidence": "high for the local run",
-    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: OpenNext hands the file to the Images binding as it is.",
+    "uncertainty": "Whether Cloudflare Images hangs on these files too was not tried. An adapter that cleaned the EXIF first would pass here: OpenNext hands the file to the Images binding as it is. 537963bbdd3f and 4b27ba25453c each pass in 1 of the 5 repeats (results/repeats.csv).",
     "cause": "shown",
     "reproduction": "benchmarks/compatibility-audit/reproductions/shared/images-exif"
   },

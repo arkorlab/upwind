@@ -33,6 +33,8 @@ Judged by one rule that looks at no adapter's result, and run again after our ow
   files drawn again at random, the difference lies anywhere from 200 the other way to 470 ([how](METHODOLOGY.md)).
 - **About half of OpenNext's failures meet one obstacle first:** it does not support the Edge runtime, says so, and one Edge
   route stops the build of a whole application. 394 of those cases are about something else.
+- **From run to run a few cases change.** Five repeats give 20 to 22 failures for Upwind, 946 to 948 for OpenNext and 1,106 to 1,109
+  for vinext. The corrected run has the fewest of Upwind's, and the most of the others'.
 - **Nothing here was deployed.** All of it ran in each tool's local preview. The one time all three were run on a
   Cloudflare account, with Upwind 0.8.1 and the harness as it was then, Upwind failed 307 cases, OpenNext 1,338 and vinext
   1,307. That was never published.
@@ -263,25 +265,36 @@ Every case, once:
 
 The columns the brief asked for, which overlap:
 
-|                                     | Upwind | OpenNext | vinext |
-| ----------------------------------- | -----: | -------: | -----: |
-| Total cases                         |  4,905 |    4,905 |  4,905 |
-| Not applicable                      |    127 |      127 |    127 |
-| Comparable                          |  4,778 |    4,778 |  4,778 |
-| Passed                              |  4,758 |    3,830 |  3,669 |
-| Failed assertions                   |     16 |      413 |    931 |
-| Blocked by build                    |      0 |      535 |    175 |
-| Blocked by startup                  |      4 |        0 |      3 |
-| Harness errors                      |      0 |        0 |      0 |
-| Configuration errors                |      0 |        0 |      0 |
-| Documented unsupported              |      4 |      544 |    489 |
-| Confirmed incompatibilities         |      4 |      351 |    456 |
-| Flaky                               |      0 |        0 |      0 |
-| Unresolved                          |      0 |       26 |      0 |
-| Different root causes, at the least |      5 |       37 |     53 |
+|                                       | Upwind | OpenNext | vinext |
+| ------------------------------------- | -----: | -------: | -----: |
+| Total cases                           |  4,905 |    4,905 |  4,905 |
+| Not applicable                        |    127 |      127 |    127 |
+| Comparable                            |  4,778 |    4,778 |  4,778 |
+| Passed                                |  4,758 |    3,830 |  3,669 |
+| Failed assertions                     |     16 |      413 |    931 |
+| Blocked by build                      |      0 |      535 |    175 |
+| Blocked by startup                    |      4 |        0 |      3 |
+| Harness errors                        |      0 |        0 |      0 |
+| Configuration errors                  |      0 |        0 |      0 |
+| Documented unsupported                |      4 |      544 |    489 |
+| Confirmed incompatibilities           |      4 |      351 |    456 |
+| Flaky, in five repeats of 105 of them |      2 |        2 |      3 |
+| Unresolved                            |      0 |       26 |      0 |
+| Different root causes, at the least   |      5 |       37 |     53 |
 
 **How steady this is.** The reference was run twice, whole, and 1 of its 4,905 cases changed. The seven files of the cases that moved for no
-change of ours are being run five more times.
+change of ours were run five more times, with all four lanes. They hold 105 comparable cases, and 101 of those ended the same way
+in all five runs. `next start` passed all 105 every time. The other 4 are two pictures, on which the local stand-in for Cloudflare
+Images hangs or does not, and two of vinext's about focus ([`results/repeats.csv`](results/repeats.csv)). **The corrected run was kind to
+Upwind and not to the other two:** with each repeat's results in place of its own, the counts would be
+
+| Failed, of 4,778 | The corrected run | With each of the five repeats     |
+| ---------------- | ----------------: | --------------------------------- |
+| Upwind           |                20 | 22, 21, 20, 22, 22                |
+| OpenNext         |               948 | 948, 946, 948, 948, 948           |
+| vinext           |             1,109 | 1,109, 1,106, 1,107, 1,107, 1,107 |
+
+The headline stays that of the corrected run, as was decided before the repeats ran.
 
 Every line of these can be followed to its cases in [`results/case-matrix.csv`](results/case-matrix.csv).
 
@@ -361,6 +374,7 @@ applications.
 - "OpenNext fails revalidation by tag", or "vinext does not send the shell first", without what they do.
 - "Its build is the shortest", or "a third of the time", without the application and vinext's setting. That Upwind's upload is the
   smallest: gzipped, it is the largest of the three (1.72 MiB; OpenNext 1.61, vinext 1.20).
+- That Upwind fails exactly 20. It fails 20 to 22, from run to run.
 - That OpenNext leads vinext by 161 cases. By test files it leads; by cases that is not certain.
 - That the numbers are of Cloudflare's network. They are of a local preview.
 - That a failed case is a broken feature. 371 of OpenNext's say only that one Edge route was in the application, and 293 of those pass once it is written for Node.js.
