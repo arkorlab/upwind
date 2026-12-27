@@ -20,14 +20,9 @@ const UNOWNED_TRACES: readonly NativeAddonEntryTrace[] = [
   { id: '/orphan', assets: { binary: '/unused/orphan.node' } },
 ];
 
-function sites(source: string, nodeTarget?: boolean): readonly Node[] {
+function sites(source: string): readonly Node[] {
   const program = parseAst(source);
-  return retainedWorkerCapabilityNodes(
-    walk(program),
-    nativeBindings(program),
-    undefined,
-    nodeTarget === undefined ? undefined : { nodeTarget },
-  );
+  return retainedWorkerCapabilityNodes(walk(program), nativeBindings(program));
 }
 
 function ordinaryAliases(length: number): string {
@@ -119,8 +114,6 @@ describe('retained Worker capability containers in call arguments', () => {
   ])('refuses a known container handoff without inferring the callee: %s', (use) => {
     const source = WORKER + use;
 
-    expect(sites(source, false)).not.toStrictEqual([]);
-    expect(sites(source, true)).not.toStrictEqual([]);
     expect(sites(source)).not.toStrictEqual([]);
     expect(dynamicNodeClosureRefusal('/project/arguments.mjs', source)).toBe(
       'an unproved Node Worker native-child closure',
@@ -183,8 +176,7 @@ describe('retained Worker capability containers in call arguments', () => {
   ])('preserves ordinary objects, scalar values, shadows and dead choices: %s', (use) => {
     const source = WORKER + use;
 
-    expect(sites(source, false)).toStrictEqual([]);
-    expect(sites(source, true)).toStrictEqual([]);
+    expect(sites(source)).toStrictEqual([]);
   });
 
   it.each([
@@ -201,7 +193,6 @@ describe('retained Worker capability containers in call arguments', () => {
     'const {ns}={ns:threads};export const check=()=>ns.isMainThread;',
     'const {ns}={ns:threads};const alias=ns;export const check=()=>alias.threadId;',
     'const {nested:{ns}}={nested:{ns:threads}};export const check=()=>ns.isMainThread;',
-    'const {ns}={ns:threads};export const get=()=>ns;',
     'function local(threads){const {ns}={ns:threads};return ns.isMainThread}',
     'const {name}=threads.Worker;start({name});',
     `tag\`\${{main:threads.isMainThread,id:threads.threadId}}\`;`,
@@ -209,11 +200,17 @@ describe('retained Worker capability containers in call arguments', () => {
     'try{throw {main:threads.isMainThread}}catch(value){consume(value)}',
     'class Box{static opts={main:threads.isMainThread}}start(Box.opts);',
     'const choice=choose?threads:{isMainThread:true};start({main:choice.isMainThread});',
+  ])('keeps scalar reads of a namespace ordinary: %s', (use) => {
+    expect(sites(THREADS + use)).toStrictEqual([]);
+  });
+
+  it.each([
+    'const {ns}={ns:threads};export const get=()=>ns;',
     'const values=[threads].map(ns=>ns.isMainThread);start({values});',
     'function get(){return threads;}start(get);',
     'start(()=>threads);',
-  ])('preserves existing Worker-safe scalar and direct callback namespace rules: %s', (use) => {
-    expect(sites(THREADS + use, false)).toStrictEqual([]);
+  ])('refuses the namespace itself handed out of a function or an array: %s', (use) => {
+    expect(sites(THREADS + use)).not.toStrictEqual([]);
   });
 
   it.each([
@@ -231,8 +228,7 @@ describe('retained Worker capability containers in call arguments', () => {
   ])(
     'propagates genuine or ambiguous capability origins through the same selected alias: %s',
     (use) => {
-      expect(sites(THREADS + use, false)).not.toStrictEqual([]);
-      expect(sites(THREADS + use, true)).not.toStrictEqual([]);
+      expect(sites(THREADS + use)).not.toStrictEqual([]);
     },
   );
 
@@ -245,16 +241,7 @@ describe('retained Worker capability containers in call arguments', () => {
     'const {Worker:Thread}=await Promise.resolve({Worker:class {}});export const start=()=>new Thread("ordinary");',
     'const threads=await import("node:worker_threads");export const channel=new threads.BroadcastChannel("ordinary");',
   ])('preserves the documented promise/scalar/non-Worker distinctions: %s', (source) => {
-    expect(sites(source, false)).toStrictEqual([]);
-    expect(sites(source, true)).toStrictEqual([]);
-  });
-
-  it('keeps a selected namespace return Worker-only and Node-strict', () => {
-    const source = `${THREADS}const {ns}={ns:threads};export const get=()=>ns;`;
-
-    expect(sites(source, false)).toStrictEqual([]);
-    expect(sites(source, true)).not.toStrictEqual([]);
-    expect(sites(source)).not.toStrictEqual([]);
+    expect(sites(source)).toStrictEqual([]);
   });
 
   it.each([
@@ -262,11 +249,9 @@ describe('retained Worker capability containers in call arguments', () => {
     'const {ns}={ns:threads};const alias=ns;export const check=()=>alias.threadId;',
     'const {ns}={ns:threads,get other(){return 1}};export const check=()=>ns.threadId;',
     'function local(threads){const {ns}={ns:threads};return ns.isMainThread}',
-  ])('keeps selected scalar namespace reads ordinary in every target mode: %s', (use) => {
+  ])('keeps selected scalar namespace reads ordinary: %s', (use) => {
     const source = THREADS + use;
 
-    expect(sites(source, false)).toStrictEqual([]);
-    expect(sites(source, true)).toStrictEqual([]);
     expect(sites(source)).toStrictEqual([]);
   });
 
@@ -278,8 +263,6 @@ describe('retained Worker capability containers in call arguments', () => {
   ])('keeps genuinely proved scalar choices primitive through container expansion: %s', (use) => {
     const source = SCALAR_CHOICE + use;
 
-    expect(sites(source, false)).toStrictEqual([]);
-    expect(sites(source, true)).toStrictEqual([]);
     expect(sites(source)).toStrictEqual([]);
     expect(dynamicNodeClosureRefusal('/authored/scalar.cjs', source)).toBeUndefined();
   });
@@ -295,8 +278,7 @@ describe('retained Worker capability containers in call arguments', () => {
     'const {isMainThread:flag}=chosen;consume(chosen);exports.check=()=>flag;',
     'const {ns}={ns:chosen};exports.check=()=>ns;',
   ])('does not use scalar-rule reuse to exempt other choices or mutation: %s', (use) => {
-    expect(sites(SCALAR_CHOICE + use, false)).not.toStrictEqual([]);
-    expect(sites(SCALAR_CHOICE + use, true)).not.toStrictEqual([]);
+    expect(sites(SCALAR_CHOICE + use)).not.toStrictEqual([]);
   });
 
   it('keeps the original call node as the refusal site without changing source', () => {
@@ -316,7 +298,7 @@ describe('retained Worker capability containers in call arguments', () => {
     `const options={Thread:Worker};start(options${'.nested'.repeat(33)});`,
     `const options={Thread:Worker,${Array.from({ length: 1025 }, () => '...{}').join(',')}};start(options.nested);`,
   ])('refuses static member analysis beyond its finite bounds', (use) => {
-    expect(() => sites(WORKER + use, false)).toThrow(
+    expect(() => sites(WORKER + use)).toThrow(
       'Worker container static member analysis exceeds its finite bounds',
     );
   });
@@ -328,8 +310,7 @@ describe('retained Worker capability containers in call arguments', () => {
     `const options={${Array.from({ length: 1025 }, () => '...{Thread:false?threads.Worker:null}').join(',')}};start(options.nested);`,
     ordinaryAliases(40),
   ])('preserves an over-limit ordinary container without a known carrier', (use) => {
-    expect(sites(THREADS + use, false)).toStrictEqual([]);
-    expect(sites(THREADS + use, true)).toStrictEqual([]);
+    expect(sites(THREADS + use)).toStrictEqual([]);
   });
 
   it('preserves an over-limit ordinary alias chain in the container helper', () => {
@@ -397,10 +378,7 @@ describe('retained Worker capability containers in call arguments', () => {
       assertRetainedNativeWorkerCapability(
         chunk(source),
         () => ({ program, tree: walk(program) }),
-        {
-          traces: [trace],
-          nodeTarget: false,
-        },
+        [trace],
       ),
     ).resolves.toBeUndefined();
   });

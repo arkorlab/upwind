@@ -13,12 +13,14 @@ import {
 
 import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildCache } from './build-cache.ts';
+import { functionWarnings } from './build-warnings.ts';
 import {
   auditTracedFiles,
   AuditError,
-  auditNativePlacement,
+  auditFunction,
   auditFunctionSize,
   auditModuleNames,
+  auditNativePlacement,
   bundleDependencies,
   type FunctionDependencies,
   functionDependencies,
@@ -38,14 +40,22 @@ import {
 import { functionSize, uncompressedBytes } from './function-size.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';
-import { auditNativeFunction, type NativeAddonEntryTrace } from './native-addons.ts';
+import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { NativeFunctionRequiredError } from './native-loads.ts';
+import {
+  certainFailures,
+  nativeRefusal,
+  type NativeUse,
+  placeableLoads,
+} from './native-packages.ts';
+import { withRoom } from './package-files.ts';
 import {
   type AppliedPatch,
   OG_FONT_FILE,
   OG_FONT_MODULE,
   type PatchContext,
 } from './patches/index.ts';
+import type { PrerenderedEntries } from './prerendered-entries.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { codeModules, type SourceMapsOption } from './source-maps.ts';
@@ -115,6 +125,11 @@ export interface BuildFunctionInput {
   readonly entries: readonly EntryModule[];
   /** Owned route traces; native admission additionally requires a retained, proved load site. */
   readonly entryTraces?: readonly NativeAddonEntryTrace[] | undefined;
+  /**
+   * The entries whose every page was made as the application was built, by id: nothing loads what they
+   * need as a request comes in, but for one that asks for a page anew (`native-packages.ts`).
+   */
+  readonly prerendered?: PrerenderedEntries | undefined;
   /** The entrypoints `next build` put on the edge runtime; they go into a bundle of their own. */
   readonly edgeEntries: readonly EdgeEntry[];
   readonly edgeInstrumentation?: EdgeInstrumentation | undefined;
@@ -219,6 +234,8 @@ export interface BuiltFunction {
    * and each `.wasm` a trace names. One that nothing reads is here, and no module of the Function.
    */
   readonly wasm: readonly CompiledWasmModule[];
+  /** The files its packages read from their own directories (`package-files.ts`). */
+  readonly packageFiles: readonly TracedFile[];
 }
 
 /**
@@ -306,14 +323,35 @@ async function addFunctionData(
   }
   // A file the application reads is found at its path in the project, which no module of the
   // Function's own may hold as well (`auditTracedFiles`).
-  auditTracedFiles(name, modules, input.files);
-  for (const file of input.files) {
-    modules.push({
-      name: file.name,
-      type: 'data',
-      blob: await input.blobStore.putFile(file.filePath, contentTypeFor(file.filePath)),
-    });
+  auditTracedFiles(name, modules, code.files);
+  modules.push(...code.files);
+}
+
+/**
+ * Stops a build whose routes would fail on a native addon. Where the analysis knows every load and
+ * the rest of the Function runs in Node.js, a host with Containers takes it on instead.
+ */
+function auditNativeAddons(
+  input: BuildFunctionInput,
+  native: NativeUse,
+  audited: {
+    readonly sources: Parameters<typeof auditNativePlacement>[1];
+    readonly dependencies: BuiltFunction['dependencies'];
+  },
+): void {
+  const name = nameOf(input);
+  const refused = certainFailures(native, input.prerendered);
+  if (refused.length === 0) return;
+  const loads = input.kind === 'app' ? placeableLoads(native, refused) : [];
+  const message = nativeRefusal(name, refused);
+  if (loads.length === 0) throw new AuditError(message);
+  try {
+    const output = outputNameOf(input.projectDir, input.patch.distDir);
+    auditNativePlacement(name, audited.sources, audited.dependencies, output);
+  } catch (error) {
+    throw error instanceof AuditError ? new AuditError(message, { cause: error }) : error;
   }
+  throw new NativeFunctionRequiredError(loads);
 }
 
 /**
@@ -330,7 +368,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   ]);
   const { app, edge, linked } = code;
   const { distDir } = input.patch;
-  const modules: FunctionModule[] = [
+  const loaded: FunctionModule[] = [
     {
       name: RUNTIME_MODULE,
       type: 'esm',
@@ -345,12 +383,17 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     },
     ...(linked?.modules ?? []),
   ];
-  await addFunctionData(input, modules, code);
+  await addFunctionData(input, loaded, code);
+  // One the caller is still weighing (`deferSizeAudit`) may yet lose page bodies, or routes, instead.
+  const { modules, leftOut } =
+    input.deferSizeAudit === true
+      ? { modules: loaded, leftOut: [] }
+      : withRoom(loaded, code.packageFiles);
   const size: FunctionWeight =
     input.deferSizeAudit === true
       ? { bytes: uncompressedBytes(modules) }
       : await functionSize(input.outDir, modules);
-  const dependencies: BuiltFunction['dependencies'] = {
+  const recorded: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
     ...(edge !== undefined && {
       edge: bundleDependencies(input.projectDir, distDir, edge.trace),
@@ -365,20 +408,13 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     ...(edge !== undefined && { edge: sourceOf(input.blobStore, edge) }),
     ...(linked !== undefined && { linked: sourceOf(input.blobStore, linked) }),
   };
-  if (code.native.length > 0) {
-    auditNativePlacement(name, sources, dependencies, outputNameOf(input.projectDir, distDir));
-    if (input.kind !== 'app')
-      throw new AuditError(
-        `Native Node.js addons are unsupported in the ${input.kind} Function; automatic Container placement is limited to app Functions`,
-      );
-    throw new NativeFunctionRequiredError(code.native);
-  }
-  auditNativeFunction({
-    name,
-    sources,
-    dependencies,
-    output: outputNameOf(input.projectDir, distDir),
-    entryTraces: input.entryTraces ?? [],
+  auditNativeAddons(input, code.native, { sources, dependencies: recorded });
+  const warnings = functionWarnings({
+    projectDir: input.projectDir,
+    audited: auditFunction(name, sources, recorded, outputNameOf(input.projectDir, distDir)),
+    native: code.native,
+    prerendered: input.prerendered,
+    tooLarge: [...code.tooLarge, ...leftOut],
   });
   auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
   auditModuleNames(name, modules, input.deferSizeAudit === true);
@@ -395,7 +431,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
         ...(input.goProxy === true ? ['request_signal_passthrough' as const] : []),
       ],
     },
-    dependencies,
+    dependencies: { ...recorded, ...(warnings.length > 0 && { warnings }) },
     sourceMaps: code.sourceMaps,
     inputs: [
       ...app.trace.inputs,
@@ -407,5 +443,6 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       ...input.wasm.files,
       ...[app, edge, linked].flatMap((bundle) => bundle?.trace.compiledWasmModules ?? []),
     ],
+    packageFiles: code.packageFiles,
   };
 }

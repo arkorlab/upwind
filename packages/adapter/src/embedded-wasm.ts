@@ -274,8 +274,11 @@ export function embeddedWasmPlugin(
   wasm: WasmCollector,
   onEmbedded: (embedded: CompiledWasmModule) => void,
 ): Plugin {
-  const taken: { readonly file: string; readonly sha256: string; readonly bytes: Uint8Array }[] =
-    [];
+  const taken: {
+    readonly file: string;
+    readonly sha256: string;
+    readonly bytes: Uint8Array<ArrayBuffer>;
+  }[] = [];
   return {
     name: 'upwind-embedded-wasm',
     transform: {

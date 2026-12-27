@@ -422,8 +422,8 @@ function linkDependencies(
  * `node_modules/<name>`, which is where the Function finds it from `/bundle`, whichever level of
  * the repository the link is at; each other traced link a declaration's own path resolves
  * through, at its own path (`linkElsewhere`); and what each depends on (`linkDependencies`).
- * TypeScript's own package keeps the names the trace gives it: `@typescript/vfs` reads its library
- * from the one directory the build checked by that name (`vfs-typescript.ts`).
+ * TypeScript's own package keeps the names the trace gives it, where `@typescript/vfs` is told to read
+ * its library (`packagePlaces`).
  */
 export function packageLinks(context: Context, assets: readonly Asset[]): Map<string, PackageLink> {
   const view = projectView(context);

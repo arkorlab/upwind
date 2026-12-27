@@ -83,7 +83,10 @@ export interface WasmChunk {
  * read, never what a trace merely mentioned.
  */
 export class WasmCollector {
-  readonly #bySha = new Map<string, { bytes: Uint8Array; globals: string[]; embedded?: true }>();
+  readonly #bySha = new Map<
+    string,
+    { bytes: Uint8Array<ArrayBuffer>; globals: string[]; embedded?: true }
+  >();
   readonly #byFile = new Map<string, string>();
 
   /** Read `filePath` and remember its bytes; the digest names it everywhere from here on. */
@@ -107,10 +110,22 @@ export class WasmCollector {
    * is in the bundle it was taken out of. The digest names it as it would a file's, so the same module
    * reached both ways is one module.
    */
-  embed(sha256: string, bytes: Uint8Array): void {
+  embed(sha256: string, bytes: Uint8Array<ArrayBuffer>): void {
     const entry = this.#bySha.get(sha256) ?? { bytes, globals: [] };
     entry.embedded = true;
     this.#bySha.set(sha256, entry);
+  }
+
+  /**
+   * Ship the module `filePath` is, for a Function that reads the file to compile it: the digest its
+   * stand-in names it by, or `undefined` where the file is no module after all.
+   */
+  async embedFile(filePath: string): Promise<string | undefined> {
+    const sha256 = await this.offer(filePath);
+    const entry = this.#bySha.get(sha256);
+    if (entry === undefined || !WebAssembly.validate(entry.bytes)) return undefined;
+    entry.embedded = true;
+    return sha256;
   }
 
   /** Name a module the Function publishes: this is what makes it ship. */
@@ -244,7 +259,7 @@ export async function collectWasm(
   const emitted = new Map<string, { filePath: string; sha256: string }>();
   for (const filePath of nodeFiles) {
     const sha256 = await collector.offer(filePath);
-    if (inside(distDir, filePath)) {
+    if (inside(distDir, filePath) && !inside(path.join(distDir, 'server', 'assets'), filePath)) {
       collector.publish(sha256, arkorWasmGlobal(sha256));
       const webpackDigest = filePath.endsWith('.wasm.bin')
         ? webpackRustAssetDigest(distDir, filePath)

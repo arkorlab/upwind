@@ -1,11 +1,16 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { rolldown, type OutputChunk } from 'rolldown';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { auditFunction, functionDependencies } from '../src/dependencies.ts';
+import {
+  auditFunction,
+  functionDependencies,
+  type Importers,
+  noteImporter,
+} from '../src/dependencies.ts';
 import { dynamicLoadsInChunk } from '../src/dynamic-loads.ts';
 import { FORBIDDEN_IN_APP, forbiddenInChunks } from '../src/forbidden-code.ts';
 import { externalsPlugin } from '../src/patches/rolldown.ts';
@@ -24,7 +29,7 @@ const PAGE = [
   '',
 ].join('\n');
 
-describe('what the audit refuses in a bundled app', () => {
+describe('what the audit looks for in a bundled app', () => {
   let directory: string;
 
   beforeEach(async () => {
@@ -42,12 +47,16 @@ describe('what the audit refuses in a bundled app', () => {
   async function audited(source: string, file = 'entry.cjs') {
     const entry = path.join(directory, file);
     await writeFile(entry, source);
-    const externals = new Set<string>();
+    const externals: Importers = new Map();
     await using build = await rolldown({
       input: entry,
       platform: 'node',
       external: ['require-in-the-middle'],
-      plugins: [externalsPlugin((specifier) => externals.add(specifier))],
+      plugins: [
+        externalsPlugin((specifier, importer) => {
+          noteImporter(externals, specifier, importer);
+        }),
+      ],
       onLog() {
         // The packages left unresolved above are the point of a test, not something to report.
       },
@@ -64,7 +73,9 @@ describe('what the audit refuses in a bundled app', () => {
       path.join(directory, '.next'),
       {
         inputs: [],
-        externals: [...externals],
+        externals: [...externals.keys()],
+        atStart: chunk.imports,
+        importers: externals,
         patches: [],
         stubs: [],
         wasmModules: [],
@@ -76,9 +87,7 @@ describe('what the audit refuses in a bundled app', () => {
     return {
       code: chunk.code,
       record,
-      audit: () => {
-        auditFunction('app', { app: chunk.code }, record);
-      },
+      audit: () => auditFunction('app', { app: chunk.code }, record),
     };
   }
 
@@ -86,9 +95,9 @@ describe('what the audit refuses in a bundled app', () => {
     const { audit, code, record } = await audited("module.exports = require('./page.cjs');\n");
 
     // Every one of them is in the bundle, and none of them in its code.
-    expect(FORBIDDEN_IN_APP.filter(([pattern]) => !pattern.test(code))).toStrictEqual([]);
+    expect(FORBIDDEN_IN_APP.filter(({ pattern }) => !pattern.test(code))).toStrictEqual([]);
     expect(record.forbidden).toBeUndefined();
-    expect(audit).not.toThrow();
+    expect(audit()).toStrictEqual([]);
   });
 
   it.each([
@@ -107,19 +116,29 @@ describe('what the audit refuses in a bundled app', () => {
       'a method of vm read by reflection',
       "exports.run = () => Reflect.get(process.getBuiltinModule('vm'), 'runInNewContext')('1');\n",
     ],
-  ])('refuses %s, beside a page that says the same', async (_title, source) => {
+  ])('tells of %s, and not of a page that says the same', async (_title, source) => {
     const { audit } = await audited(`exports.page = require('./page.cjs');\n${source}`);
 
-    expect(audit).toThrow('a use of node:vm survived bundling');
+    expect(audit()).toStrictEqual([{ what: 'node:vm', at: ['entry.cjs'] }]);
   });
 
-  it('refuses an import of node:vm, which the bundler writes outside every module', async () => {
+  it('tells of an import of node:vm, which the bundler writes outside every module', async () => {
     const { audit, record } = await audited(
       "import { compileFunction } from 'node:vm';\nexport const run = () => compileFunction('1');\n",
       'entry.mjs',
     );
 
     expect(record.forbidden).toBeUndefined();
+    expect(audit()).toStrictEqual([{ what: 'node:vm', at: ['entry.mjs'] }]);
+  });
+
+  it("refuses node:vm in Next.js's own code, which every application has", async () => {
+    const server = path.join(directory, 'node_modules', 'next', 'server.js');
+    await mkdir(path.dirname(server), { recursive: true });
+    await writeFile(path.join(server, '..', 'package.json'), '{"name":"next","version":"16.5.3"}');
+    await writeFile(server, "exports.run = () => require('node:vm').compileFunction('1');\n");
+    const { audit } = await audited("exports.server = require('next/server.js');\n");
+
     expect(audit).toThrow('a use of node:vm survived bundling');
   });
 

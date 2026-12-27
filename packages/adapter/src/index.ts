@@ -27,6 +27,7 @@ import {
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
+import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
@@ -75,6 +76,7 @@ import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from '.
 import { posixOutputNames } from './output-names.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
@@ -322,6 +324,7 @@ async function onBuildComplete(
     hasGoProxy,
     pythonRoutes: python !== undefined,
     ...collected,
+    prerendered: await prerenderedEntries(collected.routes, prerenders, ctx.distDir),
     isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
@@ -432,6 +435,7 @@ async function onBuildComplete(
   );
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
+  reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
 }

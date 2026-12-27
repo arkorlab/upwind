@@ -9,6 +9,7 @@ import {
 
 import type { RouteCode, ShippedBlob } from './collect.ts';
 import type { EdgeEntry } from './edge.ts';
+import { moduleSizes } from './function-size.ts';
 import type { BuiltFunction } from './function.ts';
 import { linkedImportsIn, linkedModuleName } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
@@ -148,6 +149,11 @@ interface Weights {
    * chunk imports it by.
    */
   readonly modules: ReadonlyMap<string, number>;
+  /**
+   * The files the one Function carried for its code to read, by name and size: of a WebAssembly
+   * module, what stands in for it there.
+   */
+  readonly data: ReadonlyMap<string, number>;
   /** The linked packages each server chunk imports, as read so far. */
   readonly linkedIn: Map<string, readonly string[]>;
 }
@@ -196,11 +202,8 @@ function weightsOf(input: SplitInput): Weights {
     }
   }
   // A route's own manifest at what it weighed in the one Function, where it was a text module.
-  const texts = new Map(
-    input.single.spec.modules
-      .filter((module) => module.type === 'text')
-      .map((module) => [module.name, module.blob.byteLength]),
-  );
+  const { modules: built } = input.single.spec;
+  const texts = moduleSizes(built, ['text']);
   const manifests = new Map<string, string>();
   for (const manifest of input.manifests) {
     const bytes = texts.get(manifest.name);
@@ -210,12 +213,9 @@ function weightsOf(input: SplitInput): Weights {
       manifests.set(path.resolve(manifest.routeFile), name);
     }
   }
-  const modules = new Map(
-    input.single.spec.modules
-      .filter((module) => module.type === 'esm' || module.type === 'wasm')
-      .map((module) => [module.name, module.blob.byteLength]),
-  );
-  return { code, items, blobsOf, manifests, modules, linkedIn: new Map() };
+  const modules = moduleSizes(built, ['esm', 'wasm']);
+  const data = moduleSizes(built, ['data']);
+  return { code, items, blobsOf, manifests, modules, data, linkedIn: new Map() };
 }
 
 const SERVER_CHUNKS_SEGMENT = `${path.sep}server${path.sep}chunks${path.sep}`;
@@ -306,7 +306,7 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
   // One module, whether a route has the file of it or has it in its code, and none where nothing
   // reads the file: a trace names more WebAssembly than the Function carries (`WasmCollector`).
   const reached = new Set(
-    [...files.app, ...files.edge, ...wasmOf(route)].map((file) => path.resolve(file)),
+    [files.app, files.edge, wasmOf(route)].flat().map((file) => path.resolve(file)),
   );
   for (const { file, module } of input.single.wasm) {
     const bytes = weights.modules.get(module);
@@ -321,10 +321,15 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
     input.distDir,
     input.repoRoot,
   );
-  for (const file of read) {
+  const traced = new Set(Object.values(route.assets).map((file) => path.resolve(file)));
+  const ofPackages = input.single.packageFiles.filter(({ filePath }) =>
+    traced.has(path.resolve(filePath)),
+  );
+  for (const file of [read, ofPackages].flat()) {
     const name = `f:${file.name}`;
     pieces.push(name);
-    weights.items.set(name, { bytes: await sizeOf(file.filePath), code: false });
+    const bytes = weights.data.get(file.name) ?? (await sizeOf(file.filePath));
+    weights.items.set(name, { bytes, code: false });
   }
   for (const file of Object.values(route.assets)) {
     const name = weights.manifests.get(path.resolve(file));

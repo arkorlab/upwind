@@ -120,6 +120,8 @@ interface LaidOut {
         | { readonly modules: FunctionUpload['modules']; readonly runtime?: undefined }
         | { readonly runtime: 'node-container' };
       readonly dependencies: { readonly size: FunctionUpload['size'] };
+      /** The files of its packages among its modules, which it is built without past the limit (`withRoom`). */
+      readonly packageFiles?: readonly { readonly name: string }[] | undefined;
     };
   }[];
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
@@ -151,6 +153,8 @@ interface Weighed {
   /** The modules left in it, by name, and what they weigh. */
   readonly modules: Map<string, FunctionModule>;
   bytes: number;
+  /** How much of that is files of its packages. */
+  readonly ofPackages: number;
 }
 
 /** A Function's size as `overLimit` says it, and whose limit it is where that is the host's own. */
@@ -168,7 +172,11 @@ function weighedFunctions(laidOut: LaidOut, limit: number): Weighed[] {
     if (built.spec.runtime === 'node-container') return [];
     const modules = new Map(built.spec.modules.map((module) => [module.name, module]));
     const { size } = built.dependencies;
-    return [{ name, size, over: pastLimit(size, limit), modules, bytes: size.bytes }];
+    const ofPackages = (built.packageFiles ?? []).reduce(
+      (total, file) => total + (modules.get(file.name)?.blob.byteLength ?? 0),
+      0,
+    );
+    return [{ name, size, over: pastLimit(size, limit), modules, bytes: size.bytes, ofPackages }];
   });
 }
 
@@ -323,15 +331,17 @@ export async function withinTheLimit<T extends LaidOut>(
     const kept = least.get(blob.sha256);
     return kept !== undefined && carries(first, name, kept);
   });
-  const tooLarge = functions.find((each) => each.bytes > MAX_FUNCTION_BYTES);
+  const tooLarge = functions.find((each) => each.bytes - each.ofPackages > MAX_FUNCTION_BYTES);
   if (tooLarge !== undefined && (!replans || bodies.length === 0)) {
     refuse(tooLarge, needed);
   }
   const enough = functions.every((each) => each.bytes <= limit);
   const mayCrowd = first.built.length >= MAX_APP_FUNCTIONS;
   const left = replans && (!enough || mayCrowd) ? bodies : needed;
+  const uploadable = functions.every((each) => each.size.bytes <= MAX_FUNCTION_BYTES);
   if (left.length === 0) {
-    return leftToTheHost(first, limit);
+    // No body helps: what a Function past the platform's limit does without is files of its packages.
+    return leftToTheHost(uploadable ? first : await layOut(layouts, false), limit);
   }
   const { leftOut, said } = tally(left);
   console.log(
@@ -341,7 +351,6 @@ export async function withinTheLimit<T extends LaidOut>(
     shipped: shippedWithout(layouts.shipped, left, least),
     requireBundleBlobReader: true,
   };
-  const uploadable = functions.every((each) => each.size.bytes <= MAX_FUNCTION_BYTES);
   const second = await layOut(without, uploadable);
   const refused = weighedFunctions(second, MAX_FUNCTION_BYTES).find(
     (each) => each.over !== undefined,

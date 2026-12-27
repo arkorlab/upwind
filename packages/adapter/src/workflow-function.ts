@@ -4,6 +4,7 @@ import type { AdapterOutput } from 'next';
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
 import { type BuildContext, collectEntrypoints } from './collect.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
+import { instrumentationEntryTraces } from './native-addon-entries.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { TracedFile } from './traced-files.ts';
 import { collectWasm } from './wasm.ts';
@@ -167,6 +168,10 @@ export async function buildWorkflowFunction(
     outDir: context.outDir,
     patch: await patchFor(context, entry.chunks, wasm.chunks),
     entries: entry.modules,
+    entryTraces: [
+      ...entry.routes,
+      ...(await instrumentationEntryTraces(context.hook, ctx.distDir)),
+    ],
     edgeEntries: [],
     wasm: wasm.collector,
     manifests: context.manifests,

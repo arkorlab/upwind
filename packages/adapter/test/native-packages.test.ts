@@ -1,0 +1,391 @@
+import { appendFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+
+import type { Plugin } from 'rolldown';
+import { describe, expect, it } from 'vitest';
+
+import type { NativeAddonEntryTrace } from '../src/native-addons.ts';
+import {
+  certainFailures,
+  nativeAddons,
+  type NativePackage,
+  nativeRefusal,
+  nativeStandIns,
+  type NativeUse,
+  possibleFailures,
+} from '../src/native-packages.ts';
+import { type Files, projectWith } from './packages.ts';
+
+const APPLICATION = '.next/server/app/route.js';
+/** The bytes an ELF file begins with. Nothing here loads one: where it is says what it is. */
+const ADDON = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+const GYP_BUILD: Files = {
+  'node_modules/node-gyp-build/index.js': `const load = (directory) => {
+    throw new Error('No native build was found in ' + directory);
+  };
+  module.exports = load;`,
+};
+
+/** Where `node-gyp` builds the addon of a package. */
+function addonOf(name: string): string {
+  return `node_modules/${name}/build/Release/a.node`;
+}
+
+/** What a route answers, or the error it fails with. */
+function answerOf(route: unknown): unknown {
+  try {
+    return (route as { answer(): unknown }).answer();
+  } catch (error) {
+    return error;
+  }
+}
+
+/**
+ * What the build finds of addons in an application whose routes all have the files of `files`, and
+ * what a route of it answers.
+ */
+async function nativeUseOf(
+  files: Files,
+  application: string,
+  routes: readonly string[] = ['/route'],
+): Promise<{ readonly use: NativeUse; readonly answer: unknown }> {
+  const all = { ...files, [APPLICATION]: application };
+  await using project = await projectWith(all);
+  const assets = Object.fromEntries(
+    Object.keys(all).map((name) => [name, path.join(project.root, name)]),
+  );
+  const traces: NativeAddonEntryTrace[] = routes.map((id) => ({ id, assets }));
+  const addons = nativeAddons(traces, project.root);
+  const { chunk, file } = await project.chunk(APPLICATION, addons.plugins);
+  const use = await addons.use([chunk]);
+  await appendFile(path.join(project.root, file), nativeStandIns(use, chunk.fileName));
+  return { use, answer: answerOf(project.load(file)) };
+}
+
+/** What is said of the packages: which there are, who brings them, and whether they fail for certain. */
+function said(packages: readonly NativePackage[]) {
+  return packages.map(({ name, broughtBy, fails }) => ({ name, broughtBy, fails }));
+}
+
+describe('the packages that need a native addon', () => {
+  it.each<[string, Files]>([
+    [
+      'names the file',
+      {
+        'node_modules/package/index.js': "module.exports = require('./build/Release/a.node');",
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'names the file without its extension',
+      {
+        'node_modules/package/index.js': "module.exports = require('./build/Release/a');",
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'was installed and never built',
+      { 'node_modules/package/index.js': "module.exports = require('./build/Release/a.node');" },
+    ],
+    [
+      'calls `bindings`, as it is first used',
+      {
+        'node_modules/package/index.js': `let addon;
+        module.exports = class { constructor() { addon ||= require('bindings')('a.node'); } };`,
+        'node_modules/package/build/Release/a.node': ADDON,
+        'node_modules/bindings/index.js': 'module.exports = (name) => require(name);',
+      },
+    ],
+    [
+      'calls `node-gyp-build`',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'calls `node-gyp-build` from an ES module',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `import load from 'node-gyp-build';
+        export const { hash } = load(import.meta.dirname);`,
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'asks `node-pre-gyp` where the file is',
+      {
+        'node_modules/package/index.js': `const { find } = require('@mapbox/node-pre-gyp');
+        module.exports = require(find(require('path').join(__dirname, './package.json')));`,
+        'node_modules/package/lib/binding/a.node': ADDON,
+        'node_modules/@mapbox/node-pre-gyp/index.js': 'exports.find = (manifest) => manifest;',
+      },
+    ],
+    [
+      'has a loader napi-rs wrote, with a package for each platform',
+      {
+        'node_modules/package/index.js': `let binding = null;
+        try { binding = require('./package.linux-x64-gnu.node'); } catch (e) { }
+        try { binding ??= require('@package/a-linux-x64-gnu'); } catch (e) { }
+        if (!binding) throw new Error('Failed to load native binding');
+        module.exports = binding;`,
+        'node_modules/@package/a-linux-x64-gnu/package.json':
+          '{"name":"@package/a-linux-x64-gnu","main":"a.linux-x64-gnu.node"}',
+        'node_modules/@package/a-linux-x64-gnu/a.linux-x64-gnu.node': ADDON,
+      },
+    ],
+  ])('finds one that %s', async (_title, files) => {
+    const { use } = await nativeUseOf(files, "exports.answer = () => require('package');");
+
+    expect(said(use.packages)).toStrictEqual([
+      { name: 'package', broughtBy: undefined, fails: true },
+    ]);
+    expect(certainFailures(use)).toMatchObject([{ name: 'package', entries: ['/route'] }]);
+  });
+
+  /** sharp's: a file of its own that fails says so to the next, and the last of them to the application. */
+  it('finds one that tries an addon for each platform, and tells of it alone', async () => {
+    const { use } = await nativeUseOf(
+      {
+        'node_modules/package/package.json':
+          '{"name":"package","optionalDependencies":{"@package/linux-x64":"1.0.0"}}',
+        'node_modules/package/index.js': `const paths = ['../src/build/a.node', '@package/linux-x64/a.node'];
+        let addon;
+        const errors = [];
+        for (const path of paths) {
+          try { addon = require(path); break; } catch (error) { errors.push(error); }
+        }
+        if (!addon) throw new Error(errors.map((error) => error.message).join());
+        module.exports = addon;`,
+        'node_modules/@package/linux-x64/package.json': '{"name":"@package/linux-x64"}',
+        'node_modules/@package/linux-x64/a.node': ADDON,
+      },
+      "exports.answer = () => require('package');",
+    );
+
+    expect(certainFailures(use)).toStrictEqual([]);
+    expect(said(possibleFailures(use))).toStrictEqual([
+      { name: 'package', broughtBy: undefined, fails: false },
+    ]);
+  });
+
+  it.each<[string, Files]>([
+    [
+      'has JavaScript for where its addon does not load',
+      {
+        'node_modules/package/index.js': `try { module.exports = require('./build/Release/a.node'); }
+        catch { module.exports = require('./fallback.js'); }`,
+        'node_modules/package/fallback.js': 'module.exports = 1;',
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'catches the failure of a module of its own',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `try { module.exports = require('./addon'); }
+        catch (error) { module.exports = 1; }`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'loads a faster package where there is one',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `let mask = () => 1;
+        try { mask = require('faster').mask; } catch (error) { }
+        exports.mask = mask;`,
+        'node_modules/faster/index.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/faster/prebuilds/linux-x64/faster.node': ADDON,
+      },
+    ],
+  ])('says nothing of a package that %s', async (_title, files) => {
+    const { use } = await nativeUseOf(files, "exports.answer = () => require('package');");
+
+    expect(use.packages).toStrictEqual([]);
+  });
+
+  it('says of one that another package loads which package it is, and does not stop for it', async () => {
+    const { use } = await nativeUseOf(
+      {
+        'node_modules/toolkit/index.js': "exports.hash = () => require('package');",
+        'node_modules/package/index.js': "module.exports = require('./build/Release/a.node');",
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+      "exports.answer = () => require('toolkit').hash;",
+    );
+
+    expect(certainFailures(use)).toStrictEqual([]);
+    expect(said(possibleFailures(use))).toStrictEqual([
+      { name: 'package', broughtBy: ['toolkit'], fails: true },
+    ]);
+  });
+
+  it('knows the application’s own addon by its file', async () => {
+    const { use } = await nativeUseOf(
+      { 'native/addon.node': ADDON },
+      "exports.answer = () => require('../../../native/addon.node');",
+    );
+
+    expect(said(certainFailures(use))).toStrictEqual([
+      { name: 'the native addon addon.node', broughtBy: undefined, fails: true },
+    ]);
+  });
+
+  it('calls an addon nobody can tell the file of by what loads it', async () => {
+    const { use } = await nativeUseOf(
+      { 'native/addon.node': ADDON },
+      "exports.answer = (name) => process.dlopen({ exports: {} }, '/native/' + name + '.node');",
+    );
+
+    expect(said(certainFailures(use))).toStrictEqual([
+      { name: 'an addon route.js loads', broughtBy: undefined, fails: true },
+    ]);
+  });
+});
+
+describe('what a load of an addon fails with', () => {
+  it.each<[string, string, Files, string]>([
+    [
+      'its package, and what to use instead',
+      "exports.answer = () => require('better-sqlite3');",
+      {
+        'node_modules/better-sqlite3/index.js':
+          "module.exports = require('./build/Release/better_sqlite3.node');",
+        'node_modules/better-sqlite3/build/Release/better_sqlite3.node': ADDON,
+      },
+      "Workers cannot load better-sqlite3's native addon, better_sqlite3.node. D1 is SQLite on Workers",
+    ],
+    [
+      'the same of one that was never built',
+      "exports.answer = () => require('better-sqlite3');",
+      {
+        'node_modules/better-sqlite3/index.js':
+          "module.exports = require('./build/Release/better_sqlite3.node');",
+      },
+      "Workers cannot load better-sqlite3's native addon, better_sqlite3.node. D1 is SQLite on Workers",
+    ],
+    [
+      'the package alone, where the file is found as it runs',
+      "exports.answer = () => require('package');",
+      {
+        'node_modules/package/index.js':
+          "module.exports = process.dlopen(module, require('os').platform() + '.node');",
+        'node_modules/package/linux.node': ADDON,
+      },
+      "Workers cannot load package's native addon",
+    ],
+    [
+      'the file, of the application’s own',
+      "exports.answer = () => require('../../../native/addon.node');",
+      { 'native/addon.node': ADDON },
+      'Workers cannot load the native addon addon.node',
+    ],
+  ])('says %s', async (_title, application, files, message) => {
+    const { answer } = await nativeUseOf(files, application);
+
+    expect(answer).toBeInstanceOf(Error);
+    expect(answer).toMatchObject({ code: 'ERR_DLOPEN_FAILED', message });
+  });
+
+  it('is caught by a package that has something else', async () => {
+    const { answer } = await nativeUseOf(
+      {
+        'node_modules/package/index.js': `let hash;
+        try { hash = require('./build/Release/hash.node'); } catch { hash = () => 'JavaScript'; }
+        module.exports = hash;`,
+        'node_modules/package/build/Release/hash.node': ADDON,
+      },
+      "exports.answer = () => require('package')();",
+    );
+
+    expect(answer).toBe('JavaScript');
+  });
+});
+
+describe('a build with native addons', () => {
+  it('comes out the same, whichever of them is read first', async () => {
+    const names = ['one', 'other'];
+    const files: Files = {
+      'node_modules/one/index.js': "module.exports = require('./build/Release/a.node');",
+      'node_modules/other/index.js': "module.exports = require('./build/Release/a.node');",
+      [addonOf('one')]: ADDON,
+      [addonOf('other')]: ADDON,
+      [APPLICATION]: "exports.answer = () => [require('one'), require('other')];",
+    };
+    await using project = await projectWith(files);
+    const assets = Object.fromEntries(
+      names.map((name) => [addonOf(name), path.join(project.root, addonOf(name))]),
+    );
+    const written: string[] = [];
+    for (const last of names) {
+      const waiting: Plugin = {
+        name: 'waiting',
+        async load(id) {
+          await setTimeout(id.includes(`/${last}/`) ? 20 : 0);
+          return null;
+        },
+      };
+      const { plugins } = nativeAddons([{ id: '/route', assets }], project.root);
+      const { chunk } = await project.chunk(APPLICATION, [waiting, ...plugins]);
+      written.push(chunk.code);
+    }
+
+    expect(written[0]).toContain('node_modules/one/index.js#1');
+    expect(written[0]).toContain('node_modules/other/index.js#1');
+    expect(written[1]).toBe(written[0]);
+  });
+});
+
+describe('the routes a native addon would fail', () => {
+  const BCRYPT: Files = {
+    'node_modules/bcrypt/index.js': "module.exports = require('./build/Release/bcrypt.node');",
+    'node_modules/bcrypt/build/Release/bcrypt.node': ADDON,
+  };
+  const ROUTE = "exports.answer = () => require('bcrypt');";
+  const ROUTES = ['/account', '/blog/[slug]', '/sign-in', '/sign-up', '/teams'];
+
+  it('are every one that has it', async () => {
+    const { use } = await nativeUseOf(BCRYPT, ROUTE, ROUTES);
+
+    expect(certainFailures(use)).toMatchObject([{ name: 'bcrypt', entries: ROUTES }]);
+    expect(possibleFailures(use)).toStrictEqual([]);
+    expect(nativeRefusal('app', certainFailures(use))).toBe(
+      [
+        '@stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:',
+        '  - bcrypt (/account, /blog/[slug], /sign-in and 2 more): `npm install bcrypt@npm:bcryptjs` puts bcryptjs in its place, with the same functions and hashes',
+        'A Node.js server runs them: `upwind build --target=node` builds for one.',
+      ].join('\n'),
+    );
+  });
+
+  it('are none whose pages were all made as the application was built', async () => {
+    const { use } = await nativeUseOf(BCRYPT, ROUTE, ['/', '/about']);
+    const prerendered = { whole: new Set(['/', '/about']), open: new Set<string>() };
+
+    expect(certainFailures(use, prerendered)).toStrictEqual([]);
+    expect(possibleFailures(use, prerendered)).toStrictEqual([]);
+  });
+
+  it('may be one that makes a page nobody asked for before', async () => {
+    const { use } = await nativeUseOf(BCRYPT, ROUTE, ['/', '/blog/[slug]']);
+    const prerendered = { whole: new Set(['/']), open: new Set(['/blog/[slug]']) };
+
+    expect(certainFailures(use, prerendered)).toStrictEqual([]);
+    expect(possibleFailures(use, prerendered)).toMatchObject([
+      { name: 'bcrypt', entries: ['/blog/[slug]'] },
+    ]);
+  });
+
+  it('are only the others, where some were', async () => {
+    const { use } = await nativeUseOf(BCRYPT, ROUTE, ['/', '/sign-in']);
+    const prerendered = { whole: new Set(['/']), open: new Set<string>() };
+
+    expect(certainFailures(use, prerendered)).toMatchObject([
+      { name: 'bcrypt', entries: ['/sign-in'] },
+    ]);
+  });
+});

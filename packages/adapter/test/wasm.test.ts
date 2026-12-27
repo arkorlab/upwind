@@ -151,6 +151,16 @@ describe('wasmCollector', () => {
     expect(collector.modules).toHaveLength(2);
   });
 
+  it('ships the module a file is, for code that reads the file, and nothing of another file', async () => {
+    const collector = new WasmCollector();
+    const module = await file('module.wasm', ADD);
+    const other = await file('other.wasm', new TextEncoder().encode('a page about WebAssembly'));
+
+    await expect(collector.embedFile(module)).resolves.toBe(ADD_SHA);
+    await expect(collector.embedFile(other)).resolves.toBeUndefined();
+    expect(collector.modules.map(({ sha256 }) => sha256)).toStrictEqual([ADD_SHA]);
+  });
+
   it('knows a file it was offered, and says nothing of one it was not', async () => {
     const collector = new WasmCollector();
     const offered = await file('a.wasm', ADD);

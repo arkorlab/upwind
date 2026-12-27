@@ -98,6 +98,7 @@ function builtFunction(
     sourceMaps: [],
     inputs: [],
     wasm: [],
+    packageFiles: [],
   };
 }
 

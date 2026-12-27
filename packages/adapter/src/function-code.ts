@@ -1,7 +1,8 @@
-import { writeFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { FunctionModule, SourceMapRef } from '@stayingupwind/core/bundle';
+import { standInFor } from '@stayingupwind/core/embedded-wasm';
 import { type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
@@ -15,11 +16,19 @@ import { forbiddenInChunks } from './forbidden-code.ts';
 import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
-import { type NativeLoad, nativeLoadsPlugin } from './native-loads.ts';
+import {
+  bothUses,
+  certainFailures,
+  nativeAddons,
+  nativeStandIns,
+  type NativeUse,
+} from './native-packages.ts';
+import { packageFiles, packagesNamed, type PackageWeight } from './package-files.ts';
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import { FUNCTION_BANNER } from './patches/index.ts';
 import { carriesMaps, codeModules, functionSourceMaps, sourcemapOutput } from './source-maps.ts';
+import type { TracedFile } from './traced-files.ts';
 import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
 
 /**
@@ -49,10 +58,17 @@ export interface FunctionCode {
   readonly edge: CodeBundle | undefined;
   /** The packages the chunks import from `.next/node_modules`. */
   readonly linked: CodeBundle | undefined;
-  readonly native: readonly NativeLoad[];
+  /** The native addons its packages need. */
+  readonly native: NativeUse;
   /** The WebAssembly its bundles read, after the module that publishes it to them. */
   readonly wasm: readonly FunctionModule[];
   readonly sourceMaps: SourceMapRef[];
+  /** What it reads through `node:fs`: the application's files, and then its packages'. */
+  readonly files: readonly FunctionModule[];
+  /** The files its packages read from their own directories (`package-files.ts`). */
+  readonly packageFiles: readonly TracedFile[];
+  /** The packages whose files are left out, being too much for a Function. */
+  readonly tooLarge: readonly PackageWeight[];
 }
 
 /**
@@ -85,7 +101,9 @@ async function bundleApp(
   outFile: string;
   trace: BundleTrace;
   linked: ReadonlySet<string>;
-  native: readonly NativeLoad[];
+  /** The packages its code has a path into (`package-files.ts`). */
+  named: ReadonlySet<string>;
+  native: NativeUse;
 }> {
   const entryFile = path.join(workDir, `${nameOf(input)}-entry.cjs`);
   const outFile = path.join(workDir, `${nameOf(input)}-${APP_MODULE}`);
@@ -93,27 +111,29 @@ async function bundleApp(
     entryFile,
     appEntrySource(input.entries, buildPaths(input.projectDir, input.patch.distDir)),
   );
+  const addons = nativeAddons(input.entryTraces ?? [], input.projectDir);
   // The middleware's Function, with the page runtime as React alone where that is enough.
-  const native = nativeLoadsPlugin(input.entryTraces ?? [], {
-    placementProbe: input.kind === 'app',
-  });
   const { chunk, sinks } =
     input.kind === 'middleware'
-      ? await withPageRuntimeAsReact((reactOnly) => {
-          return writeAppBundle(input, entryFile, outFile, {
-            reactOnly,
-            nativeCapabilities: native.plugin,
-          });
-        }, input.patch.chunks)
+      ? await withPageRuntimeAsReact(
+          (reactOnly) =>
+            writeAppBundle(input, entryFile, outFile, { reactOnly, native: addons.plugins }),
+          input.patch.chunks,
+        )
       : await writeAppBundle(input, entryFile, outFile, {
           reactOnly: false,
-          nativeCapabilities: native.plugin,
+          native: addons.plugins,
         });
+  const native = await addons.use([chunk]);
+  await appendFile(outFile, nativeStandIns(native, chunk.fileName));
   return {
     outFile,
     trace: {
       inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
-      externals: [...sinks.externals],
+      externals: [...sinks.externals.keys()],
+      unresolved: [...sinks.unresolved.keys()],
+      atStart: chunk.imports,
+      importers: new Map([sinks.externals, sinks.unresolved].flatMap((asked) => [...asked])),
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
@@ -122,7 +142,8 @@ async function bundleApp(
       forbidden: forbiddenInChunks([chunk]),
     },
     linked: sinks.linked,
-    native: await native.retained(chunk),
+    named: packagesNamed(chunk.code),
+    native,
   };
 }
 
@@ -134,17 +155,18 @@ async function writeAppBundle(
   input: FunctionCodeInput,
   entryFile: string,
   outFile: string,
-  options: { readonly reactOnly: boolean; readonly nativeCapabilities: Plugin },
+  options: { readonly reactOnly: boolean; readonly native: readonly Plugin[] },
 ): Promise<{
   readonly chunk: OutputChunk;
   readonly sinks: AppBundleSinks;
   readonly pageRuntime: readonly PageRuntimeRequire[];
 }> {
-  const { reactOnly, nativeCapabilities } = options;
+  const { reactOnly, native } = options;
   const sinks: AppBundleSinks = {
     patches: [],
     stubs: [],
-    externals: new Set(),
+    externals: new Map(),
+    unresolved: new Map(),
     wasm: [],
     embedded: [],
     linked: new Set(),
@@ -156,7 +178,9 @@ async function writeAppBundle(
       entryFile,
       {
         patch: input.patch,
-        nativeCapabilities,
+        repoRoot: input.repoRoot,
+        files: input.files,
+        native,
         wasm: input.wasm,
         ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
         ...(input.kind === 'workflow' && { workflowFunction: true }),
@@ -255,6 +279,27 @@ async function builtSourceMaps(
   );
 }
 
+/**
+ * The files a Function reads, as modules beside its code. WebAssembly is one it reads to compile,
+ * which Workers refuse: the module goes with the Function's own, compiled as it is uploaded, and the
+ * stand-in that names it is what the file says (`embedded-wasm.ts`).
+ */
+async function dataModules(
+  { blobStore, wasm }: Pick<FunctionCodeInput, 'blobStore' | 'wasm'>,
+  files: readonly TracedFile[],
+): Promise<FunctionModule[]> {
+  return Promise.all(
+    files.map(async ({ name, filePath }) => {
+      const sha256 = filePath.endsWith('.wasm') ? await wasm.embedFile(filePath) : undefined;
+      const blob =
+        sha256 === undefined
+          ? await blobStore.putFile(filePath, contentTypeFor(filePath))
+          : await blobStore.put(standInFor(sha256), 'application/wasm');
+      return { name, type: 'data' as const, blob };
+    }),
+  );
+}
+
 /** Bundle a Function's code and register its modules as blobs. */
 async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<FunctionCode> {
   const { blobStore } = input;
@@ -280,14 +325,24 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
   // What the chunks import from `.next/node_modules`, named only once the app bundle has run.
   const linked = await bundleLinkedExternals({
     projectDir: input.projectDir,
-    repoRoot: input.repoRoot,
     files: input.files,
     distDir,
     workDir,
     kind: name,
     ids: app.linked,
     wasm: input.wasm,
+    traces: input.entryTraces ?? [],
   });
+  // What the application reads there is among its own files already, a declaration say.
+  const read = new Set(input.files.map((file) => file.name));
+  const found = packageFiles(
+    input.entryTraces ?? [],
+    new Set([app.named, linked?.named ?? []].flatMap((each) => [...each])),
+    { projectDir: input.projectDir, paths: buildPaths(input.projectDir, distDir) },
+  );
+  const beside = found.files.filter((file) => !read.has(file.name));
+  const files = await dataModules(input, [...input.files, ...beside]);
+  const native = bothUses(app.native, linked?.native);
   const registered = async (
     module: string,
     bundle: { readonly outFile: string; readonly trace: BundleTrace },
@@ -302,11 +357,14 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
       linked === undefined
         ? undefined
         : { modules: await linkedModules(blobStore, linked), trace: linked.trace },
-    native: app.native,
+    native,
+    files,
+    packageFiles: beside,
+    tooLarge: found.tooLarge,
     wasm: await wasmModules(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.
     sourceMaps:
-      app.native.length > 0
+      certainFailures(native, input.prerendered).length > 0
         ? []
         : await builtSourceMaps(input, { name, app: app.outFile, edge: edge?.outFile }),
   };
@@ -321,6 +379,7 @@ const SAID_BY_THE_REST = [
   'bundled',
   'entryTraces',
   'keptMaps',
+  'prerendered',
   'wasm',
 ] as const satisfies readonly (keyof FunctionCodeInput)[];
 const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_THE_REST].flat());

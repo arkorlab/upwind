@@ -245,7 +245,7 @@ describe('the manifests each Function of a plan carries', () => {
 function builtWith(
   modules: readonly {
     readonly name: string;
-    readonly type: 'commonjs' | 'esm' | 'text' | 'wasm';
+    readonly type: 'commonjs' | 'data' | 'esm' | 'text' | 'wasm';
     readonly bytes: number;
   }[],
   inputs: BuiltFunction['inputs'],
@@ -271,6 +271,7 @@ function builtWith(
     sourceMaps: [],
     inputs,
     wasm: [],
+    packageFiles: [],
   };
 }
 
@@ -377,6 +378,47 @@ describe('a plan of routes whose packages have WebAssembly in their code', () =>
 
     expect(plan.map((one) => one.ids)).toStrictEqual([['/a'], ['/b']]);
     expect(code.every((bytes) => bytes > 3 * MIB && bytes < 4 * MIB)).toBe(true);
+  });
+});
+
+describe('a plan of routes whose packages read files of their own', () => {
+  it('weighs each file with the routes that have its package', async () => {
+    const pages = ['a', 'b'].map((name) => {
+      const root = `/project/node_modules/words-${name}`;
+      return {
+        id: `/${name}`,
+        code: `${root}/index.js`,
+        file: { name: `node_modules/words-${name}/words.dat`, filePath: `${root}/words.dat` },
+      };
+    });
+    const single = builtWith(
+      [
+        { name: 'index.mjs', type: 'esm', bytes: 100 * 1024 },
+        { name: 'app.cjs', type: 'commonjs', bytes: 200 * 1024 },
+        ...pages.map(({ file }) => ({ name: file.name, type: 'data' as const, bytes: 3 * MIB })),
+      ],
+      pages.map(({ code }) => ({ file: code, bytes: 50 * 1024 })),
+    );
+    const plan = await planSplit({
+      routes: pages.map(({ id, code, file }) => {
+        return {
+          ...route(id),
+          assets: { code, file: file.filePath },
+        };
+      }),
+      shipped: [],
+      staticDigests: new Set(),
+      manifests: [],
+      single: { ...single, packageFiles: pages.map(({ file }) => file) },
+      every: everyFunction('', []),
+      base: [],
+      projectDir: '/project',
+      distDir: '/project/.next',
+      budget: { maxBytes: 5 * MIB, maxCodeBytes: 4 * MIB },
+    });
+
+    expect(plan.map((one) => one.ids)).toStrictEqual([['/a'], ['/b']]);
+    expect(plan.every(({ bytes }) => bytes > 3 * MIB && bytes < 4 * MIB)).toBe(true);
   });
 });
 

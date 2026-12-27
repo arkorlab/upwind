@@ -6,7 +6,12 @@ import path from 'node:path';
 import { rolldown, type OutputChunk } from 'rolldown';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AuditError, auditFunction, type FunctionDependencies } from '../src/dependencies.ts';
+import {
+  AuditError,
+  auditFunction,
+  auditNativePlacement,
+  type FunctionDependencies,
+} from '../src/dependencies.ts';
 import { dynamicLoadsInChunk } from '../src/dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from '../src/native-addons.ts';
 import { nativeLoadsPlugin } from '../src/native-loads.ts';
@@ -54,9 +59,16 @@ describe('retained native capability proof', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  async function bundled(source: string, traces?: readonly NativeAddonEntryTrace[]) {
+  async function bundled(
+    source: string,
+    traces?: readonly NativeAddonEntryTrace[],
+    options: Parameters<typeof nativeLoadsPlugin>[1] = {},
+  ) {
     await writeFile(entry, source);
-    const proof = nativeLoadsPlugin(traces ?? [{ id: '/native', assets: { entry, binary } }]);
+    const proof = nativeLoadsPlugin(
+      traces ?? [{ id: '/native', assets: { entry, binary } }],
+      options,
+    );
     await using build = await rolldown({
       input: entry,
       platform: 'neutral',
@@ -213,10 +225,12 @@ describe('retained native capability proof', () => {
     }).not.toThrow(Error);
   });
 
-  it('refuses a guarded direct native import rather than choosing a backend from its fallback', async () => {
+  it('refuses a guarded import of an addon for Node.js rather than choosing a backend from its fallback', async () => {
     await expect(
       bundled(
         "try { module.exports=require('./addon.node'); } catch { module.exports={wasm:true}; }\n",
+        undefined,
+        { nodeTarget: true },
       ),
     ).rejects.toThrow('guarded native load');
   });
@@ -244,12 +258,12 @@ describe('retained native capability proof', () => {
     ).rejects.toBeInstanceOf(AuditError);
   });
 
-  it('leaves a generic dynamic loader unclassified and subject to the unchanged audit', async () => {
+  it('leaves a generic dynamic loader unclassified and subject to the audit of its placement', async () => {
     const { chunk, loads } = await bundled('module.exports = (binary) => require(binary);\n');
 
     expect(loads).toStrictEqual([]);
     expect(() => {
-      auditFunction('app', { app: chunk.code }, dependencies(chunk));
+      auditNativePlacement('app', { app: chunk.code }, dependencies(chunk));
     }).toThrow(AuditError);
   });
 
@@ -260,7 +274,7 @@ describe('retained native capability proof', () => {
 
     expect(loads).toHaveLength(1);
     expect(() => {
-      auditFunction('app', { app: chunk.code }, dependencies(chunk));
+      auditNativePlacement('app', { app: chunk.code }, dependencies(chunk));
     }).toThrow(AuditError);
   });
 
@@ -424,12 +438,13 @@ describe('retained native capability proof', () => {
     const { chunk, loads } = await bundled(
       "module.exports = require('bindings')('addon.node');\n",
       [{ id: '/native', assets: { entry, selected } }],
+      { nodeTarget: true },
     );
 
     expect(altered).not.toBe(reviewed);
     expect(loads).toStrictEqual([]);
     expect(() => {
-      auditFunction('app', { app: chunk.code }, dependencies(chunk));
+      auditNativePlacement('app', { app: chunk.code }, dependencies(chunk));
     }).toThrow(/a load the bundler could not follow: [^\n]*require\(binary\)/u);
   });
 
@@ -441,11 +456,14 @@ describe('retained native capability proof', () => {
       path.join(loader, 'index.js'),
       'module.exports = (binary) => require(binary);\n',
     );
-    const { chunk, loads } = await bundled("module.exports = require('bindings')('addon');\n");
+    const source = "module.exports = require('bindings')('addon');\n";
+    const { chunk, loads } = await bundled(source, undefined, { nodeTarget: true });
 
     expect(loads).toStrictEqual([]);
     expect(() => {
-      auditFunction('app', { app: chunk.code }, dependencies(chunk));
+      auditNativePlacement('app', { app: chunk.code }, dependencies(chunk));
     }).toThrow(AuditError);
+    // A Worker has no addon for it to find, whichever way it looks.
+    await expect(bundled(source)).rejects.toThrow('bindings has an unreviewed native loader');
   });
 });

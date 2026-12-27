@@ -480,6 +480,7 @@ describe('the files a Worker carries for the application to read', () => {
       [
         output([
           at('app', 'account', 'deployments', '[id]', 'data.json'),
+          at('lib', 'counter.wasm'),
           at('package.json'),
           at('public', 'notes.txt'),
         ]),
@@ -490,10 +491,11 @@ describe('the files a Worker carries for the application to read', () => {
 
     expect(files.map((file) => file.name)).toStrictEqual([
       'app/account/deployments/[id]/data.json',
+      'lib/counter.wasm',
       'package.json',
       'public/notes.txt',
     ]);
-    expect(files[1]?.filePath).toBe(at('package.json'));
+    expect(files[2]?.filePath).toBe(at('package.json'));
   });
 
   it('leave out code, packages, what the build wrote and what lies outside the project', () => {
@@ -502,7 +504,7 @@ describe('the files a Worker carries for the application to read', () => {
         output([
           at('lib', 'read.js'),
           at('lib', 'types.ts'),
-          at('lib', 'font.wasm'),
+          at('lib', 'addon.node'),
           at('node_modules', 'pkg', 'data.json'),
           at('.next', 'server', 'app', 'page.js'),
           at('.next', 'required-server-files.json'),

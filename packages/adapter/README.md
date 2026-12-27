@@ -556,22 +556,34 @@ constructor, unless the class is constructed where it is made (an `import()` too
 promise chained from it, is awaited there, or where a `catch` of its own chain hands its rejection
 to a function made there whose body is plain, and what the chain calls past that is plain as well,
 unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under, and what was taken out of the code, each with the file it was in — and the Function's
-modules, with what they weigh together before and after gzip. The audit (`auditFunction`), which
-each of a Function's bundles goes through, fails the build on a `require("vm")` or
-`runInNewContext` that survived in its code — not in its text, so a page may say either — a built-in
-outside the list, a module the bundler could not resolve, or a use of the loader outside Next.js's
-own that the code does not guard; a guarded one fails in the Function into its own `catch`, as it
-does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
-`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
-fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
-upload. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
-of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
-`<link>/core/deep` — because workerd also mounts every module of a Worker under `/bundle` as a file
-system, which cannot hold a file that is a directory too, and then answers every read there with an
-internal error, `runtime.json` among them. That is why a package imported whole is carried as
-`<link>/index.mjs` and never as `<link>`, which its own subpaths would make a directory of; one
-imported both whole and by an `index.mjs` of its own would be one module under two names, and fails
-the build as well.
+modules, with what they weigh together before and after gzip.
+
+The audit (`auditFunction`), which each of a Function's bundles goes through, looks for what would
+fail there (`function-findings.ts`): a `require("vm")` or `runInNewContext` that survived in its
+code — not in its text, so a page may say either — a built-in outside the list, a module the bundler
+could not resolve, or a use of the loader outside Next.js's own that the code does not guard; a
+guarded one fails in the Function into its own `catch`, as it does under Node.js with the module not
+installed — which is how `@protobufjs/inquire` loads `protobufjs`'s optional modules, and how
+TypeScript loads a compiler plugin.
+
+It fails the build on what every request would meet: any of these in Next.js's own code, a module
+the bundle imports as it starts and no Function has, a module-loader hook, and a chunk loader that
+resolves paths. Elsewhere they are in a part of a package that the application may never come to:
+jsdom runs a page's scripts with `node:vm`, and knex loads its migrations by name. So the build goes
+on. It records each under `warnings` — the package, what it needs, the files (`at`) or the entries
+that have it, and what to use instead where something is known to do the same — and prints them once
+for the whole build, by package (`build-warnings.ts`). A package Turbopack bundled is in a chunk of
+the build's own, and is named from that chunk's source map.
+
+`auditFunctionSize` fails the build on a server bundle over the 64 MiB limit, so that the build says
+so rather than the upload. That limit applies to the uncompressed bundle. `auditModuleNames` fails
+it on a Function one of whose modules is named as another's directory — a linked package imported as
+`<link>/core` and as `<link>/core/deep` — because workerd also mounts every module of a Worker under
+`/bundle` as a file system, which cannot hold a file that is a directory too, and then answers every
+read there with an internal error, `runtime.json` among them. That is why a package imported whole
+is carried as `<link>/index.mjs` and never as `<link>`, which its own subpaths would make a
+directory of; one imported both whole and by an `index.mjs` of its own would be one module under two
+names, and fails the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
 gzipped figure in the record is informational. A server bundle
@@ -661,18 +673,65 @@ parameters are renamed short. A cache module that reads its own functions' param
 
 ### Native Node.js addons
 
-A native package used only by build tooling runs in the Node.js build process; it does not need
-Workers support. A native package retained in a server entry is different: Workers cannot load a
-Node.js `.node` addon through
-[`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275).
-An existing graph-audit refusal also names the server entries whose Next.js traces include native
-addons, when those traces are available. This context is bounded and does not replace the original
-audit error or prove that a traced addon was invoked.
+Workers load no `.node` file
+([`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275)
+throws there), so in a Worker's bundle each addon is a module that throws, with the code Node.js
+gives the error where an addon was never built, `ERR_DLOPEN_FAILED` (`native-stubs.ts`). Most
+packages that have one run all the same: `ws`, `keccak` and `msgpackr` catch the failure and go on
+with their JavaScript, and `knex` loads the driver of the one database it is told to use.
 
-A prerendered response alone does not make its server entry build-only. The Adapter API records
-[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types);
-Draft Mode or a later render can still need that entry. The adapter keeps those runtime contracts
-and the graph audit. It does not remove an entry or substitute native exports to make a build pass.
+A package that is nothing without its addon stops the build, where some route would fail for certain
+(`certainFailures` in `native-packages.ts`): the application loads it itself, nothing around the load
+catches the failure, and an entry that has it renders as a request comes in. The message names the
+package, the entries and what to use instead (`native-remedies.ts`, whose every remedy was run on
+Workers):
+
+```txt
+@stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:
+  - bcrypt (/api/login): `npm install bcrypt@npm:bcryptjs` puts bcryptjs in its place, with the same functions and hashes
+A Node.js server runs them: `upwind build --target=node` builds for one.
+```
+
+Of any other the build warns, as above: a package that another one brings, which may never come to
+load it, and one whose addon is a package for each platform with a `try` around the load of every
+one, as sharp's are. Nothing is said of a package that build tooling alone uses, or of one whose
+entries were all made as the application was built, in Node.js, where the addon loads.
+
+A prerendered response alone does not make an entry one of those. The Adapter API records
+[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types),
+so an entry counts only where every page of it was made for good and it has no Server Action
+(`prerendered-entries.ts`). Where a path the build did not make can still be asked for, the build
+warns. Draft Mode, which renders any page again, is not counted.
+
+A host that runs Node.js Containers takes such a Function on instead, as
+[native Functions](../../docs/native-functions.md) sets out.
+
+## Packages as they are installed
+
+A package the build leaves to the runtime — one in `serverExternalPackages`, or in the list Next.js
+keeps — is bundled from its own files, and so is what Turbopack put in the chunks. Under Node.js such
+a package is a directory: it loads the modules beside it, and reads its other files from there. In a
+Function its modules are one bundle, and three things put the directory back.
+
+- **Its modules know their place** (`package-paths.ts`). `__dirname`, `__filename`, the `url`,
+  `dirname` and `filename` of `import.meta`, and `require.resolve()` of a module beside it, say where
+  the module is in the project, beneath `/bundle`.
+- **Its files are there** (`package-files.ts`): the style sheet jsdom gives a document, the
+  WebAssembly `tiktoken` counts with. Next.js's traces list them, and where it cannot tell which file
+  is read, they list the whole project. So a package's files go up where the Function's code has a
+  path into that package. Code does not travel this way, and neither do programs, native libraries
+  and what a package is published with for people, its README and licence. A package of more than
+  64 MiB is left out; where the Function is over the limit with the rest, the largest are left out
+  until it fits. The build warns of each.
+- **Its loads are followed** (`package-loads.ts`): by a name put together around a fixed path
+  (``require(`../idl/${name}.js`)`` in jsdom), by one kept in a variable (`import(this.workerSrc)`
+  in pdf.js), and through a loader a module makes or has by another name (`createRequire`,
+  `module.require`, `eval('require')`). A load that names a file only the application knows is left as
+  it is, and the audit tells of it.
+
+pdf.js before release 6 makes a `DOMMatrix` to draw with as it is loaded, which Node.js has from the
+native addon of `@napi-rs/canvas`. Reading the text of a PDF needs none, so where there is no
+`DOMMatrix` the statement makes nothing (`pdfjs.ts`).
 
 ## Type declarations a Function carries
 

@@ -184,7 +184,15 @@ async function viaAppBundle(root: string, code: string): Promise<string> {
       },
       wasm: new WasmCollector(),
     },
-    { patches: [], stubs: [], externals: new Set(), wasm: [], embedded: [], linked: new Set() },
+    {
+      patches: [],
+      stubs: [],
+      externals: new Map(),
+      unresolved: new Map(),
+      wasm: [],
+      embedded: [],
+      linked: new Set(),
+    },
   );
   await using bundle = await rolldown(options);
   const { output } = await bundle.generate({ format: 'cjs', codeSplitting: false });

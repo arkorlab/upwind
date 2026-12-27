@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appFunctionInput, buildAppFunction, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, RouteCode } from '../src/collect.ts';
-import { AuditError } from '../src/dependencies.ts';
 import { buildFunction, type FunctionKind } from '../src/function.ts';
 import { NativeFunctionRequiredError } from '../src/native-loads.ts';
 import { bundleRuntimeModule, type RuntimeBundleInput } from '../src/runtime-bundle.ts';
@@ -26,10 +25,8 @@ vi.mock(import('../src/runtime-bundle.ts'), () => {
 
 const ROUTE = '/native';
 const NATIVE_ASSET = 'node_modules/native-addon/build/Release/addon.node';
-const ORIGINAL_REFUSAL = 'the app Function would not run:';
-const NATIVE_CONTEXT = 'This Function also traces native Node.js addons';
 
-/** The entry's real dynamic loader survives app bundling and must fail the normal audit. */
+/** A load the bundler cannot follow, which nothing in the application's trace says is of an addon. */
 const ENTRY_SOURCE = 'module.exports = function load(binary) { return require(binary); };\n';
 
 async function contextOf(directory: string, native: boolean): Promise<FunctionsContext> {
@@ -79,16 +76,6 @@ async function contextOf(directory: string, native: boolean): Promise<FunctionsC
   };
 }
 
-async function refused(context: FunctionsContext): Promise<AuditError> {
-  try {
-    await buildAppFunction(context, '{}', undefined, false);
-  } catch (error) {
-    if (error instanceof AuditError) return error;
-    throw error;
-  }
-  throw new Error('The authored dynamic loader was unexpectedly admitted');
-}
-
 async function placementInput(directory: string, kind: FunctionKind, fallbackOnly = false) {
   const context = await contextOf(directory, true);
   const filePath = context.modules[0]?.filePath;
@@ -115,7 +102,7 @@ async function placementInput(directory: string, kind: FunctionKind, fallbackOnl
   };
 }
 
-describe('native trace context through real app Function assembly', () => {
+describe('native addons through the assembly of a real app Function', () => {
   let directory: string;
 
   beforeEach(async () => {
@@ -127,32 +114,23 @@ describe('native trace context through real app Function assembly', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  it('passes the owned route trace through buildAppFunction to the real audit refusal', async () => {
-    const context = await contextOf(directory, true);
-    const failure = await refused(context);
+  it.each([true, false])(
+    'builds an application that loads what it is handed, and records it (an addon in its trace: %s)',
+    async (native) => {
+      const context = await contextOf(directory, native);
+      const built = await buildAppFunction(context, '{}', undefined, false);
 
-    expect(failure.cause).toBeInstanceOf(AuditError);
-    expect(failure.message).toContain(ORIGINAL_REFUSAL);
-    expect(failure.message).toContain('binary');
-    expect(failure.message).toContain(NATIVE_CONTEXT);
-    expect(failure.message).toContain(`"${ROUTE}": "${NATIVE_ASSET}"`);
-    expect(bundleRuntimeModule).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ kind: 'app', name: 'app', edge: false }),
-    );
-  });
-
-  it('preserves the same real audit refusal when no retained route traces a native addon', async () => {
-    const context = await contextOf(directory, false);
-    const failure = await refused(context);
-
-    expect(failure.cause).toBeUndefined();
-    expect(failure.message).toContain(ORIGINAL_REFUSAL);
-    expect(failure.message).toContain('binary');
-    expect(failure.message).not.toContain(NATIVE_CONTEXT);
-    expect(bundleRuntimeModule).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ kind: 'app', name: 'app', edge: false }),
-    );
-  });
+      expect(built.dependencies.warnings).toStrictEqual([
+        {
+          what: 'modules loaded by a name worked out at run time',
+          at: ['entry.cjs:1: require(binary)'],
+        },
+      ]);
+      expect(bundleRuntimeModule).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ kind: 'app', name: 'app', edge: false }),
+      );
+    },
+  );
 
   it('returns a native placement error before publishing an aggregate app Worker artifact', async () => {
     const input = await placementInput(directory, 'app');
@@ -161,11 +139,13 @@ describe('native trace context through real app Function assembly', () => {
   });
 
   it.each(['middleware', 'workflow'] as const)(
-    'does not grant aggregate placement deferral to the %s Function',
+    'refuses the addon in the %s Function, which no Node.js server takes on',
     async (kind) => {
       const input = await placementInput(directory, kind);
 
-      await expect(buildFunction(input)).rejects.toThrow('Node Worker');
+      await expect(buildFunction(input)).rejects.toThrow(
+        `the ${kind} Function loads native Node.js addons, which Workers cannot run`,
+      );
     },
   );
 
