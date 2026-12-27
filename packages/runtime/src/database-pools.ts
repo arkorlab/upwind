@@ -8,8 +8,10 @@ export { scopedMariadbPool } from './mariadb-pools.ts';
 export { bulkTopology, scopedMongoClient } from './mongo-clients.ts';
 export { scopedMysqlPool } from './mysql-pools.ts';
 export { scopedRedis } from './redis-clients.ts';
+export { observedStream } from './observed-streams.ts';
 export { scopedCloudflareSocket } from './pg-sockets.ts';
 export { scopedSequelizePool } from './sequelize-pools.ts';
+export { fetchingUndiciClient, knownConnectors } from './undici-clients.ts';
 
 /**
  * The database clients an application creates once, at module scope, served one per request: those

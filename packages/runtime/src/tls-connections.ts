@@ -17,6 +17,9 @@ import { byName } from './named-hosts.ts';
  * An application's own check, of a certificate it pins, is still refused: workerd hands it nothing
  * to check.
  *
+ * Nor does it let a client name the protocols it speaks ("The options.ALPNProtocols option is not
+ * implemented"). One that speaks HTTP/1.1 need not: it is what a server speaks that is told of none.
+ *
  * A client that turns a connection to TLS, as those of MySQL and of mail servers do, names the
  * server (`servername`). Cloudflare takes no name for it ("The expectedServerHostname option is not
  * currently supported in startTls"), and checks the certificate for the host the connection was
@@ -47,11 +50,16 @@ function hostOf(socket: Duplex | undefined): unknown {
   return socket === undefined ? undefined : Reflect.get(socket, '_host');
 }
 
-/** The options without what asks for a weaker check than workerd's, or for the one it makes. */
+function speaksHttp1(protocols: ConnectionOptions['ALPNProtocols']): boolean {
+  return Array.isArray(protocols) && protocols.includes('http/1.1');
+}
+
+/** The options without what asks for a weaker check than workerd's, or for what it does anyway. */
 function checked(options: ConnectionOptions): ConnectionOptions {
-  const { checkServerIdentity, rejectUnauthorized, servername, ...others } = options;
+  const { ALPNProtocols, checkServerIdentity, rejectUnauthorized, servername, ...others } = options;
   return {
     ...others,
+    ...(ALPNProtocols !== undefined && !speaksHttp1(ALPNProtocols) && { ALPNProtocols }),
     ...(servername !== undefined && servername !== hostOf(options.socket) && { servername }),
     ...(rejectUnauthorized !== undefined && { rejectUnauthorized: true }),
     ...(checkServerIdentity !== undefined &&

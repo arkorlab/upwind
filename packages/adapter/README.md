@@ -1058,6 +1058,29 @@ so every route that imported `got` answered 500: "Cannot read properties of unde
 read the class only where it is (`http2-wrapper.ts`). A request through an HTTP/2 proxy is all that
 uses it. The adapter's suite loads the published package in workerd.
 
+## The npm package `undici`
+
+`undici` speaks HTTP over connections it opens and keeps itself. On Workers a connection belongs to the
+request that opened it, so a pool served the first request and no other; over HTTPS none was made at all;
+and Cloudflare [opens none to its own addresses](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/),
+where every site it proxies is.
+
+The Function's bundler has undici's `Client` ask with Workers' `fetch` instead (`driver-changes.ts`, and
+`undici-clients.ts` in the runtime). Everything undici has sends with that class: its agents and pools, its
+interceptors, its own `fetch` and its `WebSocket`. They are undici's own, and so are the errors, the events
+and the time allowed for the headers and for each part of the body. `modifyConfig` leaves `undici` out of
+the server chunks, as it does the clients of databases.
+
+- **What `fetch` cannot ask** goes over a connection of undici's, of the request that asks: a tunnel
+  (`CONNECT`), a request to a proxy, an upgrade to a protocol other than WebSocket, and whatever an
+  application opens itself with a `connect` function.
+- **Options of the connections** (`connections`, `pipelining`, `connect.timeout`, `connect.ca`) have nothing
+  to act on: Workers look after the connections of `fetch`.
+- **undici's own `fetch`** asks `node:stream` about the body of each answer, which does not know Workers' web
+  streams. It is given streams that answer (`observed-streams.ts`).
+
+`test/undici-clients.test.ts` runs releases 6, 7 and 8 in workerd against a server in the test process.
+
 ## Python Functions
 
 A build finds the project's Python Functions as Vercel finds them in a Next.js project

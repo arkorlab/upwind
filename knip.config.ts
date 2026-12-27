@@ -48,6 +48,10 @@ const config: KnipConfig = {
         'redis-4',
         'redis-5',
         'sequelize-pool',
+        'undici',
+        'undici-6',
+        'undici-7',
+        'ws-7',
       ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

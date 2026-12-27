@@ -305,6 +305,7 @@ const EXTERNALIZED = [
   'postgres',
   'redis',
   '@redis/client',
+  'undici',
 ];
 
 /**

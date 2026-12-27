@@ -94,6 +94,11 @@ const ROUTES = {
           fingerprint256 === 'AB:CD' ? undefined : new Error('another certificate'),
       }),
     ),
+  /** As the clients of an API do that speak HTTP themselves. */
+  '/http1': (port) =>
+    outcome(() => tls.connect({ host: 'localhost', port, ALPNProtocols: ['h2', 'http/1.1'] })),
+  '/http2': (port) =>
+    outcome(() => tls.connect({ host: 'localhost', port, ALPNProtocols: ['h2'] })),
   '/turned': (port) =>
     turned(port, { servername: 'localhost', rejectUnauthorized: false, checkServerIdentity }),
   '/turned-unnamed': (port) => turned(port, {}),
@@ -243,6 +248,13 @@ describe('a TLS connection made with node:tls', () => {
   it('is refused where the application has a check of its own, which it could not be asked', async () => {
     await expect(outcome('/pinned', 'trusted')).resolves.toStrictEqual({
       refused: 'The options.checkServerIdentity option is not implemented',
+    });
+  });
+
+  it('is made for HTTP/1.1, which a server speaks that is told of no protocol', async () => {
+    await expect(outcome('/http1', 'trusted')).resolves.toStrictEqual(CONNECTED);
+    await expect(outcome('/http2', 'trusted')).resolves.toStrictEqual({
+      refused: 'The options.ALPNProtocols option is not implemented',
     });
   });
 
