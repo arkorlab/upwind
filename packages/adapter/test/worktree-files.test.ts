@@ -60,6 +60,7 @@ async function compiledIn(project: string, names: readonly string[], hours = 0):
     await writeFile(path.join(directory, name), `${name} of ${path.basename(project)}`);
     await utimes(path.join(directory, name), used, used);
   }
+  await utimes(directory, used, used);
 }
 
 /** The files `project` has, each with what is in it. */
@@ -140,6 +141,22 @@ describe('the server files another checkout compiled', () => {
     await expect(filesOf(third)).resolves.toStrictEqual({
       'new.json': 'new.json of first',
       'old.json': 'old.json of first',
+    });
+  });
+
+  it('are those of the last build to compile one, not to ask for one that both have', async () => {
+    const [first, second] = [worktree('first'), worktree('second')];
+    await compiledIn(main, ['shared.json'], 5);
+    build(first);
+    await writeFile(path.join(first, FILES, 'new.json'), 'new.json of first');
+    // Asked for again, there or here: the two are one file, and it is the last that was.
+    const now = new Date();
+    await utimes(path.join(main, FILES, 'shared.json'), now, now);
+    build(second);
+
+    await expect(filesOf(second)).resolves.toStrictEqual({
+      'new.json': 'new.json of first',
+      'shared.json': 'shared.json of main',
     });
   });
 

@@ -27,8 +27,8 @@ import { type BuildContext, orDefault } from './collect.ts';
  * writes is what it wrote there, so the adapter's half may start from there as well. The one option
  * says both: what a worktree may take from another is the project's to say, and it has said it.
  *
- * As Next.js does it: once, for a worktree that has nothing yet, from the checkout whose files a
- * build asked for last, each file linked rather than copied. A file found so is used by the rules
+ * As Next.js does it: once, for a worktree that has nothing yet, from the checkout that compiled
+ * something last, each file linked rather than copied. A file found so is used by the rules
  * for any other (`KeptFiles`): one that was compiled from something else is compiled here. And as
  * there, nothing of it can fail a build.
  */
@@ -73,25 +73,22 @@ function checkoutsOf(gitFile: string): string[] {
   const repository = pathIn(own, 'commondir');
   const worktrees = path.join(repository, 'worktrees');
   const linked = readdirSync(worktrees).map((name) => checkoutOf(path.join(worktrees, name)));
-  // A bare repository, which goes by another name, is in no checkout.
+  // A repository that goes by another name is a bare one, in no checkout, or one kept apart from its
+  // main checkout (`git init --separate-git-dir`), of which Git itself does not know where that is.
   const main = path.basename(repository) === GIT ? path.dirname(repository) : undefined;
   return [main, ...linked].filter((checkout) => checkout !== undefined);
 }
 
-/** When a build last asked for one of the files in `directory`; nothing where it has none. */
-function lastUsed(directory: string): number | undefined {
-  let names: string[];
+/**
+ * When a build last put a file into `directory`; nothing where there is none in it. The files do not
+ * say: one that two checkouts share has the time at which either of them last asked for it.
+ */
+function lastWritten(directory: string): number | undefined {
   try {
-    names = readdirSync(directory);
+    return readdirSync(directory).length === 0 ? undefined : statSync(directory).mtimeMs;
   } catch {
     return undefined;
   }
-  let latest: number | undefined;
-  for (const name of names) {
-    const used = statSync(path.join(directory, name), { throwIfNoEntry: false })?.mtimeMs;
-    if (used !== undefined && used > (latest ?? 0)) latest = used;
-  }
-  return latest;
 }
 
 /** Puts a file at `to`, without its bytes where the two are on one disk: no build writes to it again. */
@@ -147,10 +144,10 @@ export function takeFilesOfAnotherCheckout({
   try {
     const [latest] = elsewhere(distDir, own)
       .flatMap((directory) => {
-        const usedMs = lastUsed(directory);
-        return usedMs === undefined ? [] : [{ directory, usedMs }];
+        const writtenMs = lastWritten(directory);
+        return writtenMs === undefined ? [] : [{ directory, writtenMs }];
       })
-      .toSorted((a, b) => b.usedMs - a.usedMs);
+      .toSorted((a, b) => b.writtenMs - a.writtenMs);
     if (latest === undefined) return;
     takeAll(latest.directory, own);
     console.log(
