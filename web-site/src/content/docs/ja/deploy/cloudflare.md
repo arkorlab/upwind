@@ -573,7 +573,8 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 - **通常のサイトとは別の、2 つ目のサイトになります。** プロジェクト名が `shop` なら Worker は `shop-static`、URL は `https://shop-static.<subdomain>.workers.dev` です。どちらのデプロイも、もう一方のサイトを読んだり変更したりしません。ドメインの切り替えは自分で行います。
 - **公開先は `workers.dev` だけです。** アカウントに `workers.dev` サブドメインが必要です。トークンに必要な権限は **Workers Scripts: Edit** だけです。
-- **すぐに公開されます。** `deploy.checks` は実行されず、切り替え前のバージョンもなく、終了コード `3` になることもありません。サイトを開いて自分で確認してください。
+- **すぐに公開されます。** `deploy.checks` は実行されず、切り替え前のバージョンもありません。サイトを開いて自分で確認してください。ビルドに失敗すると、その終了コードをそのまま返します。静的デプロイでの `3` は、切り替えの確認が取れなかったことではなく、公開前のビルド失敗を示します。
+- 静的デプロイはプロジェクトをロックしません。古いビルドが後から完了して新しい版を上書きしないよう、同じサイトへのデプロイは 1 件ずつ実行してください。
 - **Upwind が作っていない同名の Worker は置き換えません。** Upwind は自分が作った Worker に `upwind-static-assets` というタグを付けます。`<name>-static` がすでに使われている場合は、別の `deploy.name` を選んでください。最初のデプロイはファイルを送る前に Worker を作るため、途中で止まると中身のない Worker が残ります。次のデプロイがそれを使い、`upwind destroy` なら削除します。
 
 `--json` とプロジェクトディレクトリーの指定は、通常のデプロイと同じように使えます。`--dry-run` はビルド、ビルド結果のチェック、実行計画の表示だけを行い、トークンがあってもアカウントを読み取りません。名前が使用済みの場合や `workers.dev` サブドメインがない場合は、実際のデプロイで見つかります。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` は `--static-assets` と併用できません。
@@ -615,7 +616,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 
 - **前のバージョンには Cloudflare で戻します。** デプロイするたびに Worker `<name>-static` の新しいバージョンができます。Cloudflare のダッシュボードでこの Worker の **Deployments** を開き、以前のものに[ロールバック](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)してください。実行中のデプロイがあれば、先に終わるのを待ちます。デプロイは終わった時点で公開されるため、戻したバージョンが置き換わってしまいます。`upwind deployments` と `upwind rollback` は静的サイトを扱わず、`deploy.keep` と `deploy.logs` も静的サイトには効きません。
 - **デプロイ前から開いているタブでは、ファイルが見つからないことがあります。** デプロイはすべてのファイルを置き換えます。そのため、以前に開いたページが前のビルドのスクリプトを求めて 404 になることがあります。ページを読み込み直せば直ります。
-- **応答のなかったアップロードは、届いているかもしれません。** サイトの公開中に接続が切れると、デプロイは `<name>-static may already have this build: …` と表示して失敗します。もう一度デプロイしてください。同じサイトをアップロードします。最初のデプロイでは、アップロードの応答を受け取ってから URL を有効にします。Cloudflare がファイルやアップロードを拒否した場合、メッセージは `nothing was published` で始まります。
+- **応答のなかったアップロードは、届いているかもしれません。** サイトの公開中に接続が切れると、デプロイは `<name>-static may already have this build: …` と表示して失敗します。再試行すると現在のプロジェクトをビルドし直すため、公開内容が変わることがあります。先に Worker のデプロイ履歴とビルドに使うソースやデータを確認してください。最初のデプロイでは、アップロードの応答を受け取ってから URL を有効にします。Cloudflare がファイルやアップロードを拒否した場合、メッセージは `nothing was published` で始まります。
 - **削除したサイトがデプロイで復活することはありません。** デプロイの途中で `<name>-static` が削除されると、デプロイは `nothing was published: <name>-static was deleted while this deploy ran. …` と表示して失敗します。Worker を新しく作るのは、開始時に同名の Worker がなかったデプロイだけです。その間に別の Worker が同じ名前で作られていても、手を加えません。
 - **`upwind destroy --yes` で削除されます。** プロジェクトのほかのものと一緒に削除します。静的サイトしかないプロジェクトも削除できます。
 

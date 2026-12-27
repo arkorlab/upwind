@@ -416,7 +416,7 @@ browser navigation GET: 200
 
 ## `upwind deploy`
 
-プロジェクトをビルドし、自分の Cloudflare アカウントにデプロイします。前段のエッジ、その背後のランタイムキャッシュ、各デプロイの Function を別々の Worker としてデプロイします。新しいデプロイが応答するとエッジを切り替えます。同じプロジェクトでは、デプロイとロールバックを合わせて一度に 1 件だけ実行できます。[Cloudflare へのデプロイ](/docs/deploy/cloudflare)を参照してください。
+プロジェクトをビルドし、自分の Cloudflare アカウントにデプロイします。前段のエッジ、その背後のランタイムキャッシュ、各デプロイの Function を別々の Worker としてデプロイします。新しいデプロイが応答するとエッジを切り替えます。同じプロジェクトでは、通常のデプロイとロールバックを合わせて一度に 1 件だけ実行できます。[Cloudflare へのデプロイ](/docs/deploy/cloudflare)を参照してください。
 
 ```console nocopy
 upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--static-assets] [--json]
@@ -488,7 +488,7 @@ upwind: 2 things stop this deployment:
 
 **`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。
 
-**静的サイト。** :badge[次のリリース]{tone="next"} `--static-assets` は、プリレンダリングされたページだけのアプリを、Function、KV、R2 なしでデプロイします。計画を 1 行（`upwind: Static Assets plan: 8 pages, as 51 files and one routing Worker, shop-static; no KV or R2`）で表示し、続けて `upwind: the site is published at https://shop-static.<subdomain>.workers.dev` と表示します。チェックは実行しません。終了コードは `0`、`1`、または失敗したビルドの終了コードで、`3` にはなりません。`--json` では、その段階まで進んだ実行に `url` と、`workerName`、`pages`、`files`、`resources`（`workers`、`kv`、`r2`）、`accountRead` を持つ `plan` が含まれ、`outcome` は含まれません。`stage` は `refused-before-build`、`adapter-mismatch`、`no-credentials`、`build-failed`、`refused-locally`、`dry-run`、`refused-by-account`、`deploying`、`unconfirmed`（アップロードは送信済みで、届いている可能性がある）、`activation-failed`、`deployed` のいずれかです。`upwind deployments` と `upwind rollback` は静的サイトを扱いません。[静的サイトをデプロイする](/docs/deploy/cloudflare#deploy-a-static-site)を参照してください。
+**静的サイト。** :badge[次のリリース]{tone="next"} `--static-assets` は、プリレンダリングされたページだけのアプリを、Function、KV、R2 なしでデプロイします。計画を 1 行（`upwind: Static Assets plan: 8 pages, as 51 files and one routing Worker, shop-static; no KV or R2`）で表示し、続けて `upwind: the site is published at https://shop-static.<subdomain>.workers.dev` と表示します。静的デプロイはプロジェクトをロックしません。古いビルドが後から完了して新しい版を上書きしないよう、同じサイトへのデプロイは 1 件ずつ実行してください。チェックは実行しません。成功時は `0`、デプロイのエラー時は `1` を返します。ビルドに失敗すると、その終了コードをそのまま返します。静的デプロイでの `3` は、切り替えの確認が取れなかったことではなく、公開前のビルド失敗を示します。`--json` では、その段階まで進んだ実行に `url` と、`workerName`、`pages`、`files`、`resources`（`workers`、`kv`、`r2`）、`accountRead` を持つ `plan` が含まれ、`outcome` は含まれません。`stage` は `refused-before-build`、`adapter-mismatch`、`no-credentials`、`build-failed`、`refused-locally`、`dry-run`、`refused-by-account`、`deploying`、`unconfirmed`（アップロードは送信済みで、届いている可能性がある）、`activation-failed`、`deployed` のいずれかです。`upwind deployments` と `upwind rollback` は静的サイトを扱いません。[静的サイトをデプロイする](/docs/deploy/cloudflare#deploy-a-static-site)を参照してください。
 
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 

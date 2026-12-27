@@ -268,7 +268,7 @@ async function publish(
       ? new StoppedError(
           'unconfirmed',
           [
-            `${name} may already have this build: its upload was sent, and Cloudflare did not say what became of it (${messageOf(error)}). Deploy again, which uploads the same site, or see the Worker's deployments on Cloudflare`,
+            `${name} may already have this build: its upload was sent, and Cloudflare did not say what became of it (${messageOf(error)}). Check the Worker's deployments on Cloudflare and your build inputs before retrying. A retry rebuilds the current project`,
           ],
           { cause: error },
         )
