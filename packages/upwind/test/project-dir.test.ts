@@ -14,10 +14,11 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { directoryAsked } from '../src/asked.ts';
 import { COMMANDS } from '../src/commands.ts';
 import { renderHelp } from '../src/help.ts';
 import { ownVersion } from '../src/manifest.ts';
-import { inItsDirectory } from '../src/project-dir.ts';
+import { inItsDirectory, wouldMake } from '../src/project-dir.ts';
 import { projectWith } from './deploy/project.ts';
 
 /**
@@ -57,10 +58,17 @@ async function project(): Promise<string> {
   return dir;
 }
 
+/** Telemetry that records nothing, which is how a run here is unless it asks otherwise. */
+const NO_TELEMETRY = { UPWIND_TELEMETRY_DISABLED: '1' };
+
+/** Telemetry that prints what it would send and sends nothing: it keeps its state as it does. */
+const PRINTED_TELEMETRY = { UPWIND_TELEMETRY_DEBUG: '1' };
+
 /** `upwind` run in `cwd`, with a home of its own, no credential and nothing sent. */
 function run(
   cwd: string,
   args: readonly string[],
+  telemetry: Readonly<Record<string, string>> = NO_TELEMETRY,
 ): { status: number | null; stdout: string; stderr: string } {
   const home = path.join(emptyDirectory(), 'home');
   mkdirSync(home);
@@ -75,7 +83,7 @@ function run(
       USERPROFILE: home,
       XDG_CONFIG_HOME: path.join(home, '.config'),
       APPDATA: path.join(home, 'AppData', 'Roaming'),
-      UPWIND_TELEMETRY_DISABLED: '1',
+      ...telemetry,
       NO_COLOR: '1',
     },
   });
@@ -131,12 +139,19 @@ describe('a directory that is not there', () => {
     ]);
   });
 
+  // Telemetry is on here, with its state kept in the directory that is not there, named from where
+  // the run is as the directory is. It starts before a command reads its arguments and makes the
+  // directory its state is kept in, so it made the one the command was given, which the command
+  // then took for a project and went on in.
   it.each(GIVEN_A_DIRECTORY)(
-    'is what `upwind $called` says, and nothing is written',
+    'is what `upwind $called` says, and nothing is made: not by telemetry, kept in it, either',
     async ({ called, args }) => {
       const dir = await project();
       const before = readdirSync(dir, { recursive: true });
-      const result = run(dir, args);
+      const result = run(dir, args, {
+        ...PRINTED_TELEMETRY,
+        UPWIND_TELEMETRY_CONFIG_DIR: path.join(MISSING, '.telemetry'),
+      });
 
       expect(result).toStrictEqual({
         status: 1,
@@ -146,6 +161,20 @@ describe('a directory that is not there', () => {
       expect(readdirSync(dir, { recursive: true })).toStrictEqual(before);
     },
   );
+
+  it('is a run counted as any refused one is, where telemetry keeps its state elsewhere', async () => {
+    const dir = await project();
+    const before = readdirSync(dir, { recursive: true });
+    const result = run(dir, ['build', MISSING], PRINTED_TELEMETRY);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      refused('build', `there is no directory at ${path.join(dir, MISSING)}`),
+    );
+    expect(result.stderr).toContain('[upwind telemetry] command completed');
+    expect(result.stderr).toContain('"usage_error": true');
+    expect(readdirSync(dir, { recursive: true })).toStrictEqual(before);
+  });
 
   it('is said before a build for Node.js starts one, too', async () => {
     const dir = await project();
@@ -251,5 +280,69 @@ describe('inItsDirectory', () => {
     await expect(inItsDirectory({ answer: undefined, options: { projectDir } })).rejects.toThrow(
       new Error(`${projectDir} is not a directory`),
     );
+  });
+});
+
+describe('wouldMake', () => {
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('holds where nothing is at the directory, and what is kept is that path or beneath it', async () => {
+    const projectDir = path.join(emptyDirectory(), MISSING);
+
+    await expect(wouldMake(projectDir, projectDir)).resolves.toBe(true);
+    await expect(wouldMake(path.join(projectDir, '.telemetry'), projectDir)).resolves.toBe(true);
+    await expect(wouldMake(path.join(projectDir, 'a', 'b'), projectDir)).resolves.toBe(true);
+  });
+
+  it('holds by where the two lead, whichever was spelt through a link', async () => {
+    const dir = emptyDirectory();
+    mkdirSync(path.join(dir, 'real'));
+    symlinkSync(path.join(dir, 'real'), path.join(dir, 'linked'));
+    const real = path.join(dir, 'real', MISSING);
+    const linked = path.join(dir, 'linked', MISSING);
+
+    await expect(wouldMake(path.join(linked, '.telemetry'), real)).resolves.toBe(true);
+    await expect(wouldMake(path.join(real, '.telemetry'), linked)).resolves.toBe(true);
+  });
+
+  it('does not hold for what is kept above the directory or beside it', async () => {
+    const dir = emptyDirectory();
+    const projectDir = path.join(dir, MISSING);
+
+    await expect(wouldMake(dir, projectDir)).resolves.toBe(false);
+    await expect(wouldMake(`${projectDir}-state`, projectDir)).resolves.toBe(false);
+    await expect(wouldMake(path.join(dir, 'config', 'upwind'), projectDir)).resolves.toBe(false);
+  });
+
+  it('does not hold where the directory is there, or the command takes none', async () => {
+    const dir = emptyDirectory();
+
+    await expect(wouldMake(path.join(dir, '.telemetry'), dir)).resolves.toBe(false);
+    await expect(wouldMake(path.join(dir, '.telemetry'), undefined)).resolves.toBe(false);
+  });
+});
+
+describe('directoryAsked', () => {
+  it('is the directory a command was given, and where the run is where it was given none', () => {
+    expect(directoryAsked('build', ['app', '--target=node'])).toBe(path.resolve('app'));
+    expect(directoryAsked('init', ['--dry-run', 'app'])).toBe(path.resolve('app'));
+    expect(directoryAsked('deploy', ['--', '--help'])).toBe(path.resolve('--help'));
+    expect(directoryAsked('dev', ['--port', '3000'])).toBe(path.resolve('.'));
+  });
+
+  it('is what follows the path that `upwind inspect` is asked', () => {
+    expect(directoryAsked('inspect', ['/blog', 'app'])).toBe(path.resolve('app'));
+    expect(directoryAsked('inspect', ['/blog'])).toBe(path.resolve('.'));
+  });
+
+  it('is nothing for an answer, for arguments not understood, and for a command that takes none', () => {
+    expect(directoryAsked('build', ['app', '--version'])).toBeUndefined();
+    expect(directoryAsked('build', ['app', '--no-such-option'])).toBeUndefined();
+    expect(directoryAsked('telemetry', ['status'])).toBeUndefined();
+    expect(directoryAsked('no-such-command', ['app'])).toBeUndefined();
   });
 });
