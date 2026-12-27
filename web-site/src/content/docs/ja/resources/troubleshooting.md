@@ -405,7 +405,7 @@ PatchError: @stayingupwind/adapter: load-manifest could not patch /home/you/app/
 
 **原因。** アダプターは各 Function のバンドルを非圧縮で 64 MiB 以内に制限します。Cloudflare が明記する Worker のサイズ上限です。上記のサイズは一例です。
 
-`upwind build` や `upwind deploy` でビルドすると、`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` でない限り、まず[大きなプリレンダリング済みページを順に除外します](/docs/develop/large-apps#large-prerendered-pages)。それでも超える場合は、`functions.split` が `false` でなければ、[アプリのルートを複数の Function に分割します](/docs/develop/large-apps) :badge[次のリリース]{tone="next"}。[分割しても収まらない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)はビルドが失敗し、大きすぎるルート（または最も大きいルート）と、必要なファイルを表示します。0.9.0 は分割せず、サイズの大きい順に上位 5 モジュールを表示します。
+`upwind build` や `upwind deploy` が、プロジェクト自身の `@stayingupwind/adapter`（`upwind` と同じバージョン）でビルドすると、`UPWIND_UNSHIPPED_PRERENDER_BODIES=none` でない限り、まず[大きなプリレンダリング済みページを順に除外します](/docs/develop/large-apps#large-prerendered-pages)。それでも超える場合は、`functions.split` が `false` でなければ、[アプリのルートを複数の Function に分割します](/docs/develop/large-apps) :badge[次のリリース]{tone="next"}。[分割しても収まらない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)はビルドが失敗し、大きすぎるルート（または最も大きいルート）と、必要なファイルを表示します。0.9.0 は分割せず、サイズの大きい順に上位 5 モジュールを表示します。独自のアダプターモジュールでのビルドも、[そのモジュールで分割を設定](/docs/develop/large-apps#splitting-on-another-host)しない限り分割しません。
 
 **対処法。** 表示されたファイルを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。`functions.split` が `false` であると表示された場合は、その設定を削除します。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)に、場合ごとの対処法があります。
 

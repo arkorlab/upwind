@@ -329,7 +329,7 @@ A bundle with native Functions cannot also carry Durable Objects, Cloudflare Wor
 
 ## `dependencies.json`
 
-What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and, for a split by size, what each was expected to weigh and the sizes they aimed for (`budget`). `asOne` is what the one Function weighed that the split was planned from: without the Go and Rust routes, which have Functions of their own, and without any page bodies left out before that :badge[Next release]{tone="next"}.
+What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and, for a split by size, what each was expected to weigh and the sizes to aim for (`budget`), as they were before Upwind [raised them](/docs/develop/large-apps#what-each-function-aims-for) for routes that share a lot of code. `asOne` is what the one Function weighed that the split was planned from: without the Go and Rust routes, which have Functions of their own, and without any page bodies left out before that :badge[Next release]{tone="next"}.
 
 | Field                                | What it is                                                                                                                                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

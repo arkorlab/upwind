@@ -242,7 +242,7 @@ export default {
 | `true`                             | アプリが合計 40 MiB、またはコード 20 MiB を超えた時点で分割します。                                                                            |
 | `{ "maxMiB": n, "maxCodeMiB": n }` | 同じ動作を独自のサイズで行います。MiB 単位の正の数で指定します。両フィールドとも省略できます。ほかのフィールドを指定するとビルドが失敗します。 |
 
-0.9.0 の `upwind deploy` は、この設定にかかわらずサイズによる分割を行いません。独自のアダプター設定でビルドするホストでは、[ホストがサイズを決め](/docs/develop/large-apps#splitting-on-another-host)、プロジェクト側ではそれより小さくすることだけができます。ホストが `upwind deploy` と同じ方法（`projects: 'over-limit'`）で分割する場合は、上の表のとおりに動作します :badge[次のリリース]{tone="next"}。
+0.9.0 の `upwind deploy` は、この設定にかかわらずサイズによる分割を行いません。独自のアダプター設定でビルドするホストでは、[ホストがサイズを決め](/docs/develop/large-apps#splitting-on-another-host)、プロジェクト側ではそれより小さくすることだけができます。ホストが `upwind deploy` と同じ方法（`projects: 'over-limit'`）で分割する場合は、上の表の 40 と 20 をホストのサイズに置き換えたとおりに動作します :badge[次のリリース]{tone="next"}。
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

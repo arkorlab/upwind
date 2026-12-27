@@ -588,7 +588,8 @@ export function manifestsOf(
 
 /**
  * The plan as the build's record keeps it: what the application weighed in one Function, the budgets
- * it was split on, and per Function its routes and what it was expected to weigh.
+ * the split was given, which a plan may go past (`PlanInput.aims`), and per Function its routes and
+ * what it was expected to weigh.
  */
 export function planRecord(
   plan: readonly PlannedFunction[],

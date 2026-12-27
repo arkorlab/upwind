@@ -214,7 +214,7 @@ A host that runs the build with its own adapter configuration, rather than with 
 
 A bad value fails when the adapter is created, before any build output is written: for example `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got 80`.
 
-There, the sizes are the host's to insist on. Without `functions.split`, `'all'` splits an app past either size, and `'opted-in'` does not. `false` turns the split off, and `true` asks for it on the host's sizes. An object can only make a size smaller: the smaller of yours and the host's wins. (With `'over-limit'`, `functions.split` means what the table [above](#choosing-the-sizes-yourself) says.)
+There, the sizes are the host's to insist on. Without `functions.split`, `'all'` splits an app past either size, and `'opted-in'` does not. `false` turns the split off, and `true` asks for it on the host's sizes. An object can only make a size smaller: the smaller of yours and the host's wins. (With `'over-limit'`, `functions.split` means what the table [above](#choosing-the-sizes-yourself) says, with the host's sizes in place of Upwind's.)
 
 An app that stays past the sizes, because its routes are one unit or its plan comes to one Function, is built as one, and the build says so:
 

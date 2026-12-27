@@ -214,7 +214,7 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 
 値が不正だと、ビルド結果を書き出す前のアダプター作成時に失敗します。例は `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got 80` です。
 
-この場合、サイズはホストが決めた値を守ります。`functions.split` を省略すると、`'all'` ではどちらかのサイズを超えたアプリを分割し、`'opted-in'` では分割しません。`false` は分割を無効にし、`true` はホストのサイズで分割します。オブジェクトではサイズを小さくすることしかできず、ホスト側と自分の値の小さい方が使われます。（`'over-limit'` の場合、`functions.split` の意味は[上の表](#choosing-the-sizes-yourself)のとおりです。）
+この場合、サイズはホストが決めた値を守ります。`functions.split` を省略すると、`'all'` ではどちらかのサイズを超えたアプリを分割し、`'opted-in'` では分割しません。`false` は分割を無効にし、`true` はホストのサイズで分割します。オブジェクトではサイズを小さくすることしかできず、ホスト側と自分の値の小さい方が使われます。（`'over-limit'` の場合、`functions.split` の意味は[上の表](#choosing-the-sizes-yourself)のとおりで、Upwind のサイズの代わりにホストのサイズを使います。）
 
 全ルートがひとまとまりの場合や、分割計画の結果が 1 つの Function になる場合は、サイズを超えていても 1 つにまとめ、ビルド時にその旨を表示します。
 
