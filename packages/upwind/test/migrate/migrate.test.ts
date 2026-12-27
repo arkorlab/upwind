@@ -396,6 +396,8 @@ describe('`upwind migrate`', () => {
     );
     expect(out).toContain("await import(/* turbopackIgnore: true */ 'cloudflare:workers')");
     expect(out).not.toContain("import { env } from 'cloudflare:workers'");
+    // Found by name, as a store is: the import is for what the SDK has no accessor for.
+    expect(out).toContain("`service('NAME')` or `durableObject('NAME')`");
     expect(out).toContain('next.config.ts calls initOpenNextCloudflareForDev()');
   });
 
