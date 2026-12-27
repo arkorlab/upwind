@@ -60,7 +60,8 @@ test("one thing somebody sent is linked itself, and several are GitHub's list of
 
 test('what is said of each person is one whole sentence, in both languages', () => {
   for (const { login, did } of PEOPLE) {
-    assert.match(did.en, /^[A-Z][^.]*(?:`[^`]*`[^.]*)*\.$/u, login);
+    // Without its code, whose full stops end no sentence: `next.config.ts`.
+    assert.match(did.en.replaceAll(/`[^`]*`/gu, ''), /^[A-Z][^.]*\.$/u, login);
     assert.match(did.ja, /^[^。]+。$/u, login);
     for (const text of Object.values(did)) {
       assert.equal(text.split('`').length % 2, 1, `${login}: a backtick is left open`);
