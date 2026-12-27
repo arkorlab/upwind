@@ -32,7 +32,7 @@ npx upwind deploy
 3. `upwind.config.ts` を開いてください（なければプロジェクトルートに `export default { … };` の形で作成）。`deploy` セクションを追加し、アカウント上のプロジェクト名を `name` に設定してください。英字で始め、英小文字、数字、連続しないハイフンで 2～24 文字にします。すでに `upwind.jsonc` または `upwind.json` があれば、そちらを編集してください。`upwind.config.ts`、`upwind.jsonc`、`upwind.json` の順で最初に見つかったファイルだけが読み込まれます。既存の `crons` などのキーは残してください。これらのファイルがなく `vercel.json` に `crons` がある場合、その `crons` を作成するファイルにコピーしてください。Upwind の設定ファイルがあると `vercel.json` は読み込まれなくなります。
 4. サインイン機能や cron ジョブがある場合は、必要なシークレット（`AUTH_SECRET`、`CRON_SECRET` など）を私に確認し、名前を `deploy.secrets` に追加して、環境変数に値を設定するよう私に依頼してください。
 5. `upwind deploy --dry-run` を実行してください。プロジェクトがビルドされ、実行計画が表示されます。問題があればプロジェクト内で修正できるものを直して再実行してください。アカウント側の問題（workers.dev サブドメインがない、Worker 数が多すぎる、名前が使用済みなど）があれば止めて報告してください。
-6. `upwind deploy` を実行してください。成功時には `<deployment> is live at <url>` が表示され、終了コード 0 を返します。エッジがトラフィックを受け始めたものの時間内に応答しなければ終了コードは 3 です。
+6. `upwind deploy` を、バックグラウンドで、または制限時間を設けずに実行し、最後まで終わらせてください。途中で止めると、プロジェクトのロックが残ります。成功時には `<deployment> is live at <url>` が表示され、終了コード 0 を返します。エッジがトラフィックを受け始めたものの時間内に応答しなければ終了コードは 3 です。
 7. `<url>` と `<url>__upwind/deployment` を取得して動作を確認してください。後者のレスポンスは JSON で、`deploymentId` が実行時に表示されたデプロイ ID と一致するはずです。
 
 アプリのコードや `next.config` を含め、Upwind の設定以外のファイルは変更しないでください。選んだプロジェクト名、URL、デプロイ ID、デプロイ時に表示されたすべての警告を報告してください。
@@ -177,6 +177,8 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
 **初回**のデプロイには保護すべき既存のデプロイがないため、アップロードと同時に公開し、後から確認します。チェックに失敗しても公開状態のままで、コマンドは失敗します。
 
 途中で停止したデプロイは再実行できます。書き込み済みのものはダイジェストかデプロイ ID で再び見つけられます。
+
+:badge[次のリリース]{tone="next"} 途中で接続が切れても、[切れた分はデプロイが自動で送り直します](/docs/deploy/deployments#one-command-at-a-time)。
 
 ### 終了コード
 
@@ -637,6 +639,8 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `<deployment> was given the edge's traffic, and <host> did not answer as it in time; it may still be on its way`                                                                                     | 終了コード 3。1 分ほど待ってサイトの `/__upwind/deployment` を開くか、`upwind deploy --prebuilt` を実行してください。再デプロイせずに確認だけを行います。初回デプロイでは新しい `workers.dev` の名前解決に時間がかかることがあります。                                |
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                           | ダッシュボードでエッジのトラフィックが分割されています。1 バージョンに 100% を割り当てて再実行してください。                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`                                                                              | 実行中に別の操作でエッジが変更されました。再実行してください。                                                                                                                                                                                                        |
+| `<METHOD> <path> did not reach Cloudflare: fetch failed`、`the deploy agent could not be reached for <METHOD> <path>`                                                                                | アップロード中に接続が切れました。Node.js 26 では何度も繰り返すことがあります。Node.js 24 でデプロイしてください（`npx -y -p node@24 -c "upwind deploy"`）。ロックで拒否されたら、先に[解除](/docs/deploy/deployments#one-command-at-a-time)します。                  |
+| :badge[次のリリース]{tone="next"} `<host> could not be reached: …; trying again` または `the connection to <host> broke off after … MB: …; trying again`                                             | 少なくとも 2 分間は自動で送り直すため、対応は不要です。それでも終了した場合は、VPN やプロキシーも含めてネットワークを確認し、もう一度実行してください。                                                                                                               |
 | `Cloudflare answered <METHOD> <path> with <status>: …`                                                                                                                                               | Cloudflare がリクエストを拒否しました。403 なら通常はトークンの権限不足です。429 や 5xx が返った読み取りや、安全に繰り返せる書き込みは、すでに最大 5 回試行しています。                                                                                               |
 | `warning: the files of <deployment>, the live deployment, are not carried over (…); its pages still open may lose them`                                                                              | :badge[次のリリース]{tone="next"} デプロイは続行しています。以前から開いているページは再読み込みが必要な場合があります。理由がバンドルのバージョンなら、公開中のデプロイは新しい Upwind によるものです。すべての環境で同じバージョンを使ってください。                |
 | `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                                                                                | 対応は不要です。次回デプロイ時に整理します。                                                                                                                                                                                                                          |

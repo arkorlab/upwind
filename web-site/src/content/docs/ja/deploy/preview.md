@@ -221,6 +221,10 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | 認証設定でシークレットを指定しない限り、サインインを受け付けません。環境変数か env ファイルでいずれかを設定してください。                                                                                                                                        |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
 
+**プロジェクト内のログファイル。** :badge[次のリリース]{tone="next"} `.log` で終わるファイルは、`public` の中を除いて数えません。`public` がシンボリックリンクの場合や、中にシンボリックリンクがある場合は、リンクの先で何が配信されるかを調べないため、すべてのログを数えます。0.9.0 以前ではどのログも数えるため、`upwind build > build.log` のようにプロジェクト内へ保存すると、ビルドの直後でも最初の警告が表示され、ビルドし直しても消えません。これらの版では、ビルドの出力をプロジェクトの外に保存してください。
+
+**プロジェクト直下の `AGENTS.md`。** :badge[次のリリース]{tone="next"} このファイルも数えません。Next.js は開発サーバーの起動時にエージェント向けのルールをここへ書き込み、ビルドはこのファイルを読みません。0.9.0 以前では、初めて `upwind dev` を実行する前にビルドしたプロジェクトで、`AGENTS.md` を挙げた最初の警告が1回表示されます。次のビルドで消えます。
+
 ## プレビューとデプロイの違い
 
 - **ストレージは空の状態で始まり**、プレビューを停止すると消えます。
