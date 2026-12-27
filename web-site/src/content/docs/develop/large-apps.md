@@ -76,7 +76,16 @@ Where most routes share a lot of code, that code is in every Function that holds
 
 A build writes `.arkor/dependencies.json`, which records each Function's size uncompressed and gzipped, the packages and files that went into it with their bytes, and, for a split build, the plan. It is meant to be read in review: a dependency that grows a Function shows up in the diff.
 
-**Size matters below the limit too.** Every byte of code is compiled when an isolate starts, so a smaller Function answers its first request sooner. On one Linux machine, `workerd` spent about 15 ms of CPU on each MiB of code before a Function was ready: 0.14 s with 4 MiB, 0.36 s with 19 MiB and 0.68 s with 41 MiB (the median of five starts each, with builds made on 2026-12-27). Cloudflare's machines give other numbers, in the same direction.
+**Size matters below the limit too.** Every byte of code is compiled when an isolate starts, so a smaller Function answers its first request sooner. On one Linux machine, `workerd` spent about 15 ms of CPU on each MiB of code before a Function was ready. The same app, built both ways, on that machine:
+
+| One app with 60 MiB of code                   | Until the Function was ready | Until a route's first answer |
+| --------------------------------------------- | ---------------------------- | ---------------------------- |
+| In one Function                               | 0.89 s                       | 1.08 s                       |
+| In four, with `functions.split` set to `true` | 0.31 s                       | 0.52 s                       |
+
+Each number is the median of five starts, with builds made on 2026-12-27. Cloudflare's machines give other numbers, in the same direction.
+
+An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile.
 
 ## Choosing the sizes yourself
 
