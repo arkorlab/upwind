@@ -52,7 +52,7 @@ Upwind takes the Next.js app you run on Vercel to Cloudflare Workers, with your 
 
 ### Next.js's own tests
 
-On December 25–26, 2026 we ran the Next.js 16.5.3 deployment suite on Node.js 24 and local workerd. All three registered the same 4,905 non-pending cases across 1,288 files. These are the historical Jest results.
+On December 25–26, 2026 we ran the Next.js 16.5.3 deployment suite on Node.js 24 and local workerd. All three registered the same 4,905 non-pending cases across 1,288 files. We patched the Form test for all three to wait for prefetch and check the response. These are the historical Jest results. See the [audit and case records](https://github.com/arkorlab/upwind/blob/main/benchmarks/compatibility-audit/REPORT.md).
 
 | Jest    | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
 | ------- | -----------: | --------------: | -----------: |
@@ -70,14 +70,15 @@ We develop Upwind against this suite and configured all three tools ourselves. S
 
 These observations cover one small app on December 26, 2026. They establish no general compatibility guarantee.
 
-| Check                                  | Upwind 0.9.0 | OpenNext 1.21.2    | vinext 1.4.9 |
-| -------------------------------------- | ------------ | ------------------ | ------------ |
-| Shell arrives before dynamic content   | pass         | pass ²             | pass ³       |
-| Dynamic content streams                | pass         | pass ²             | pass         |
-| `"use cache"` holds                    | pass         | pass ²             | pass         |
-| Change observed after tag revalidation | yes          | unseen within 20 s | yes          |
+| Check                                        | Upwind 0.9.0 | OpenNext 1.21.2      | vinext 1.4.9 |
+| -------------------------------------------- | ------------ | -------------------- | ------------ |
+| Shell arrives before dynamic content         | pass         | pass ²               | pass ³       |
+| Dynamic content streams                      | pass         | pass ²               | pass         |
+| `"use cache"` holds                          | pass         | pass ²               | pass         |
+| Runtime value changed after tag revalidation | yes          | yes (290 ms)         | yes          |
+| Shell changed after tag revalidation         | yes          | unseen in about 20 s | yes          |
 
-- ² With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. Without it, all four checks failed.
+- ² With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. The default limit prevented the app from returning a usable response, blocking the individual checks.
 - ³ On vinext the shell arrived at 12 ms and the dynamic parts at 409 and 1,610 ms. A cached value’s timestamp cannot establish when HTML was generated.
 
 The original probe stopped reading responses early. The 20 seconds were an observation window chosen for this probe.
