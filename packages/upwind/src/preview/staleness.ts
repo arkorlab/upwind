@@ -1,5 +1,5 @@
 import type { Dirent } from 'node:fs';
-import { opendir, stat } from 'node:fs/promises';
+import { lstat, opendir, readlink, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
@@ -49,6 +49,11 @@ const SERVED_DIRECTORY = 'public';
  * built before then would be told that its build is older than `AGENTS.md`.
  */
 const AGENT_RULES = 'AGENTS.md';
+/**
+ * How many links are read on the way to the served directory, at most: a loop of them has no end.
+ * A system gives up on a path well before as many, Linux after 40, so none it opens is cut short.
+ */
+const MAX_LINKS = 64;
 /** How many entries are looked at, at most: a larger project is walked only that far. */
 const MAX_ENTRIES = 50_000;
 /** How many files are asked for their times at once. */
@@ -65,7 +70,6 @@ export interface Changed {
 
 /** What one directory holds that counts, by name: its directories to walk, and its files. */
 interface Listing {
-  readonly entries: number;
   readonly directories: readonly string[];
   readonly files: readonly string[];
 }
@@ -103,65 +107,117 @@ async function entriesOf(directory: string, budget: number): Promise<Dirent[]> {
   return read;
 }
 
-/** Which directory a path opens, as the volume tells one from another; none where it opens none. */
-async function directoryAt(file: string): Promise<string | undefined> {
+/** The place a path is at, as its volume tells one from another; none where nothing is there. */
+async function placeOf(file: string): Promise<string | undefined> {
   try {
     // As integers of any size: a file's number on NTFS does not fit a double.
-    const { dev, ino } = await stat(file, { bigint: true });
+    const { dev, ino } = await lstat(file, { bigint: true });
     return `${String(dev)}:${String(ino)}`;
   } catch {
     return undefined;
   }
 }
 
+/** What is at a path: a directory, a link by what it says, or neither. A link is not opened. */
+async function entryAt(file: string): Promise<'directory' | { readonly link: string } | undefined> {
+  try {
+    const found = await lstat(file);
+    if (found.isSymbolicLink()) {
+      return { link: await readlink(file) };
+    }
+    return found.isDirectory() ? 'directory' : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A path as the names that lead to it from the project; nothing where it is not in the project. */
+function namesWithin(projectDir: string, file: string): string[] | undefined {
+  const relative = path.relative(projectDir, file);
+  const outside =
+    relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+  return outside ? undefined : relative.split(path.sep).filter((name) => name !== '');
+}
+
 /**
- * The served directory as the walk names it, among the directories at the top of the project; none
- * where the project serves none of them.
+ * The directories that names lead through from the project, none of them a link; nothing where
+ * they lead to no directory, or out of the project.
+ *
+ * A link is read for what it says, a name at a time, and never opened, so that the walk still
+ * follows none. One that leads out of the project leads to files the walk does not reach, and on
+ * Windows it may name a share on another machine, which opening the link would sign in to.
+ */
+async function leadsThrough(
+  projectDir: string,
+  names: readonly string[],
+  links = MAX_LINKS,
+): Promise<string[] | undefined> {
+  const passed: string[] = [];
+  for (const [index, name] of names.entries()) {
+    const here = path.join(projectDir, ...passed, name);
+    const found = await entryAt(here);
+    if (found !== 'directory') {
+      const led =
+        found === undefined || links === 0
+          ? undefined
+          : namesWithin(projectDir, path.resolve(path.dirname(here), found.link));
+      return led === undefined
+        ? undefined
+        : leadsThrough(projectDir, [...led, ...names.slice(index + 1)], links - 1);
+    }
+    passed.push(name);
+  }
+  return passed;
+}
+
+/** Where the served directory is in the walk. Neither where the walk comes to none. */
+interface Served {
+  /** As the walk names it; the project itself is `''`. */
+  readonly served?: string;
+  /** The place it is at, which the walk knows it by once it comes to it. */
+  readonly sought?: string;
+}
+
+/**
+ * Where the served directory is, told from the entries at the top of the project.
  *
  * It is `public` where there is a directory of that name. Where there is not, the path may open
  * one all the same: on a volume that does not tell cases apart, which macOS and Windows have by
- * default, `public` opens `Public`, and a link called `public` opens what it points at. The walk
- * names a directory as it is written, so a log in that one would pass for a command's own and an
- * edit of it would go unsaid. The names are not compared without their case instead: on a volume
- * that does tell cases apart, `Public` is another directory, which nothing serves.
+ * default, `public` opens `Public`, and a link called `public` opens what it leads to, beneath the
+ * top of the project as well (`assets/public`). The adapter serves the files of either, and the
+ * walk names a directory as it is written, so a log in that one would pass for a command's own and
+ * an edit of it would go unsaid. The names are not compared without their case instead: on a
+ * volume that does tell cases apart, `Public` is another directory, which nothing serves.
  */
-async function servedAmong(
-  projectDir: string,
-  directories: readonly string[],
-): Promise<string | undefined> {
-  if (directories.includes(SERVED_DIRECTORY)) {
-    return SERVED_DIRECTORY;
+async function servedFrom(projectDir: string, top: readonly Dirent[]): Promise<Served> {
+  if (top.some((entry) => entry.isDirectory() && entry.name === SERVED_DIRECTORY)) {
+    return { served: SERVED_DIRECTORY };
   }
-  const opened = await directoryAt(path.join(projectDir, SERVED_DIRECTORY));
-  if (opened === undefined) {
-    return undefined;
+  const led = await leadsThrough(projectDir, [SERVED_DIRECTORY]);
+  if (led === undefined) {
+    return {};
   }
-  for (const name of directories) {
-    if ((await directoryAt(path.join(projectDir, name))) === opened) {
-      return name;
-    }
+  if (led.length === 0) {
+    // A link to the project itself: the adapter serves every file of it.
+    return { served: '' };
   }
-  return undefined;
+  const sought = await placeOf(path.join(projectDir, ...led));
+  return sought === undefined ? {} : { sought };
 }
 
 /** Whether the entry of the directory is a log a command wrote, and no file the application serves. */
 function isLog(entry: Dirent, relative: string, served: string | undefined): boolean {
   const application =
-    served !== undefined && (relative === served || relative.startsWith(`${served}/`));
+    served !== undefined &&
+    (served === '' || relative === served || relative.startsWith(`${served}/`));
   return entry.isFile() && entry.name.endsWith(LOG_SUFFIX) && !application;
 }
 
 /**
- * A directory's entries, relative to the project, within the budget left. `served` is the served
- * directory as the walk names it (`servedAmong`).
+ * What the entries read of a directory hold that counts, relative to the project. `served` is the
+ * served directory as the walk names it (`servedFrom`), once the walk has come to it.
  */
-async function listing(
-  projectDir: string,
-  relative: string,
-  budget: number,
-  served: string | undefined,
-): Promise<Listing> {
-  const read = await entriesOf(path.join(projectDir, relative), budget);
+function listing(relative: string, read: readonly Dirent[], served: string | undefined): Listing {
   const sorted = read.toSorted((a, b) => compareCodeUnits(a.name, b.name));
   const counted = sorted.filter(
     (entry) => !skipped(entry, relative === '') && !isLog(entry, relative, served),
@@ -169,7 +225,6 @@ async function listing(
   const named = (entry: Dirent): string =>
     relative === '' ? entry.name : `${relative}/${entry.name}`;
   return {
-    entries: read.length,
     directories: counted.filter((entry) => entry.isDirectory()).map((entry) => named(entry)),
     files: counted.filter((entry) => entry.isFile()).map((entry) => named(entry)),
   };
@@ -215,14 +270,21 @@ export async function changedSinceBuild(
   // Breadth first, each directory's entries by name: the files nearest the project's root are the
   // ones named, and in the same order on every system.
   const queue = [''];
-  // Found once the top of the project is listed, which is first: nothing listed by then is in it.
+  // The served directory, told once the top of the project is read, which is first: `sought` stands
+  // for it until the walk comes to the directory.
   let served: string | undefined;
+  let sought: string | undefined;
   for (let next = queue.shift(); next !== undefined && entries < limit; next = queue.shift()) {
-    const listed = await listing(projectDir, next, limit - entries, served);
+    const directory = path.join(projectDir, next);
+    const read = await entriesOf(directory, limit - entries);
     if (next === '') {
-      served = await servedAmong(projectDir, listed.directories);
+      ({ served, sought } = await servedFrom(projectDir, read));
+    } else if (sought !== undefined && sought === (await placeOf(directory))) {
+      served = next;
+      sought = undefined;
     }
-    entries += listed.entries;
+    const listed = listing(next, read, served);
+    entries += read.length;
     queue.push(...listed.directories);
     changed.push(...(await newer(projectDir, listed.files, builtAtMs)));
   }
