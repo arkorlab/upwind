@@ -433,6 +433,22 @@ Unknown keys are ignored, not refused. See [Configuration](/docs/reference/confi
 
 A project may declare at most 100 cron jobs. See [Scheduled work](/docs/storage/scheduled-work).
 
+### The stylesheet has classes that nothing uses
+
+**Cause.** Tailwind CSS 4 looks for class names in every file of the project that `.gitignore` does not leave out.
+
+- If yours does not name `.arkor/`, that includes the deployment bundle of your last build. Each build reads megabytes of code, and takes the words in it for class names. The first build of a fresh checkout has no bundle to read, so the next one makes another stylesheet.
+- If it does not name `.upwind/`, that includes your local data. Under `upwind dev`, each value you write to KV or R2 compiles the stylesheet again, and a word in the value that is a class name is added to it.
+
+**Fix.** Leave out what Upwind writes:
+
+```gitignore title=".gitignore"
+/.arkor/
+/.upwind/
+```
+
+:badge[Next release]{tone="next"} Upwind puts a `.gitignore` of its own into both directories, and a project without these lines builds the stylesheet Next.js alone would build.
+
 ### Other build errors
 
 | Message                                                                                                                                                                                                                  | Cause and fix                                                                                                                                                                                                                                |
