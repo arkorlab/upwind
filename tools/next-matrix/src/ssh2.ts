@@ -79,7 +79,6 @@ async function withSshServer(
       port: server.address().port,
       username: 'upwind',
       password,
-      command: 'uptime',
     });
   } finally {
     server.close();

@@ -1,8 +1,11 @@
 import { Client } from 'ssh2';
 
-/** Run a command on the SSH server the request names; and say whether ssh2 has its addon to. */
+/**
+ * Run a command on the SSH server the request names, and say whether ssh2 has its addon to. The
+ * command is this route's: one that the request named would be run whatever it was.
+ */
 export async function POST(request) {
-  const { command, ...server } = await request.json();
+  const server = await request.json();
   const client = new Client();
   const messages = [];
   try {
@@ -11,7 +14,7 @@ export async function POST(request) {
       client.connect({ ...server, debug: (message) => messages.push(message) });
     });
     const output = await new Promise((resolve, reject) => {
-      client.exec(command, (error, channel) => {
+      client.exec('uptime', (error, channel) => {
         if (error) {
           reject(error);
           return;
