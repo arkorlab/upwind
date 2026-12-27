@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import nodeModule from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -367,6 +368,44 @@ function parseJsonFile(file: string, source: string, jsonc: boolean): unknown {
   return value;
 }
 
+/** What makes a config an ES module, whatever its package says: a default export in that syntax. */
+const DEFAULT_EXPORT = /^[\t ]*export[\t ]+default\b/mu;
+
+/**
+ * Import the config as the ES module its `export default` says it is.
+ *
+ * Node goes by the package for what a `.ts` file is. Where `package.json` has no `type`, which is
+ * how a Next.js application starts, it takes the file for CommonJS, finds it is not, and starts
+ * again, with a warning that tells the reader to change their package — and `upwind dev` would open
+ * with it every time. Where the `type` is `commonjs`, it refuses the file. A config written as
+ * CommonJS is left to Node, as is every config on Bun, which has neither the question nor the hooks.
+ */
+async function importConfig(absolute: string): Promise<{ readonly default?: unknown }> {
+  const { href } = pathToFileURL(absolute);
+  const load = async (): Promise<{ readonly default?: unknown }> =>
+    (await import(href)) as { readonly default?: unknown };
+  if (
+    process.versions['bun'] !== undefined ||
+    !DEFAULT_EXPORT.test(await readFile(absolute, 'utf8'))
+  ) {
+    return load();
+  }
+  // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Every release of Node 24 has the synchronous hooks.
+  const hooks = nodeModule.registerHooks({
+    // Known by what is asked for, not by where it is found: Node loads a file by its real path,
+    // which is another one where the project is reached through a link, as macOS's `/tmp` is.
+    resolve: (specifier, context, nextResolve) => {
+      const resolved = nextResolve(specifier, context);
+      return specifier === href ? { ...resolved, format: 'module-typescript' } : resolved;
+    },
+  });
+  try {
+    return await load();
+  } finally {
+    hooks.deregister();
+  }
+}
+
 /**
  * A TypeScript config, evaluated by Node itself.
  *
@@ -376,9 +415,9 @@ function parseJsonFile(file: string, source: string, jsonc: boolean): unknown {
  * refuses, in its own words, and the build stops there.
  */
 async function importConfigModule(file: string, absolute: string): Promise<unknown> {
-  let module: { default?: unknown };
+  let module: { readonly default?: unknown };
   try {
-    module = (await import(pathToFileURL(absolute).href)) as { default?: unknown };
+    module = await importConfig(absolute);
   } catch (error) {
     throw configError(file, error instanceof Error ? error.message : String(error));
   }
