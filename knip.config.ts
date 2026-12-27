@@ -19,10 +19,10 @@ const config: KnipConfig = {
       entry: ['tools/native-addon-next-ci.mts'],
     },
     // The native server and the Rust route's Webpack loader are loaded by generated paths.
-    // The PostgreSQL drivers and Redis clients in `test/database-pools.test.ts`, and shiki's engine
-    // in `test/embedded-wasm.test.ts`, are imported by the application each suite writes, not by a
-    // module of its own. `test/published-types.ts` is read by `tsc` alone: it holds the main entry's
-    // declarations to the sources.
+    // The PostgreSQL drivers and Redis clients in `test/database-pools.test.ts`, shiki's engine in
+    // `test/embedded-wasm.test.ts` and the SSH client in `test/ssh2.test.ts` are imported by the
+    // application each suite writes, not by a module of its own. `test/published-types.ts` is read by
+    // `tsc` alone: it holds the main entry's declarations to the sources.
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
@@ -38,6 +38,8 @@ const config: KnipConfig = {
         'redis',
         'redis-4',
         'redis-5',
+        'ssh2',
+        'ssh2-1',
       ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

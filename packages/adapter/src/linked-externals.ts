@@ -11,7 +11,8 @@ import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
-import { externalsPlugin } from './patches/index.ts';
+import { type AppliedPatch, externalsPlugin } from './patches/index.ts';
+import { ssh2Plugin } from './ssh2.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
 import { typescriptVfsPlugin } from './vfs-typescript.ts';
@@ -238,6 +239,7 @@ export async function bundleLinkedExternals(input: {
   }
   const externals = new Set<string>();
   const unresolved = new Set<string>();
+  const patches: AppliedPatch[] = [];
   const embedded: CompiledWasmModule[] = [];
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
@@ -252,6 +254,10 @@ export async function bundleLinkedExternals(input: {
       databasePoolsPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
+      // And ssh2 without its optional native addons (`ssh2.ts`).
+      ssh2Plugin((applied) => {
+        patches.push(applied);
+      }),
       typescriptVfsPlugin(input),
       embeddedWasmPlugin(input.wasm, (module) => {
         embedded.push(module);
@@ -300,7 +306,7 @@ export async function bundleLinkedExternals(input: {
       ),
       externals: [...externals],
       unresolved: [...unresolved],
-      patches: [],
+      patches,
       stubs: [],
       wasmModules: [],
       ...compiledIn(embedded),

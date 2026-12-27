@@ -250,17 +250,27 @@ export interface ExternalPackagesConfig {
 const EXTERNALIZED = ['postgres', 'redis', '@redis/client'];
 
 /**
+ * Leave packages out of the server chunks, for the Function's bundler to resolve itself. Not where
+ * the project lists one already, nor where it transpiles one: Next.js refuses a package listed both
+ * ways, and a transpiled package is bundled into the chunks whatever is said here.
+ */
+export function externalizePackages(
+  config: ExternalPackagesConfig,
+  packages: readonly string[],
+): void {
+  const own = config.serverExternalPackages ?? [];
+  const added = packages.filter(
+    (name) => !own.includes(name) && config.transpilePackages?.includes(name) !== true,
+  );
+  if (added.length > 0) config.serverExternalPackages = [...own, ...added];
+}
+
+/**
  * Leave the drivers out of the server chunks, for the Function's bundler to resolve as above:
  * whatever release the project directory resolves, if any, since a workspace package's own copy
  * is linked under a name of its own (`postgres-<hash>`) and resolved as each copy it is
- * (`servedPostgres`), and a project that imports none links none. Not where the project transpiles
- * one: Next.js refuses a package listed both ways, and a transpiled package is bundled into the
- * chunks whatever is said here.
+ * (`servedPostgres`), and a project that imports none links none.
  */
 export function externalizeDatabaseDrivers(config: ExternalPackagesConfig): void {
-  const own = config.serverExternalPackages ?? [];
-  const drivers = EXTERNALIZED.filter(
-    (name) => !own.includes(name) && config.transpilePackages?.includes(name) !== true,
-  );
-  if (drivers.length > 0) config.serverExternalPackages = [...own, ...drivers];
+  externalizePackages(config, EXTERNALIZED);
 }

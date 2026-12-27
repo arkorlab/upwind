@@ -84,6 +84,7 @@ import {
   type FunctionRoutingOptions,
   isolateWasmRoutes,
 } from './split.ts';
+import { externalizeSsh2 } from './ssh2.ts';
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
@@ -785,10 +786,12 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
         // postgres.js and `redis` reach the Function's bundler, which serves their clients per
-        // request; so does the MCP server, whose JSON Schema validator it resolves to the Workers one.
+        // request; so do the MCP server, whose JSON Schema validator it resolves to the Workers one,
+        // and ssh2, whose optional native addons it leaves out.
         if (target === 'cloudflare') {
           externalizeDatabaseDrivers(config);
           externalizeMcpServer(config);
+          externalizeSsh2(config);
         }
         configureBuildSourceMaps(config, options.sourceMaps);
         if (options.clientInstrumentationSource !== undefined) {

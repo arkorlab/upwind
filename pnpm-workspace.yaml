@@ -48,6 +48,10 @@ catalog:
   pg: 8.23.1
   postgres: 3.4.9
   redis: 6.4.0
+  # The SSH client whose two native addons are optional, and which a Function runs without
+  # (`ssh2.ts` in `@stayingupwind/adapter`): the adapter's suite connects with it from workerd, to its
+  # own server. Tests only.
+  ssh2: 2.0.0
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
   ws: 8.23.4
@@ -124,6 +128,9 @@ allowBuilds:
   # nothing here runs — and a project that installs `upwind` gets the same answer, which is why one
   # does not have to approve a build script to have local storage.
   workerd: false
+  # ssh2's two addons, which it goes without where they are not compiled, as it does on Workers.
+  cpu-features: false
+  ssh2: false
 
 strictPeerDependencies: true
 

@@ -78,6 +78,8 @@
     "redis": "catalog:",
     "redis-4": "npm:redis@4.7.1",
     "redis-5": "npm:redis@5.12.5",
+    "ssh2": "catalog:",
+    "ssh2-1": "npm:ssh2@1.17.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

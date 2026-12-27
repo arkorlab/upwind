@@ -23,6 +23,7 @@ import {
   wasmModulePlugin,
 } from './patches/index.ts';
 import { sourceMapsPlugin } from './source-maps.ts';
+import { ssh2Plugin } from './ssh2.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { WasmCollector } from './wasm.ts';
 
@@ -71,17 +72,22 @@ export interface AppBundleSinks {
  * not, or the reason the audit knows what it knows: a Next.js file rewritten, a module-loader
  * hook emptied, an optional package resolved to the copy Next.js ships, a PostgreSQL driver's
  * module-scope clients served per request (`database-pools.ts`), the MCP server's validator that
- * compiles no code (`mcp-server.ts`), the WebAssembly a package embeds uploaded compiled
- * (`embedded-wasm.ts`), and the built-ins left to the Function reported as they resolve. Dropping
- * one is silent — the bundle still builds, and what it broke shows up in a customer's build or in
- * their running Function — so the set is asserted by name. (The loads the bundler could not follow
- * are read off what it rendered, not collected as it runs: see `dynamicLoadsInChunk`.)
+ * compiles no code (`mcp-server.ts`), ssh2 without its optional native addons (`ssh2.ts`), the
+ * WebAssembly a package embeds uploaded compiled (`embedded-wasm.ts`), and the built-ins left to the
+ * Function reported as they resolve. Dropping one is silent — the bundle still builds, and what it
+ * broke shows up in a customer's build or in their running Function — so the set is asserted by
+ * name. (The loads the bundler could not follow are read off what it rendered, not collected as it
+ * runs: see `dynamicLoadsInChunk`.)
  */
 export function appBundlePlugins(
   context: AppBundleContext,
   sinks: AppBundleSinks,
 ): RolldownPlugin[] {
   return [
+    // Before the native loads are classified: the two this one takes out are optional.
+    ssh2Plugin((applied) => {
+      sinks.patches.push(applied);
+    }),
     ...(context.nativeCapabilities === undefined ? [] : [context.nativeCapabilities]),
     globalObjectPlugin(),
     // Before anything else resolves a PostgreSQL driver: the module it is resolved to is this one's.
