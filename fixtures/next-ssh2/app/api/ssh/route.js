@@ -1,8 +1,8 @@
 import { Client } from 'ssh2';
 
 /**
- * Run a command on the SSH server the request names, and say whether ssh2 has its addon to. The
- * command is this route's: one that the request named would be run whatever it was.
+ * Run a command on the SSH server the request names, and say whether ssh2 has its addon. The command
+ * is this route's own: one that the request named would be run whatever it was.
  */
 export async function POST(request) {
   const server = await request.json();

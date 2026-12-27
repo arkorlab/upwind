@@ -1,3 +1,3 @@
 export default function Page() {
-  return <p>POST a server and a command to /api/ssh.</p>;
+  return <p>POST the address and the account of an SSH server to /api/ssh.</p>;
 }

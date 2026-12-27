@@ -77,7 +77,7 @@ export interface FixtureCoverage {
   readonly adapterFile?: string;
   /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
   readonly proofVersions?: readonly string[];
-  /** Install without any package's install script, as pnpm and npm 12 do unless they are told of it. */
+  /** Install without running any package's install script, as pnpm and npm 12 do unless told to. */
   readonly ignoreScripts?: boolean;
   /** The physical output in dependency records; omitted for the usual `.next/`. */
   readonly buildDirectory?: string;
