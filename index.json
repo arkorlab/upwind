@@ -1,36 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 124,
-  "publishedAt": "2026-12-26T22:55:36.498Z",
+  "sequence": 125,
+  "publishedAt": "2026-12-27T06:32:26.870Z",
   "attempts": [
-    {
-      "runId": "39034054954",
-      "runAttempt": 1,
-      "startedAt": "2026-10-17T12:49:33.779Z",
-      "finishedAt": "2026-10-17T12:49:56.744Z",
-      "source": {
-        "repository": "arkorlab/upwind",
-        "workflow": ".github/workflows/benchmark.yaml",
-        "ref": "refs/heads/main",
-        "sha": "61211bb71dd2dbc8741c30771fe1fcc65298120d",
-        "runUrl": "https://github.com/arkorlab/upwind/actions/runs/39034054954",
-        "runner": {
-          "os": "Linux",
-          "arch": "X64",
-          "imageOS": "ubuntu24",
-          "imageVersion": "20261012.334.1",
-          "node": "v24.21.0"
-        }
-      },
-      "protocol": 2,
-      "targets": {
-        "vercel": "https://stayingupwind.vercel.app/",
-        "arkor": "https://www.stayingupwind.com/"
-      },
-      "status": "success",
-      "sequence": 5,
-      "result": "runs/39034054954-1.json"
-    },
     {
       "runId": "39059535342",
       "runAttempt": 1,
@@ -3362,6 +3334,34 @@
       "status": "success",
       "sequence": 124,
       "result": "runs/52017517073-1.json"
+    },
+    {
+      "runId": "52068944784",
+      "runAttempt": 1,
+      "startedAt": "2026-12-27T06:29:53.856Z",
+      "finishedAt": "2026-12-27T06:30:11.139Z",
+      "source": {
+        "repository": "arkorlab/upwind",
+        "workflow": ".github/workflows/benchmark.yaml",
+        "ref": "refs/heads/main",
+        "sha": "cc079f540425fea524934ab88911601cd1ae8979",
+        "runUrl": "https://github.com/arkorlab/upwind/actions/runs/52068944784",
+        "runner": {
+          "os": "Linux",
+          "arch": "X64",
+          "imageOS": "ubuntu24",
+          "imageVersion": "20261129.29.1",
+          "node": "v26.15.1"
+        }
+      },
+      "protocol": 2,
+      "targets": {
+        "vercel": "https://stayingupwind.vercel.app/",
+        "arkor": "https://upwind.surf/"
+      },
+      "status": "success",
+      "sequence": 125,
+      "result": "runs/52068944784-1.json"
     }
   ]
 }
