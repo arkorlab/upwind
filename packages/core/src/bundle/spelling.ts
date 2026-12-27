@@ -19,7 +19,7 @@ export function isTemplate(pathname: string): boolean {
 }
 
 /** A `[param]`, `[...rest]` or `[[...rest]]` segment of a route. */
-function isRouteParameter(segment: string): boolean {
+export function isRouteParameter(segment: string): boolean {
   return segment.startsWith('[') && segment.endsWith(']');
 }
 

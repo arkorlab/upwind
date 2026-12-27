@@ -168,6 +168,7 @@ describe.each([false, true])('the routes that run for each request, trailingSlas
     state.stack = await startStack({
       bundleDir: await writeBundle(state.dir, slash),
       env: {},
+      backstage: true,
       log: (message) => {
         logged.push(message);
       },

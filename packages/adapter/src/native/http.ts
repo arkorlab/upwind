@@ -105,6 +105,11 @@ export interface NativeResponseOptions {
 /**
  * Commit headers before reading the body. A PPR shell never waits for the deferred render, and a
  * compressed one is flushed chunk by chunk as it is read (`compressor`).
+ *
+ * An answer whose client has left goes nowhere, and its body is let go of: `pipeline` refuses a
+ * destination already closed before it listens to the body it was to read. Such a body was never
+ * cancelled, so its source went on for nobody, and one that failed later — another origin's, whose
+ * bytes are not in the coding it names — was an `error` with no listener, which ended the process.
  */
 export async function writeNativeResponse(
   req: IncomingMessage,
@@ -112,6 +117,10 @@ export async function writeNativeResponse(
   response: Response,
   options: NativeResponseOptions = {},
 ): Promise<void> {
+  if (res.destroyed) {
+    releaseStream(response.body, 'client disconnected');
+    return;
+  }
   const nominated = new Set(
     (response.headers.get('connection') ?? '').split(',').map((name) => name.trim().toLowerCase()),
   );

@@ -53,16 +53,24 @@ function candidate(source: string): string {
 }
 
 /**
- * A lower bound on a match's UTF-16 length, proved from an ASCII literal every match must contain.
- * Read only with the routing flags `''` and `'i'`: neither can make an ASCII literal consume fewer
- * code units. Unknown syntax or a candidate not proved necessary supplies no bound.
+ * An ASCII literal every match must contain, in the pattern's own case: the longest of its runs,
+ * where it is proved necessary. Unknown syntax or a candidate not proved so supplies none.
  */
-export function requiredLiteralLength(source: string): number | undefined {
+export function requiredLiteral(source: string): string | undefined {
   if (source.length > MAX_SOURCE_LENGTH || nestingDepth(source) > MAX_NESTING) return undefined;
   const literal = candidate(source);
   return literal.length >= MIN_LITERAL_LENGTH && requiresLiteral(source, literal)
-    ? literal.length
+    ? literal
     : undefined;
+}
+
+/**
+ * A lower bound on a match's UTF-16 length, proved from such a literal (`requiredLiteral`). Read
+ * only with the routing flags `''` and `'i'`: neither can make an ASCII literal consume fewer code
+ * units.
+ */
+export function requiredLiteralLength(source: string): number | undefined {
+  return requiredLiteral(source)?.length;
 }
 
 interface BudgetContext {

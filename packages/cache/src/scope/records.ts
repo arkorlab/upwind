@@ -427,16 +427,18 @@ function seconds(duration: Duration): number {
 
 function dataMetadata(entry: EntryRow, generation: GenerationRow): DataEntryMetadata {
   const parsed = toGeneration(entry.entry_id, generation);
-  return dataEntryMetadataSchema.parse({
+  const metadata = dataEntryMetadataSchema.parse({
     kind: entry.kind,
     ...(entry.handler !== null && { handler: entry.handler }),
-    tags: parsed.tags.map((tag) => tag.value),
+    tags: [],
     stale: seconds(parsed.policy.clientStale),
     timestamp: generation.cache_timestamp ?? generation.committed_at,
     expire: seconds(parsed.policy.expireAfter),
     revalidate: seconds(parsed.policy.revalidateAfter),
     dependencyCoverage: parsed.dependencyCoverage,
   });
+  // As the row has them, for the reason `toGeneration` does not judge their length again.
+  return { ...metadata, tags: parsed.tags.map((tag) => tag.value) };
 }
 
 function dataRecordOf(

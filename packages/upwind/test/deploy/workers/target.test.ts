@@ -10,8 +10,9 @@ import { agentClient } from '../../../src/deploy/agent-client.ts';
 import { appRuntimeOf } from '../../../src/deploy/names.ts';
 import { BUNDLE_PATH } from '../../../src/deploy/preflight.ts';
 import { remoteTarget, uploadBuildBlobs } from '../../../src/deploy/target.ts';
+import { AGENT_SEEDS } from '../../../src/deploy/workers/protocol.ts';
 import { bundleOf, deployableFunction, moduleOf, projectDir, writeBundle } from '../bundle.ts';
-import { AGENT_KEY, type RunningStack, runStack } from './stack.ts';
+import { AGENT_KEY, agentOf, type RunningStack, runStack } from './stack.ts';
 
 describe('staging and publishing through the deploy agent', () => {
   let stack: RunningStack;
@@ -39,7 +40,7 @@ describe('staging and publishing through the deploy agent', () => {
     writeBundle(dir, bundle);
     const bundleFile = path.join(dir, BUNDLE_PATH);
     const bundleDir = path.dirname(bundleFile);
-    const agent = agentClient({ url: await stack.url('agent'), key: AGENT_KEY });
+    const agent = await agentOf(stack, { [AGENT_SEEDS]: bundle.deploymentId });
 
     await expect(uploadBuildBlobs(agent, bundleDir, bundle)).resolves.toStrictEqual({
       uploaded: 1,

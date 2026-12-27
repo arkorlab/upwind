@@ -8,19 +8,27 @@
  * `limit`, `length` and `encoding` options, the promise and callback forms, the errors with the
  * `type` and `status` the parser reads — decoding with `TextDecoder`, which is what the Function
  * has in place of `iconv-lite`.
+ *
+ * A `limit` is read as the original reads it, by its `bytes`: a number with a unit (`1mb`), and
+ * otherwise the whole number the text starts with, in bytes, which is 1 for `1MiB`. Of a text that
+ * starts with none (`unlimited`), the original makes no limit, though the route was given one. This
+ * copy lets no body through then, and logs why: a limit nobody can read is a mistake, which the
+ * first request with a body brings out here, and none ever would there.
  */
 
 export const RAW_BODY_MODULE = /(?:^|\/)compiled\/raw-body$/u;
 
 export const RAW_BODY_SOURCE = [
   "'use strict';",
-  'const UNITS = { b: 1, kb: 1024, mb: 1048576, gb: 1073741824, tb: 1099511627776, pb: 1125899906842624 };',
-  'function parseBytes(value) {',
-  '  if (typeof value === "number") { return Number.isFinite(value) ? value : null; }',
-  '  if (typeof value !== "string") { return null; }',
-  String.raw`  const match = /^([-+]?\d+(?:\.\d+)?) *(kb|mb|gb|tb|pb)?$/i.exec(value.trim());`,
-  '  if (match === null) { return null; }',
-  '  return Math.floor(parseFloat(match[1]) * UNITS[(match[2] || "b").toLowerCase()]);',
+  'const UNITS = { kb: 1024, mb: 1048576, gb: 1073741824, tb: 1099511627776, pb: 1125899906842624 };',
+  String.raw`const SIZE = /^([-+]?\d+(?:\.\d+)?) *(kb|mb|gb|tb|pb)$/i;`,
+  '// The limit in bytes, null for none, and NaN for one that says no size.',
+  'function parseLimit(value) {',
+  '  if (value === undefined || value === null) { return null; }',
+  '  if (typeof value !== "string") { return typeof value === "number" ? value : NaN; }',
+  '  const size = SIZE.exec(value);',
+  '  if (size === null) { return parseInt(value, 10); }',
+  '  return Math.floor(parseFloat(size[1]) * UNITS[size[2].toLowerCase()]);',
   '}',
   'function httpError(status, message, props) {',
   '  const error = new Error(message);',
@@ -36,7 +44,14 @@ export const RAW_BODY_SOURCE = [
   '}',
   'function readStream(stream, options) {',
   '  return new Promise((resolve, reject) => {',
-  '    const limit = parseBytes(options.limit);',
+  '    const asked = parseLimit(options.limit);',
+  '    const limit = Number.isNaN(asked) ? 0 : asked;',
+  '    const tooLarge = (sizes) => {',
+  '      if (Number.isNaN(asked)) {',
+  '        console.error("@stayingupwind/adapter: refused a request body, because the limit its route sets is not a size: " + String(options.limit) + ". Set bodyParser.sizeLimit to a number of bytes, or to a number with a unit: kb, mb, gb, tb or pb");',
+  '      }',
+  '      return httpError(413, "request entity too large", { ...sizes, limit, type: "entity.too.large" });',
+  '    };',
   '    const length = parseLength(options.length);',
   '    const encoding = options.encoding === true ? "utf-8" : options.encoding;',
   '    let decoder = null;',
@@ -49,7 +64,7 @@ export const RAW_BODY_SOURCE = [
   '      }',
   '    }',
   '    if (limit !== null && length !== null && length > limit) {',
-  '      reject(httpError(413, "request entity too large", { expected: length, length, limit, type: "entity.too.large" }));',
+  '      reject(tooLarge({ expected: length, length }));',
   '      return;',
   '    }',
   '    const chunks = [];',
@@ -77,7 +92,7 @@ export const RAW_BODY_SOURCE = [
   '      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;',
   '      received += buffer.length;',
   '      if (limit !== null && received > limit) {',
-  '        finish(httpError(413, "request entity too large", { limit, received, type: "entity.too.large" }));',
+  '        finish(tooLarge({ received }));',
   '        return;',
   '      }',
   '      chunks.push(buffer);',

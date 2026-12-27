@@ -25,6 +25,7 @@ import {
 } from './node-next-rewrite-proof.ts';
 import { isNodeProofCompilerModule, nodeProofSource } from './node-proof.ts';
 import { wasmRouteDefines } from './rust-routes/status-files.ts';
+import { strictModulesPlugin } from './strict-modules.ts';
 
 const NO_CACHE_MODULE = '\0upwind-node-no-cache';
 
@@ -213,6 +214,7 @@ export async function bundleNodeInstrumentation(
           },
         },
       },
+      strictModulesPlugin(),
     ],
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT') unresolved.push(log.message);

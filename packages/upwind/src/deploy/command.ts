@@ -383,7 +383,7 @@ export async function runDeploy(
     return options.dryRun ? endDryRun(options, plan) : undefined;
   };
   if (scope === undefined || options.dryRun) {
-    const account = scope === undefined ? undefined : await readAccount(scope, names);
+    const account = scope === undefined ? undefined : await readAccount(scope, names, settings);
     return inspect(account) ?? 0;
   }
   if ((bound?.problems.length ?? 0) > 0) {
