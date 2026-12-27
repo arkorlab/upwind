@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import type { ReactElement } from 'react';
 
 import { COMMUNITY_COPY, PEOPLE, type Person } from '@/content/community.ts';
 import { locales } from '@/i18n/locales.ts';
@@ -22,12 +23,20 @@ export function generateStaticParams(): { locale: string }[] {
   return locales.map((locale) => ({ locale }));
 }
 
-/** Whether `next/og` can read a picture. It throws at one that it cannot, and that ends the build. */
-async function isReadable(picture: string): Promise<boolean> {
-  const size = { width: 1, height: 1 };
+const TRIAL = { width: 100, height: 100 };
+
+async function tryToDraw(element: ReactElement): Promise<Buffer> {
+  return Buffer.from(await new ImageResponse(element, TRIAL).arrayBuffer());
+}
+
+/**
+ * Whether `next/og` can draw a picture. At some that it cannot read it throws, which would end the
+ * build. Others it leaves out without a word, and what it draws is what it draws of nothing.
+ */
+async function canDraw(picture: string): Promise<boolean> {
   try {
-    await new ImageResponse(<img src={picture} alt="" {...size} />, size).arrayBuffer();
-    return true;
+    const drawn = await tryToDraw(<img src={picture} alt="" {...TRIAL} />);
+    return !drawn.equals(await tryToDraw(<div />));
   } catch {
     return false;
   }
@@ -38,7 +47,7 @@ async function faceOf(person: Person): Promise<string> {
   const avatar = await avatarOf(person);
   if (avatar !== undefined) {
     const picture = `data:${avatar.type};base64,${Buffer.from(avatar.data).toString('base64')}`;
-    if (await isReadable(picture)) {
+    if (await canDraw(picture)) {
       return picture;
     }
     console.warn(`community: the card cannot draw the picture of ${person.login}`);
