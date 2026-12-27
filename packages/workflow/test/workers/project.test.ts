@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_RETENTION_MS, START_GRACE_MS } from '../../src/limits.ts';
 import { WorkflowProject } from '../../src/project/project-object.ts';
 import type { DeploymentStanding } from '../../src/protocol.ts';
+import { WorkflowRun } from '../../src/run/run-object.ts';
 import { HOUR_MS, MINUTE_MS } from '../../src/time.ts';
 import {
   bytes,
@@ -266,6 +267,34 @@ describe('a deployment that is taken down', () => {
     passTime(MINUTE_MS + 1);
 
     await expect(retire(deployment)).resolves.toMatchObject({ retired: true, unfinishedRuns: 0 });
+  });
+
+  it('is held by a run that is let start again, by then or as it is asked for', async () => {
+    stopClock();
+    const deployment = await deployed();
+    const start = {
+      runId: nextRunId(),
+      deploymentId: deployment.id,
+      workflowName: WORKFLOW_NAME,
+    };
+    const held = { retired: false, unfinishedRuns: 1 };
+    await projectObject().admit(start);
+    passTime(MINUTE_MS + 1);
+    await projectObject().admit(start);
+
+    await expect(retire(deployment)).resolves.toStrictEqual(held);
+
+    passTime(MINUTE_MS + 1);
+    vi.spyOn(WorkflowRun.prototype, 'standing').mockImplementationOnce(async () => {
+      await projectObject().admit(start);
+      return 'absent';
+    });
+
+    await expect(retire(deployment)).resolves.toStrictEqual(held);
+
+    passTime(MINUTE_MS + 1);
+
+    await expect(retire(deployment)).resolves.toStrictEqual({ retired: true, unfinishedRuns: 0 });
   });
 
   it('is held by a run whose first turn is queued, though nothing else is there of it', async () => {

@@ -89,12 +89,13 @@ export class WorkflowProject extends DurableObject<WorkflowEnv> implements Proje
    * once it is past coming.
    */
   async #dropAbsent(deploymentId: string): Promise<void> {
+    const before = Date.now() - COMING_MS;
     const silent = this.#sql
       .rows<{ run_id: string }>(
         `SELECT run_id FROM runs
          WHERE deployment_id = ? AND active = 1 AND revision = 0 AND let_in_at < ? LIMIT ?`,
         deploymentId,
-        Date.now() - COMING_MS,
+        before,
         ASKED_AT_ONCE,
       )
       .map((row) => row.run_id);
@@ -103,7 +104,12 @@ export class WorkflowProject extends DurableObject<WorkflowEnv> implements Proje
     );
     for (const [index, runId] of silent.entries()) {
       if (standings[index] === 'absent') {
-        this.#sql.exec('DELETE FROM runs WHERE run_id = ? AND revision = 0', runId);
+        // Not one that was let in again since it was read (`admit`): it is on its way once more.
+        this.#sql.exec(
+          'DELETE FROM runs WHERE run_id = ? AND revision = 0 AND let_in_at < ?',
+          runId,
+          before,
+        );
       }
     }
   }
@@ -116,7 +122,16 @@ export class WorkflowProject extends DurableObject<WorkflowEnv> implements Proje
       runId,
     )[0];
     if (known !== undefined) {
-      return Promise.resolve(known.deployment_id === deploymentId && known.active === 1);
+      const again = known.deployment_id === deploymentId && known.active === 1;
+      if (again) {
+        // On its way from now on, a start that failed before it made its run and is made again.
+        this.#sql.exec(
+          'UPDATE runs SET let_in_at = ? WHERE run_id = ? AND revision = 0',
+          Date.now(),
+          runId,
+        );
+      }
+      return Promise.resolve(again);
     }
     const state = this.#stateOf(deploymentId);
     if (state !== ACTIVE && (state !== DRAINING || this.#unfinished(deploymentId) === 0)) {
