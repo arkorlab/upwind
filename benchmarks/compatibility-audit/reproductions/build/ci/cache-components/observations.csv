@@ -1,0 +1,25 @@
+id,ready_ms,warmup,entry_minus_start_ms,before,after,queue_frame,runtime_cancellation,cross_request_error
+preflight-cache-components-next,1937.09,request error: connect ECONNREFUSED 127.0.0.1:43799,-330,e284205a-ac62-4b03-b4d0-88bf316c312e,d3547e58-0f3f-403e-935c-001392afb958,False,False,False
+preflight-cache-components-upwind,2648.22,,-1132,8051cfe5-044e-432d-b329-062337a30c37,3953eb58-3704-4729-940a-963fd513f0d2,False,False,False
+preflight-cache-components-opennext,6528.64,request error: connect ECONNREFUSED 127.0.0.1:40901,-6188,4ddc6c94-f2d0-41f8-8d44-5db9c590e43e,,True,True,True
+preflight-cache-components-vinext,2516.27,request error: connect ECONNREFUSED 127.0.0.1:37447,917,8c58f6ef-c586-42cf-a11d-6d4d17df836d,481ea490-6f99-4e7d-af31-f9c8bc48497e,False,False,False
+r1-cache-components-clean-next,1913.77,request error: connect ECONNREFUSED 127.0.0.1:40303,,03c7326f-fda8-4922-838a-d5ae0ee23a2f,94d2ab0c-8b41-4e5e-bac4-aa77e460cc91,False,False,False
+r1-cache-components-clean-upwind,2601.91,,,b2b09c42-7381-4872-ba04-f62fa13776e0,8dd8cdbe-dfd9-44ad-a715-690869e35afd,False,False,False
+r1-cache-components-clean-opennext,6559.75,request error: connect ECONNREFUSED 127.0.0.1:33403,,3d5a0b14-745e-4d34-b1d3-c74b5d3e5087,,True,True,True
+r1-cache-components-clean-vinext,2520.32,request error: connect ECONNREFUSED 127.0.0.1:38639,920,3e694b21-08df-4f3d-aa8b-41981182e05f,22e0ac90-c3d4-465e-91bb-f42f50556abc,False,False,False
+r2-cache-components-clean-upwind,2714.58,,,6d8df4aa-93cc-43af-9f12-ce438228020e,6ecf08c3-3e4d-4969-9ccb-0a88b7c20479,False,False,False
+r2-cache-components-clean-opennext,6362.5,request error: connect ECONNREFUSED 127.0.0.1:44029,,e3c1a8f9-803d-4e0e-82ef-895febfcb6f3,,True,True,True
+r2-cache-components-clean-vinext,2507.37,request error: connect ECONNREFUSED 127.0.0.1:33303,907,d1aefc03-a741-4763-8a1e-af0340425fd1,219d111b-d3a2-4374-b58e-c499caebf67f,False,False,False
+r2-cache-components-clean-next,1947.49,request error: connect ECONNREFUSED 127.0.0.1:45795,,94ac34f3-affe-485c-b3aa-8e3dafe03017,685a5071-47a6-46f4-8b0e-593933e823fe,False,False,False
+r3-cache-components-clean-opennext,6366.96,request error: connect ECONNREFUSED 127.0.0.1:42053,,ef4823be-dee5-4bf7-8e7b-528c051ee18a,,True,True,True
+r3-cache-components-clean-vinext,2450.48,request error: connect ECONNREFUSED 127.0.0.1:33299,849,db291708-5e81-47b8-a39f-83860fa7028f,72809d8b-3e30-42f7-ad8e-42d850fcdf05,False,False,False
+r3-cache-components-clean-next,1923.99,request error: connect ECONNREFUSED 127.0.0.1:43331,,807da500-37cd-4681-a743-378bdfcd40ad,2f960738-82f9-4ee9-8fe6-4e1bb91bf699,False,False,False
+r3-cache-components-clean-upwind,2682.37,,,d9d5e841-ad80-4996-98bf-65c5f1dc4b90,9a2674d5-b990-427e-8e1f-2540aeb44a5d,False,False,False
+r4-cache-components-clean-vinext,2491.01,request error: connect ECONNREFUSED 127.0.0.1:42641,891,b1f17c73-2dc1-431b-aa49-7caf5434fda1,d1012c82-e435-4f0f-bd22-1b68a5d668d6,False,False,False
+r4-cache-components-clean-next,1915.65,request error: connect ECONNREFUSED 127.0.0.1:41483,,17fc3d88-3b63-4c78-b4c4-3551e2fb0489,879420e8-54ce-426f-a2c8-615388441990,False,False,False
+r4-cache-components-clean-upwind,2664.64,,,eefb26da-be3b-46f5-a72d-8101b381c195,c207a3fb-7f29-4850-8eaa-eea8b3e33849,False,False,False
+r4-cache-components-clean-opennext,6642.31,request error: connect ECONNREFUSED 127.0.0.1:41767,,9a7a8728-0a8f-42af-99c6-45cf2f8a7f7f,,True,True,True
+r5-cache-components-clean-next,1932.59,request error: connect ECONNREFUSED 127.0.0.1:39041,,30155b75-36e6-42ed-a1ea-7baf172eae42,e56ff8f7-6ed3-4f14-84c2-0c2631a633ab,False,False,False
+r5-cache-components-clean-upwind,2614.54,,,09f2b123-15e6-4e76-8c9d-e1a39cab470f,fd5d285d-cdf1-48f2-a1ad-be07cbf2394c,False,False,False
+r5-cache-components-clean-opennext,6465.44,request error: connect ECONNREFUSED 127.0.0.1:40331,,869abc29-905a-4a75-94be-6479cfef6dd1,,True,True,True
+r5-cache-components-clean-vinext,2453.89,request error: connect ECONNREFUSED 127.0.0.1:33889,854,fe39ab2b-5d49-4b44-9b4f-949a7bd424c5,c0532f75-ff33-434e-a815-d4cc3a7acfdf,False,False,False

@@ -1,6 +1,6 @@
 # Cache and build comparison audit
 
-This directory separates the [published input](../../../build-comparison/results/2026-12-26-linux-x64-node24-0.9.0/results.json), a fresh run, and diagnostic controls. See [shared-host controls](local/) for the independent replays and local state observations. A successful probe concerns the fixture and the tested local runtime only.
+This directory separates the [published input](../../../build-comparison/results/2026-12-26-linux-x64-node24-0.9.0/results.json), a fresh run, and diagnostic controls. See [dedicated runner results](ci/) for the corrected comparison and [shared-host controls](local/) for the independent replays and local state observations. A successful probe concerns the fixture and the tested local runtime only.
 
 ## Historical input
 

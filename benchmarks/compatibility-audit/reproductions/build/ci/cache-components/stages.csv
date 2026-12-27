@@ -1,0 +1,10 @@
+fixture,target,scenario,metric,attempted,n,median,minimum,maximum,sample_sd
+cache-components,next,clean,next_trace_ms,5,5,2379.279,2296.931,2546.065,108.263
+cache-components,next,clean,wrapper_ms,5,5,202.111,188.897,214.174,9.858
+cache-components,next,clean,command_ms,5,5,2584.696,2491.007,2760.239,115.523
+cache-components,next,clean,wall_ms,5,5,2584.696,2491.007,2760.239,115.523
+cache-components,upwind,clean,next_trace_ms,5,5,2153.18,2025.823,2422.85,146.536
+cache-components,upwind,clean,adapter_ms,5,5,858.881,815.022,921.242,40.064
+cache-components,upwind,clean,wrapper_ms,5,5,396.051,354.975,423.372,26.573
+cache-components,upwind,clean,command_ms,5,5,3351.852,3284.573,3767.464,193.266
+cache-components,upwind,clean,wall_ms,5,5,3351.852,3284.573,3767.464,193.266

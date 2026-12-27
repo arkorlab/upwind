@@ -1,0 +1,53 @@
+{
+  "next": {
+    "renderingMode": "PARTIALLY_STATIC",
+    "experimentalPPR": true,
+    "response": "initial",
+    "compute": "resuming",
+    "matchingFragments": [
+      {
+        "path": ".next/server/app/index.html",
+        "entry": "30155b75-36e6-42ed-a1ea-7baf172eae42",
+        "createdAt": "2026-12-27T04:40:47.486Z",
+        "hasFallback": true,
+        "hasDynamicFast": false
+      }
+    ]
+  },
+  "upwind": {
+    "renderingMode": "PARTIALLY_STATIC",
+    "experimentalPPR": true,
+    "response": "initial",
+    "compute": "resuming",
+    "matchingFragments": [
+      {
+        "path": ".arkor/blobs/aeaefad0226a40ce1d2ad974a291556dd11c6dadc983346aba01a6184ea660a2",
+        "entry": "09f2b123-15e6-4e76-8c9d-e1a39cab470f",
+        "createdAt": "2026-12-27T04:41:25.020Z",
+        "hasFallback": true,
+        "hasDynamicFast": false
+      }
+    ]
+  },
+  "opennext": {
+    "renderingMode": "PARTIALLY_STATIC",
+    "experimentalPPR": true,
+    "response": "initial",
+    "compute": "resuming",
+    "hasPostponedData": true,
+    "tags": "_N_T_/layout,_N_T_/page,_N_T_/,_N_T_/index,bench-shell",
+    "matchingFragments": [
+      {
+        "path": ".open-next/cache/DQRe4MqHUyiKt9yMgyaBm/route-cache/APP_PAGE/c6377dd9ce6a1c2cd100eb4344e843eb4639b9ed26f84643f77680e9eb454c4b/$/index.cache",
+        "entry": "869abc29-905a-4a75-94be-6479cfef6dd1",
+        "createdAt": "2026-12-27T04:42:06.918Z",
+        "hasFallback": true,
+        "hasDynamicFast": false
+      }
+    ]
+  },
+  "vinext": {
+    "assetsPresent": true,
+    "matchingFragments": []
+  }
+}
