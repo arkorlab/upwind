@@ -21,7 +21,7 @@ export type Before = (typeof BEFORE)[number];
 const CACHE = path.join('.next', 'cache');
 /** What the documentation has a CI job keep (`develop/build-performance`), and nothing beside it. */
 const RESTORED = ['turbopack', 'upwind', '.tsbuildinfo'].map((name) => path.join(CACHE, name));
-const EDITED = /<main(?: data-edited="(?<at>\d+)-\d+")?/u;
+const EDITED = /<main(?: data-edited="(?<at>\d+)[^"]*")?/u;
 const BUILT = ['.arkor', '.upwind', '.next', HANDED_FILE];
 
 export function beforeOf(value: string): Before {

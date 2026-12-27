@@ -287,6 +287,17 @@ describe('what a build finds of the one before it', () => {
     assert.deepEqual(await files(app), []);
   });
 
+  it('has one edit in a page, whichever version of this harness made the one before', async () => {
+    const app = await built('edited-before');
+    const file = path.join(app, 'app', 'r0000', 'page.js');
+    // As it was written before a checkout's place was in it.
+    await writeFile(file, (await page(app)).replace('<main', '<main data-edited="1700000000000"'));
+
+    prepare(app, 'edit');
+    assert.equal((await page(app)).match(/data-edited/gu)?.length, 1);
+    assert.match(await page(app), /<main data-edited="\d+-0" data-route="r0000"/u);
+  });
+
   it('is made without touching the results, wherever in the application they are kept', async () => {
     const app = await built('found-by-measuring');
     const results = path.join(app, 'restored', 'results.jsonl');
