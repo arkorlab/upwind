@@ -1,14 +1,14 @@
 # upwind
 
-**Deploy your existing Next.js app to Cloudflare Workers or Node.js.** Keep your `next build`, Cache
-Components and streaming.
+**Deploy your existing Next.js app to Cloudflare Workers or Node.js.** Built on the official Next.js
+Adapter API, Upwind keeps your `next build`, Cache Components and streaming.
 
 Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), and this package is its
 command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
-- **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
-  fails none of them, OpenNext 1,109 and vinext 1,147.
+- **It behaves as Next.js does.** Next.js ships its own test suite for deployments. On Next.js 16.5.3,
+  Upwind passes 4,786 of the tests and fails none. OpenNext fails 1,109, and vinext 1,147.
   [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
