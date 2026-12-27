@@ -150,6 +150,8 @@ export default defineConfig([
     // their own, and the scripts that time them. A project outside this workspace, with nothing
     // installed here and its own `tsc`; what its fixtures may say is for those tools to decide.
     'benchmarks/**',
+    // Prototypes that may be thrown away, each with its own `tsc` and its own tests.
+    'experiments/**',
     // Cases copied out of Next.js's own suite, run inside its checkout by the deploy tests: its code,
     // kept as upstream wrote it (`tools/deploy-tests/src/population.ts`).
     'tools/deploy-tests/supplements/**',

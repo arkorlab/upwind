@@ -1,0 +1,2 @@
+# A project of its own: without this file pnpm would install the repository's workspace instead.
+packages: []
