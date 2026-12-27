@@ -172,12 +172,19 @@ describe('the type declarations a trace lists', () => {
     expect(read(await traced(STRAYS), [pattern]).files).toStrictEqual([]);
   });
 
-  it('go up alone where the project named the one', async () => {
-    const [one = ''] = STRAYS;
-    const assets = await traced(STRAYS);
-    const { files } = read(assets, [`./${one}`]);
+  it.each([
+    ['the one', `./${STRAYS[0]}`, STRAYS[0]],
+    ['its scope', './node_modules/@types/**/*', 'node_modules/@types/pg/index.d.mts'],
+    [
+      'its directory, whatever that ends in',
+      './node_modules/chart.js',
+      'node_modules/chart.js/index.d.cts',
+    ],
+  ])('go up alone where the project named %s', async (_what, pattern, file) => {
+    const others = ['node_modules/@types/pg/index.d.mts', 'node_modules/chart.js/index.d.cts'];
+    const { files } = read(await traced([...STRAYS, ...others]), [pattern]);
 
-    expect(namesOf(files)).toStrictEqual([one]);
+    expect(namesOf(files)).toStrictEqual([file]);
   });
 
   it.each([

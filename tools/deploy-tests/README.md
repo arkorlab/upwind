@@ -26,7 +26,8 @@ deployment it is.
 
 `cloudflare` and `node`, on this machine, need no credential and no project. For `cloudflare`, the build is the one
 `upwind deploy` makes — the runtime cache's host in every Function, the prefetch segments left to the
-prefetch Worker — and the edge transforms images, as one bound to Cloudflare Images does. For `node`, the
+prefetch Worker, the routes split across several Functions where one would be over its size limit —
+and the edge transforms images, as one bound to Cloudflare Images does. For `node`, the
 build is `upwind build --target=node`'s. The deploy hook starts the server as a process of its own,
 which outlives the hook and logs to `.adapter-runtime.log`. The cleanup hook stops it and then prints
 the end of that log. The suite passes the cleanup hook's output into its own, which a run prints only
@@ -136,9 +137,10 @@ That size limit is the host's where it takes a Function at less than the platfor
 size, rather than until it fits 64 MiB and the host refuses the upload. The workflow sets it from
 `HOST_FUNCTION_LIMIT_BYTES`, the most the host its runs deploy to takes a Worker at (62914560 bytes,
 60 MiB), for a host's shards alone. Unset or empty, the build is told nothing, and the limit is 64
-MiB. The adapter reads it only beside a cache host, so a build with the adapter alone is the same
-with it or without; a value that is not a whole number of bytes from 1 to 64 MiB fails the build.
-The targets on this machine are not told it.
+MiB. The adapter reads it only beside a cache host or where it splits routes by size, so a host's
+build with the adapter alone is the same with it or without; a value that is not a whole number of
+bytes from 1 to 64 MiB fails the build. For `account` and `cloudflare` it is what has an application
+[split](#an-application-split-across-functions); `node`, which has no such limit, is not told it.
 
 ### What a host's run keeps
 
@@ -375,14 +377,15 @@ it is whoever dispatched them. If two must overlap, give the second its own proj
 command each adapter's own users deploy with, and runs the same suites against each. It is started by
 hand, on `main` alone:
 
-| Input       | What it says                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `adapter`   | `upwind`, `opennext`, `vinext`, or `all` three                                                                |
-| `nextjsRef` | A release tag of Next.js                                                                                      |
-| `tests`     | Paths of suites — three small ones by default — or `all` for the whole manifest, which takes hours            |
-| `shards`    | How many pieces `all` is cut into, for each adapter                                                           |
-| `only`      | One of those pieces, to take it again on its own                                                              |
-| `parallel`  | How many jobs run at once. They share what the run may ask of the API, so more of them is not faster for long |
+| Input           | What it says                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `adapter`       | `upwind`, `opennext`, `vinext`, or `all` three                                                                                  |
+| `nextjsRef`     | A release tag of Next.js                                                                                                        |
+| `tests`         | Paths of suites — three small ones by default — or `all` for the whole manifest, which takes hours                              |
+| `shards`        | How many pieces `all` is cut into, for each adapter                                                                             |
+| `only`          | One of those pieces, to take it again on its own                                                                                |
+| `parallel`      | How many jobs run at once. They share what the run may ask of the API, so more of them is not faster for long                   |
+| `functionLimit` | The most a Function of upwind may be, in MiB, so that an application over it is [split](#an-application-split-across-functions) |
 
 What deploys, and what is given to it:
 
@@ -396,6 +399,22 @@ None of the three is given a binding to Cloudflare Images: one lists, uploads an
 [every image of the account](https://developers.cloudflare.com/images/storage/binding/), and it would be
 in the hands of the applications. Images are served as they are, so a suite that asks for a transformed
 one fails for that and not for its adapter.
+
+### An application split across Functions
+
+`upwind deploy` splits the routes of an application across several Functions, each a Worker of its own,
+where one would be over the 64 MiB Cloudflare takes a Worker at. The applications of the suite are far
+smaller, so a run as it is says nothing of a split one. `functionLimit` holds a Function to fewer MiB
+(`UPWIND_FUNCTION_LIMIT_BYTES`), and an application over that many is split the way one over 64 is: by the
+same plan, behind the same edge, with a Worker on the account for each Function. The summary names the
+suites whose application was split, and across how many Functions, since a suite passes the same either
+way.
+
+Every Function has Next.js's own server in it, some 2 to 3 MiB in Next.js 16.5, and an application with a
+route that does not fit beside that is not built. So name a few suites, and a size between that and what
+their applications weigh. [On this machine](#running-it), `ADAPTER_TEST_TARGET=cloudflare` and
+`ADAPTER_TEST_FUNCTION_LIMIT_BYTES`, in bytes, build and serve them the same way first, and the build
+says what each Function weighs.
 
 ### What the account needs
 
@@ -458,7 +477,8 @@ Cloudflare refuses an account's every request for five minutes past
 [1,200 in five minutes](https://developers.cloudflare.com/fundamentals/api/reference/limits/). A run
 keeps to 600, cut evenly between the jobs that run at once, and waits as long as a `429` tells it to
 (`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 21 with
-OpenNext and 16 with vinext, against an account held in memory.
+OpenNext and 16 with vinext, against an account held in memory; two more Functions took upwind eight
+more.
 
 ### How to read its results
 
@@ -473,9 +493,10 @@ a message or an address, since anyone can read them.
 
 `pnpm check:deploy-tests-account` goes through a deployment without an account, on every pull request:
 `fixtures/next-minimal` is built and deployed by each adapter's command, through the relay, to an account
-held in memory, and taken down again. It does not show what only Cloudflare does: whether a token has the
-permissions it needs, whether a route takes effect in time, and whether the Worker that fills OpenNext's
-cache runs — here it is uploaded, and the account writes what would have been sent to it.
+held in memory, and taken down again — by upwind's a second time, split across Functions. It does not
+show what only Cloudflare does: whether a token has the permissions it needs, whether a route takes
+effect in time, and whether the Worker that fills OpenNext's cache runs — here it is uploaded, and the
+account writes what would have been sent to it.
 
 ## What the numbers do and do not mean
 

@@ -28,6 +28,7 @@ One grain of sand for each failed test. The runs are public: [Upwind](https://gi
 
 - **It is your usual `next build`.** Next.js hands Upwind the output through its official Adapter API. Upwind is not a fork or a reimplementation, so your app needs no rewrite.
 - **Cache Components and PPR work on Workers.** The prerendered shell comes from storage at once, and the rest streams in. Of the three, only Upwind passes [all four checks](https://upwind.surf/docs/resources/comparison#cache-components).
+- **Upwind handles the Worker size limit.** From the release after 0.10.0, an app too large for one Cloudflare Worker is split across several as you deploy it, with nothing to configure and no change to your code. [Large applications](https://upwind.surf/docs/develop/large-apps)
 - **It has the shortest build.** The same small app takes 2.9 s, against 4.4 s with vinext and 9.1 s with OpenNext. [The report](benchmarks/build-comparison/REPORT.md)
 - **It costs less than Vercel Pro.** Upwind is free. Cloudflare's [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) starts at $5 a month, [Vercel Pro](https://vercel.com/docs/plans/pro-plan) at $20. Cloudflare does not charge for data transfer, and [its network](https://www.cloudflare.com/network/) is in more than 330 cities.
 - **There is no lock-in.** Removing Upwind is one small diff. The same app builds for a Node.js server, and can go on deploying to Vercel.

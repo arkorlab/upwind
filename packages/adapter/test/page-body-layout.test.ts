@@ -617,6 +617,19 @@ describe('app Functions laid out within the size limit', () => {
     expect(weights(laidOut)).toStrictEqual([40.5 * MIB]);
   });
 
+  it('leaves out no body of another Function for the files that the packages of one read', async () => {
+    const onSecond = shippedBlob('1', 8 * MIB);
+    const layout = appFunctions([40 * MIB, 20 * MIB], (index) => index === 1, 30 * MIB);
+    const laidOut = await withinTheLimit(leftToTheLimit([], [onSecond]), {
+      ...layout,
+      replans: true,
+    });
+
+    // 70 and 58 MiB. The first has no body in it, and is within the limit without the files.
+    expect(laidOut).not.toHaveProperty('bodiesLeftOut');
+    expect(weights(laidOut)).toStrictEqual([40 * MIB, 58 * MIB]);
+  });
+
   it('lays a build that plans its routes by weight out again with the whole range left out', async () => {
     const onFirst = shippedBlob('1', 8 * MIB);
     const layout = appFunctions([50 * MIB, 64 * MIB], (index, blob) =>
@@ -784,7 +797,7 @@ describe('app Functions laid out for a host that takes less than the platform', 
     expect(weights(laidOut)).toStrictEqual([59.5 * MIB]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
-        'the app server bundle is 61.5 MiB, over the 60.0 MiB limit the host set (unshippedPrerenderBodies.limitBytes). Building the app Functions again with 1 completed page body (2.0 MiB) left',
+        'the app server bundle is 61.5 MiB, over the 60.0 MiB limit the host set (limitBytes). Building the app Functions again with 1 completed page body (2.0 MiB) left',
       ),
     );
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('64.0 MiB'));

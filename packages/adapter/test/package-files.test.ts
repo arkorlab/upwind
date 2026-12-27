@@ -20,6 +20,11 @@ function moduleOf(name: string, mib: number): FunctionModule {
   };
 }
 
+/** A WebAssembly module of `mib` that a Function carries, and what for. */
+function compiled(name: string, read: Partial<CarriedWasm>, mib = 10): CarriedWasm {
+  return { sha256: name, globals: [], module: { ...moduleOf(name, mib), type: 'wasm' }, ...read };
+}
+
 /** The files of the packages `code` names that go with it, of an application that traces them all. */
 async function carriedOf(files: Files, code: string, links: Readonly<Record<string, string>> = {}) {
   await using project = await projectWith(files);
@@ -170,12 +175,22 @@ describe('a Function without the room for all its packages read', () => {
     );
   });
 
+  it('leaves out a package by what its WebAssembly weighs compiled as well', () => {
+    const [engine, words] = ['node_modules/engine/engine.wasm', 'node_modules/words/words.dat'];
+    const wasm = [compiled('engine', { files: [engine] }, 15)];
+    const carried = [moduleOf(engine, 15), moduleOf(words, 20)];
+    const modules = [moduleOf('app.cjs', 40), ...wasm.map(({ module }) => module), ...carried];
+    const fitted = withRoom(modules, {
+      packageFiles: [engine, words].map((name) => ({ name, filePath: `/project/${name}` })),
+      wasm,
+    });
+
+    expect(fitted.leftOut).toStrictEqual([{ name: 'engine', bytes: 15 * MIB }]);
+    expect(fitted.modules.map(({ name }) => name)).toStrictEqual(['app.cjs', words]);
+  });
+
   it('leaves out the WebAssembly a package read, unless something else reads it', () => {
     const [file, other] = ['node_modules/engine/engine.wasm', 'node_modules/other/engine.wasm'];
-    const compiled = (name: string, read: Partial<CarriedWasm>): CarriedWasm => {
-      const module = { ...moduleOf(name, 10), type: 'wasm' as const };
-      return { sha256: name, globals: [], module, ...read };
-    };
     const wasm = [
       compiled('its own', { files: [file] }),
       compiled('in another package', { files: [file, other] }),

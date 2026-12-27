@@ -338,10 +338,13 @@ describe('rust App Router entries', () => {
     let close: ReturnType<typeof watchRustRoutes> | undefined;
     try {
       close = watchRustRoutes(project, extensions, initial);
+      // Each of the two routes is compiled once more. The entry of the one that fails is written
+      // while the other is still to come: counted then, a busy machine had one more to follow.
+      const calls = 4;
       await vi.waitFor(async () => {
         await expect(readFile(entry, 'utf8')).resolves.toContain('ENOENT');
+        expect(compiler).toHaveBeenCalledTimes(calls);
       });
-      const calls = compiler.mock.calls.length;
       await writeFile(path.join(shared, 'unrelated'), '');
       await delay(SETTLE_MS);
 
