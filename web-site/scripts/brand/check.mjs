@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PALETTE } from '../../src/brand/palette.ts';
+import { COMMUNITY_COPY } from '../../src/content/community.ts';
 import { en } from '../../src/content/en.ts';
 import { ja } from '../../src/content/ja.ts';
 import { slicesFor } from './fonts.mjs';
@@ -121,13 +122,66 @@ for (const file of files) {
   }
 }
 
-// The Open Graph card is drawn while the site is built, with the slices its route names.
-const route = await read('src/app/[locale]/opengraph-image.tsx');
-const loaded = (/JAPANESE_SLICES = \[([\d, ]+)\]/u.exec(route)?.[1] ?? '').split(',').map(Number);
-for (const slice of slicesFor([...en.hero.title, ...ja.hero.title].join(''))) {
-  if (!loaded.includes(slice)) {
-    problems.push(`opengraph-image.tsx: JAPANESE_SLICES needs ${slice} for the words on the card`);
+// The Open Graph cards are drawn while the site is built, with the slices `share-card.ts` names.
+const HEADLINES = {
+  'src/app/[locale]/opengraph-image.tsx': [en.hero.title, ja.hero.title],
+  'src/app/[locale]/community/opengraph-image.tsx': Object.values(COMMUNITY_COPY).map(
+    ({ title }) => title,
+  ),
+};
+const drawing = await read('src/lib/share-card.ts');
+const loaded = (/JAPANESE_SLICES = \[([\d, ]+)\]/u.exec(drawing)?.[1] ?? '').split(',').map(Number);
+for (const file of files.filter((name) => name.endsWith('opengraph-image.tsx'))) {
+  const headlines = HEADLINES[file];
+  if (headlines === undefined) {
+    problems.push(
+      `${file}: a card whose words nobody checks; name them in scripts/brand/check.mjs`,
+    );
+    continue;
   }
+  for (const slice of slicesFor(headlines.flat().join(''))) {
+    if (!loaded.includes(slice)) {
+      problems.push(`share-card.ts: JAPANESE_SLICES needs ${slice} for the words of ${file}`);
+    }
+  }
+}
+
+// The words of the pages outside the documentation, which has a check of its own.
+const WORDING = {
+  en: [
+    [/\blicence/iu, 'British spelling; the page is in American'],
+    [/\b(?:seamless|effortless|blazing|supercharge|unlock)/iu, 'praise that nothing can check'],
+  ],
+  ja: [
+    [
+      // `{asOf}` is filled with a date, which ends in Japanese itself.
+      /[\p{sc=Hira}\p{sc=Kana}\p{sc=Han}ー]\|?[\w`{@#]|(?:[\w`@%]|(?<!\{asOf)\})\|?[\p{sc=Hira}\p{sc=Kana}\p{sc=Han}]/u,
+      'no space between Japanese and a Latin word, a number or code',
+    ],
+    [/あなたの|自身の/u, 'a pronoun that English needs and Japanese does not'],
+    [/ディレクトリー|リポジトリー|メモリー/u, 'a long vowel that developers do not write'],
+    [/シームレス|革命的|圧倒的|爆速/u, 'praise that nothing can check'],
+  ],
+};
+
+function readWords(value, locale, where) {
+  if (typeof value === 'string') {
+    for (const [pattern, what] of WORDING[locale] ?? []) {
+      const found = pattern.exec(value)?.[0];
+      if (found !== undefined) {
+        problems.push(`${where}: ${what}: ${found}`);
+      }
+    }
+    return;
+  }
+  for (const [key, next] of Object.entries(value ?? {})) {
+    readWords(next, key in WORDING ? key : locale, `${where}.${key}`);
+  }
+}
+
+readWords({ en, ja }, undefined, 'content');
+for (const name of ['check', 'community', 'faq', 'report']) {
+  readWords(await import(`../../src/content/${name}.ts`), undefined, `content/${name}.ts`);
 }
 
 for (const problem of problems) {

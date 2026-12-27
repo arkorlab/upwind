@@ -83,7 +83,7 @@ pnpm preview   # 別のターミナルで pnpm verify を実行
 | 2 言語のプリレンダリング                   | `src/app/[locale]/` で `generateStaticParams` を利用。`experimental.globalNotFound` によりドキュメント全体を 404 ページとして表示                                              |
 | ビルド時の Markdown コンパイル             | `scripts/docs/` の Turbopack ローダーで `src/content/docs/` 以下の各ページを Shiki でハイライト済みのモジュールに変換。Function にパーサーもハイライターも同梱しません         |
 | テキストを配信する Route Handler           | `src/app/docs/[...path]/route.ts`（各ページの `.md`）、`src/app/llms.txt/`、`src/app/llms-full.txt/`、`src/app/docs/search-index.json/`                                        |
-| Open Graph 画像                            | `src/app/[locale]/opengraph-image.tsx`                                                                                                                                         |
+| Open Graph 画像                            | サイト全体は `src/app/[locale]/opengraph-image.tsx`、専用の画像を持つページは `src/app/[locale]/community/opengraph-image.tsx`。後者に並ぶアイコンはビルド中に取得             |
 
 チェックアウト先から次のように実行します。
 

@@ -13,7 +13,7 @@
  * the ripples; `--print` draws it with one of Hokusai's prints instead, and is for the few releases
  * that should stop somebody scrolling.
  *
- * The Open Graph card is not here: the site draws its own, `src/app/[locale]/opengraph-image.tsx`.
+ * The Open Graph cards are not here: the site's build draws them, `src/lib/share-card.ts`.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -74,7 +74,8 @@ const draw = (input) =>
 /** Next.js's own deployment tests that failed with each tool, from the figures the site shows. */
 function drawTests({ proof }) {
   const { figures } = PROOF_ROWS.find(({ id }) => id === 'tests');
-  const title = proof.rows.tests;
+  // On one line here: a `|` is where the page may end one.
+  const title = proof.rows.tests.replaceAll('|', '');
   const counts = PROOF_TOOLS.map((name, index) => ({ name, figure: figures[index] }));
   return png(title, TALLY, (japaneseSlices) => tally({ title, counts, japaneseSlices }));
 }
