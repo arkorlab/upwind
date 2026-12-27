@@ -92,7 +92,7 @@ function tellOnceConnected(request: ClientRequest, name: string, listener: Liste
     if (request.destroyed || !request.rawListeners(name).includes(listener)) return;
     if (name === SOCKET) {
       Reflect.apply(listener, request, [giveSocket(request)]);
-    } else if (request.getHeader('expect') === '100-continue') {
+    } else if (String(request.getHeader('expect')).toLowerCase() === '100-continue') {
       Reflect.apply(listener, request, []);
     }
   });
