@@ -1,0 +1,43 @@
+import { DAY_MS, HOUR_MS } from './time.ts';
+
+/**
+ * What one run may hold, and for how long.
+ */
+
+/**
+ * The most an event or a queued message may carry: a SQLite row of a Durable Object holds 8 MB, and
+ * the World's own fields ride in it beside the payload. What the SDK writes of a value is what counts,
+ * and it writes bytes as base64: a step may answer with 5.9 MB of them.
+ */
+export const MAX_PAYLOAD_BYTES = 7_900_000;
+
+/** How long a run is kept once it has ended, then deleted with everything it holds. */
+const RUN_RETENTION_DAYS = 30;
+export const RUN_RETENTION_MS = RUN_RETENTION_DAYS * DAY_MS;
+
+/** How long an object that never came to hold a run is kept: a health check's, or a lost start's. */
+export const WITHOUT_RUN_RETENTION_MS = DAY_MS;
+
+/** How long a run may stand made with nothing queued to start it. */
+export const START_GRACE_MS = HOUR_MS;
+
+/** The events the runtime is told a run may hold: it fails a run that reaches them. */
+export const MAX_EVENTS_PER_RUN = 25_000;
+/**
+ * Writes past that ceiling the World still takes: the runtime's failure of the run is itself a write,
+ * and others are in flight as it is made. Past this many more, a write is refused outright, all but
+ * the run's end (`refuseFull`, in `run/machine.ts`).
+ */
+export const EVENTS_PAST_CEILING = 100;
+
+/**
+ * The bytes a run's object holds before it takes nothing but the run's end: 9 GB of the 10 one may
+ * hold on a paid plan, past which every write fails, the one that would end the run with them.
+ */
+export const MAX_RUN_BYTES = 9_000_000_000;
+
+/**
+ * The streams a run may hold. They are listed whole (`streams.list` takes no pages), and a name may
+ * be 1,024 bytes: ten thousand come to ten megabytes, within what one RPC message carries.
+ */
+export const MAX_STREAMS_PER_RUN = 10_000;

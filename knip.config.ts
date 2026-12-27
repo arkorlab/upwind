@@ -61,6 +61,7 @@ const config: KnipConfig = {
     'packages/core': {},
     'packages/host': {},
     'packages/deploy': {},
+    'packages/workflow': {},
     // `cloudflare:workers` and `cloudflare:test` are the Workers runtime's own, not npm packages.
     'packages/cache': {
       // The native file-safety regression creates a FIFO with the host's own utility.

@@ -68,6 +68,11 @@ catalog:
   ws: 8.23.4
   socket.io: 4.8.4
   engine.io: 6.6.13
+  # The World contract of Vercel's Workflow SDK, which the World a self-hosted deployment runs its
+  # workflows on keeps (`@stayingupwind/workflow`). Its types, and its suites' own answers to hold
+  # that World to: nothing of it is imported at run time, where its schemas would be half a megabyte
+  # built at every start. The release the SDK's current one (`workflow` 5.13.2) depends on.
+  '@workflow/world': 5.5.3
   # What `@stayingupwind/auth` wraps. A peer dependency there, so a project brings its own copy and
   # this pin is what the repository builds and typechecks against — the same arrangement as `next`.
   better-auth: 1.7.23
