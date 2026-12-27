@@ -10,6 +10,7 @@ import {
   createDeployFetch,
   delivered,
   deployFetch,
+  type DeployFetchOptions,
   GONE_MS,
   UndeliveredError,
 } from '../../src/deploy/deploy-fetch.ts';
@@ -64,8 +65,12 @@ function attempts(failures: readonly Error[], { forever = false, takingMs = 0 } 
   };
 }
 
-function put(origin: string, body: BodyInit, signal?: AbortSignal): Promise<Response> {
-  return createDeployFetch({ sendingMs: 200, answeringMs: 100 })(origin, {
+function put(
+  origin: string,
+  body: BodyInit,
+  { signal, ...times }: DeployFetchOptions & { readonly signal?: AbortSignal } = {},
+): Promise<Response> {
+  return createDeployFetch(times)(origin, {
     method: 'PUT',
     headers: CREDENTIAL,
     body,
@@ -141,17 +146,16 @@ describe("a deploy's requests", () => {
 
   it('share a connection one after another, and none with one that got no answer', async () => {
     let connections = 0;
+    const givingUp = new AbortController();
     const { server, origin } = await served((request, response) => {
-      if (request.url !== '/dead') response.end('here');
+      if (request.url === '/dead') givingUp.abort();
+      else response.end('here');
     });
     server.on('connection', () => {
       connections += 1;
     });
-    const ask = async (path: string): Promise<string> => {
-      const response = await deployFetch(`${origin}${path}`, {
-        headers: CREDENTIAL,
-        signal: AbortSignal.timeout(100),
-      });
+    const ask = async (path: string, signal: AbortSignal | null = null): Promise<string> => {
+      const response = await deployFetch(`${origin}${path}`, { headers: CREDENTIAL, signal });
       return response.text();
     };
 
@@ -159,7 +163,7 @@ describe("a deploy's requests", () => {
     await expect(ask('/b')).resolves.toBe('here');
     expect(connections).toBe(1);
 
-    await expect(ask('/dead')).rejects.toMatchObject({ name: 'TimeoutError' });
+    await expect(ask('/dead', givingUp.signal)).rejects.toMatchObject({ name: 'AbortError' });
     await expect(ask('/c')).resolves.toBe('here');
     expect(connections).toBe(2);
   });
@@ -200,19 +204,12 @@ describe("a deploy's requests", () => {
         setTimeout(() => response.end(), 100);
       });
     });
-    const send = (bytes: number): Promise<Response> => {
-      return createDeployFetch({ sayingMs: 30 })(origin, {
-        method: 'PUT',
-        headers: CREDENTIAL,
-        body: LARGE.subarray(0, bytes),
-      });
-    };
 
-    await send(200_000);
+    await put(origin, LARGE.subarray(0, 200_000), { sayingMs: 30 });
 
     expect(said).not.toHaveBeenCalled();
 
-    await send(6_000_000);
+    await put(origin, LARGE.subarray(0, 6_000_000), { sayingMs: 30 });
 
     expect(said).toHaveBeenLastCalledWith(`upwind: sent 6.0 of 6.0 MB to ${new URL(origin).host}`);
 
@@ -247,11 +244,11 @@ describe('a request that fails', () => {
   it('was not made where its server stopped taking it, however far it got', async () => {
     const { origin } = await served(unread);
 
-    const failed = put(origin, LARGE);
+    const failed = put(origin, LARGE, { sendingMs: 500 });
 
     await expect(failed).rejects.toBeInstanceOf(UndeliveredError);
     await expect(failed).rejects.toThrow(
-      /^the connection to 127\.0\.0\.1:\d+ broke off after \d+\.\d of 67\.1 MB: nothing could be sent for 0\.2 s$/u,
+      /^the connection to 127\.0\.0\.1:\d+ broke off after \d+\.\d of 67\.1 MB: nothing could be sent for 0\.5 s$/u,
     );
   });
 
@@ -269,7 +266,7 @@ describe('a request that fails', () => {
   it('was not made where its deadline passed on the way', async () => {
     const { origin } = await served(unread);
 
-    await expect(put(origin, LARGE, AbortSignal.timeout(50))).rejects.toMatchObject({
+    await expect(put(origin, LARGE, { signal: AbortSignal.timeout(50) })).rejects.toMatchObject({
       name: 'UndeliveredError',
       cause: { name: 'TimeoutError' },
     });
@@ -295,7 +292,7 @@ describe('a request that fails', () => {
   it('may have been made where all of it was sent, and no answer came', async () => {
     const { origin } = await served(unread);
 
-    const failed = put(origin, 'bytes');
+    const failed = put(origin, 'bytes', { answeringMs: 100 });
 
     await expect(failed).rejects.toThrow('there was no answer for 0.1 s');
     await expect(failed).rejects.not.toBeInstanceOf(UndeliveredError);

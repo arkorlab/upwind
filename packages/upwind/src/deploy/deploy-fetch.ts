@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { buffer } from 'node:stream/consumers';
+import { setTimeout as waitFor } from 'node:timers/promises';
 
 /**
  * `fetch`, for what a deploy sends with a credential of its own, to Cloudflare's API and to the
@@ -104,7 +105,7 @@ function reasonOf(error: unknown): string {
 /** What a server answered, all of it read. */
 async function answerOf(message: IncomingMessage): Promise<Response> {
   const { statusCode: status = 0, statusMessage: statusText = '' } = message;
-  let bytes: Uint8Array;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
     bytes = await buffer(message);
   } catch (error) {
@@ -118,8 +119,7 @@ async function answerOf(message: IncomingMessage): Promise<Response> {
     for (const value of values) headers.append(name, value);
   }
   // An answer that may not have a body, a 204 say, is refused an empty one.
-  const body = bytes.length === 0 ? null : new Uint8Array(bytes);
-  return new Response(body, { status, statusText, headers });
+  return new Response(bytes.length === 0 ? null : bytes, { status, statusText, headers });
 }
 
 /** A request as it is sent: whole, in memory, so that it is known how much of it has gone. */
@@ -210,12 +210,6 @@ export function createDeployFetch(options: DeployFetchOptions = {}): typeof fetc
 }
 
 export const deployFetch = createDeployFetch();
-
-function waitFor(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 /**
  * Says that something is made again. Uploads go side by side, and a connection that breaks off ends
