@@ -24,18 +24,21 @@ function textOf(file: string): string | undefined {
 /**
  * The files Linux counts in the processes it killed for want of memory, the nearest to this one
  * first: its own control group, of version 1 or 2, then the whole system. In a container the last is
- * the whole machine's, where a neighbour's end would be taken for the build's.
+ * the whole machine's, where a neighbour's end would be taken for the build's. And a container may
+ * be told the path its group has outside of it, where there is nothing in here: its own is then the
+ * root of those it sees.
  */
 function countsOfKills(): string[] {
   const groups = textOf('/proc/self/cgroup') ?? '';
   const files: string[] = [];
   const first = /^\d+:memory:(\S+)$/mu.exec(groups)?.[1];
   if (first !== undefined) {
-    // A container may be told the path its group has outside, where there is nothing in here.
     for (const group of [first, '']) files.push(`/sys/fs/cgroup/memory${group}/memory.oom_control`);
   }
   const second = /^0::(\S+)$/mu.exec(groups)?.[1];
-  if (second !== undefined) files.push(`/sys/fs/cgroup${second}/memory.events`);
+  if (second !== undefined) {
+    for (const group of [second, '']) files.push(`/sys/fs/cgroup${group}/memory.events`);
+  }
   return [...files, '/proc/vmstat'];
 }
 

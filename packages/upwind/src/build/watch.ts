@@ -22,6 +22,23 @@ export class BuildWatch {
   readonly #notes = notesFile();
   readonly #usage = BuildUsage.watch();
 
+  /** What is known of the build: how long it took, and what else can be read of it. */
+  #report(failed: boolean): BuildReport {
+    const toMs = Date.now();
+    try {
+      return reportOf({
+        fromMs: this.#fromMs,
+        toMs,
+        moments: this.#usage?.stop(),
+        notes: this.#notes?.take() ?? {},
+        failed,
+      });
+    } catch {
+      // A file or a directory that this may not read: not a reason for a build that went well to fail.
+      return { durationMs: toMs - this.#fromMs, phases: [] };
+    }
+  }
+
   /** What the build is to be given in its environment. */
   get env(): Readonly<Record<string, string>> {
     return this.#notes === undefined ? {} : { [UPWIND_BUILD_NOTES_ENV]: this.#notes.file };
@@ -30,17 +47,10 @@ export class BuildWatch {
   /** Ends the watching, with the process of the build that ended, or that never started. */
   end({ exitCode, signalCode }: Pick<ChildProcess, 'exitCode' | 'signalCode'>): EndedBuild {
     const failed = exitCode !== 0;
-    const report = reportOf({
-      fromMs: this.#fromMs,
-      toMs: Date.now(),
-      moments: this.#usage?.stop(),
-      notes: this.#notes?.take() ?? {},
-      failed,
-    });
     return {
       // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
       exitCode: exitCode ?? 1,
-      report,
+      report: this.#report(failed),
       ...(failed && { killed: whyKilled(signalCode, this.#kills, memoryKills()) }),
     };
   }

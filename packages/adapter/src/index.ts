@@ -26,6 +26,7 @@ import {
   configureBunWorkers,
   renderInOneProcessForStorage,
 } from './build-config.ts';
+import { noteServerFiles } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
@@ -361,6 +362,9 @@ async function onBuildComplete(
     split: functions.built.length > 1,
     distDir: ctx.distDir,
   });
+  // Here, where the middleware's Function and the workflow's are made as well: a page's edit leaves
+  // the files of all of them as they were.
+  noteServerFiles();
   const sourceMaps = [
     ...clientMaps,
     ...functions.built.flatMap((each) => each.built.sourceMaps),

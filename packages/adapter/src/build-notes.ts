@@ -14,7 +14,8 @@ import { orDefault } from './collect.ts';
  * be known, so that a build that is killed has said what it could.
  */
 
-const CACHES = ['turbopack', 'webpack'];
+/** Where Turbopack keeps its caches in the build's directory, one to a version of Next.js. */
+const CACHES = path.join('cache', 'turbopack');
 
 function note(facts: Readonly<Record<string, unknown>>): void {
   const file = process.env[UPWIND_BUILD_NOTES_ENV] ?? '';
@@ -26,21 +27,23 @@ function note(facts: Readonly<Record<string, unknown>>): void {
   }
 }
 
-/** The caches of a bundler's that an earlier build left in `distDir`. */
-function cachesOf(distDir: string, bundler: string): string[] {
-  const directory = path.join('cache', bundler);
+function cachesIn(distDir: string): string[] {
   try {
-    return readdirSync(path.join(distDir, directory)).map((name) => path.join(directory, name));
+    return readdirSync(path.join(distDir, CACHES)).map((name) => path.join(CACHES, name));
   } catch {
-    // None: the first build, or one with the other bundler.
+    // None: the first build here.
     return [];
   }
 }
 
-/** Notes what a build has to start from, as it begins. */
+/**
+ * Notes what a build has to start from, as it begins: the caches that are there of Turbopack's, where
+ * it reads one. Turned off, or by its default before Next.js 16.3, it does not, whatever is there.
+ */
 export function noteStart(config: BuildConfig, projectDir: string): void {
   const distDir = path.resolve(projectDir, orDefault(config.distDir, '.next'));
-  note({ distDir, caches: CACHES.flatMap((bundler) => cachesOf(distDir, bundler)) });
+  const { turbopackFileSystemCacheForBuild: cached } = config.experimental;
+  note({ distDir, ...(cached === true && { caches: cachesIn(distDir) }) });
 }
 
 /** The server files of this build, by whether it compiled them or took them of an earlier one. */

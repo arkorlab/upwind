@@ -36,52 +36,50 @@ export interface PhaseTook extends Took {
 }
 
 export interface Reused {
-  /** Whether Next.js's bundler started from what an earlier build had compiled. */
+  /** Whether Turbopack, which this command builds with, started from what an earlier build compiled. */
   readonly nextCache: boolean;
   /** The server files the adapter took as an earlier build had compiled them, and how many there are. */
   readonly serverFiles?: number | undefined;
   readonly allServerFiles?: number | undefined;
 }
 
+/** Where Turbopack keeps its caches in the build's directory, and what the last build took is noted. */
+const CACHES = path.join('cache', 'turbopack');
 const LAST_BUILD = path.join('cache', 'upwind', 'last-build.json');
 
-/** The caches of Next.js's bundlers in the build's directory, each by its path there. */
-function cachesIn(distDir: string): string[] {
-  return ['turbopack', 'webpack'].flatMap((bundler) => {
-    const directory = path.join('cache', bundler);
-    try {
-      return readdirSync(path.join(distDir, directory)).map((name) => path.join(directory, name));
-    } catch {
-      return [];
-    }
-  });
+/** What a directory holds, by name; nothing where there is none, or it cannot be read. */
+function namesIn(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch {
+    return [];
+  }
 }
 
 function holdsFileFromBefore(directory: string, atMs: number): boolean {
-  return readdirSync(directory).some((name) => {
+  return namesIn(directory).some((name) => {
     const found = statSync(path.join(directory, name), { throwIfNoEntry: false });
     return found !== undefined && found.mtimeMs < atMs;
   });
 }
 
 /**
- * Whether the bundler started from a cache. One that was there as the build began is known by its
- * name, which has Next.js's version in it: after an upgrade the cache that is there is not the one
- * that is read. One that Next.js took from another checkout has files older than the build.
+ * Whether Turbopack started from a cache, by those that were there as the build began. It has one
+ * for each version of Next.js, and leaves the one of the version before for some days. Where this
+ * build made one, that is the one it used: filled by it, or taken from another checkout, whose files
+ * are older than the build. Where it made none, the one it used was there.
  */
 function foundCache(distDir: string, before: readonly string[], sinceMs: number): boolean {
-  const caches = cachesIn(distDir);
-  return (
-    (caches.length > 0 && caches.every((cache) => before.includes(cache))) ||
-    caches.some((cache) => holdsFileFromBefore(path.join(distDir, cache), sinceMs))
-  );
+  const made = namesIn(path.join(distDir, CACHES))
+    .map((name) => path.join(CACHES, name))
+    .filter((cache) => !before.includes(cache));
+  if (made.length === 0) return before.length > 0;
+  return made.some((cache) => holdsFileFromBefore(path.join(distDir, cache), sinceMs));
 }
 
-function reusedBy(notes: AdapterNotes, sinceMs: number): Reused | undefined {
-  const { distDir, caches, serverFiles } = notes;
-  if (distDir === undefined || caches === undefined) return undefined;
+function reusedBy({ caches, serverFiles }: AdapterNotes, distDir: string, sinceMs: number): Reused {
   return {
-    nextCache: foundCache(distDir, caches, sinceMs),
+    nextCache: caches !== undefined && foundCache(distDir, caches, sinceMs),
     ...(serverFiles !== undefined && {
       serverFiles: serverFiles.reused,
       allServerFiles: serverFiles.reused + serverFiles.compiled,
@@ -134,7 +132,7 @@ export function reportOf(build: {
         ...tookFrom(phase.fromMs, phase.toMs),
       };
     }),
-    reused: reusedBy(notes, fromMs),
+    reused: reusedBy(notes, distDir, fromMs),
     ...(!failed && { before: replaceLast(distDir, whole) }),
   };
 }

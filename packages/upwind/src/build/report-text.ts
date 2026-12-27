@@ -106,12 +106,18 @@ function linesOf(rows: readonly Row[]): string[] {
 /** Whether a directory is in a linked Git worktree, whose `.git` is a file that says where it is of. */
 function isLinkedWorktree(directory: string): boolean {
   const file = path.join(directory, '.git');
-  const found = statSync(file, { throwIfNoEntry: false });
-  if (found?.isFile() === true) {
-    return /^gitdir: .*[\\/]worktrees[\\/]/u.test(readFileSync(file, 'utf8'));
+  try {
+    const found = statSync(file, { throwIfNoEntry: false });
+    if (found !== undefined) {
+      const said = found.isFile() ? readFileSync(file, 'utf8') : '';
+      return /^gitdir: .*[\\/]worktrees[\\/]/u.test(said);
+    }
+  } catch {
+    // Not for this process to read.
+    return false;
   }
   const parent = path.dirname(directory);
-  return found === undefined && parent !== directory && isLinkedWorktree(parent);
+  return parent !== directory && isLinkedWorktree(parent);
 }
 
 /** What would have the next build take less, by what this one had to do. */

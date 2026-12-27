@@ -90,11 +90,21 @@ export class BuildUsage {
     this.#timer.unref();
   }
 
+  /** Takes a sample, or none where the system does not answer: the build runs on, and so does this. */
+  #sample(): void {
+    try {
+      this.#moments.push(this.#moment());
+    } catch {
+      // The next one may be answered.
+    }
+  }
+
   #isOwn(pid: number): boolean {
     const known = this.#known.get(pid);
     if (known !== undefined) return known;
+    // Up to the first process there is, which in a container may be this one.
     const parent = processOf(pid)?.parent ?? 0;
-    return parent > 1 && this.#isOwn(parent);
+    return parent > 0 && this.#isOwn(parent);
   }
 
   #ownProcesses(): number[] {
@@ -116,7 +126,7 @@ export class BuildUsage {
     return true;
   }
 
-  #sample(): void {
+  #moment(): Moment {
     let cpuMs = 0;
     let own = 0;
     let files = 0;
@@ -129,13 +139,13 @@ export class BuildUsage {
       own += memory.own;
       files = Math.max(files, memory.files);
     }
-    this.#moments.push({ atMs: Date.now(), cpuMs, bytes: own + files });
+    return { atMs: Date.now(), cpuMs, bytes: own + files };
   }
 
   /** Every sample, the last of them taken now: once the build has ended, its time is all in it. */
   stop(): readonly Moment[] {
     clearInterval(this.#timer);
-    this.#sample();
+    this.#moments.push(this.#moment());
     return this.#moments;
   }
 }

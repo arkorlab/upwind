@@ -80,14 +80,38 @@ describe('the report of a build', () => {
     );
   });
 
-  it('knows a cache by its version, and one of another checkout by its age', () => {
-    const upgraded = { distDir: distDir(), caches: ['cache/turbopack/v16.5.2-11111111'] };
+  /** Whether a build is said to have read a cache, of those that were there as it began. */
+  const readsOne = (caches: readonly string[]): boolean | undefined =>
+    build({ notes: { distDir: distDir(), caches } }).reused?.nextCache;
 
-    expect(build({ notes: upgraded }).reused?.nextCache).toBe(false);
+  it('knows the cache Turbopack read from the others that are there', () => {
+    const older = 'cache/turbopack/v16.5.2-11111111';
+    // Next.js keeps the cache of its version before for some days, and webpack's is not Turbopack's.
+    write(`${older}/00000001.sst`, 'compiled before', FROM - 60_000);
+    write('cache/webpack/server-production/0.pack', 'compiled before', FROM - 60_000);
 
+    expect(readsOne([older])).toBe(false);
+    expect(readsOne([older, TURBOPACK])).toBe(true);
+
+    // Taken from another checkout as the build began, and so older than the build.
     write(`${TURBOPACK}/00000001.sst`, 'compiled elsewhere', FROM - 60_000);
 
-    expect(build({ notes: upgraded }).reused?.nextCache).toBe(true);
+    expect(readsOne([older])).toBe(true);
+  });
+
+  it('knows that a build which keeps no cache read none', () => {
+    write(`${TURBOPACK}/00000001.sst`, 'compiled before it was turned off', FROM - 60_000);
+    const notes = { distDir: distDir(), serverFiles: { compiled: 3, reused: 146 } };
+
+    expect(sentenceOf(build({ notes }))).toContain(
+      '. Reused from an earlier build: 146 of 149 server files.',
+    );
+  });
+
+  it('takes a cache that cannot be read for one that the build did not read', () => {
+    write('cache/turbopack/no-directory', 'a file, which cannot be listed');
+
+    expect(readsOne([])).toBe(false);
   });
 
   it('gives each part its share, and the rest to Next.js itself', () => {

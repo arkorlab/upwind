@@ -9,7 +9,10 @@ import path from 'node:path';
  */
 export interface AdapterNotes {
   readonly distDir?: string;
-  /** The caches of Next.js's bundlers that were there as the build began, each by its path in `distDir`. */
+  /**
+   * The caches of Turbopack's that were there as the build began, each by its path in `distDir`;
+   * missing where the build reads and keeps none.
+   */
   readonly caches?: readonly string[];
   readonly serverFiles?: { readonly compiled: number; readonly reused: number };
 }

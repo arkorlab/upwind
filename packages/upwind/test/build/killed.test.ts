@@ -96,7 +96,13 @@ describe('a build that the system ended', () => {
 
     expect(memoryKills()).toBe(2);
 
-    // Version 1, in a container that is told the path its group has outside.
+    // The same in a container that is told the path its group has outside.
+    system.files.set('/proc/self/cgroup', '0::/system.slice/docker-4f1a.scope\n');
+    system.files.set('/sys/fs/cgroup/memory.events', counted(5));
+
+    expect(memoryKills()).toBe(5);
+
+    // And version 1 there.
     system.files.set('/proc/self/cgroup', '4:memory:/docker/4f1a\n1:cpu:/docker/4f1a\n0::/\n');
     system.files.set('/sys/fs/cgroup/memory/memory.oom_control', counted(1));
 

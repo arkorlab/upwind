@@ -27,15 +27,20 @@ describe('what the adapter tells the command that runs a build', () => {
     await rm(work.dir, { recursive: true, force: true });
   });
 
-  it('is where the build is written, and what is there of an earlier one', async () => {
+  it('is where the build is written, and the caches it has there to read', async () => {
     const cache = path.join('cache', 'turbopack', 'v16.5.3-975316f4');
-    noteStart({ distDir: 'out/next' } as BuildConfig, work.dir);
-    await mkdir(path.join(work.dir, '.next', cache), { recursive: true });
-    noteStart({} as BuildConfig, work.dir);
+    const distDir = path.join(work.dir, '.next');
+    const experimental = { turbopackFileSystemCacheForBuild: true };
+    noteStart({ distDir: 'out/next', experimental } as BuildConfig, work.dir);
+    await mkdir(path.join(distDir, cache), { recursive: true });
+    noteStart({ experimental } as BuildConfig, work.dir);
+    // As before Next.js 16.3, or where the application turned it off.
+    noteStart({ experimental: {} } as BuildConfig, work.dir);
 
     await expect(notes()).resolves.toStrictEqual([
       { distDir: path.join(work.dir, 'out', 'next'), caches: [] },
-      { distDir: path.join(work.dir, '.next'), caches: [cache] },
+      { distDir, caches: [cache] },
+      { distDir },
     ]);
   });
 
