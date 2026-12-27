@@ -1,11 +1,24 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { pinned } from '../../src/account/manifest.ts';
-import { prepareOpenNextBuild, wranglerConfig, writeConfig } from '../../src/account/opennext.ts';
+import {
+  finishOpenNextBuild,
+  prepareOpenNextBuild,
+  wranglerConfig,
+  writeConfig,
+} from '../../src/account/opennext.ts';
 import { checkMetadata } from '../../src/account/upload.ts';
 import { aheadOfNext, namedOutput, vinextManifest } from '../../src/account/vinext.ts';
 
@@ -13,6 +26,91 @@ const NAME = 'dt-20123456789-6lrojz3cm';
 const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
 
 describe('preparing an OpenNext application', () => {
+  it.each([
+    ['project', 'project'],
+    ['projects/site', 'projects/site'],
+    ['projects/site', 'dist/projects/site'],
+    ['projects/site', 'projects'],
+  ])('builds %s in the declared output %s and previews the same Worker', (source, output) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'opennext-'));
+    try {
+      mkdirSync(path.join(dir, source), { recursive: true });
+      writeFileSync(path.join(dir, source, 'next.config.mjs'), 'export default {}');
+      writeFileSync(path.join(dir, 'next.config.js'), 'module.exports = {}');
+      writeFileSync(
+        path.join(dir, 'vercel.json'),
+        JSON.stringify({ outputDirectory: `${output}/.next` }),
+      );
+      prepareOpenNextBuild(dir, true);
+      const paths = { appPath: source, buildOutputPath: output, packageJsonPath: 'package.json' };
+
+      expect(readFileSync(path.join(dir, 'open-next.config.mjs'), 'utf8')).toContain(
+        JSON.stringify(paths),
+      );
+      expect(existsSync(path.join(dir, 'open-next.config.ts'))).toBe(false);
+      expect(existsSync(path.join(dir, source, 'public', '_headers'))).toBe(true);
+
+      const config = (): unknown =>
+        JSON.parse(readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8'));
+      const worker = {
+        main: `${output}/.open-next/worker.js`,
+        assets: { directory: `${output}/.open-next/assets`, run_worker_first: true },
+      };
+
+      expect(config()).toMatchObject(worker);
+
+      mkdirSync(path.join(dir, output, '.next'), { recursive: true });
+      writeFileSync(path.join(dir, output, '.next', 'BUILD_ID'), 'built\n');
+
+      expect(finishOpenNextBuild(dir, true)).toStrictEqual({ buildId: 'built' });
+      expect(readFileSync(path.join(dir, 'open-next.config.ts'), 'utf8')).toContain(
+        './open-next.config.mjs',
+      );
+
+      writeConfig(dir, 'dt', ENV, true);
+
+      expect(config()).toMatchObject({ ...worker, vars: { FEATURE: 'on' } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses ambiguous and escaping nested paths and leaves account builds alone', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'opennext-'));
+    try {
+      for (const source of ['apps/a', 'apps/b']) {
+        mkdirSync(path.join(dir, source), { recursive: true });
+        writeFileSync(path.join(dir, source, 'next.config.js'), 'module.exports = {}');
+      }
+      symlinkSync(path.join(dir, 'apps'), path.join(dir, 'alias'), 'junction');
+      for (const output of ['apps', '/other', '../out', 'apps/../../out', 'alias/b']) {
+        writeFileSync(
+          path.join(dir, 'vercel.json'),
+          JSON.stringify({ outputDirectory: `${output}/.next` }),
+        );
+
+        expect(() => prepareOpenNextBuild(dir, true)).toThrow('outputDirectory');
+      }
+      writeFileSync(
+        path.join(dir, 'vercel.json'),
+        JSON.stringify({ outputDirectory: 'apps/a/.next' }),
+      );
+
+      expect(prepareOpenNextBuild(dir, false)).toStrictEqual([
+        'exec',
+        'opennextjs-cloudflare',
+        'build',
+      ]);
+
+      const worker = readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8');
+
+      expect(JSON.parse(worker)).toStrictEqual(wranglerConfig('dt', []));
+      expect(existsSync(path.join(dir, 'apps/a/public/_headers'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('preserves strict type checking and serves assets behind middleware in local preview', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'opennext-'));
     try {

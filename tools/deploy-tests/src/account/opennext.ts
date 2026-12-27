@@ -1,4 +1,12 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  globSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
@@ -19,9 +27,53 @@ import { applicationEnv, install, run, type Variables } from './run.ts';
  * revalidation queue and the tag cache.
  */
 
+const CONFIG = 'open-next.config.ts';
 const ASSETS = { directory: path.join('.open-next', 'assets'), binding: 'ASSETS' };
 /** A date the Workers runtime has had for a while, so that a run a month from now is the same. */
 const COMPATIBILITY_DATE = '2026-12-01';
+
+/** The same outputDirectory that Next's deploy-mode post-build reads for its BUILD_ID. */
+function outputDirectory(appDir: string, localPreview: boolean): string {
+  const file = path.join(appDir, 'vercel.json');
+  if (!localPreview || !existsSync(file)) return '.';
+  const { outputDirectory: declared } = JSON.parse(readFileSync(file, 'utf8')) as {
+    outputDirectory?: unknown;
+  };
+  if (typeof declared !== 'string' || path.posix.basename(declared) !== '.next') return '.';
+  const directory = path.posix.dirname(declared).replace(/^\.\//u, '');
+  if (directory === '.') return '.';
+  // OpenNext cleans .open-next below this directory. Never redirect it out of the fixture.
+  let parent = appDir;
+  for (const part of directory.split('/')) {
+    if (part === '.' || part === '..' || !part || /[\\:\0]/u.test(part)) {
+      throw new Error('Expected an in-project Next.js outputDirectory');
+    }
+    parent = path.join(parent, part);
+    if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+      throw new Error('Cannot use a symlink in the Next.js outputDirectory');
+    }
+  }
+  return directory;
+}
+
+/** Nested apps may place their .next directory alongside the source or in a separate build tree. */
+function sourceDirectory(appDir: string, output: string): string {
+  if (output === '.') return '.';
+  const configs = globSync('**/next.config.{js,mjs,cjs,ts,mts,cts}', {
+    cwd: appDir,
+    exclude: ['**/node_modules/**'],
+  });
+  const sources = new Set(configs.map((file) => path.dirname(file).split(path.sep).join('/')));
+  if (sources.has(output)) return output;
+  // A generated next.config.js at the deployment root is also present in monorepo fixtures.
+  const related = [...sources].filter(
+    (source) => source.startsWith(`${output}/`) || output.endsWith(`/${source}`),
+  );
+  if (related.length !== 1 || related[0] === undefined) {
+    throw new Error('Cannot identify a single Next.js app for the nested outputDirectory');
+  }
+  return related[0];
+}
 
 /** The Worker's configuration, for an application of that name. */
 export function wranglerConfig(name: string, env: readonly EnvEntry[]): Record<string, unknown> {
@@ -53,14 +105,17 @@ export function writeConfig(
   env: readonly EnvEntry[],
   localPreview = false,
 ): void {
+  const output = outputDirectory(appDir, localPreview);
   const config = {
     ...wranglerConfig(name, env),
     // The default intercepts public files before middleware and next.config headers can run.
     // https://opennext.js.org/cloudflare/howtos/assets. Leave billable account routing alone.
     ...(localPreview && {
+      main: path.posix.join(output, '.open-next/worker.js'),
       images: { binding: 'IMAGES' },
       assets: {
         ...ASSETS,
+        directory: path.posix.join(output, ASSETS.directory),
         run_worker_first: true,
         html_handling: 'none',
         not_found_handling: 'none',
@@ -102,16 +157,44 @@ export function cloudflareVariables(api: string): Variables {
 export function prepareOpenNextBuild(appDir: string, localPreview: boolean): string[] {
   // An injected *.ts imports Worker globals into a fixture with skipLibCheck: false. OpenNext
   // accepts this same configuration as JavaScript. Keep the fixture's own type checks intact.
-  const config = localPreview ? 'open-next.config.mjs' : 'open-next.config.ts';
-  copyFileSync(adapterFile('opennext', 'open-next.config.ts'), path.join(appDir, config));
+  const config = localPreview ? 'open-next.config.mjs' : CONFIG;
+  const output = outputDirectory(appDir, localPreview);
+  const source = sourceDirectory(appDir, output);
+  const template = adapterFile('opennext', CONFIG);
+  if (output === '.') {
+    copyFileSync(template, path.join(appDir, config));
+  } else {
+    // Keep the original install, build and post-build commands at the workspace root.
+    const paths = { appPath: source, buildOutputPath: output, packageJsonPath: 'package.json' };
+    copyFileSync(template, path.join(appDir, 'open-next.base.mjs'));
+    writeFileSync(
+      path.join(appDir, config),
+      `import base from './open-next.base.mjs';\nexport default { ...base, ...${JSON.stringify(paths)} };\n`,
+    );
+  }
   writeConfig(appDir, 'dt', [], localPreview);
-  writeAssetHeaders(appDir);
+  writeAssetHeaders(path.join(appDir, source));
   return [
     'exec',
     'opennextjs-cloudflare',
     'build',
     ...(localPreview ? ['--openNextConfigPath', config] : []),
   ];
+}
+
+export function finishOpenNextBuild(appDir: string, localPreview: boolean): { buildId: string } {
+  const output = outputDirectory(appDir, localPreview);
+  const buildId = readFileSync(path.join(appDir, output, '.next', 'BUILD_ID'), 'utf8').trim();
+  if (output !== '.') {
+    // 1.21.2 preview discovers a custom buildOutputPath only via open-next.config.ts.
+    // Supply its entry point after the fixture's own type check has finished.
+    writeFileSync(
+      path.join(appDir, CONFIG),
+      "export { default } from './open-next.config.mjs';\n",
+      { flag: 'wx' },
+    );
+  }
+  return { buildId };
 }
 
 async function build(
@@ -132,7 +215,7 @@ async function build(
   await run('pnpm', command, options);
   // Where Next.js wrote it, which is where OpenNext reads it as well. Its own copy, among the assets,
   // is below the application's base path.
-  return { buildId: readFileSync(path.join(appDir, '.next', 'BUILD_ID'), 'utf8').trim() };
+  return finishOpenNextBuild(appDir, images);
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
