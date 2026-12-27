@@ -1,5 +1,7 @@
 import { EDGE_DEBUG_HEADER } from '@stayingupwind/core/request';
 
+import { onSite } from './workers/protocol.ts';
+
 /**
  * The paths a deployment is asked before it is made the live one (`deploy.checks`), and how each
  * answer is judged — one judgement for `upwind preview`, `upwind deploy` and `upwind rollback`, so
@@ -105,7 +107,7 @@ export async function askPath(
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const { signal: stop } = options;
   try {
-    const response = await send(new URL(pathOf(check), options.origin), {
+    const response = await send(onSite(options.origin.origin, pathOf(check)), {
       headers: options.headers ?? {},
       redirect: 'manual',
       signal: stop === undefined ? timeout : AbortSignal.any([timeout, stop]),

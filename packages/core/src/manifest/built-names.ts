@@ -1,3 +1,5 @@
+import { decodedPath } from './pages-data-prefix.ts';
+
 /**
  * The name Next.js gives what it builds, read off the path a request asks by: one reading for the
  * edge's lookups of what the build named and for the deployment's runtime, so that the two find the
@@ -33,6 +35,61 @@ export function builtNameOf(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The escapes a URL writes in a path itself, each for a character it holds in no other way: a
+ * control character, a space, `"`, `#`, `%`, `<`, `>`, `?`, `\`, `^`, a backquote, `{`, `}`, and
+ * every character past ASCII. A `/` is none of them: a URL that escapes one asks for a segment
+ * that holds it.
+ */
+const URL_ESCAPES = /%(?:[01][\da-f]|2[0235]|3[cef]|5[ce]|60|7[bdf])|(?:%[89a-f][\da-f])+/giu;
+
+/**
+ * The name a path asks by for what the application named itself: the path with the escapes a URL
+ * had to write read back (`URL_ESCAPES`), and any other left as it is written. `/caf%C3%A9` asks for
+ * `/café`, as no URL asks for it otherwise, and `/%64ashboard` for nothing named `/dashboard`: the
+ * URL of that page is `/dashboard`, which is all that Next.js matches a page's own name against.
+ * `undefined` where an escape in it is no character's.
+ */
+export function writtenNameOf(path: string): string | undefined {
+  try {
+    return path.replaceAll(URL_ESCAPES, (escapes) => decodeURIComponent(escapes));
+  } catch {
+    return undefined;
+  }
+}
+
+/** A path without the one slash it may end in, the root's aside. */
+export function withoutTrailingSlash(path: string): string {
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+}
+
+/**
+ * Every name a deployment's router may read `path` as: as it is written, decoded whole, and as the
+ * name Next.js builds a member under (`builtNameOf`), each with and without the one slash it may end
+ * in. Not which of them it does read it as, which depends on what the names are of, and on which
+ * version of the runtime reads them: what may not be got wrong is asked of them all.
+ */
+export function readingsOfPath(path: string): string[] {
+  const read = path.includes('%') ? [path, decodedPath(path), builtNameOf(path)] : [path];
+  return [
+    ...new Set(
+      read.flatMap((name) => (name === undefined ? [] : [name, withoutTrailingSlash(name)])),
+    ),
+  ];
+}
+
+/** What a URL holds in a segment of a path by its escape alone (`URL_ESCAPES`), and a `/`. */
+const ESCAPED_BY_URL = /[\p{Cc} "#%/<>?\\^`{}]|\P{ASCII}+/gu;
+
+/**
+ * `text` as a URL writes it in a segment of a path: escaped where a URL holds a character in no other
+ * way, and as it is otherwise, which `writtenNameOf` reads back. Throws for text no URL holds, one
+ * with half a surrogate pair in it.
+ */
+export function urlSegmentOf(text: string): string {
+  return text.replaceAll(ESCAPED_BY_URL, (found) => encodeURIComponent(found));
 }
 
 /** What a URL keeps in a path as it is written and `encodeURIComponent` escapes. */

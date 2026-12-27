@@ -2,8 +2,8 @@ import {
   isPagesDataPathname,
   pageOfDataPathname,
   type Prerender,
-  staticFallbackPageFor,
-  staticFallbackPagesOf,
+  ownStaticFallbackPageFor,
+  ownStaticFallbackPagesOf,
 } from '@stayingupwind/core/bundle';
 import type { RouteEntryDescriptor } from '@stayingupwind/core/cache';
 import { GENERATION_HEADER } from '@stayingupwind/core/paas';
@@ -32,10 +32,10 @@ export function foregroundPagesPathname(
   const { buildId, config } = store.manifest;
   const page = pageOfDataPathname(buildId, config.basePath, pathname);
   const authority =
-    page === undefined ? undefined : staticFallbackPageFor(store.manifest, route, page);
+    page === undefined ? undefined : ownStaticFallbackPageFor(store.manifest, route, page);
   if (authority?.dataPathname === pathname) return page;
   return isPagesDataPathname(config.basePath, pathname) &&
-    staticFallbackPagesOf(store.manifest).some((fallback) => fallback.route === route)
+    ownStaticFallbackPagesOf(store.manifest).some((fallback) => fallback.route === route)
     ? undefined
     : pathname;
 }
@@ -46,7 +46,7 @@ export function fallbackMemberPathname(
   route: string,
   pathname: string,
 ): string | undefined {
-  return staticFallbackPageFor(store.manifest, route, pathname)?.kind === 'fallback'
+  return ownStaticFallbackPageFor(store.manifest, route, pathname)?.kind === 'fallback'
     ? pathname
     : undefined;
 }
@@ -126,7 +126,7 @@ export async function foregroundPagesData(
   outcome: RegenerationOutcome,
 ): Promise<Want | undefined> {
   const url = new URL(input.request.url);
-  const data = staticFallbackPageFor(
+  const data = ownStaticFallbackPageFor(
     store.manifest,
     descriptor.route,
     descriptor.pathname,

@@ -40,6 +40,35 @@ const UNCOUNTED_MIB = 1;
 export const UNCOUNTED_BODY_BYTES = UNCOUNTED_MIB * KIB * KIB;
 /** The module's room for buffered write bodies and compatibility record reads. */
 const room = new IsolateRoom(BODY_ROOM_BYTES);
+const LEAST_PACE_MIB = 4;
+/**
+ * The least that comes of a body in a second for it to keep its room while another write waits, and
+ * for how many seconds in a row less may: one alone may be the isolate's own, busy with other work.
+ * The largest body is whole within another's wait (`ROOM_WAIT_MS`, `body.ts`) at this pace, and one
+ * whose sender has it in memory, as a Worker does, comes many times as fast.
+ */
+const LEAST_PACE_BYTES = LEAST_PACE_MIB * KIB * KIB;
+const SLOW_SECONDS = 2;
+
+/**
+ * Whether a body read in room goes on being read, asked every second of it with how many bytes have
+ * come (`BoundedReadOptions.goesOn`). A body holds the room of its whole length from before its first
+ * byte, so that one that stops, or that comes a few bytes at a time, would keep others out for as long
+ * as a slow body may take. While none waits it may take that long; while one does, it has to keep
+ * coming, or it is given up and the room with it.
+ */
+export function keepsComing(): (byteLength: number) => boolean {
+  let before = 0;
+  let { askings } = room;
+  let slow = 0;
+  return (byteLength) => {
+    const wanted = room.askings !== askings;
+    slow = wanted && byteLength - before < LEAST_PACE_BYTES ? slow + 1 : 0;
+    before = byteLength;
+    askings = room.askings;
+    return slow < SLOW_SECONDS;
+  };
+}
 
 /**
  * Room for bytes a compatibility record must buffer: the same pool as large writes, without the

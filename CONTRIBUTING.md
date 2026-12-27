@@ -17,6 +17,11 @@ Three kinds of change are contracts with readers outside this repository: a fiel
 bundle, the project manifest an edge reads, and the `x-arkor-*` protocol between an edge and a
 Function. Please open an issue before writing one of those, so the shape can be agreed first.
 
+When your pull request is merged, or a bug you reported is fixed, you are added to
+[the community page](https://upwind.surf/community): your name and picture as they are public on
+GitHub, and one line about what you did. If you would rather not be listed, feel free to say so in the
+pull request or the issue, or to reach out on [Discord](https://discord.gg/CvcmbJRmD7) at any time.
+
 ## Repo layout
 
 ```
@@ -170,7 +175,7 @@ because text goes stale silently:
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm check:patches`     | applies the rewrites that reach Next.js's published package to the installed Next.js. No network, a second or two, and part of CI. `--range` does it for every release the supported range admits                                                                            |
 | `pnpm check:agent-rules` | has the installed Next.js write its own agent files into an empty directory, then compares their names and bytes with the files `create-upwind` writes. Instant, and part of CI                                                                                              |
-| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the seven rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
+| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the eight rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
 
 None of them is in your way on a normal change: the first two are the fast ones, and `check:matrix`
 only matters if you touched `packages/adapter/src/patches/`. (CI does build some of the fixtures

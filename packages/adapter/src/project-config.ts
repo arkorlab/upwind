@@ -11,7 +11,7 @@ import {
   rewriteHintsOf,
   rootRewriteHintSchema,
 } from '@stayingupwind/core/bundle';
-import { type CronJob, cronsSchema } from '@stayingupwind/core/cron';
+import { type CronJob, cronPathSchema, cronsSchema } from '@stayingupwind/core/cron';
 import * as z from '@stayingupwind/core/schema';
 import { parse as parseJsonc, type ParseError, printParseErrorCode } from 'jsonc-parser';
 
@@ -150,8 +150,6 @@ const MAX_KEPT_DEPLOYMENTS = 50;
 const MAX_HOSTNAMES = 100;
 const MAX_SECRETS = 100;
 const MAX_CHECKS = 20;
-/** A path long enough for any route with its parameters filled in, as a cron's may be. */
-const MAX_CHECK_PATH_LENGTH = 512;
 /** The statuses a check may expect: an answer, and never a server's failure, which always fails. */
 const MIN_EXPECTED_STATUS = 200;
 const MAX_EXPECTED_STATUS = 499;
@@ -218,14 +216,10 @@ const bindingsSchema = z
   );
 
 /**
- * A path a check requests: from `/`, printable ASCII, and never `//`, which a URL reads as a host
- * — the same rule a cron job's path is held to, for the same reason.
+ * A path a check requests: held to the rule a cron job's path is, for the same reason — it is asked
+ * of the deployment, and may name no other host.
  */
-const checkPathSchema = z
-  .string()
-  .max(MAX_CHECK_PATH_LENGTH)
-  .regex(/^\/[\u{21}-\u{7E}]*$/u, 'expected a path beginning with "/"')
-  .refine((checked) => !checked.startsWith('//'), 'expected a path, not a protocol-relative URL');
+const checkPathSchema = cronPathSchema;
 
 /**
  * A check: a path, judged as it always was — it fails where nothing answers it, where no deployment

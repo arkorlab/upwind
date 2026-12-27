@@ -1,3 +1,4 @@
+import { carriedByHeader } from '../credentials.ts';
 import { announcer, delivered, deployFetch, UndeliveredError } from '../deploy-fetch.ts';
 
 /**
@@ -104,6 +105,11 @@ export interface RequestOptions {
    * the project's lock (`project-lock.ts`), where no other write is.
    */
   readonly staged?: boolean | undefined;
+  /**
+   * Whether it takes a key away: made even after a write whose outcome is unknown, where a project's
+   * lock lets no other write be (`project-lock.ts`).
+   */
+  readonly revokes?: boolean | undefined;
 }
 
 export interface CloudflareClientOptions {
@@ -220,6 +226,14 @@ async function envelopeOf(response: Response): Promise<Envelope | undefined> {
   }
 }
 
+/** The token, refused where no header can carry it: by a message without it, which `fetch`'s is not. */
+function sendable(token: string): string {
+  if (!carriedByHeader(token)) {
+    throw new Error('the token holds a character no header can carry');
+  }
+  return token;
+}
+
 export function createCloudflareClient(options: CloudflareClientOptions): CloudflareClient {
   const base = options.baseUrl ?? API_BASE_URL;
   const send = options.fetch ?? deployFetch;
@@ -234,11 +248,8 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
    * anew each time, as another run of its CLI or a new login leaves it (`login.ts`).
    */
   async function tokenNow(): Promise<string> {
-    if (typeof apiToken === 'string') {
-      return apiToken;
-    }
     try {
-      return await apiToken();
+      return sendable(typeof apiToken === 'string' ? apiToken : await apiToken());
     } catch (error) {
       throw new UndeliveredError(messageOf(error), { cause: error });
     }

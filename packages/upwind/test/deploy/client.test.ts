@@ -313,6 +313,17 @@ describe('a request to Cloudflare that got no answer', () => {
     expect(sent).toStrictEqual([]);
   });
 
+  it('was not made with a token no header can carry, and does not say it', async () => {
+    const { client, sent } = loggedIn(fakeCloudflare(), ['secret-token\nsecond-line']);
+    const failed = client.request('GET', '/accounts/account-1/workers/subdomain');
+
+    await expect(failed).rejects.toBeInstanceOf(UndeliveredError);
+    await expect(failed).rejects.toThrow(
+      /^GET \/accounts\/account-1\/workers\/subdomain failed: the token holds a character no header can carry$/u,
+    );
+    expect(sent).toStrictEqual([]);
+  });
+
   it('may have been made where an attempt before the login gave no token may have been', async () => {
     const { client, sent } = loggedIn(
       fakeCloudflare(),

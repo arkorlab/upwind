@@ -202,13 +202,10 @@ describe('a redirect of next.config ahead of the middleware', () => {
     expect(proxy).not.toHaveBeenCalled();
   });
 
-  /**
-   * The router tries a condition's value against part of the request's too, where Next.js takes it
-   * whole (`matchHas`): the middleware is left out only where both would hold the redirect.
-   */
-  it('runs the middleware where a condition holds only for part of the value', async () => {
+  /** The adapter carries a condition closed at both ends, as Next.js reads it (`closedConditions`). */
+  it('runs the middleware where a condition matches only part of the value', async () => {
     vi.mocked(getStore).mockReturnValue(
-      deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: 'pro' }] }]),
+      deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: '^pro$' }] }]),
     );
 
     const partly = await handle('/order/redirect', { 'x-plan': 'trial-pro' });
@@ -223,18 +220,18 @@ describe('a redirect of next.config ahead of the middleware', () => {
   });
 
   /**
-   * The router compares a value with the pattern's own text as well: the question is not asked with a
-   * text a request can carry, or it would claim a redirect the routing that follows does not hold, and
-   * the request would go on without the middleware.
+   * The router compares a value with a condition's own text as well. The question is asked with the
+   * text routing holds the redirect by: with another, a request that carries that one was claimed for
+   * a redirect the routing that followed did not hold, and went on without the middleware.
    */
   it.each([String.raw`^(?:v\d+)$`, String.raw`v\d+`])(
-    'runs the middleware for a request that carries the pattern itself: %s',
+    'runs the middleware for a request that carries the condition’s pattern: %s',
     async (carried) => {
       vi.mocked(getStore).mockReturnValue(
         deployment([
           {
             ...REDIRECT,
-            has: [{ type: 'header', key: 'x-plan', value: String.raw`v\d+` }],
+            has: [{ type: 'header', key: 'x-plan', value: String.raw`^v\d+$` }],
           },
         ]),
       );
@@ -250,11 +247,11 @@ describe('a redirect of next.config ahead of the middleware', () => {
 
   it('passes the query through a redirect the router answers after the middleware let it on', async () => {
     vi.mocked(getStore).mockReturnValue(
-      deployment([{ ...REDIRECT, has: [{ type: 'header', key: 'x-plan', value: 'pro' }] }]),
+      deployment([PHASE_RULE, REDIRECT], { shouldNormalizeNextData: true }),
     );
     proxy.mockResolvedValueOnce(new Response(null, { headers: { 'x-middleware-next': '1' } }));
 
-    const response = await handle('/order/redirect?original=preserved', { 'x-plan': 'trial-pro' });
+    const response = await handle(`/_next/data/${BUILD_ID}/order/redirect?original=preserved`);
 
     expect(response.status).toBe(307);
     expect(proxy).toHaveBeenCalledTimes(1);

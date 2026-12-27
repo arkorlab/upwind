@@ -42,7 +42,7 @@ export const RUNTIME_BINDING = 'ARKOR_RUNTIME';
 export const RUNTIME_NAME = 'workerd';
 /**
  * Where a deployment's Worker reads one blob of its **own bundle** that the build left out of it:
- * the prefetch Worker's default entrypoint.
+ * the prefetch Worker's `PrefetchForDeployment` (`PREFETCH_DEPLOYMENT_ENTRYPOINT`).
  *
  * The adapter leaves a build's prefetch segments out of the Function, where they can be a large
  * share of its bytes, and the edge serves those prefetches from the artifacts the deployment was
@@ -54,10 +54,11 @@ export const RUNTIME_NAME = 'workerd';
  * A binding and not a URL: Next.js replaces `globalThis.fetch` with one that reads the render's
  * stores, and an uncached call from a render hangs. A binding's `fetch` is not that global.
  *
- * No token beside it. The Worker answers bytes by their own sha256 and nothing else — no listing,
- * no prefix — so a caller can ask only for what it already holds the hash of, and a Function's
- * bundle names its own. There is nothing one deployment could learn from another's hash that the
- * hash itself does not already contain.
+ * No token beside it: which blobs it reads is the binding's own to say, in props the host sets and
+ * no request can change. They list the bundle's digests, and any other is not found there, so that
+ * to know the digest of another deployment's blob is not to read it. It is through the Worker's
+ * default entrypoint, which takes every digest: that one is for bindings made without props, until
+ * a host has replaced them and closed it (`PREFETCH_LEGACY_ACCESS`).
  */
 export const PREFETCH_SERVICE_BINDING = 'ARKOR_PREFETCH';
 /**

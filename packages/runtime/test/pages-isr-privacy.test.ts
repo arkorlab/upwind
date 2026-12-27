@@ -126,7 +126,7 @@ describe('pages ISR proof earned by the real synthetic regeneration', () => {
 
   it('computes admission once per immutable manifest and checks every new render', async () => {
     const manifest = manifestOf();
-    const select = vi.spyOn(bundle, 'staticPagesPrivacyOf');
+    const select = vi.spyOn(bundle, 'ownStaticPagesPrivacyOf');
     const first = await rendered({ manifest });
     const next = await rendered({ manifest });
     const privateRender = await rendered({ manifest, headers: { 'set-cookie': 'visitor=one' } });

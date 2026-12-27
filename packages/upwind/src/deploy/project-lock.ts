@@ -22,6 +22,11 @@ const SERVER_ERROR = 500;
  * caller catches the failure (such as agent cleanup), and refuse subsequent writes and retries. One
  * the server cannot have had all of was not made (`UndeliveredError`), and keeps nothing.
  *
+ * One write is made after it all the same: the one that takes the agent's key away as a run ends
+ * (`revokes`). Nothing that may still be running depends on the key, and refused, the key of a run
+ * that failed would be the one left working. It too is made once: not again after an outcome of its
+ * own that is unknown.
+ *
  * What a deploy stages, the files it sends through the agent and the Functions it uploads, leaves
  * the same made twice as once (`staged`). So it is made again where its answer was lost, as a
  * connection that breaks off loses it, or was a server error: a first deploy meets a 500 from
@@ -115,28 +120,32 @@ function guardedProject(
       );
     }
   };
-  const guard = async <T>(method: string, path: string, call: () => Promise<T>): Promise<T> => {
+  const guard = async <T>(
+    method: string,
+    path: string,
+    options: RequestOptions | undefined,
+    call: (options: RequestOptions | undefined) => Promise<T>,
+  ): Promise<T> => {
     const write = writes(method);
-    if (write) {
+    const operation = `${method} ${path}`;
+    const revokes = options?.revokes === true && !uncertain.has(operation);
+    if (write && !revokes) {
       refuseAfterUncertainty();
     }
     try {
-      return await call();
+      return await call(writeOptions(method, options));
     } catch (error) {
       if (write && unknownOutcome(error)) {
-        uncertain.add(`${method} ${path}`);
+        uncertain.add(operation);
       }
       throw error;
     }
   };
   const client: CloudflareClient = {
-    request: <T>(method: string, path: string, options?: RequestOptions) => {
-      return guard(method, path, () =>
-        scope.client.request<T>(method, path, writeOptions(method, options)),
-      );
-    },
+    request: <T>(method: string, path: string, options?: RequestOptions) =>
+      guard(method, path, options, (once) => scope.client.request<T>(method, path, once)),
     raw: (method, path, options) =>
-      guard(method, path, () => scope.client.raw(method, path, writeOptions(method, options))),
+      guard(method, path, options, (once) => scope.client.raw(method, path, once)),
   };
   const observed: typeof fetch = async (input, init) => {
     const request = new Request(input, init);

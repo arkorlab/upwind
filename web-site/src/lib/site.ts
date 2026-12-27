@@ -11,6 +11,9 @@
  */
 export const SITE_URL = 'https://upwind.surf';
 
+/** The page of the people who build Upwind, without a locale (`app/[locale]/community/`). */
+export const COMMUNITY_PATH = '/community';
+
 export const REPOSITORY_URL = 'https://github.com/arkorlab/upwind';
 /** Who makes Upwind. The footer names them, and so does the structured data (`structured-data.ts`). */
 export const MAKER_NAME = 'Arkor';
@@ -18,6 +21,7 @@ export const MAKER_URL = 'https://www.arkor.dev';
 export const MAKER_GITHUB_URL = 'https://github.com/arkorlab';
 
 export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
+export const NEW_ISSUE_URL = `${ISSUES_URL}/new`;
 export const CONTRIBUTING_URL = `${REPOSITORY_URL}/blob/main/CONTRIBUTING.md`;
 export const LICENSE_MIT_URL = `${REPOSITORY_URL}/blob/main/LICENSE-MIT`;
 export const LICENSE_APACHE_URL = `${REPOSITORY_URL}/blob/main/LICENSE-APACHE`;
@@ -29,6 +33,9 @@ export const LICENSE_APACHE_URL = `${REPOSITORY_URL}/blob/main/LICENSE-APACHE`;
  * the wrong guess. Each package in the table below links to its own anyway.
  */
 export const NPM_URL = 'https://www.npmjs.com/package/upwind';
+
+/** The Discord server. It is Arkor's, and named so: a page that links here says whose it is. */
+export const DISCORD_URL = 'https://discord.gg/CvcmbJRmD7';
 
 /** The nightly runs of Next.js's own deployment tests against what Upwind builds. */
 export const DAILY_RUNS_URL = `${REPOSITORY_URL}/actions/workflows/deploy-tests.yaml`;

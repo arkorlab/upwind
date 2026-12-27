@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runDeployments } from '../../src/deploy/deployments.ts';
 import { ownVersion } from '../../src/manifest.ts';
-import { fakeEdge, NAMES, uploadVersion } from './edge-history.ts';
+import { fakeEdge, NAMES, ofALaterRelease, uploadVersion } from './edge-history.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
 
@@ -72,6 +72,20 @@ describe('`upwind deployments`', () => {
       0,
     );
     expect(printed).toContainEqual(expect.stringContaining(`  ${old.deploymentId}  out of reach `));
+  });
+
+  it('marks a deployment whose pointer it cannot read, which is not one cleaned up', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const newer = edge.deploy();
+    ofALaterRelease(edge.script.versions[0]);
+    const live = edge.deploy();
+    edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+
+    await expect(runDeployments({ projectDir: await project() }, CREDENTIALS, fake)).resolves.toBe(
+      0,
+    );
+    expect(printed).toContainEqual(expect.stringContaining(`  ${newer.deploymentId}  unreadable `));
   });
 
   it('marks a deployment made before the cache key was reset', async () => {
