@@ -317,6 +317,15 @@ describe('a binding to a store upwind made', () => {
   it('is told from a store of the account’s own, and from what is no store', () => {
     expect(ownStoreProblems(existingBindingsOf(BINDINGS), NAMES, {})).toStrictEqual([]);
   });
+
+  it('is told from a bucket of its name in a jurisdiction, where upwind makes none', () => {
+    const bindings: ExistingBinding[] = [
+      { name: 'B', type: 'r2', bucket: 'shop-r2-uploads', jurisdiction: 'eu' },
+      { name: 'E', type: 'r2', bucket: NAMES.artifactsBucket, jurisdiction: 'eu' },
+    ];
+
+    expect(ownStoreProblems(bindings, NAMES, made)).toStrictEqual([]);
+  });
 });
 
 describe('`upwind deploy` with deploy.bindings', () => {

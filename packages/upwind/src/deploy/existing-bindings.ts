@@ -291,7 +291,9 @@ export function bindingProblems(input: {
  * A binding to a store of the project's own, by what a deploy recorded of the stores it made: the
  * edge's and the cache's namespaces and the bucket of artifacts, which hold what the deployment is
  * served from, and what `deploy.storage` had it make, which `upwind destroy --include-storage`
- * deletes. None of these is the account's to keep, which is all `deploy.bindings` promises.
+ * deletes. None of these is the account's to keep, which is all `deploy.bindings` promises. A bucket
+ * in a jurisdiction is never one, whatever its name: R2 keeps the buckets of each jurisdiction apart,
+ * and the project's are made in none.
  */
 export function ownStoreProblems(
   bindings: readonly ExistingBinding[],
@@ -302,6 +304,7 @@ export function ownStoreProblems(
   own.set(names.artifactsBucket, names.artifactsBucket);
   return bindings
     .filter((binding) => isStore(binding))
+    .filter((binding) => binding.type !== 'r2' || binding.jurisdiction === undefined)
     .flatMap((binding) => {
       const recorded = own.get(binding.type === 'r2' ? binding.bucket : binding.id);
       if (recorded === undefined) {
