@@ -512,22 +512,26 @@ export class Ledger {
       )?.cap;
     };
 
-    const limitedBy = blocking(to);
+    let limitedBy = blocking(to);
     if (limitedBy === undefined) {
       return { end: to };
     }
-    if (blocking(from) !== undefined) {
-      return { end: from, limitedBy };
+    const atOnce = blocking(from);
+    if (atOnce !== undefined) {
+      return { end: from, limitedBy: atOnce };
     }
     // A later end never costs less, so the last one that fits can be searched for.
     let fits = from;
     let fails = to;
     while (fails - fits > 1) {
       const middle = Math.floor((fits + fails) / 2);
-      if (blocking(middle) === undefined) {
+      const cap = blocking(middle);
+      if (cap === undefined) {
         fits = middle;
       } else {
+        // The cap that is met first is the one in the way: others may only be met by a later end.
         fails = middle;
+        limitedBy = cap;
       }
     }
     return { end: fits, limitedBy };

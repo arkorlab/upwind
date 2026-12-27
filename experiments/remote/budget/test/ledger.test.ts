@@ -182,6 +182,23 @@ describe('an estimate at the last of the budget', () => {
   });
 });
 
+describe('the cap that is named', () => {
+  it('is the one met first, when a longer session would meet another as well', () => {
+    const { ledger, request } = capped(3 * CENT);
+    const refused = ledger.open(request, START);
+    assert.equal(refused.limitedBy, 'session maximum');
+    assert.equal(ledger.estimate(request, START).limitedBy, 'session maximum');
+    const longer = capped(10 * CENT);
+    assert.equal(longer.ledger.estimate(longer.request, START).limitedBy, 'session maximum');
+  });
+});
+
+/** A session with a maximum of its own, on a balance of twenty cents. */
+function capped(maxSpend: number) {
+  const rig = new Rig({ credit: 20 * CENT });
+  return { ledger: rig.ledger, request: rig.request('a', { maxSpend }) };
+}
+
 describe('automatic top-up', () => {
   it('is off until the owner turns it on', () => {
     const rig = new Rig({ credit: CENT });
