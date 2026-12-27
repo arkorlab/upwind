@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { rolldown, type OutputChunk } from 'rolldown';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { auditFunction, functionDependencies } from '../src/dependencies.ts';
 import { dynamicLoadsInChunk } from '../src/dynamic-loads.ts';
@@ -89,6 +89,40 @@ describe('what the audit refuses in a bundled app', () => {
     expect(FORBIDDEN_IN_APP.filter(([pattern]) => !pattern.test(code))).toStrictEqual([]);
     expect(record.forbidden).toBeUndefined();
     expect(audit).not.toThrow();
+  });
+
+  it('reads the source of a bundle only where a module has what it looks for', async () => {
+    const page = await audited("module.exports = require('./page.cjs');\n");
+    const run = await audited("module.exports = () => require('vm');\n");
+    const read = vi.fn((source: string) => source);
+    const audit = ({ code, record }: typeof run): void => {
+      const sources = {
+        get app() {
+          return read(code);
+        },
+      };
+      auditFunction('app', sources, record);
+    };
+
+    audit(page);
+
+    expect(read).not.toHaveBeenCalled();
+    expect(() => {
+      audit(run);
+    }).toThrow('a use of node:vm survived bundling');
+    expect(read).toHaveBeenCalledWith(run.code);
+  });
+
+  it('takes the word of the record for a bundle too long to be read', async () => {
+    const page = await audited("module.exports = require('./page.cjs');\n");
+    const run = await audited("module.exports = () => require('vm');\n");
+
+    expect(() => {
+      auditFunction('app', { app: undefined }, page.record);
+    }).not.toThrow();
+    expect(() => {
+      auditFunction('app', { app: undefined }, run.record);
+    }).toThrow('a use of node:vm survived bundling');
   });
 
   it.each([

@@ -39,7 +39,7 @@ formats these files with the repository's settings, and sorts the Tailwind class
 | `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                                                                                  |
 | `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, the people on the community page (`community.ts`), and the documentation's Markdown in `docs/`                          |
 | `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                                                                                         |
-| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                                                                                       |
+| `src/lib/`           | The site's own facts (`site.ts`), locale paths, the metadata every page is built from, and what draws the Open Graph cards (`share-card.ts`)                                                                    |
 | `src/brand/`         | The design: its rules (`README.md`), the tokens, and what is Upwind's own (`upwind/`): the mark, the boundary, the sand, the card                                                                               |
 | `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                                                                              |
 | `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                                                                                    |
@@ -73,8 +73,9 @@ names: a name assembled with interpolation is one it cannot see, and the rule is
 emitted.
 
 The people on the community page are `PEOPLE` in `src/content/community.ts`, which says who belongs
-there. An entry is all it takes to add somebody: the build fetches the picture. Deleting the entry
-takes the person and the picture off, so do it the day somebody asks.
+there. An entry is all it takes to add somebody: the build fetches the picture, for the page and for
+the card a link to it unfurls into. Deleting the entry takes the person off both, so do it the day
+somebody asks. An app where the link was posted earlier may go on showing its copy of the card.
 
 The package table is `PACKAGES` in `src/lib/site.ts`, and it follows **npm**, not `packages/`: this
 site is deployed when a change lands on `main`, and a package the repository has but a release has
@@ -214,7 +215,7 @@ is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB a
 Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
 The canonical host is `upwind.surf`, without `www`, so every absolute URL the site emits —
-canonical, hreflang, the sitemap, the Open Graph card — names it (`src/lib/site.ts`). Sending the
+canonical, hreflang, the sitemap, the Open Graph cards — names it (`src/lib/site.ts`). Sending the
 site's other names there — `www.upwind.surf`, and `stayingupwind.com`, where it was before — is the
 host's to do: nothing in this application redirects by host name.
 
