@@ -70,4 +70,46 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === import.me
   const prepared = prepareFormPrefetch(source);
 
   writeFileSync(file, prepared);
+
+  // Diagnostic branch only. Never combine with the unmodified deploy results.
+  const configs = [
+    'test/e2e/app-dir/cache-components-allow-otel-spans/next.config.js',
+    'test/e2e/app-dir/draft-mode-resume-data-cache/next.config.ts',
+    'test/e2e/app-dir/fallback-shells/next.config.js',
+    'test/e2e/app-dir/metadata-streaming-cache-components/next.config.js',
+    'test/e2e/app-dir/mpa-server-action-html/next.config.ts',
+    'test/e2e/app-dir/otel-span-end/next.config.ts',
+    'test/e2e/app-dir/param-matching-root-params/next.config.ts',
+    'test/e2e/app-dir/prefetch-true-instant/next.config.js',
+    'test/e2e/app-dir/resume-data-cache/next.config.js',
+    'test/e2e/app-dir/segment-cache/cached-navigations/default/next.config.ts',
+    'test/e2e/app-dir/segment-cache/cached-navigations/global-runtime/next.config.ts',
+    'test/e2e/app-dir/segment-cache/cached-navigations/partial-prefetching/next.config.ts',
+    'test/e2e/app-dir/segment-cache/cached-navigations/root-params/next.config.ts',
+    'test/e2e/app-dir/segment-cache/prefetch-runtime/next.config.ts',
+    'test/e2e/app-dir/segment-cache/prefetch-static-shell/next.config.ts',
+    'test/e2e/app-dir/sub-shell-generation/next.config.js',
+    'test/e2e/app-dir/use-cache-default-profile-expire-zero/next.config.js',
+    'test/e2e/app-dir/use-cache-short-stale/next.config.ts',
+  ];
+  for (const name of configs) {
+    const config = path.resolve(nextDir, name);
+    const previous = readFileSync(config, 'utf8');
+    const token = name.endsWith('.ts')
+      ? 'export default nextConfig'
+      : 'module.exports = nextConfig';
+    if (previous.split(token).length !== 2 || previous.includes('maxPostponedStateSize')) {
+      throw new Error(name);
+    }
+    writeFileSync(
+      config,
+      previous.replace(
+        token,
+        token.replace(
+          'nextConfig',
+          "{ ...nextConfig, experimental: { ...Reflect.get(nextConfig, 'experimental'), maxPostponedStateSize: '25mb' } }",
+        ),
+      ),
+    );
+  }
 }
