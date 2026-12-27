@@ -530,7 +530,7 @@ const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then'
  * What carries on the promise `at` makes: the parentheses around it, the optional chain it ends
  * (`import(name)?.then(use)`, which a promise never cuts short), or a call of its method.
  */
-function chainedFrom(at: Visit): Visit | undefined {
+export function chainedFrom(at: Visit): Visit | undefined {
   const { up } = at;
   if (up === undefined) {
     return undefined;
@@ -561,7 +561,7 @@ function handlesPlainly(handler: Node | undefined): boolean {
 }
 
 /** The handler `call` — a promise's `catch`, or its `then` with two — gives a rejection, if any. */
-function rejectionHandlerOf(call: Node): Node | undefined {
+export function rejectionHandlerOf(call: Node): Node | undefined {
   if (call.type !== 'CallExpression') {
     return undefined;
   }
@@ -570,16 +570,6 @@ function rejectionHandlerOf(call: Node): Node | undefined {
     return call.arguments[0];
   }
   return name === 'then' ? call.arguments[1] : undefined;
-}
-
-/** Whether the code hands what `visit` makes, a promise, anything that takes its rejection. */
-export function hasRejectionHandler(visit: Visit): boolean {
-  for (let at = chainedFrom(visit); at !== undefined; at = chainedFrom(at)) {
-    if (rejectionHandlerOf(at.node) !== undefined) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -662,7 +652,7 @@ function handledInChain(visit: Visit): boolean {
  * only when it reaches it — one past a `break`, or past an earlier one's rejection, rejects with
  * nothing to see it.
  */
-export function awaitOf(visit: Visit): Visit | undefined {
+function awaitOf(visit: Visit): Visit | undefined {
   let at: Visit | undefined = visit;
   while (at !== undefined && at.up?.node.type !== 'AwaitExpression') {
     at = chainedFrom(at);

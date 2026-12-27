@@ -161,6 +161,23 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'says more of the failure of an `import()` than its addon did',
+      {
+        'node_modules/package/index.js': `export const load = (file) => import(file)
+          .catch((cause) => { throw new Error('Has no addon', { cause }); });`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'keeps the loader in a `try` that is over when it is called',
+      {
+        'node_modules/package/index.js': `let load;
+        try { load = require; } catch { load = () => 1; }
+        exports.open = (file) => load(file);`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
       'hands an `import()` out of a `try`, which does not see it fail',
       {
         ...BOUND,
@@ -322,6 +339,19 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'tries a second build of its addon, and has a `finally` that returns whatever came of both',
+      {
+        'node_modules/package/index.js': `function load() {
+          let addon = () => 1;
+          try { addon = require('./build/Release/a.node'); }
+          catch { addon = require('./build/Debug/a.node'); }
+          finally { return addon; }
+        }
+        module.exports = load();`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
       'goes on with the next of its addons, and throws the failure of the last one alone',
       {
         'node_modules/package/index.js': `for (const isLast of [false]) {
@@ -400,13 +430,33 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
-      'keeps the loader where the failure of what it loads is caught',
+      'awaits an `import()` with others, where the failure of any of them is caught',
       {
-        'node_modules/package/index.js': `try {
-          const load = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
-          module.exports = load(__dirname + '/build/Release/' + process.platform + '.node');
-        } catch { module.exports = 1; }`,
-        'node_modules/package/build/Release/linux.node': ADDON,
+        ...BOUND,
+        'node_modules/package/index.js': `export async function load(isNative) {
+          try {
+            const [addon] = await Promise.all([import('./addon.js'), import('node:path')]);
+            return isNative ? addon : await (isNative ? import('./addon.js') : undefined);
+          } catch { return { hash: () => 1 }; }
+        }`,
+      },
+    ],
+    [
+      'gives an `import()` a second handler, for what the first one throws',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const load = () => import('./addon.js')
+          .catch((cause) => { throw new Error('Has no addon', { cause }); })
+          .catch((error) => ({ hash: () => error.message }));`,
+      },
+    ],
+    [
+      'returns an `import()`, but for a `finally` that returns something else',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load() {
+          try { return import('./addon.js'); } finally { return { hash: () => 1 }; }
+        }`,
       },
     ],
     [

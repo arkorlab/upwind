@@ -3,9 +3,9 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { mayHoldDynamicLoad } from './dynamic-load-scan.ts';
 import {
-  awaitOf,
-  hasRejectionHandler,
+  chainedFrom,
   inGuardedBlock,
+  rejectionHandlerOf,
   runsLater,
   usesIn,
   withRequire,
@@ -16,13 +16,23 @@ import { required, stringOf } from './native-ast.ts';
 /**
  * What catches the failure of an operation that a Worker does not have: a `try` around it. Not one
  * whose `catch` throws whatever comes, `kerberos` the same error again and `@parcel/watcher` one that
- * says more: that is a failure too, for whoever loads the package.
+ * says more: that is a failure too, for whoever loads the package. A failure nobody can tell the end
+ * of counts as caught, since a build stops for one that is not.
  */
 
 type Guard = 'ambiguous' | 'plain';
 
-/** What the code is to run on. */
-type Target = 'node' | 'worker';
+/** What ends a failure in a `try`: its `catch`, or its `finally`, by a `return` say. */
+type End = 'catch' | 'finally';
+
+const ANY_END: ReadonlySet<End> = new Set(['catch', 'finally']);
+/**
+ * For Node.js, where a guard stands for a choice between an addon and something else: what a
+ * `finally` returns is the same whether the addon has loaded or not.
+ */
+const BY_CATCH: ReadonlySet<End> = new Set(['catch']);
+/** For a promise that is returned: it rejects when the `try` is over. */
+const BY_FINALLY: ReadonlySet<End> = new Set(['finally']);
 
 const LOOPS: ReadonlySet<string> = new Set([
   'DoWhileStatement',
@@ -82,24 +92,20 @@ function alwaysThrows(statement: Node): boolean {
   return thrown !== -1 && statement.body.slice(0, thrown).every((each) => !mayLeave(each));
 }
 
-/**
- * Whether `node` is a `try` a failure in its block may end in: its `catch` does not throw whatever
- * comes, or its `finally` returns, which is the end of any error. The second is no guard for Node.js,
- * where one stands for a choice between an addon and something else: what a `finally` returns is the
- * same whether the addon has loaded or not.
- */
-function mayCatch(node: Node, target: Target): boolean {
-  if (node.type !== 'TryStatement') return false;
-  const { handler, finalizer } = node;
-  const isHandled = handler !== null && !alwaysThrows(handler.body);
-  return isHandled || (target === 'worker' && finalizer !== null && mayLeave(finalizer));
+/** Whether a failure in the part of a `try` at `visit` may end in that `try`, by one of `ends`. */
+function mayEnd({ key, up }: Visit, ends: ReadonlySet<End>): boolean {
+  if (up?.node.type !== 'TryStatement') return false;
+  const { handler, finalizer } = up.node;
+  const isCaught = key === 'block' && handler !== null && !alwaysThrows(handler.body);
+  const isOverruled = key !== 'finalizer' && finalizer !== null && mayLeave(finalizer);
+  return (isCaught && ends.has('catch')) || (isOverruled && ends.has('finally'));
 }
 
-function guardAround(visit: Visit, target: Target = 'worker'): Guard | undefined {
-  if (inGuardedBlock(visit)) return 'plain';
+function guardAround(visit: Visit, ends = ANY_END): Guard | undefined {
+  if (ends.has('catch') && inGuardedBlock(visit)) return 'plain';
   for (let at = visit; at.up !== undefined; at = at.up) {
     if (runsLater(at.up, at.key)) break;
-    if (at.key === 'block' && mayCatch(at.up.node, target)) return 'ambiguous';
+    if (mayEnd(at, ends)) return 'ambiguous';
   }
   return undefined;
 }
@@ -107,13 +113,14 @@ function guardAround(visit: Visit, target: Target = 'worker'): Guard | undefined
 /** Reuse the existing optional-operation proof for native capability classification. */
 export function nativeOperationGuards(
   program: Program,
-  target?: Target,
+  target: 'node' | 'worker' = 'worker',
 ): ReadonlyMap<number, Guard> {
   const guarded = new Map<number, Guard>();
+  const ends = target === 'node' ? BY_CATCH : ANY_END;
   for (const visit of visitsIn(program)) {
     const { type, start } = visit.node;
     if (type !== 'CallExpression' && type !== 'NewExpression') continue;
-    const guard = guardAround(visit, target);
+    const guard = guardAround(visit, ends);
     if (guard !== undefined) guarded.set(start, guard);
   }
   return guarded;
@@ -137,12 +144,30 @@ function moduleLoaded(node: Node): string | undefined {
   }
 }
 
-/** Whether nothing catches the failure of the load at `visit`. A `try` sees an `import()`'s only where it is awaited. */
+/** Whether `handler`, handed a rejection, ends in an error whatever that is. */
+function rejects(handler: Node): boolean {
+  const isMadeThere =
+    handler.type === 'ArrowFunctionExpression' || handler.type === 'FunctionExpression';
+  return isMadeThere && handler.body !== null && alwaysThrows(handler.body);
+}
+
+/** Whether nothing catches the failure of the `import()` at `visit`, which is the rejection of a promise. */
+function rejectsUncaught(visit: Visit): boolean {
+  let last = visit;
+  for (let at = chainedFrom(visit); at !== undefined; at = chainedFrom(at)) {
+    const handler = rejectionHandlerOf(at.node);
+    if (handler !== undefined && !rejects(handler)) return false;
+    last = at;
+  }
+  const isReturned = last.up?.node.type === 'ReturnStatement';
+  return guardAround(last, isReturned ? BY_FINALLY : ANY_END) === undefined;
+}
+
+/** Whether nothing catches the failure of the load at `visit`. */
 function isUncaught(visit: Visit): boolean {
-  if (visit.node.type !== 'ImportExpression') return guardAround(visit) === undefined;
-  const awaited = awaitOf(visit);
-  const isAwaited = awaited !== undefined && guardAround(awaited) !== undefined;
-  return !isAwaited && !hasRejectionHandler(visit);
+  return visit.node.type === 'ImportExpression'
+    ? rejectsUncaught(visit)
+    : guardAround(visit) === undefined;
 }
 
 /** The names of the modules that `program` loads with nothing to catch the failure of the load. */
@@ -155,6 +180,9 @@ export function uncaughtLoads(program: Program): string[] {
   return names;
 }
 
+/** The loader itself, which is kept for loads elsewhere: what is around it there says nothing of them. */
+const KEPT: ReadonlySet<string> = new Set(['Identifier', 'MemberExpression']);
+
 /**
  * Whether a module fails at a load the bundler could not follow: one of them has nothing around it
  * that may catch its failure. `undefined` for a module with no such load.
@@ -166,7 +194,7 @@ export function failsToLoad(file: string, code: string): boolean | undefined {
   const uses = new Set(usesIn(program).map(({ node }) => node));
   if (uses.size === 0) return undefined;
   for (const visit of visitsIn(program)) {
-    if (uses.has(visit.node) && isUncaught(visit)) return true;
+    if (uses.has(visit.node) && (KEPT.has(visit.node.type) || isUncaught(visit))) return true;
   }
   return false;
 }
