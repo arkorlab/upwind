@@ -17,6 +17,8 @@ export interface Target {
   stop: () => Promise<void>;
   /** Bytes sent and received, where the target can tell. */
   transferred?: () => { in: number; out: number };
+  /** One exchange with the other end, through the same connection as everything else. */
+  ping?: () => Promise<unknown>;
 }
 
 export interface TargetOptions {
@@ -79,6 +81,7 @@ async function prototype({ root, port, host, sshConfig, sync, devCommand }: Targ
   return {
     url: `http://localhost:${port}`, root, batches,
     transferred: () => session.transferred,
+    ping: () => session.request('ping'),
     stop: () => session.stop(),
   };
 }

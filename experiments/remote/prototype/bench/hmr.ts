@@ -83,6 +83,19 @@ const firstPageMs = now() - navigated;
 const calibrationErrorMs = await probe.calibrate();
 const clockCheckMs = await probe.clockCheck();
 
+/** Measured, and not what the link was set to. */
+let roundTripMs: ReturnType<typeof summary> | undefined;
+if (running.ping) {
+  const trips: number[] = [];
+  for (let i = 0; i < 50; i += 1) {
+    const from = now();
+    await running.ping();
+    trips.push(now() - from);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  roundTripMs = summary(trips);
+}
+
 const all = existsSync(join(given, 'scenarios.ts'))
   ? ((await import(join(given, 'scenarios.ts'))).default as Scenario[])
   : SMALL;
@@ -190,7 +203,7 @@ const result = {
   browser: `chromium ${browser.version()} headless`,
   next,
   options: { samples: Number(values.samples), warmup: Number(values.warmup), pauseMs: Number(values.pause), settle: values.settle, localPrefix: values['local-prefix'] },
-  devReadyMs, firstPageMs, calibrationErrorMs, clockCheckMs, transferred, pageErrors,
+  devReadyMs, firstPageMs, calibrationErrorMs, clockCheckMs, roundTripMs, transferred, pageErrors,
   summary: Object.fromEntries(scenarios.map(({ name, kind }) => {
     const mine = samples.filter(({ scenario }) => scenario === name);
     return [name, {
