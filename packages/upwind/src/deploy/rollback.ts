@@ -508,7 +508,8 @@ export async function runRollback(
   }
   const settings = await readDeploySettings(options.projectDir);
   const names = projectNames(settings.project);
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
+  const { fetch, now, sleep } = io;
+  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch, now, sleep });
   const accountScope = {
     client,
     accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),

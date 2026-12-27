@@ -186,6 +186,8 @@ async function uploadOne(
       },
       parts,
     ),
+    // The Worker is this deployment's alone, and holds this one upload: twice leaves it as once does.
+    { staged: true },
   );
   await holdReach(input.scope, scriptName, UNREACHED);
 }

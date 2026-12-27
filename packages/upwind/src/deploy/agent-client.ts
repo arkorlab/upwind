@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { delivered, deployFetch, UndeliveredError } from './deploy-fetch.ts';
 import { ProjectWriteUncertainError } from './project-lock.ts';
 import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
@@ -9,7 +10,8 @@ import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from './workers/protocol
  *
  * Every call to it may be made twice: reads read; a write of a digest-named key finds the same
  * bytes; seeding a scope already seeded says so; a scope retired twice was retired once. So a call
- * that does not reach the agent, or that it answers with a 5xx or 429, is made again, a few times.
+ * whose answer does not come back, or is a 5xx or 429, is made again, a few times. One that does not
+ * reach the agent is, for as long as a network may be gone (`delivered`).
  *
  * A 401 is made again only while the account says the agent's deployment is still the one this
  * run's upload made (`replaced`). An upload reaches the places `workers.dev` is answered from over
@@ -159,27 +161,23 @@ function awaitedOf(method: string, response: Response): Awaited | undefined {
   return response.status === NOT_FOUND && !(own && method === 'GET') ? 'agent' : undefined;
 }
 
-function askedAgain(response: Response | undefined): boolean {
-  return (
-    response === undefined ||
-    response.status === TOO_MANY_REQUESTS ||
-    response.status >= SERVER_ERROR
-  );
+function askedAgain(response: Response): boolean {
+  return response.status === TOO_MANY_REQUESTS || response.status >= SERVER_ERROR;
 }
 
 export function agentClient(options: AgentClientOptions): AgentClient {
-  const send = options.fetch ?? fetch;
+  const send = options.fetch ?? deployFetch;
   const sleep = options.sleep ?? waitFor;
   const now = options.now ?? Date.now;
-  /** One attempt of a call: what the agent answered, or nothing where it could not be reached. */
+  /** One attempt of a call: what the agent answered, or nothing where no answer came back. */
   const attempt = async (
     id: string,
     method: string,
     path: string,
     init: Parameters<AgentClient['call']>[2] = {},
   ): Promise<{ readonly response: Response | undefined; readonly error: unknown }> => {
-    try {
-      const response = await send(new URL(path, options.url), {
+    const once = (): Promise<Response> => {
+      return send(new URL(path, options.url), {
         method,
         headers: {
           ...init.headers,
@@ -188,6 +186,9 @@ export function agentClient(options: AgentClientOptions): AgentClient {
         },
         body: init.body ?? null,
       });
+    };
+    try {
+      const response = await (options.waits === false ? once() : delivered(once, { sleep, now }));
       return { response, error: undefined };
     } catch (error) {
       return { response: undefined, error };
@@ -218,6 +219,20 @@ export function agentClient(options: AgentClientOptions): AgentClient {
     }
     await sleep(KEY_POLL_MS);
   };
+  /**
+   * Say that a call got no answer and is made again, or throw where it is not: one that was not
+   * delivered has been already, for as long as it is worth.
+   */
+  const unanswered = (what: string, error: unknown, last: boolean): void => {
+    const why = error instanceof Error ? error.message : String(error);
+    const said = `the deploy agent did not answer ${what}: ${why}`;
+    if (last || error instanceof UndeliveredError) {
+      throw new Error(said, { cause: error });
+    }
+    if (options.waits !== false) {
+      console.warn(`upwind: ${said}; trying again`);
+    }
+  };
   return {
     url: options.url,
     async call(method, path, init = {}) {
@@ -241,10 +256,9 @@ export function agentClient(options: AgentClientOptions): AgentClient {
         }
         failures += 1;
         const last = failures >= MAX_ATTEMPTS;
-        if (last && response === undefined) {
-          throw new Error(`the deploy agent could not be reached for ${what}`, { cause: error });
-        }
-        if (response !== undefined && (last || !askedAgain(response))) {
+        if (response === undefined) {
+          unanswered(what, error, last);
+        } else if (last || !askedAgain(response)) {
           return settled(response, what);
         }
         await response?.body?.cancel();

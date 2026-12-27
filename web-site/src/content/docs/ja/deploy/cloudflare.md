@@ -176,6 +176,8 @@ upwind: summary of this failure, with no secrets, paths, account or log in it �
 
 途中で停止したデプロイは再実行できます。書き込み済みのものはダイジェストかデプロイ ID で再び見つけられます。
 
+:badge[次のリリース]{tone="next"} 途中で接続が切れても、[切れた分はデプロイが自動で送り直します](/docs/deploy/deployments#one-command-at-a-time)。
+
 ### 終了コード
 
 | コード | 意味                                                                                                                                                                                                                                                  |
@@ -624,6 +626,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `<deployment> was given the edge's traffic, and <host> did not answer as it in time; it may still be on its way`                                                                                     | 終了コード 3。1 分ほど待ってサイトの `/__upwind/deployment` を開くか、`upwind deploy --prebuilt` を実行してください。再デプロイせずに確認だけを行います。初回デプロイでは新しい `workers.dev` の名前解決に時間がかかることがあります。                                |
 | `the edge's traffic is split (…); a deploy switches from one version that takes all of it`                                                                                                           | ダッシュボードでエッジのトラフィックが分割されています。1 バージョンに 100% を割り当てて再実行してください。                                                                                                                                                          |
 | `the edge's deployment changed while this run checked …; this run switched nothing and put nothing back — run it again`                                                                              | 実行中に別の操作でエッジが変更されました。再実行してください。                                                                                                                                                                                                        |
+| :badge[次のリリース]{tone="next"} `<host> could not be reached: …; trying again` または `the connection to <host> broke off after … MB: …; trying again`                                             | 最長 2 分間は自動で送り直すため、対応は不要です。それでも終了した場合は、VPN やプロキシーも含めてネットワークを確認し、もう一度実行してください。                                                                                                                     |
 | `Cloudflare answered <METHOD> <path> with <status>: …`                                                                                                                                               | Cloudflare がリクエストを拒否しました。403 なら通常はトークンの権限不足です。429 や 5xx が返った読み取りや、安全に繰り返せる書き込みは、すでに最大 5 回試行しています。                                                                                               |
 | `warning: the deployment is live, and older ones were not cleaned up: …; the next deploy tries again`                                                                                                | 対応は不要です。次回デプロイ時に整理します。                                                                                                                                                                                                                          |
 

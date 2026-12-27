@@ -1,6 +1,8 @@
+import { delivered, deployFetch, UndeliveredError } from '../deploy-fetch.ts';
+
 /**
- * Cloudflare's API, as a deploy calls it: `fetch` against `api.cloudflare.com/client/v4`, a token
- * in a header, and the envelope every answer comes in.
+ * Cloudflare's API, as a deploy calls it: requests to `api.cloudflare.com/client/v4`, a token in a
+ * header, and the envelope every answer comes in.
  *
  * Called directly rather than through a CLI of Cloudflare's: neither wrangler, which is to be
  * replaced, nor `cf`, which is in beta and changing, is something a deploy should be pinned to. What
@@ -11,7 +13,8 @@
  * said rather than what status it chose. A request Cloudflare asks to be made again — 429, or a 5xx
  * — is made again, after the `Retry-After` it gave or a growing wait, when making it twice cannot do
  * twice what once would: every read, and a write that names what it writes. A `POST` that creates
- * is made once unless the caller says it may be repeated.
+ * is made once unless the caller says it may be repeated. Whatever a request does, it is made again
+ * where Cloudflare cannot have had all of it (`delivered`).
  */
 
 /** Where the API is; a test points a client somewhere else. */
@@ -19,8 +22,13 @@ export const API_BASE_URL = 'https://api.cloudflare.com/client/v4';
 
 /** How long a read may take, answer included. */
 export const READ_TIMEOUT_MS = 10_000;
-/** How long an upload may take — ten minutes: a Function can be tens of megabytes. */
-export const UPLOAD_TIMEOUT_MS = 600_000;
+/** How long a write may: one given up on too soon may have been made, and nothing says so. */
+export const WRITE_TIMEOUT_MS = 60_000;
+/**
+ * How long an upload may — an hour: a Function can be tens of megabytes, and a connection slow. One
+ * that has stopped is given up long before (`deploy-fetch.ts`).
+ */
+export const UPLOAD_TIMEOUT_MS = 3_600_000;
 
 const MAX_ATTEMPTS = 5;
 const FIRST_WAIT_MS = 1000;
@@ -96,6 +104,11 @@ export interface RequestOptions {
   readonly timeoutMs?: number | undefined;
   /** Whether making the request twice does no more than making it once; only reads are, unless said. */
   readonly repeatable?: boolean | undefined;
+  /**
+   * Whether what it writes is one deployment's alone, as a Function is. Then it is as repeatable under
+   * the project's lock (`project-lock.ts`), where no other write is.
+   */
+  readonly staged?: boolean | undefined;
 }
 
 export interface CloudflareClientOptions {
@@ -105,6 +118,7 @@ export interface CloudflareClientOptions {
   readonly baseUrl?: string | undefined;
   /** What a retry waits with; a test makes it instant. */
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+  readonly now?: (() => number) | undefined;
   readonly random?: (() => number) | undefined;
 }
 
@@ -187,6 +201,17 @@ function describe(
   return said === '' ? answered : `${answered}: ${said}`;
 }
 
+/**
+ * What a request came to that ended with no answer: not made where Cloudflare never had all of it
+ * (`UndeliveredError`), unless an attempt before that one may have been.
+ */
+function unanswered(what: string, error: unknown, earlier: number | undefined): Error {
+  const why = `${what} failed: ${error instanceof Error ? error.message : String(error)}`;
+  return earlier === undefined && error instanceof UndeliveredError
+    ? new UndeliveredError(why, { cause: error })
+    : new CloudflareApiError(why, { cause: error, status: 0, codes: [] });
+}
+
 async function envelopeOf(response: Response): Promise<Envelope | undefined> {
   try {
     const parsed: unknown = await response.json();
@@ -198,10 +223,11 @@ async function envelopeOf(response: Response): Promise<Envelope | undefined> {
 
 export function createCloudflareClient(options: CloudflareClientOptions): CloudflareClient {
   const base = options.baseUrl ?? API_BASE_URL;
-  const send = options.fetch ?? fetch;
+  const send = options.fetch ?? deployFetch;
   const sleep = options.sleep ?? waitFor;
   const random = options.random ?? Math.random;
-  const { apiToken } = options;
+  const { apiToken, now } = options;
+  const patience = { sleep, now };
 
   /**
    * The token for an attempt about to be made. A failure to give one ends the request there: as one
@@ -255,7 +281,9 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
     request: RequestOptions,
   ): Promise<Response> {
     const { body, type } = bodyOf(request.body);
-    const repeatable = request.repeatable ?? (method === 'GET' || method === 'HEAD');
+    const reads = method === 'GET' || method === 'HEAD';
+    const repeatable = request.repeatable ?? reads;
+    const timeoutMs = request.timeoutMs ?? (reads ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
     // What the attempt before this one came to: its status, or 0 where it got no answer.
     let earlier: number | undefined;
     for (let attempt = 1; ; attempt += 1) {
@@ -266,22 +294,23 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
       }
       let response: Response;
       try {
-        response = await send(urlOf(base, path, request.query), {
-          method,
-          headers,
-          body: body ?? null,
-          signal: AbortSignal.timeout(request.timeoutMs ?? READ_TIMEOUT_MS),
-        });
+        response = await delivered(() => {
+          return send(urlOf(base, path, request.query), {
+            method,
+            headers,
+            body: body ?? null,
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        }, patience);
       } catch (error) {
-        // A connection that failed, or a deadline that passed: nothing was answered, so a request
-        // that may be made again is.
-        if (!repeatable || attempt >= MAX_ATTEMPTS) {
-          throw new CloudflareApiError(
-            `${method} ${path} did not reach Cloudflare: ${error instanceof Error ? error.message : String(error)}`,
-            { cause: error, status: 0, codes: [] },
-          );
+        const failure = unanswered(`${method} ${path}`, error, earlier);
+        // One that failed on the way, or passed its deadline, is made again where it may be; one that
+        // was not delivered has been already, for as long as it is worth.
+        if (!repeatable || attempt >= MAX_ATTEMPTS || error instanceof UndeliveredError) {
+          throw failure;
         }
         earlier = 0;
+        console.warn(`upwind: ${failure.message}; trying again`);
         await sleep(waitBefore(attempt, undefined));
         continue;
       }
