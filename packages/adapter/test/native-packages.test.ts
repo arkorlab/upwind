@@ -161,6 +161,17 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'returns an `import()` with others, which a `try` does not see fail either',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load(isNative) {
+          try {
+            return isNative ? Promise.all([import('./addon.js'), import('node:path')]) : undefined;
+          } catch { return { hash: () => 1 }; }
+        }`,
+      },
+    ],
+    [
       'says more of the failure of an `import()` than its addon did',
       {
         'node_modules/package/index.js': `export const load = (file) => import(file)
@@ -438,6 +449,16 @@ describe('the packages that need a native addon', () => {
             const [addon] = await Promise.all([import('./addon.js'), import('node:path')]);
             return isNative ? addon : await (isNative ? import('./addon.js') : undefined);
           } catch { return { hash: () => 1 }; }
+        }`,
+      },
+    ],
+    [
+      'returns an `import()` out of a function that is called and awaited in a `try`',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export async function load() {
+          try { return await (() => { return import('./addon.js'); })(); }
+          catch { return { hash: () => 1 }; }
         }`,
       },
     ],

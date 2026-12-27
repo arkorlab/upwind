@@ -10,7 +10,7 @@ import {
   usesIn,
   withRequire,
 } from './dynamic-loads.ts';
-import { FUNCTION_TYPES, pushChildren, type Visit } from './load-visits.ts';
+import { FUNCTION_TYPES, isStatement, pushChildren, type Visit } from './load-visits.ts';
 import { required, stringOf } from './native-ast.ts';
 
 /**
@@ -151,6 +151,19 @@ function rejects(handler: Node): boolean {
   return isMadeThere && handler.body !== null && alwaysThrows(handler.body);
 }
 
+/**
+ * Whether a `return` hands out what `visit` makes, or what that is put in, with nothing awaited on the
+ * way. Not out of a function that is called where it is made: what it returns may be awaited there.
+ */
+function isHandedOut(visit: Visit): boolean {
+  let at = visit;
+  while (at.up !== undefined && at.up.node.type !== 'AwaitExpression' && !isStatement(at.up.node))
+    at = at.up;
+  if (at.up?.node.type !== 'ReturnStatement') return false;
+  while (at.up !== undefined && !FUNCTION_TYPES.has(at.up.node.type)) at = at.up;
+  return at.up === undefined || runsLater(at.up, at.key);
+}
+
 /** Whether nothing catches the failure of the `import()` at `visit`, which is the rejection of a promise. */
 function rejectsUncaught(visit: Visit): boolean {
   let last = visit;
@@ -159,8 +172,7 @@ function rejectsUncaught(visit: Visit): boolean {
     if (handler !== undefined && !rejects(handler)) return false;
     last = at;
   }
-  const isReturned = last.up?.node.type === 'ReturnStatement';
-  return guardAround(last, isReturned ? BY_FINALLY : ANY_END) === undefined;
+  return guardAround(last, isHandedOut(last) ? BY_FINALLY : ANY_END) === undefined;
 }
 
 /** Whether nothing catches the failure of the load at `visit`. */
