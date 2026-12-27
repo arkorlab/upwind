@@ -36,17 +36,23 @@ export function configureBunWorkers(config: BuildConfig, projectDir: string): vo
 const SAID_ENV = 'UPWIND_LOCAL_RESOURCES_SAID';
 
 /**
- * Next.js's own default for `experimental.cpus`, which is always set by the time a config is handed
- * over — so "the project chose this" means "not this".
+ * What Next.js may have filled `experimental.cpus` in with, which is always set by the time a config
+ * is handed over — so "the project chose this" means "none of these".
  *
  * The same expression `defaultConfig` uses (`server/config-shared`), and the same test Next.js makes
  * of it when it decides whether a count is a user override (`getNumberOfWorkers` in `build/index`).
- * Read out of a copy of Next.js it would be an import into internals; written here it is one line
- * that is wrong only if Next.js changes its default, and then the worst of it is a build that leaves
- * the count alone.
+ * It counted the machine's CPUs until 16.5.0, and since then those the build may use, which are fewer
+ * in a container with a limit. Both are taken here, whichever Next.js this is: one of them alone took
+ * the other for the project's choice there, and left the build with a process for each.
+ *
+ * Read out of a copy of Next.js it would be an import into internals; written here it is two lines
+ * that are wrong only if Next.js changes its default again, and then the worst of it is a build that
+ * leaves the count alone.
  */
-function defaultCpus(): number {
-  return Math.max(1, (Number(process.env['CIRCLE_NODE_TOTAL']) || os.cpus().length) - 1);
+function defaultCpus(): number[] {
+  const declared = Number(process.env['CIRCLE_NODE_TOTAL']);
+  const counts = declared ? [declared] : [os.cpus().length, os.availableParallelism()];
+  return counts.map((count) => Math.max(1, count - 1));
 }
 
 /**
@@ -55,20 +61,15 @@ function defaultCpus(): number {
  */
 export function renderInOneProcessForStorage(config: BuildConfig): void {
   if (process.env[UPWIND_LOCAL_RESOURCES_ENV] !== '1') return;
+  const chosen = config.experimental.cpus;
   // Bun threads share a PID, so the local storage owner's PID lock cannot
   // distinguish two renderers. Keep all access in a single worker.
-  if (process.versions['bun'] !== undefined) {
-    config.experimental.cpus = 1;
-    // When one CPU is also Next's default, its memory heuristic can still pick four.
-    config.experimental.memoryBasedWorkersCount = false;
-    return;
-  }
-  const chosen = config.experimental.cpus;
-  if (chosen !== undefined && chosen !== defaultCpus()) return;
+  const threads = process.versions['bun'] !== undefined;
+  if (!threads && chosen !== undefined && !defaultCpus().includes(chosen)) return;
   config.experimental.cpus = 1;
-  if (process.env[SAID_ENV] === '1') {
-    return;
-  }
+  // When one CPU is also Next's default, its memory heuristic can still pick four.
+  config.experimental.memoryBasedWorkersCount = false;
+  if (threads || process.env[SAID_ENV] === '1') return;
   process.env[SAID_ENV] = '1';
   console.log(
     "@stayingupwind/adapter: this build has the project's local storage in it, so its pages are rendered in one process. Set `experimental.cpus` yourself to decide otherwise — a page that reads storage while it prerenders then fails in every process but one.",
