@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { parseDeployRequest } from '../src/deploy/args.ts';
 import type { StaticSiteVersion } from '../src/deploy/cloudflare/static-assets.ts';
 import { runDeploy } from '../src/deploy/command.ts';
+import { takeCredentials } from '../src/deploy/credentials.ts';
 import { COMPATIBILITY_DATE, MAIN_MODULE } from '../src/deploy/uploads.ts';
 import { moduleText, type RunningSite, runStaticSite } from '../test/deploy/workers/static-site.ts';
 import { cliOf, copySources, packAll, succeed } from './check-deploy-build.ts';
@@ -75,13 +76,10 @@ function say(text: string): void {
 
 /** What the installed command says it would make, with nothing to reach an account with. */
 function planOf(dir: string): void {
-  // Without a credential of the machine's own: a dry run needs none.
-  const env = { ...process.env, CLOUDFLARE_API_TOKEN: '', CLOUDFLARE_ACCOUNT_ID: '' };
   const args = [cliOf(dir), 'deploy', dir, '--static-assets', '--dry-run', '--json'];
   const result = spawnSync(process.execPath, args, {
     cwd: dir,
     encoding: 'utf8',
-    env,
     timeout: COMMAND_MS,
   });
   if (result.error !== undefined) {
@@ -295,6 +293,7 @@ async function main(): Promise<void> {
   }
   const out = path.resolve(values.out);
   process.env['NEXT_TELEMETRY_DISABLED'] = '1';
+  takeCredentials();
   await packAll(out);
   const dir = path.join(out, 'site');
   await copySources(FIXTURE, dir);
