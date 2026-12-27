@@ -3,6 +3,7 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { mayHoldDynamicLoad } from './dynamic-load-scan.ts';
 import {
+  callOf,
   chainedFrom,
   inGuardedBlock,
   rejectionHandlerOf,
@@ -10,14 +11,16 @@ import {
   usesIn,
   withRequire,
 } from './dynamic-loads.ts';
-import { FUNCTION_TYPES, isStatement, pushChildren, type Visit } from './load-visits.ts';
-import { required, stringOf } from './native-ast.ts';
+import { FUNCTION_TYPES, pushChildren, type Visit } from './load-visits.ts';
+import { identifier, required, stringOf } from './native-ast.ts';
 
 /**
  * What catches the failure of an operation that a Worker does not have: a `try` around it. Not one
  * whose `catch` throws whatever comes, `kerberos` the same error again and `@parcel/watcher` one that
- * says more: that is a failure too, for whoever loads the package. A failure nobody can tell the end
- * of counts as caught, since a build stops for one that is not.
+ * says more: that is a failure too, for whoever loads the package. That of an `import()` is caught
+ * where its promise goes, by a handler or a `try` around the `await`, and `langsmith` loads `ws` by
+ * one that TypeScript has written as `Promise.resolve().then(() => require('ws'))`. A failure nobody
+ * can tell the end of counts as caught, since a build stops for one that is not.
  */
 
 type Guard = 'ambiguous' | 'plain';
@@ -101,7 +104,7 @@ function mayEnd({ key, up }: Visit, ends: ReadonlySet<End>): boolean {
   return (isCaught && ends.has('catch')) || (isOverruled && ends.has('finally'));
 }
 
-function guardAround(visit: Visit, ends = ANY_END): Guard | undefined {
+function guardAround(visit: Visit, ends: ReadonlySet<End>): Guard | undefined {
   if (ends.has('catch') && inGuardedBlock(visit)) return 'plain';
   for (let at = visit; at.up !== undefined; at = at.up) {
     if (runsLater(at.up, at.key)) break;
@@ -151,35 +154,85 @@ function rejects(handler: Node): boolean {
   return isMadeThere && handler.body !== null && alwaysThrows(handler.body);
 }
 
-/**
- * Whether a `return` hands out what `visit` makes, or what that is put in, with nothing awaited on the
- * way. Not out of a function that is called where it is made: what it returns may be awaited there.
- */
-function isHandedOut(visit: Visit): boolean {
-  let at = visit;
-  while (at.up !== undefined && at.up.node.type !== 'AwaitExpression' && !isStatement(at.up.node))
-    at = at.up;
-  if (at.up?.node.type !== 'ReturnStatement') return false;
-  while (at.up !== undefined && !FUNCTION_TYPES.has(at.up.node.type)) at = at.up;
-  return at.up === undefined || runsLater(at.up, at.key);
+/** The parts of an expression that are its value, or in the list or object that is, each by its field. */
+const VALUES: ReadonlySet<string> = new Set([
+  'ArrayExpression.elements',
+  'AssignmentExpression.right',
+  'ConditionalExpression.alternate',
+  'ConditionalExpression.consequent',
+  'LogicalExpression.right',
+  'ObjectExpression.properties',
+  'Property.value',
+  'SpreadElement.argument',
+]);
+
+/** Whether `call` is one of `Promise.all`, which rejects as soon as one of what it is handed does. */
+function isPromiseAll(call: Node): boolean {
+  if (call.type !== 'CallExpression' || call.callee.type !== 'MemberExpression') return false;
+  const { object, property } = call.callee;
+  return identifier(object, 'Promise') && identifier(property, 'all');
 }
 
-/** Whether nothing catches the failure of the `import()` at `visit`, which is the rejection of a promise. */
-function rejectsUncaught(visit: Visit): boolean {
+/** What has the promise at `visit` for its value, or makes a promise that rejects when that does. */
+function holderOf(visit: Visit): Visit | undefined {
+  const { up, key = '' } = visit;
+  if (up === undefined) return undefined;
+  const isValue = VALUES.has(`${up.node.type}.${key}`);
+  return isValue || (key === 'arguments' && isPromiseAll(up.node)) ? up : chainedFrom(visit);
+}
+
+/**
+ * Where nobody can tell what becomes of a promise: among the arguments of a call, and in what a
+ * method is called on, a list say, whose `map` may give each one in it a handler.
+ */
+const LOST: ReadonlySet<string | undefined> = new Set(['arguments', 'object']);
+
+/**
+ * The last to hold the promise at `visit` in its statement. `undefined` where its rejection may have
+ * been taken by then, by a handler say.
+ */
+function lastHolderOf(visit: Visit): Visit | undefined {
   let last = visit;
-  for (let at = chainedFrom(visit); at !== undefined; at = chainedFrom(at)) {
+  for (let at = holderOf(last); at !== undefined; at = holderOf(last)) {
     const handler = rejectionHandlerOf(at.node);
-    if (handler !== undefined && !rejects(handler)) return false;
+    if (handler !== undefined && !rejects(handler)) return undefined;
     last = at;
   }
-  return guardAround(last, isHandedOut(last) ? BY_FINALLY : ANY_END) === undefined;
+  return LOST.has(last.key) ? undefined : last;
 }
 
-/** Whether nothing catches the failure of the load at `visit`. */
-function isUncaught(visit: Visit): boolean {
-  return visit.node.type === 'ImportExpression'
-    ? rejectsUncaught(visit)
-    : guardAround(visit) === undefined;
+/** Whether what is at `visit` is what a function returns. */
+function isReturned({ up, key }: Visit): boolean {
+  const isBody = up?.node.type === 'ArrowFunctionExpression' && key === 'body';
+  return isBody || up?.node.type === 'ReturnStatement';
+}
+
+/** What a failure is where it has got to: an error, the rejection of the promise there, or either. */
+type Failure = 'either' | 'error' | 'rejection';
+
+/**
+ * Whether nothing catches the `failure` at `visit`: no `try` around it, and nothing the promise is
+ * handed to. That of a function goes on from the call that runs it where it is made, or may: `map`
+ * throws what the function it is handed throws, and `then` makes a promise that rejects with it.
+ */
+function isUncaught(visit: Visit, failure: Failure): boolean {
+  const from = failure === 'error' ? visit : lastHolderOf(visit);
+  if (from === undefined) return false;
+  const isOut = failure === 'rejection' && isReturned(from);
+  for (let at = from; at.up !== undefined; at = at.up) {
+    if (mayEnd(at, isOut ? BY_FINALLY : ANY_END)) return false;
+    if (runsLater(at.up, at.key) || (isOut && FUNCTION_TYPES.has(at.up.node.type))) {
+      const call = callOf(at.up);
+      const next = at.up.key === 'arguments' ? 'either' : 'rejection';
+      return call === undefined || isUncaught(call, next);
+    }
+  }
+  return true;
+}
+
+/** Whether nothing catches the failure of the load at `visit`: an `import()` makes a promise. */
+function failsUncaught(visit: Visit): boolean {
+  return isUncaught(visit, visit.node.type === 'ImportExpression' ? 'rejection' : 'error');
 }
 
 /** The names of the modules that `program` loads with nothing to catch the failure of the load. */
@@ -187,7 +240,7 @@ export function uncaughtLoads(program: Program): string[] {
   const names: string[] = [];
   for (const visit of visitsIn(program)) {
     const name = moduleLoaded(visit.node);
-    if (name !== undefined && isUncaught(visit)) names.push(name);
+    if (name !== undefined && failsUncaught(visit)) names.push(name);
   }
   return names;
 }
@@ -206,7 +259,7 @@ export function failsToLoad(file: string, code: string): boolean | undefined {
   const uses = new Set(usesIn(program).map(({ node }) => node));
   if (uses.size === 0) return undefined;
   for (const visit of visitsIn(program)) {
-    if (uses.has(visit.node) && (KEPT.has(visit.node.type) || isUncaught(visit))) return true;
+    if (uses.has(visit.node) && (KEPT.has(visit.node.type) || failsUncaught(visit))) return true;
   }
   return false;
 }
