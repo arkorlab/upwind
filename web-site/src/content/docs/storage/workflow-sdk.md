@@ -193,7 +193,7 @@ The SDK refuses these by name, before it writes anything:
 These two work in part:
 
 - **Webhooks below a `basePath` or a route prefix.** The SDK leaves the prefix out of `webhook.url`, and that address answers 404. Build it yourself: your site, the prefix, `/.well-known/workflow/v1/webhook/` and `webhook.token`.
-- **webpack.** `upwind build` and `upwind deploy` build with Turbopack. An app that needs [webpack](/docs/concepts/nextjs-support) gets its workflows built too, by `next build`, but `upwind deploy` does not take that build.
+- **webpack.** `next build --webpack` compiles the workflows as well, and nothing starts them: only `upwind build` and `upwind deploy` give a build its World, and both build with Turbopack. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
 
 Nothing falls back to something weaker: no run is ever kept in memory alone.
 

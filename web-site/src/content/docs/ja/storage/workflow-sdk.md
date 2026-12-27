@@ -193,7 +193,7 @@ AI SDK の永続エージェントである [`@ai-sdk/workflow`](https://www.npm
 次の 2 つは一部だけ動きます。
 
 - **`basePath` やルートの接頭辞の下にある Webhook。** SDK は `webhook.url` に接頭辞を入れず、その URL は 404 を返します。サイトの URL、接頭辞、`/.well-known/workflow/v1/webhook/`、`webhook.token` をつないで、自分で組み立ててください。
-- **webpack。** `upwind build` と `upwind deploy` は Turbopack でビルドします。[webpack](/docs/concepts/nextjs-support) が必要なアプリも、`next build` でワークフローごとビルドできます。ただし、`upwind deploy` はそのビルドを受け付けません。
+- **webpack。** `next build --webpack` でもワークフローはコンパイルされますが、開始はできません。ビルドに World を渡すのは `upwind build` と `upwind deploy` だけで、どちらも Turbopack でビルドします。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
 
 耐久性の低い方式に黙って切り替えることはありません。実行をメモリーだけに置くこともありません。
 
