@@ -9,11 +9,12 @@ A project is built many times for each time it is released: for every push to a 
 Make the repeated builds of this Upwind project reuse what the build before them compiled. Follow https://upwind.surf/docs/develop/build-performance.
 
 1. Run the project's `build` script twice with the package manager this project already uses, changing nothing in between, and report how long each took. The second should be several times faster. If it is not, look for what removes `.next/cache` (a `clean` step in the script, a new container for each build) or turns the cache off (`experimental.turbopackFileSystemCacheForBuild: false` in `next.config`), and report it.
-2. Find the CI workflows that run `upwind build` or `upwind deploy`. Where the build is given no secrets, add a step before it that restores and saves `.next/cache/turbopack`, `.next/cache/upwind` and `.next/cache/.tsbuildinfo` of the app, in the app's own directory if this is a monorepo. On GitHub Actions use `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` with the key and `restore-keys` from the page.
-3. Where the build is given a secret, by its step, its job or the whole workflow, leave `.next/cache/turbopack` and `.next/cache/upwind` out of those paths, and tell me which secret it is. What a build is given can end up in what it keeps, and other people may be able to read a CI's cache.
-4. If a workflow already caches the whole of `.next/cache`, narrow it to the same paths, and tell me: the rest holds the data that earlier builds fetched.
-5. Do not cache `.arkor/`, `.next/server` or any environment file, and do not skip type checking or any other step of the build to save time.
-6. Check that the YAML is valid.
+2. Find the CI workflows that run `upwind build` or `upwind deploy`. Where the build is given no secrets and is not deployed, add a step before it that restores and saves `.next/cache/turbopack`, `.next/cache/upwind` and `.next/cache/.tsbuildinfo` of the app, in the app's own directory if this is a monorepo. On GitHub Actions use `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` with the key and `restore-keys` from the page.
+3. Where the build is deployed, by that workflow or by a later one that takes its `.arkor/`, add a step that only restores the same paths, `actions/cache/restore` at the same commit, and save nothing: the keys that build made would be in the cache. If every workflow deploys what it builds, tell me that nothing saves a cache yet.
+4. Where the build is given a secret, by its step, its job or the whole workflow, leave `.next/cache/turbopack` and `.next/cache/upwind` out of what is saved, and tell me which secret it is. What a build is given can end up in what it keeps, and other people may be able to read a CI's cache.
+5. If a workflow already caches the whole of `.next/cache`, narrow it to the same paths, and tell me: the rest holds the data that earlier builds fetched, and the keys they made.
+6. Do not cache `.arkor/`, `.next/server` or any environment file, and do not skip type checking or any other step of the build to save time.
+7. Check that the YAML is valid.
 
 Do not change application code or `next.config`. Report the files you changed, the secrets you found, by name and never by value, and the times of the two builds.
 :::
@@ -36,7 +37,7 @@ Nothing else is carried over. Every build checks the types, prerenders the pages
 
 - its text, or the text of its source map where the Function carries maps;
 - which packages it can import: one it asks for was installed, or removed (a package's own code is read by every build);
-- what the build compiles it for: the Function's kind, the WebAssembly your app imports, the module that holds the OpenTelemetry API;
+- what the build compiles it for: the Function's kind, the WebAssembly it carries, the module that holds the OpenTelemetry API;
 - the version of Upwind, of its bundler or of Node.js.
 
 A file that loads a native addon is compiled by every build, because what it becomes depends on the binaries beside it.
@@ -49,7 +50,7 @@ Upwind's part is about as large as your server code: 15 MiB for the 13 MiB appli
 
 ## Keep it between CI runs
 
-A CI job starts without `.next/cache`, and so compiles the whole application for every push. Restore what the last job compiled before the build, and save what this one did after it. Do so where the build is given no secrets, for the reason [below](#who-may-read-and-write-it). On GitHub Actions one step does both:
+A CI job starts without `.next/cache`, and so compiles the whole application for every push. Restore what the last job compiled before the build, and save what this one did after it. Save only where the build is given no secrets and is not deployed, for the reasons [below](#who-may-read-and-write-it). The job that checks your pull requests and your main branch is the place for it. On GitHub Actions one step does both:
 
 ```yaml title=".github/workflows/build.yaml (step, before the build)"
 - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -66,17 +67,19 @@ A CI job starts without `.next/cache`, and so compiles the whole application for
 - **No hash of the lockfile or the source.** Next.js and Upwind each know what an entry was compiled from, and compile what has changed. A key that changes with the lockfile only throws the rest away.
 - **In a monorepo**, write the paths from the repository's root: `apps/web/.next/cache/turbopack`.
 - **The cache costs room.** The application measured below saves 52 MiB for each commit, nearly all of it Turbopack's. GitHub keeps 10 GB for a repository by default, and deletes what was used longest ago. To save on your main branch alone, and only restore in pull requests, use `actions/cache/restore` and `actions/cache/save`.
-- **In a workflow that deploys**, restore and do not save. The build that is deployed has keys of its own, for Draft Mode and Server Actions, and what it keeps is better not shared.
+- **Where the build is deployed**, restore what that job saved and save nothing: use `actions/cache/restore` in place of `actions/cache`, with the same `path`, `key` and `restore-keys`.
 
 On another CI, restore and save the same three paths.
 
 ### Why not the whole of `.next/cache`
 
-Next.js's own recipe restores all of it, `fetch-cache/` too: what `fetch` returned while pages were prerendered, where the page asks for it to be cached. A build that restores it can publish old data. With Next.js 16.5.3, a page that reads `fetch(url, { cache: 'force-cache' })` was prerendered with the answer the build before had been given, after the server had begun to give another.
+Next.js's own recipe restores all of it, `fetch-cache/` too: what `fetch` returned while pages were prerendered, where the page asks for it to be cached. A build that restores it can publish old data. With Next.js 16.5.3, a page that reads `fetch(url, { cache: 'force-cache' })` was prerendered with the answer the build before had been given, after the server had begun to give another. The rest also holds the keys that the [next section](#who-may-read-and-write-it) is about.
 
 ### Who may read and write it
 
 **Give no secrets to a build that saves its cache.** What a build is given can end up in what Next.js keeps, and a CI lets others read it: on GitHub, [a pull request can restore the caches of the branch it is opened against](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache), from a fork too. The build job of [Deploy from CI](/docs/deploy/ci#build-without-credentials-deploy-with-them) is given none, and the job that holds them builds nothing.
+
+**Do not save the cache of a build that is deployed.** A build makes keys of its own, for Draft Mode and Server Actions, and what it keeps can hold them. Whoever has the keys of a deployment can see its drafts, and can read and forge the values that Next.js encrypts for its Server Actions. A build that restores these three paths makes new keys, and writes none of the old ones into its output.
 
 **If your build needs a secret**, as one that reads a database while it prerenders does, leave `.next/cache/turbopack` and `.next/cache/upwind` out of the paths. Upwind's part holds your compiled server code, and with it every value that the build writes into that code, as `env` and `compiler.defineServer` in `next.config` have it do. Keep that part only if you are sure that no secret is among them.
 
