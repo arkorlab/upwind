@@ -4,7 +4,6 @@ import path from 'node:path';
 import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
 
 import type { BuildConfig } from './build-config.ts';
-import { orDefault } from './collect.ts';
 
 /**
  * What the adapter knows of a build that the command which runs it does not, for what `upwind build`
@@ -40,8 +39,7 @@ function cachesIn(distDir: string): string[] {
  * Notes what a build has to start from, as it begins: the caches that are there of Turbopack's, where
  * it reads one. Turned off, or by its default before Next.js 16.3, it does not, whatever is there.
  */
-export function noteStart(config: BuildConfig, projectDir: string): void {
-  const distDir = path.resolve(projectDir, orDefault(config.distDir, '.next'));
+export function noteStart(config: BuildConfig, distDir: string): void {
   const { turbopackFileSystemCacheForBuild: cached } = config.experimental;
   note({ distDir, ...(cached === true && { caches: cachesIn(distDir) }) });
 }

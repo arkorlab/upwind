@@ -95,18 +95,20 @@ export function configureBuildSourceMaps(config: BuildConfig, sourceMaps: Source
 }
 
 /**
- * Refuse a `distDir` in the served `public/` (`refusePublicDistDir`) before the build empties the
- * directory and writes to it. Not a static export's, which is where the finished site goes: its
- * build is written to `.next`.
+ * Where Next.js writes this build. The `distDir` of a static export is where the finished site goes,
+ * and its build is in `.next`, whatever that says.
  */
-export function refusePublicBuild(config: BuildConfig, projectDir: string): void {
-  if (config.output !== 'export') {
-    refusePublicDistDir(projectDir, orDefault(config.distDir, '.next'));
-  }
+function buildDirOf(config: BuildConfig, projectDir: string): string {
+  const distDir = config.output === 'export' ? undefined : config.distDir;
+  return path.resolve(projectDir, orDefault(distDir, '.next'));
 }
 
-/** What comes before everything else of a production build. */
+/**
+ * What comes before everything else of a production build. A build in the served `public/` is refused
+ * before it empties the directory and writes to it.
+ */
 export function beginBuild(config: BuildConfig, projectDir: string): void {
-  refusePublicBuild(config, projectDir);
-  noteStart(config, projectDir);
+  const distDir = buildDirOf(config, projectDir);
+  refusePublicDistDir(projectDir, distDir);
+  noteStart(config, distDir);
 }

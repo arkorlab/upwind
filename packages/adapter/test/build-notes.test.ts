@@ -5,8 +5,8 @@ import path from 'node:path';
 import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BuildConfig } from '../src/build-config.ts';
-import { countServerFile, noteServerFiles, noteStart } from '../src/build-notes.ts';
+import { beginBuild, type BuildConfig } from '../src/build-config.ts';
+import { countServerFile, noteServerFiles } from '../src/build-notes.ts';
 
 describe('what the adapter tells the command that runs a build', () => {
   const work = { dir: '' };
@@ -31,17 +31,23 @@ describe('what the adapter tells the command that runs a build', () => {
     const cache = path.join('cache', 'turbopack', 'v16.5.3-975316f4');
     const distDir = path.join(work.dir, '.next');
     const experimental = { turbopackFileSystemCacheForBuild: true };
-    noteStart({ distDir: 'out/next', experimental } as BuildConfig, work.dir);
+    beginBuild({ distDir: 'out/next', experimental } as BuildConfig, work.dir);
     await mkdir(path.join(distDir, cache), { recursive: true });
-    noteStart({ experimental } as BuildConfig, work.dir);
+    beginBuild({ experimental } as BuildConfig, work.dir);
     // As before Next.js 16.3, or where the application turned it off.
-    noteStart({ experimental: {} } as BuildConfig, work.dir);
+    beginBuild({ experimental: {} } as BuildConfig, work.dir);
 
     await expect(notes()).resolves.toStrictEqual([
       { distDir: path.join(work.dir, 'out', 'next'), caches: [] },
       { distDir, caches: [cache] },
       { distDir },
     ]);
+  });
+
+  it('is not where a static export puts the finished site', async () => {
+    beginBuild({ output: 'export', distDir: 'site', experimental: {} } as BuildConfig, work.dir);
+
+    await expect(notes()).resolves.toStrictEqual([{ distDir: path.join(work.dir, '.next') }]);
   });
 
   it('is how many of the server files it compiled, each counted once', async () => {
