@@ -522,13 +522,16 @@ describe('databasePoolsPlugin', () => {
   });
 });
 
-describe('a driver whose earlier releases have their files elsewhere', () => {
+describe('a file of a driver that no suite has installed', () => {
   it.each([
+    // Where the earlier releases of these have it.
     ['mariadb', 'lib/pool.js', 'scopedMariadbPool'],
+    ['nodemailer', 'lib/mailer/index.js', 'lastingMailer'],
     ['nodemailer', 'lib/smtp-pool/index.js', 'scopedMailPool'],
+    ['sequelize', 'lib/dialects/abstract/connection-manager.js', 'lastingConnections'],
     ['undici', 'lib/client.js', 'fetchingUndiciClient'],
     ['undici', 'lib/fetch/index.js', 'observedStream'],
-  ])('is served as the present one is: %s/%s', async (name, file, scoped) => {
+  ])('is changed as it is loaded: %s/%s', async (name, file, scoped) => {
     const directory = `node_modules/${name}`;
     const code = await bundled({
       [`${directory}/package.json`]: JSON.stringify({ name }),

@@ -33,6 +33,7 @@ const servedMariadb: Change = (code, scope) => {
 };
 
 const servedMailPool = serving(MODULE_EXPORTS, 'scopedMailPool');
+const lastingMailer = serving(MODULE_EXPORTS, 'lastingMailer');
 
 /**
  * Prisma's client for Workers (`runtime = "workerd"`) gathers the queries of a transaction, and
@@ -81,11 +82,18 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ],
   ['mysql2/lib/pool.js', serving(MODULE_EXPORTS, 'scopedMysqlPool')],
   // As it is imported and required since release 10, and before.
+  ['nodemailer/dist/cjs/mailer/index.js', lastingMailer],
   ['nodemailer/dist/cjs/smtp-pool/index.js', servedMailPool],
+  ['nodemailer/dist/esm/mailer/index.js', servingDefault('Mail', 'lastingMailer')],
   ['nodemailer/dist/esm/smtp-pool/index.js', servingDefault('SMTPPool', 'scopedMailPool')],
+  ['nodemailer/lib/mailer/index.js', lastingMailer],
   ['nodemailer/lib/smtp-pool/index.js', servedMailPool],
   ['pg-cloudflare/dist/index.js', serving('exports.CloudflareSocket', 'scopedCloudflareSocket')],
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
+  [
+    'sequelize/lib/dialects/abstract/connection-manager.js',
+    serving(MODULE_EXPORTS, 'lastingConnections'),
+  ],
   // undici's client and its `fetch` have been elsewhere since release 6.
   ['undici/lib/client.js', servedUndiciClient('./core')],
   ['undici/lib/core/connect.js', serving(MODULE_EXPORTS, 'knownConnectors')],
@@ -100,8 +108,9 @@ const PRISMA_CLIENT =
 
 /** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
-  /[\\/](?:built|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
+  /[\\/]abstract[\\/]connection-manager\.js$/u,
   /[\\/]lib[\\/](?:core[\\/]connect|(?:dispatcher[\\/])?client|(?:web[\\/])?fetch[\\/]index)\.js$/u,
   PRISMA_CLIENT,
 ] as const;

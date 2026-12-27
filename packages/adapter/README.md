@@ -918,6 +918,15 @@ function that asks for the request's client when it is called, since postgres.js
 as closures over the client they belong to, and constructs what that client's is, so a class hung on
 it (`sql.PostgresError`) is still one to `new` and to extend.
 
+A request lasts until what it has begun with its client is done (`per-request.ts`). In Node.js an
+answer ends none of it: a row that is being written is written, and a client that is connecting is
+connected for the requests after it. On workerd both would end with the request, and a promise of
+either that the application keeps at module scope (`const ready = client.connect()`) would never
+settle: every later request failed with "This promise was created by a request that has since ended,
+so it can never settle". So once a request is answered, or its visitor has left, the runtime looks at
+its client, and keeps the request going (`waitUntil`, for the 30 seconds Workers allow) while a
+connection of it is in use or being made. A request whose client is idle by then ends at once.
+
 postgres.js 4 keeps what it learns of the database's types in each client. The requests' clients
 share one set of them, made with the `Types` of the module next to its Workers build: it takes over
 the parsers an ORM sets on the application's client, and the first request that needs the database's
@@ -991,6 +1000,10 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `sequelize-pool` | `Pool`, where Sequelize keeps its connections to any database                | `sequelize-pools.ts` |
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
+A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
+it, and until Sequelize has the connection it asks for: it learns a server's version first, on a
+connection that is in no pool, and keeps the answer for every request.
+
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
 does `postgres`; the rest are on Next.js's own list. Two more things are changed as they are loaded:
 
@@ -1021,8 +1034,9 @@ date a Function is built for, and `app.cjs` is CommonJS. There `workersModulesPl
 for it instead, which postgres.js 4 makes its sockets with.
 
 `test/database-clients.test.ts` and `test/mail-pools.test.ts` run each package in workerd against a
-server of its protocol in the test process, for requests in turn and at once, and
-`test/silent-servers.test.ts` against one that says nothing.
+server of its protocol in the test process, for requests in turn and at once,
+`test/unfinished-work.test.ts` for requests that are answered before their clients are done, and
+`test/silent-servers.test.ts` against a server that says nothing.
 
 ## MCP route handlers
 

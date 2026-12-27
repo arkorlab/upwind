@@ -24,6 +24,13 @@ function mysqlPool(RealPool: InstanceClass, own: Instance): Instance {
   return pool;
 }
 
+/** Whether a pool has a connection in use, or waited for. */
+function isInUse(pool: Instance): boolean {
+  const lengthOf = (name: string): number => (pool[name] as { readonly length: number }).length;
+  const inUse = lengthOf('_allConnections') - lengthOf('_freeConnections');
+  return inUse > 0 || lengthOf('_connectionQueue') > 0;
+}
+
 /**
  * `mysql2`'s `Pool`, which an application on MySQL creates once, at module scope, itself or for
  * Drizzle, Kysely and TypeORM to drive: served one per request (`database-pools.ts`, which says
@@ -40,7 +47,7 @@ export function scopedMysqlPool(RealPool: InstanceClass): InstanceClass {
       super(...args);
       serve(
         this,
-        perRequest<Instance>(this, () => mysqlPool(RealPool, this)),
+        perRequest<Instance>(this, () => mysqlPool(RealPool, this), isInUse),
       );
     }
   };

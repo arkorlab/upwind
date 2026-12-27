@@ -52,6 +52,7 @@ Drizzle, Kysely and TypeORM work wherever the driver beneath them does. :badge[N
 On Workers a connection belongs to the request that opened it. So in a Function built for Cloudflare, a client made at module scope serves each request over connections of that request's own, opened with the options your code gave. To your code it stays one client.
 
 - **Everything a request does shares its connections:** its queries, its transactions and the work `after()` runs. They close when the request is done.
+- **What a request has begun, it finishes.** :badge[Next release]{tone="next"} A row still being written as your code answers is written, and a client still connecting is connected for the requests after it, as on Node.js. Workers allow 30 seconds for that.
 - **A pool's size is for one request.** Five connections are plenty. Where the database limits how many it takes in all, go through its connection pooler or [Hyperdrive](#hyperdrive).
 - **Open the rest inside the request**, and close it there: a single connection, such as a `Client` of `pg` or `mysql.createConnection()`, and what `createCluster()` and `createSentinel()` of `redis` make.
 - **Leave the drivers out of `transpilePackages`.** The build adds them to `serverExternalPackages`, which is how it finds them.
