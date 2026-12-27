@@ -1,0 +1,11 @@
+test/e2e/hello-world/hello-world.test.ts
+test/e2e/app-dir/hello-world/hello-world.test.ts
+test/e2e/app-dir/app-simple-routes/app-simple-routes.test.ts
+test/e2e/app-dir/use-params/use-params.test.ts
+test/e2e/app-dir/static-fallback-csp-nonce/static-fallback-csp-nonce.test.ts
+test/e2e/basepath/query-hash.test.ts
+test/e2e/basepath/redirect-and-rewrite.test.ts
+test/e2e/basepath/trailing-slash.test.ts
+test/e2e/middleware-static-files/index.test.ts
+test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts
+test/e2e/app-dir/inject-instrumentation/inject-instrumentation.test.ts

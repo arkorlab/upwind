@@ -1,0 +1,7 @@
+diff --git a/tools/deploy-tests/src/account/vinext.ts b/tools/deploy-tests/src/account/vinext.ts
+index f14edb37..cb16df50 100644
+--- a/tools/deploy-tests/src/account/vinext.ts
++++ b/tools/deploy-tests/src/account/vinext.ts
+@@ -125 +125 @@ async function build(
+-      '--cdn-cache=data-cache',
++      '--cdn-cache=static-assets',

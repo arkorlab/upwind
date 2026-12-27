@@ -1,0 +1,502 @@
+{
+  "common_exclusions": 65,
+  "manifest_excluded_files": 25,
+  "manifest_named": {
+    "failed": {
+      "absent": 2,
+      "pending": 16
+    },
+    "flakey": {
+      "absent": 5,
+      "pending": 28
+    }
+  },
+  "populations": {
+    "active": {
+      "distinct_full_names": 4615,
+      "pairs_by_multiplicity": {
+        "1": 4885,
+        "2": 7,
+        "6": 1
+      },
+      "rows": 4905,
+      "suite_name_pairs": 4893
+    },
+    "pending": {
+      "distinct_full_names": 5569,
+      "pairs_by_multiplicity": {
+        "1": 5800,
+        "2": 13,
+        "3": 109,
+        "4": 2
+      },
+      "rows": 6161,
+      "suite_name_pairs": 5924
+    },
+    "registered": {
+      "distinct_full_names": 10161,
+      "pairs_by_multiplicity": {
+        "1": 10685,
+        "2": 20,
+        "3": 109,
+        "4": 2,
+        "6": 1
+      },
+      "rows": 11066,
+      "suite_name_pairs": 10817
+    }
+  },
+  "raw_patterns": {
+    "failed/failed/failed/failed": 116,
+    "failed/failed/passed/failed": 5,
+    "failed/passed/failed/failed": 8,
+    "passed/failed/failed/passed": 412,
+    "passed/failed/passed/passed": 659,
+    "passed/passed/failed/failed": 1,
+    "passed/passed/failed/passed": 698,
+    "passed/passed/passed/passed": 3006
+  },
+  "repeated_active_pairs": [
+    [
+      "test/e2e/app-dir/app/index.test.ts",
+      "app dir - basic should match redirects in pages correctly $path",
+      6
+    ],
+    [
+      "test/e2e/app-dir/hooks/hooks.test.ts",
+      "app dir - hooks from pages should have the correct hooks at /adapter-hooks/1",
+      2
+    ],
+    [
+      "test/e2e/app-dir/hooks/hooks.test.ts",
+      "app dir - hooks from pages should have the correct hooks at /adapter-hooks/1/account",
+      2
+    ],
+    [
+      "test/e2e/app-dir/hooks/hooks.test.ts",
+      "app dir - hooks from pages should have the correct hooks at /adapter-hooks/2",
+      2
+    ],
+    [
+      "test/e2e/app-dir/hooks/hooks.test.ts",
+      "app dir - hooks from pages should have the correct hooks at /adapter-hooks/static",
+      2
+    ],
+    [
+      "test/e2e/app-dir/scss/unused/unused.test.ts",
+      "unused scss Body is not hidden when unused ($dependencies) should have body visible",
+      2
+    ],
+    [
+      "test/e2e/middleware-custom-matchers-basepath/test/index.test.ts",
+      "Middleware custom matchers basePath should not match",
+      2
+    ],
+    [
+      "test/e2e/middleware-dynamic-basepath-matcher/test/index.test.ts",
+      "Middleware custom matchers basePath should not match",
+      2
+    ]
+  ],
+  "runs": {
+    "older_upwind": {
+      "excluded_only_outside_reference": [
+        [
+          "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+          "image-optimizer-sanitize-exif does not invent orientation from a truncated value array",
+          1
+        ]
+      ],
+      "exits": {
+        "0": 48,
+        "1": 16
+      },
+      "fixed_mask": {
+        "intersection": {
+          "deploy-gate": 10,
+          "environment": 11,
+          "passed": 4775,
+          "upstream": 1,
+          "vercel": 43
+        },
+        "union": {
+          "deploy-gate": 10,
+          "passed": 4775
+        },
+        "upwind": {
+          "deploy-gate": 10,
+          "environment": 1,
+          "passed": 4775
+        }
+      },
+      "logs": {
+        "complete_jest_reports": 15,
+        "failed": 19,
+        "finished": 1269,
+        "install_retry_messages": 0,
+        "invocations": {
+          "1": 111
+        },
+        "jest_report_starts": 19,
+        "retry_reasons": 0,
+        "shards": 64,
+        "starts": 1288,
+        "truncated_exif_ms": 5002,
+        "visible_force_gate_warnings": {},
+        "visible_retry_messages": 1181
+      },
+      "raw": {
+        "failed": 130,
+        "passed": 4775,
+        "pending": 6161
+      },
+      "raw_to_historical": {
+        "failed -> deploy-gate": 10,
+        "failed -> environment": 19,
+        "failed -> upstream": 1,
+        "failed -> vercel": 100,
+        "passed -> passed": 4775
+      },
+      "run": 51758240320,
+      "set_digests": {
+        "active": "81415f60352a86ecb4bbaa7d91014a47dbed8c901965a47ed2a0ba1c7665bda8",
+        "pending": "86bf20f6306ccf1d9e66f1a9cfd04d1c25386f6facc33ca4aca1aa124dc2cec8",
+        "registered": "38686dc10ceaac9a23166651ae322ad1948b1efdccece0eee2394b8163df4de9"
+      },
+      "special": {
+        "expected-failure": 4,
+        "forced-pass": 28,
+        "placeholder": 51,
+        "unexpected-pass": 10
+      },
+      "stopped": {},
+      "suites": {
+        "failed": 19,
+        "focused": 94,
+        "passed": 853,
+        "skipped": 322
+      },
+      "upwind_excluded_failure_reasons": {},
+      "upwind_excluded_here": {
+        "environment": 18,
+        "upstream": 1,
+        "vercel": 100
+      },
+      "verdict": {
+        "deploy-gate": 10,
+        "environment": 19,
+        "passed": 4775,
+        "pending": 6161,
+        "upstream": 1,
+        "vercel": 100
+      },
+      "watchdog": []
+    },
+    "opennext": {
+      "excluded_only_outside_reference": [],
+      "exits": {
+        "0": 1,
+        "1": 63
+      },
+      "fixed_mask": {
+        "intersection": {
+          "deploy-gate": 6,
+          "failed": 1109,
+          "passed": 3709,
+          "vercel": 16
+        },
+        "union": {
+          "deploy-gate": 6,
+          "failed": 1075,
+          "passed": 3704
+        },
+        "upwind": {
+          "deploy-gate": 6,
+          "failed": 1075,
+          "passed": 3705
+        }
+      },
+      "logs": {
+        "complete_jest_reports": 129,
+        "failed": 210,
+        "finished": 1078,
+        "install_retry_messages": 0,
+        "invocations": {
+          "1": 762
+        },
+        "jest_report_starts": 210,
+        "retry_reasons": 0,
+        "shards": 64,
+        "starts": 1288,
+        "truncated_exif_ms": 47,
+        "visible_force_gate_warnings": {
+          "prod && cacheComponents": 13,
+          "start && partialPrefetchingGlobal": 2
+        },
+        "visible_retry_messages": 1437
+      },
+      "raw": {
+        "failed": 1192,
+        "passed": 3713,
+        "pending": 6161
+      },
+      "raw_to_historical": {
+        "failed -> deploy-gate": 6,
+        "failed -> environment": 8,
+        "failed -> failed": 1105,
+        "failed -> vercel": 73,
+        "passed -> failed": 4,
+        "passed -> passed": 3709
+      },
+      "run": 51734164043,
+      "set_digests": {
+        "active": "81415f60352a86ecb4bbaa7d91014a47dbed8c901965a47ed2a0ba1c7665bda8",
+        "pending": "86bf20f6306ccf1d9e66f1a9cfd04d1c25386f6facc33ca4aca1aa124dc2cec8",
+        "registered": "38686dc10ceaac9a23166651ae322ad1948b1efdccece0eee2394b8163df4de9"
+      },
+      "special": {
+        "expected-failure": 7,
+        "forced-pass": 28,
+        "placeholder": 51,
+        "unexpected-pass": 7
+      },
+      "stopped": {
+        "build": 108
+      },
+      "suites": {
+        "failed": 210,
+        "focused": 63,
+        "passed": 693,
+        "skipped": 322
+      },
+      "upwind_excluded_failure_reasons": {
+        "reviewed (compression-at-cloudflares-edge)": 5,
+        "reviewed (native-addons-on-cloudflare)": 2,
+        "reviewed (runtime-logs-read-with-vercels-cli)": 6,
+        "reviewed (svg-rejection-by-the-image-optimizer)": 2,
+        "reviewed (x-vercel-cache)": 19
+      },
+      "upwind_excluded_here": {
+        "environment": 8,
+        "failed": 34,
+        "passed": 4,
+        "vercel": 73
+      },
+      "verdict": {
+        "deploy-gate": 6,
+        "environment": 8,
+        "failed": 1109,
+        "passed": 3709,
+        "pending": 6161,
+        "vercel": 73
+      },
+      "watchdog": []
+    },
+    "upwind": {
+      "excluded_only_outside_reference": [],
+      "exits": {
+        "0": 47,
+        "1": 17
+      },
+      "fixed_mask": {
+        "intersection": {
+          "deploy-gate": 10,
+          "environment": 10,
+          "passed": 4776,
+          "upstream": 1,
+          "vercel": 43
+        },
+        "union": {
+          "deploy-gate": 10,
+          "passed": 4775
+        },
+        "upwind": {
+          "deploy-gate": 10,
+          "passed": 4776
+        }
+      },
+      "logs": {
+        "complete_jest_reports": 16,
+        "failed": 20,
+        "finished": 1268,
+        "install_retry_messages": 0,
+        "invocations": {
+          "1": 112
+        },
+        "jest_report_starts": 20,
+        "retry_reasons": 0,
+        "shards": 64,
+        "starts": 1288,
+        "truncated_exif_ms": 1817,
+        "visible_force_gate_warnings": {},
+        "visible_retry_messages": 1187
+      },
+      "raw": {
+        "failed": 129,
+        "passed": 4776,
+        "pending": 6161
+      },
+      "raw_to_historical": {
+        "failed -> deploy-gate": 10,
+        "failed -> environment": 18,
+        "failed -> upstream": 1,
+        "failed -> vercel": 100,
+        "passed -> passed": 4776
+      },
+      "run": 51968340983,
+      "set_digests": {
+        "active": "81415f60352a86ecb4bbaa7d91014a47dbed8c901965a47ed2a0ba1c7665bda8",
+        "pending": "86bf20f6306ccf1d9e66f1a9cfd04d1c25386f6facc33ca4aca1aa124dc2cec8",
+        "registered": "38686dc10ceaac9a23166651ae322ad1948b1efdccece0eee2394b8163df4de9"
+      },
+      "special": {
+        "expected-failure": 4,
+        "forced-pass": 28,
+        "placeholder": 51,
+        "unexpected-pass": 10
+      },
+      "stopped": {},
+      "suites": {
+        "failed": 19,
+        "focused": 94,
+        "passed": 853,
+        "skipped": 322
+      },
+      "upwind_excluded_failure_reasons": {},
+      "upwind_excluded_here": {
+        "environment": 18,
+        "upstream": 1,
+        "vercel": 100
+      },
+      "verdict": {
+        "deploy-gate": 10,
+        "environment": 18,
+        "passed": 4776,
+        "pending": 6161,
+        "upstream": 1,
+        "vercel": 100
+      },
+      "watchdog": [
+        "test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts"
+      ]
+    },
+    "vinext": {
+      "excluded_only_outside_reference": [
+        [
+          "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+          "image-optimizer-sanitize-exif does not invent orientation from a truncated value array",
+          1
+        ]
+      ],
+      "exits": {
+        "1": 64
+      },
+      "fixed_mask": {
+        "intersection": {
+          "deploy-gate": 7,
+          "environment": 7,
+          "failed": 1147,
+          "passed": 3667,
+          "vercel": 12
+        },
+        "union": {
+          "deploy-gate": 7,
+          "failed": 1113,
+          "passed": 3665
+        },
+        "upwind": {
+          "deploy-gate": 7,
+          "environment": 1,
+          "failed": 1113,
+          "passed": 3665
+        }
+      },
+      "logs": {
+        "complete_jest_reports": 235,
+        "failed": 335,
+        "finished": 953,
+        "install_retry_messages": 0,
+        "invocations": {
+          "1": 1065
+        },
+        "jest_report_starts": 335,
+        "retry_reasons": 0,
+        "shards": 64,
+        "starts": 1288,
+        "truncated_exif_ms": 5002,
+        "visible_force_gate_warnings": {
+          "prod && cacheComponents": 13,
+          "start && partialPrefetchingGlobal": 2
+        },
+        "visible_retry_messages": 2015
+      },
+      "raw": {
+        "failed": 1235,
+        "passed": 3670,
+        "pending": 6161
+      },
+      "raw_to_historical": {
+        "failed -> deploy-gate": 7,
+        "failed -> environment": 15,
+        "failed -> failed": 1144,
+        "failed -> vercel": 69,
+        "passed -> failed": 3,
+        "passed -> passed": 3667
+      },
+      "run": 51748103096,
+      "set_digests": {
+        "active": "81415f60352a86ecb4bbaa7d91014a47dbed8c901965a47ed2a0ba1c7665bda8",
+        "pending": "86bf20f6306ccf1d9e66f1a9cfd04d1c25386f6facc33ca4aca1aa124dc2cec8",
+        "registered": "38686dc10ceaac9a23166651ae322ad1948b1efdccece0eee2394b8163df4de9"
+      },
+      "special": {
+        "expected-failure": 5,
+        "forced-pass": 28,
+        "indeterminate": 3,
+        "placeholder": 49,
+        "unexpected-pass": 8
+      },
+      "stopped": {
+        "build": 37,
+        "deploy": 2
+      },
+      "suites": {
+        "failed": 335,
+        "focused": 46,
+        "passed": 585,
+        "skipped": 322
+      },
+      "upwind_excluded_failure_reasons": {
+        "reviewed (instrumentation-in-one-global)": 3,
+        "reviewed (native-addons-on-cloudflare)": 4,
+        "reviewed (prefetches-under-a-wildcard-bot-list)": 1,
+        "reviewed (svg-rejection-by-the-image-optimizer)": 1,
+        "reviewed (x-vercel-cache)": 25
+      },
+      "upwind_excluded_here": {
+        "environment": 14,
+        "failed": 34,
+        "passed": 2,
+        "vercel": 69
+      },
+      "verdict": {
+        "deploy-gate": 7,
+        "environment": 15,
+        "failed": 1147,
+        "passed": 3667,
+        "pending": 6161,
+        "vercel": 69
+      },
+      "watchdog": []
+    }
+  },
+  "suites_with_active_rows": 966,
+  "union_exclusions": 120,
+  "upwind_changed": [
+    [
+      "test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts",
+      "image-optimizer-sanitize-exif does not invent orientation from a truncated value array",
+      1
+    ]
+  ]
+}

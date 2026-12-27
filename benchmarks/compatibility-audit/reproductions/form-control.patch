@@ -1,0 +1,7 @@
+diff --git a/tools/deploy-tests/src/prepare-upstream.ts b/tools/deploy-tests/src/prepare-upstream.ts
+index a27c83e8..a176b69c 100644
+--- a/tools/deploy-tests/src/prepare-upstream.ts
++++ b/tools/deploy-tests/src/prepare-upstream.ts
+@@ -70 +70 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === import.me
+-  const prepared = prepareFormPrefetch(source);
++  const prepared = source; // Control only. Run the exact upstream test without our patch.
