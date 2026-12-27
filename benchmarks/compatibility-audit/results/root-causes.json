@@ -560,6 +560,46 @@
   },
   {
     "adapter": "opennext",
+    "id": "ON-RESUME-LIMIT",
+    "code": "11",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
+    "expected": [
+      "Satisfy the named upstream assertions for the retained IDs."
+    ],
+    "observed": {
+      "failed-result": 6
+    },
+    "root_cause": [
+      "HTTP 200 with missing dynamic page. Reproduced with the default inflateSync output option exceeding the workerd limit."
+    ],
+    "source": "https://github.com/vercel/next.js/tree/975316f40fa35190800c810527eeeeba42f09310/ + affected_suites",
+    "reproduce": "python3 scripts/recount.py DATA results",
+    "rerun_inputs": {
+      "ref": "2e6d63a5013a98c535808f3e344534731f7df2cc",
+      "target": "opennext",
+      "node": "24",
+      "nextjsRef": "v16.5.3",
+      "tests": "test/e2e/app-dir/sub-shell-generation/sub-shell-generation.test.ts"
+    },
+    "remediation": "Respect the runtime output bound. Do not silently reduce the input limit.",
+    "after": "25mb diagnostic met 7/7 in five sweeps. See reproductions/opennext/POSTPONED.md for the differing limits.",
+    "confidence": "medium",
+    "uncertainty": "Local observation or scope only. Does not establish production impact or a count of defects.",
+    "phases": {
+      "assertion": 6
+    },
+    "affected_cases": 6,
+    "affected_suites": [
+      "test/e2e/app-dir/sub-shell-generation/sub-shell-generation.test.ts"
+    ],
+    "evidence": [
+      "HTTP 200 with missing dynamic page. Reproduced with the default inflateSync output option exceeding the workerd limit."
+    ],
+    "references": "case-matrix.csv (adapter + group, job and log_line), reproductions/opennext",
+    "independent_defects": null
+  },
+  {
+    "adapter": "opennext",
     "id": "ON-RSC",
     "code": "12",
     "classification": "CONFIRMED_ADAPTER_BUG",
@@ -1320,7 +1360,7 @@
       "Satisfy the named upstream assertions for the retained IDs."
     ],
     "observed": {
-      "failed-result": 438
+      "failed-result": 432
     },
     "root_cause": null,
     "source": "https://github.com/vercel/next.js/tree/975316f40fa35190800c810527eeeeba42f09310/ + affected_suites",
@@ -1337,11 +1377,11 @@
     "confidence": "low",
     "uncertainty": "Individual cause and independence unresolved.",
     "phases": {
-      "assertion": 341,
+      "assertion": 335,
       "timeout": 79,
       "unknown": 18
     },
-    "affected_cases": 438,
+    "affected_cases": 432,
     "affected_suites": [
       "test/e2e/adapter-route-i18n/adapter-route-i18n.test.ts",
       "test/e2e/app-dir/adapter-route-navigation/adapter-route-navigation.test.ts",
@@ -1414,7 +1454,6 @@
       "test/e2e/app-dir/service-worker/service-worker-register.test.ts",
       "test/e2e/app-dir/static-fallback-csp-nonce/static-fallback-csp-nonce.test.ts",
       "test/e2e/app-dir/static-to-partial-rsc/static-to-partial-rsc.test.ts",
-      "test/e2e/app-dir/sub-shell-generation/sub-shell-generation.test.ts",
       "test/e2e/app-dir/use-cache-caught-error/use-cache-caught-error.test.ts",
       "test/e2e/app-dir/use-cache-default-profile-expire-zero/use-cache-default-profile-expire-zero.test.ts",
       "test/e2e/app-dir/use-cache-fallback-root-params/use-cache-fallback-root-params.test.ts",

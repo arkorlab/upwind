@@ -61,9 +61,9 @@ Rows above overlap. A matched Jest assertion is a signal and may itself concern 
 | 08. Environment or resource | 0 | 6 | 0 |
 | 09. Flaky, separately attributed | 0 | 0 | 0 |
 | 10. Documented unsupported scope | 0 | 538 | 41 |
-| 11. Confirmed behavioral differences including public build requirements | 3 | 3 | 128 |
+| 11. Confirmed behavioral differences including public build requirements | 3 | 9 | 128 |
 | 12. Confirmed adapter bug | 0 | 35 | 0 |
-| 14. Unresolved | 4 | 497 | 900 |
+| 14. Unresolved | 4 | 491 | 900 |
 | Pass without assigned category | 4,701 | 3,631 | 3,595 |
 | Not applicable to a portable score, 04 or 05 only | 178 | 153 | 181 |
 | All independent root causes | unknown | unknown | unknown |

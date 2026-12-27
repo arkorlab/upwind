@@ -1,0 +1,615 @@
+{
+  "suite": "test/e2e/app-dir/sub-shell-generation/sub-shell-generation.test.ts",
+  "original": {
+    "run": 51734164043,
+    "commit": "2e6d63a5013a98c535808f3e344534731f7df2cc",
+    "shard": 4,
+    "artifact": 17827674977,
+    "sha256": "0114efe37157e6730bf2ffc093c82bbce917e9080bcf63394ff027a54b9ea787",
+    "log": "43_opennext 4_64 (Node.js 24).txt",
+    "lines": [
+      1547,
+      2049
+    ],
+    "postponedDiagnostics": [
+      1709,
+      1727,
+      1740,
+      1753,
+      1766,
+      1779,
+      1794,
+      1812,
+      1825,
+      1838,
+      1851,
+      1864
+    ],
+    "replayedFromLine": 1793
+  },
+  "diagnostic25mb": {
+    "run": 52057311361,
+    "commit": "543dff06209c471745e9ad624ba1be6754b0dc50",
+    "shard": 1,
+    "artifact": 17956013521,
+    "sha256": "d6962621dfa46604a7d230fbf4e1efa29631fc8d7ce5fe4fd084a77e56e2a5e0",
+    "log": "1_opennext 1_1 (Node.js 24).txt",
+    "lines": [
+      1565,
+      1566
+    ],
+    "requestLogging": "No per-request output retained for this passing suite"
+  },
+  "cases": [
+    {
+      "name": "sub-shell-generation should serve the correct shell /[lang]/[slug] should serve the correct shell for /es/1",
+      "original": "failed",
+      "GET200Line": 1702,
+      "originalFailureLine": 1896,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    },
+    {
+      "name": "sub-shell-generation should serve the correct shell /[lang]/[slug] should serve the correct shell for /es/2",
+      "original": "failed",
+      "GET200Line": 1703,
+      "originalFailureLine": 1921,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    },
+    {
+      "name": "sub-shell-generation should serve the correct shell /en/[slug] should serve the correct shell for /en/1",
+      "original": "failed",
+      "GET200Line": 1704,
+      "originalFailureLine": 1946,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    },
+    {
+      "name": "sub-shell-generation should serve the correct shell /en/[slug] should serve the correct shell for /en/2",
+      "original": "failed",
+      "GET200Line": 1705,
+      "originalFailureLine": 1970,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    },
+    {
+      "name": "sub-shell-generation should serve the correct shell /fr/[slug] should serve the correct shell for /fr/2",
+      "original": "failed",
+      "GET200Line": 1706,
+      "originalFailureLine": 1994,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    },
+    {
+      "name": "sub-shell-generation should serve the correct shell /fr/[slug] should serve the correct shell for /fr/3",
+      "original": "failed",
+      "GET200Line": 1707,
+      "originalFailureLine": 2018,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    },
+    {
+      "name": "sub-shell-generation should serve the correct shell /fr/1 should serve the correct shell for /fr/1",
+      "original": "passed",
+      "GET200Line": 1708,
+      "originalFailureLine": null,
+      "diagnostic": "passed",
+      "diagnosticPassingAssertions": 2
+    }
+  ],
+  "localHTTP": [
+    {
+      "arm": "next-default",
+      "exit": 0,
+      "maxPostponedStateSize": null,
+      "first": [
+        {
+          "path": "/es/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (runtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/es/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (runtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/en/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/en/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/3",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/1",
+          "status": 200,
+          "postponed": null,
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (buildtime)"
+          ],
+          "matches": true
+        }
+      ],
+      "matchedPerSweep": [
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "changed": [],
+      "parseFailures": 0,
+      "rangeErrors": 0,
+      "lockSHA256": "854f27f5b472da5190317c6861ec5150ffe6bc083efea0ab6fce527463bb0ab0",
+      "liveRangeErrors": 0,
+      "replayedRangeErrors": 0
+    },
+    {
+      "arm": "open-default",
+      "exit": 0,
+      "maxPostponedStateSize": null,
+      "first": [
+        {
+          "path": "/es/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "",
+            ""
+          ],
+          "matches": false
+        },
+        {
+          "path": "/es/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "",
+            ""
+          ],
+          "matches": false
+        },
+        {
+          "path": "/en/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            ""
+          ],
+          "matches": false
+        },
+        {
+          "path": "/en/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            ""
+          ],
+          "matches": false
+        },
+        {
+          "path": "/fr/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            ""
+          ],
+          "matches": false
+        },
+        {
+          "path": "/fr/3",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            ""
+          ],
+          "matches": false
+        },
+        {
+          "path": "/fr/1",
+          "status": 200,
+          "postponed": null,
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (buildtime)"
+          ],
+          "matches": true
+        }
+      ],
+      "matchedPerSweep": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "changed": [],
+      "parseFailures": 60,
+      "rangeErrors": 60,
+      "lockSHA256": "854f27f5b472da5190317c6861ec5150ffe6bc083efea0ab6fce527463bb0ab0",
+      "liveRangeErrors": 30,
+      "replayedRangeErrors": 30
+    },
+    {
+      "arm": "open-25mb",
+      "exit": 0,
+      "maxPostponedStateSize": "25mb",
+      "first": [
+        {
+          "path": "/es/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (runtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/es/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (runtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/en/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/en/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/3",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/1",
+          "status": 200,
+          "postponed": null,
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (buildtime)"
+          ],
+          "matches": true
+        }
+      ],
+      "matchedPerSweep": [
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "changed": [],
+      "parseFailures": 0,
+      "rangeErrors": 0,
+      "lockSHA256": "854f27f5b472da5190317c6861ec5150ffe6bc083efea0ab6fce527463bb0ab0",
+      "liveRangeErrors": 0,
+      "replayedRangeErrors": 0
+    },
+    {
+      "arm": "next-25mb",
+      "exit": 0,
+      "maxPostponedStateSize": "25mb",
+      "first": [
+        {
+          "path": "/es/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (runtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/es/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (runtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/en/1",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/en/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/2",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/3",
+          "status": 200,
+          "postponed": "1",
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (runtime)"
+          ],
+          "matches": true
+        },
+        {
+          "path": "/fr/1",
+          "status": 200,
+          "postponed": null,
+          "text": [
+            "Root Layout: (buildtime)",
+            "Lang Layout: (buildtime)",
+            "Page: (buildtime)"
+          ],
+          "matches": true
+        }
+      ],
+      "matchedPerSweep": [
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "changed": [],
+      "parseFailures": 0,
+      "rangeErrors": 0,
+      "lockSHA256": "854f27f5b472da5190317c6861ec5150ffe6bc083efea0ab6fce527463bb0ab0",
+      "liveRangeErrors": 0,
+      "replayedRangeErrors": 0
+    }
+  ],
+  "engineProbes": {
+    "runs": 5,
+    "first": {
+      "v24.24.0": {
+        "maxBufferLength": 9007199254740991,
+        "control": {
+          "encodedBytes": 26,
+          "decodedBytes": 18,
+          "results": [
+            {
+              "mib": 100,
+              "maxOutputLength": 524288000,
+              "matches": true
+            },
+            {
+              "mib": 25,
+              "maxOutputLength": 131072000,
+              "matches": true
+            },
+            {
+              "mib": 26,
+              "maxOutputLength": 136314880,
+              "matches": true
+            },
+            {
+              "mib": null,
+              "maxOutputLength": 134217728,
+              "matches": true
+            }
+          ]
+        },
+        "shell": {
+          "encodedBytes": 553,
+          "decodedBytes": 798,
+          "results": [
+            {
+              "mib": 100,
+              "maxOutputLength": 524288000,
+              "matches": true
+            },
+            {
+              "mib": 25,
+              "maxOutputLength": 131072000,
+              "matches": true
+            },
+            {
+              "mib": 26,
+              "maxOutputLength": 136314880,
+              "matches": true
+            },
+            {
+              "mib": null,
+              "maxOutputLength": 134217728,
+              "matches": true
+            }
+          ]
+        }
+      },
+      "workerd 2026-12-17\nv8 16.0.141.12": {
+        "maxBufferLength": 2147483647,
+        "control": {
+          "encodedBytes": 26,
+          "decodedBytes": 18,
+          "results": [
+            {
+              "mib": 100,
+              "maxOutputLength": 524288000,
+              "name": "RangeError",
+              "code": "ERR_OUT_OF_RANGE",
+              "message": "The value of \"options.maxOutputLength\" is out of range. It must be >= 1 and <= 134217728. Received 524288000"
+            },
+            {
+              "mib": 25,
+              "maxOutputLength": 131072000,
+              "matches": true
+            },
+            {
+              "mib": 26,
+              "maxOutputLength": 136314880,
+              "name": "RangeError",
+              "code": "ERR_OUT_OF_RANGE",
+              "message": "The value of \"options.maxOutputLength\" is out of range. It must be >= 1 and <= 134217728. Received 136314880"
+            },
+            {
+              "mib": null,
+              "maxOutputLength": 134217728,
+              "matches": true
+            }
+          ]
+        },
+        "shell": {
+          "encodedBytes": 553,
+          "decodedBytes": 798,
+          "results": [
+            {
+              "mib": 100,
+              "maxOutputLength": 524288000,
+              "name": "RangeError",
+              "code": "ERR_OUT_OF_RANGE",
+              "message": "The value of \"options.maxOutputLength\" is out of range. It must be >= 1 and <= 134217728. Received 524288000"
+            },
+            {
+              "mib": 25,
+              "maxOutputLength": 131072000,
+              "matches": true
+            },
+            {
+              "mib": 26,
+              "maxOutputLength": 136314880,
+              "name": "RangeError",
+              "code": "ERR_OUT_OF_RANGE",
+              "message": "The value of \"options.maxOutputLength\" is out of range. It must be >= 1 and <= 134217728. Received 136314880"
+            },
+            {
+              "mib": null,
+              "maxOutputLength": 134217728,
+              "matches": true
+            }
+          ]
+        }
+      }
+    },
+    "changed": []
+  }
+}

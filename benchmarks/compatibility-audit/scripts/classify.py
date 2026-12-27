@@ -61,7 +61,31 @@ def special(row):
     return SPECIAL.get((row['suite'],row['full_name'],row['occurrence']),{}).get('kind','')
 
 
-def classify(row):
+def subshell(data,row):
+    """Match the independent Node / workerd sub-shell control. No implied pass."""
+    if row['adapter']!='opennext' or '/sub-shell-generation/' not in row['suite']:
+        return False
+    sample=json.loads((SOURCE/'opennext'/'postponed.json').read_text())
+    if not any(t['name']==row['full_name'] and t['original']=='failed' for t in sample['cases']):
+        return False
+    if not row['log_line'].isdecimal():return False
+    [log]=(data/row['run']/'logs').glob('*_opennext '+row['shard']+'_64 (Node.js 24).txt')
+    lines=re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', log.read_text()).splitlines()
+    starts=[i for i,t in enumerate(lines) if '❌ '+row['suite']+' output' in t]
+    ends=[i for i,t in enumerate(lines) if 'end of '+row['suite']+' output' in t]
+    at=int(row['log_line'])-1
+    if len(starts)!=1 or len(ends)!=1 or not starts[0]<at<ends[0]: return False
+    scope='\n'.join(lines[starts[0]:ends[0]])
+    msg='\n'.join(lines[at:at+15])
+    route=row['full_name'].split()[-1]
+    return (f'[wrangler:info] GET {route} 200 ' in scope and
+            'Failed to parse postponed state {' in scope and "errorCode: 'ERR_OUT_OF_RANGE'" in scope and
+            'postponedStringComplete: true' in scope and 'resumeDataCacheTailIsNull: false' in scope and
+            '"page": ""' in msg and '"page": "Page: (runtime)"' in msg and
+            ('"langLayout": ""' in msg)==route.startswith('/es/'))
+
+
+def classify(data,row):
     product, suite, name = row['adapter'], row['suite'], row['full_name']
     key = product, suite, name
     status, verdict, record = row['raw'], row['verdict'], row['record']
@@ -81,6 +105,8 @@ def classify(row):
         phase = 'startup' if record=='native-addons-on-cloudflare' else 'assertion'
         return phase,code,record,reason
     if verdict == 'failed':
+        if subshell(data,row):
+            return 'assertion','11','ON-RESUME-LIMIT','HTTP 200 with missing dynamic page. Reproduced with the default inflateSync output option exceeding the workerd limit.'
         if ('/otel-middleware-trace/' in suite and name.endswith('traces a middleware rewrite to an external origin')
                 and msg.startswith('The spans of trace(s)  were captured, but no later poll confirmed')):
             return 'timeout','05','trace-empty','Vercel CLI polls unavailable. No x-mw-trace-id value in this 200 response. Header difference remains unexplained.'
@@ -142,7 +168,7 @@ def process(data, out, original):
     by_id = defaultdict(dict)
     groups = defaultdict(list)
     for r in active:
-        r['phase'],r['code'],r['group'],r['detail'] = classify(r)
+        r['phase'],r['code'],r['group'],r['detail'] = classify(data,r)
         r['status'] = 'blocked' if r['phase'] in ('build','startup') else r['phase']
         r['body'] = body(r)
         r['panel'] = r['suite'] in BEHAVIOR or r['id']==ROUTE
