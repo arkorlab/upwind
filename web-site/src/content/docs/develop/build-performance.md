@@ -67,7 +67,7 @@ export default config;
 [`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part follows the same option :badge[Next release]{tone="next"}, and the build says where it took it from.
 
 - **Once.** Only a worktree that has no cache takes one. From then on, each has its own.
-- **From the checkout that was built last**, the main one or another worktree, and there from the same project of a monorepo.
+- **From the checkout that compiled something last**, the main one or another worktree, and in a monorepo from the same project there.
 - **By the rules above.** What the branch changed is compiled again, and so is what a new version of a package changes. The build writes the same code as one from nothing.
 - **Linked, not copied.** The files take no more room until a build writes new ones.
 - **Nothing else comes along:** no output, no data that pages fetched, no local database of `.upwind/`.
@@ -143,16 +143,16 @@ The same application, as a repository whose main checkout has been built once. E
 | Ten changes, one after another, each built once | 0.9.0        | Another checkout           | 65 s (64–69)    | 117 s (116–124) | 2,019 MiB (1,987–2,026) |
 | Ten changes, one after another, each built once | Next release | Nothing                    | 121 s (117–128) | 395 s (383–411) | 1,519 MiB (1,477–1,526) |
 | Ten changes, one after another, each built once | Next release | Another checkout           | 38 s (35–38)    | 75 s (70–76)    | 877 MiB (861–878)       |
-| Four at the same time, each built three times   | 0.9.0        | Nothing                    | 68 s (66–76)    | 266 s (260–278) | 7,625 MiB (7,550–7,865) |
-| Four at the same time, each built three times   | 0.9.0        | Another checkout           | 34 s (34–35)    | 131 s (130–133) | 7,583 MiB (7,576–7,601) |
-| Four at the same time, each built three times   | Next release | Nothing                    | 63 s (57–68)    | 244 s (223–263) | 5,502 MiB (5,449–5,554) |
-| Four at the same time, each built three times   | Next release | Another checkout           | 20 s (19–21)    | 77 s (73–77)    | 3,041 MiB (3,015–3,175) |
+| Four at the same time, each built three times   | 0.9.0        | Nothing                    | 67 s (66–67)    | 261 s (258–261) | 7,673 MiB (7,670–7,790) |
+| Four at the same time, each built three times   | 0.9.0        | Another checkout           | 34 s (33–34)    | 131 s (127–132) | 7,429 MiB (7,408–7,613) |
+| Four at the same time, each built three times   | Next release | Nothing                    | 60 s (56–61)    | 233 s (219–238) | 5,443 MiB (5,420–5,632) |
+| Four at the same time, each built three times   | Next release | Another checkout           | 21 s (19–21)    | 78 s (71–80)    | 3,105 MiB (3,102–3,194) |
 
 Measured on the day, the machine and the versions of the table above, the two versions in turns. None of the 264 builds failed, and each held its own change and no other's.
 
 - **To start from another checkout** saves the most, and Next.js's own option does most of it. It works in 0.9.0 too: ten changes took 117 seconds of CPU time in place of 395.
 - **From there to the next release** is Upwind's part, which takes the same ten changes to 75 seconds.
-- **Plan memory for every build that runs at the same time.** Each of the four held about 1.9 GiB in 0.9.0. In the next release that is 1.4 GiB, and 0.8 GiB where the worktrees start from another checkout.
+- **Plan memory for every build that runs at the same time.** Each of the four held about 1.9 GiB in 0.9.0. In the next release that is 1.3 GiB, and 0.8 GiB where the worktrees start from another checkout.
 - **It takes less of the disk.** Ten worktrees left 0.9 GiB there, and 1.4 GiB where each started from nothing.
 
 To measure an application of another size or shape, or another version, use [`benchmarks/large-app`](https://github.com/arkorlab/upwind/tree/main/benchmarks/large-app), which made this table.
