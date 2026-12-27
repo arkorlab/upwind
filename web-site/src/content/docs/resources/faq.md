@@ -89,7 +89,7 @@ Run `upwind build`, then `upwind preview --check`. It serves the build in the Wo
 
 ### Can I connect my existing KV namespace, R2 bucket or D1 database?
 
-:badge[Next release]{tone="next"} Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
+Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
 
 With 0.9.0, there are two ways to keep the data you have:
 

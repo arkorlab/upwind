@@ -489,18 +489,18 @@ export default {
 };
 ```
 
-| `type`                                 | Fields                                                                      | Bound as (Workers upload API)                                                  |
-| -------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `kv` :badge[Next release]{tone="next"} | `id`: the namespace's 32-hex id                                             | `kv_namespace`                                                                 |
-| `r2` :badge[Next release]{tone="next"} | `bucket`: its name; `jurisdiction`?, such as `eu`, for a bucket made in one | `r2_bucket`                                                                    |
-| `d1` :badge[Next release]{tone="next"} | `id`: the database's id, a UUID                                             | `d1`                                                                           |
-| `hyperdrive`                           | `id`: the configuration's 32-hex id                                         | `hyperdrive`                                                                   |
-| `service`                              | `service`: a Worker; `entrypoint`?                                          | `service`                                                                      |
-| `durable-object`                       | `className`, `scriptName`                                                   | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
-| `secrets-store-secret`                 | `storeId`, `secretName`                                                     | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
-| `images`                               | none                                                                        | `images`, for your own code; `deploy.images` still binds Images to the edge    |
+| `type`                 | Fields                                                                      | Bound as (Workers upload API)                                                  |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `kv`                   | `id`: the namespace's 32-hex id                                             | `kv_namespace`                                                                 |
+| `r2`                   | `bucket`: its name; `jurisdiction`?, such as `eu`, for a bucket made in one | `r2_bucket`                                                                    |
+| `d1`                   | `id`: the database's id, a UUID                                             | `d1`                                                                           |
+| `hyperdrive`           | `id`: the configuration's 32-hex id                                         | `hyperdrive`                                                                   |
+| `service`              | `service`: a Worker; `entrypoint`?                                          | `service`                                                                      |
+| `durable-object`       | `className`, `scriptName`                                                   | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
+| `secrets-store-secret` | `storeId`, `secretName`                                                     | `secrets_store_secret`; your code calls `await env.NAME.get()`                 |
+| `images`               | none                                                                        | `images`, for your own code; `deploy.images` still binds Images to the edge    |
 
-### Stores you already have :badge[Next release]{tone="next"}
+### Stores you already have
 
 **Your app keeps the data it has.** Name a KV namespace or a D1 database by its id, and an R2 bucket by its name:
 
