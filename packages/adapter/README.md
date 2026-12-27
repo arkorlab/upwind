@@ -1196,7 +1196,8 @@ error, and an SSH agent answers on a Unix socket, which a Function cannot open.
 the install left it. Where it compiled the addons, these take `ssh2` in the project's own
 `serverExternalPackages`, which Next.js asks for with any adapter or none. With
 `next build --webpack`, Next.js leaves a package out only where the project directory resolves the
-same copy: under pnpm, a project that has ssh2 through `node-ssh` alone depends on it as well.
+same copy. A project that has ssh2 through `node-ssh` depends on that release of it as well: under
+pnpm always, and under npm where it has another of its own.
 `test/ssh2.test.ts` bundles 1.17 and 2.0 as each install leaves them and as each bundler loads them,
 and connects with both from workerd to ssh2's own server.
 

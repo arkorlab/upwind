@@ -184,7 +184,8 @@ The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 1
 - **The server needs a public address.** Cloudflare [refuses private ones, and its own](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting). For a server on a private network, [build for Node.js](/docs/deploy/node) and run the app where it can reach that network.
 - **Not available:** ssh2's `Server`, which no connection reaches, though its `listen()` reports no error; a running SSH agent (`agent`); and ChaCha20-Poly1305 and ML-KEM, which ssh2 does not find on Workers. A connection agrees on another cipher and key exchange, and fails where the server allows no other: `Handshake failed: no matching C->S cipher`, or `no matching key exchange algorithm`.
 - **Releases:** `ssh2` 1.x and 2.x.
-- **`ssh2` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`. List it in `serverExternalPackages` yourself for `next dev` and the Node.js target, as Next.js cannot build a compiled addon into its output. With pnpm and `next build --webpack`, add `ssh2` to your own dependencies where only a package of yours, such as `node-ssh`, uses it.
+- **`ssh2` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`. List it in `serverExternalPackages` yourself for `next dev` and the Node.js target, as Next.js cannot build a compiled addon into its output.
+- **With `next build --webpack`, your project needs the same version of `ssh2` as the package that uses it**, such as `node-ssh`. Next.js bundles any other copy, and the build stops at `cpufeatures.node` or `cpu-features`. Find the version with `npm ls ssh2` or `pnpm why ssh2`, and add that one to your own dependencies. pnpm always needs this. npm does only where your project has another version of `ssh2`. Turbopack never does.
 
 With 0.9.0, `ssh2` does not run in a Worker: [build for Node.js](/docs/deploy/node).
 

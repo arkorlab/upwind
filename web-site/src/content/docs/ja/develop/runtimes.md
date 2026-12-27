@@ -184,7 +184,8 @@ Containers を実行できるホスト向けに、アダプターはアドオン
 - **接続先には公開アドレスが必要です。** Cloudflare は[プライベートアドレスと Cloudflare 自身のアドレスへの接続を拒否します](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。プライベートネットワークのサーバーに接続する場合は、[Node.js 向けにビルド](/docs/deploy/node)し、そのネットワークに届く場所でアプリを動かしてください。
 - **使えないもの：** 接続を待ち受ける ssh2 の `Server`（`listen()` はエラーになりませんが、接続は届きません）、起動中の SSH エージェント（`agent`）、ChaCha20-Poly1305 と ML-KEM。最後の 2 つは Workers で使えないため、ssh2 は別の暗号と鍵交換で接続します。サーバーがほかの方式を許可していなければ、接続は `Handshake failed: no matching C->S cipher` または `no matching key exchange algorithm` で失敗します。
 - **対応するリリース：** `ssh2` 1.x と 2.x。
-- **`ssh2` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。`next dev` と Node.js ターゲットでは、`serverExternalPackages` に自分で指定してください。Next.js は、コンパイル済みのアドオンを出力に含められないためです。pnpm と `next build --webpack` を使っていて、`ssh2` を `node-ssh` などのパッケージだけが使う場合は、`ssh2` をプロジェクト自身の依存関係にも追加してください。
+- **`ssh2` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。`next dev` と Node.js ターゲットでは、`serverExternalPackages` に自分で指定してください。Next.js は、コンパイル済みのアドオンを出力に含められないためです。
+- **`next build --webpack` では、プロジェクトの `ssh2` を、`node-ssh` など `ssh2` を使うパッケージと同じバージョンにしてください。** 別のコピーがあると Next.js がそれをバンドルし、ビルドが `cpufeatures.node` か `cpu-features` のところで止まります。`npm ls ssh2` か `pnpm why ssh2` でバージョンを調べ、同じものをプロジェクト自身の依存関係に追加してください。pnpm では必ず必要です。npm では、プロジェクトが別のバージョンの `ssh2` を使っている場合だけ必要です。Turbopack では不要です。
 
 0.9.0 では、`ssh2` は Worker で動きません。[Node.js 向けにビルド](/docs/deploy/node)してください。
 
