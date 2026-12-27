@@ -83,10 +83,15 @@ const METADATA_PART = 'metadata';
  */
 const CACHE_HOST_MARK = 'upwind-cache-host-artifacts-v1';
 
+/** One of the deployment's Functions, and what it weighs as its Worker is held to a limit: unpacked. */
+export interface WeighedScript extends FunctionScript {
+  readonly bytes: number;
+}
+
 export interface Preflight {
   readonly bundleDir: string;
   readonly bundle: DeploymentBundle;
-  readonly functions: readonly FunctionScript[];
+  readonly functions: readonly WeighedScript[];
   /**
    * Workers the project holds at most, at a deploy's peak: its own, and the Functions of each kept
    * deployment, the live one, and the one being deployed.
@@ -139,6 +144,15 @@ function functionBytes(input: FunctionSpec): number {
     total += module.blob.byteLength;
   }
   return total;
+}
+
+/** Every Function of the build that becomes a Worker, by the name it has in the bundle. */
+function functionSpecs(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
+  const { middleware, goProxy } = bundle.functions;
+  const specs = new Map<string, FunctionSpec>(appFunctions(bundle));
+  if (middleware !== undefined) specs.set('middleware', middleware);
+  if (goProxy !== undefined) specs.set('goProxy', goProxy);
+  return specs;
 }
 
 /** Whether any module of the Function carries the cache host's mark. */
@@ -247,12 +261,7 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
       `the names of deploy.storage and deploy.bindings come to ${listed} bytes in the list every Function is given of them, over the ${MAX_VARIABLE_BYTES} a Worker's variable may hold; bind fewer, or give them shorter names`,
     );
   }
-  const specs: (readonly [string, FunctionSpec])[] = [...appFunctions(bundle)];
-  if (bundle.functions.middleware !== undefined) {
-    specs.push(['middleware', bundle.functions.middleware]);
-  }
-  if (bundle.functions.goProxy !== undefined) specs.push(['goProxy', bundle.functions.goProxy]);
-  for (const [name, candidate] of specs) {
+  for (const [name, candidate] of functionSpecs(bundle)) {
     const spec = workerCliFunction(candidate);
     if (spec.modules.some((module) => module.name === METADATA_PART)) {
       problems.push(
@@ -337,7 +346,11 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
     ...beyondLimits(bundle, input),
     ...(await wrongAtRuntime(bundleDir, bundle)),
   );
-  const functions = functionScripts(settings.project, bundle);
+  const specs = functionSpecs(bundle);
+  const functions = functionScripts(settings.project, bundle).map((script) => {
+    const spec = specs.get(script.name);
+    return { ...script, bytes: spec === undefined ? 0 : functionBytes(spec) };
+  });
   // At a deploy's peak: the deployments kept and the live one are all still there while the new
   // one's Functions are uploaded, and the oldest of them go only once the new one is live.
   const projectedWorkers = functions.length * (settings.keep + 2) + PROJECT_WORKERS;

@@ -41,7 +41,7 @@ upwind destroy [directory] --yes [options]
 upwind telemetry [status | enable | disable]
 ```
 
-- **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one, except `telemetry`, which takes none. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``.
+- **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one, except `telemetry`, which takes none. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``. :badge[Next release]{tone="next"} A directory that is not there is an error too, `upwind: there is no directory at <path>`: nothing is made there, and no login is looked for. Up to 0.10.0, `upwind build` creates the directory, and the other commands report what they could not find in it, such as a build.
 - **`--`** ends the options. Everything after it is the directory, even `--help`.
 - **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>`, says which command's help to read, and exits `1`. It names the option you most likely meant, if one is close: ``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``. It does not repeat a value given to an option it does not know.
 
@@ -274,13 +274,14 @@ The child build gets this environment, on top of the current one:
 | `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended; Bun is given `--preload` on its command line instead) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build.                                                                                    |
 | `UPWIND_AUTH_SECRET`                                                                                                                                           | The development signing key, when the project has an auth config.                                                                                                                                                            |
 | `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                                 | When the adapter is the project's own.                                                                                                                                                                                       |
+| `UPWIND_BUILD_SPLIT_BY_SIZE=1`                                                                                                                                 | :badge[Next release]{tone="next"} When Upwind's runtime cache host is named too: [an app too large for one Function is split](/docs/develop/large-apps). Empty for every other build.                                        |
 | `UPWIND_BUILD_NODE_CONTAINERS=0`                                                                                                                               | :badge[Next release]{tone="next"} When the adapter is the project's own, unless this variable or `UPWIND_CACHE_HOST_MODULE` is set already. The build is for Workers alone, and an addon a route cannot do without stops it. |
 | `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                   | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                                                                                                          |
 | `UPWIND_BUILD_TARGET`                                                                                                                                          | The value of `--target`, when given.                                                                                                                                                                                         |
 
-A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split routing and no cache host.
+A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split across Functions and no cache host.
 
-If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`.
+If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`. An app too large for one Function is then not split either :badge[Next release]{tone="next"}.
 
 ### On Vercel
 
@@ -467,6 +468,16 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   live: nothing yet; this would be the first deployment
 ```
 
+When [the app is split across several Functions](/docs/develop/large-apps), each of the deployment's Workers has a line of its own, with its uncompressed size :badge[Next release]{tone="next"}:
+
+```console nocopy
+  this deployment: 4 Workers of its own, its routes split across 4
+    app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app, 45.3 MiB
+    app-2 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-2, 44.8 MiB
+    app-3 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-3, 44.8 MiB
+    app-4 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-4, 40.9 MiB
+```
+
 Then warnings (`upwind: warning: …`), and anything that stops the deploy once it is built:
 
 ```console nocopy
@@ -486,7 +497,7 @@ upwind: 2 things stop this deployment:
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
-**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object. :badge[Next release]{tone="next"} Where the account was read, `plan.live` lists what the edge serves (`deploymentId`, `versionId` and `percentage`; `[]` before a first deploy), and `plan.lastDeployedBy` is the package that deployed the project last, or `null` where the account does not say; `plan.package` is this one.
+**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. `plan.functions` lists the deployment's Functions as `{ name, worker, bytes }`, `bytes` being the uncompressed size :badge[Next release]{tone="next"}. Arguments it cannot use also end with one JSON object. :badge[Next release]{tone="next"} Where the account was read, `plan.live` lists what the edge serves (`deploymentId`, `versionId` and `percentage`; `[]` before a first deploy), and `plan.lastDeployedBy` is the package that deployed the project last, or `null` where the account does not say; `plan.package` is this one.
 
 **What a deploy creates**, for a project named `shop`:
 

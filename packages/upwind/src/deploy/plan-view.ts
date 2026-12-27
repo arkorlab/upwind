@@ -1,3 +1,5 @@
+import { appFunctions } from '@stayingupwind/core/bundle';
+
 import { type JsonValue, toJson } from '../output.ts';
 import type { AccountView, LiveShare } from './account.ts';
 import type { DeploySettings } from './config.ts';
@@ -21,6 +23,8 @@ import { projectLockBucket } from './project-lock.ts';
  * and no plan's allowance it has not checked: the only limits it gives are those a deploy holds
  * itself to, and says so.
  */
+
+const MIB = 1_048_576;
 
 function line(text: string): void {
   console.log(`  ${text}`);
@@ -174,7 +178,10 @@ export function planJson(input: {
       live: toJson(liveNow(account)),
       lastDeployedBy: account.owner?.package ?? null,
     }),
-    functions: plan.functions.map((script) => ({ name: script.name, worker: script.scriptName })),
+    functions: plan.functions.map((script) => {
+      const { name, scriptName: worker, bytes } = script;
+      return { name, worker, bytes };
+    }),
     projectWorkers: ownWorkers(settings),
     keep: settings.keep,
     workers: {
@@ -219,8 +226,17 @@ function describeWorkers(
 ): void {
   const functions = plan.functions.length;
   const kept = plural(settings.keep, 'deployment', 'deployments');
+  const split = appFunctions(plan.bundle).length;
   if (functions === 0) {
     line('this deployment: no Function — the build is served from its files alone');
+  } else if (split > 1) {
+    // One to a line, with its size: there may be thirty, and the size is what they are several for.
+    line(
+      `this deployment: ${workers(functions)} of its own, its routes split across ${String(split)}`,
+    );
+    for (const { name, scriptName, bytes } of plan.functions) {
+      line(`  ${name} as ${scriptName}, ${(bytes / MIB).toFixed(1)} MiB`);
+    }
   } else {
     const each = plan.functions.map((script) => `${script.name} as ${script.scriptName}`);
     line(`this deployment: ${workers(functions)} of its own — ${each.join(', ')}`);

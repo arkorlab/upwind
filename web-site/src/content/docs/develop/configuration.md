@@ -234,14 +234,16 @@ export default {
 
 ### `functions.split`
 
-Whether the app's routes may be split across several Functions when the app is too large for one. Only meaningful where the host offers size budgets; Upwind's own build does not, so for most projects this key changes nothing. [Large applications](/docs/develop/large-apps) explains the split.
+When the app's routes are split across several Functions, and into what sizes. **Most projects leave it out**: `upwind deploy` splits an app that is too large for one Function without being asked :badge[Next release]{tone="next"}. Set it for smaller Functions, which start faster, or to turn the split off. [Large applications](/docs/develop/large-apps) explains the split.
 
-| Value                              | Effect                                                                                                                                                                       |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| absent                             | The host decides.                                                                                                                                                            |
-| `false`                            | Never split: every route stays in one Function, whatever it weighs.                                                                                                          |
-| `true`                             | Split on the host's own budgets.                                                                                                                                             |
-| `{ "maxMiB": n, "maxCodeMiB": n }` | Split on budgets of your own, each a positive number of MiB. They can only tighten the host's, never loosen them. Both fields are optional; any other field fails the build. |
+| Value                              | Effect                                                                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| absent                             | Split only an app that does not fit one Function.                                                                          |
+| `false`                            | Never split: every route stays in one Function, whatever it weighs.                                                        |
+| `true`                             | Split as soon as the app is over 40 MiB, or has over 20 MiB of code.                                                       |
+| `{ "maxMiB": n, "maxCodeMiB": n }` | The same with sizes of your own, each a positive number of MiB. Both fields are optional; any other field fails the build. |
+
+Up to 0.10.0, `upwind deploy` never splits an app by its size, whatever this key says. On a host that builds with an adapter configuration of its own, [the host sets the sizes](/docs/develop/large-apps#splitting-on-another-host), and yours can only make them smaller, unless the host splits as `upwind deploy` does (`projects: 'over-limit'`): then the table above applies, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

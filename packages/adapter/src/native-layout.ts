@@ -18,6 +18,7 @@ import {
 } from './app-functions.ts';
 import type { RouteCode } from './collect.ts';
 import { AuditError, displayPath } from './dependencies.ts';
+import type { SplitBudget } from './function-options.ts';
 import { INSTRUMENTATION_NATIVE_OWNER } from './native-addon-entries.ts';
 import type { NativeLoad } from './native-loads.ts';
 import {
@@ -26,7 +27,6 @@ import {
   type NodeFunctionFiles,
 } from './node-function.ts';
 import { NATIVE_NEXT_RELEASES } from './node-next-release.ts';
-import type { PlanBudget } from './plan.ts';
 import { everyFunction, placedEntrypoints } from './split.ts';
 
 /**
@@ -116,7 +116,7 @@ export async function nativeFunctionLayout<
   context: FunctionsContext,
   manifest: M,
   options: {
-    readonly budget: PlanBudget | undefined;
+    readonly budget: SplitBudget | undefined;
     readonly loads: readonly NativeLoad[];
     readonly weighOnly: boolean;
   },
@@ -187,7 +187,7 @@ export async function nativeFunctionLayout<
         .map((route) => route.id),
     );
     built.push({
-      name: worker.name,
+      ...worker,
       built: await buildAppFunction(
         context,
         json,

@@ -116,6 +116,8 @@ export async function collectPageBodies(
 interface LaidOut {
   readonly built: readonly {
     readonly name: string;
+    /** Why no other plan would make it smaller, for the error where it is past the limit. */
+    readonly holds?: string | undefined;
     readonly built: {
       readonly spec:
         | { readonly modules: FunctionUpload['modules']; readonly runtime?: undefined }
@@ -151,6 +153,7 @@ interface Weighed {
   /** What it was made as: its size, and how the build log says that where it is past the limit. */
   readonly size: FunctionUpload['size'];
   readonly over: string | undefined;
+  readonly holds: string | undefined;
   /** What its code is made of, which no body left out changes. */
   readonly contents: CodeContents;
   /** The modules left in it, by name, and what they weigh. */
@@ -161,16 +164,16 @@ interface Weighed {
 }
 
 /** A Function's size as `overLimit` says it, and whose limit it is where that is the host's own. */
-function pastLimit(size: FunctionUpload['size'], limit: number): string | undefined {
+export function pastLimit(size: FunctionUpload['size'], limit: number): string | undefined {
   const over = overLimit(size, limit);
   return over === undefined || limit === MAX_FUNCTION_BYTES
     ? over
-    : `${over} the host set (unshippedPrerenderBodies.limitBytes)`;
+    : `${over} the host set (limitBytes)`;
 }
 
 /** The Functions of a layout the limit applies to, in the order they were built: the audit's. */
 function weighedFunctions(laidOut: LaidOut, limit: number): Weighed[] {
-  return laidOut.built.flatMap(({ name, built }): Weighed[] => {
+  return laidOut.built.flatMap(({ name, holds, built }): Weighed[] => {
     // The archive has its own Node artifact limit; Worker module limits cannot weigh it.
     if (built.spec.runtime === 'node-container') return [];
     const modules = new Map(built.spec.modules.map((module) => [module.name, module]));
@@ -185,6 +188,7 @@ function weighedFunctions(laidOut: LaidOut, limit: number): Weighed[] {
         name,
         size,
         over: pastLimit(size, limit),
+        holds,
         contents,
         modules,
         bytes: size.bytes,
@@ -264,6 +268,49 @@ function shippedWithout(
   });
 }
 
+/**
+ * What leaving bodies of the host's range out of a layout comes to: the ones that may be, the ones it
+ * takes for every Function to fit, and what each Function weighs without those.
+ */
+async function leavingOut<T extends LaidOut>(
+  layouts: PageBodyLayouts,
+  laidOut: T,
+  carries: FunctionLayout<T>['carries'],
+): Promise<{
+  readonly functions: readonly Weighed[];
+  readonly bodies: readonly ShippedBlob[];
+  readonly needed: readonly ShippedBlob[];
+  readonly least: ReadonlyMap<string, ShippedBlob>;
+}> {
+  const { shippedOverLimit, limitBytes: limit = MAX_FUNCTION_BYTES } = layouts;
+  const withoutAny = (await shippedOverLimit?.()) ?? layouts.shipped;
+  const least = new Map(withoutAny.map((blob) => [blob.sha256, blob]));
+  const everywhere = new Set(layouts.staticBlobs?.map((blob) => blob.sha256));
+  const functions = weighedFunctions(laidOut, limit);
+  const bodies = eligible(layouts.shipped, least, everywhere);
+  const needed = untilTheyFit(functions, bodies, limit, (name, blob) => {
+    const kept = least.get(blob.sha256);
+    return kept !== undefined && carries(laidOut, name, kept);
+  });
+  return { functions, bodies, needed, least };
+}
+
+/**
+ * Whether the one Function that holds every route, past the limit, is within it once `withinTheLimit`
+ * has left out the bodies it may: what keeps its routes together in a build that splits them only
+ * where nothing else would do (`SplitBudget.onlyOverLimit`). Asked with the arithmetic that then
+ * leaves the bodies out, so that the two cannot disagree over the last few of them.
+ */
+export async function fitsWithoutBodies(
+  layouts: PageBodyLayouts,
+  whole: LaidOut['built'][number],
+): Promise<boolean> {
+  const { limitBytes: limit = MAX_FUNCTION_BYTES } = layouts;
+  // A body still shipped for one of its routes is still in the Function that holds every route.
+  const { functions } = await leavingOut(layouts, { built: [whole] }, () => true);
+  return functions.every((each) => each.bytes <= limit);
+}
+
 /** How many bodies were left out, and how the build log says it. */
 function tally(left: readonly ShippedBlob[]): { leftOut: BodiesLeftOut; said: string } {
   const count = left.length;
@@ -280,13 +327,14 @@ function tally(left: readonly ShippedBlob[]): { leftOut: BodiesLeftOut; said: st
  * whose largest modules are then what there is to make smaller.
  */
 function refuse(tooLarge: Weighed, left: readonly ShippedBlob[]): void {
-  const { name, size, over, contents, modules, bytes } = tooLarge;
+  const { name, size, over, holds, contents, modules, bytes } = tooLarge;
   if (over !== undefined && left.length > 0) {
     console.log(
       `@stayingupwind/adapter: with every page body in it, the ${name} server bundle is ${over}. Leaving ${tally(left).said} in bundle storage, all that unshippedPrerenderBodies allows past the limit (when: 'over-limit'), does not bring it under.`,
     );
   }
-  auditFunctionSize(name, { modules: [...modules.values()], size: { ...size, bytes }, contents });
+  const kept = { modules: [...modules.values()], size: { ...size, bytes } };
+  auditFunctionSize(name, { ...kept, contents, holds });
 }
 
 /** Says of which Function the host is left to judge, uploaded past its own limit (`limitBytes`). */
@@ -315,13 +363,15 @@ function leftToTheHost<T extends LaidOut>(laidOut: T, limit: number): T {
  * more puts routes together past the budgets until it does not (`planFunctions`), and which ones
  * depends on what each weighs: without a few bodies it may put others together than the first did,
  * past the limit, and what the first weighed does not say. Short of that many, routes share a
- * Function only within the budgets, and with less in them they still do. Nor is a budget ever past
- * the host's own limit (`checkSplitOptions`), so what shares one is within that as well.
+ * Function only within the budgets, or within the limit where no route meets those by itself, and
+ * with less in them they still do. Nor is a budget ever past the host's own limit
+ * (`checkSplitOptions`), so what shares one is within that as well.
  *
- * A host's own limit (`limitBytes`) only ever moves bodies. A Function the range does not bring
- * under it, and that the platform takes, is laid out without what helps, or as it is where nothing
- * does. And where the first layout could be uploaded as it was, a second that could not, its routes
- * put together otherwise, is dropped for it: no build fails by a limit the audit does not hold.
+ * A host's own limit (`limitBytes`) moves bodies, and splits routes that would otherwise stay in one
+ * Function (`SplitBudget.onlyOverLimit`), and refuses nothing. A Function neither brings under it,
+ * and that the platform takes, is laid out without what helps, or as it is where nothing does. And
+ * where the first layout could be uploaded as it was, a second that could not, its routes put
+ * together otherwise, is dropped for it: no build fails by a limit the audit does not hold.
  */
 export async function withinTheLimit<T extends LaidOut>(
   layouts: PageBodyLayouts,
@@ -329,27 +379,20 @@ export async function withinTheLimit<T extends LaidOut>(
 ): Promise<T> {
   const { shippedOverLimit: fallback, limitBytes: limit = MAX_FUNCTION_BYTES } = layouts;
   if (fallback === undefined) {
-    return layOut(layouts, false);
+    return leftToTheHost(await layOut(layouts, false), limit);
   }
   const first = await layOut(layouts, true);
-  const functions = weighedFunctions(first, limit);
-  const past = functions.find((each) => each.over !== undefined);
+  const past = weighedFunctions(first, limit).find((each) => each.over !== undefined);
   if (past?.over === undefined) {
     return first;
   }
-  const withoutAny = await fallback();
-  const least = new Map(withoutAny.map((blob) => [blob.sha256, blob]));
-  const everywhere = new Set(layouts.staticBlobs?.map((blob) => blob.sha256));
-  const bodies = eligible(layouts.shipped, least, everywhere);
-  const needed = untilTheyFit(functions, bodies, limit, (name, blob) => {
-    const kept = least.get(blob.sha256);
-    return kept !== undefined && carries(first, name, kept);
-  });
+  const { functions, bodies, needed, least } = await leavingOut(layouts, first, carries);
   const tooLarge = functions.find((each) => each.bytes - each.ofPackages > MAX_FUNCTION_BYTES);
   if (tooLarge !== undefined && (!replans || bodies.length === 0)) {
     refuse(tooLarge, needed);
   }
-  const enough = functions.every((each) => each.bytes <= limit);
+  // But for the files of its packages, for which no body of another Function makes room.
+  const enough = functions.every((each) => each.bytes - each.ofPackages <= limit);
   const mayCrowd = first.built.length >= MAX_APP_FUNCTIONS;
   const left = replans && (!enough || mayCrowd) ? bodies : needed;
   const uploadable = functions.every((each) => each.size.bytes <= MAX_FUNCTION_BYTES);
@@ -364,6 +407,9 @@ export async function withinTheLimit<T extends LaidOut>(
   const without = {
     shipped: shippedWithout(layouts.shipped, left, least),
     requireBundleBlobReader: true,
+    // What a third layout could leave out: there is none, so a Function still past the limit in this
+    // one is split or refused, and never kept whole for bodies that nobody would take out of it.
+    shippedOverLimit: undefined,
   };
   const second = await layOut(without, uploadable);
   const refused = weighedFunctions(second, MAX_FUNCTION_BYTES).find(

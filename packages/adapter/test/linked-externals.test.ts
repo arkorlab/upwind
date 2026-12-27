@@ -4,7 +4,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
-import { patternCost } from '@stayingupwind/core/request';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterEach, assert, describe, expect, it } from 'vitest';
 
@@ -12,7 +11,7 @@ import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
   bundleLinkedExternals,
-  LINKED_IMPORT,
+  linkedImportsIn,
   linkedImportsPlugin,
   linkedModuleBanner,
   linkedModuleName,
@@ -533,19 +532,12 @@ describe('the names a chunk imports linked packages by', () => {
     expect(names).toStrictEqual([ID, '@scope/pkg-0123456789abcdef']);
   });
 
-  it('are looked for at a cost that grows no faster than the chunk', async () => {
-    const { source, flags } = LINKED_IMPORT;
-    // What stands before the name is tried from every character of the chunk.
-    const lead = patternCost(source.slice(0, source.indexOf('(?<id>')), flags, false);
+  it('are read in a moment off a chunk that holds a long word, an image written as text', () => {
+    // Every character of the word began another search of the rest of it: 19 seconds for this one,
+    // of a plan that reads every chunk of an application too large for one Function.
+    const image = 'ab01'.repeat(50_000);
 
-    expect(lead?.degree).toBe(1);
-
-    const image = 'data0'.repeat(2000);
-    const { names } = await transformed(
-      `var i="${image}";a.y("${ID}");var j=${image}.y("${image}");`,
-    );
-
-    expect(names).toStrictEqual([ID]);
+    expect(linkedImportsIn(`var i="${image}";a.y("${ID}");`)).toStrictEqual([ID]);
   });
 
   it('name a linked package imported whole by the module it is carried as', async () => {

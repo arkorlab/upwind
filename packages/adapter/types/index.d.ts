@@ -120,7 +120,10 @@ type SourceMapsOption = boolean | 'project' | undefined;
 interface SplitOptions {
   readonly maxMiB: number;
   readonly maxCodeMiB: number;
-  readonly projects?: 'all' | 'opted-in' | undefined;
+  /** Who is split past the budgets: all, those that ask, or beside those only what fits no Worker. */
+  readonly projects?: 'all' | 'opted-in' | 'over-limit' | undefined;
+  /** The most the host takes a Function at, in bytes, where that is less than the platform does. */
+  readonly limitBytes?: number | undefined;
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */

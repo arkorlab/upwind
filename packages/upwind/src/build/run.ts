@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   UPWIND_BUILD_NODE_CONTAINERS_ENV,
+  UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
@@ -233,6 +234,52 @@ export async function cacheHostEnv(
   };
 }
 
+/**
+ * Whether the adapter a run names is the project's own, by the file each resolves to: a package
+ * manager's store, a workspace or a link gives one file more than one path.
+ */
+function isOwnAdapter(projectDir: string, adapter: string): boolean {
+  const own = resolveFromProject(projectDir, ADAPTER_PACKAGE);
+  return own !== undefined && resolveFromProject(projectDir, adapter) === own;
+}
+
+/**
+ * What the project's own adapter is told of where a build's Functions run, which is where this
+ * command deploys or previews them. Both send a request to the app Function that holds its route
+ * (`UPWIND_BUILD_SPLIT_ROUTING_ENV`), so Go and Rust handlers can have Workers of their own.
+ *
+ * And routes may be split by size (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`) in a build that is this
+ * command's to serve: any of `upwind deploy`, whichever way the adapter was named, and one of
+ * `upwind build` that names no cache host but this command's own (`cacheHost`), which `upwind
+ * preview` runs. A host that runs `upwind build` with an adapter or a cache host of its own serves
+ * the bundle itself, and says in `functions.split` what it takes.
+ *
+ * Neither starts a Node Container (`UPWIND_BUILD_NODE_CONTAINERS_ENV`). Another host's build, which
+ * names its cache, or a person's who says so, may be for one that does.
+ */
+function hostEnv(
+  projectDir: string,
+  adapter: string,
+  run: BuildRun,
+  cacheHost: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const named = run.extraEnv?.[ADAPTER_PATH_ENV];
+  const own =
+    run.forDeploy === true
+      ? isOwnAdapter(projectDir, named ?? adapter)
+      : named === undefined && (process.env[ADAPTER_PATH_ENV] ?? '') === '';
+  if (!own) return {};
+  const serves = run.forDeploy === true || cacheHost[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined;
+  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
+    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
+  );
+  return {
+    [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1',
+    ...(serves && { [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '1' }),
+    ...(!elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
+  };
+}
+
 async function buildAdapterEnv(
   projectDir: string,
   adapter: string | undefined,
@@ -241,20 +288,12 @@ async function buildAdapterEnv(
 ): Promise<Record<string, string>> {
   if (adapter === undefined) return { [ADAPTER_PATH_ENV]: '' };
   if (native) return { [ADAPTER_PATH_ENV]: adapter };
-  // The CLI's Workers deploy and preview both route to the owning app Function.
-  const own =
-    (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
-  // Neither starts a Node Container. Another host's build, which names its cache, or a person's who
-  // says so, may be for one that does.
-  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
-    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
-  );
+  const cacheHost = await cacheHostEnv(projectDir, adapter, run);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
-    ...(own && !elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
+    ...hostEnv(projectDir, adapter, run, cacheHost),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
-    ...(await cacheHostEnv(projectDir, adapter, run)),
+    ...cacheHost,
   };
 }
 
@@ -363,6 +402,9 @@ async function runNextBuild(
     cwd: options.projectDir,
     env: {
       ...inherited,
+      // Said of this build or of none: one started from within another's, of a second application in
+      // the repository say, would otherwise inherit what was said of the first.
+      [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '',
       ...adapterEnv,
       ...authEnv,
       ...run.extraEnv,

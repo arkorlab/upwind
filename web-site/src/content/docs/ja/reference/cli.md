@@ -41,7 +41,7 @@ upwind destroy [directory] --yes [options]
 upwind telemetry [status | enable | disable]
 ```
 
-- **`directory`** はプロジェクトの場所です。デフォルトは現在のディレクトリーで、絶対パスに解決します。各コマンドで最大 1 つ指定でき（`telemetry` では指定不可）、2 つ以上指定すると ``upwind: `upwind dev` takes at most one directory, and was given 2`` などのエラーが出ます。
+- **`directory`** はプロジェクトの場所です。デフォルトは現在のディレクトリーで、絶対パスに解決します。各コマンドで最大 1 つ指定でき（`telemetry` では指定不可）、2 つ以上指定すると ``upwind: `upwind dev` takes at most one directory, and was given 2`` などのエラーが出ます。:badge[次のリリース]{tone="next"} 存在しないディレクトリーを指定した場合もエラーになり、`upwind: there is no directory at <path>` と表示します。そのパスには何も作成せず、ログイン情報も探しません。0.10.0 以前では、`upwind build` はそのディレクトリーを作成し、ほかのコマンドはビルドなど、その中に見つからなかったものを報告します。
 - **`--`** はオプションの終端です。それ以降は `--help` でもディレクトリーとして扱います。
 - **オプションは厳密に検証します。** 未知のオプションや別のコマンド用のオプションはエラーになります。CLI は `upwind: <message>` とどのコマンドのヘルプを見ればよいかを表示し、`1` で終了します。近いオプションがあれば、意図した可能性が最も高いものを示します（``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``）。未知のオプションに渡された値は表示し返しません。
 
@@ -274,13 +274,14 @@ upwind build [directory] [--target <cloudflare|node>]
 | `UPWIND_PROJECT_DIR`、`UPWIND_LOCAL_RESOURCES=1`、`NODE_OPTIONS`（`--import <resources entry>` を追記。Bun では代わりにコマンドラインで `--preload` を渡す） | プロジェクトから `@stayingupwind/sdk` を参照できる場合のみ。プリレンダリングにローカルストレージを公開し、ビルド中も SDK を利用可能にする                                                                      |
 | `UPWIND_AUTH_SECRET`                                                                                                                                         | プロジェクトに認証設定があれば開発用署名キー                                                                                                                                                                   |
 | `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                               | プロジェクト自身のアダプターを使う場合                                                                                                                                                                         |
+| `UPWIND_BUILD_SPLIT_BY_SIZE=1`                                                                                                                               | :badge[次のリリース]{tone="next"} Upwind のランタイムキャッシュホストも指定する場合。[1 つの Function に収まらないアプリを分割する](/docs/develop/large-apps)。それ以外のビルドでは空                          |
 | `UPWIND_BUILD_NODE_CONTAINERS=0`                                                                                                                             | :badge[次のリリース]{tone="next"} プロジェクト自身のアダプターを使う場合。この変数か `UPWIND_CACHE_HOST_MODULE` が設定済みなら除く。Workers だけで動かすビルドになり、ルートに欠かせないアドオンがあると止まる |
 | `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                 | `NEXT_ADAPTER_PATH` またはホストがすでに指定されている場合を除き、Upwind のランタイムキャッシュホスト                                                                                                          |
 | `UPWIND_BUILD_TARGET`                                                                                                                                        | `--target` を指定した場合はその値                                                                                                                                                                              |
 
-`--target=node` のビルドに渡すのは、この表のうち `NEXT_ADAPTER_PATH`、`UPWIND_AUTH_SECRET`、`UPWIND_BUILD_TARGET` だけです。ストレージ、分割ルーティング、キャッシュホストは使いません。
+`--target=node` のビルドに渡すのは、この表のうち `NEXT_ADAPTER_PATH`、`UPWIND_AUTH_SECRET`、`UPWIND_BUILD_TARGET` だけです。ストレージ、複数の Function への分割、キャッシュホストは使いません。
 
-アダプターと CLI のバージョンが異なる場合はキャッシュホストを除外し、CLI が `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。
+アダプターと CLI のバージョンが異なる場合はキャッシュホストを除外し、CLI が `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。この場合、1 つの Function に収まらないアプリの分割も行いません :badge[次のリリース]{tone="next"}。
 
 ### Vercel での動作
 
@@ -467,6 +468,16 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   live: nothing yet; this would be the first deployment
 ```
 
+[アプリを複数の Function に分割した](/docs/develop/large-apps)場合は、このデプロイの Worker を 1 行に 1 つずつ、非圧縮サイズとともに表示します :badge[次のリリース]{tone="next"}。
+
+```console nocopy
+  this deployment: 4 Workers of its own, its routes split across 4
+    app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app, 45.3 MiB
+    app-2 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-2, 44.8 MiB
+    app-3 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-3, 44.8 MiB
+    app-4 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-4, 40.9 MiB
+```
+
 次に警告（`upwind: warning: …`）と、ビルド後に見つかったデプロイの停止原因を表示します。
 
 ```console nocopy
@@ -486,7 +497,7 @@ upwind: 2 things stop this deployment:
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
-**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。
+**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。`plan.functions` は、このデプロイの Function を `{ name, worker, bytes }` の形で列挙します。`bytes` は非圧縮サイズです :badge[次のリリース]{tone="next"}。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。
 
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 

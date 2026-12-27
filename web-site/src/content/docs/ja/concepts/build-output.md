@@ -310,7 +310,7 @@ app Function に含まれるモジュールは次のとおりです。
 
 `middleware` Function は同じエントリーとランタイムを使い、アプリのミドルウェアを含みます。各種マニフェストは持たず、ランタイムマニフェストの先頭部分だけを保持します。各 `durableObjects` Function はアプリのソースからビルドしたクラスで、`durable-object.mjs` を `mainModule` とします。
 
-Function の上限は**非圧縮で 64 MiB** です。超過するとビルドが失敗し、サイズの大きい順に上位 5 つのモジュールが表示されます。
+Function の上限は**非圧縮で 64 MiB** です。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"}。分割しても収まらない場合、ビルドは失敗し、[収まらないルートが表示されます](/docs/develop/large-apps#when-an-app-cannot-be-split)。ビルドした Function が上限を超えた場合も失敗し、サイズの大きい順に上位 5 つのモジュールが表示されます。
 
 ```txt
 @stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
@@ -335,7 +335,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 
 ## `dependencies.json`
 
-各 Function の構成をレビューするための情報です。キーは `app`、`app-2` など、`middleware`、そのほかビルドで作った各 Function の名前です。分割ビルドでは `plan` も加わり、各 Function に含まれるルートと予想サイズが記録されます。
+各 Function の構成をレビューするための情報です。キーは `app`、`app-2` など、`middleware`、そのほかビルドで作った各 Function の名前です。分割ビルドでは `plan` も加わり、各 Function に含まれるルートが記録されます。サイズによる分割なら、各 Function の予想サイズと、目標のサイズ（`budget`）も入ります。`budget` は、多くのコードを共有するルートのために[引き上げる](/docs/develop/large-apps#what-each-function-aims-for)前の値です。`asOne` は、分割計画のもとになった 1 つの Function のサイズです。専用の Function に入る Go と Rust のルートと、計画の前に外したページ本文は含みません :badge[次のリリース]{tone="next"}。
 
 | フィールド                           | 内容                                                                                                                                                                                                                                                                                  |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -355,7 +355,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 | `edge`                               | Function のエッジ向けバンドルについての同じ記録                                                                                                                                                                                                                                       |
 | `linked`                             | ES モジュールとしてリンクしたパッケージについての同じ記録                                                                                                                                                                                                                             |
 
-ビルド成果物が大きくなったら `dependencies.json` で原因を調べられます。サイズ検査に失敗した場合は `dependencies.json` を書き出す前にビルドが止まるので、エラー自体にサイズの大きいモジュール名が表示されます。
+ビルド成果物が大きくなったら `dependencies.json` で原因を調べられます。大きすぎるビルドは `dependencies.json` を書き出す前に止まるので、何が大きいかはエラー自体に表示されます。
 
 ## 上限
 

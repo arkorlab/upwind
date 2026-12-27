@@ -13,6 +13,9 @@ deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
   [Run the example](https://upwind.surf/docs/deploy/cache-components)
+- **It handles the Worker size limit.** An app too large for one Worker is split across several as you
+  deploy it, with nothing to configure and no change to your code.
+  [Large applications](https://upwind.surf/docs/develop/large-apps)
 - **It costs less than Vercel Pro, on a larger network.** Workers Paid starts at $5 a month for the whole
   account, with no charge for data transfer. Vercel Pro starts at $20.
 - **Your code stays as it is.** Nothing in your pages imports Upwind, and leaving takes one diff.
@@ -225,6 +228,11 @@ way. A build whose environment names an adapter (`NEXT_ADAPTER_PATH`) or a host
 (`UPWIND_CACHE_HOST_MODULE`) of its own is left as the environment says, and one whose adapter is of
 another version than `upwind` is built without the host, and says so: the host is `upwind`'s own,
 made for the runtime of its version.
+
+A build with this command's host in it is one this command serves, and is split across Functions
+where a deploy's would be ([below](#upwind-deploy)), so that `upwind preview` runs what
+`upwind deploy` makes. One that names an adapter or a host of its own is served by whoever named it,
+and is split only as that adapter's `functions.split` says.
 
 ### Experimental Bun builds
 
@@ -473,6 +481,14 @@ proposal and remain untouched.
   storage published while pages prerender: a deployment's pages are never rendered from a
   development database. `--build-only` builds and stops, for a job that holds no credentials;
   `--prebuilt` deploys what that build left, in a job that does.
+- **An app too large for one Worker becomes several.** The project says nothing for it: an app that
+  is over the limit in one Function, its largest prerendered pages left out of it, is built as
+  several, each with routes that share their code. The build says why and how many, and the plan
+  names each Worker and its size. `functions.split` in the project's configuration says otherwise:
+  `true` splits past 40 MiB in all or 20 MiB of code, for Functions that start faster;
+  `{ "maxMiB": 30, "maxCodeMiB": 15 }` past sizes of the project's own; and `false` never does. An
+  app no split brings within the limit fails its build, which says which routes are in the way and
+  what they need. See [how the adapter groups routes](../adapter/README.md#a-large-application-split-across-functions).
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
   environment before the project's configuration or its build runs, so neither is handed them, and
@@ -747,7 +763,8 @@ and asks nothing.
 | `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                             |
 | `--`                                                                                  | all but `telemetry`                                             |
 
-`--` ends the options: everything after it is the directory, even `--help`.
+`--` ends the options: everything after it is the directory, even `--help`. A directory that is not
+there is refused by its path: nothing is made there, and no login is looked for.
 
 `upwind try` finds out whether an existing app works with upwind, on a copy of its current commit: it
 makes `migrate`'s changes there, installs, builds, checks and reports, and deletes the copy. The

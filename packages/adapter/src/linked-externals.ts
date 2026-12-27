@@ -50,9 +50,9 @@ import { pathPlugin } from './working-directory.ts';
  *
  * Of the context it is read off, only the last character is asked for. A repetition there is tried
  * from every character of whatever word a chunk holds, and a build stood still over an image
- * written into it as text: 22 seconds for 100,000 characters.
+ * written into it as text: 5 seconds for 100,000 characters, and four times that for twice as many.
  */
-export const LINKED_IMPORT =
+const LINKED_IMPORT =
   /(?<=[\w$])\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
 
 /** The names a chunk's code imports linked packages by, each once, in the order they appear. */
