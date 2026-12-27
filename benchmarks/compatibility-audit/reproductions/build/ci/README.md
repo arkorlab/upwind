@@ -73,3 +73,34 @@ python3 cache-observations.py "$INPUT/measured/cache-components" "$out/cache-com
 A live `npm view <package> dist-tags.latest` check on December 27, 2026 returned 1.21.2 for `@opennextjs/cloudflare`, 1.4.9 for `vinext` and 1.5.1 for `@vinext/cloudflare`. There was no newer stable adapter version under those tags to test. Dist-tags can move. The timing run used the existing lockfiles.
 
 A missing Playwright installation originally returned a hydration record with both `skipped` and `ok: true`. This could admit unverified builds to the preflight comparison. All eight December 26 preflights and all eight core and Cache Components preflights in this run actually performed hydration. The correction has no numerical effect on these results. The harness now marks the requested but missing browser probe as skipped with `ok: false`. The independent recount also rejects a nominally successful browserless preflight. A deliberate `--no-browser` run is useful only for diagnostics.
+
+## Additional static and SSR routes
+
+[Run 52058783881](https://github.com/arkorlab/upwind/actions/runs/52058783881), attempt 1, completed on a **separate runner** at [94bb74cf](https://github.com/arkorlab/upwind/blob/94bb74cf9ba5ffa9e9a1cf2c61ce031d8bb6a3cd/.github/workflows/build-comparison.yaml). This runner had four logical CPUs, an Intel Xeon 6975P-C, Ubuntu 24.04.5 and the same Node.js, pnpm, browser package and target lockfiles. Both route profiles ran serially on that runner. Do not subtract the smaller app times measured on a different runner to estimate per-route cost.
+
+[Artifact 17956047989](https://github.com/arkorlab/upwind/actions/runs/52058783881/artifacts/17956047989) matched `sha256:a2b355c1c0baeeeec2b3d21a21d536e93af4d76e621893d78ec78396fe9cb6eb`. GitHub scheduled expiry for January 26, 2027. The [generator and checks](https://github.com/arkorlab/upwind/blob/94bb74cf9ba5ffa9e9a1cf2c61ce031d8bb6a3cd/benchmarks/build-comparison/src/probes/routes.ts) add separate App Router files in a new work directory per profile. No original core route was removed. The additional requests test every added path twice, requiring complete HTTP 200 documents and distinct route names. Static renders must be identical across requests by timestamp and predate the server. SSR renders must postdate server startup and reflect each visitor's cookie. The verification work is outside the build timer.
+
+**All eight preflights and 40 timed builds passed.** Each table cell below summarizes five clean attempts in milliseconds. A dry run is included in the OpenNext total. Medians, minima, maxima and sample standard deviations were rounded to whole milliseconds after aggregation.
+
+| Added pages             | Statistic    |     Next.js |      Upwind |    OpenNext |      vinext |
+| ----------------------- | ------------ | ----------: | ----------: | ----------: | ----------: |
+| 32 static               | Total median |       2,736 |       3,696 |       9,779 |       4,555 |
+|                         | Range        | 2,653–2,804 | 3,660–3,816 | 9,746–9,921 | 4,545–4,594 |
+|                         | Sample SD    |          59 |          65 |          73 |          21 |
+| 32 cookie-dependent SSR | Total median |       2,626 |       3,508 |       9,558 |       4,519 |
+|                         | Range        | 2,599–2,667 | 3,501–3,617 | 9,545–9,705 | 4,501–4,550 |
+|                         | Sample SD    |          27 |          50 |          68 |          19 |
+
+[Static stage breakdown](static/stages.csv) and [SSR stage breakdown](ssr/stages.csv) separate OpenNext CLI and Wrangler medians. All 3,072 additional requests have recorded render timestamps in the archive. The [independent check](../route-observations.py) verified all 1,536 timestamp pairs, plus the 512 full preflight details including SSR cookie values. [Static](static/routes.csv) and [SSR](ssr/routes.csv) tables show how many checks were retained per attempt. Successful individual check details are omitted from timed rows by the collector, so those cookie values and HTTP status codes could only be checked through the recorded verdict. This is a synthetic app with inexpensive routes. The results do not establish how a large production application scales.
+
+For a fresh run, follow the [route guide](../../../../build-comparison/README.md#compare-larger-route-sets). To reproduce the checks from the extended artifact, set `INPUT` to its extracted root and run the following from the parent directory of this README.
+
+```bash
+out="$(mktemp -d)"
+for f in static ssr; do
+  raw="$INPUT/measured/$f/results.json"
+  python3 recount.py "$raw" "$out/$f"
+  python3 footprint.py "$raw" > "$out/$f/footprint.csv"
+  python3 route-observations.py "$raw" > "$out/$f/routes.csv"
+done
+```

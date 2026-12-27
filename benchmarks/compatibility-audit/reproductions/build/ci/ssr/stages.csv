@@ -1,0 +1,17 @@
+fixture,target,scenario,metric,attempted,n,median,minimum,maximum,sample_sd
+core,next,clean,next_trace_ms,5,5,2430.824,2401.884,2470.097,27.298
+core,next,clean,wrapper_ms,5,5,196.574,193.544,197.385,1.501
+core,next,clean,command_ms,5,5,2626.486,2598.669,2667.482,27.069
+core,next,clean,wall_ms,5,5,2626.486,2598.669,2667.482,27.069
+core,opennext,clean,next_trace_ms,5,5,2678.15,2636.956,2790.276,59.244
+core,opennext,clean,adapter_ms,5,5,5715.832,5682.91,5730.185,19.506
+core,opennext,clean,command_ms,5,5,8368.059,8359.379,8520.461,70.541
+core,opennext,clean,wrangler_ms,5,5,1185.439,1182.012,1190.024,3.528
+core,opennext,clean,wall_ms,5,5,9558.075,9544.818,9705.021,68.395
+core,upwind,clean,next_trace_ms,5,5,2205.56,2170.72,2321.923,60.45
+core,upwind,clean,adapter_ms,5,5,957.715,925.79,976.054,23.93
+core,upwind,clean,wrapper_ms,5,5,369.107,362.612,375.292,4.505
+core,upwind,clean,command_ms,5,5,3508.152,3501.226,3617.052,50.165
+core,upwind,clean,wall_ms,5,5,3508.152,3501.226,3617.052,50.165
+core,vinext,clean,command_ms,5,5,4518.52,4500.637,4550.038,19.334
+core,vinext,clean,wall_ms,5,5,4518.52,4500.637,4550.038,19.334
