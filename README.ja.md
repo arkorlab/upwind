@@ -7,7 +7,7 @@
 
 **既存の Next.js アプリを、Cloudflare Workers や Node.js にデプロイできます。**
 
-`next build`、Cache Components、ストリーミングはそのまま使えます。
+Next.js 公式の Adapter API で動き、`next build`、Cache Components、ストリーミングをそのまま使えます。
 
 [![npm](https://img.shields.io/npm/v/upwind?style=flat-square&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?style=flat-square&label=Next.js&color=0a0a0a)](#対応環境と機能)
@@ -18,29 +18,29 @@
 
 ## Upwind を選ぶ理由
 
-**Next.js のとおりに動きます。** Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786 件に合格し、1 件も失敗しません。
+**Next.js のとおりに動きます。** Next.js には、デプロイ先で正しく動くかを確かめる公式のテストがあります。Upwind は 4,786 件に合格し、失敗は 0 件です。
 
-<a href="https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests-ja.png" width="100%" alt="Next.js 自身のデプロイテストで失敗した件数: Upwind 0 件、OpenNext 1,109 件、vinext 1,147 件"></a>
+<a href="https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests-ja.png" width="100%" alt="Next.js 公式のデプロイテストの失敗数: Upwind 0 件、OpenNext 1,109 件、vinext 1,147 件"></a>
 
 砂の 1 粒が、失敗したテスト 1 件を表しています。実行結果はすべて公開しています: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043)、[vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)
 
 <sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9（2026-12-25、2026-12-26）。[測り方](https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests) · [自分で実行する](tools/deploy-tests/README.md#to-compare-with)（英語）</sub>
 
-- **ビルドするのは、いつもの `next build` です。** ビルド結果を、公式の Adapter API で Next.js から受け取ります。フォークも再実装もなく、アプリの書き換えは要りません。
+- **いつもの `next build` でそのまま動きます。** Next.js 公式の Adapter API で、ビルドの出力を受け取ります。フォークや再実装ではないので、アプリを書き換えずに済みます。
 - **Cache Components と PPR が Workers で動きます。** プリレンダリング済みのシェルをストレージからすぐに送り、残りをストリーミングします。[4 つの確認すべて](https://upwind.surf/ja/docs/resources/comparison#cache-components)に合格したのは、3 つのうち Upwind だけです。
 - **ビルドがいちばん速く終わります。** 同じ小さなアプリのビルドに、Upwind は 2.9 秒、vinext は 4.4 秒、OpenNext は 9.1 秒かかりました。[測定の報告](benchmarks/build-comparison/REPORT.md)（英語）
-- **Vercel Pro より安く始められます。** Upwind は無料です。Cloudflare の [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) は月 5 ドルから、[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからです。Cloudflare はデータ転送に課金せず、[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。
-- **ベンダーロックインはありません。** Upwind を削除するときの差分はわずかです。同じアプリを Node.js サーバー向けにもビルドでき、Vercel へのデプロイも続けられます。
+- **Vercel Pro より安く始められます。** Upwind は無料です。Cloudflare の [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) は月 5 ドルから、[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからです。Cloudflare ではデータ転送料がかからず、[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。
+- **ベンダーロックインはありません。** Upwind は小さな差分で外せます。同じアプリを Node.js サーバー向けにもビルドでき、Vercel へのデプロイも続けられます。
 
 ## 今のアプリで試す
 
-アプリのディレクトリーで、Node.js 24.10 以降を使って実行します。
+アプリのディレクトリで、Node.js 24.10 以降を使って実行します。
 
 ```bash
 npx upwind@latest try
 ```
 
-アプリの最後のコミットを一時ディレクトリーにコピーし、そこでインストール、ビルド、動作確認を行って、動いたことを報告します。元のプロジェクトは変わりません。デプロイはせず、Cloudflare アカウントも要りません。
+アプリの最後のコミットを一時ディレクトリにコピーし、そこでインストール、ビルド、動作確認を行って、動いたことを報告します。元のプロジェクトは変わりません。デプロイはせず、Cloudflare アカウントも要りません。
 
 新しい Next.js アプリでは、次のように報告します（一部）。
 
@@ -58,7 +58,7 @@ verified
 
 動的なページも、`--path /blog/hello` のように加えれば一緒に確かめます。
 
-**コーディングエージェントに任せるなら、** アプリを開いて次の 1 行を貼り付けてください。
+**Claude Code や Cursor などのエージェントに任せるなら、** アプリを開いて次の 1 行を貼り付けてください。
 
 ```text
 https://upwind.surf/SKILL.md をセットアップして、このプロジェクトで Upwind を試して
@@ -66,9 +66,9 @@ https://upwind.surf/SKILL.md をセットアップして、このプロジェク
 
 ## コーディングエージェント向け
 
-最初のコマンドの前に、[SKILL.md](https://upwind.surf/SKILL.md)（英語）を読んでください。必要なことはすべてそこにあります。作業するのは、このリポジトリーではなく、ユーザーの Next.js アプリです。
+最初のコマンドの前に、[SKILL.md](https://upwind.surf/SKILL.md)（英語）を読んでください。必要なことはすべてそこにあります。作業するのは、このリポジトリではなく、ユーザーの Next.js アプリです。
 
-次のうち、ユーザーが頼んだものだけを、空のディレクトリーで実行してください。`<app>` にはアプリの絶対パスを入れます。
+次のうち、ユーザーが頼んだものだけを、空のディレクトリで実行してください。`<app>` にはアプリの絶対パスを入れます。
 
 ```bash
 # アプリに合うかを確かめる。アプリを読むだけで、コードは実行せず、何も書き込まない
@@ -157,7 +157,7 @@ npx upwind build --target=node
 npx upwind start --port 3000
 ```
 
-`.arkor/node/` に、サーバーのコード、アプリ、必要な依存関係がそろいます。ディレクトリーごと運用先にコピーし、`node server.mjs` で起動してください。[Node.js にデプロイする](https://upwind.surf/ja/docs/deploy/node)
+`.arkor/node/` に、サーバーのコード、アプリ、必要な依存関係がそろいます。ディレクトリごと運用先にコピーし、`node server.mjs` で起動してください。[Node.js にデプロイする](https://upwind.surf/ja/docs/deploy/node)
 
 **Vercel へ。** 同じコミットからデプロイできます。Vercel では、`upwind build` が通常の `next build` を実行します。[Vercel にデプロイする](https://upwind.surf/ja/docs/deploy/vercel)
 
@@ -185,7 +185,7 @@ flowchart LR
 
 ## どうテストしているか
 
-- **毎晩、** Next.js 自身のデプロイテストを、Cloudflare のランタイムと Node.js の両方で実行しています。[実行結果](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)
+- **毎晩、** Next.js 公式のデプロイテストを、Cloudflare のランタイムと Node.js の両方で実行しています。[実行結果](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)
 - **毎日、** 対応範囲の Next.js のすべてのリリースと、最新の canary を確認しています。[Next.js の変更に追従する仕組み](https://upwind.surf/ja/docs/concepts/nextjs-support#how-upwind-keeps-up-with-nextjs)
 - **リリースのたびに、** 署名付きのタグから CI が公開し、[npm の provenance](https://www.npmjs.com/package/upwind#provenance) を付けています。[リリースごとの変更点](https://upwind.surf/ja/docs/resources/release-status)
 - **[upwind.surf](https://upwind.surf/ja) も Next.js アプリです。** npm で公開している `upwind` でビルドしています。
@@ -208,13 +208,13 @@ flowchart LR
 
 いちばん助かるのは、私たちがまだ見たことのないアプリの話です。Upwind がまだ対応していないことがあれば、[ぜひ教えてください](https://github.com/arkorlab/upwind/issues/new)。質問や書きかけのプルリクエストも、ここでも [Discord](https://discord.gg/CvcmbJRmD7) でも歓迎します。環境の準備とすべてのチェックは [CONTRIBUTING.md](CONTRIBUTING.md)（英語）に、これまでに Upwind を良くしてくれた方々は[コミュニティのページ](https://upwind.surf/ja/community)にあります。
 
-セキュリティーの問題を見つけたときの連絡先は、[SECURITY.md](SECURITY.md)（英語）にあります。
+セキュリティの問題を見つけたときの連絡先は、[SECURITY.md](SECURITY.md)（英語）にあります。
 
 ほかの開発者が Upwind を見つけやすくなるように、気に入ったらぜひスターで応援してください。
 
-## テレメトリー
+## テレメトリ
 
-`upwind` と `create-upwind` は、匿名の利用データを送信します。どのコマンドを実行したか、かかった時間、成功したかどうか、マシンとプロジェクトの種類です。コードや、あなたやプロジェクトを特定できる情報は送りません。`upwind telemetry disable` か `DO_NOT_TRACK=1` で無効にできます。[送信する項目の一覧](docs/telemetry.md)（英語）
+`upwind` と `create-upwind` は、匿名の利用データを送信します。どのコマンドを実行したか、かかった時間、成功したかどうか、マシンとプロジェクトの種類です。コードや、利用者やプロジェクトを特定できる情報は送りません。`upwind telemetry disable` か `DO_NOT_TRACK=1` で無効にできます。[送信する項目の一覧](docs/telemetry.md)（英語）
 
 ## ライセンス
 
