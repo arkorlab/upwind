@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { eachRequest, holdRequest, perRequest } from './per-request.ts';
+import { eachRequest, holdRequest } from './per-request.ts';
 import {
   type Instance,
   type InstanceClass,
@@ -87,11 +87,6 @@ async function connected(client: IoredisClient): Promise<void> {
   }
 }
 
-/** Whether a request is the one the application made its client in: no other is. */
-function afterwards(): boolean {
-  return false;
-}
-
 /** The arguments a client is made with, but that it waits to be connected. */
 function waiting(args: readonly unknown[]): unknown[] {
   const given = args.filter((arg) => arg !== null && arg !== undefined && !isOptions(arg));
@@ -102,13 +97,11 @@ function waiting(args: readonly unknown[]): unknown[] {
 class Session {
   readonly #own: IoredisClient;
   readonly #duplicate: Method;
-  /** Whether the application has had its client connect: in whichever request. */
+  /** Whether a client connects by itself. One that waits does once it is told to, or has a command. */
   #opened = false;
   /** Whether Redis was there when a client last connected, or lost its connection. */
   #up: boolean | undefined;
-  /** Whether the request being served is the one the application made its client in. */
-  readonly #beginning = perRequest(true, afterwards);
-  /** The database the application selected there, where it did. */
+  /** The database the application selected last, in whichever request: the next go on from there. */
   #selected: Readonly<Record<string, unknown>> = {};
 
   constructor(own: IoredisClient, duplicate: Method) {
@@ -156,8 +149,7 @@ class Session {
   }
 
   #heard(client: IoredisClient, [event, value]: readonly unknown[]): void {
-    if (event === 'connecting') this.#opened = true;
-    if (event === 'select' && this.#beginning()) this.#selected = { db: value };
+    if (event === 'select') this.#selected = { db: value };
     if (event !== 'ready' && event !== 'close') return;
     this.#up = event === 'ready';
     // The application did not ask for this connection, and could not wait for it. From here on,
