@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 // Positive observations only. Never store paths, environment values, URLs or arbitrary manifest keys.
@@ -34,6 +34,19 @@ export function onlyVersions(input: unknown): Versions {
   return result;
 }
 
+const MANIFEST = 'package.json';
+const MODULES = 'node_modules';
+const MAX_MANIFEST_BYTES = 256_000;
+
+/** pnpm links dependencies beside a real package, including scoped packages. */
+function installedManifest(cwd: string, name: string): string {
+  const local = path.join(cwd, MODULES, name, MANIFEST);
+  if (existsSync(local)) return local;
+  const parent = path.dirname(cwd);
+  const siblings = path.basename(parent).startsWith('@') ? path.dirname(parent) : parent;
+  return path.basename(siblings) === MODULES ? path.join(siblings, name, MANIFEST) : local;
+}
+
 /** Follow pnpm links to the package's own dependency tree. Do not import or execute package code. */
 function observe(
   versions: Record<string, string>,
@@ -42,9 +55,9 @@ function observe(
 ): string | undefined {
   if (cwd === undefined) return undefined;
   try {
-    const file = realpathSync(path.join(cwd, 'node_modules', name, 'package.json'));
+    const file = realpathSync(installedManifest(cwd, name));
     const info = statSync(file);
-    if (!info.isFile() || info.size > 256_000) return undefined;
+    if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) return undefined;
     const json = JSON.parse(readFileSync(file, 'utf8')) as {
       name?: unknown;
       version?: unknown;
@@ -63,14 +76,27 @@ export function observedVersions(cwd: string, target: string | undefined): Versi
   const found: Record<string, string> = { node: process.versions.node };
   for (const key of FIXTURE) observe(found, cwd, key);
   let runtime: string | undefined;
-  if (target === 'cloudflare') {
-    runtime = path.resolve(import.meta.dirname, '../../../../packages/local');
-  } else if (target === 'opennext') {
-    observe(found, observe(found, cwd, '@opennextjs/cloudflare'), '@opennextjs/aws');
-    runtime = observe(found, cwd, 'wrangler');
-  } else if (target === 'vinext') {
-    const plugin = observe(found, cwd, '@cloudflare/vite-plugin');
-    runtime = observe(found, plugin, 'wrangler') ?? plugin;
+  switch (target ?? '') {
+    case 'cloudflare': {
+      runtime = path.resolve(import.meta.dirname, '../../../../packages/local');
+
+      break;
+    }
+    case 'opennext': {
+      observe(found, observe(found, cwd, '@opennextjs/cloudflare'), '@opennextjs/aws');
+      runtime = observe(found, cwd, 'wrangler');
+
+      break;
+    }
+    case 'vinext': {
+      const plugin = observe(found, cwd, '@cloudflare/vite-plugin');
+      runtime = observe(found, plugin, 'wrangler') ?? plugin;
+
+      break;
+    }
+    default: {
+      return onlyVersions(found);
+    }
   }
   const miniflare = observe(found, runtime, 'miniflare');
   observe(found, miniflare, 'workerd');

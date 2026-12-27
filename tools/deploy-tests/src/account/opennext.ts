@@ -27,6 +27,7 @@ import { applicationEnv, install, run, type Variables } from './run.ts';
  * revalidation queue and the tag cache.
  */
 
+const CONFIG = 'open-next.config.ts';
 const ASSETS = { directory: path.join('.open-next', 'assets'), binding: 'ASSETS' };
 /** A date the Workers runtime has had for a while, so that a run a month from now is the same. */
 const COMPATIBILITY_DATE = '2026-12-01';
@@ -39,7 +40,7 @@ function outputDirectory(appDir: string, localPreview: boolean): string {
     outputDirectory?: unknown;
   };
   if (typeof declared !== 'string' || path.posix.basename(declared) !== '.next') return '.';
-  const directory = path.posix.dirname(declared);
+  const directory = path.posix.dirname(declared).replace(/^\.\//u, '');
   if (directory === '.') return '.';
   // OpenNext cleans .open-next below this directory. Never redirect it out of the fixture.
   let parent = appDir;
@@ -48,7 +49,7 @@ function outputDirectory(appDir: string, localPreview: boolean): string {
       throw new Error('Expected an in-project Next.js outputDirectory');
     }
     parent = path.join(parent, part);
-    if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink() === true) {
       throw new Error('Cannot use a symlink in the Next.js outputDirectory');
     }
   }
@@ -68,7 +69,7 @@ function sourceDirectory(appDir: string, output: string): string {
   const related = [...sources].filter(
     (source) => source.startsWith(`${output}/`) || output.endsWith(`/${source}`),
   );
-  if (related.length !== 1 || !related[0]) {
+  if (related.length !== 1 || related[0] === undefined) {
     throw new Error('Cannot identify a single Next.js app for the nested outputDirectory');
   }
   return related[0];
@@ -156,10 +157,10 @@ export function cloudflareVariables(api: string): Variables {
 export function prepareOpenNextBuild(appDir: string, localPreview: boolean): string[] {
   // An injected *.ts imports Worker globals into a fixture with skipLibCheck: false. OpenNext
   // accepts this same configuration as JavaScript. Keep the fixture's own type checks intact.
-  const config = localPreview ? 'open-next.config.mjs' : 'open-next.config.ts';
+  const config = localPreview ? 'open-next.config.mjs' : CONFIG;
   const output = outputDirectory(appDir, localPreview);
   const source = sourceDirectory(appDir, output);
-  const template = adapterFile('opennext', 'open-next.config.ts');
+  const template = adapterFile('opennext', CONFIG);
   if (output === '.') {
     copyFileSync(template, path.join(appDir, config));
   } else {
@@ -188,7 +189,7 @@ export function finishOpenNextBuild(appDir: string, localPreview: boolean): { bu
     // 1.21.2 preview discovers a custom buildOutputPath only via open-next.config.ts.
     // Supply its entry point after the fixture's own type check has finished.
     writeFileSync(
-      path.join(appDir, 'open-next.config.ts'),
+      path.join(appDir, CONFIG),
       "export { default } from './open-next.config.mjs';\n",
       { flag: 'wx' },
     );

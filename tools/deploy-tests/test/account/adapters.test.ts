@@ -43,25 +43,32 @@ describe('preparing an OpenNext application', () => {
       );
       prepareOpenNextBuild(dir, true);
       const paths = { appPath: source, buildOutputPath: output, packageJsonPath: 'package.json' };
+
       expect(readFileSync(path.join(dir, 'open-next.config.mjs'), 'utf8')).toContain(
         JSON.stringify(paths),
       );
       expect(existsSync(path.join(dir, 'open-next.config.ts'))).toBe(false);
       expect(existsSync(path.join(dir, source, 'public', '_headers'))).toBe(true);
+
       const config = (): unknown =>
         JSON.parse(readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8'));
       const worker = {
         main: `${output}/.open-next/worker.js`,
         assets: { directory: `${output}/.open-next/assets`, run_worker_first: true },
       };
+
       expect(config()).toMatchObject(worker);
+
       mkdirSync(path.join(dir, output, '.next'), { recursive: true });
       writeFileSync(path.join(dir, output, '.next', 'BUILD_ID'), 'built\n');
-      expect(finishOpenNextBuild(dir, true)).toEqual({ buildId: 'built' });
+
+      expect(finishOpenNextBuild(dir, true)).toStrictEqual({ buildId: 'built' });
       expect(readFileSync(path.join(dir, 'open-next.config.ts'), 'utf8')).toContain(
         './open-next.config.mjs',
       );
+
       writeConfig(dir, 'dt', ENV, true);
+
       expect(config()).toMatchObject({ ...worker, vars: { FEATURE: 'on' } });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -81,16 +88,23 @@ describe('preparing an OpenNext application', () => {
           path.join(dir, 'vercel.json'),
           JSON.stringify({ outputDirectory: `${output}/.next` }),
         );
+
         expect(() => prepareOpenNextBuild(dir, true)).toThrow('outputDirectory');
       }
       writeFileSync(
         path.join(dir, 'vercel.json'),
         JSON.stringify({ outputDirectory: 'apps/a/.next' }),
       );
-      expect(prepareOpenNextBuild(dir, false)).toEqual(['exec', 'opennextjs-cloudflare', 'build']);
-      expect(JSON.parse(readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8'))).toStrictEqual(
-        wranglerConfig('dt', []),
-      );
+
+      expect(prepareOpenNextBuild(dir, false)).toStrictEqual([
+        'exec',
+        'opennextjs-cloudflare',
+        'build',
+      ]);
+
+      const worker = readFileSync(path.join(dir, 'wrangler.jsonc'), 'utf8');
+
+      expect(JSON.parse(worker)).toStrictEqual(wranglerConfig('dt', []));
       expect(existsSync(path.join(dir, 'apps/a/public/_headers'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
