@@ -86,6 +86,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/develop/runtimes.md'),
     ja: async () => import('@/content/docs/ja/develop/runtimes.md'),
   },
+  'develop/npm-packages': {
+    en: async () => import('@/content/docs/develop/npm-packages.md'),
+    ja: async () => import('@/content/docs/ja/develop/npm-packages.md'),
+  },
   'develop/websockets': {
     en: async () => import('@/content/docs/develop/websockets.md'),
     ja: async () => import('@/content/docs/ja/develop/websockets.md'),

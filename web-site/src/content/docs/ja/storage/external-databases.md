@@ -38,14 +38,15 @@ export const db = drizzle(pool);
 
 次のクライアントは、モジュールスコープで 1 回だけ作れば使えます。
 
-| データベース | 0.9.0                                                                                                       | :badge[次のリリース]{tone="next"} で追加                                          |
-| ------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| PostgreSQL   | `pg` の `Pool`、`postgres` 3、`@neondatabase/serverless` の `neon()`、`@vercel/postgres` の `sql`、Prisma 8 | `postgres` 4、`@neondatabase/serverless` と `@vercel/postgres` のプール、Prisma 7 |
-| MySQL        | `@planetscale/database`                                                                                     | `mysql2`、`mariadb`、Prisma 7                                                     |
-| MongoDB      |                                                                                                             | `mongodb`、Mongoose                                                               |
-| Redis        | `@upstash/redis`                                                                                            | `redis`、`ioredis`、BullMQ のキュー                                               |
+| データベース    | 0.9.0                                                                                                       | :badge[次のリリース]{tone="next"} で追加                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| PostgreSQL      | `pg` の `Pool`、`postgres` 3、`@neondatabase/serverless` の `neon()`、`@vercel/postgres` の `sql`、Prisma 8 | `postgres` 4、`@neondatabase/serverless` と `@vercel/postgres` のプール、Prisma 7 |
+| MySQL           | `@planetscale/database`                                                                                     | `mysql2`、`mariadb`、Prisma 7                                                     |
+| MongoDB         |                                                                                                             | `mongodb`、Mongoose                                                               |
+| Redis           | `@upstash/redis`                                                                                            | `redis`、`ioredis`、BullMQ のキュー                                               |
+| Turso の SQLite | `@libsql/client/web`、Drizzle の `drizzle-orm/libsql/web`                                                   | `@libsql/client`、Drizzle の `drizzle-orm/libsql`                                 |
 
-Drizzle、Kysely、TypeORM は、使うドライバーが動く環境ならどこでも動きます。:badge[次のリリース]{tone="next"} Sequelize も同じです。右の列のほとんどは、0.9.0 でも[別の書き方](#with-090)で使えます。
+Drizzle、Kysely、TypeORM は、使うドライバーが動く環境ならどこでも動きます。:badge[次のリリース]{tone="next"} Sequelize と knex も同じです。右の列のほとんどは、0.9.0 でも[別の書き方](#with-090)で使えます。
 
 ## 1 つのクライアントをすべてのリクエストで使う
 
@@ -140,6 +141,7 @@ export const prisma = new PrismaClient({
 ```
 
 - **MySQL で使う場合、** :badge[次のリリース]{tone="next"} アダプターには `@prisma/adapter-mariadb` の `new PrismaMariaDb(process.env.DATABASE_URL!)` を渡します。Neon のドライバーなら、`@prisma/adapter-neon` の `new PrismaNeon({ connectionString: process.env.DATABASE_URL })` です。
+- **Prisma 6**（6.16 以降）: :badge[次のリリース]{tone="next"} スキーマの generator に `engineType = "client"` を指定すれば、ほかは Prisma 7 と同じです。
 - **0.9.0 で Prisma 7 を使う場合は、** スキーマのジェネレーターに [`runtime = "workerd"`](/docs/storage/database#prisma) を加え、クライアントをリクエストごとに作ってください。複数のリクエストで共有すると、トランザクションが待ち続けたまま終わりません。
 
   ```ts title="db/index.ts"
@@ -242,7 +244,7 @@ export async function withDatabase<T>(work: (db: MySql2Database) => Promise<T>):
 | `The expectedServerHostname option is not currently supported in startTls.` または `Cannot call releaseLock() on a reader with outstanding read promises`                 | 0.9.0 で、`postgres` 4 が暗号化した接続を開こうとしました。                                            | `postgres@3` をインストールしてください。                                                                                                     |
 | 暗号化した接続を開くときの `internal error; reference = …`（`mysql2` では `HANDSHAKE_SSL_ERROR`）、または `proxy request failed, cannot connect to the specified address` | Workers がサーバーの証明書を受け入れませんでした。                                                     | [暗号化した接続](#encrypted-connections)を参照してください。                                                                                  |
 | Prisma のトランザクションを使うリクエストが応答しない                                                                                                                     | 0.9.0 で、モジュールスコープのクライアントが、あるリクエストのクエリーを別のリクエストから送りました。 | [クライアントをリクエストごとに作ってください](#prisma)。                                                                                     |
-| `typeorm` 0.3 の `The "path" argument must be of type string. Received undefined`                                                                                         | Function にはない方法で、プロジェクトのディレクトリーを探しています。                                  | デプロイの環境変数に `APP_ROOT_PATH=/bundle` を設定するか、TypeORM 1 を使ってください。                                                       |
+| `typeorm` 0.3 の `The "path" argument must be of type string. Received undefined`                                                                                         | 0.9.0 では、Function の中でプロジェクトのディレクトリーを見つけられません。                            | デプロイの環境変数に `APP_ROOT_PATH=/bundle` を設定するか、TypeORM 1 を使ってください。                                                       |
 | `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                         | 0.9.0 で、`redis` 5.9 以降を使っています。                                                             | `redis@5.8` をインストールするか、`ioredis` を使ってください。                                                                                |
 
 ## 関連ページ

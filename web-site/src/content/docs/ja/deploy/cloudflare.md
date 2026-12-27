@@ -588,7 +588,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 - **Workflow SDK のワークフロー**の場合は `the build runs workflows, and a self-hosted deployment runs no workflow World yet`
 - **Cloudflare Workflows** の場合は `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`
 - **ルートゲート**の場合は ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``
-- **Container が必要な Function**（ネイティブ依存あり）の場合は `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
+- **Container が必要な Function**（ネイティブ依存あり）の場合は `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.` :badge[次のリリース]{tone="next"} 先にビルドが止まり、[アドオンの代わりに使うもの](/docs/develop/npm-packages#native-addons)を示します。
 - **Node.js ネイティブビルド**（`upwind build --target=node`）の場合は ``this is a native Node artifact; use `upwind start`, or rebuild for Cloudflare before deploying``。[Node.js にデプロイする](/docs/deploy/node) を参照してください。
 
 ## トラブルシューティング

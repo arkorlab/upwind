@@ -117,9 +117,12 @@ Each patch looks for an exact piece of Next.js's code, and fails the build when 
 The adapter fails the build when a Function would fail later:
 
 - **Code it cannot run.** A `require("vm")` or `runInNewContext`, a Node.js built-in outside the list the runtime provides under `nodejs_compat`, a module the bundler cannot resolve, or an unguarded dynamic `require` of something the bundle left out. A dynamic load inside a `try` whose `catch` handles the failure is allowed and listed as `guardedRequires`.
+- **A native addon a route cannot do without.** :badge[Next release]{tone="next"} The message names the package, the routes and what to use in its place: see [npm packages](/docs/develop/npm-packages#native-addons).
 - **A Function that is too large.** More than 64 MiB uncompressed fails the build and names the largest modules. A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages) of the Function. The gzip size is reported in `dependencies.json` for information.
 - **Files that clash.** A file your app reads at run time under a name the Function already uses for a module of its own, such as `runtime.json`.
 - **A `distDir` that cannot be deployed.** One in `public/`, which would be served with the build's server code and keys, or one that is the project directory itself or an ancestor of it. A `distDir` outside the project is fine: the Function carries it [under `.upwind-build/`](/docs/concepts/build-output).
+
+:badge[Next release]{tone="next"} Code only a part of a package needs, such as the `node:vm` jsdom runs a page's scripts with, no longer stops the build. The rest of the package runs, and the build [names the part](/docs/develop/npm-packages#a-build-that-goes-on).
 
 ## The Functions
 

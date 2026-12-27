@@ -117,9 +117,12 @@ Function は複数のモジュールをまとめてアップロードしたも�
 実行時に Function が失敗する次のケースでは、アダプターがビルドを失敗させます。
 
 - **実行できないコード。** `require("vm")` や `runInNewContext`、ランタイムが `nodejs_compat` で提供する一覧にない Node.js 組み込みモジュール、バンドラーが解決できないモジュール、バンドルに含まれないものをエラー処理なしで動的に読み込む `require` が該当します。`try` 内での動的な読み込みは `catch` が失敗を処理する場合に限り許可され、`guardedRequires` に記録されます。
+- **ルートに欠かせないネイティブアドオン。** :badge[次のリリース]{tone="next"} メッセージで、パッケージ名、ルート、代わりに使うものを示します。[npm パッケージ](/docs/develop/npm-packages#native-addons)をご覧ください。
 - **大きすぎる Function。** 非圧縮で 64 MiB を超えるとビルドは失敗し、サイズの大きなモジュール名が表示されます。`upwind build` または `upwind deploy` でビルドすると、先に[大きなプリレンダリング済みページを Function から除外](/docs/develop/large-apps#large-prerendered-pages)します。参考として gzip 圧縮後のサイズも `dependencies.json` に記録されます。
 - **ファイル名の衝突。** `runtime.json` など、Function が自分のモジュールに使っている名前と、アプリが実行時に読むファイルの名前が重複する場合です。
 - **デプロイできない `distDir`。** `public/` の中にあり、ビルドのサーバーコードと鍵まで配信されてしまう場合や、プロジェクトディレクトリー自体またはその親ディレクトリーである場合です。プロジェクトの外にある `distDir` は問題ありません。Function には [`.upwind-build/` の下](/docs/concepts/build-output)に含めます。
+
+:badge[次のリリース]{tone="next"} パッケージの一部だけが必要とするコードでは、ビルドを止めなくなります。jsdom がページのスクリプトを実行するときに使う `node:vm` が、その例です。パッケージのほかの部分は動き、ビルドは[その部分を示します](/docs/develop/npm-packages#a-build-that-goes-on)。
 
 ## Function
 

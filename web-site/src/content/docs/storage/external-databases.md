@@ -38,14 +38,15 @@ Do not run migrations, write to the database or change its schema. Report each c
 
 These clients can be made once, at module scope:
 
-| Database   | With 0.9.0                                                                                                 | :badge[Next release]{tone="next"} adds                                                 |
-| ---------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| PostgreSQL | `pg`'s `Pool`, `postgres` 3, `neon()` of `@neondatabase/serverless`, `sql` of `@vercel/postgres`, Prisma 8 | `postgres` 4, the pools of `@neondatabase/serverless` and `@vercel/postgres`, Prisma 7 |
-| MySQL      | `@planetscale/database`                                                                                    | `mysql2`, `mariadb`, Prisma 7                                                          |
-| MongoDB    |                                                                                                            | `mongodb`, Mongoose                                                                    |
-| Redis      | `@upstash/redis`                                                                                           | `redis`, `ioredis`, the queues of BullMQ                                               |
+| Database        | With 0.9.0                                                                                                 | :badge[Next release]{tone="next"} adds                                                 |
+| --------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| PostgreSQL      | `pg`'s `Pool`, `postgres` 3, `neon()` of `@neondatabase/serverless`, `sql` of `@vercel/postgres`, Prisma 8 | `postgres` 4, the pools of `@neondatabase/serverless` and `@vercel/postgres`, Prisma 7 |
+| MySQL           | `@planetscale/database`                                                                                    | `mysql2`, `mariadb`, Prisma 7                                                          |
+| MongoDB         |                                                                                                            | `mongodb`, Mongoose                                                                    |
+| Redis           | `@upstash/redis`                                                                                           | `redis`, `ioredis`, the queues of BullMQ                                               |
+| SQLite at Turso | `@libsql/client/web`, and Drizzle's `drizzle-orm/libsql/web`                                               | `@libsql/client`, and Drizzle's `drizzle-orm/libsql`                                   |
 
-Drizzle, Kysely and TypeORM work wherever the driver beneath them does. :badge[Next release]{tone="next"} So does Sequelize. For most of the last column, 0.9.0 has [another way](#with-090).
+Drizzle, Kysely and TypeORM work wherever the driver beneath them does. :badge[Next release]{tone="next"} So do Sequelize and knex. For most of the last column, 0.9.0 has [another way](#with-090).
 
 ## One client for every request
 
@@ -140,6 +141,7 @@ export const prisma = new PrismaClient({
 ```
 
 - **With MySQL,** :badge[Next release]{tone="next"} the adapter is `new PrismaMariaDb(process.env.DATABASE_URL!)`, from `@prisma/adapter-mariadb`. With Neon's driver, it is `new PrismaNeon({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-neon`.
+- **Prisma 6,** from 6.16: :badge[Next release]{tone="next"} give the schema's generator `engineType = "client"`, and the rest is as with Prisma 7.
 - **Prisma 7 with 0.9.0:** give the schema's generator [`runtime = "workerd"`](/docs/storage/database#prisma), and make a client in each request: one they share leaves their transactions waiting without end.
 
   ```ts title="db/index.ts"
@@ -242,7 +244,7 @@ An encrypted connection to MySQL goes through [Hyperdrive](#hyperdrive) with 0.9
 | `The expectedServerHostname option is not currently supported in startTls.`, or `Cannot call releaseLock() on a reader with outstanding read promises`                     | `postgres` 4 asked for an encrypted connection, with 0.9.0.                        | Install `postgres@3`.                                                                                                 |
 | `internal error; reference = …` as an encrypted connection opens (`HANDSHAKE_SSL_ERROR` from `mysql2`), or `proxy request failed, cannot connect to the specified address` | Workers did not accept the server's certificate.                                   | See [Encrypted connections](#encrypted-connections).                                                                  |
 | Requests that use a Prisma transaction never answer                                                                                                                        | With 0.9.0, a client at module scope sent the queries of one request from another. | [Make the client in each request](#prisma).                                                                           |
-| `The "path" argument must be of type string. Received undefined`, from `typeorm` 0.3                                                                                       | It looks for your project's directory in ways a Function does not have.            | Give the deployment the variable `APP_ROOT_PATH=/bundle`, or use TypeORM 1.                                           |
+| `The "path" argument must be of type string. Received undefined`, from `typeorm` 0.3                                                                                       | With 0.9.0, it does not find your project's directory in a Function.               | Give the deployment the variable `APP_ROOT_PATH=/bundle`, or use TypeORM 1.                                           |
 | `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                          | `redis` 5.9 or later, with 0.9.0.                                                  | Install `redis@5.8`, or use `ioredis`.                                                                                |
 
 ## Related

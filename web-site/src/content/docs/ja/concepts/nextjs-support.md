@@ -36,6 +36,7 @@ sidebar: Next.js の対応状況
 | MySQL、MongoDB、Redis（`mysql2`、`mariadb`、`mongodb`、Mongoose、`redis`、`ioredis`、各種 ORM） | :badge[次のリリース]{tone="next"} モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/external-databases#what-works)）                                               |
 | メール（`nodemailer`）                                                                          | :badge[次のリリース]{tone="next"} プールを使う場合も含め、ポート 465 と 587 で送信できる。0.9.0 では `nodemailer` 9 とポート 465 を使用                                                               |
 | ほかのサービスのクライアント（Stripe、OpenAI、Google、AWS、`axios`）                            | :badge[次のリリース]{tone="next"} そのまま動きます。[`node:http` で送ったリクエスト](/docs/develop/runtimes#what-the-runtime-provides)に、Node.js と同じ応答が返ります                                |
+| npm パッケージ（PDF、Office、メール、HTML、Markdown、AI など）                                  | ほとんどがインストールしたまま動きます。確認したパッケージと、ネイティブアドオンの代わりに使うものは[npm パッケージ](/docs/develop/npm-packages)を参照                                                |
 | MCP のルートハンドラー（`@next/mcp`）                                                           | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                                                      |
 | Webpack ビルド（実験的）                                                                        | [バンドラー](#bundlers)を参照                                                                                                                                                                         |
 
