@@ -326,12 +326,12 @@ describe('`upwind migrate`', () => {
         'services[0] IMAGES_API',
         'durable_objects.bindings[0] REPOS',
         'secrets_store_secrets[0] STRIPE_KEY',
+        'kv_namespaces[0] CACHE',
         'images IMAGES',
       ],
       manual: [
         'triggers.crons',
         'services[1] SELF',
-        'kv_namespaces[0] CACHE',
         'vars PUBLIC_ORIGIN',
         'env.staging.hyperdrive[0] HYPERDRIVE',
       ],
@@ -381,7 +381,7 @@ describe('`upwind migrate`', () => {
       ['NEXT_CACHE_DO_QUEUE', 'not-needed'],
       ['NEXT_INC_CACHE_R2_BUCKET', 'not-needed'],
       ['NEXT_TAG_CACHE_D1', 'not-needed'],
-      ['DB', 'manual'],
+      ['DB', 'ready'],
     ]);
 
     const out = said.join('\n');
@@ -392,6 +392,54 @@ describe('`upwind migrate`', () => {
     expect(out).toContain("await import(/* turbopackIgnore: true */ 'cloudflare:workers')");
     expect(out).not.toContain("import { env } from 'cloudflare:workers'");
     expect(out).toContain('next.config.ts calls initOpenNextCloudflareForDev()');
+  });
+
+  it('binds the stores the app has rather than new, empty ones, each as deploy.bindings takes it', async () => {
+    const dir = written({
+      ...OPEN_NEXT,
+      'wrangler.jsonc': `{
+  "name": "forge",
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "abcdefabcdefabcdefabcdefabcdefab" },
+    { "binding": "PROVISIONED" },
+  ],
+  "r2_buckets": [
+    { "binding": "UPLOADS", "bucket_name": "uploads" },
+    { "binding": "MEDIA", "bucket_name": "media-eu", "jurisdiction": "eu" },
+  ],
+  "d1_databases": [{ "binding": "DB", "database_name": "forge", "database_id": "y" }],
+}
+`,
+    });
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+
+    const report = await readWrangler(dir);
+    const items = report === undefined || 'why' in report ? [] : report.report.items;
+
+    expect(items.map(({ name, readiness, binding }) => [name, readiness, binding])).toStrictEqual([
+      [
+        'SESSIONS',
+        'ready',
+        { type: 'kv', id: '<the id at kv_namespaces[0].id in wrangler.jsonc>' },
+      ],
+      ['PROVISIONED', 'manual', undefined],
+      ['UPLOADS', 'ready', { type: 'r2', bucket: 'uploads' }],
+      ['MEDIA', 'ready', { type: 'r2', bucket: 'media-eu', jurisdiction: 'eu' }],
+      [
+        'DB',
+        'ready',
+        { type: 'd1', id: '<the id at d1_databases[0].database_id in wrangler.jsonc>' },
+      ],
+    ]);
+
+    const out = said.join('\n');
+
+    expect(out).toContain('MEDIA: {"type":"r2","bucket":"media-eu","jurisdiction":"eu"},');
+    expect(out).toContain('it names no id: take it from the Cloudflare dashboard');
+    expect(out).toContain('its migrations stay with `wrangler d1 migrations apply`');
+    // An id is the account's to say, and is read where it is.
+    expect(out).not.toContain('abcdefabcdef');
   });
 
   it('says how to add the SDK that takes the place of a store, and what it finds locally', async () => {

@@ -16,6 +16,7 @@ import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
 import { cronProblems } from './crons.ts';
 import { isHostBound, reservedNames } from './env.ts';
+import { publishedAs } from './existing-bindings.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
 import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
 import { CRON_SECRET } from './workers/protocol.ts';
@@ -238,8 +239,11 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   ) {
     problems.push(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
   }
-  const variables =
-    HOST_VARIABLES + input.secrets.size + (input.settings.storage.length > 0 ? 1 : 0);
+  // One more where there is anything for the SDK to find: the manifest that lists it (`functions.ts`).
+  const listed =
+    input.settings.storage.length > 0 ||
+    input.settings.bindings.some((binding) => publishedAs(binding) !== undefined);
+  const variables = HOST_VARIABLES + input.secrets.size + (listed ? 1 : 0);
   if (variables > MAX_WORKER_VARIABLES) {
     problems.push(
       `each Function would hold ${variables} variables and secrets, over the ${MAX_WORKER_VARIABLES} a Worker may on Workers Paid`,

@@ -139,6 +139,10 @@ describe("a project's deploy settings", () => {
           secretName: 'stripe_key',
         },
         IMAGES: { type: 'images' },
+        SESSIONS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+        UPLOADS: { type: 'r2', bucket: 'uploads' },
+        MEDIA: { type: 'r2', bucket: 'media-eu', jurisdiction: 'eu' },
+        ORDERS: { type: 'd1', id: '0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d' },
       },
     };
 
@@ -161,6 +165,15 @@ describe("a project's deploy settings", () => {
       { type: 'images', name: 'IMAGES' },
       { type: 'kv_namespace', id: 'x' },
       { binding: 'DB', type: 'd1' },
+      // A store by its title or name, which Cloudflare binds by its id.
+      { type: 'kv', id: 'sessions' },
+      { type: 'd1', id: 'orders' },
+      { type: 'd1', id: '0123456789abcdef0123456789abcdef' },
+      // And a bucket by what no bucket is called, or in a jurisdiction that is no word.
+      { type: 'r2', bucket: 'My Bucket' },
+      { type: 'r2', bucket: 'ab' },
+      { type: 'r2', bucket: 'uploads', jurisdiction: 'EU' },
+      { type: 'r2', id: 'uploads' },
     ]) {
       await expect(
         readProjectConfig(projectWith('upwind.json', { deploy: { bindings: { X: binding } } })),

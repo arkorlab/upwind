@@ -353,6 +353,42 @@ describe('a preview around its stack', () => {
     expect(out.join('\n')).toContain('4 requests judged — 4 passed, 0 failed; 1 not judged');
   });
 
+  it('binds a store of its own in place of each the account holds, and judges what reads one', async () => {
+    const bindings = {
+      SESSIONS: { type: 'kv', id: '0'.repeat(32) },
+      MEDIA: { type: 'r2', bucket: 'media-eu', jurisdiction: 'eu' },
+      ORDERS: { type: 'd1', id: '00000000-0000-4000-8000-000000000000' },
+    };
+    const failures = [{ path: '/api/orders', reason: 'answered 500 to OPTIONS: TypeError' }];
+    local.onDemand = () => Promise.resolve({ checked: 2, failures, notAsked: [] });
+    const dir = await project({ file: undefined, deploy: { storage: { HITS: 'kv' }, bindings } });
+
+    await expect(runPreview(checking(dir))).resolves.toBe(1);
+    expect(local.started[0]?.storage).toStrictEqual({
+      kv: ['HITS', 'SESSIONS'],
+      r2: ['MEDIA'],
+      d1: ['ORDERS'],
+    });
+    expect(out.join('\n')).toContain(
+      "the stores deploy.bindings names — SESSIONS (kv), MEDIA (r2), ORDERS (d1) — are not the account's here",
+    );
+    // Nothing is missing here that a deployment has, so what fails is the build's own.
+    expect(out).toContain('error: upwind: /api/orders: answered 500 to OPTIONS: TypeError');
+    expect(out.join('\n')).not.toContain('are bound only once deployed');
+  });
+
+  it('refuses a secret under the name of a store the account holds', async () => {
+    const bindings = { SESSIONS: { type: 'kv', id: '0'.repeat(32) } };
+    const dir = await project({ file: undefined, deploy: { bindings } });
+    const envFile = path.join(dir, 'preview.env');
+    writeFileSync(envFile, 'SESSIONS=from-file\n');
+
+    await expect(runPreview({ ...checking(dir), envFiles: [envFile] })).rejects.toThrow(
+      /SESSIONS/u,
+    );
+    expect(local.started).toHaveLength(0);
+  });
+
   it('names the routes whose answers it did not ask for, and passes for all that', async () => {
     const routes = ['/cart', '/api/a', '/api/b', '/api/c', '/api/d', '/api/e', '/blog/[slug]'];
     const notAsked = routes.map((route) => ({ path: route, reason: 'runs for each request' }));

@@ -9,8 +9,8 @@ import {
 } from '@stayingupwind/core/bundle';
 import {
   formatResourcesManifest,
+  type ResourceManifestEntry,
   RESOURCES_MANIFEST_BINDING,
-  type ResourceType,
 } from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-proxy';
 import { compareCodeUnits } from '@stayingupwind/core/util';
@@ -19,10 +19,10 @@ import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
-import type { StorageKind } from './config.ts';
-import { type ExistingBinding, uploadBindingOf } from './existing-bindings.ts';
+import { type ExistingBinding, publishedAs, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
+import { STORE_TYPES } from './store-kinds.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
 import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 
@@ -40,12 +40,6 @@ import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 
 /** How many Functions are uploaded at once. */
 const CONCURRENCY = 4;
-
-const STORAGE_TYPES: Readonly<Record<StorageKind, ResourceType>> = {
-  kv: 'kv_namespace',
-  r2: 'r2_bucket',
-  d1: 'd1',
-};
 
 export interface FunctionsInput {
   readonly scope: AccountScope;
@@ -76,18 +70,11 @@ async function partOf(
   return { name: module.name, type: module.type, bytes };
 }
 
-function storageBinding(store: MadeStorage): WorkerBinding {
-  switch (store.kind) {
-    case 'kv': {
-      return { type: 'kv_namespace', name: store.binding, namespace_id: store.id };
-    }
-    case 'r2': {
-      return { type: 'r2_bucket', name: store.binding, bucket_name: store.id };
-    }
-    case 'd1': {
-      return { type: 'd1', name: store.binding, database_id: store.id };
-    }
-  }
+/** A store the deploy made, bound as one the account already had is. */
+function storageBinding({ binding: name, kind, id }: MadeStorage): WorkerBinding {
+  return uploadBindingOf(
+    kind === 'r2' ? { name, type: kind, bucket: id } : { name, type: kind, id },
+  );
 }
 
 function secretBinding([name, text]: readonly [string, string]): WorkerBinding {
@@ -110,9 +97,10 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
             token,
           },
   });
-  const listed = stores.storage
-    .map((store) => ({ name: store.binding, type: STORAGE_TYPES[store.kind] }))
-    .toSorted((a, b) => compareCodeUnits(a.name, b.name));
+  const listed: ResourceManifestEntry[] = [
+    ...stores.storage.map((store) => ({ name: store.binding, type: STORE_TYPES[store.kind] })),
+    ...(input.bindings ?? []).flatMap((binding) => publishedAs(binding) ?? []),
+  ].toSorted((a, b) => compareCodeUnits(a.name, b.name));
   return [
     ...[...input.secrets].map((secret) => secretBinding(secret)),
     ...stores.storage.map((store) => storageBinding(store)),

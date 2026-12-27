@@ -167,6 +167,12 @@ const WORKER_NAME = /^[a-z\d](?:[a-z\d_-]{0,61}[a-z\d])?$/u;
 const EXPORT_NAME = /^[A-Za-z_$][\w$]{0,127}$/u;
 /** An account resource's identifier as Cloudflare writes one: 32 lowercase hexadecimal digits. */
 const RESOURCE_ID = /^[\da-f]{32}$/u;
+/** A D1 database's identifier as Cloudflare writes one: a UUID, in lowercase. */
+const DATABASE_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** An R2 bucket's name: 3 to 63 lowercase letters, digits and hyphens, with no hyphen at an end. */
+const BUCKET_NAME = /^[a-z\d][a-z\d-]{1,61}[a-z\d]$/u;
+/** The jurisdiction a bucket was made in, in Cloudflare's word for it: `eu`, `fedramp`. */
+const JURISDICTION = /^[a-z][a-z-]{0,31}$/u;
 /** A secret's name in a Secrets Store. */
 const STORE_SECRET_NAME = /^[\w-]{1,255}$/u;
 
@@ -178,14 +184,28 @@ const nonceModeSchema = z.union([z.literal('enforce'), z.literal('report-only')]
 
 /**
  * A resource that is already on the account, which every Function is bound to and nothing of a
- * deploy makes, changes or deletes: a Hyperdrive configuration, by its id; another Worker, by its
- * name and the entrypoint it exports, where one is named; a Durable Object namespace another Worker
- * defines, by its class and that Worker's name; a secret of a Secrets Store, by the store's id and
- * the secret's name; and Cloudflare Images. Each is held to the identifiers Cloudflare's own API
- * takes for it, and nothing else is passed through: an entry of Wrangler's own configuration is not
- * one of these.
+ * deploy makes, changes or deletes: a KV namespace and a D1 database, by their ids; an R2 bucket, by
+ * its name and the jurisdiction it was made in, where it has one; a Hyperdrive configuration, by its
+ * id; another Worker, by its name and the entrypoint it exports, where one is named; a Durable
+ * Object namespace another Worker defines, by its class and that Worker's name; a secret of a
+ * Secrets Store, by the store's id and the secret's name; and Cloudflare Images. Each is held to the
+ * identifiers Cloudflare's own API takes for it, and nothing else is passed through: an entry of
+ * Wrangler's own configuration is not one of these.
+ *
+ * The first three go by `deploy.storage`'s words for them. That setting makes a new, empty store;
+ * this is how a project keeps the one it has, as an application that comes from OpenNext or vinext
+ * has to.
  */
 const bindingSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('kv'), id: z.string().regex(RESOURCE_ID) }).strict(),
+  z
+    .object({
+      type: z.literal('r2'),
+      bucket: z.string().regex(BUCKET_NAME),
+      jurisdiction: z.string().regex(JURISDICTION).optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal('d1'), id: z.string().regex(DATABASE_ID) }).strict(),
   z.object({ type: z.literal('hyperdrive'), id: z.string().regex(RESOURCE_ID) }).strict(),
   z
     .object({

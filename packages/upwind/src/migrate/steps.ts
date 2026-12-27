@@ -86,12 +86,12 @@ function contextStep(facts: ProjectFacts, version: string): string {
   const add = `${manager.name} add @stayingupwind/sdk@${version}`;
   return [
     `replace OpenNext's getCloudflareContext() in ${openNext.contextCalls.join(', ')}, which finds no context on upwind:`,
-    "a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed, and deploy.storage to make it — new and empty;",
+    "a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed: deploy.bindings binds the one you have, with its data, and deploy.storage makes a new, empty one;",
     ...(installed.sdk === undefined
       ? [`the SDK is not in this app yet: \`${add}\`, in the app's directory, adds it;`]
       : []),
     "several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` have only UPWIND_KV, UPWIND_R2 and UPWIND_D1, and any other name is undefined there;",
-    "a binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;",
+    "any other binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;",
     'a variable with process.env',
   ].join('\n     ');
 }

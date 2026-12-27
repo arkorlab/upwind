@@ -3,15 +3,20 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { DeploymentBundle } from '@stayingupwind/core/bundle';
+import { parseResourcesManifest, RESOURCES_MANIFEST_BINDING } from '@stayingupwind/core/paas';
 import { createId } from '@stayingupwind/core/util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import { runDestroy } from '../../src/deploy/destroy.ts';
 import {
   bindingProblems,
+  checkBindings,
+  describeBinding,
   type ExistingBinding,
   existingBindingsOf,
+  ownStoreProblems,
   uploadBindingOf,
 } from '../../src/deploy/existing-bindings.ts';
 import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
@@ -52,6 +57,9 @@ const HYPERDRIVE = '0123456789abcdef0123456789abcdef';
 const STORE = 'fedcba9876543210fedcba9876543210';
 /** The secrets the store holds, by name: a deploy reads the names and never a value. */
 const STORE_SECRETS = ['other', 'stripe_key'];
+const NAMESPACE = '00112233445566778899aabbccddeeff';
+const DATABASE = '0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
+const BUCKET = 'media-eu';
 
 /** One of each kind, as `upwind.config.ts` writes them. */
 const BINDINGS = {
@@ -61,6 +69,9 @@ const BINDINGS = {
   REPOS: { type: 'durable-object', className: 'Repository', scriptName: 'git-worker' },
   STRIPE_KEY: { type: 'secrets-store-secret', storeId: STORE, secretName: 'stripe_key' },
   IMAGES: { type: 'images' },
+  SESSIONS: { type: 'kv', id: NAMESPACE },
+  MEDIA: { type: 'r2', bucket: BUCKET, jurisdiction: 'eu' },
+  ORDERS: { type: 'd1', id: DATABASE },
 } as const;
 
 /** The same, as a Worker's upload metadata binds them. */
@@ -76,6 +87,9 @@ const UPLOADED = [
   },
   { type: 'secrets_store_secret', name: 'STRIPE_KEY', store_id: STORE, secret_name: 'stripe_key' },
   { type: 'images', name: 'IMAGES' },
+  { type: 'kv_namespace', name: 'SESSIONS', namespace_id: NAMESPACE },
+  { type: 'r2_bucket', name: 'MEDIA', bucket_name: BUCKET, jurisdiction: 'eu' },
+  { type: 'd1', name: 'ORDERS', database_id: DATABASE },
 ];
 
 /** The same, without the binding to the project's own edge, which a first deploy cannot have. */
@@ -112,6 +126,14 @@ function boundIn(account: LiveAccount, deploymentId: string, role: string): unkn
   return bindings.filter((binding) => named.has(binding.name));
 }
 
+/** What the Functions of a deployment publish for the SDK to find, as the uploaded manifest lists it. */
+function publishedIn(account: LiveAccount, deploymentId: string): unknown {
+  const [version] = scriptOn(account, functionScriptName(PROJECT, deploymentId, 'app')).versions;
+  const bindings = (version?.metadata['bindings'] ?? []) as { name: string; text?: string }[];
+  const manifest = bindings.find(({ name }) => name === RESOURCES_MANIFEST_BINDING);
+  return parseResourcesManifest(manifest?.text ?? '');
+}
+
 /** The Workers the bindings name that are the account's own, not the project's. */
 const THEIRS = ['image-worker', 'git-worker'];
 
@@ -129,6 +151,13 @@ function workerOn(fake: FakeCloudflare, name: string): void {
 
 /** What the account holds of its own before the project's first deploy. */
 function holdTheirs(fake: FakeCloudflare): void {
+  fake.kv.set(NAMESPACE, { id: NAMESPACE, title: 'sessions' });
+  fake.d1.set(DATABASE, { uuid: DATABASE, name: 'orders' });
+  fake.buckets.set(
+    BUCKET,
+    new Map([['a.png', { bytes: new Uint8Array([1]), contentType: 'image/png' }]]),
+  );
+  fake.jurisdictions.set(BUCKET, 'eu');
   fake.hyperdrive.set(HYPERDRIVE, { id: HYPERDRIVE, name: 'orders' });
   fake.secretsStores.set(STORE, new Set(STORE_SECRETS));
   for (const name of THEIRS) {
@@ -172,6 +201,7 @@ function writesToTheirs(fake: FakeCloudflare): string[] {
       return (
         request.path.includes('/hyperdrive/') ||
         request.path.includes('/secrets_store/') ||
+        [NAMESPACE, DATABASE, BUCKET].some((store) => request.path.includes(store)) ||
         THEIRS.some((name) => request.path.includes(`/${name}`))
       );
     })
@@ -221,6 +251,70 @@ describe('a binding to a resource on the account', () => {
       ),
       expect.stringMatching(/deploy\.bindings\.EDGE_DO names a Durable Object of shop-edge/u),
     ]);
+  });
+});
+
+describe('checking the bindings against the account', () => {
+  it('asks about all of them at once, and says them in the order they are listed', async () => {
+    const bindings = existingBindingsOf({
+      SESSIONS: BINDINGS.SESSIONS,
+      MEDIA: BINDINGS.MEDIA,
+      ORDERS: BINDINGS.ORDERS,
+      DB: BINDINGS.DB,
+    });
+    const asked: (() => void)[] = [];
+    // Answers none until every one is asked about, and then the last first: a check that waited for
+    // one before it asked about the next would never end.
+    const request = async (): Promise<unknown> => {
+      await new Promise<void>((resolve) => {
+        asked.push(resolve);
+        if (asked.length === bindings.length) {
+          for (const answer of asked.toReversed()) answer();
+        }
+      });
+      return { result: {}, resultInfo: undefined };
+    };
+    const client = { request } as unknown as CloudflareClient;
+
+    await expect(
+      checkBindings({ client, accountId: 'account-1' }, bindings, NAMES),
+    ).resolves.toStrictEqual({
+      problems: [],
+      unchecked: [],
+      found: bindings.map((binding) => describeBinding(binding)),
+      inherited: [],
+    });
+  });
+});
+
+describe('a binding to a store upwind made', () => {
+  const made = {
+    [NAMES.edgeStateTitle]: '11112222333344445555666677778888',
+    'kv:HITS': NAMESPACE,
+    'r2:UPLOADS': 'shop-r2-uploads',
+    'd1:NOTES': DATABASE,
+  };
+
+  it('is refused, with what holds it: deploy.storage, or what the project is served from', () => {
+    const bindings: ExistingBinding[] = [
+      { name: 'A', type: 'kv', id: NAMESPACE },
+      { name: 'B', type: 'r2', bucket: 'shop-r2-uploads' },
+      { name: 'C', type: 'd1', id: DATABASE },
+      { name: 'D', type: 'kv', id: made[NAMES.edgeStateTitle] ?? '' },
+      { name: 'E', type: 'r2', bucket: NAMES.artifactsBucket },
+    ];
+
+    expect(ownStoreProblems(bindings, NAMES, made)).toStrictEqual([
+      `deploy.bindings.A refers to KV namespace ${NAMESPACE}, which upwind deploy made for deploy.storage's HITS and deletes with the project's storage; name it in deploy.storage`,
+      "deploy.bindings.B refers to R2 bucket shop-r2-uploads, which upwind deploy made for deploy.storage's UPLOADS and deletes with the project's storage; name it in deploy.storage",
+      `deploy.bindings.C refers to D1 database ${DATABASE}, which upwind deploy made for deploy.storage's NOTES and deletes with the project's storage; name it in deploy.storage`,
+      `deploy.bindings.D refers to KV namespace ${made[NAMES.edgeStateTitle] ?? ''}, which holds what upwind deploy serves shop from; bind a store of your own`,
+      `deploy.bindings.E refers to R2 bucket ${NAMES.artifactsBucket}, which holds what upwind deploy serves shop from; bind a store of your own`,
+    ]);
+  });
+
+  it('is told from a store of the account’s own, and from what is no store', () => {
+    expect(ownStoreProblems(existingBindingsOf(BINDINGS), NAMES, {})).toStrictEqual([]);
   });
 });
 
@@ -280,6 +374,62 @@ describe('`upwind deploy` with deploy.bindings', () => {
     );
     expect(fake.requests.filter((request) => request.method !== 'GET')).toStrictEqual([]);
     expect(fake.buckets.has(projectLockBucket(NAMES))).toBe(false);
+  });
+
+  it.each([
+    {
+      name: 'SESSIONS',
+      what: `KV namespace ${NAMESPACE}`,
+      lose: (fake: FakeCloudflare): void => {
+        fake.kv.clear();
+      },
+    },
+    {
+      name: 'ORDERS',
+      what: `D1 database ${DATABASE}`,
+      lose: (fake: FakeCloudflare): void => {
+        fake.d1.clear();
+      },
+    },
+    {
+      name: 'MEDIA',
+      what: `R2 bucket ${BUCKET}, jurisdiction eu`,
+      // There, but not in the jurisdiction the binding says: Cloudflare finds none of its name.
+      lose: (fake: FakeCloudflare): void => {
+        fake.jurisdictions.clear();
+      },
+    },
+  ])('refuses a store the account does not hold, $name', async ({ name, what, lose }) => {
+    const dir = await deployableProject(PROJECT, { bindings: FIRST });
+    buildSplit(dir);
+    const fake = fakeCloudflare();
+    holdTheirs(fake);
+    lose(fake);
+
+    await expect(
+      runDeploy(deployOptions(dir), { apiToken: 't', accountId: 'account-1' }, fake),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toContain(
+      `deploy.bindings.${name} refers to ${what}, which the account does not hold`,
+    );
+    expect(fake.requests.filter((request) => request.method !== 'GET')).toStrictEqual([]);
+  });
+
+  it('says that a bucket it does not find may be in a jurisdiction the binding leaves out', async () => {
+    const dir = await deployableProject(PROJECT, {
+      bindings: { MEDIA: { type: 'r2', bucket: BUCKET } },
+    });
+    buildSplit(dir);
+    const fake = fakeCloudflare();
+    // Holds the bucket in `eu`.
+    holdTheirs(fake);
+
+    await expect(
+      runDeploy(deployOptions(dir), { apiToken: 't', accountId: 'account-1' }, fake),
+    ).resolves.toBe(1);
+    expect(errors.join('\n')).toContain(
+      `deploy.bindings.MEDIA refers to R2 bucket ${BUCKET}, which the account does not hold; upwind deploy binds what is there and makes none of it — if it was made in a jurisdiction, name that too (\`jurisdiction\`)`,
+    );
   });
 
   it("refuses a first deploy's binding to its own edge, which it would upload after its Functions", async () => {
@@ -343,6 +493,7 @@ describe('`upwind deploy` with deploy.bindings', () => {
     const fake = fakeCloudflare();
     holdTheirs(fake);
     fake.fail({ method: 'GET', path: /\/secrets_store\//u }, 403);
+    fake.fail({ method: 'GET', path: /\/d1\/database\/[^/]+$/u }, 403);
 
     await expect(
       runDeploy(
@@ -354,12 +505,19 @@ describe('`upwind deploy` with deploy.bindings', () => {
 
     const said = printed.join('\n');
 
-    expect(said).toMatch(/DB \(Hyperdrive 0123456789abcdef0123456789abcdef\) — found/u);
-    expect(said).toMatch(/REPOS \(Durable Object Repository of git-worker\) — found/u);
-    expect(said).toMatch(/STRIPE_KEY \(secret stripe_key of store [\da-f]+\) — not checked/u);
-    expect(said).toContain(
+    for (const line of [
+      `DB (Hyperdrive ${HYPERDRIVE}) — found`,
+      'REPOS (Durable Object Repository of git-worker) — found',
+      `SESSIONS (KV namespace ${NAMESPACE}) — found`,
+      `MEDIA (R2 bucket ${BUCKET}, jurisdiction eu) — found`,
+      `STRIPE_KEY (secret stripe_key of store ${STORE}) — not checked`,
+      `ORDERS (D1 database ${DATABASE}) — not checked`,
       `deploy.bindings STRIPE_KEY (secret stripe_key of store ${STORE}) was not checked: the token cannot read it`,
-    );
+      `deploy.bindings ORDERS (D1 database ${DATABASE}) was not checked: the token cannot read it`,
+    ]) {
+      expect(said).toContain(line);
+    }
+
     expect(fake.requests.every((request) => request.method === 'GET')).toBe(true);
   });
 });
@@ -420,13 +578,53 @@ describe('a deployment bound to resources on the account', () => {
       )
         .filter((binding) => binding.name === 'UPLOADS')
         .map((binding) => binding.type),
+      published: publishedIn(account(), second.deploymentId),
       writes: writesToTheirs(account().fake),
     }).toStrictEqual({
       first: [FIRST_UPLOADED, FIRST_UPLOADED],
       second: [UPLOADED, UPLOADED],
       storage: ['r2_bucket'],
+      // What the SDK's `kv()`, `blob()`, `d1()`, `service()` and `durableObject()` find by name.
+      published: [
+        { name: 'IMAGES_API', type: 'service' },
+        { name: 'MEDIA', type: 'r2_bucket' },
+        { name: 'ORDERS', type: 'd1' },
+        { name: 'REPOS', type: 'durable_object_namespace' },
+        { name: 'SESSIONS', type: 'kv_namespace' },
+        { name: 'SITE', type: 'service' },
+        { name: 'UPLOADS', type: 'r2_bucket' },
+      ],
       writes: [],
     });
+  });
+
+  it('refuses a store an earlier deploy made for deploy.storage, which a destroy deletes', async () => {
+    const { dir, configure } = await projectReading({ storage: { HITS: 'kv' } });
+    buildSplit(dir);
+
+    await expect(runDeploy(deployOptions(dir), account().credentials, account().io)).resolves.toBe(
+      0,
+    );
+
+    const { fake } = account();
+    const ids = new Map([...fake.kv.values()].map(({ title, id }) => [title, id]));
+    configure({
+      bindings: { HITS: { type: 'kv', id: ids.get(`upwind:${PROJECT}:kv:HITS`) ?? '' } },
+    });
+    buildSplit(dir);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((text: string) => {
+      errors.push(text);
+    });
+    const before = fake.scripts.size;
+
+    await expect(runDeploy(deployOptions(dir), account().credentials, account().io)).resolves.toBe(
+      1,
+    );
+    expect(errors.join('\n')).toContain(
+      "which upwind deploy made for deploy.storage's HITS and deletes with the project's storage",
+    );
+    expect(fake.scripts.size).toBe(before);
   });
 
   it('keeps each through a rollback and a destroy that takes the storage with it', async () => {
@@ -459,12 +657,14 @@ describe('a deployment bound to resources on the account', () => {
       workers: THEIRS.filter((name) => fake.scripts.has(name)),
       hyperdrive: [...fake.hyperdrive.keys()],
       secrets: [...(fake.secretsStores.get(STORE) ?? [])],
+      stores: [fake.kv.has(NAMESPACE), fake.d1.has(DATABASE), fake.buckets.get(BUCKET)?.size],
       project: [...fake.scripts.keys()].filter((name) => name.startsWith(`${PROJECT}-`)),
       writes: writesToTheirs(fake),
     }).toStrictEqual({
       workers: THEIRS,
       hyperdrive: [HYPERDRIVE],
       secrets: [...STORE_SECRETS],
+      stores: [true, true, 1],
       project: [],
       writes: [],
     });

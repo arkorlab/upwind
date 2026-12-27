@@ -12,7 +12,12 @@ import { type DeploySettings, readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
-import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
+import {
+  type BindingCheck,
+  bindingProblems,
+  checkBindings,
+  ownStoreProblems,
+} from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { capacityProblems, describePlan, planJson } from './plan-view.ts';
 import { type Preflight, preflight } from './preflight.ts';
@@ -365,7 +370,11 @@ export async function runDeploy(
       ...(bound?.problems ?? []),
       ...(account === undefined
         ? []
-        : [...account.problems, ...capacityProblems(plan, settings, account)]),
+        : [
+            ...account.problems,
+            ...ownStoreProblems(settings.bindings, names, account.owner?.made ?? {}),
+            ...capacityProblems(plan, settings, account),
+          ]),
     ];
     if (account !== undefined) {
       note({
