@@ -144,6 +144,22 @@ async function commandOf(
   };
 }
 
+/**
+ * What the build had that a server evaluating `next.config` again needs too. `VERCEL` is the hook's for
+ * two fixtures alone (`e2e-deploy.sh`), whose configuration names a cache handler of its own without it:
+ * built with it and served without, `next start` read a handler that keeps nothing, and the reference
+ * failed a case (`non-ascii-cache-item-name`) that Next.js passes.
+ */
+function whatTheBuildHad(): Readonly<Record<string, string>> {
+  const names = ['NEXT_DEPLOYMENT_ID', '__NEXT_NODE_NATIVE_TS_LOADER_ENABLED', 'VERCEL'];
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value] as const];
+    }),
+  );
+}
+
 /** The environment a server process starts with: what it needs to run, and the application's own. */
 export function serverEnvironment(
   target: LocalTarget,
@@ -157,13 +173,12 @@ export function serverEnvironment(
   if (target === 'vinext') {
     // Its preview evaluates the application's `next.config` again, which may refuse to load without
     // what the build had: `deployment-skew`'s throws when it finds no deployment id.
-    const deploymentId = process.env['NEXT_DEPLOYMENT_ID'];
     return {
       ...application,
       ...base,
       ...PREVIEW_ENV,
       ...NO_NEXT_ADAPTER,
-      ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
+      ...whatTheBuildHad(),
     };
   }
   if (target === 'opennext') {
@@ -172,16 +187,13 @@ export function serverEnvironment(
   if (target === 'next') {
     // `next start` evaluates `next.config` again, with what the build had, and is the application's
     // own process besides.
-    const deploymentId = process.env['NEXT_DEPLOYMENT_ID'];
-    const loader = process.env['__NEXT_NODE_NATIVE_TS_LOADER_ENABLED'];
     return {
       ...application,
       ...base,
       NEXT_TELEMETRY_DISABLED: '1',
       NEXT_PRIVATE_TEST_MODE: 'e2e',
       ...NO_NEXT_ADAPTER,
-      ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
-      ...(loader !== undefined && { __NEXT_NODE_NATIVE_TS_LOADER_ENABLED: loader }),
+      ...whatTheBuildHad(),
     };
   }
   // The native server reads the application's environment as its own process's; the stack hands

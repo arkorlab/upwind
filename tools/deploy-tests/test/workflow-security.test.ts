@@ -501,7 +501,39 @@ describe('workflow security', () => {
     expect(existsSync(unknown.output)).toBe(false);
   });
 
-  it('tells the listing and the run of the suites the same bundler', () => {
+  it('tests a release of Upwind where a dispatch names one, by its tag alone', () => {
+    const asked = plan('v16.4.3', { TARGET: 'compare', UPWIND_REF: 'v0.9.0' });
+    const unsaid = plan('v16.4.3', { TARGET: 'compare' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('upwind=v0.9.0\n');
+    expect(asked.summary).toContain('Upwind as released: v0.9.0');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('upwind=\n');
+  });
+
+  it.each([
+    { target: 'compare', ref: 'main', says: 'must be a release tag of Upwind' },
+    { target: 'compare', ref: 'v0.9.0\ntotal=9', says: 'must be a release tag of Upwind' },
+    { target: 'opennext', ref: 'v0.9.0', says: 'upwindRef is for the targets that test Upwind' },
+  ])('refuses the release $ref of Upwind for $target', ({ target, ref, says }) => {
+    const result = plan('v16.4.3', { TARGET: target, UPWIND_REF: ref });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(says);
+    expect(existsSync(result.output)).toBe(false);
+  });
+
+  it('tells the suites that an adapter made the deployment, unless a dispatch says otherwise', () => {
+    const asked = plan('v16.4.3', { TARGET: 'next', NEXT_ADAPTER: '0' });
+    const unsaid = plan('v16.4.3', { TARGET: 'next' });
+    const unknown = plan('v16.4.3', { TARGET: 'next', NEXT_ADAPTER: '1\ntotal=9' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('next-adapter=0\n');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('next-adapter=1\n');
+    expect(unknown.status).not.toBe(0);
+    expect(existsSync(unknown.output)).toBe(false);
+  });
+
+  it('tells the listing and the run of the suites the same bundler and the same adapter', () => {
     const workflow = deployTestsWorkflow();
     const told = (name: string) =>
       workflow.split('\n').filter((line) => line.trimStart().startsWith(`${name}:`));
@@ -510,6 +542,9 @@ describe('workflow security', () => {
     expect(told('IS_TURBOPACK_TEST')).toHaveLength(2);
     expect(new Set(told('IS_WEBPACK_TEST')).size).toBe(1);
     expect(told('IS_WEBPACK_TEST')).toHaveLength(2);
+    expect(new Set(told('NEXT_ENABLE_ADAPTER')).size).toBe(1);
+    // And what is kept of the run says which it was.
+    expect(told('NEXT_ENABLE_ADAPTER')).toHaveLength(3);
   });
 
   it.each([

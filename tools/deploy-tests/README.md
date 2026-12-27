@@ -218,8 +218,15 @@ recommends, instead of KV, which it documents as well. A comparison has KV: the 
 Workers Cache, which the Response Store is built on, so on this machine an application gets less from
 it than on an account (`src/account/vinext.ts`).
 
+`-f nextAdapter=0` tells the suites that no adapter of Next.js made the deployment. Upstream registers
+some cases, and expects some answers, only of one that an adapter made (`NEXT_ENABLE_ADAPTER=1`, the
+default here). OpenNext and vinext are not adapters in that sense, and neither is `next start`, so a
+comparison says how many of its cases are of this kind.
+
 To compare, dispatch `compare`: `cloudflare`, `opennext`, `vinext` and `next` in one run, from one
-commit, with one `nextjsRef`. The run ends in one comparison (`src/comparison.ts`), in its summary and
+commit, with one `nextjsRef`. Name the release of Upwind as well, `-f upwindRef=v0.9.0`: the other
+adapters are measured as npm has them, and without it the run is of this commit's own packages, which no
+reader can install. The run ends in one comparison (`src/comparison.ts`), in its summary and
 as an artifact, `comparison-<run>-<attempt>`: `comparison.json`, and `comparison.csv` with every case
 that ran. It counts the cases `next` passes, for every adapter, and no other case for any. So whether a
 case counts is known without a look at an adapter's result, this one's included, and a limit of

@@ -24,6 +24,18 @@ describe('the environment a server on this machine starts with', () => {
     expect(serverEnvironment(target, {})).toMatchObject({ NEXT_ENABLE_ADAPTER: '0' });
   });
 
+  it.each(['vinext', 'next'] as const)(
+    'gives %s, which reads the configuration again, the VERCEL its build had',
+    (target) => {
+      expect(serverEnvironment(target, {})).not.toHaveProperty('VERCEL');
+
+      // Or `next start` reads the cache handler that keeps nothing in `non-ascii-cache-item-name`.
+      vi.stubEnv('VERCEL', '1');
+
+      expect(serverEnvironment(target, {})).toMatchObject({ VERCEL: '1' });
+    },
+  );
+
   it.each(['opennext', 'cloudflare'] as const)(
     'leaves them out for %s, which is given them another way',
     (target) => {
