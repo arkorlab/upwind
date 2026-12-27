@@ -21,7 +21,7 @@ sidebar: Next.js の対応状況
 | `export const runtime = 'edge'` を指定したルート                           | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                                                     |
 | `next/image`                                                               | エッジで最適化                                                                                                                                                                 |
 | `next/og`                                                                  | ビルド時に描画。動的ルートの場合は Function が描画                                                                                                                             |
-| WebAssembly                                                                | アップロード時に 1 回だけコンパイル                                                                                                                                            |
+| WebAssembly                                                                | アップロード時に 1 回だけコンパイル。:badge[次のリリース]{tone="next"} shiki などの[パッケージ内蔵のもの](/docs/develop/runtimes#packages-with-their-own-webassembly)も同様    |
 | `instrumentation.ts`、ドラフトモード                                       |                                                                                                                                                                                |
 | `basePath`, `trailingSlash`, `i18n`                                        |                                                                                                                                                                                |
 | 静的エクスポート（`output: 'export'`）                                     | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                                                              |
@@ -326,7 +326,6 @@ canary は、最終的にどのリリースになる場合でも次のマイナ�
 | `fast-immediates`                    | モジュール                                                | プリレンダリングタスクが捕捉した即時実行コールバックを Node.js と同じタイミングで実行                                         |
 | `graph-manifests`                    | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | 同じ Function にある Node.js 版とエッジ版の Next.js がマニフェストのオブジェクトを共有するのを防ぐ                            |
 | `lazy-source-map`                    | モジュール                                                | `source-map` を初回使用時まで遅延読み込み                                                                                     |
-| `workflow-quickjs-wasm`              | ビルド出力                                                | Workflow SDK に埋め込まれた WebAssembly をアップロード時にコンパイルするモジュールに変換                                      |
 | `websocket-response`                 | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | ルートの `101` レスポンスに `webSocket` がある場合に通過させる                                                                |
 | `external-pages-api-dist`            | サーバーランタイム                                        | Pages API ランタイムの `distDir` を、`distDir` がプロジェクト外の場合に修正（16.4.2 以降）                                    |
 | `webpack-runtime`                    | ビルド出力                                                | webpack の動的なチャンクの `require` を静的なテーブルに変換                                                                   |

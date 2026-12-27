@@ -24,6 +24,7 @@
     "./cache": "./src/cache/index.ts",
     "./cron": "./src/cron/index.ts",
     "./deployment": "./src/deployment/index.ts",
+    "./embedded-wasm": "./src/embedded-wasm.ts",
     "./images": "./src/images/index.ts",
     "./manifest": "./src/manifest/index.ts",
     "./next": "./src/next/index.ts",

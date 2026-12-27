@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   type DeploymentBundle,
@@ -35,11 +36,11 @@ import { websocketHolds } from './websocket.ts';
  * says it does.
  *
  * `packages/adapter/scripts/check-patches.ts` answers most of the same question far more cheaply,
- * by applying each rewrite to the files of a published package. Seven patches are out of its reach
+ * by applying each rewrite to the files of a published package. Six patches are out of its reach
  * because they rewrite what `next build` *writes* rather than what Next.js ships —
  * `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `wasm-loader`, `runtime-wasm-loader`,
- * `vercel-og`, `workflow-quickjs-wasm` — and no amount of reading a tarball produces a Turbopack
- * runtime. Those need a build, which is this.
+ * `vercel-og` — and no amount of reading a tarball produces a Turbopack runtime. Those need a
+ * build, which is this.
  *
  * It is also the only thing that checks the other half of the claim: that each patch still finds
  * its file *in a bundle*. A rewrite can apply perfectly to a module no build ever loads, and the
@@ -107,6 +108,8 @@ type Dependencies = Readonly<
     {
       readonly patches: readonly AppliedPatch[];
       readonly stubs?: readonly string[];
+      /** The WebAssembly the Function was given out of its code, each module with the file it was in. */
+      readonly compiledWasmModules?: readonly unknown[];
       readonly edge?: { readonly patches: readonly AppliedPatch[] };
     }
   >
@@ -231,6 +234,29 @@ async function workflowManifestHolds(out: string, spec: FunctionSpec): Promise<s
   return problems;
 }
 
+/** Where the SDK has its engine: the WebAssembly of QuickJS, and of each of its extensions. */
+const ENGINE = 'node_modules/@workflow/core/dist/runtime/quickjs-assets.generated.js';
+
+interface EngineAssets {
+  readonly quickjsWasm: Uint8Array;
+  readonly quickjsExtensions: readonly { readonly name: string; readonly wasm: Uint8Array }[];
+}
+
+/**
+ * What the workflow Function does not carry of the engine the installed SDK has, compiled. The build
+ * passes with a part of it, and the runs that come to the rest fail.
+ */
+async function engineHolds(out: string, spec: FunctionSpec): Promise<string[]> {
+  const file = path.join(path.dirname(out), ENGINE);
+  const { quickjsWasm, quickjsExtensions } = (await import(
+    pathToFileURL(file).href
+  )) as EngineAssets;
+  const carried = new Set(spec.modules.map((module) => module.blob.sha256));
+  return [{ name: 'quickjs', wasm: quickjsWasm }, ...quickjsExtensions]
+    .filter(({ wasm }) => !carried.has(createHash('sha256').update(wasm).digest('hex')))
+    .map(({ name }) => `the workflow Function does not carry the engine's \`${name}\` compiled`);
+}
+
 /** The Workflow SDK, whose flow route is a Function of its own and the engine's only home. */
 async function workflowHolds(
   bundle: DeploymentBundle,
@@ -244,17 +270,9 @@ async function workflowHolds(
   if (bundle.entrypoints.some((one) => one.id.includes(FLOW_ROUTE))) {
     problems.push("the flow route is among the application's entrypoints");
   }
-  const quickjs = (name: string): boolean => {
-    return (
-      dependencies[name]?.patches.some((applied) => applied.patch === 'workflow-quickjs-wasm') ===
-      true
-    );
-  };
-  if (quickjs('app')) {
+  // The engine's WebAssembly is all there is in the application, and is in the SDK's own code.
+  if (dependencies['app']?.compiledWasmModules !== undefined) {
     problems.push("the app Function carries the SDK's engine");
-  }
-  if (!quickjs('workflow')) {
-    problems.push("the workflow Function does not carry the SDK's engine compiled");
   }
   // The audit still refuses `node:vm` in every Function but the workflow one.
   for (const name of ['app', 'middleware']) {
@@ -266,7 +284,11 @@ async function workflowHolds(
     problems.push('no workflow Function: the flow route should have made one');
     return problems;
   }
-  return [...problems, ...(await workflowManifestHolds(out, bundle.functions.workflow))];
+  return [
+    ...problems,
+    ...(await engineHolds(out, bundle.functions.workflow)),
+    ...(await workflowManifestHolds(out, bundle.functions.workflow)),
+  ];
 }
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */

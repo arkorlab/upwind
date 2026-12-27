@@ -17,6 +17,7 @@ import {
   type LinkedExternals,
   linkedModuleName,
 } from '../src/linked-externals.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 function bundle(externals: readonly string[]): BundleDependencies {
   return {
@@ -78,6 +79,7 @@ async function linkedPackage(
     workDir: path.join(dir, 'work'),
     kind: 'app',
     ids: [linkedId],
+    wasm: new WasmCollector(),
   });
   if (linked === undefined) {
     throw new Error('expected linked modules');

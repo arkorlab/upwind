@@ -160,12 +160,12 @@ export async function buildWorkflowFunction(
     staticFiles: [],
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
-  return buildFunction({
+  const built = await buildFunction({
     kind: 'workflow',
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     outDir: context.outDir,
-    patch: await patchFor(context, entry.chunks, wasm),
+    patch: await patchFor(context, entry.chunks, wasm.chunks),
     entries: entry.modules,
     edgeEntries: [],
     wasm: wasm.collector,
@@ -184,4 +184,13 @@ export async function buildWorkflowFunction(
     // so no preview data to verify, whatever routes the build has.
     previewData: false,
   });
+  // A release of the SDK that carries its engine some way this build does not read would build, and
+  // fail every run it starts. One generator writes all of the engine's modules, so such a release
+  // has none that is found; `tools/next-matrix` asks for each of them by name.
+  if (built.spec.modules.every((module) => module.type !== 'wasm')) {
+    throw new Error(
+      `@stayingupwind/adapter: found no WebAssembly in \`workflow\` ${build.sdk ?? ''}, whose engine is what a workflow runs on here`,
+    );
+  }
+  return built;
 }

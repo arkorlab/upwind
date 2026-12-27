@@ -289,7 +289,7 @@ export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
 ```
 
 - **With PostgreSQL**, the provider is `postgresql` and the adapter is `new PrismaPg({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-pg`. The client can stay at module scope: [each request has connections of its own](#postgresql), and interactive transactions work.
-- **Without that line the build passes and every query fails**, with `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder`. Prisma's client for Node.js compiles WebAssembly as it runs, which Workers refuse. So does the client of the older `prisma-client-js` generator: change it to `prisma-client`.
+- **Without that line, a build with 0.9.0 passes and every query fails**, with `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder`. Prisma's client for Node.js compiles WebAssembly as it runs, which Workers refuse. So does the client of the older `prisma-client-js` generator: change it to `prisma-client`. :badge[Next release]{tone="next"} Both clients [work as they are](/docs/develop/runtimes#packages-with-their-own-webassembly), and you can leave the line out.
 - **D1 has no transactions for Prisma to use.** Prisma warns about it, and runs the queries of a `$transaction` or a nested write one by one. Send writes that belong together with [`db.batch()`](#batch-statements).
 - **Prisma 8** needs no such line for PostgreSQL. The client `prisma orm init` writes runs on Workers as it is.
 - **For [a Node.js server](/docs/deploy/node)**, leave the line out.
