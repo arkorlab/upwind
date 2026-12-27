@@ -34,37 +34,37 @@ Upwind を使うと、Vercel で動いている Next.js アプリを、アプリ
 
 ## 項目ごとの比較
 
-|                          | Upwind 0.9.0                                                         | OpenNext（`@opennextjs/cloudflare` 1.21.2）                                                                                              | vinext 1.4.9                                                                                                           |
-| ------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **ビルド**               | アプリの `next build`                                                | アプリの `next build` と、その後の変換                                                                                                   | Vite。`next` のインストールは必須ではありません                                                                        |
-| **Next.js との接続**     | Adapter API                                                          | standalone 出力                                                                                                                          | API を独自に実装                                                                                                       |
-| **Next.js のバージョン** | `>=16.2.0 <17`                                                       | `>=15.5.31 <16` または `>=16.5.2`                                                                                                        | 16 系が対象                                                                                                            |
-| **バンドラー**           | Turbopack。サーバーでレンダリングするルートの webpack は実験的       | アプリの `next build` のもの                                                                                                             | Vite 8                                                                                                                 |
-| **Cache Components**     | 対応。[実行できるサンプル](/docs/deploy/cache-components)があります  | ビルド時に「not fully supported on Cloudflare yet」と警告します。一方、Cloudflare のガイドは PPR と `"use cache"` を対応済みとしています | 未完成。README に `"use cache"` は「partially implemented」とあります                                                  |
-| **コードでのストレージ** | `upwind deploy` が作る D1、KV、R2 を `@stayingupwind/sdk` で使います | `getCloudflareContext()`                                                                                                                 | `import { env } from 'cloudflare:workers'`                                                                             |
-| **既存の KV、R2、D1**    | コピーするか、Service Binding を通して使います                       | Wrangler の設定でバインドします                                                                                                          | Cloudflare の設定でバインドします                                                                                      |
-| **実行環境**             | Cloudflare Workers、Node.js、バンドルを受け取るホスト                | Cloudflare Workers。ほかのプラットフォームには別の OpenNext アダプターがあります                                                         | Cloudflare Workers と Node.js。そのほかは Nitro 経由                                                                   |
-| **開発元**               | Arkor                                                                | OpenNext プロジェクト                                                                                                                    | Cloudflare                                                                                                             |
-| **リリース**             | 0.x                                                                  | 1.x                                                                                                                                      | 1.x。[Cloudflare のガイド](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)では「in beta」 |
-| **ライセンス**           | MIT または Apache-2.0                                                | MIT                                                                                                                                      | MIT                                                                                                                    |
+|                          | Upwind 0.9.0                                                                          | OpenNext（`@opennextjs/cloudflare` 1.21.2）                                                                                              | vinext 1.4.9                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **ビルド**               | アプリの `next build`                                                                 | アプリの `next build` と、その後の変換                                                                                                   | Vite。`next` のインストールは必須ではありません                                                                        |
+| **Next.js との接続**     | Adapter API                                                                           | standalone 出力                                                                                                                          | API を独自に実装                                                                                                       |
+| **Next.js のバージョン** | `>=16.2.0 <17`                                                                        | `>=15.5.31 <16` または `>=16.5.2`                                                                                                        | 16 系が対象                                                                                                            |
+| **バンドラー**           | Turbopack。サーバーでレンダリングするルートの webpack は実験的                        | アプリの `next build` のもの                                                                                                             | Vite 8                                                                                                                 |
+| **Cache Components**     | [動作確認した例](/docs/deploy/cache-components)。再開用キャッシュの展開上限は 128 MiB | ビルド時に「not fully supported on Cloudflare yet」と警告します。一方、Cloudflare のガイドは PPR と `"use cache"` を対応済みとしています | 未完成。README に `"use cache"` は「partially implemented」とあります                                                  |
+| **コードでのストレージ** | `upwind deploy` が作る D1、KV、R2 を `@stayingupwind/sdk` で使います                  | `getCloudflareContext()`                                                                                                                 | `import { env } from 'cloudflare:workers'`                                                                             |
+| **既存の KV、R2、D1**    | コピーするか、Service Binding を通して使います                                        | Wrangler の設定でバインドします                                                                                                          | Cloudflare の設定でバインドします                                                                                      |
+| **実行環境**             | Cloudflare Workers、Node.js、バンドルを受け取るホスト                                 | Cloudflare Workers。ほかのプラットフォームには別の OpenNext アダプターがあります                                                         | Cloudflare Workers と Node.js。そのほかは Nitro 経由                                                                   |
+| **開発元**               | Arkor                                                                                 | OpenNext プロジェクト                                                                                                                    | Cloudflare                                                                                                             |
+| **リリース**             | 0.x                                                                                   | 1.x                                                                                                                                      | 1.x。[Cloudflare のガイド](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)では「in beta」 |
+| **ライセンス**           | MIT または Apache-2.0                                                                 | MIT                                                                                                                                      | MIT                                                                                                                    |
 
 ## 測定結果
 
 ### Next.js 自身のテスト
 
-2026-12-25〜26 に Next.js 16.5.3 のデプロイ用テストを Node.js 24 とローカルの workerd で実行しました。1,288 ファイルで、pending を除く同じ 4,905 ケースを登録しました。3 製品とも Form のテストにプリフェッチ完了を待つ処理と応答の検査を追加しました。以下は当時の Jest の記録です。[監査報告とケースごとの内訳](https://github.com/arkorlab/upwind/blob/main/benchmarks/compatibility-audit/REPORT.ja.md)を参照してください。
+2026-12-27 に Next.js 16.5.3 を Node 24.24.0 と[修正後の共通ハーネス](https://github.com/arkorlab/upwind/commit/17267acfeb73877ad9fbe8416f14d63c8ca59eaa)で再計測しました。3 製品で pending を除く同じ 4,905 件を登録し、Form の同期処理も共通にしました。ローカル workerd は Upwind で 1.20261208.1、他 2 製品で 1.20261217.1 です。表の生の Jest 判定だけから互換性の順位は判断できません。
 
 | Jest    | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
 | ------- | -----------: | --------------: | -----------: |
-| passed  |        4,776 |           3,713 |        3,670 |
-| failed  |          129 |           1,192 |        1,235 |
+| passed  |        4,777 |           3,766 |        3,707 |
+| failed  |          128 |           1,139 |        1,198 |
 | pending |        6,161 |           6,161 |        6,161 |
 
-[Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983) · [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) · [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)
+[Upwind](https://github.com/arkorlab/upwind/actions/runs/52062472549) · [OpenNext](https://github.com/arkorlab/upwind/actions/runs/52062476253) · [vinext](https://github.com/arkorlab/upwind/actions/runs/52062479394)
 
-失敗数から製品の不具合数は分かりません。ビルド中断、Vercel 固有の検査、テスト本体が成功すると失敗扱いになる期待失敗を含みます。合格数にも空のテストが含まれます。以前の「失敗 0 件」は判定に誤りがあったため撤回しました。たとえば `/_error` の 404 を確認するテストで、期待を満たした OpenNext と vinext を失敗、満たさなかった Upwind を成功としていました。
+従来の「失敗 0 件」は撤回しました。旧集計は `/_error` の 404 検査を満たさなかった Upwind を成功、満たした OpenNext と vinext を失敗と判定していました。修正後の CI 集計では Upwind は 1 件失敗です。Jest の成功には本体の失敗や空のテストも含まれます。ビルドか起動で止まったのは左から 4、539、174 件で、OpenNext のポート競合 1 件を含みます。1 回のビルド停止で数百件の検査に到達できないことがあります。
 
-Upwind はこのスイートを使って継続的に開発しています。3 製品の設定は当方が用意しました。OpenNext の型検査と静的ファイルの設定、vinext のプレビュー環境変数を修正した[対象実行](https://github.com/arkorlab/upwind/actions/runs/52055572662)（[vinext](https://github.com/arkorlab/upwind/actions/runs/51758237948)）は上表に合算していません。
+Upwind はこのスイートで継続的に開発しています。3 製品の設定は当方が用意しました。OpenNext の型検査、アセット配信と出力先、vinext のプレビュー環境変数、更新を必要としないアプリの事前生成、共通の Form 待機処理を修正しました。[旧結果と全ケースを含む監査報告](https://github.com/arkorlab/upwind/blob/a5a69c769f2b58001922fb8e2209aa958ac3ff75/benchmarks/compatibility-audit/REPORT.ja.md)で、原因を特定できたものと未解決のものを分けています。
 
 ### Cache Components
 
@@ -83,7 +83,11 @@ Upwind はこのスイートを使って継続的に開発しています。3 �
 
 元の検査は途中で読み取りを終了しました。20 秒はこの検査の観測期間です。
 
+[12 月 27 日の再検証](https://github.com/arkorlab/upwind/blob/a5a69c769f2b58001922fb8e2209aa958ac3ff75/benchmarks/compatibility-audit/reproductions/build/ci/README.md)でも、3 製品とも 6 回すべてでウォーム時のシェル先着とランタイムのタグ更新を観測しました。上限を変更した OpenNext のシェルは 6 回とも観測期間内に変化しませんでした。本番の挙動は未検証です。
+
 ### ビルド時間とアップロードサイズ
+
+12 月 27 日の[ビルド再計測](https://github.com/arkorlab/upwind/blob/a5a69c769f2b58001922fb8e2209aa958ac3ff75/benchmarks/compatibility-audit/reproductions/build/ci/README.md)で、基本アプリのクリーンビルド中央値は Upwind のデプロイ用オフラインビルドが 3.07 秒、OpenNext が Wrangler 込みで 8.71 秒（その前まで 7.53 秒）、vinext が 4.25 秒でした。各 5 回で、各製品の配信用の処理や検証範囲は異なります。
 
 Linux 上の小規模アプリで各 5 回計測した旧手順の中央値です。Upwind はプレビュー用ビルドで、OpenNext のみ Wrangler の dry-run を加えています。デプロイ完了までの所要時間は比較できません。
 

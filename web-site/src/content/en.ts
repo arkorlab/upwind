@@ -80,14 +80,14 @@ export const en = {
   },
   proof: {
     title: 'What the deployment tests recorded',
-    body: 'Historical Jest results on local workerd. Passes include empty tests. Failures include blocked builds, configuration mistakes and expected failures whose assertions succeeded.',
+    body: 'Raw Jest results on local workerd after our setup corrections. Failures include blocked deployments and inverted tests. Passes include empty callbacks and failed bodies. The tools use different runtime versions. These counts cannot establish a compatibility ranking.',
     measure: 'Jest result',
     rows: {
       passed: 'Passed',
       failed: 'Failed',
       pending: 'Pending',
     },
-    report: 'See how each was measured',
+    report: 'Read the audit and case breakdown',
     daily: {
       title: 'Tested nightly.',
       body: 'Next.js’s own deployment tests run against Upwind every night, on Cloudflare’s runtime and on Node.js. Every Next.js release in the supported range is checked every day.',
