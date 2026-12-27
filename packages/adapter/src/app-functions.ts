@@ -546,12 +546,13 @@ export async function layOutAppFunctions<
   const whole = runtimeManifestJson(runtimeManifest);
   const single = await buildAppFunction(context, whole, undefined, true);
   const every = everyFunction(context.ctx.config.basePath, runtimeManifest.entrypoints);
-  // Without a single file of its packages, nor a prerendered page where those may still be left out:
-  // past the limit even so.
-  const lightest = context.shippedOverLimit === undefined ? context : { ...context, shipped: [] };
+  // Without a single file of its packages, nor a page body that may still be left out of it: past the
+  // limit even so.
   const weigh = async ({ name, ids }: Pick<PlannedFunction, 'name' | 'ids'>): Promise<number> => {
+    const shipped = (await context.shippedOverLimit?.()) ?? context.shipped;
     const routes = new Set(every);
     for (const id of ids) routes.add(id);
+    const lightest = { ...context, shipped };
     return leastBytes(await buildAppFunction(lightest, whole, { name, routes }, true));
   };
   const { functions: plan, holds } = await appPlan(context, {

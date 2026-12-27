@@ -6,9 +6,9 @@ import type { PlannedFunction, PlanUnit } from './plan.ts';
 import { baseWeight, functionsOf, type SplitAccount, type SplitInput } from './split.ts';
 
 /**
- * What the Functions of a plan have room for, of what one can be made without: its prerendered
- * pages, where the host may read those from elsewhere (`withinTheLimit`), and then the files its
- * packages read, the largest package first (`withRoom`).
+ * What the Functions of a plan have room for, of what one can be made without: the page bodies that
+ * may be left out of it (`withinTheLimit`), and then the files its packages read, the largest
+ * package first (`withRoom`).
  *
  * A route that reads such a file fails without it. So no plan is to cost a route a file that a
  * Function of its own has room for, and none is to go by the weight of one that no Function has.
@@ -36,19 +36,27 @@ export function unitsHeld(ids: readonly string[], { units }: SplitAccount): Plan
 
 /**
  * The account of a build without all that its Functions can be made without: the files of their
- * packages, and its prerendered pages where those may be left out (`pagesMayGo`).
+ * packages, and the page bodies that may be left out of them. A body that is left out for one route
+ * may be shipped for another still, and a small one, or a postponed one, is left out for none.
  */
-export function lightestOf(account: SplitAccount, pagesMayGo: boolean): SplitAccount {
-  const { single, shipped, staticDigests } = account.input;
-  const pages = pagesMayGo ? shipped.filter(({ sha256 }) => !staticDigests.has(sha256)) : [];
-  const gone = new Set(single.packageModules);
-  for (const { sha256 } of pages) gone.add(blobModuleName(sha256));
-  const modules = single.spec.modules.filter(({ name }) => !gone.has(name));
-  const input = { ...account.input, single: { ...single, spec: { ...single.spec, modules } } };
+export async function lightestOf(account: SplitAccount): Promise<SplitAccount> {
+  const { single, shipped, shippedAtLeast, staticDigests } = account.input;
+  const least = (await shippedAtLeast?.()) ?? shipped;
+  const still = new Map(least.map(({ sha256, routes }) => [`b:${sha256}`, routes]));
   const units = account.units.map((unit) => {
-    const items = unit.items.filter((piece) => !gone.has(moduleOf(piece)));
+    const items = unit.items.filter((piece) => {
+      return piece.startsWith('b:')
+        ? still.get(piece)?.some((route) => unit.ids.includes(route)) === true
+        : !single.packageModules.has(moduleOf(piece));
+    });
     return { ...unit, items };
   });
+  const gone = new Set(single.packageModules);
+  for (const { sha256 } of shipped) {
+    if (!still.has(`b:${sha256}`) && !staticDigests.has(sha256)) gone.add(blobModuleName(sha256));
+  }
+  const modules = single.spec.modules.filter(({ name }) => !gone.has(name));
+  const input = { ...account.input, single: { ...single, spec: { ...single.spec, modules } } };
   return { ...account, input, units, base: baseWeight(input, units, account.items) };
 }
 
@@ -87,35 +95,28 @@ function largestFirst(
 
 /**
  * The account with each unit as a Function of its own would be built: without the files of the
- * packages it has no room for, and with every other. What the packages of the hook, the middleware
- * and the error pages read is each unit's here, rather than what every Function carries: one may
- * have no room for it where the next has.
+ * packages it has no room for beside what no Function is made without (`lightest`), and with every
+ * other. What the packages of the hook, the middleware and the error pages read is each unit's here,
+ * rather than what every Function carries: one may have no room for it where the next has.
  */
-function eachWithRoom(account: SplitAccount, pagesMayGo: boolean): SplitAccount {
-  const { input, units, baseParts } = account;
-  // By the limit `withRoom` holds to: past the host's own, a Function is built with all of them.
-  const fits = ({ bytes }: SplitAccount['base'], pieces: readonly string[]): boolean => {
-    const staying = pagesMayGo ? pieces.filter((piece) => !piece.startsWith('b:')) : pieces;
-    return bytes + weightOf(staying, account) <= MAX_FUNCTION_BYTES;
-  };
-  if (units.every((unit) => fits(account.base, unit.items))) return account;
-  const packages = packagePieces(input);
-  const inEvery = new Set(
-    [...baseParts.values()].flatMap((pieces) => [...pieces].filter((piece) => packages.has(piece))),
-  );
-  const { base } = lightestOf(account, false);
-  return {
-    ...account,
-    base,
-    units: units.map((unit) => {
-      let kept: readonly string[] = [...unit.items, ...inEvery];
-      for (const root of largestFirst(kept, packages, account)) {
-        if (fits(base, kept)) break;
-        kept = kept.filter((piece) => packages.get(piece) !== root);
-      }
-      return { ...unit, items: kept };
-    }),
-  };
+function eachWithRoom(account: SplitAccount, lightest: SplitAccount): SplitAccount {
+  const packages = packagePieces(account.input);
+  const inEvery = new Set([...account.baseParts.values()].flatMap((pieces) => [...pieces]));
+  const ofEvery = [...inEvery].filter((piece) => packages.has(piece));
+  const units = account.units.map((unit, at) => {
+    const own = weightOf(lightest.units[at]?.items ?? [], account) + lightest.base.bytes;
+    const all = [...unit.items, ...ofEvery];
+    let items = all;
+    for (const root of largestFirst(all, packages, account)) {
+      const files = items.filter((piece) => packages.has(piece));
+      // By the limit `withRoom` holds to: past the host's own, a Function is built with all of them.
+      if (own + weightOf(files, account) <= MAX_FUNCTION_BYTES) break;
+      items = items.filter((piece) => packages.get(piece) !== root);
+    }
+    return { unit: { ...unit, items }, hasAll: items === all };
+  });
+  if (units.every(({ hasAll }) => hasAll)) return account;
+  return { ...account, units: units.map(({ unit }) => unit), base: lightest.base };
 }
 
 /**
@@ -129,16 +130,16 @@ function eachWithRoom(account: SplitAccount, pagesMayGo: boolean): SplitAccount 
  * Only where there are more routes than Functions for them, so that some are together which do not
  * fit in one without a single such file, is the plan made as if there were none.
  */
-export function planWithRoom(
+export async function planWithRoom(
   functions: readonly PlannedFunction[],
   account: SplitAccount,
-  pagesMayGo: boolean,
-): readonly PlannedFunction[] {
+): Promise<readonly PlannedFunction[]> {
   const { single, limitBytes = MAX_FUNCTION_BYTES } = account.input;
-  if (single.packageModules.size === 0) return functions;
-  const roomy = eachWithRoom(account, pagesMayGo);
+  const roomForAll = functions.every(({ bytes }) => bytes <= limitBytes);
+  if (roomForAll || single.packageModules.size === 0) return functions;
+  const lightest = await lightestOf(account);
+  const roomy = eachWithRoom(account, lightest);
   const planned = roomy === account ? functions : functionsOf(roomy);
-  const lightest = lightestOf(account, pagesMayGo);
   const crowded = planned.some(({ ids }) => {
     const held = unitsHeld(ids, lightest);
     const own = weightOf(new Set(held.flatMap((unit) => unit.items)), lightest);

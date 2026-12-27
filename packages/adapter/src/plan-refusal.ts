@@ -283,18 +283,17 @@ function tooMany(account: SplitAccount): string[] {
  *
  * Only where the plan is sure (`past`). A Function it expects a little past the limit is built, and
  * the audit goes by what it then weighs. And only what is past the limit without anything it could
- * be made without (`lightestOf`): prerendered pages may still be left out (`pagesMayGo`,
- * `withinTheLimit`), and the files its packages read are where nothing else helps.
+ * be made without (`lightestOf`): page bodies may still be left out (`withinTheLimit`), and the
+ * files its packages read are where nothing else helps.
  */
-export function auditPlan(
+export async function auditPlan(
   functions: readonly PlannedFunction[],
   account: SplitAccount,
-  pagesMayGo: boolean,
-): Refusal | undefined {
+): Promise<Refusal | undefined> {
   if (functions.every((each) => !past(each.bytes))) {
     return undefined;
   }
-  const lightest = lightestOf(account, pagesMayGo);
+  const lightest = await lightestOf(account);
   let reason = tooLarge(lightest);
   if (reason === undefined) {
     const planned = functionsOf(lightest);

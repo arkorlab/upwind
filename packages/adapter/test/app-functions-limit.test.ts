@@ -480,7 +480,8 @@ describe('split app Functions with large page bodies left to the limit', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
     const large = shippedBlob('2', 25 * MIB, '/big');
     const onA = shippedBlob('1', 40 * MIB, '/a');
-    const onBig = shippedBlob('3', 70 * MIB, '/big');
+    // So little past the limit without the other that its plan does not settle it.
+    const onBig = shippedBlob('3', 63.5 * MIB, '/big');
     const built = appFunctionsOf(
       functionsContext({
         routes: [page('/a'), page('/big')],
@@ -494,15 +495,16 @@ describe('split app Functions with large page bodies left to the limit', () => {
 
     await expect(built).rejects.toBeInstanceOf(AuditError);
     await expect(built).rejects.toThrow(
-      /^@stayingupwind\/adapter: \/big does not fit in a Worker\. .* it comes to about 71\.0 MiB, over the 64\.0 MiB limit/u,
+      /^@stayingupwind\/adapter: the app-2 server bundle is 64\.5 MiB, over the 64\.0 MiB limit; .*\nIt holds \/big alone/u,
     );
-    // The second plan has a Function of 71 MiB, and that is all of it that is built.
+    // Laid out again without the other, and refused for the Function that is past it still.
     expect(weights()).toStrictEqual([
-      ['app', 136 * MIB],
+      ['app', 129.5 * MIB],
       ['app', 41 * MIB],
-      ['app-2', 96 * MIB],
-      ['app', 111 * MIB],
-      ['app-2', 71 * MIB],
+      ['app-2', 89.5 * MIB],
+      ['app', 104.5 * MIB],
+      ['app', 41 * MIB],
+      ['app-2', 64.5 * MIB],
     ]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('1 completed page body (25.0 MiB) left in bundle storage'),
@@ -829,6 +831,20 @@ describe('app Functions whose packages read files of their own', () => {
     ]);
   });
 
+  it('are split so where a host that leaves page bodies out may leave out none of theirs', async () => {
+    const shipped = ['/atlas', '/globe'].map((id, at) => shippedBlob(String(at), 35 * MIB, id));
+    const shippedOverLimit = vi.fn(() => Promise.resolve(shipped));
+    const context = { ...readers('/atlas', '/globe'), shipped, shippedOverLimit };
+    const functions = await appFunctionsOf(context, MANIFEST, AIMS);
+
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 37 * MIB],
+      ['app-2', 37 * MIB],
+    ]);
+    expect(functions).not.toHaveProperty('bodiesLeftOut');
+    expect(shippedOverLimit).toHaveBeenCalledWith();
+  });
+
   it('have every file that a route has room for by itself, whatever else is together', async () => {
     const shipped = [{ ...shippedBlob('1', 59 * MIB), routes: ['/post', '/posts'] }];
     const context = { ...readers('/fonts', '/icons', '/post', '/posts'), shipped };
@@ -902,6 +918,26 @@ describe('app Functions that no split brings within the limit', () => {
     await expect(built).rejects.toThrow('https://upwind.surf/docs/develop/large-apps');
     expect(builds()).toHaveLength(2);
     expect(weights().at(-1)?.[1]).toBeGreaterThan(64 * MIB);
+  });
+
+  it('are refused for the pages a host that leaves some out may not', async () => {
+    const [post, big] = [shippedBlob('1', 20 * MIB, '/big'), shippedBlob('2', 45 * MIB, '/big')];
+    const context = functionsContext({
+      routes: [page('/a'), page('/big')],
+      shipped: [post, big],
+      shippedOverLimit: () => Promise.resolve([big]),
+    });
+    const built = appFunctionsOf(context, MANIFEST, AIMS);
+
+    await expect(built).rejects.toBeInstanceOf(AuditError);
+    await expect(built).rejects.toThrow(
+      /adapter: \/big does not fit in a Worker\. .* it comes to about 69\.0 MiB/u,
+    );
+    // The one Function, and the route by itself, without the body that may be left out.
+    expect(weights()).toStrictEqual([
+      ['app', 89 * MIB],
+      ['app-2', 69 * MIB],
+    ]);
   });
 
   it('are built where only the trace of a route says it needs the packages of the others', async () => {

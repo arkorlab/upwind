@@ -419,10 +419,12 @@ the budgets say.
 A Function without the room for all the files its packages read is built without the largest
 ("Packages as they are installed", below), and a route that reads one of those fails there. So a
 route is planned with every such file that a Function of its own has room for, the hook's and the
-middleware's included, and shares a Function only where they still fit (`plan-room.ts`). One it has
-no room for even by itself does not count: the route is planned as it will be built, not as one that
-fits nowhere. Only an application of more routes than Functions, some of which would be together
-that do not fit without a single such file, is planned as if there were none.
+middleware's included, and shares a Function only where they still fit (`plan-room.ts`). The page
+bodies a build may leave out go before any of those files, so there is room where they are, and none
+where a body has to stay. A file the route has no room for even by itself does not count: the route
+is planned as it will be built, not as one that fits nowhere. Only an application of more routes than
+Functions, some of which would be together that do not fit without a single such file, is planned as
+if there were none.
 
 **What is built.** Each Function of the plan with its own routes' chunks, WebAssembly, files,
 manifests and prerendered bodies, and the base. The first — the one holding the most documents — is

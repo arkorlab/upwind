@@ -21,13 +21,14 @@ const LOGO = 'a'.repeat(64);
 const PHOTO = 'b'.repeat(64);
 
 /** The error a plan of that application is refused with, or `undefined`. */
-function refusalOf(application: Application, pagesMayGo = false): unknown {
-  return auditOf(application, pagesMayGo)?.error;
+async function refusalOf(application: Application): Promise<unknown> {
+  const refusal = await auditOf(application);
+  return refusal?.error;
 }
 
-function auditOf(application: Application, pagesMayGo = false): Refusal | undefined {
+function auditOf(application: Application): Promise<Refusal | undefined> {
   const account = accountOf(application);
-  return auditPlan(functionsOf(account), account, pagesMayGo);
+  return auditPlan(functionsOf(account), account);
 }
 
 const IN_EVERY =
@@ -35,8 +36,8 @@ const IN_EVERY =
 const HOW = 'https://upwind.surf/docs/develop/large-apps';
 
 describe('a plan that no Worker would take', () => {
-  it('is refused for the one route too large for any, by its largest files', () => {
-    const refusal = refusalOf({
+  it('is refused for the one route too large for any, by its largest files', async () => {
+    const refusal = await refusalOf({
       units: [
         [['/a'], ['c:/app/lib/data.js']],
         [['/big'], ['c:/app/lib/data.js', 'w:codec-1f.wasm', 'f:public/words.txt', 'c:/app/s.js']],
@@ -64,13 +65,13 @@ describe('a plan that no Worker would take', () => {
     );
   });
 
-  it('is refused for every route too large for any, however many, by what those share', () => {
+  it('is refused for every route too large for any, however many, by what those share', async () => {
     const { units, weights } = routesOf(300, 1);
     const sdk = 'c:/app/lib/sdk.js';
     const large = units.slice(0, 40).map(([ids, pieces]) => [ids, [...pieces, sdk]] as const);
     const own = Object.fromEntries(large.map(([, [piece]], at) => [piece, 40 - at]));
     const said = String(
-      refusalOf({
+      await refusalOf({
         units: [...large, ...units.slice(40)],
         weights: { ...weights, ...own, [sdk]: 60 },
       }),
@@ -90,9 +91,9 @@ describe('a plan that no Worker would take', () => {
     ]);
   });
 
-  it('is refused for what every Worker carries, by whose it is and by its largest files', () => {
+  it('is refused for what every Worker carries, by whose it is and by its largest files', async () => {
     const said = String(
-      refusalOf({
+      await refusalOf({
         units: [
           [['/a'], ['c:/app/a.js']],
           [['/b'], ['c:/app/b.js']],
@@ -132,10 +133,10 @@ describe('a plan that no Worker would take', () => {
     ]);
   });
 
-  it('is refused for a Pages Router that is too large, whose pages stay together', () => {
+  it('is refused for a Pages Router that is too large, whose pages stay together', async () => {
     const data = '/_next/data/build/about.json';
     const said = String(
-      refusalOf({
+      await refusalOf({
         units: [
           [
             ['/', '/about', data],
@@ -152,8 +153,8 @@ describe('a plan that no Worker would take', () => {
     );
   });
 
-  it('is refused for routes that would take more Workers than a deployment has', () => {
-    const said = String(refusalOf(routesOf(40, 50))).split('\n');
+  it('is refused for routes that would take more Workers than a deployment has', async () => {
+    const said = String(await refusalOf(routesOf(40, 50))).split('\n');
 
     expect(said[0]).toBe(
       'AuditError: @stayingupwind/adapter: the routes of this application do not fit in 32 Workers of 64.0 MiB, the most app Functions a deployment has. The largest routes, each by what it needs itself:',
@@ -165,13 +166,13 @@ describe('a plan that no Worker would take', () => {
     ]);
   });
 
-  it('is not refused for what it expects to come out a little past the limit', () => {
+  it('is not refused for what it expects to come out a little past the limit', async () => {
     // 66 MiB, and the plan may have misjudged it by 3: what is built is weighed.
-    expect(refusalOf(routesOf(3, 62))).toBeUndefined();
-    expect(refusalOf(routesOf(3, 64))).toBeInstanceOf(AuditError);
+    await expect(refusalOf(routesOf(3, 62))).resolves.toBeUndefined();
+    await expect(refusalOf(routesOf(3, 64))).resolves.toBeInstanceOf(AuditError);
   });
 
-  it('is not refused where leaving prerendered pages out may still bring it within', () => {
+  it('is not refused where leaving prerendered pages out may still bring it within', async () => {
     const application: Application = {
       units: [
         [['/a'], ['c:/app/a.js']],
@@ -181,22 +182,39 @@ describe('a plan that no Worker would take', () => {
     };
     const heavier = { ...application.weights, 'c:/app/big.js': 70 };
 
-    expect(refusalOf(application, true)).toBeUndefined();
-    expect(String(refusalOf(application))).toContain('it comes to about 114.0 MiB');
-    expect(String(refusalOf({ ...application, weights: heavier }, true))).toContain(
+    await expect(refusalOf({ ...application, atLeast: [] })).resolves.toBeUndefined();
+    expect(String(await refusalOf(application))).toContain('it comes to about 114.0 MiB');
+    expect(String(await refusalOf({ ...application, weights: heavier, atLeast: [] }))).toContain(
       'it comes to about 74.0 MiB',
     );
   });
 
-  it('is refused by nothing of the pages that may be left out, of which it does not speak', () => {
+  it('is refused for the pages that are left out for none of its routes', async () => {
     const said = String(
-      refusalOf(
-        {
-          units: [[['/a'], ['c:/app/a.js', 'b:1']]],
-          weights: { ...FRAMEWORK, 'c:/app/a.js': 1, 'c:/app/lib/tracing.js': 70, 'b:1': 40 },
-        },
-        true,
-      ),
+      await refusalOf({
+        units: [
+          [['/a'], ['c:/app/a.js', 'b:1']],
+          [['/posts'], ['b:1', 'b:2']],
+        ],
+        weights: { ...FRAMEWORK, 'c:/app/a.js': 1, 'b:1': 40, 'b:2': 70 },
+        atLeast: [
+          ['b:1', ['/a']],
+          ['b:2', ['/posts']],
+        ],
+      }),
+    );
+
+    expect(said).toContain('/posts does not fit in a Worker.');
+    expect(said).toContain('It needs about 70.0 MiB by itself.');
+  });
+
+  it('is refused by nothing of the pages that may be left out, of which it does not speak', async () => {
+    const said = String(
+      await refusalOf({
+        units: [[['/a'], ['c:/app/a.js', 'b:1']]],
+        weights: { ...FRAMEWORK, 'c:/app/a.js': 1, 'c:/app/lib/tracing.js': 70, 'b:1': 40 },
+        atLeast: [],
+      }),
     ).split('\n');
 
     expect(said.slice(1, -1)).toStrictEqual([
@@ -207,7 +225,7 @@ describe('a plan that no Worker would take', () => {
     ]);
   });
 
-  it('is not refused for the files of packages, which a Function is made without', () => {
+  it('is not refused for the files of packages, which a Function is made without', async () => {
     const words = 'node_modules/words/words.dat';
     const units: Units = [
       [['/a'], ['c:/app/a.js']],
@@ -217,24 +235,26 @@ describe('a plan that no Worker would take', () => {
     const heavier = { ...weights, 'c:/app/b.js': 70 };
     const ofPackages = [words];
 
-    expect(String(refusalOf({ units, weights }))).toContain('it comes to about 74.0 MiB');
-    expect(refusalOf({ units, weights, ofPackages })).toBeUndefined();
-    expect(String(refusalOf({ units, weights: heavier, ofPackages }))).toMatch(
+    expect(String(await refusalOf({ units, weights }))).toContain('it comes to about 74.0 MiB');
+    await expect(refusalOf({ units, weights, ofPackages })).resolves.toBeUndefined();
+    expect(String(await refusalOf({ units, weights: heavier, ofPackages }))).toMatch(
       /it comes to about 74\.0 MiB, .*\nIt needs about 70\.0 MiB by itself\. The largest files:\n {2}b\.js: 70\.0 MiB\nAbout/u,
     );
   });
 
-  it('is not refused for those every Function has, and speaks of none of them', () => {
+  it('is not refused for those every Function has, and speaks of none of them', async () => {
     const words = 'node_modules/words/words.dat';
     const units: Units = [[['/a'], ['c:/app/a.js']]];
     const weights = { ...FRAMEWORK, 'c:/app/a.js': 1, [`f:${words}`]: 70 };
     const heavier = { ...weights, 'c:/app/lib/tracing.js': 70 };
     const ofPackages = [words];
 
-    expect(String(refusalOf({ units, weights }))).toContain('About 74.0 MiB is in every Worker');
-    expect(refusalOf({ units, weights, ofPackages })).toBeUndefined();
+    expect(String(await refusalOf({ units, weights }))).toContain(
+      'About 74.0 MiB is in every Worker',
+    );
+    await expect(refusalOf({ units, weights, ofPackages })).resolves.toBeUndefined();
 
-    const said = String(refusalOf({ units, weights: heavier, ofPackages }));
+    const said = String(await refusalOf({ units, weights: heavier, ofPackages }));
 
     expect(said).toContain('About 74.0 MiB is in every Worker');
     expect(said).not.toContain('words.dat');
@@ -250,21 +270,26 @@ describe('the Function that settles whether a plan is refused', () => {
     [['/larger'], ['c:/app/larger.js']],
   ];
 
-  it('is the smallest of the routes too large for any, under the name the plan has for it', () => {
-    const settled = auditOf({ units, weights: { ...FRAMEWORK, ...own } })?.settledBy;
+  it('is the smallest of the routes too large for any, under the name the plan has for it', async () => {
+    const refusal = await auditOf({ units, weights: { ...FRAMEWORK, ...own } });
+    const settled = refusal?.settledBy;
 
     expect(settled).toStrictEqual({ name: 'app-3', ids: ['/large'] });
   });
 
-  it('is the smallest route there is where what every Worker carries is past the limit', () => {
+  it('is the smallest route there is where what every Worker carries is past the limit', async () => {
     const weights = { ...FRAMEWORK, ...own, 'c:/app/lib/tracing.js': 70 };
 
-    expect(auditOf({ units, weights })?.settledBy.ids).toStrictEqual(['/a']);
+    await expect(auditOf({ units, weights })).resolves.toMatchObject({
+      settledBy: { ids: ['/a'] },
+    });
   });
 
-  it('is what the plan puts together where only the number of Workers is the matter', () => {
+  it('is what the plan puts together where only the number of Workers is the matter', async () => {
     // 31 Functions of a route each, and the last of the 32 with the nine left.
-    expect(auditOf(routesOf(40, 50))?.settledBy.ids).toHaveLength(9);
+    const refusal = await auditOf(routesOf(40, 50));
+
+    expect(refusal?.settledBy.ids).toHaveLength(9);
   });
 });
 

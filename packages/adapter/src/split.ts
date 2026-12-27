@@ -109,6 +109,11 @@ export interface SplitInput extends Build {
   readonly routes: readonly RouteCode[];
   readonly shipped: readonly ShippedBlob[];
   /**
+   * What is still shipped of that with every page body left out that may be, where the build can be
+   * laid out again without some (`withinTheLimit`): asked only of a plan that needs the room.
+   */
+  readonly shippedAtLeast?: (() => Promise<readonly ShippedBlob[]>) | undefined;
+  /**
    * The digests of the files a Function answers itself (`travelsWithFunction`). Every Function
    * carries those, so a prerendered body that is one of them byte for byte is no route's to weigh.
    */

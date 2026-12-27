@@ -1,7 +1,7 @@
 import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import { blobModuleName } from '../src/blobs.ts';
-import type { RouteCode } from '../src/collect.ts';
+import type { RouteCode, ShippedBlob } from '../src/collect.ts';
 import type { BuiltFunction } from '../src/function.ts';
 import { baseWeight, type SplitAccount, type SplitInput } from '../src/split.ts';
 
@@ -33,6 +33,8 @@ export interface Application {
   readonly ofPackages?: readonly string[];
   /** The module that each `.wasm` among them is as well, by its name, which weighs in as `w:`. */
   readonly compiled?: Readonly<Record<string, string>>;
+  /** The pages shipped with every one left out that may be, and the routes each is for still. */
+  readonly atLeast?: readonly (readonly [page: string, routes: readonly string[]])[] | undefined;
   /** What the hook, the middleware and each error page need, in that order. */
   readonly parts?: readonly (readonly [part: string, pieces: readonly string[]])[];
   readonly kind?: RouteCode['kind'];
@@ -46,10 +48,15 @@ export function moduleOfPiece(piece: string, mib: number): FunctionModule {
   return moduleOf(piece.startsWith('b:') ? blobModuleName(name) : name, mib);
 }
 
+/** A page, whose size is that of its piece. */
+function shippedFor(piece: string, routes: readonly string[]): ShippedBlob {
+  return { sha256: piece.slice(2), bytes: new Uint8Array(), routes: [...routes] };
+}
+
 /** The account of an application as `planSplit` makes it. */
 export function accountOf(application: Application): SplitAccount {
   const { weights, modules = [], statics, parts = [], kind } = application;
-  const { ofPackages = [], compiled = {} } = application;
+  const { ofPackages = [], compiled = {}, atLeast } = application;
   const pieces = Object.entries(weights);
   const items = new Map(
     pieces.map(([name, mib]) => [name, { bytes: mib * MIB, code: /^[cw]:/u.test(name) }]),
@@ -71,9 +78,13 @@ export function accountOf(application: Application): SplitAccount {
     routes: units.flatMap(({ ids }) => ids.map((id) => route(id, kind))),
     shipped: bodies.map(([piece]) => {
       const owners = units.filter((unit) => unit.items.includes(piece));
-      const routes = owners.flatMap(({ ids }) => ids);
-      return { sha256: piece.slice(2), bytes: new Uint8Array(), routes };
+      return shippedFor(
+        piece,
+        owners.flatMap(({ ids }) => ids),
+      );
     }),
+    shippedAtLeast:
+      atLeast && (() => Promise.resolve(atLeast.map(([piece, ids]) => shippedFor(piece, ids)))),
     staticDigests: new Set(statics),
     manifests: [],
     single: single as BuiltFunction,

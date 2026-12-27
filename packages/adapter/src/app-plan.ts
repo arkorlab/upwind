@@ -77,6 +77,7 @@ function splitInputOf(
   return {
     routes: context.routes,
     shipped: context.shipped,
+    shippedAtLeast: context.shippedOverLimit,
     staticDigests: new Set(context.staticBlobs.map((blob) => blob.sha256)),
     manifests: context.manifests,
     single,
@@ -141,10 +142,9 @@ export async function appPlan(context: FunctionsContext, weighed: Weighed): Prom
     budget,
     reservedFunctions,
   });
-  const pagesMayGo = context.shippedOverLimit !== undefined;
-  const functions = planWithRoom(planned, account, pagesMayGo);
+  const functions = await planWithRoom(planned, account);
   if (weighed.weigh !== undefined) {
-    const refusal = auditPlan(functions, account, pagesMayGo);
+    const refusal = await auditPlan(functions, account);
     if (refusal !== undefined && (await weighed.weigh(refusal.settledBy)) > MAX_FUNCTION_BYTES) {
       throw refusal.error;
     }
