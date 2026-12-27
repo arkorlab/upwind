@@ -5,6 +5,7 @@ import { DEPLOYMENT_ID_PREFIX } from '@stayingupwind/core/bundle';
 import {
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
 } from '@stayingupwind/core/paas';
 import { createId } from '@stayingupwind/core/util';
 
@@ -13,7 +14,7 @@ import { ADAPTER_PACKAGE, resolveAdapterPath } from '../dev/adapter.ts';
 import { ownVersion } from '../manifest.ts';
 import { cacheHostModuleFor } from './cache-host.ts';
 import { BUNDLE_PATH } from './preflight.ts';
-import { shippedCacheHost } from './shipped.ts';
+import { shippedCacheHost, shippedWorkflowWorld } from './shipped.ts';
 
 /**
  * A build for a deploy: `upwind build`, with the deployment's id chosen here and the build told it.
@@ -23,9 +24,11 @@ import { shippedCacheHost } from './shipped.ts';
  * next is live. A build that minted its own would warn that its assets carry no id, and a deploy
  * would have to read back what the build chose.
  *
- * And every Function is built with the runtime cache's host in it (`cache-host.ts`), named to the
- * adapter through the environment, since the project's `next.config` names the adapter itself; the
- * build leaves its prefetch segments out of the Functions, for the edge to answer from the bucket.
+ * And every Function is built with the runtime cache's host in it (`cache-host.ts`), and, in a
+ * project that uses the Workflow SDK, with the client of the World this command deploys
+ * (`@stayingupwind/workflow`): both are named to the adapter through the environment, since the
+ * project's `next.config` names the adapter itself. The build leaves its prefetch segments out of the
+ * Functions, for the edge to answer from the bucket.
  *
  * What the build leaves beside the bundle — the deploy's own note, `upwind-deploy.json` — says that
  * it was built this way, for which deployment and by which version of this command. `--prebuilt`
@@ -126,6 +129,7 @@ export async function buildForDeploy(
         ...extraEnv,
         NEXT_DEPLOYMENT_ID: deploymentId,
         [UPWIND_CACHE_HOST_MODULE_ENV]: cacheHost,
+        [UPWIND_WORKFLOW_WORLD_MODULE_ENV]: await shippedWorkflowWorld(),
         [UPWIND_UNSHIPPED_OUTPUTS_ENV]: 'prefetch-segments',
       },
     },

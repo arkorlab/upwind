@@ -54,6 +54,9 @@ describe("a deployment's secrets", () => {
       readSecrets({ files: [file('ARKOR_CACHE_TOKEN=x\n')], names: [], env: {}, reserved: NONE }),
     ).rejects.toThrow(/binds for itself/u);
     await expect(
+      readSecrets({ files: [file('UPWIND_WORKFLOW_RUN=x\n')], names: [], env: {}, reserved: NONE }),
+    ).rejects.toThrow(/binds for itself/u);
+    await expect(
       readSecrets({
         files: [file('DB=x\n')],
         names: [],

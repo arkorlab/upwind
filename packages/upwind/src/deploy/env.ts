@@ -16,6 +16,7 @@ import {
   RESPONSE_CACHE_TTL_BINDING,
   RUNTIME_BINDING,
 } from '@stayingupwind/host/bindings';
+import { WORKFLOW_NAMESPACE_CLASSES } from '@stayingupwind/workflow/protocol';
 
 import { isCredentialVariable } from './credentials.ts';
 
@@ -55,6 +56,7 @@ const HOST_NAMES: readonly string[] = [
   PREFETCH_SERVICE_BINDING,
   RESOURCE_CHANGES_SERVICE_BINDING,
   RESOURCES_MANIFEST_BINDING,
+  ...Object.keys(WORKFLOW_NAMESPACE_CLASSES),
 ];
 
 /** Whether every Function is given a binding of that name by the host. */

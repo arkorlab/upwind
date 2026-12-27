@@ -21,7 +21,7 @@ import { cronSecretProblem } from '../deploy/crons.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { type ExistingBinding, storesIn } from '../deploy/existing-bindings.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
-import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
+import { AUTH_SECRETS, carriesCacheHost, carriesWorkflowWorld } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
@@ -111,6 +111,24 @@ function unboundOf(bindings: readonly ExistingBinding[]): readonly ExistingBindi
   return bindings.filter(({ name }) => !stores.has(name));
 }
 
+/** What the build was made without, and serves otherwise for: the cache's host, the workflows' World. */
+async function missingOf(build: Build): Promise<string[]> {
+  const warnings: string[] = [];
+  for (const [name, spec] of appFunctions(build.bundle)) {
+    if (!(await carriesCacheHost(build.bundleDir, spec))) {
+      warnings.push(
+        `the ${name} Function was built without the runtime cache's host, so every cache read is a miss; build it again with \`upwind build\``,
+      );
+    }
+  }
+  if (!(await carriesWorkflowWorld(build.bundleDir, build.bundle))) {
+    warnings.push(
+      'the build uses the Workflow SDK, and was built without the World a preview runs it on, so no workflow will start; build it again with `upwind build`',
+    );
+  }
+  return warnings;
+}
+
 /** What a preview serves otherwise than a deployment would, or than the project may expect. */
 async function warningsOf(
   options: PreviewOptions,
@@ -119,14 +137,7 @@ async function warningsOf(
   secrets: ReadonlyMap<string, string>,
 ): Promise<string[]> {
   const { projectDir, crons } = options;
-  const warnings = await ageOf(projectDir, build);
-  for (const [name, spec] of appFunctions(build.bundle)) {
-    if (!(await carriesCacheHost(build.bundleDir, spec))) {
-      warnings.push(
-        `the ${name} Function was built without the runtime cache's host, so every cache read is a miss; build it again with \`upwind build\``,
-      );
-    }
-  }
+  const warnings = [...(await ageOf(projectDir, build)), ...(await missingOf(build))];
   if (settings.storage.length > 0) {
     const named = settings.storage.map(({ name, kind }) => `${name} (${kind})`).join(', ');
     warnings.push(

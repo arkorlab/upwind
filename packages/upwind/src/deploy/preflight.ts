@@ -11,6 +11,7 @@ import {
   type WorkerFunctionSpec,
 } from '@stayingupwind/core/bundle';
 import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
+import { WORKFLOW_RUN_BINDING } from '@stayingupwind/workflow/protocol';
 
 import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
@@ -147,19 +148,37 @@ function functionBytes(input: FunctionSpec): number {
   return total;
 }
 
-/** Whether any module of the Function carries the cache host's mark. */
-export async function carriesCacheHost(bundleDir: string, input: FunctionSpec): Promise<boolean> {
+/** Whether any module of the Function has this text in it. */
+async function carries(bundleDir: string, input: FunctionSpec, mark: string): Promise<boolean> {
   const spec = workerCliFunction(input);
   for (const module of spec.modules) {
     if (module.type !== 'esm' && module.type !== 'commonjs') {
       continue;
     }
     const text = await readFile(path.join(bundleDir, 'blobs', module.blob.sha256), 'utf8');
-    if (text.includes(CACHE_HOST_MARK)) {
+    if (text.includes(mark)) {
       return true;
     }
   }
   return false;
+}
+
+/** Whether any module of the Function carries the cache host's mark. */
+export async function carriesCacheHost(bundleDir: string, input: FunctionSpec): Promise<boolean> {
+  return carries(bundleDir, input, CACHE_HOST_MARK);
+}
+
+/**
+ * Whether a build's workflow Function runs the Workflow SDK on the World this command deploys, and
+ * true of a build without one. The World's client reaches it through a binding it names, which nothing
+ * else in a Function does.
+ */
+export async function carriesWorkflowWorld(
+  bundleDir: string,
+  bundle: DeploymentBundle,
+): Promise<boolean> {
+  const { workflow } = bundle.functions;
+  return workflow === undefined || carries(bundleDir, workflow, WORKFLOW_RUN_BINDING);
 }
 
 interface CheckInput {
