@@ -50,7 +50,7 @@ export const en = {
       'Keep your `next build`, Cache Components and streaming.',
     ],
     builtOn: 'Built on the official Next.js Adapter API.',
-    badge: '0 failures in Next.js’s own deployment tests',
+    badge: 'Passes 4,758 of 4,778 of Next.js’s own deployment tests',
   },
   why: {
     title: 'Why Upwind?',
@@ -79,13 +79,13 @@ export const en = {
     fromOpennext: 'Moving from OpenNext',
   },
   proof: {
-    title: 'It behaves as Next.js does.',
-    body: 'Next.js has its own tests for a deployment. Upwind passes 4,786 of them and fails none.',
+    title: 'Held to Next.js’s own tests.',
+    body: 'Next.js has its own tests for a deployment. Of the 4,778 that Next.js’s own server passes, Upwind fails 20. Each tool ran in its local preview.',
     measure: 'Measured',
     rows: {
       tests: 'Next.js’s own tests, failed',
-      cache: 'Cache Components checks, passed',
-      build: 'Clean build of the same app',
+      documented: '… in what the tool documents as unsupported',
+      build: 'Clean build of the same small app',
     },
     seconds: '{n} s',
     report: 'See how each was measured',

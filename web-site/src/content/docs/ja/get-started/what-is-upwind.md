@@ -8,7 +8,7 @@ Upwind を使うと、今ある Next.js アプリを Cloudflare Workers や自�
 
 ## Upwind を選ぶ理由
 
-- **Next.js のとおりに動きます。** Upwind は、Next.js 自身のデプロイテストで 1 件も失敗しません。Next.js 16.5.3 で、判定の対象になる 4,786 件すべてに合格します。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します。このテストは毎晩実行しています。[テストの結果](/docs/resources/comparison#nextjss-own-tests)
+- **Next.js に近い動作をします。** Next.js 自身のデプロイテストのうち `next start` が合格する 4,778 件で、失敗は Upwind が 20 件、OpenNext が 948 件、vinext が 1,109 件です（Next.js 16.5.3）。このテストは毎晩実行しています。[テストの結果と、失敗の内容](/docs/resources/comparison#nextjss-own-tests)
 - **ビルドするのは、いつもの `next build` です。** フォークもラッパー API も再実装もありません。Next.js が、そのために用意したインターフェースを通じてビルド結果をアダプターに渡します。`upwind dev` で動くのも、プロジェクトの Next.js の開発サーバーです。
 - **Cache Components と Partial Prerendering が Workers で動きます。** エッジがプリレンダリング済みのシェルをストレージからすぐに送り、残りを Function がストリーミングします。`"use cache"` の内容は保持され、`revalidateTag` で新しくなります。[サンプルを試す](/docs/deploy/cache-components)
 - **Vercel Pro より安く始められ、ネットワークも大きくなります。** Cloudflare の Workers Paid はアカウント全体で月 5 ドルから使え、データ転送に料金がかかりません。Vercel Pro は月 20 ドルからで、有料メンバーを 1 人増やすごとに 20 ドルが加わります。Cloudflare のネットワークは 330 を超える都市に、Vercel の CDN は 94 の都市にあります。[Vercel から Cloudflare へ](/docs/resources/comparison#from-vercel-to-cloudflare)

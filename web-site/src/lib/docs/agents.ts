@@ -21,7 +21,7 @@ const copy = {
     summary:
       "Upwind is an open-source Next.js deployment adapter by Arkor: your own `next build`, through the Next.js Adapter API, writes one deployment bundle (`.arkor/`) that runs on Cloudflare Workers, on a plain Node.js server, or on any host that implements the bundle's documented schema. No fork, no rewrite: the app stays plain Next.js.",
     notes: [
-      `Why Upwind: an app behaves on it as Next.js documents. Next.js's own deployment tests have ${upwindFailed} failures on Upwind, ${openNextFailed} on OpenNext and ${vinextFailed} on vinext (${PROOF_SUBJECT.versions}). All three compared, and how each was measured: ${docsMarkdownUrl(PROOF_REPORT, 'en')}`,
+      `Why Upwind: an app behaves on it much as with \`next start\`. Of the 4,778 of Next.js's own deployment tests that \`next start\` passes, Upwind fails ${upwindFailed}, OpenNext ${openNextFailed} and vinext ${vinextFailed}, each in its local preview (${PROOF_SUBJECT.versions}). All three compared, and how each was measured: ${docsMarkdownUrl(PROOF_REPORT, 'en')}`,
       `To try Upwind on an existing Next.js app, follow ${SITE_URL}/SKILL.md: \`upwind try\` builds and checks a temporary copy, and changes nothing in the app.`,
       `It takes Next.js ${SUPPORTED_NEXT_RANGE}, and Node.js 24.10 or later to build. \`upwind deploy\` needs a Cloudflare account on Workers Paid, which starts at $5 a month with no charge for data transfer; Vercel Pro starts at $20. A Node.js server needs no account.`,
       'Every page below is plain Markdown; the same page with navigation is at the URL without `.md`.',
@@ -38,7 +38,7 @@ const copy = {
     summary:
       'Upwind は、Arkor が開発するオープンソースの Next.js デプロイアダプターです。いつもの `next build` が Next.js の Adapter API を通じて 1 つのデプロイ用バンドル（`.arkor/`）を生成します。Cloudflare Workers、通常の Node.js サーバー、または公開されているバンドルのスキーマを実装したホストで動作します。フォークも書き換えも不要で、アプリは通常の Next.js のままです。',
     notes: [
-      `Upwind を選ぶ理由: アプリが Next.js のドキュメントどおりに動きます。Next.js 自身のデプロイテストで失敗した件数は、Upwind が ${upwindFailed} 件、OpenNext が ${openNextFailed} 件、vinext が ${vinextFailed} 件です（${PROOF_SUBJECT.versions}）。3 つの比較と測定方法: ${docsMarkdownUrl(PROOF_REPORT, 'ja')}`,
+      `Upwind を選ぶ理由: アプリが \`next start\` に近い動作をします。Next.js 自身のデプロイテストのうち \`next start\` が合格する 4,778 件で失敗した件数は、Upwind が ${upwindFailed} 件、OpenNext が ${openNextFailed} 件、vinext が ${vinextFailed} 件です（各ツールのローカル環境で計測。${PROOF_SUBJECT.versions}）。3 つの比較と測定方法: ${docsMarkdownUrl(PROOF_REPORT, 'ja')}`,
       `既存の Next.js アプリで Upwind を試すには、${SITE_URL}/SKILL.md（英語）に従ってください。\`upwind try\` が一時的なコピーをビルドして確認し、アプリは変更しません。`,
       `Next.js ${SUPPORTED_NEXT_RANGE} に対応し、ビルドには Node.js 24.10 以上を使います。\`upwind deploy\` には Workers Paid の Cloudflare アカウントが必要です。料金は月額 5 ドルからで、データ転送は無料です（Vercel Pro は月額 20 ドルから）。Node.js サーバーで動かす場合、アカウントは不要です。`,
       '以下の各ページはプレーンな Markdown です。ナビゲーション付きで開くには、URL の `/docs/` を `/ja/docs/` に置き換え、末尾の `.ja.md` を外してください。概要は `/ja/docs` です。',

@@ -1,6 +1,6 @@
 ---
 title: Next.js の対応状況
-description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストで 1 件も失敗しません。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
+description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストで動作を確かめています。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
 sidebar: Next.js の対応状況
 ---
 
@@ -52,14 +52,14 @@ sidebar: Next.js の対応状況
 
 ## Next.js 自身のテストで確かめています
 
-Next.js には、デプロイしたアプリが Vercel 上と同じように動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲットの両方で毎晩実行しています。**Upwind は 1 件も失敗しません。**
+Next.js には、デプロイしたアプリが正しく動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲットの両方で毎晩実行しています。`next start` が合格する 4,778 件の結果は、次のとおりです。
 
-| 配信方法                                                              | 合格  | 失敗 | 集計の対象外 |
-| --------------------------------------------------------------------- | ----- | ---- | ------------ |
-| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,786 | 0    | 119          |
-| Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,803 | 0    | 102          |
+| 配信方法                                                              | 合格  | 失敗 |
+| --------------------------------------------------------------------- | ----- | ---- |
+| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,758 | 20   |
+| Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,774 | 4    |
 
-Upwind 0.9.0 と Next.js 16.5.3 を組み合わせた、2026-12-26 の結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
+Upwind 0.9.0 と Next.js 16.5.3 の組み合わせで、Cloudflare ではなく 1 台のマシンで実行した結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/52083649287)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。workerd で失敗するのは、次のケースです。ネイティブアドオンを使う 2 つのアプリ（4 件）、EXIF が自分自身を参照している画像（7 件。Cloudflare Images のローカルでの代替が時間内に応答しません）、圧縮（5 件。Cloudflare のネットワークが行う処理で、ローカル環境では行いません）、Edge のルートで 2 回実行される instrumentation（3 件）、`htmlLimitedBots` がすべてのブラウザーに一致するときに、プリフェッチしたページをもう一度取得する動作（1 件）です。このほかに、`/_error` へのリクエストに 404 ではなく 200 を返すことが分かっています。すべての失敗と、分かっている原因は[監査の記録](https://github.com/arkorlab/upwind/tree/main/benchmarks/compatibility-audit)（英語）に、OpenNext の 948 件、vinext の 1,109 件との比較は[比較のページ](/docs/resources/comparison#nextjss-own-tests)にあります。
 
 ## 対応する Next.js のバージョン
 

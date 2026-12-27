@@ -24,7 +24,7 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 
 - **費用が下がります。** Cloudflare の Workers Paid は、アカウント全体で月額 5 ドルからです。データ転送には課金されません。Vercel Pro は月額 20 ドルからで、有料の席を 1 つ増やすごとに 20 ドルかかります。[Vercel から Cloudflare へ](/docs/resources/comparison#from-vercel-to-cloudflare)
 - **発注元のアカウントで動きます。** アプリもドメインもデータも、発注元の Cloudflare アカウントか、発注元のサーバーにあります。
-- **素の Next.js のままです。** Next.js の開発者なら誰でも引き継げます。[Next.js 自身のデプロイテストに 1 件も失敗せず](/docs/resources/comparison#nextjss-own-tests)、Next.js のドキュメントどおりに動きます。
+- **素の Next.js のままです。** Next.js の開発者なら誰でも引き継げます。Next.js 自身のデプロイテストのうち `next start` が合格する 4,778 件で、[失敗は 20 件](/docs/resources/comparison#nextjss-own-tests)です。
 - **リリースを取り消せます。** 新しいバージョンは、応答を確認してから切り替わります。`upwind rollback` で 1 つ前に戻せます。
 - **いつでもやめられます。** Upwind を外す作業は、小さな差分 1 つです。
 

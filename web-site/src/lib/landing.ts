@@ -39,9 +39,9 @@ export type Reason = (typeof REASONS)[number]['id'];
  */
 export const PROOF_TOOLS = ['Upwind', 'OpenNext', 'vinext'] as const;
 export const PROOF_ROWS = [
-  { id: 'tests', hash: 'nextjss-own-tests', figures: ['0', '1,109', '1,147'] },
-  { id: 'cache', hash: 'cache-components', figures: ['4 / 4', '3 / 4', '3 / 4'] },
-  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.1', '4.4'] },
+  { id: 'tests', hash: 'nextjss-own-tests', figures: ['20', '948', '1,109'] },
+  { id: 'documented', hash: 'nextjss-own-tests', figures: ['4', '544', '504'] },
+  { id: 'build', hash: 'build-time-and-upload-size', figures: ['4.3', '14.1', '6.5'] },
 ] as const satisfies readonly {
   readonly id: string;
   readonly hash: string;
@@ -52,7 +52,7 @@ export type ProofRow = (typeof PROOF_ROWS)[number]['id'];
 export const PROOF_REPORT = 'resources/comparison' satisfies DocsSlug;
 export const PROOF_SUBJECT = {
   versions: 'Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2, vinext 1.4.9',
-  dates: '2026-12-25 / 2026-12-26',
+  dates: '2026-12-27',
 } as const;
 
 /** The commands, in the order they are run. Each is a heading of the CLI's reference. */

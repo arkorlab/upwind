@@ -14,8 +14,8 @@ Upwind はオープンソースの Next.js アダプターです。いつもの 
 ## Upwind を選ぶ理由
 
 ::::cards
-:::card{title="Next.js 自身のテストで失敗 0 件" href="/docs/resources/comparison#nextjss-own-tests"}
-デプロイテストのうち、判定の対象になる 4,786 件すべてに合格します。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します。
+:::card{title="Next.js 自身のテストで確認" href="/docs/resources/comparison#nextjss-own-tests"}
+`next start` が合格するデプロイテスト 4,778 件のうち、失敗は 20 件です。同じテストで OpenNext は 948 件、vinext は 1,109 件に失敗します。
 :::
 
 :::card{title="いつもの Next.js をそのまま使う" href="/docs/get-started/what-is-upwind"}

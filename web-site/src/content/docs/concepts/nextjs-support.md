@@ -1,6 +1,6 @@
 ---
 title: Next.js support
-description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and fails none of Next.js's own deployment tests. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
+description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and is held to Next.js's own deployment tests. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
 sidebar: Next.js support
 ---
 
@@ -52,14 +52,14 @@ You do not import anything from Upwind for any of these. Your code stays Next.js
 
 ## Held to Next.js's own tests
 
-Next.js has a test suite for deployments, which checks in detail that an app behaves as it does on Vercel. We run all of it against Upwind every night, on both of its targets. **Upwind fails none of it:**
+Next.js has a test suite for deployments, which checks in detail that an app behaves as it should once deployed. We run all of it against Upwind every night, on both of its targets. Of the 4,778 cases that `next start` passes:
 
-| Served by                                                              | Passed | Failed | Not counted |
-| ---------------------------------------------------------------------- | ------ | ------ | ----------- |
-| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,786  | 0      | 119         |
-| Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,803  | 0      | 102         |
+| Served by                                                              | Passed | Failed |
+| ---------------------------------------------------------------------- | ------ | ------ |
+| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,758  | 20     |
+| Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,774  | 4      |
 
-These are the results of Upwind 0.9.0 with Next.js 16.5.3, on 2026-12-26: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
+These are the results of Upwind 0.9.0 with Next.js 16.5.3, on one machine and not on Cloudflare: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/52083649287) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). What fails on workerd: two apps with a native addon (4 cases), images whose EXIF data refers to itself, which the local stand-in for Cloudflare Images does not answer in time (7), compression, which Cloudflare's network does and the local stack does not (5), instrumentation that runs twice on an Edge route (3), and a prefetched page that is asked for again when `htmlLimitedBots` matches every browser (1). Outside of these cases we know of one more difference: a request for `/_error` itself is answered with 200, and not with 404. [Every failure, and its cause where it is known](https://github.com/arkorlab/upwind/tree/main/benchmarks/compatibility-audit), with OpenNext's 948 and vinext's 1,109: [the comparison](/docs/resources/comparison#nextjss-own-tests).
 
 ## Which Next.js
 

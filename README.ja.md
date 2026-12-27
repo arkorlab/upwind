@@ -28,15 +28,15 @@
 
 ## Upwind を選ぶ理由
 
-**Next.js のとおりに動きます。** Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind は 1 件も失敗しません。3 つのツールを、同じテストと同じアプリで比べました。
+**Next.js に近い動作をします。** Next.js には、デプロイ先での動作を確かめる自身のテストがあります。`next start` が合格する 4,778 件のうち、Upwind の失敗は 20 件です。
 
-|                                    | Upwind          | OpenNext    | vinext      |
-| ---------------------------------- | --------------- | ----------- | ----------- |
-| Next.js 自身のデプロイテストの失敗 | **0 件**        | 1,109 件    | 1,147 件    |
-| Cache Components の確認に合格      | **4 つ中 4 つ** | 4 つ中 3 つ | 4 つ中 3 つ |
-| 同じ小さなアプリのクリーンビルド   | **2.9 秒**      | 9.1 秒      | 4.4 秒      |
+|                                                                  | Upwind    | OpenNext | vinext   |
+| ---------------------------------------------------------------- | --------- | -------- | -------- |
+| Next.js 自身のデプロイテスト 4,778 件のうち、失敗                | **20 件** | 948 件   | 1,109 件 |
+| … ツールが未対応または未完成と明記している機能のもの             | 4 件      | 544 件   | 504 件   |
+| 同じ小さなアプリのクリーンビルド（静的ページはプリレンダリング） | 4.3 秒    | 14.1 秒  | 6.5 秒   |
 
-<sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9（2026-12-25、2026-12-26）。[測り方と結果](https://upwind.surf/ja/docs/resources/comparison)</sub>
+<sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9 を、2026-12-27 に各ツールのローカル環境で計測しました。Upwind はこのテストを使って開発しています。[測り方と、この数字からは分からないこと](https://upwind.surf/ja/docs/resources/comparison)</sub>
 
 - **ビルドするのは、いつもの `next build` です。** Next.js が、そのために用意したインターフェースを通じて、ビルド結果をアダプターに渡します。`upwind dev` で動くのも、プロジェクトの Next.js の開発サーバーです。ページのコードは Upwind を読み込みません。
 - **Cache Components と Partial Prerendering が Workers で動きます。** エッジがプリレンダリング済みのシェルをストレージからすぐに送り、残りを Function がストリーミングします。`"use cache"` の内容は保持され、`revalidateTag` で新しくなります。[サンプルを試す](https://upwind.surf/ja/docs/deploy/cache-components)

@@ -28,15 +28,15 @@ Upwind takes the output of the `next build` you already run, through Next.js's o
 
 ## Why Upwind
 
-**It behaves as Next.js does.** Next.js has its own tests for a deployment, and Upwind fails none of them. The same tests and the same apps, with each tool:
+**It stays close to Next.js.** Next.js has its own tests for a deployment. Of the 4,778 that `next start` passes, Upwind fails 20:
 
-|                                        | Upwind     | OpenNext | vinext |
-| -------------------------------------- | ---------- | -------- | ------ |
-| Next.js's own deployment tests, failed | **0**      | 1,109    | 1,147  |
-| Cache Components checks, passed        | **4 of 4** | 3 of 4   | 3 of 4 |
-| Clean build of the same small app      | **2.9 s**  | 9.1 s    | 4.4 s  |
+|                                                             | Upwind | OpenNext | vinext |
+| ----------------------------------------------------------- | ------ | -------- | ------ |
+| Next.js's own deployment tests, failed of 4,778             | **20** | 948      | 1,109  |
+| … in what the tool documents as unsupported or incomplete   | 4      | 544      | 504    |
+| Clean build of the same small app, static pages prerendered | 4.3 s  | 14.1 s   | 6.5 s  |
 
-<sub>Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2 and vinext 1.4.9, on 2026-12-25 and 2026-12-26. [How each was measured](https://upwind.surf/docs/resources/comparison)</sub>
+<sub>Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2 and vinext 1.4.9, on 2026-12-27, each in its local preview. We develop Upwind against these tests. [How each was measured, and what it does not say](https://upwind.surf/docs/resources/comparison)</sub>
 
 - **It is your own `next build`.** Next.js hands the adapter what it built, through an interface it made for that. `upwind dev` runs your project's own Next.js dev server, and nothing in your pages imports Upwind.
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends a page's prerendered shell from storage at once, and a Function streams the rest. `"use cache"` holds, and `revalidateTag` replaces it. [Run the example](https://upwind.surf/docs/deploy/cache-components)
