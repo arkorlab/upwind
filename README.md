@@ -30,11 +30,11 @@ Upwind takes the output of the `next build` you already run, through Next.js's o
 
 **It stays close to Next.js.** Next.js has its own tests for a deployment. Of the 4,778 that `next start` passes, Upwind fails 20:
 
-|                                                             | Upwind | OpenNext | vinext |
-| ----------------------------------------------------------- | ------ | -------- | ------ |
-| Next.js's own deployment tests, failed of 4,778             | **20** | 948      | 1,109  |
-| … in what the tool documents as unsupported or incomplete   | 4      | 544      | 504    |
-| Clean build of the same small app, static pages prerendered | 4.3 s  | 14.1 s   | 6.5 s  |
+|                                                                                          | Upwind | OpenNext   | vinext     |
+| ---------------------------------------------------------------------------------------- | ------ | ---------- | ---------- |
+| Next.js's own deployment tests, failed of 4,778                                          | **20** | 948        | 1,109      |
+| … stopped by something the tool documents as unsupported or incomplete                   | 4      | 544        | 489        |
+| Clean build of five apps, with prerendering in all three: time as a multiple of Upwind's | 1      | 2.3 to 3.3 | 1.1 to 1.5 |
 
 <sub>Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2 and vinext 1.4.9, on 2026-12-27, each in its local preview. We develop Upwind against these tests. [How each was measured, and what it does not say](https://upwind.surf/docs/resources/comparison)</sub>
 

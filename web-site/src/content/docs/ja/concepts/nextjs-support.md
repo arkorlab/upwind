@@ -41,14 +41,15 @@ sidebar: Next.js の対応状況
 
 ### 未対応の機能
 
-| 機能                                                              | 動作                                                                                                                                                                                                   |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| エッジランタイムのルートの再検証                                  | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。再生成は行わない                                                                                                                       |
-| `experimental.optimizeCss`                                        | ディスク上のスタイルシートから重要な CSS をインライン化する機能だが、Function にはディスクがない。必要になった最初のレンダリングが `experimental.optimizeCss is not supported on this platform` で失敗 |
-| `partialFallback`                                                 | バンドルに記録するだけ。ただし `cacheComponents` と `partialPrefetching` が有効な場合は、要求されたパラメーターに対して部分的なフォールバックシェルをバックグラウンドで完成させる                      |
-| `experimental.runtimeServerDeploymentId`                          | マニフェストは評価できるが、リクエスト時に Function が `NEXT_DEPLOYMENT_ID` を `process.env` 内に必要とする                                                                                            |
-| 実行時に `node:fs` 経由でファイルを読むキャッシュハンドラー       | インポートしたものは同梱されるが、実行時に読むファイルは同梱されない                                                                                                                                   |
-| トップレベルに `await` がある ES モジュールのキャッシュハンドラー | Function のバンドルは CommonJS のため、バンドラーが拒否                                                                                                                                                |
+| 機能                                                                | 動作                                                                                                                                                                                                   |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| エッジランタイムのルートの再検証                                    | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。再生成は行わない                                                                                                                       |
+| `experimental.optimizeCss`                                          | ディスク上のスタイルシートから重要な CSS をインライン化する機能だが、Function にはディスクがない。必要になった最初のレンダリングが `experimental.optimizeCss is not supported on this platform` で失敗 |
+| `partialFallback`                                                   | バンドルに記録するだけ。ただし `cacheComponents` と `partialPrefetching` が有効な場合は、要求されたパラメーターに対して部分的なフォールバックシェルをバックグラウンドで完成させる                      |
+| `experimental.runtimeServerDeploymentId`                            | マニフェストは評価できるが、リクエスト時に Function が `NEXT_DEPLOYMENT_ID` を `process.env` 内に必要とする                                                                                            |
+| 実行時に `node:fs` 経由でファイルを読むキャッシュハンドラー         | インポートしたものは同梱されるが、実行時に読むファイルは同梱されない                                                                                                                                   |
+| サーバーのコードで使うネイティブ Node.js アドオン（Workers の場合） | ビルドは Function を Node Container にするが、`upwind preview` と `upwind deploy` は受け付けない。[Node.js ターゲットでは動く](/docs/develop/runtimes#native-nodejs-addons)                            |
+| トップレベルに `await` がある ES モジュールのキャッシュハンドラー   | Function のバンドルは CommonJS のため、バンドラーが拒否                                                                                                                                                |
 
 ## Next.js 自身のテストで確かめています
 
@@ -59,7 +60,7 @@ Next.js には、デプロイしたアプリが正しく動くかを細かく確
 | Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,758 | 20   |
 | Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,774 | 4    |
 
-Upwind 0.9.0 と Next.js 16.5.3 の組み合わせで、Cloudflare ではなく 1 台のマシンで実行した結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/52083649287)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。workerd で失敗するのは、次のケースです。ネイティブアドオンを使う 2 つのアプリ（4 件）、EXIF が自分自身を参照している画像（7 件。Cloudflare Images のローカルでの代替が時間内に応答しません）、圧縮（5 件。Cloudflare のネットワークが行う処理で、ローカル環境では行いません）、Edge のルートで 2 回実行される instrumentation（3 件）、`htmlLimitedBots` がすべてのブラウザーに一致するときに、プリフェッチしたページをもう一度取得する動作（1 件）です。このほかに、`/_error` へのリクエストに 404 ではなく 200 を返すことが分かっています。すべての失敗と、分かっている原因は[監査の記録](https://github.com/arkorlab/upwind/tree/main/benchmarks/compatibility-audit)（英語）に、OpenNext の 948 件、vinext の 1,109 件との比較は[比較のページ](/docs/resources/comparison#nextjss-own-tests)にあります。
+Upwind 0.9.0 と Next.js 16.5.3 の組み合わせで、Cloudflare ではなく 1 台のマシンで実行した結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/52083649287)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。workerd で失敗するのは、次のケースです。ネイティブアドオンを使い、`upwind preview` と `upwind deploy` が受け付けない 2 つのアプリ（4 件）、EXIF が自分自身を参照している画像と、そのあとにリクエストした画像（7 件）、圧縮（5 件。Cloudflare のネットワークが行う処理で、ローカル環境では行いません）、Edge のルートで 2 回実行される instrumentation（3 件）、`htmlLimitedBots` がすべてのブラウザーに一致するときに、プリフェッチしたページをもう一度取得する動作（1 件）です。Node.js で失敗するのは、最後の 2 つです。EXIF の画像では、Cloudflare Images のローカルでの代替が応答しなくなります。Next.js はこうした画像の EXIF を先に取り除きます。Upwind も Node.js では取り除きますが、Workers では取り除きません。Cloudflare Images そのものでは試していません。このスイートが調べる範囲では、ほかに `/_error` へのリクエストに 404 ではなく 200 を返すことが分かっています。Upwind はこのスイートを使って開発しているため、アプリによっては、ここに現れない違いが見つかることもあります。すべての失敗と、分かっている原因は[監査の記録](https://github.com/arkorlab/upwind/tree/main/benchmarks/compatibility-audit)（英語）に、OpenNext の 948 件、vinext の 1,109 件との比較は[比較のページ](/docs/resources/comparison#nextjss-own-tests)にあります。
 
 ## 対応する Next.js のバージョン
 

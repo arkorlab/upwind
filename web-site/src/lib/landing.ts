@@ -40,8 +40,8 @@ export type Reason = (typeof REASONS)[number]['id'];
 export const PROOF_TOOLS = ['Upwind', 'OpenNext', 'vinext'] as const;
 export const PROOF_ROWS = [
   { id: 'tests', hash: 'nextjss-own-tests', figures: ['20', '948', '1,109'] },
-  { id: 'documented', hash: 'nextjss-own-tests', figures: ['4', '544', '504'] },
-  { id: 'build', hash: 'build-time-and-upload-size', figures: ['4.3', '14.1', '6.5'] },
+  { id: 'documented', hash: 'nextjss-own-tests', figures: ['4', '544', '489'] },
+  { id: 'build', hash: 'build-time-and-upload-size', figures: ['1', '2.3–3.3', '1.1–1.5'] },
 ] as const satisfies readonly {
   readonly id: string;
   readonly hash: string;

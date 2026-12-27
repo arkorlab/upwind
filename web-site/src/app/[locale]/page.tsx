@@ -207,7 +207,7 @@ function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
                 </th>
                 {row.figures.map((figure, index) => (
                   <td key={PROOF_TOOLS[index]}>
-                    {row.id === 'build' ? proof.seconds.replace('{n}', figure) : figure}
+                    {row.id === 'build' ? proof.times.replace('{n}', figure) : figure}
                   </td>
                 ))}
               </tr>

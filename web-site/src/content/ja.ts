@@ -44,7 +44,7 @@ export const ja = {
       '`next build`、Cache Components、ストリーミングはそのまま使えます。',
     ],
     builtOn: 'Next.js公式のAdapter APIで動きます。',
-    badge: 'Next.js自身のデプロイテスト4,778件のうち、4,758件に合格',
+    badge: 'Next.jsのサーバーが合格するデプロイテスト4,778件のうち、失敗は20件',
   },
   why: {
     title: 'なぜ Upwind か',
@@ -74,14 +74,14 @@ export const ja = {
   },
   proof: {
     title: 'Next.js自身のテストで確かめています。',
-    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Next.js 自身のサーバーが合格する 4,778\u00a0件のうち、Upwind の失敗は 20\u00a0件です。どのツールも、ローカルの実行環境で計測しました。',
+    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Next.js 自身のサーバーが合格する 4,778\u00a0件のうち、Upwind の失敗は 20\u00a0件です。Upwind はこのテストを使って開発しています。どのツールも、ローカルの実行環境で計測しました。',
     measure: '測ったもの',
     rows: {
       tests: 'Next.js 自身のテスト（失敗）',
-      documented: '… ツールが未対応と明記している機能のもの',
-      build: '同じ小さなアプリのビルド時間',
+      documented: '… ツールが未対応または未完成と明記している機能で停止',
+      build: 'ビルド時間（3 つともプリレンダリングあり）',
     },
-    seconds: '{n} 秒',
+    times: '{n} 倍',
     report: '測り方と結果を見る',
     daily: {
       title: '毎晩テストしています。',

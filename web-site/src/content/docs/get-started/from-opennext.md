@@ -6,7 +6,7 @@ sidebar: From OpenNext
 
 Move an app from OpenNext to Upwind on a branch, while your OpenNext deployment keeps serving. It is still your own `next build`, and what follows it changes: Next.js hands Upwind the output, where OpenNext converts it.
 
-- **It stays closer to Next.js.** Of the 4,778 cases of Next.js's own deployment tests that `next start` passes, Upwind fails 20 and OpenNext 1.21.2 [948](/docs/resources/comparison#nextjss-own-tests). About half of OpenNext's are for the Edge runtime, which it does not support yet.
+- **It stays closer to Next.js.** Of the 4,778 cases of Next.js's own deployment tests that `next start` passes, Upwind fails 20 and OpenNext 1.21.2 [948](/docs/resources/comparison#nextjss-own-tests). About half of OpenNext's are in apps with an Edge route, which it does not support yet and which stops the whole build. At least 293 of them pass once that route runs on Node.js. Both ran in a local preview, and we develop Upwind against these tests.
 - **It builds in less than half the time.** On each app we tried, OpenNext took 2.3 to 3.3 times as long: [14.1 s against 4.3 s](/docs/resources/comparison#build-time-and-upload-size) for a small one.
 - **A deployment is checked before it takes the traffic**, and `upwind rollback` goes back to an earlier one.
 

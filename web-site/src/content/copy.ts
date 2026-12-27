@@ -60,8 +60,8 @@ export interface Copy {
     /** Names the first column, for a reader who cannot see the table. */
     readonly measure: string;
     readonly rows: Readonly<Record<ProofRow, string>>;
-    /** A time of the table, where `{n}` is the number. */
-    readonly seconds: string;
+    /** A time of the table as a multiple of Upwind's, where `{n}` is the number. */
+    readonly times: string;
     readonly report: string;
     /** What is run every day, beside what was measured once. */
     readonly daily: { readonly title: string; readonly body: string; readonly runs: string };

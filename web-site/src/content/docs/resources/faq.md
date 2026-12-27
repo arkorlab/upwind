@@ -15,7 +15,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 Upwind runs your own `next build` and gets its output directly from Next.js, through the Adapter API. OpenNext runs your `next build` too, then converts its standalone output into a Worker. vinext does not run `next build`: it reimplements the Next.js API on Vite.
 
-The results show the difference. Of the 4,778 cases of Next.js's own deployment tests that `next start` passes, Upwind fails 20, OpenNext 948 and vinext 1,109. [Upwind, OpenNext and vinext compared](/docs/resources/comparison) has those results, the build times, and how to choose.
+The results show the difference. Of the 4,778 cases of Next.js's own deployment tests that `next start` passes, Upwind fails 20, OpenNext 948 and vinext 1,109, each in its local preview. We develop Upwind against these tests. [Upwind, OpenNext and vinext compared](/docs/resources/comparison) has those results, the build times, and how to choose.
 
 ### What do I gain over Vercel?
 
@@ -25,7 +25,7 @@ A lower price to start from, and a larger network. Cloudflare's Workers Paid sta
 
 Yes: this site is built with Upwind and runs on it. Three things stand behind a release:
 
-- **Next.js's own tests, every night.** We run the suite Next.js tests deployments with on both of Upwind's targets, the Workers runtime and Node.js. On 0.9.0, nothing failed on [Workers](https://github.com/arkorlab/upwind/actions/runs/51968340983) or on [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688).
+- **Next.js's own tests, every night.** We run the suite Next.js tests deployments with on both of Upwind's targets, the Workers runtime and Node.js. On 0.9.0, of the 4,778 cases that `next start` passes, 20 failed on the [Workers runtime](https://github.com/arkorlab/upwind/actions/runs/52083649287) and 4 on [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688): [which ones](/docs/concepts/nextjs-support#held-to-nextjss-own-tests).
 - **A new version proves itself before it takes the traffic.** `upwind deploy` puts it beside the live one, asks it for the pages you name in [`deploy.checks`](/docs/reference/configuration#checks), and switches only once they answer. `upwind rollback` goes back, to any of the last five by default.
 - **Packages you can verify.** Every release on npm is built and published by the public repository's CI, with [provenance](https://docs.npmjs.com/generating-provenance-statements).
 

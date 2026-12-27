@@ -8,6 +8,7 @@ deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
 - **It stays close to Next.js.** Next.js has its own tests for a deployment. Of the 4,778 that `next start`
   passes on Next.js 16.5.3, Upwind fails 20, OpenNext 948 and vinext 1,109, each in its local preview.
+  We develop Upwind against these tests.
   [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.

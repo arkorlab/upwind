@@ -6,7 +6,7 @@ sidebar: OpenNext から移行
 
 OpenNext のデプロイを動かしたまま、ブランチで Upwind に移行できます。アプリ自身の `next build` を使う点は同じで、変わるのはその先です。OpenNext は出力を後から変換しますが、Upwind は Next.js から直接受け取ります。
 
-- **より Next.js に近い動作をします。** Next.js 自身のデプロイ用テストのうち `next start` が合格する 4,778 件で、Upwind の失敗は 20 件、OpenNext 1.21.2 は [948 件](/docs/resources/comparison#nextjss-own-tests)です。OpenNext の失敗の約半分は、まだ対応していない Edge ランタイムによるものです。
+- **より Next.js に近い動作をします。** Next.js 自身のデプロイ用テストのうち `next start` が合格する 4,778 件で、Upwind の失敗は 20 件、OpenNext 1.21.2 は [948 件](/docs/resources/comparison#nextjss-own-tests)です。OpenNext の失敗の約半分は、Edge のルートを含むアプリのものです。OpenNext は Edge ランタイムにまだ対応しておらず、ルートが 1 つあるとアプリ全体のビルドが止まります。少なくとも 293 件は、そのルートを Node.js で動かせば合格します。どちらもローカル環境での結果で、Upwind はこのテストを使って開発しています。
 - **ビルドは半分以下の時間で終わります。** 試したどのアプリでも、OpenNext は Upwind の 2.3〜3.3 倍の時間がかかりました。小さなアプリでは、[OpenNext の 14.1 秒に対して 4.3 秒](/docs/resources/comparison#build-time-and-upload-size)です。
 - **新しいデプロイは、確認に通ってから切り替わります。** `upwind rollback` で以前のデプロイに戻せます。
 
