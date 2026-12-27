@@ -142,7 +142,11 @@ export function faultsOf(work: Work, builds: readonly Ended[]): string[] {
   return faults;
 }
 
-/** What the builds of the checkouts take on disk beside the main one's: a linked file is there once. */
+/**
+ * What the builds of the checkouts take on disk beside the main one's: a linked file is there once.
+ * The outputs moved aside for `faultsOf` are not counted: outside of a run, each build writes over
+ * the output of the one before.
+ */
 function diskBytes(appDir: string, checkouts: readonly string[]): number {
   const built = (each: string): string[] =>
     ['.next', '.arkor'].map((name) => path.join(each, name)).filter((name) => existsSync(name));

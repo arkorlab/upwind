@@ -181,7 +181,13 @@ function prune(directory: string, shelf: Shelf, now: number): void {
     if (!file.name.endsWith(WRITING)) entries.push({ at, bytes, usedMs });
     else if (now - usedMs > WRITING_DAYS * DAY_MS) discard(at);
   }
-  for (const { at } of shelf.expired(entries, now)) discard(at);
+  const expired = shelf.expired(entries, now);
+  if (expired.length === 0) return;
+  // The directory goes on saying when a file was last put into it, not that some are gone: a new
+  // worktree starts from the checkout that compiled something last (`worktree-files.ts`).
+  const { atime, mtime } = statSync(directory);
+  for (const { at } of expired) discard(at);
+  utimesSync(directory, atime, mtime);
 }
 
 function read(file: string, key: string): Entry | undefined {
