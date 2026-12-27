@@ -181,6 +181,27 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'returns what TypeScript has written for an `import()` out of a `try`',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `exports.load = () => {
+          try { return Promise.resolve().then(() => require('./addon')); }
+          catch { return { hash: () => 1 }; }
+        };`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'does not wait for an `import()` in a function whose failure it catches',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const warm = () => (async () => {
+          import('./addon.js');
+        })().catch(() => undefined);`,
+      },
+    ],
+    [
       'loads each of its addons in a list, and goes on with those that have something',
       {
         'node_modules/package/index.js': `const names = ['Release', 'Debug'];
@@ -505,6 +526,39 @@ describe('the packages that need a native addon', () => {
           try { return Promise.all([import('./addon.js')]).catch(() => [{ hash: () => 1 }]); }
           catch { return []; }
         }`,
+      },
+    ],
+    [
+      'keeps the promise of an `import()`, and awaits it where its failure is caught',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `const loading = Promise.resolve(import('./addon.js'));
+        export async function hash() {
+          try { return (await loading).hash(); } catch { return 1; }
+        }`,
+      },
+    ],
+    [
+      'makes a promise that rejects with its addon’s failure, and gives that a handler',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `exports.load = () => (() => {
+          try { return Promise.resolve(require('./addon')); }
+          catch (error) { return Promise.reject(error); }
+        })().catch(() => ({ hash: () => 1 }));`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'makes a promise of a function that loads its addon, and gives that a handler',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `const { promisify } = require('node:util');
+        exports.load = () => promisify((done) => { done(null, require('./addon')); })()
+          .catch(() => ({ hash: () => 1 }));`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
       },
     ],
     [

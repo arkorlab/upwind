@@ -539,7 +539,7 @@ function useOfLoader(visit: Visit): Use | undefined {
 }
 
 /** A promise's methods: each passes a rejection on to the promise it makes, or handles it. */
-const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then']);
+export const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then']);
 
 /**
  * What carries on the promise `at` makes: the parentheses around it, the optional chain it ends
