@@ -266,3 +266,23 @@ export async function ownerMarkOf(
         readonly pending: string[];
       });
 }
+
+/** Write the owner mark into the project's bucket, as a run stopped part way would leave it. */
+export async function rewriteOwnerMark(
+  account: LiveAccount,
+  edit: (mark: { made: Record<string, string>; pending: string[] }) => void,
+): Promise<void> {
+  const mark = await ownerMarkOf(account);
+  if (mark === undefined) {
+    throw new Error('the project has no owner mark to rewrite');
+  }
+  const next = {
+    v: 1,
+    project: mark.project,
+    made: { ...mark.made },
+    pending: [...mark.pending],
+  };
+  edit(next);
+  const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
+  await bucket.put(OWNER_KEY, JSON.stringify(next));
+}

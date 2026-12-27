@@ -270,7 +270,7 @@ async function finishLive(
  */
 export async function deployToAccount(
   input: Omit<DeployRun, 'account'> & { readonly account?: AccountView },
-  inspect?: (account: AccountView) => number | undefined,
+  inspect?: (account: AccountView, scope: AccountScope) => Promise<number | undefined>,
 ): Promise<number> {
   if (input.plan.problems.length > 0) {
     throw new Error(input.plan.problems.join('; '));
@@ -281,7 +281,7 @@ export async function deployToAccount(
     names,
     async (held) => {
       const account = await readAccount(held.scope, names);
-      const stopped = inspect?.(account);
+      const stopped = await inspect?.(account, held.scope);
       if (stopped !== undefined) {
         return stopped;
       }

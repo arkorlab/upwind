@@ -13,6 +13,7 @@ import {
   type LiveAccount,
   liveAccount,
   ownerMarkOf,
+  rewriteOwnerMark,
   sorted,
 } from './live-account.ts';
 
@@ -81,25 +82,6 @@ describe('`upwind destroy`', () => {
       account.io,
     );
   };
-
-  /** Write the owner mark into the project's bucket, as a run stopped part way would leave it. */
-  async function rewriteMark(
-    edit: (mark: { made: Record<string, string>; pending: string[] }) => void,
-  ): Promise<void> {
-    const mark = await ownerMarkOf(account);
-    if (mark === undefined) {
-      throw new Error('the project has no owner mark to rewrite');
-    }
-    const next = {
-      v: 1,
-      project: mark.project,
-      made: { ...mark.made },
-      pending: [...mark.pending],
-    };
-    edit(next);
-    const bucket = await account.stack.mf.getR2Bucket('ARTIFACTS', 'agent');
-    await bucket.put(OWNER_KEY, JSON.stringify(next));
-  }
 
   /** What the account holds of the project: its Workers, namespaces, databases and buckets. */
   async function holdings(): Promise<unknown> {
@@ -244,7 +226,7 @@ describe('`upwind destroy`', () => {
   it('deletes the stores a stopped deploy made and never recorded', async () => {
     const dir = await deployed({ storage: STORAGE });
     // As a deploy that stopped after making them, before writing down what each was made as.
-    await rewriteMark((mark) => {
+    await rewriteOwnerMark(account, (mark) => {
       for (const name of [NAMES.edgeStateTitle, 'kv:UPWIND_KV']) {
         Reflect.deleteProperty(mark.made, name);
         mark.pending.push(name);
@@ -269,7 +251,7 @@ describe('`upwind destroy`', () => {
         kv = namespace.id;
       }
     }
-    await rewriteMark((mark) => {
+    await rewriteOwnerMark(account, (mark) => {
       Reflect.deleteProperty(mark.made, 'kv:UPWIND_KV');
       mark.pending.push('kv:UPWIND_KV');
     });

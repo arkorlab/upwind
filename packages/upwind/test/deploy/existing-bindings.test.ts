@@ -29,6 +29,7 @@ import {
   deployOptions,
   type LiveAccount,
   liveAccount,
+  rewriteOwnerMark,
   scriptOn,
 } from './live-account.ts';
 
@@ -598,7 +599,10 @@ describe('a deployment bound to resources on the account', () => {
     });
   });
 
-  it('refuses a store an earlier deploy made for deploy.storage, which a destroy deletes', async () => {
+  it.each([
+    { how: 'made for deploy.storage', pending: [] },
+    { how: 'made for deploy.storage and stopped before it recorded', pending: ['kv:HITS'] },
+  ])('refuses a store an earlier deploy $how, which a destroy deletes', async ({ pending }) => {
     const { dir, configure } = await projectReading({ storage: { HITS: 'kv' } });
     buildSplit(dir);
 
@@ -606,6 +610,12 @@ describe('a deployment bound to resources on the account', () => {
       0,
     );
 
+    await rewriteOwnerMark(account(), (mark) => {
+      for (const name of pending) {
+        Reflect.deleteProperty(mark.made, name);
+        mark.pending.push(name);
+      }
+    });
     const { fake } = account();
     const ids = new Map([...fake.kv.values()].map(({ title, id }) => [title, id]));
     configure({
