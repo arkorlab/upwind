@@ -185,8 +185,13 @@ and serve it by the adapter's own local preview: `opennextjs-cloudflare preview`
 R2 and runs `wrangler dev`, and `vite preview` with Cloudflare's plugin. Both run on workerd with every
 binding simulated beside it, as `cloudflare` does for this adapter, and none needs an account. The
 project is set up as [on an account](#on-a-cloudflare-account): as each adapter's documentation says,
-with what vinext's own script for this suite gives an application, and no undocumented option. Two things
-are for the suite alone, and change nothing an application does: vinext's preview runs with no
+with what vinext's own script for this suite gives an application, and no undocumented option. Where a
+suite hands over a workspace, it is set up in the application's own directory, or told where that is
+(`src/account/project.ts`). OpenNext's Worker runs ahead of its static files, which its guide says to
+have where public files are behind middleware, rewrites and headers, as they are in Next.js; its
+template leaves them ahead of the Worker, which costs less. Each application is told the port it is
+served on (`PORT`), as `next start` tells it. Three things are for the suite alone, and change nothing
+an application does: OpenNext's configuration is in a directory no fixture's type check reads, vinext's preview runs with no
 inspector, whose one port two previews at once would both take, and the `type` that `vinext init`
 writes to `package.json` is taken out after the build, so that Next.js's harness can still read the
 application's `next.config.js`. Images are transformed by the local stand-in for
@@ -209,12 +214,30 @@ end-to-end applications are built with webpack first and with Turbopack second. 
 Vite, and takes no bundler.
 
 To compare, dispatch `compare`: `cloudflare`, `opennext`, `vinext` and `next` in one run, from one
-commit, with one `nextjsRef`. Every run is read
-against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
-for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
-does not fail the shard; a suite that left no result, or none that can be read, does. The verdict also names the suites whose
-application was not built, or was built and not served. The results are the run's artifacts, for a
-month, and are not kept in Git.
+commit, with one `nextjsRef`. The run ends in one comparison (`src/comparison.ts`), in its summary and
+as an artifact, `comparison-<run>-<attempt>`: `comparison.json`, and `comparison.csv` with every case
+that ran. It counts the cases `next` passes, for every adapter, and no other case for any. So whether a
+case counts is known without a look at an adapter's result, this one's included, and a limit of
+Cloudflare's runtime or of its local simulation is a failure of whoever meets it. It refuses runs of
+different commits, releases or cases.
+
+Compare by that alone, and not by the verdicts of the shards. Those read each run against
+[`REVIEWED.md`](REVIEWED.md), which holds failures of this adapter that were looked into: it says
+whether this adapter got worse, and a case it sets aside where this adapter fails may be one another
+adapter passes.
+
+A case can pass on `next` in one run and fail in another. Run `next` again and give the comparison both:
+such a case is then counted for nobody.
+
+```console
+$ node tools/deploy-tests/src/write-comparison.ts --dir <artifacts of the run> \
+    --reference <artifacts of another run of next> --output <directory>
+```
+
+A failure of another adapter is a result and does not fail its shard; a suite that left no result, or
+none that can be read, does. The verdict also names the suites whose application was not built, or was
+built and not served: some of them ask for exactly that, and have no failed case. The results are the
+run's artifacts, for a month, and are not kept in Git.
 
 What it does not say: how an adapter does once deployed. A local preview has one isolate and one
 location, and a failure can be the preview's own; read the shard's log before calling it the

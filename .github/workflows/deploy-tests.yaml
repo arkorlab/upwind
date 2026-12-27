@@ -923,3 +923,14 @@ jobs:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           POPULATION: ${{ needs.plan.outputs.population }}
         run: node tools/deploy-tests/src/report-results.ts --dir "$RUNNER_TEMP/deploy-results"
+      # Only a run of every target has the reference beside what it is of (`src/comparison.ts`).
+      - name: Compare the adapters on the cases Next.js itself passes
+        if: ${{ contains(needs.plan.outputs.matrix, '"target":"next"') && contains(needs.plan.outputs.matrix, '"target":"opennext"') }}
+        run: node tools/deploy-tests/src/write-comparison.ts --dir "$RUNNER_TEMP/deploy-results" --output "$RUNNER_TEMP/comparison"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ contains(needs.plan.outputs.matrix, '"target":"next"') && contains(needs.plan.outputs.matrix, '"target":"opennext"') }}
+        with:
+          name: comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/comparison
+          if-no-files-found: error
+          retention-days: 90
