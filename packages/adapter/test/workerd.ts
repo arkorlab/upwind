@@ -36,8 +36,8 @@ const TYPES: Readonly<
 > = { commonjs: 'CommonJS', data: 'Data', esm: 'ESModule', wasm: 'CompiledWasm' };
 
 /**
- * Runs a Function's code in workerd, where each of its routes answers with what its `answer` does, given
- * the request.
+ * Runs a Function's code in workerd, where each of its routes answers with what its `answer` does,
+ * given the request.
  */
 export async function functionInWorkerd(input: {
   readonly code: FunctionCode;

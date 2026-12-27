@@ -273,6 +273,20 @@ describe('the native addons of ssh2', { timeout: 60_000 }, () => {
     expect(refused(code)).toStrictEqual(['ssh2']);
   });
 
+  it('are those of any other package in a release nobody has connected with', async () => {
+    project = await installed('2.0.0', COMPILED);
+    const file = 'node_modules/ssh2/package.json';
+    const manifest = await readFile(path.join(project.root, file), 'utf8');
+    await project.write({ [file]: manifest.replace('"version": "2.0.0"', '"version": "3.0.0"') });
+    const code = await functionOf(project, asking('ssh2'));
+    const input = await functionInput(project, asking('ssh2'));
+
+    expect(loadersIn(project.root, code)).toStrictEqual(['node_modules/cpu-features/lib/index.js']);
+    await expect(selectNodeNativeLoads(input)).rejects.toThrow(
+      'A guarded native load has no proved Worker-safe representation',
+    );
+  });
+
   it('are left to whoever else asks for them', async () => {
     project = await installed('2.0.0', COMPILED);
     const code = await functionOf(project, { ...asking('ssh2'), ...asking('cpu-features') });

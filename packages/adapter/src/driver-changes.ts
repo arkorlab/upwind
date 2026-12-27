@@ -195,8 +195,15 @@ export const CHANGED_FILES = [
   PRISMA_CLIENT,
 ] as const;
 
-/** What is changed in `file` of the package `name`, if anything is. */
-export function changeOf(name: string, file: string): Change | undefined {
+/** The releases of ssh2 that connect from workerd: a later one may not go on without its addons. */
+const SSH2_RELEASES = /^[12]\./u;
+
+/** What is changed in `file` of a package, if anything is. */
+export function changeOf(
+  { name, version = '' }: { readonly name: string; readonly version: string | undefined },
+  file: string,
+): Change | undefined {
   if (name === '@prisma/client' && PRISMA_CLIENT.test(`/${file}`)) return promptPrisma;
+  if (name === 'ssh2' && !SSH2_RELEASES.test(version)) return undefined;
   return CHANGES.get(`${name}/${file}`);
 }

@@ -277,7 +277,7 @@ function changing(
         const owner = await owningPackage(id, packages);
         if (owner === undefined) return null;
         const file = path.relative(owner.directory, id).split(path.sep).join('/');
-        const change = changeOf(owner.name, file);
+        const change = changeOf(owner, file);
         if (change === undefined) return null;
         return { code: change(new RolldownMagicString(code), scope) };
       },
