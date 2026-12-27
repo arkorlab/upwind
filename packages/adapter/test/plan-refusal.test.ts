@@ -1,101 +1,24 @@
-import type { FunctionModule } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { blobModuleName } from '../src/blobs.ts';
-import type { RouteCode } from '../src/collect.ts';
 import { AuditError } from '../src/dependencies.ts';
-import type { BuiltFunction } from '../src/function.ts';
-import { auditPlan, holdsOf, planWithRoom, type Refusal } from '../src/plan-refusal.ts';
+import { auditPlan, holdsOf, type Refusal } from '../src/plan-refusal.ts';
 import type { PlannedFunction } from '../src/plan.ts';
-import { baseWeight, functionsOf, type SplitAccount, type SplitInput } from '../src/split.ts';
+import { functionsOf } from '../src/split.ts';
+import {
+  accountOf,
+  type Application,
+  FRAMEWORK,
+  MIB,
+  moduleOf,
+  routesOf,
+  type Units,
+} from './split-accounts.ts';
 
 /** What the errors that refuse an application for its size say there is in it to act on. */
-
-const MIB = 1024 * 1024;
-
-function route(id: string, kind: RouteCode['kind'] = 'app-page'): RouteCode {
-  return { id, kind, module: undefined, edge: undefined, chunks: [], wasm: [], assets: {} };
-}
-
-function moduleOf(name: string, mib: number): FunctionModule {
-  const blob = { sha256: '0'.repeat(64), byteLength: mib * MIB, contentType: 'text/plain' };
-  return { name, type: 'data', blob };
-}
 
 /** The digests of two files of `public/`. */
 const LOGO = 'a'.repeat(64);
 const PHOTO = 'b'.repeat(64);
-
-type Units = readonly (readonly [ids: readonly string[], pieces: readonly string[]])[];
-
-interface Application {
-  /** Each unit's routes and the pieces it needs, all of them in `weights`. */
-  readonly units: Units;
-  /** What each piece weighs, in MiB: a unit's, or a file every Function carries. */
-  readonly weights: Readonly<Record<string, number>>;
-  /** The modules of every Function besides its code. */
-  readonly modules?: FunctionModule[];
-  /** The digests of the static files among them. */
-  readonly statics?: readonly string[];
-  /** The names of those that are there for the files of packages. */
-  readonly ofPackages?: readonly string[];
-  /** What the hook, the middleware and each error page need, in that order. */
-  readonly parts?: readonly (readonly [part: string, pieces: readonly string[]])[];
-  readonly kind?: RouteCode['kind'];
-}
-
-/** What each kind of piece is in the one Function: its code, or a module of its own. */
-function moduleOfPiece(piece: string, mib: number): FunctionModule {
-  const name = piece.slice(piece.indexOf(':') + 1);
-  if (piece.startsWith('c:')) return { ...moduleOf('app.cjs', mib), type: 'commonjs' };
-  if (piece.startsWith('w:')) return { ...moduleOf(name, mib), type: 'wasm' };
-  return moduleOf(piece.startsWith('b:') ? blobModuleName(name) : name, mib);
-}
-
-/** The account of an application as `planSplit` makes it. */
-function accountOf(application: Application): SplitAccount {
-  const { weights, modules = [], statics, ofPackages, parts = [], kind } = application;
-  const pieces = Object.entries(weights);
-  const items = new Map(
-    pieces.map(([name, mib]) => [name, { bytes: mib * MIB, code: /^[cw]:/u.test(name) }]),
-  );
-  const units = application.units.map(([ids, own]) => ({ ids, items: own, documents: 0 }));
-  const bodies = pieces.filter(([piece]) => piece.startsWith('b:'));
-  const single: Pick<BuiltFunction, 'packageModules' | 'wasm'> & {
-    spec: Pick<BuiltFunction['spec'], 'modules'>;
-  } = {
-    wasm: [{ file: '/app/lib/codec.wasm', module: 'codec-1f.wasm' }],
-    packageModules: new Set(ofPackages),
-    spec: { modules: [...modules, ...pieces.map(([piece, mib]) => moduleOfPiece(piece, mib))] },
-  };
-  const input: SplitInput = {
-    routes: units.flatMap(({ ids }) => ids.map((id) => route(id, kind))),
-    shipped: bodies.map(([piece]) => {
-      const owners = units.filter((unit) => unit.items.includes(piece));
-      const routes = owners.flatMap(({ ids }) => ids);
-      return { sha256: piece.slice(2), bytes: new Uint8Array(), routes };
-    }),
-    staticDigests: new Set(statics),
-    manifests: [],
-    single: single as BuiltFunction,
-    every: new Set(),
-    base: [],
-    projectDir: '/app',
-    distDir: '/app/.next',
-    budget: { maxBytes: 40 * MIB, maxCodeBytes: 20 * MIB, onlyOverLimit: true },
-    limitBytes: 64 * MIB,
-  };
-  return {
-    input,
-    units,
-    items,
-    base: baseWeight(input, units, items),
-    baseParts: new Map(parts.map(([part, own]) => [part, new Set(own)])),
-    code: new Map(
-      [...items].filter(([, { code }]) => code).map(([name, { bytes }]) => [name, bytes]),
-    ),
-  };
-}
 
 /** The error a plan of that application is refused with, or `undefined`. */
 function refusalOf(application: Application, pagesMayGo = false): unknown {
@@ -107,22 +30,9 @@ function auditOf(application: Application, pagesMayGo = false): Refusal | undefi
   return auditPlan(functionsOf(account), account, pagesMayGo);
 }
 
-const FRAMEWORK = { 'c:/app/node_modules/next/server.js': 3, 'c:/app/middleware.js': 1 };
 const IN_EVERY =
   "is in every Worker of this application, whatever its routes: Next.js's server, the instrumentation hook, the middleware, the error pages and the small files of public/.";
 const HOW = 'https://upwind.surf/docs/develop/large-apps';
-
-/** That many routes, each of a file of its own as heavy. */
-function routesOf(count: number, mib: number): Application {
-  const names = Array.from({ length: count }, (_, at) => `r${String(at).padStart(3, '0')}`);
-  return {
-    units: names.map((name) => [[`/${name}`], [`c:/app/${name}.js`]] as const),
-    weights: {
-      ...FRAMEWORK,
-      ...Object.fromEntries(names.map((name) => [`c:/app/${name}.js`, mib])),
-    },
-  };
-}
 
 describe('a plan that no Worker would take', () => {
   it('is refused for the one route too large for any, by its largest files', () => {
@@ -328,76 +238,6 @@ describe('a plan that no Worker would take', () => {
 
     expect(said).toContain('About 74.0 MiB is in every Worker');
     expect(said).not.toContain('words.dat');
-  });
-});
-
-/** `/a` and `/b`, each of `own` MiB, and of `read` more that its package reads. */
-function reading(own: number, read: number): Application {
-  const [words, maps] = ['node_modules/words/words.dat', 'node_modules/maps/world.bin'];
-  return {
-    units: [
-      [['/a'], ['f:data/a.json', `f:${words}`]],
-      [['/b'], ['f:data/b.json', `f:${maps}`]],
-    ],
-    weights: {
-      ...FRAMEWORK,
-      'f:data/a.json': own,
-      'f:data/b.json': own,
-      [`f:${words}`]: read,
-      [`f:${maps}`]: read,
-    },
-    ofPackages: [words, maps],
-  };
-}
-
-/** The routes of each Function, and what it is expected to weigh, in MiB. */
-function expected(functions: readonly PlannedFunction[]): [readonly string[], number][] {
-  return functions.map(({ ids, bytes }) => [ids, bytes / MIB]);
-}
-
-describe('the plan that is built for an application whose packages read files', () => {
-  it('is made without them where routes are together that do not fit even so', () => {
-    const account = accountOf(reading(35, 30));
-    const functions = functionsOf(account);
-    const built = planWithRoom(functions, account);
-
-    expect(expected(functions)).toStrictEqual([[['/a', '/b'], 134]]);
-    expect(expected(built)).toStrictEqual([
-      [['/a'], 39],
-      [['/b'], 39],
-    ]);
-    expect(auditPlan(built, account, false)).toBeUndefined();
-  });
-
-  it('is made without those every Function has, where no route fits beside them', () => {
-    const { units, weights } = reading(35, 0);
-    const spans = 'node_modules/tracing/spans.bin';
-    const account = accountOf({
-      units,
-      weights: { ...weights, [`f:${spans}`]: 40 },
-      ofPackages: [spans],
-    });
-    const functions = functionsOf(account);
-
-    expect(expected(functions)).toStrictEqual([[['/a', '/b'], 114]]);
-    expect(expected(planWithRoom(functions, account))).toStrictEqual([
-      [['/a'], 39],
-      [['/b'], 39],
-    ]);
-  });
-
-  it.each([
-    { where: 'the routes that are together fit without them', application: reading(5, 60) },
-    { where: 'no routes are together past the limit', application: reading(30, 30) },
-    {
-      where: 'what they do not fit with is no file of a package',
-      application: { ...reading(35, 30), ofPackages: [] },
-    },
-  ])('is the one made with them where $where', ({ application }) => {
-    const account = accountOf(application);
-    const functions = functionsOf(account);
-
-    expect(planWithRoom(functions, account)).toBe(functions);
   });
 });
 

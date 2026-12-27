@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import path from 'node:path';
 
 import type { FunctionModule } from '@stayingupwind/core/bundle';
-import { toHex } from '@stayingupwind/core/util';
+import { compareCodeUnits, toHex } from '@stayingupwind/core/util';
 
 import type { BuildPaths } from './build-paths.ts';
 import { MAX_FUNCTION_BYTES, packageOf, packageRootOf } from './dependencies.ts';
@@ -210,6 +210,10 @@ function modulesWithout(
  * A Function's modules, without the files of the packages it has no room for: the largest first,
  * until the rest is within the limit. An application that fits without them goes on being built, and
  * is told of the package.
+ *
+ * The largest by all that goes with its files. A `.wasm` is in the Function twice, as a file and
+ * compiled, and by the file alone a dictionary of 20 MiB went before an engine of 15, and then the
+ * engine as well, where there was room for the dictionary without it.
  */
 export function withRoom(
   modules: readonly FunctionModule[],
@@ -230,7 +234,16 @@ export function withRoom(
     known.files.push(file);
     packages.set(root, known);
   }
-  const largestFirst = [...packages.values()].toSorted((a, b) => b.bytes - a.bytes);
+  const largestFirst = [...packages]
+    .map(([root, each]) => {
+      const names = [...modulesOf(new Set(each.files), wasm)];
+      return {
+        ...each,
+        root,
+        freed: names.reduce((all, name) => all + (weights.get(name) ?? 0), 0),
+      };
+    })
+    .toSorted((a, b) => b.freed - a.freed || compareCodeUnits(a.root, b.root));
   const left = new Set<string>();
   const leftOut: PackageWeight[] = [];
   let kept = [...modules];

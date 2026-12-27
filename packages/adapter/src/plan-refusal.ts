@@ -2,9 +2,10 @@ import { PRIMARY_FUNCTION } from '@stayingupwind/core/bundle';
 
 import { blobModuleName } from './blobs.ts';
 import { AuditError, displayPath, HOW_TO_FIT, MAX_FUNCTION_BYTES, mib } from './dependencies.ts';
+import { lightestOf, moduleOf, unitsHeld, weightOf } from './plan-room.ts';
 import { appFunctionLimit, FILLED, type PlannedFunction, type PlanUnit } from './plan.ts';
 import { codeModules } from './source-maps.ts';
-import { baseWeight, functionsOf, PAGES_ROUTER, type SplitAccount } from './split.ts';
+import { functionsOf, PAGES_ROUTER, type SplitAccount } from './split.ts';
 
 /**
  * What keeps an application from fitting in Workers however its routes are split: said before the
@@ -105,14 +106,6 @@ function nameOf(unit: PlanUnit, { input }: SplitAccount): { name: string; undivi
     : { name: some(unit.ids), undivided: UNDIVIDED };
 }
 
-function weightOf(pieces: Iterable<string>, { items }: SplitAccount): number {
-  let bytes = 0;
-  for (const piece of pieces) {
-    bytes += items.get(piece)?.bytes ?? 0;
-  }
-  return bytes;
-}
-
 /**
  * What each piece is called: the file it is, or the route whose prerendered pages it is one of, which
  * are counted together as they may be a thousand of some tens of KiB.
@@ -147,12 +140,6 @@ function filesOf(units: readonly PlanUnit[], account: SplitAccount): string[] {
     parts.set(label, part);
   }
   return listed([...parts.values()], MOST.files);
-}
-
-/** The module a piece is, where it is one by itself rather than part of the code (`piecesOf`). */
-function moduleOf(piece: string): string {
-  const name = piece.slice(piece.indexOf(':') + 1);
-  return piece.startsWith('b:') ? blobModuleName(name) : name;
 }
 
 /** Everything a route is not credited with: the files in the code, then the other modules. */
@@ -215,55 +202,6 @@ function sayBase(account: SplitAccount): string[] {
     .map(({ label, bytes }) => `${mib(bytes)} is ${label}`);
   const needed = needs.length === 0 ? '' : ` Of that, ${needs.join(', ')}.`;
   return [`${all}${needed} The largest files:`, ...files];
-}
-
-/**
- * The account of a build without all that its Functions can be made without: the files of their
- * packages (`withRoom`), and its prerendered pages where those may be left out (`pagesMayGo`).
- */
-function lightestOf(account: SplitAccount, pagesMayGo: boolean): SplitAccount {
-  const { single, shipped, staticDigests } = account.input;
-  const pages = pagesMayGo ? shipped.filter(({ sha256 }) => !staticDigests.has(sha256)) : [];
-  const gone = new Set(single.packageModules);
-  for (const { sha256 } of pages) gone.add(blobModuleName(sha256));
-  const modules = single.spec.modules.filter(({ name }) => !gone.has(name));
-  const input = { ...account.input, single: { ...single, spec: { ...single.spec, modules } } };
-  const units = account.units.map((unit) => {
-    const items = unit.items.filter((piece) => !gone.has(moduleOf(piece)));
-    return { ...unit, items };
-  });
-  return { ...account, input, units, base: baseWeight(input, units, account.items) };
-}
-
-/** The units of the account that a Function of those entrypoints holds. */
-function unitsHeld(ids: readonly string[], { units }: SplitAccount): PlanUnit[] {
-  const held = new Set(ids);
-  return units.filter((unit) => unit.ids.some((id) => held.has(id)));
-}
-
-/**
- * The plan to build: `functions`, or one made as if the application's packages read no files, where
- * routes are together in it that do not fit in one Function even without those.
- *
- * The planner puts routes together past the limit where it has no other plan: each is past it by
- * itself, or there are more of them than a deployment has Functions for. What puts them past it may
- * be files that a Function is built without where it has no room for them (`withRoom`). Two routes of
- * 35 MiB, each with 30 more that its package reads, were put in one Function and refused, where a
- * Function of its own takes each.
- */
-export function planWithRoom(
-  functions: readonly PlannedFunction[],
-  account: SplitAccount,
-): readonly PlannedFunction[] {
-  const { single, limitBytes = MAX_FUNCTION_BYTES } = account.input;
-  if (single.packageModules.size === 0) return functions;
-  const lightest = lightestOf(account, false);
-  const crowded = functions.some(({ ids }) => {
-    const held = unitsHeld(ids, lightest);
-    const own = weightOf(new Set(held.flatMap((unit) => unit.items)), lightest);
-    return held.length > 1 && lightest.base.bytes + own > limitBytes * FILLED;
-  });
-  return crowded ? functionsOf(lightest) : functions;
 }
 
 /** Every unit with what it weighs beside what every Function carries, the heaviest first. */

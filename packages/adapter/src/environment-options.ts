@@ -35,8 +35,8 @@ const LARGE_BODY_MIB = 1;
 const SMALLEST_BODY_KIB = 16;
 
 /**
- * What each app Function of a split stays within, in MiB: 40 in all, and 20 of code. Not when a build
- * is split, which for a project that says nothing is only past the limit (`projects: 'over-limit'`).
+ * What each app Function of a split aims for, in MiB: 40 in all, and 20 of code. Not when a build is
+ * split, which for a project that says nothing is only past the limit (`projects: 'over-limit'`).
  *
  * Under the platform's 64 by enough that a Function the plan misjudges still fits, and code by more,
  * since a Worker has one second to start in, which is spent compiling it.

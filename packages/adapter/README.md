@@ -416,6 +416,14 @@ adds no more code than the two share, since leaving them apart would carry that 
 plan is never more than `MAX_APP_FUNCTIONS` Functions: past that, the cheapest merges go on whatever
 the budgets say.
 
+A Function without the room for all the files its packages read is built without the largest
+("Packages as they are installed", below), and a route that reads one of those fails there. So a
+route is planned with every such file that a Function of its own has room for, the hook's and the
+middleware's included, and shares a Function only where they still fit (`plan-room.ts`). One it has
+no room for even by itself does not count: the route is planned as it will be built, not as one that
+fits nowhere. Only an application of more routes than Functions, some of which would be together
+that do not fit without a single such file, is planned as if there were none.
+
 **What is built.** Each Function of the plan with its own routes' chunks, WebAssembly, files,
 manifests and prerendered bodies, and the base. The first — the one holding the most documents — is
 `app`, as always; the others are `app-2`, `app-3`…, carried in `functions.split`, each route placed
@@ -674,9 +682,11 @@ as before. The second layout is audited again, and a build that the whole range 
 the limit fails as it would have without the option, or is split instead where the host splits what
 is over the limit (above). Where the first layout already shows that, there is no second one. A
 split build is laid out again all the same, without any of the range, since its routes are divided
-anew once its bodies are out; so is one split into as many Functions as a bundle may have. The build
-log says when this happened, and how many bodies and bytes were left out. A split
-(`functions.split`) that brings every Function within the limit leaves the bodies where they are.
+anew once its bodies are out; so is one split into as many Functions as a bundle may have. But where
+only the files of packages ("Packages as they are installed", below) keep a Function over the limit,
+it is made without the largest of those, and the other Functions keep their bodies. The build log
+says when bodies were left out, and how many, of how many bytes. A split (`functions.split`) that
+brings every Function within the limit leaves the bodies where they are.
 The host module requirement below applies to either setting, since which builds will need the reader
 is only known once each has been weighed.
 

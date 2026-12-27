@@ -682,7 +682,9 @@ const READS: ReadonlyMap<string, number> = new Map([
   ['/atlas', 30],
   ['/browser', 62.5],
   ['/dictionary', 40],
+  ['/fonts', 59],
   ['/globe', 30],
+  ['/icons', 59],
   ['/words', 40],
 ]);
 
@@ -773,18 +775,16 @@ describe('app Functions whose packages read files of their own', () => {
     const context = readers('/browser', '/dictionary', '/large');
     const functions = await appFunctionsOf(context, MANIFEST, AIMS);
 
-    // `/large`, `/browser` and `/dictionary`, of which 72 MiB would be in one without the second's.
+    // `/browser` with `/dictionary`, and `/large`: 72 MiB would be in one without the first's.
     expect(sizes(functions)).toStrictEqual([
-      ['app', 32 * MIB],
-      ['app-2', 2 * MIB],
-      ['app-3', 42 * MIB],
+      ['app', 42 * MIB],
+      ['app-2', 32 * MIB],
     ]);
-    expect(builds().map(({ name, deferred }) => [name, deferred])).toStrictEqual([
-      ['app', true],
-      ['app', true],
-      ['app-2', true],
-      ['app-2', false],
-      ['app-3', true],
+    expect(weights()).toStrictEqual([
+      ['app', 134.5 * MIB],
+      ['app', 104.5 * MIB],
+      ['app', 42 * MIB],
+      ['app-2', 32 * MIB],
     ]);
   });
 
@@ -795,24 +795,22 @@ describe('app Functions whose packages read files of their own', () => {
     };
     const functions = await appFunctionsOf(context, MANIFEST, AIMS);
 
-    expect(sizes(functions).map(([, bytes]) => bytes / MIB)).toStrictEqual([32, 2, 42]);
+    expect(sizes(functions).map(([, bytes]) => bytes / MIB)).toStrictEqual([42, 32]);
     expect(builds().map(({ name, deferred }) => [name, deferred])).toStrictEqual([
       ['app', true],
       ['app', true],
       ['app-2', true],
-      ['app-3', true],
       ['app', true],
       ['app', true],
+      ['app', false],
       ['app-2', true],
-      ['app-2', false],
-      ['app-3', true],
     ]);
     expect(console.log).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('Building 3 app Functions instead'),
+      expect.stringContaining('Building 2 app Functions instead'),
     );
   });
 
-  it('are split as if there were none where every route is past the limit with its own', async () => {
+  it('are split by what each has room for where every route is past the limit with its own', async () => {
     const shipped = ['/atlas', '/globe'].map((id, at) => shippedBlob(String(at), 35 * MIB, id));
     const context = { ...readers('/atlas', '/globe'), shipped };
     const functions = await appFunctionsOf(context, MANIFEST, AIMS);
@@ -829,6 +827,20 @@ describe('app Functions whose packages read files of their own', () => {
       ['app-2', 67 * MIB],
       ['app-2', 37 * MIB],
     ]);
+  });
+
+  it('have every file that a route has room for by itself, whatever else is together', async () => {
+    const shipped = [{ ...shippedBlob('1', 59 * MIB), routes: ['/post', '/posts'] }];
+    const context = { ...readers('/fonts', '/icons', '/post', '/posts'), shipped };
+    const functions = await appFunctionsOf(context, MANIFEST, AIMS);
+
+    // 61 MiB each, the last with two pages of one body. No budget is left, and there is a limit.
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 61 * MIB],
+      ['app-2', 61 * MIB],
+      ['app-3', 61 * MIB],
+    ]);
+    expect(builds().every(({ deferred }) => deferred)).toBe(true);
   });
 
   it('are one without them where the project keeps its routes in one', async () => {

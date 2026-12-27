@@ -5,7 +5,8 @@ import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { SplitBudget } from './function-options.ts';
 import type { BuiltFunction } from './function.ts';
 import { fitsWithoutBodies, pastLimit } from './page-body-layout.ts';
-import { auditPlan, holdsOf, planWithRoom } from './plan-refusal.ts';
+import { auditPlan, holdsOf } from './plan-refusal.ts';
+import { planWithRoom } from './plan-room.ts';
 import type { PlannedFunction } from './plan.ts';
 import { overBudget, planSplit, type SplitInput } from './split.ts';
 
@@ -140,9 +141,10 @@ export async function appPlan(context: FunctionsContext, weighed: Weighed): Prom
     budget,
     reservedFunctions,
   });
-  const functions = planWithRoom(planned, account);
+  const pagesMayGo = context.shippedOverLimit !== undefined;
+  const functions = planWithRoom(planned, account, pagesMayGo);
   if (weighed.weigh !== undefined) {
-    const refusal = auditPlan(functions, account, context.shippedOverLimit !== undefined);
+    const refusal = auditPlan(functions, account, pagesMayGo);
     if (refusal !== undefined && (await weighed.weigh(refusal.settledBy)) > MAX_FUNCTION_BYTES) {
       throw refusal.error;
     }
