@@ -329,11 +329,12 @@ describe('a binding to a store upwind made', () => {
   });
 
   it('is told from a bucket of its name in a jurisdiction, where upwind makes none', () => {
-    const inJurisdiction = (jurisdiction: string): ExistingBinding[] =>
-      existingBindingsOf({
+    const inJurisdiction = (jurisdiction: string): ExistingBinding[] => {
+      return existingBindingsOf({
         B: { type: 'r2', bucket: 'shop-r2-uploads', jurisdiction },
         E: { type: 'r2', bucket: NAMES.artifactsBucket, jurisdiction },
       });
+    };
 
     expect(ownStoreProblems(inJurisdiction('eu'), NAMES, made)).toStrictEqual([]);
     // R2's word for none, which is where the project's own are.

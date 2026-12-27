@@ -102,14 +102,13 @@ const NO_JURISDICTION = 'default';
  * project's own, what looks for it on the account and what binds it.
  */
 export function existingBindingsOf(config: ExistingBindingsConfig | undefined): ExistingBinding[] {
-  return Object.entries(config ?? {}).map(
-    ([name, { jurisdiction, ...binding }]) =>
-      ({
-        name,
-        ...binding,
-        ...(jurisdiction !== undefined && jurisdiction !== NO_JURISDICTION && { jurisdiction }),
-      }) as ExistingBinding,
-  );
+  return Object.entries(config ?? {}).map(([name, { jurisdiction, ...binding }]) => {
+    return {
+      name,
+      ...binding,
+      ...(jurisdiction !== undefined && jurisdiction !== NO_JURISDICTION && { jurisdiction }),
+    } as ExistingBinding;
+  });
 }
 
 /** A binding as a Worker's upload metadata gives it (`form.ts`), field for field. */
