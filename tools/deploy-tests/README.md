@@ -42,7 +42,8 @@ scripts, named to the suite through `NEXT_TEST_DEPLOY_SCRIPT_PATH`,
 `src/prepare-upstream.ts` adds a prefetch barrier to the shared Form loading-state test: observe the
 actual `/search` prefetch response, wait for its body, and use the idle-network barrier already used
 by Next.js's dedicated Form prefetch test. Loading, result, and soft-navigation assertions remain
-unchanged. Preparation rejects an unfamiliar source layout instead of silently changing it. It
+unchanged. The barrier recognizes Next's prefetch marker and vinext's RSC loading-shell
+prefetch marker. Both paths require the successful response to finish. Preparation rejects an unfamiliar source layout instead of silently changing it. It
 changes only the test checkout, with no delay in a deployed application's request path. One run
 takes what the manifest leaves out instead; for it, the checkout gains a manifest of its own and copies
 of cases beside their suites ([What Next.js skips in deploy mode](#what-nextjs-skips-in-deploy-mode)).
