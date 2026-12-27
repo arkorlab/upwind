@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { EnvEntry } from '../client.ts';
 import type { PreviewedTarget } from '../target.ts';
 import { writeConfig } from './opennext.ts';
-import { nameOutput, outputConfig, viteConfig, withoutInspector } from './vinext.ts';
+import { packageOf } from './project.ts';
+import { applicationOf, nameOutput, outputConfig, viteConfig, withoutInspector } from './vinext.ts';
 
 /**
  * An application another adapter built, served on this machine by that adapter's own local preview:
@@ -34,15 +35,16 @@ export interface Preview {
  */
 export function configurePreview(
   target: PreviewedTarget,
-  appDir: string,
+  root: string,
   given: readonly EnvEntry[],
   port: number,
 ): void {
   // First, so that one of the same name after it holds.
   const env = [{ name: 'PORT', value: String(port), secret: false }, ...given];
   if (target === 'opennext') {
-    writeConfig(appDir, NAME, env, true);
+    writeConfig(root, NAME, env, true);
   } else {
+    const appDir = previewedIn(target, root);
     // A second preview, on another port, starts from what the build left and not from the first's.
     asBuilt(outputConfig(appDir));
     nameOutput(appDir, NAME, env);
@@ -50,6 +52,11 @@ export function configurePreview(
     asBuilt(file);
     writeFileSync(file, withoutInspector(readFileSync(file, 'utf8')));
   }
+}
+
+/** The directory an adapter previews its build in: where it was set up. */
+export function previewedIn(target: PreviewedTarget, root: string): string {
+  return target === 'opennext' ? packageOf(root) : applicationOf(root);
 }
 
 /** Put a file back as the build left it, which is as it is the first time. */
@@ -65,10 +72,11 @@ function asBuilt(file: string): void {
 /** The adapter's preview command, on the ports given. */
 export function previewCommand(
   target: PreviewedTarget,
-  appDir: string,
+  root: string,
   ports: { readonly server: number; readonly inspector: number },
 ): Preview {
-  const bin = (name: string): string => path.join(appDir, 'node_modules', '.bin', name);
+  const bin = (name: string): string =>
+    path.join(previewedIn(target, root), 'node_modules', '.bin', name);
   const server = String(ports.server);
   return target === 'opennext'
     ? {

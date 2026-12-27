@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 
-import { configurePreview, PREVIEW_ENV, previewCommand } from './account/local.ts';
+import { configurePreview, previewedIn, PREVIEW_ENV, previewCommand } from './account/local.ts';
 import { startCommand } from './account/next.ts';
 import { bundleProject } from './bundle-project.ts';
 import type { EnvEntry } from './client.ts';
@@ -326,12 +326,9 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
     : await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], target);
   const { entries, said } = await deploymentEnvironment(projectDir, process.env);
   input.log(`the environment: ${said}`);
-  const application = Object.fromEntries(
-    entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
-  );
   const end = withinHook(Date.now() + START_MS, input.deadline);
   for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
-    const bound = await startServer(input, projectDir, entries, application, end);
+    const bound = await startServer(input, projectDir, entries, end);
     if (!(await servedBeside(bound))) {
       const url = handedOut(bound);
       input.log(`served at ${url}`);
@@ -348,10 +345,12 @@ async function startServer(
   input: LocalServeInput,
   projectDir: string,
   entries: readonly EnvEntry[],
-  application: Readonly<Record<string, string>>,
   end: number,
 ): Promise<string> {
   const { appDir, target } = input;
+  const application = Object.fromEntries(
+    entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
+  );
   const envFile = path.join(appDir, ENV_FILE);
   writeFileSync(envFile, JSON.stringify(application), { mode: PRIVATE_FILE_MODE });
   const { file, args, ready } = await commandOf(target, projectDir, envFile, entries);
@@ -364,7 +363,7 @@ async function startServer(
     // A group of its own (`detached`), so that the cleanup hook stops what it started — workerd under
     // the stack, the server under `upwind start` — and not the harness that started the hook.
     child = spawn(file, args, {
-      cwd: appDir,
+      cwd: target !== 'next' && isCompared(target) ? previewedIn(target, appDir) : appDir,
       detached: true,
       env: serverEnvironment(target, application),
       stdio: ['ignore', output, output],

@@ -25,6 +25,7 @@ import {
   writeManifest,
 } from './manifest.ts';
 import { cloudflareVariables } from './opennext.ts';
+import { projectOf } from './project.ts';
 import { applicationEnv, install, run } from './run.ts';
 
 /**
@@ -99,10 +100,33 @@ function filesOf(appDir: string): string[] {
   return existsSync(path.join(appDir, 'src', 'app')) ? [...files, 'src/app'] : files;
 }
 
+/**
+ * The application's own directory, which is where vinext is set up: Vite's root is the application.
+ * One in a workspace that is no package yet is made one, with what the workspace's root depends on.
+ */
+export function applicationOf(root: string): string {
+  return path.join(root, projectOf(root).app);
+}
+
+function asPackage(root: string, appDir: string): void {
+  if (!existsSync(path.join(appDir, 'package.json'))) {
+    const { dependencies, devDependencies } = readManifest(root);
+    writeManifest(appDir, {
+      name: path.basename(appDir),
+      private: true,
+      scripts: { build: 'next build' },
+      ...(dependencies !== undefined && { dependencies }),
+      ...(devDependencies !== undefined && { devDependencies }),
+    });
+  }
+}
+
 async function build(
-  appDir: string,
+  root: string,
   { deadline, images }: BuildOptions,
 ): Promise<{ buildId: string }> {
+  const appDir = applicationOf(root);
+  asPackage(root, appDir);
   // The harness reads this as it cleans up, and only `next build` writes one.
   mkdirSync(path.join(appDir, '.next'), { recursive: true });
   writeFileSync(path.join(appDir, '.next', 'trace'), '');
@@ -114,7 +138,11 @@ async function build(
     env: applicationEnv({ __NEXT_TEST_MODE: 'e2e', VINEXT_NEXT_DEPLOY_CACHE_CONTROL: '1' }),
     deadline,
   };
-  await install(options);
+  // A workspace is installed from its root, whose own dependencies its packages may use.
+  await install({ ...options, cwd: root });
+  if (appDir !== root && !existsSync(path.join(root, 'pnpm-workspace.yaml'))) {
+    await install(options);
+  }
   await run(
     'pnpm',
     [
@@ -219,7 +247,8 @@ export function withoutInspector(config: string): string {
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
-  const { appDir, name, relay, deadline } = deployment;
+  const { name, relay, deadline } = deployment;
+  const appDir = applicationOf(deployment.appDir);
   nameOutput(appDir, name, deployment.env);
   // Served without the Worker, as everything below `/_next/static/` is.
   const marker = markerPath(name);
