@@ -19,6 +19,7 @@ export interface ShardVerdict extends Verdict {
   /** Legacy summary of stopped attempts, including expected rejections. */
   readonly stopped?: Records['stopped'];
   readonly attempts?: Records['attempts'];
+  readonly observed?: Records['observed'];
   /** What Next.js skips in deploy mode, where the run took that (`population.ts`); absent otherwise. */
   readonly population?: 'skipped';
 }
@@ -94,10 +95,18 @@ export function describe(
       verdicts.map(({ next }) => `${next.version} (${next.commit.slice(0, SHORT_COMMIT)})`),
     ),
   ];
+  if (new Set(verdicts.map(({ shard }) => shard)).size !== verdicts.length) {
+    throw new Error(`Duplicate shard in ${target}`);
+  }
+  if (new Set(verdicts.map(({ next }) => next.commit)).size > 1) {
+    throw new Error(`Mixed Next.js revisions in ${target}`);
+  }
   const release = releases.length > 0 ? `, Next.js ${releases.join(', ')}` : '';
   const skipped = population === 'skipped' ? ': what Next.js skips in deploy mode' : '';
   const lines = [
     `### \`${target}\`${release}${skipped}`,
+    '',
+    'CI verdicts include expected failures, empty test bodies and setup failures. They cannot establish a compatibility rate.',
     '',
     row(COLUMNS.map(([label]) => label)),
     row(COLUMNS.map(() => '---:')),

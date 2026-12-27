@@ -105,6 +105,7 @@ describe('upstream Form prefetch preparation', () => {
         expect(predicate(responseOf('https://fixture.test/search?_rsc=abc', '1'))).toBe(true);
         expect(predicate(responseOf('https://fixture.test/search?query=a', undefined))).toBe(false);
         expect(predicate(responseOf('https://fixture.test/other', '1'))).toBe(false);
+
         const search = 'https://fixture.test/search?_rsc=vi';
         const shell = { 'x-vinext-rsc-render-mode': 'prefetch-loading-shell' };
 

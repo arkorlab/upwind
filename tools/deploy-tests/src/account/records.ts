@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { Stopped } from './summary.ts';
+import { onlyVersions, type Versions } from './versions.ts';
 
 /**
  * What the deploy hooks of a shard recorded (`record.ts`): how many applications it had, and what
@@ -13,13 +14,24 @@ import type { Stopped } from './summary.ts';
 
 const MAX_RECORD_BYTES = 4096;
 
+export interface ObservedAttempt {
+  readonly suite: string;
+  readonly stage: 'build' | 'deploy' | 'served';
+  readonly versions: Versions;
+}
+
 export interface Records {
+  readonly observed: readonly ObservedAttempt[];
   readonly attempts: Readonly<Record<string, { build: number; deploy: number; served: number }>>;
   readonly deployments: number;
   readonly stopped: Readonly<Record<string, Stopped>>;
 }
 
-function recordIn(file: string): { readonly suite?: unknown; readonly stage?: unknown } {
+function recordIn(file: string): {
+  readonly suite?: unknown;
+  readonly stage?: unknown;
+  readonly versions?: unknown;
+} {
   const stat = lstatSync(file);
   if (!stat.isFile() || stat.size > MAX_RECORD_BYTES) {
     return {};
@@ -35,12 +47,14 @@ function recordIn(file: string): { readonly suite?: unknown; readonly stage?: un
 export function readRecords(directory: string, suites: ReadonlySet<string>): Records {
   const stopped: Record<string, Stopped> = {};
   const attempts: Record<string, { build: number; deploy: number; served: number }> = {};
+  const observed: ObservedAttempt[] = [];
   let deployments = 0;
   const names = existsSync(directory) ? readdirSync(directory) : [];
   for (const name of names) {
-    const { suite, stage } = recordIn(path.join(directory, name));
+    const { suite, stage, versions } = recordIn(path.join(directory, name));
     if (typeof suite !== 'string' || !suites.has(suite)) continue;
     if (stage !== 'build' && stage !== 'deploy' && stage !== 'served') continue;
+    if (versions !== undefined) observed.push({ suite, stage, versions: onlyVersions(versions) });
     attempts[suite] ??= { build: 0, deploy: 0, served: 0 };
     attempts[suite][stage] += 1;
     deployments += 1;
@@ -49,5 +63,5 @@ export function readRecords(directory: string, suites: ReadonlySet<string>): Rec
       stopped[suite] = stage;
     }
   }
-  return { deployments, stopped, attempts };
+  return { deployments, stopped, attempts, observed };
 }

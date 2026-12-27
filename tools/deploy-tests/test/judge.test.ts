@@ -1598,6 +1598,7 @@ describe('a run’s verdicts summed for its report', () => {
     });
 
     expect(run.status).toBe(0);
+    expect(run.stdout).toContain('cannot establish a compatibility rate');
     expect(run.stdout).toContain('| 4 | 15 | 2 | 4 | 0 | 0 | 2 | 0 |');
     expect(run.stdout).toContain('**1 shard left no verdict:** 2.');
   });
@@ -1631,6 +1632,31 @@ describe('a run’s verdicts summed for its report', () => {
     expect(under26).toContain('`node, Node.js 26`');
     expect(under26).toContain('| 2 | 3 | 1 | 2 | 0 | 0 | 1 | 0 |');
     expect(under26).toContain('**1 shard left no verdict:** 2.');
+  });
+
+  it.each(['duplicate', 'mixed'] as const)('rejects a %s lane before summing it', (kind) => {
+    const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-report-results-'));
+    dirs.push(base);
+    const first = verdictOf(1, 10);
+    const other =
+      kind === 'duplicate'
+        ? first
+        : { ...verdictOf(2, 10), next: { ...first.next, commit: 'other' } };
+    for (const [index, item] of [first, other].entries()) {
+      const dir = path.join(base, String(index));
+      mkdirSync(dir);
+      writeFileSync(path.join(dir, 'verdict.json'), JSON.stringify(item));
+    }
+    const run = spawnSync(process.execPath, [script, '--dir', base], {
+      encoding: 'utf8',
+      env: { PATH: process.env['PATH'] },
+    });
+
+    expect(run.status).not.toBe(0);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(
+      kind === 'duplicate' ? 'Duplicate shard' : 'Mixed Next.js revisions',
+    );
   });
 
   it('finds the one artifact a run kept, unpacked without a directory of its own', () => {

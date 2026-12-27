@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { observedVersions } from './versions.ts';
+
 /**
  * How far an application got, written by the deploy hook as it ends:
  *
@@ -20,5 +22,9 @@ const suite = /\.test\.[jt]sx?$/u.test(running)
 
 if (directory !== undefined && directory !== '' && suite !== undefined && stage !== undefined) {
   mkdirSync(directory, { recursive: true });
-  writeFileSync(path.join(directory, `${randomUUID()}.json`), JSON.stringify({ suite, stage }));
+  const versions = observedVersions(process.cwd(), process.env['ADAPTER_TEST_TARGET']);
+  writeFileSync(
+    path.join(directory, `${randomUUID()}.json`),
+    JSON.stringify({ suite, stage, versions }),
+  );
 }
