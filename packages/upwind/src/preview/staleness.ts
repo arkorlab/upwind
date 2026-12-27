@@ -38,7 +38,10 @@ const WRITTEN_SUFFIX = '.tsbuildinfo';
  * and the build the notice asks for writes the log again: the notice would never go.
  */
 const LOG_SUFFIX = '.log';
-/** The directory Next.js serves as it is: a file in it is the application's, whatever it is called. */
+/**
+ * The directory Next.js serves as it is, by the path it and the adapter open it with
+ * (`static-files.ts`): a file in it is the application's, whatever it is called.
+ */
 const SERVED_DIRECTORY = 'public';
 /**
  * Where `next dev` keeps its rules for agents, at the top of the project. It writes them the first
@@ -100,18 +103,68 @@ async function entriesOf(directory: string, budget: number): Promise<Dirent[]> {
   return read;
 }
 
-/** Whether the entry of the directory is a log a command wrote, and no file the application serves. */
-function isLog(entry: Dirent, relative: string): boolean {
-  const served = relative === SERVED_DIRECTORY || relative.startsWith(`${SERVED_DIRECTORY}/`);
-  return entry.isFile() && entry.name.endsWith(LOG_SUFFIX) && !served;
+/** Which directory a path opens, as the volume tells one from another; none where it opens none. */
+async function directoryAt(file: string): Promise<string | undefined> {
+  try {
+    // As integers of any size: a file's number on NTFS does not fit a double.
+    const { dev, ino } = await stat(file, { bigint: true });
+    return `${String(dev)}:${String(ino)}`;
+  } catch {
+    return undefined;
+  }
 }
 
-/** A directory's entries, relative to the project, within the budget left. */
-async function listing(projectDir: string, relative: string, budget: number): Promise<Listing> {
+/**
+ * The served directory as the walk names it, among the directories at the top of the project; none
+ * where the project serves none of them.
+ *
+ * It is `public` where there is a directory of that name. Where there is not, the path may open
+ * one all the same: on a volume that does not tell cases apart, which macOS and Windows have by
+ * default, `public` opens `Public`, and a link called `public` opens what it points at. The walk
+ * names a directory as it is written, so a log in that one would pass for a command's own and an
+ * edit of it would go unsaid. The names are not compared without their case instead: on a volume
+ * that does tell cases apart, `Public` is another directory, which nothing serves.
+ */
+async function servedAmong(
+  projectDir: string,
+  directories: readonly string[],
+): Promise<string | undefined> {
+  if (directories.includes(SERVED_DIRECTORY)) {
+    return SERVED_DIRECTORY;
+  }
+  const opened = await directoryAt(path.join(projectDir, SERVED_DIRECTORY));
+  if (opened === undefined) {
+    return undefined;
+  }
+  for (const name of directories) {
+    if ((await directoryAt(path.join(projectDir, name))) === opened) {
+      return name;
+    }
+  }
+  return undefined;
+}
+
+/** Whether the entry of the directory is a log a command wrote, and no file the application serves. */
+function isLog(entry: Dirent, relative: string, served: string | undefined): boolean {
+  const application =
+    served !== undefined && (relative === served || relative.startsWith(`${served}/`));
+  return entry.isFile() && entry.name.endsWith(LOG_SUFFIX) && !application;
+}
+
+/**
+ * A directory's entries, relative to the project, within the budget left. `served` is the served
+ * directory as the walk names it (`servedAmong`).
+ */
+async function listing(
+  projectDir: string,
+  relative: string,
+  budget: number,
+  served: string | undefined,
+): Promise<Listing> {
   const read = await entriesOf(path.join(projectDir, relative), budget);
   const sorted = read.toSorted((a, b) => compareCodeUnits(a.name, b.name));
   const counted = sorted.filter(
-    (entry) => !skipped(entry, relative === '') && !isLog(entry, relative),
+    (entry) => !skipped(entry, relative === '') && !isLog(entry, relative, served),
   );
   const named = (entry: Dirent): string =>
     relative === '' ? entry.name : `${relative}/${entry.name}`;
@@ -162,8 +215,13 @@ export async function changedSinceBuild(
   // Breadth first, each directory's entries by name: the files nearest the project's root are the
   // ones named, and in the same order on every system.
   const queue = [''];
+  // Found once the top of the project is listed, which is first: nothing listed by then is in it.
+  let served: string | undefined;
   for (let next = queue.shift(); next !== undefined && entries < limit; next = queue.shift()) {
-    const listed = await listing(projectDir, next, limit - entries);
+    const listed = await listing(projectDir, next, limit - entries, served);
+    if (next === '') {
+      served = await servedAmong(projectDir, listed.directories);
+    }
     entries += listed.entries;
     queue.push(...listed.directories);
     changed.push(...(await newer(projectDir, listed.files, builtAtMs)));

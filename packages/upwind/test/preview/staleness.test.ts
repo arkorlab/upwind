@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -21,6 +28,24 @@ function projectOf(files: Readonly<Record<string, Date>>): string {
     utimesSync(target, at, at);
   }
   return dir;
+}
+
+/**
+ * Whether the volume the tests run on tells `Public` from `public`. Linux's do; by default macOS's
+ * and Windows's do not, and there the path `public` opens a directory written `Public`.
+ */
+const TELLS_CASES_APART = !existsSync(
+  path.join(projectOf({ 'Public/robots.txt': BEFORE }), 'public'),
+);
+
+/**
+ * Makes `Public` the directory that the path `public` opens, as Next.js and the adapter open it: a
+ * volume that does not tell cases apart does that by itself, and on one that does a link stands in.
+ */
+function openAsPublic(dir: string): void {
+  if (TELLS_CASES_APART) {
+    symlinkSync('Public', path.join(dir, 'public'));
+  }
 }
 
 describe('what of a project changed after its build', () => {
@@ -107,6 +132,37 @@ describe('what of a project changed after its build', () => {
       named: ['lib/log.ts', 'public/releases/changes.log'],
     });
   });
+
+  it('counts a log in the directory `public` opens, whatever that directory is called', async () => {
+    const dir = projectOf({ 'build.log': AFTER, 'Public/releases/changes.log': AFTER });
+    openAsPublic(dir);
+
+    // Served at /releases/changes.log, so an edit of it is one the preview would not show.
+    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
+      count: 1,
+      named: ['Public/releases/changes.log'],
+    });
+  });
+
+  it.skipIf(!TELLS_CASES_APART)(
+    'takes `Public` for no served directory where `public` opens another, or none',
+    async () => {
+      const beside = projectOf({
+        'Public/releases/changes.log': AFTER,
+        'public/releases/changes.log': AFTER,
+      });
+      const alone = projectOf({ 'Public/releases/changes.log': AFTER });
+
+      await expect(changedSinceBuild(beside, BUILT.getTime())).resolves.toStrictEqual({
+        count: 1,
+        named: ['public/releases/changes.log'],
+      });
+      await expect(changedSinceBuild(alone, BUILT.getTime())).resolves.toStrictEqual({
+        count: 0,
+        named: [],
+      });
+    },
+  );
 
   it('skips the rules for agents `next dev` writes at the top of the project', async () => {
     const dir = projectOf({
