@@ -15,8 +15,8 @@
 const READ_BYTES = 65_536;
 /** More than the headers of a form's part take. Past it they go on as they are. */
 const PART_HEADERS_BYTES = 16_384;
-/** The empty line a part's headers end at, behind the end of the last of them. */
-const EMPTY_LINES = ['\n\r\n', '\n\n'];
+const LINE_FEED = 0x0a;
+const CARRIAGE_RETURN = 0x0d;
 const EMPTY_FILE_NAME = 'filename=""';
 const FORM_TYPE = /^multipart\/form-data\s*;/iu;
 const FORM_BOUNDARY = /;\s*boundary=(?:"([^"]+)"|([^\s";]+))/iu;
@@ -32,14 +32,17 @@ function boundaryOf(contentType: string): string | undefined {
 
 /**
  * Where a part's headers end in `bytes`: at the first empty line, whichever way its lines end, as
- * workerd reads them. Read on past one, what the part holds would be looked through as well.
+ * workerd reads them. It goes from line to line and stops there: what the part holds is not looked
+ * through, nor the parts after it, which a search for either ending by itself would do for each part
+ * of a form that has thousands.
  */
 function headersEnd(bytes: Buffer, from: number): number | undefined {
-  const ends = EMPTY_LINES.flatMap((line) => {
-    const at = bytes.indexOf(line, from);
-    return at === -1 ? [] : [at + line.length];
-  });
-  return ends.length === 0 ? undefined : Math.min(...ends);
+  for (let at = bytes.indexOf(LINE_FEED, from); at !== -1; at = bytes.indexOf(LINE_FEED, at)) {
+    at += 1;
+    const end = bytes[at] === CARRIAGE_RETURN ? at + 1 : at;
+    if (bytes[end] === LINE_FEED) return end + 1;
+  }
+  return undefined;
 }
 
 /** Puts `name` where a form names a file with nothing, as the form's bytes pass. */

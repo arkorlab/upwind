@@ -40,7 +40,7 @@ What changes is only what surrounds Next.js:
 Every request that is not for `/__upwind` waits for Next.js to be ready. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`, rather than left hanging.
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -74,7 +74,7 @@ Every answer is JSON, pretty-printed, with these headers:
 ```console
 $ curl -s http://localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -227,7 +227,7 @@ A deployed app has no front door, but the prefix is still the platform's. The ed
 }
 ```
 
-It is answered with `cache-control: no-store`. Every other request goes on to the edge as usual.
+It is answered with `cache-control: no-store`. Anyone who can reach the site can ask for it, as the deploy does: it gives three ids and says whether the manifest is in place, and none of that is a secret. :badge[Next release]{tone="next"} Only `GET` and `HEAD` are answered. Any other method gets a `405` with `allow: GET, HEAD`, and storage is not read for it. Every other request goes on to the edge as usual.
 
 ## WebSocket upgrades
 

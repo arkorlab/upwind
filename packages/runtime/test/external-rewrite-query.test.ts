@@ -124,9 +124,10 @@ describe('the query another origin is asked with, for a rewrite of next.config',
     );
   });
 
+  /** Each where the request had its key, as Next.js lays one query over the other. */
   it('keeps the values the destination sets itself over the request’s', async () => {
     await expect(askedOfUpstream('/own?page=2&key=0&sort=up')).resolves.toBe(
-      `${UPSTREAM}/v1/own?key=1&page=first&sort=up`,
+      `${UPSTREAM}/v1/own?page=first&key=1&sort=up`,
     );
   });
 
@@ -144,7 +145,7 @@ describe('the query another origin is asked with, for a rewrite of next.config',
 
   it('holds what the rewrites ahead of the rule added, the later over the earlier', async () => {
     await expect(askedOfUpstream('/start?b=asked&c=asked')).resolves.toBe(
-      `${UPSTREAM}/v1/end?b=middle&a=start&c=asked`,
+      `${UPSTREAM}/v1/end?b=middle&c=asked&a=start`,
     );
   });
 

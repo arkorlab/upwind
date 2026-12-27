@@ -1,6 +1,8 @@
 import { resolveRoutes, type Route, type RouteHas } from '@next/routing';
 import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
+import { withCookiesRead } from '@stayingupwind/core/request';
+import { generateInterceptionRoutesRewrites } from 'next/dist/lib/generate-interception-routes-rewrites.js';
 import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.js';
 import { describe, expect, it } from 'vitest';
 
@@ -131,6 +133,24 @@ const MALFORMED: Example[] = ['[', 'public)|(?:private'].flatMap((value) => {
 
 const HELD = 'x-rule-held';
 
+/** A middleware's matcher as the Function hands it to its router for a request with `headers`. */
+function matcherOf(matcher: Route, headers: Example['headers']): Route[] {
+  return matcherRoutes(withCookiesRead([matcher], new Headers(headers)));
+}
+
+/** The headers a rule sets on a request at the edge, of a deployment this adapter built. */
+function judgedAtEdge(rule: Parameters<typeof routingRoutes>[0][number], example: Example) {
+  return headerRulesFor(
+    {
+      headerRules: [{ ...rule, headers: rule.headers ?? {} }],
+      routerReferences: 'one-pass',
+      routesAsWritten: true,
+    },
+    urlOf(example),
+    new Headers(example.headers),
+  ).headers;
+}
+
 /** `rule` with the example's condition, as one it asks for or as one it asks to be missing. */
 function conditioned(rule: Route, { condition }: Example, missing: boolean): Route {
   return { ...rule, ...(missing ? { missing: [condition] } : { has: [condition] }) };
@@ -156,10 +176,10 @@ function heldByNext(
   );
   const asked = { headers: { ...headers, host } } as unknown as Parameters<typeof matchHas>[0];
   const conditions = [condition] as Parameters<typeof matchHas>[2];
-  const held = missing
+  const taken = missing
     ? matchHas(asked, query, [], conditions, repeatedValues)
     : matchHas(asked, query, conditions, [], repeatedValues);
-  return held !== false;
+  return taken !== false;
 }
 
 /** Use the installed router's decisions instead of copying its matcher into the test. */
@@ -211,7 +231,8 @@ describe('a condition is read as the server Next.js runs itself reads it', () =>
         );
 
         expect(applies).toBe(
-          (await routed(example, { middlewareMatchers: matcherRoutes([matcher]) })).invoked,
+          (await routed(example, { middlewareMatchers: matcherOf(matcher, example.headers) }))
+            .invoked,
         );
       },
     );
@@ -221,16 +242,12 @@ describe('a condition is read as the server Next.js runs itself reads it', () =>
       async (example) => {
         const headers = { [HELD]: '1' };
         const rule = { ...conditioned({ sourceRegex: '^/page$' }, example, missing), headers };
-        const judged = headerRulesFor(
-          { headerRules: [rule] },
-          urlOf(example),
-          new Headers(example.headers),
-        );
+        const judged = judgedAtEdge(rule, example);
         const { headers: resolved } = await routed(example, {
           beforeMiddleware: routingRoutes([rule]),
         });
 
-        expect(new Headers(judged.headers).has(HELD)).toBe(resolved.has(HELD));
+        expect(new Headers(judged).has(HELD)).toBe(resolved.has(HELD));
       },
     );
 
@@ -239,13 +256,10 @@ describe('a condition is read as the server Next.js runs itself reads it', () =>
       (example) => {
         const headers = { [HELD]: '1' };
         const rule = { ...conditioned({ sourceRegex: '^/page$' }, example, missing), headers };
-        const judged = headerRulesFor(
-          { headerRules: [rule] },
-          urlOf(example),
-          new Headers(example.headers),
-        );
 
-        expect(new Headers(judged.headers).has(HELD)).toBe(heldByNext(example, missing));
+        expect(new Headers(judgedAtEdge(rule, example)).has(HELD)).toBe(
+          heldByNext(example, missing),
+        );
       },
     );
 
@@ -320,14 +334,9 @@ describe('what a condition of a header rule matched', () => {
         has: [example.condition],
         headers: { [HELD]: value },
       };
-      const judged = headerRulesFor(
-        { headerRules: [rule], routerReferences: 'one-pass' },
-        urlOf(example),
-        new Headers(example.headers),
-      );
       const { headers } = await routed(example, { beforeMiddleware: routingRoutes([rule]) });
 
-      expect(judged.headers).toStrictEqual({ [HELD]: set });
+      expect(judgedAtEdge(rule, example)).toStrictEqual({ [HELD]: set });
       expect(headers.get(HELD)).toBe(set);
     },
   );
@@ -355,6 +364,155 @@ describe('a query key the request repeats, in the installed router', () => {
 
       expect((await routed(example, { middlewareMatchers: [matcher] })).invoked).toBe(runs);
     }
+  });
+});
+
+/**
+ * Next.js's own server reads the first value of a cookie the request repeats, and the router the last,
+ * so that one a visitor added after their own had the middleware passed over which Next.js runs. It
+ * runs wherever either of them runs it.
+ */
+describe('a cookie the request repeats, at the edge and in the Function', () => {
+  const admin: Example = { condition: { type: 'cookie', key: 'role', value: 'admin' } };
+
+  it.each([
+    { cookie: 'role=admin; role=guest', has: true, missing: true },
+    { cookie: 'role=guest; role=admin', has: true, missing: true },
+    { cookie: 'role=admin; role=admin', has: true, missing: false },
+    { cookie: 'role=admin; role=', has: true, missing: true },
+    { cookie: 'role=guest; role=guest', has: false, missing: true },
+  ])('is read by every value: $cookie', async ({ cookie, ...runs }) => {
+    const example = { ...admin, headers: { cookie } };
+    const url = urlOf(example);
+    for (const missing of [false, true]) {
+      const matcher = conditioned({ sourceRegex: '^/page$' }, example, missing);
+      const middlewareMatchers = matcherOf(matcher, example.headers);
+      const expected = missing ? runs.missing : runs.has;
+
+      expect((await routed(example, { middlewareMatchers })).invoked).toBe(expected);
+      expect(middlewareApplies([matcher], '', url, new Headers(example.headers))).toBe(expected);
+    }
+  });
+});
+
+/** Whether a rule whose one condition is `condition` holds, in the Function's router and at the edge. */
+async function held(
+  example: Example,
+  missing: boolean,
+): Promise<{ router: boolean; edge: boolean }> {
+  const rule = {
+    ...conditioned({ sourceRegex: '^/page$' }, example, missing),
+    headers: { [HELD]: '1' },
+  };
+  const { headers } = await routed(example, { beforeMiddleware: routingRoutes([rule]) });
+  return {
+    router: headers.has(HELD),
+    edge: new Headers(judgedAtEdge(rule, example)).has(HELD),
+  };
+}
+
+/**
+ * Read as they were written, a rule for `pro` held for `trial-pro` in the router and at the edge.
+ * Asked of every pattern with every value, in a header, a query key and a cookie, of Next.js too.
+ */
+describe('a pattern of a rule, against a value of each kind', () => {
+  const patterns = [
+    undefined,
+    '',
+    'pro',
+    '^pro$',
+    '^pro',
+    'pro|team',
+    '(?:pro|team)',
+    '(?<plan>pro|team)',
+    'pro.*',
+    '.*',
+    '(?<plan>.*)',
+    '(?<plan>.+)',
+    String.raw`v\d+`,
+  ];
+  const values = [
+    '',
+    'pro',
+    'PRO',
+    'trial-pro',
+    'pro-trial',
+    'team',
+    'pro-or-team',
+    'team-pro',
+    'free',
+    'v12',
+    'v12-beta',
+    `pro${'-'.repeat(5000)}`,
+    // The text of a pattern closed at both ends, which the router compares a value with besides.
+    '^pro$',
+    '^(?:pro|team)$',
+  ];
+  const kinds = [
+    { type: 'header', carrying: (value: string) => ({ headers: { plan: value } }) },
+    {
+      type: 'query',
+      carrying: (value: string) => ({ query: `?plan=${encodeURIComponent(value)}` }),
+    },
+    { type: 'cookie', carrying: (value: string) => ({ headers: { cookie: `plan=${value}` } }) },
+  ] as const;
+
+  it.each(
+    kinds.flatMap(({ type, carrying }) => patterns.map((pattern) => ({ type, pattern, carrying }))),
+  )('is met as Next.js has it met, in a $type: $pattern', async ({ type, pattern, carrying }) => {
+    const condition: RouteHas = {
+      type,
+      key: 'plan',
+      ...(pattern !== undefined && { value: pattern }),
+    };
+    const judged = await Promise.all(
+      values.map(async (value) => {
+        const example = { condition, ...carrying(value) };
+        return {
+          value,
+          has: await held(example, false),
+          missing: await held(example, true),
+          next: heldByNext(example, false),
+        };
+      }),
+    );
+
+    expect(judged.map(({ value, has, missing }) => ({ value, has, missing }))).toStrictEqual(
+      judged.map(({ value, next }) => {
+        return {
+          value,
+          has: { router: next, edge: next },
+          missing: { router: !next, edge: !next },
+        };
+      }),
+    );
+  });
+
+  /** A value with a line in it, which `.` does not take, met one in part of it. */
+  it('is not met by the first line of a value', async () => {
+    const example: Example = {
+      condition: { type: 'query', key: 'plan', value: '(?<plan>.+)' },
+      query: '?plan=pro%0Aanything',
+    };
+
+    expect(heldByNext(example, false)).toBe(false);
+    await expect(held(example, false)).resolves.toStrictEqual({ router: false, edge: false });
+  });
+
+  /**
+   * An intercepting route is rewritten to for a navigation from the page it is under, told by a
+   * pattern Next.js writes with neither end, for the server to close.
+   */
+  it('has an intercepting route intercept from the pages it is for alone', async () => {
+    const [rewrite] = generateInterceptionRoutesRewrites(['/feed/(..)photo/[id]'], '');
+    const [condition] = rewrite?.has ?? [];
+    const from = (page: string): Promise<{ router: boolean; edge: boolean }> =>
+      held({ condition: condition as RouteHas, headers: { 'next-url': page } }, false);
+
+    await expect(from('/feed')).resolves.toStrictEqual({ router: true, edge: true });
+    await expect(from('/feed/new')).resolves.toStrictEqual({ router: true, edge: true });
+    await expect(from('/en/feed')).resolves.toStrictEqual({ router: false, edge: false });
+    await expect(from('/feedback')).resolves.toStrictEqual({ router: false, edge: false });
   });
 });
 

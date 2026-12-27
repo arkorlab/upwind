@@ -1,5 +1,10 @@
 import type { Prerender } from '@stayingupwind/core/bundle';
-import { IMPLICIT_TAG_PREFIX, MAX_TAG_LENGTH, sharedShellTagOf } from '@stayingupwind/core/cache';
+import {
+  hostTagOf,
+  IMPLICIT_TAG_PREFIX,
+  MAX_TAG_LENGTH,
+  sharedShellTagOf,
+} from '@stayingupwind/core/cache';
 import { describe, expect, it } from 'vitest';
 
 import type { CapturedRender } from '../src/cache/capture.ts';
@@ -72,32 +77,24 @@ describe('the implicit identities a regeneration supplies beside captured tags',
     expect([...tags].filter((tag) => tag === exact)).toHaveLength(1);
   });
 
-  it('records the tag of a path as long as Next.js percent-encodes it', () => {
-    const pathname = `/blog/${'記'.repeat(60)}`;
-    const exact = `${IMPLICIT_TAG_PREFIX}${encodeURI(pathname)}`;
+  it('names a tag longer than a host takes by its digest, a path’s and a recorded one alike', async () => {
+    const pathname = `/blog/${'a'.repeat(MAX_TAG_LENGTH)}`;
+    const recorded = 't'.repeat(MAX_TAG_LENGTH + 1);
     const tags = generationTagValues(
       { kind: 'app-page', route: ROUTE, pathname },
-      rendered(`posts,${exact}`),
+      rendered(`product-1,${IMPLICIT_TAG_PREFIX}${pathname},${recorded}`),
       ENTRY_ID,
     );
 
-    expect(exact.length).toBeGreaterThan(256);
-    expect(tags.has(exact)).toBe(true);
-    expect(tags.has('posts')).toBe(true);
-  });
-
-  /** A visitor chooses how long a path is; the page is kept for the tags a revalidation can name. */
-  it('leaves off the tag of a path longer than any a revalidation can name', () => {
-    const pathname = `/blog/${'x'.repeat(MAX_TAG_LENGTH)}`;
-    const tags = generationTagValues(
-      { kind: 'app-page', route: ROUTE, pathname },
-      rendered(`posts,${IMPLICIT_TAG_PREFIX}${pathname}`),
-      ENTRY_ID,
-    );
-
-    expect(tags.has('posts')).toBe(true);
-    expect(tags.has(`${IMPLICIT_TAG_PREFIX}/blog/[slug]/page`)).toBe(true);
-    expect([...tags].filter((tag) => tag.length > MAX_TAG_LENGTH)).toStrictEqual([]);
+    expect([...tags]).toStrictEqual([
+      'product-1',
+      await hostTagOf(`${IMPLICIT_TAG_PREFIX}${pathname}`),
+      await hostTagOf(recorded),
+      '_N_T_/layout',
+      '_N_T_/blog/layout',
+      '_N_T_/blog/[slug]/layout',
+      '_N_T_/blog/[slug]/page',
+    ]);
   });
 
   it('keeps the existing implicit-tag behavior of Pages Router entries', () => {

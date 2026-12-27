@@ -2,7 +2,7 @@ import type { DynamicRoute } from '../manifest/schema.ts';
 import type { Issue } from '../schema/index.ts';
 import { type RouteGates, routeGatesSchema } from './carried.ts';
 import type { DynamicRouting } from './functions.ts';
-import { routeOfPathname, servedRoutesOf } from './gate-routes.ts';
+import { gateAllowance, routeOfPathname, servedRoutesOf } from './gate-routes.ts';
 import type { DeploymentBundle } from './schema.ts';
 import { routerSpellings } from './spelling.ts';
 
@@ -100,7 +100,9 @@ export function withGates(
  * those it may be served as (`servedRoutesOf`) — its own; a page of its own its name also spells,
  * which the runtime serves in its place; and, where the router does not find it by name, each a
  * dynamic route may land it on — which a bundle the schema takes has only as the one route it may
- * be served as (`gateIssues`). `undefined` for a bundle that declares no gate.
+ * be served as (`gateIssues`). `undefined` for a bundle that declares no gate. Throws
+ * `BuildPatternBudgetExceededError` for a build whose patterns cost more than following them may,
+ * which the schema refuses as well.
  */
 export function gatedPathnamesOf(bundle: DeploymentBundle): Record<string, string> | undefined {
   const { gates } = bundle;
@@ -120,7 +122,7 @@ export function gatedPathnamesOf(bundle: DeploymentBundle): Record<string, strin
   for (const entry of bundle.entrypoints) {
     add(entry.pathname, routeOf(entry.pathname));
   }
-  const servedRoutes = servedRoutesOf(bundle);
+  const servedRoutes = servedRoutesOf(bundle, gateAllowance(bundle));
   for (const prerender of bundle.prerenders) {
     add(
       prerender.pathname,

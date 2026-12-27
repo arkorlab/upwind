@@ -1,13 +1,16 @@
 import type { ResolveRoutesResult, Route as RoutingRoute } from '@next/routing';
 import { RSC_CACHE_BUSTING_QUERY, withoutPathPrefix } from '@stayingupwind/core/request';
 
-import { withQueryPassed } from './redirect-query.ts';
+import { onItsWayOut } from './destination-values.ts';
 import { queryPairs, renderQuery, sameQuery } from './render-query.ts';
+import { EXTERNAL, redirects } from './routing-routes.ts';
 
 /**
- * The path and the query a rewritten payload was rendered for, as Next.js says them to a client router
- * (`x-nextjs-rewritten-path`, `x-nextjs-rewritten-query`): the rewrites routing applies carry a mark
- * of where each went, and what the marks say is settled once routing is done.
+ * Where the rewrites of `next.config` took a request, which routing does not hand back: each carries
+ * a mark of where it went. Read off the marks are the query a request had by the time a rule sent it
+ * to another origin (`queryRoutedTo`), and the path and the query a rewritten payload was rendered
+ * for, as Next.js says them to a client router (`x-nextjs-rewritten-path`,
+ * `x-nextjs-rewritten-query`), once routing is done with.
  */
 
 /**
@@ -25,84 +28,26 @@ export const FALLBACK = 3;
 const REWRITTEN_PATH_HEADER = 'x-nextjs-rewritten-path';
 /** The query it was rendered for, when a rewrite changed it (`rewriteHeaders.queryHeader`). */
 const REWRITTEN_QUERY_HEADER = 'x-nextjs-rewritten-query';
-const REDIRECTION = 300;
-const CLIENT_ERROR = 400;
-/** What makes `@next/routing` read a rule with a redirect's status as a redirect, not a rewrite. */
-const REDIRECT_HEADERS: ReadonlySet<string> = new Set(['location', 'refresh']);
-
-/** What of a rule tells a redirect from a rewrite. */
-interface Redirecting {
-  readonly status?: number | undefined;
-  readonly headers?: Readonly<Record<string, string>> | undefined;
-}
-
-/** A rule `@next/routing` follows as a redirect: a redirect's status, and where to send the client. */
-export function redirects(route: Redirecting): boolean {
-  return (
-    route.status !== undefined &&
-    route.status >= REDIRECTION &&
-    route.status < CLIENT_ERROR &&
-    Object.keys(route.headers ?? {}).some((name) => REDIRECT_HEADERS.has(name.toLowerCase()))
-  );
-}
-
-/** Characters past ASCII, which a header's value cannot carry as they are. */
-const PAST_ASCII = /[\u{80}-\u{10FFFF}]+/gu;
-
-/** A named group of a condition's pattern, which `@next/routing` fills a destination in from. */
-const NAMED_GROUP = /\(\?<(?<name>[A-Za-z_$][\w$]*)>/gu;
-const NOT_A_LETTER = /[^A-Za-z]/gu;
 
 /**
- * The names a rule's query conditions fill its destination in by (`checkHasConditions` in
- * `@next/routing`): each one's key with all but its letters taken out, and the named groups of its
- * pattern.
- */
-function queryNames(route: RoutingRoute): string[] {
-  return (route.has ?? []).flatMap((condition) => {
-    if (condition.type !== 'query') {
-      return [];
-    }
-    const groups = [...(condition.value ?? '').matchAll(NAMED_GROUP)].map(
-      (match) => match.groups?.['name'] ?? '',
-    );
-    return [condition.key.replaceAll(NOT_A_LETTER, ''), ...groups].filter((name) => name !== '');
-  });
-}
-
-/**
- * Where a rule rewrites to, as a header's value can carry it — its own characters past ASCII escaped,
- * as a URL's path escapes them — or `undefined` for a rule whose destination takes in a query's
- * value, which can hold any character and is filled in as it is. A name is read as taken in wherever
- * the destination holds it after a `$`, as the start of a longer one too: `@next/routing` fills the
- * longest name it has in first, and a name it does not have leaves the shorter one to be filled.
- */
-function markOf(route: RoutingRoute & { readonly destination: string }): string | undefined {
-  if (queryNames(route).some((name) => route.destination.includes(`$${name}`))) {
-    return undefined;
-  }
-  try {
-    return route.destination.replaceAll(PAST_ASCII, (run) => encodeURIComponent(run));
-  } catch {
-    // A lone surrogate, which no URL spells.
-    return undefined;
-  }
-}
-
-/**
- * The rules of one table, each that rewrites carrying the platform's mark of where it rewrote to
- * (`settleRewrittenPath`), named for the table and the rule: `@next/routing` fills a rule's headers in
- * from its match as it fills its destination in, and applies the rules of a table in order. A rule
- * whose destination no header can carry (`markOf`) is not marked, and says nothing of the path.
+ * The rules of one table, each that rewrites carrying the platform's mark of where it rewrote to,
+ * named for the table and the rule: `@next/routing` fills a rule's headers in from its match as it
+ * fills its destination in, and applies the rules of a table in order. The mark is the destination
+ * itself, filled in with each value as a URL holds it (`keepingValues`), which a header can carry —
+ * and its query as it goes on to another origin, which is the one thing the query is read for.
  */
 export function markedRewrites(routes: readonly RoutingRoute[], table: number): RoutingRoute[] {
   return routes.map((route, rule) => {
     const { destination } = route;
-    const mark =
-      destination === undefined || redirects(route) ? undefined : markOf({ ...route, destination });
-    return mark === undefined
+    return destination === undefined || redirects(route)
       ? route
-      : { ...route, headers: { ...route.headers, [`${REWRITE_MARK}${table}-${rule}`]: mark } };
+      : {
+          ...route,
+          headers: {
+            ...route.headers,
+            [`${REWRITE_MARK}${table}-${rule}`]: onItsWayOut(destination),
+          },
+        };
   });
 }
 
@@ -126,25 +71,36 @@ function appliedRewrites(headers: Headers): Applied[] {
 }
 
 /**
- * The query a rule of `next.config` that sends the request to another origin adds the request's own
- * to: the one the request came to that rule with. `from` is where the rewrites began — the URL
- * routing was asked for, or the one a middleware rewrote it to — and `headers` still carry the marks
- * of the rewrites ahead of that rule. Next.js merges the query each rule is met with under its
- * destination's (`prepareDestination`).
- *
- * A rewrite ahead of it that takes in a query's value leaves no mark (`markOf`), and what it added
- * goes unsaid: the query it was itself met with holds that value.
+ * Where the router takes a request at `at` that a rewrite within the application holds for
+ * (`applyDestination`): to the path it names, each value of its query set over the request's own.
  */
-export function queryAhead(headers: Headers | undefined, from: URL): string {
-  let { search } = from;
-  const applied = headers === undefined ? [] : appliedRewrites(headers);
-  for (const { to } of applied) {
-    const target = new URL(to, from);
-    if (target.origin === from.origin) {
-      search = new URL(withQueryPassed(`${target.pathname}${target.search}`, search), from).search;
+function rewritten(at: URL, to: string): URL {
+  const target = new URL(at);
+  const [pathname = '', query] = to.split('?', 2);
+  target.pathname = pathname;
+  const parameters = new URLSearchParams(query);
+  for (const [key, value] of parameters) {
+    target.searchParams.set(key, value);
+  }
+  return target;
+}
+
+/**
+ * The query a request routed at `from` had by the time a rule sent it to another origin: its own, or
+ * the one the middleware rewrote it with, and what the rewrites it went through before then set.
+ */
+export function queryRoutedTo(
+  headers: Headers,
+  from: URL,
+  middlewareRewrite: URL | undefined,
+): string {
+  let at = middlewareRewrite ?? from;
+  for (const { table, to } of appliedRewrites(headers)) {
+    if (!EXTERNAL.test(to) && (middlewareRewrite === undefined || table !== BEFORE_MIDDLEWARE)) {
+      at = rewritten(at, to);
     }
   }
-  return search;
+  return at.search;
 }
 
 /**
@@ -158,11 +114,11 @@ function followed(
 ): { readonly at: URL; readonly said: string | undefined } | undefined {
   let at = from;
   let last = said;
-  for (const rewrite of rewrites) {
-    const target = new URL(rewrite.to, at);
-    if (target.origin !== at.origin) {
+  for (const { to } of rewrites) {
+    if (EXTERNAL.test(to)) {
       return undefined;
     }
+    const target = rewritten(at, to);
     if (target.pathname !== at.pathname) {
       last = target.pathname;
     }

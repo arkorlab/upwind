@@ -34,7 +34,7 @@ Go Proxy は Next.js の実験的な機能（`experimental.goRoutes`）で、Upw
 :::prompt{title="Go Proxy を追加する" description="Upwind を使っている Next.js 16.5 の App Router アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Go Proxy（`proxy.go`）を追加し、Upwind を使って Workers で配信できるようにしてください。`/account` 配下の全ページにレスポンスヘッダー `x-account-page: 1` を追加する Proxy です。
 
-1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。アプリのビルドで使うアダプター（`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウト）に `src/go-proxy/entry.mjs` が存在すること（なければ Go 対応前の古いアダプターです）。`node -p "require('next/package.json').version"` が、そのアダプターの `src/go-route-modules.ts` に記載されたバージョン（0.8.0 では `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.6`、`16.5.0-rc.5`）のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。`proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js` と `pages` ディレクトリーがなく、`next.config` に `i18n` がないこと。ビルドで `--webpack` を使っていないこと。
+1. 次の前提条件を確認し、満たしていないものがあれば作業を止めて不足点を報告してください。`node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降であること。`node -p "require('next/package.json').version"` が、そのアダプターの `src/go-route-modules.ts` に記載されたバージョン（0.9.0 では `16.5.3`、`16.5.2`、`16.5.1`、`16.5.0`、`16.5.0-rc.6`、`16.5.0-rc.5`）のいずれかを表示すること。`go version` が Go 1.24 以降を表示すること。`proxy.ts`、`proxy.js`、`middleware.ts`、`middleware.js` と `pages` ディレクトリーがなく、`next.config` に `i18n` がないこと。ビルドで `--webpack` を使っていないこと。
 2. `next.config` の `experimental` に `goRoutes: true` を追加し、ほかの設定はすべて維持してください。
 3. プロジェクトに `go.mod` がなければ、`package.json` のパッケージ名から作ったモジュールパス（`example.com/my-app` など）を指定して `go mod init` を実行し、`go` 行が 1.21 以降であることを確認してください。
 4. app ディレクトリーの隣（`app/` ならプロジェクトルート、`src/app/` なら `src/`）に `proxy.go` を次の内容どおりに作ってください。
@@ -189,7 +189,7 @@ var Config = proxy.Config{
 
 | フィールド        | 型                                                     | 意味                                                                                                                                |
 | ----------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `Source`          | `string`                                               | `proxy.ts` のマッチャーと同じパスパターン（`/account/:path*` など）。Workers では大文字と小文字を区別しません。                     |
+| `Source`          | `string`                                               | `proxy.ts` のマッチャーと同じパスパターン（`/account/:path*` など）。:badge[次のリリース]{tone="next"} 大文字と小文字を区別します。 |
 | `Has`             | `[]proxy.Condition`                                    | すべての条件を満たす必要があります。                                                                                                |
 | `Missing`         | `[]proxy.Condition`                                    | どの条件も満たしてはいけません。                                                                                                    |
 | `Condition.Type`  | `"header"`、`"cookie"`、`"query"`、`"host"` のいずれか | 判定対象。                                                                                                                          |
@@ -200,7 +200,7 @@ var Config = proxy.Config{
 
 **同名のクエリーキー。** 条件は同じキーのすべての値を調べます。アプリがどのリリースでビルドしていても、Next.js 16.5.2 以降の `proxy.ts` と同じ動作です（[GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh)）。`Has` はいずれかの値が一致すれば成立し、`Missing` はすべての値が一致した場合にだけキーがあるとみなします。空の値は一致しません。`?resource=private&resource=public` では、値の順序にかかわらず `Has: Key "resource", Value "private"` がリクエストを選びます。認可処理を実行するかどうかはクエリー条件で決めず、パスを照合し、Proxy の中ですべての値を確認してください。
 
-**大文字と小文字。** Worker では Adapter API のルーターのデフォルトと同じく `/ACCOUNT/settings` は `/account/:path*` に一致します。Next.js 16.5.3 の `next start` は大文字と小文字を区別するため、Workers で実行される Proxy が実行されない場合があります。
+**大文字と小文字。** :badge[次のリリース]{tone="next"} `next start` と同じく、パスの大文字と小文字を区別します。`/ACCOUNT/settings` は `/account/:path*` に一致しません。0.9.0 以前の Worker では一致します。
 
 ### Worker での条件判定
 
@@ -213,7 +213,7 @@ Go が別の値として読むものを基に、条件を判定してはなり�
 
 候補のマッチャーをすべて検査してから判定するため、順番は影響しません。クエリーやホストの条件にはこの検査を行いません。
 
-0.8.1 以前では、カンマがある場合も拒否します。条件の対象のヘッダー値にカンマがある場合と、条件が Cookie を調べるときに `Cookie` ヘッダーのどこかにカンマがある場合です。ブラウザーは `User-Agent`、`Accept`、`Accept-Language` にカンマを含めて送るため、マッチャーがこれらを調べると、ほとんどの訪問者に `400` が返ります。0.8.1 以前では、[サンプル](#a-complete-example)のように、これらのヘッダーは Proxy 内で読んでください。
+0.9.0 以前では、カンマがある場合も拒否します。条件の対象のヘッダー値にカンマがある場合と、条件が Cookie を調べるときに `Cookie` ヘッダーのどこかにカンマがある場合です。ブラウザーは `User-Agent`、`Accept`、`Accept-Language` にカンマを含めて送るため、マッチャーがこれらを調べると、ほとんどの訪問者に `400` が返ります。0.9.0 以前では、[サンプル](#a-complete-example)のように、これらのヘッダーは Proxy 内で読んでください。
 
 [Go の Route Handler](/docs/develop/go) もあるアプリでは、Proxy の条件に合わずスキップしたリクエストでも、ルート側で同じヘッダーと Cookie に同じ検査を行います。応答は `400` で、`Bad Request` または `Go proxy conditions require unambiguous request headers` を返します。
 
@@ -281,8 +281,8 @@ Next.js は、再検証ヘッダー（`x-prerender-revalidate`）に対する `M
 | `expected a static Config literal in proxy.go`                                                   | `var Config` にリテラル値 `proxy.Config{…}` を指定してください。                                                                                                                                                                                                      |
 | Go が `nextjs.org/go/proxy` パッケージを見つけられない                                           | `go.mod` がないか、`nextjs.org/go` の行がありません。ファイルがなければ `go mod init` を実行します。`next dev` か `next build` で行が追加されます。                                                                                                                   |
 | ``Import `next/go/proxy` is no longer supported``                                                | Proxy が Next.js 16.5.1 より前の名前で SDK をインポートしています。`nextjs.org/go/proxy` をインポートしてください。                                                                                                                                                   |
-| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーが、リクエストに 2 回現れる Cookie を調べています。0.8.1 以前では、カンマを含むヘッダー（`User-Agent`、`Accept`、`Accept-Language`）を調べる場合や、カンマを含む Cookie と一緒に届いた Cookie を調べる場合も該当します。これらは Proxy 内で読んでください。 |
-| Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                            | Workers の照合は大文字と小文字を区別しません（[マッチャー](#matchers)を参照）。                                                                                                                                                                                       |
+| 一部のページで訪問者に `400 Bad Request` が返る                                                  | マッチャーが、リクエストに 2 回現れる Cookie を調べています。0.9.0 以前では、カンマを含むヘッダー（`User-Agent`、`Accept`、`Accept-Language`）を調べる場合や、カンマを含む Cookie と一緒に届いた Cookie を調べる場合も該当します。これらは Proxy 内で読んでください。 |
+| Workers では `/ACCOUNT` で Proxy が動くのに `next start` では動かない                            | 0.9.0 以前の Workers では、大文字と小文字を区別せずに照合します（[マッチャー](#matchers)を参照）。                                                                                                                                                                    |
 | `upwind dev` では動くのにデプロイすると Proxy が動かない                                         | 開発時はネイティブ Go が動きます。`upwind preview` でリクエスト間の状態、`/tmp` の外のファイル、まとめられたヘッダーを確認してください。                                                                                                                              |
 
 ## 完全なサンプル

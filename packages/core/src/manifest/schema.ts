@@ -576,8 +576,8 @@ const exactFunctionsSchema = z.record(z.string().startsWith('/'), splitFunctionN
  * matches, under each spelling the router finds one by. Next.js finds such a page by its name, ahead
  * of that route (`getItem`), where a member of the route is found by the route itself; the pattern
  * alone cannot tell the two apart. Read only for a pathname that escapes something, where the
- * readings differ (`pageKeyOf`): a page no dynamic route's pattern matches is one of its own without
- * being listed.
+ * readings differ (`pageKeyOf`, `gateFor`): a page no dynamic route's pattern matches is one of its
+ * own without being listed.
  *
  * Present, empty or not, on every manifest of a build whose routing the edge reproduces. A manifest
  * from before it was published has none, and its reader finds a page as spelled and then decoded
@@ -846,16 +846,18 @@ const projectFields = {
   pagesDataBasePath: z.string().startsWith('/').optional(),
   /**
    * The routes the build declared a gate for, each with the name of its gate (`routeGatesSchema`):
-   * a `GET` or a `HEAD` the edge finds to be of one (`gateFor`) is asked of the gate the host binds
-   * under that name before the edge serves it anything, and is served as though there were no
-   * gate only where the gate says so. Absent for a deployment that declares none — every one from
-   * before the field existed among them — which the edge serves as it always did.
+   * a request of any method the edge finds to be of one (`gateFor`) is asked of the gate the host
+   * binds under that name before the edge serves it anything or hands it on, and is served as though
+   * there were no gate only where the gate says so. Absent for a deployment that declares none —
+   * every one from before the field existed among them — which the edge serves as it always did.
    *
    * A reader that does not know the field drops it, and serves each such route as one with no gate.
    * No schema version turns on it, since none would keep such a reader from that: a manifest it
    * refused would send every request of the deployment to its Function, gated or not, past the gate
    * all the same. What keeps an edge that does not know the field from serving a deployment that
-   * declares a gate is the order a host rolls out in: the edge before what publishes such a manifest.
+   * declares a gate is the order a host rolls out in: the edge before what publishes such a
+   * manifest, and before the adapter whose Functions it is of, as a version of the runtime may read
+   * an escaped path as another route than the version before it did.
    */
   gates: routeGatesSchema.optional(),
   /**

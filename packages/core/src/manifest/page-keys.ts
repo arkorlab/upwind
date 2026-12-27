@@ -1,7 +1,7 @@
 import type { PageSlash } from '../paas/middleware.ts';
-import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
+import { compiledRules, patternOf, routeFlagsOf } from '../request/compiled-patterns.ts';
 import { testWithin } from '../request/pattern-budget.ts';
-import { builtNameOf, pagePathOf } from './built-names.ts';
+import { builtNameOf, isPagePath } from './built-names.ts';
 import { literalDocumentPath } from './rewrite-path.ts';
 import type { DynamicRoute, ProjectManifest, RouteEntry } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
@@ -11,7 +11,7 @@ import { namesNoFile, withoutTrailingSlash } from './trailing-slash.ts';
  * What of a manifest tells a page of its own from a member of a dynamic route, and what its router
  * reads of a path as written.
  */
-type PagesOfTheirOwn = Pick<
+export type PagesOfTheirOwn = Pick<
   ProjectManifest,
   | 'dynamicRoutes'
   | 'filesystemPages'
@@ -77,7 +77,7 @@ function mayBeMember(
  * Whether a key is a page of its own: one the manifest lists as such (`filesystemPages`), or one no
  * dynamic route's pattern matches, and so no member of one.
  */
-function isOwnPage(manifest: PagesOfTheirOwn, key: string): boolean {
+export function isOwnPage(manifest: PagesOfTheirOwn, key: string): boolean {
   return (
     (manifest.filesystemPages !== undefined && Object.hasOwn(manifest.filesystemPages, key)) ||
     !mayBeMember(manifest.dynamicRoutes, key)
@@ -85,10 +85,26 @@ function isOwnPage(manifest: PagesOfTheirOwn, key: string): boolean {
 }
 
 /**
+ * Whether every dynamic route's pattern takes `pathname` where it takes `key`, and none where it does
+ * not, as the router matches them (`routeFlagsOf`): what of the two is written otherwise is a value
+ * in each, and the router tries the same routes for both.
+ */
+export function matchedAlike(
+  manifest: Pick<ProjectManifest, 'dynamicRoutes' | 'routesAsWritten'>,
+  pathname: string,
+  key: string,
+): boolean {
+  return compiledRules(manifest.dynamicRoutes ?? [], routeFlagsOf(manifest)).every((compiled) => {
+    const pattern = patternOf(compiled);
+    return testWithin(pattern, pathname) === testWithin(pattern, key);
+  });
+}
+
+/**
  * The key `record` holds a pathname under, as the deployment's Functions find the page it asks for.
  *
  * They find it as Next.js does (`routesAsWritten`): a page as spelled, or at the one path a URL writes
- * its name as (`pagePathOf`); and a member of a dynamic route by its built name (`builtNameOf`) as
+ * its name as (`isPagePath`); and a member of a dynamic route by its built name (`builtNameOf`) as
  * well, where the path writes the segments the route itself writes as a URL writes them
  * (`memberSpelledBy`) — the route's pattern is matched with the path as it came, and only what it
  * takes for a parameter is decoded. `/%61bout` is no page, whatever `/about` is, and
@@ -173,7 +189,7 @@ function writtenPageKey(
     return pathname;
   }
   const decoded = decodedWhole(pathname);
-  if (decoded !== undefined && Object.hasOwn(record, decoded) && pagePathOf(decoded) === pathname) {
+  if (decoded !== undefined && Object.hasOwn(record, decoded) && isPagePath(pathname, decoded)) {
     return decoded;
   }
   const built = builtNameOf(pathname);
@@ -215,7 +231,7 @@ function memberSpelledBy(manifest: PagesOfTheirOwn, pathname: string, name: stri
     .split('/')
     .map((segment, at) => {
       const own = named[at] ?? '';
-      return own !== '' && pagePathOf(`/${own}`) === `/${segment}` ? own : segment;
+      return own !== '' && isPagePath(`/${segment}`, `/${own}`) ? own : segment;
     })
     .join('/');
   const route = firstMatching(dynamicRoutes, asked);
@@ -257,7 +273,7 @@ function memberKey(
 }
 
 /** The exact page key the router would select before dynamic route matching. */
-function exactRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
+export function exactRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
   const named =
     manifest.routeBodies === undefined && manifest.staticPages === undefined
       ? manifest.routes

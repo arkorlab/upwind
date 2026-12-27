@@ -1,8 +1,10 @@
 import type { ResolveRoutesParams, Route as RoutingRoute } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
+import { asksForNoLocale, withCookiesRead } from '@stayingupwind/core/request';
 
 import { dataPageUrl } from './data-locale.ts';
 import { markedDestinations } from './destination-hosts.ts';
+import { keepingParameters, keepingValues } from './destination-values.ts';
 import { decodedOnce } from './name-spellings.ts';
 import { markedLocations } from './redirect-locations.ts';
 import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
@@ -16,7 +18,7 @@ import {
 import { dynamicRoutes, matcherRoutes, routingRoutes } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
-type RoutingTables = ResolveRoutesParams['routes'];
+export type RoutingTables = ResolveRoutesParams['routes'];
 
 /**
  * Whether a rule ahead of the middleware only sets headers: one that neither answers nor rewrites,
@@ -45,17 +47,29 @@ function onceForEach<Made>(
   };
 }
 
+/** The bundle's rules each table was made of (`rulesOf`). */
+const madeOf = new WeakMap<readonly RoutingRoute[], readonly Route[]>();
+
 /**
- * A table's rules in the shape `@next/routing` takes, each carrying the platform's marks: where a
- * rewrite went (`markedRewrites`), which rule put something of the request in the host it sends a
- * request to (`markedDestinations`), and where a redirect sends the client as the rule came to it
+ * A table's rules in the shape `@next/routing` takes, each filling its destination in with the values
+ * it captured as they are (`keepingValues`), and carrying the platform's marks: where a rewrite went
+ * (`markedRewrites`), which rule put something of the request in the host it sends a request to
+ * (`markedDestinations`), and where a redirect sends the client as the rule came to it
  * (`markedLocations`).
  */
 function markedAs(table: number): (routes: readonly Route[]) => RoutingRoute[] {
   return onceForEach((routes) => {
-    const rewrites = markedRewrites(routingRoutes(routes), table);
-    return markedLocations(markedDestinations(rewrites, table));
+    const rules = routingRoutes(routes).map((route) => keepingValues(route));
+    const rewrites = markedRewrites(rules, table);
+    const marked = markedLocations(markedDestinations(rewrites, table));
+    madeOf.set(marked, routes);
+    return marked;
   });
+}
+
+/** The rules a table (`routingTables`) was made of, each at its place in it. */
+export function rulesOf(table: readonly RoutingRoute[]): readonly Route[] {
+  return madeOf.get(table) ?? [];
 }
 
 const beforeMiddleware = markedAs(BEFORE_MIDDLEWARE);
@@ -63,8 +77,13 @@ const beforeFiles = markedAs(BEFORE_FILES);
 const afterFiles = markedAs(AFTER_FILES);
 const fallback = markedAs(FALLBACK);
 const matchers = onceForEach(matcherRoutes);
-/** The dynamic routes as the router takes them (`dynamicRoutes`). */
-export const casedRoutes = onceForEach(dynamicRoutes);
+/**
+ * The dynamic routes as the router takes them (`dynamicRoutes`), each naming the route's parameters
+ * by the values they hold (`keepingParameters`).
+ */
+export const casedRoutes = onceForEach((routes) =>
+  dynamicRoutes(routes).map((route) => keepingParameters(route)),
+);
 const unmarked = onceForEach(routingRoutes);
 
 /** A pattern that holds of any path. */
@@ -74,10 +93,19 @@ const ANY_PATH = '^';
 function judgedHere(matcher: RoutingRoute) {
   // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp -- as the router compiles it
   const pattern = new RegExp(matcher.sourceRegex);
-  return { pattern, conditions: { ...matcher, sourceRegex: ANY_PATH } };
+  return {
+    pattern,
+    conditions: { ...matcher, sourceRegex: ANY_PATH },
+    ofNoLocale: asksForNoLocale(matcher),
+  };
 }
 
 const judgedMatchers = onceForEach((routes) => matchers(routes).map((one) => judgedHere(one)));
+
+/** The paths a matcher is matched on for a URL: its own as it came, and then decoded. */
+function pathsOf({ pathname }: URL): readonly string[] {
+  return [pathname, decodedOnce(pathname) ?? pathname];
+}
 
 /**
  * The matchers of a middleware for a data request: a middleware runs for a page's props wherever it
@@ -86,16 +114,33 @@ const judgedMatchers = onceForEach((routes) => matchers(routes).map((one) => jud
  * It would judge them itself on the path without the slash an application keeps its pages behind,
  * and `/docs/(.*)` holds of `/docs/` and not of `/docs`.
  */
-function matchersOfData(routes: readonly Route[], { pathname }: URL): RoutingRoute[] {
-  const paths = [pathname, decodedOnce(pathname) ?? pathname];
+function matchersOfData(routes: readonly Route[], page: URL): RoutingRoute[] {
+  const paths = pathsOf(page);
   return judgedMatchers(routes)
     .filter(({ pattern }) => paths.some((path) => pattern.test(path)))
     .map(({ conditions }) => conditions);
 }
 
+/**
+ * The matchers that name no locale of their own accord and hold for the request's path as it came
+ * (`asksForNoLocale`), in an application with `i18n`: the router has the path behind a locale.
+ */
+function matchersAsItCame(routes: readonly Route[], cameAt: URL): RoutingRoute[] {
+  const paths = pathsOf(cameAt);
+  return judgedMatchers(routes)
+    .filter(({ ofNoLocale, pattern }) => ofNoLocale && paths.some((path) => pattern.test(path)))
+    .map(({ conditions }) => conditions);
+}
+
 /** The matchers of the middleware as the router is handed them for a request. */
-function matchersFor(routes: readonly Route[], page: URL | undefined): RoutingRoute[] {
-  return page === undefined ? matchers(routes) : matchersOfData(routes, page);
+function matchersFor(
+  routes: readonly Route[],
+  page: URL | undefined,
+  cameAt: URL | undefined,
+): RoutingRoute[] {
+  const routed = page === undefined ? matchers(routes) : matchersOfData(routes, page);
+  const others = cameAt === undefined ? [] : matchersAsItCame(routes, cameAt);
+  return others.length === 0 ? routed : [...routed, ...others];
 }
 
 /** The rewrites of `next.config` for any other request. */
@@ -169,6 +214,14 @@ export interface LeftOut {
   readonly skipRedirects?: boolean | undefined;
 }
 
+/** What of a request besides its URL says which of the middleware's matchers hold. */
+export interface MatchedBy {
+  /** Its headers, where the middleware may be asked. */
+  readonly headers?: Headers | undefined;
+  /** The URL it came at, in an application with `i18n`, whose router has it behind a locale. */
+  readonly cameAt?: URL | undefined;
+}
+
 /**
  * The routing tables as `@next/routing` takes them, with the middleware left out when told to,
  * and without the rules `next build` writes itself, in an application with `i18n` — those are
@@ -194,11 +247,16 @@ export interface LeftOut {
  * A data request the router turns into its page's (`shouldNormalizeNextData`, in an application with
  * a middleware) is handed the matchers and the rewrites as Next.js's own router has them hold for it
  * (`matchersOfData`, `rewritesOfData`).
+ *
+ * The router reads the last value alone of a cookie a request repeats, and passed the middleware over
+ * for one that another value of it asks for: a matcher's condition on such a cookie is read by
+ * `headers`, the request's own, ahead of it (`withCookiesRead`).
  */
 export function routingTables(
   store: Store,
   url: URL,
   { skipHeaderRules, skipMiddleware, skipRedirects = false }: LeftOut,
+  { cameAt, headers }: MatchedBy = {},
 ): RoutingTables {
   const { routing, config } = store.manifest;
   const ahead = withoutSome(routing.beforeMiddleware, {
@@ -207,10 +265,13 @@ export function routingTables(
     redirects: skipRedirects,
   });
   const page = routing.shouldNormalizeNextData ? dataPageUrl(store.manifest, url) : undefined;
+  const { middlewareMatchers } = routing;
+  const asked =
+    headers === undefined ? middlewareMatchers : withCookiesRead(middlewareMatchers, headers);
   const rewrites = page === undefined ? asWritten : rewritesOfData;
   return {
     beforeMiddleware: beforeMiddleware(ahead),
-    middlewareMatchers: skipMiddleware ? [] : matchersFor(routing.middlewareMatchers, page),
+    middlewareMatchers: skipMiddleware ? [] : matchersFor(asked, page, cameAt),
     beforeFiles: beforeFiles(rewrites(routing.beforeFiles)),
     afterFiles: afterFiles(rewrites(routing.afterFiles)),
     dynamicRoutes: casedRoutes(store.dynamicRoutes),

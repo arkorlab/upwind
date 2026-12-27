@@ -27,8 +27,11 @@ const TURBOPACK_ROOT = 'turbopack-root';
  * to rewrite there from 16.3, and in 16.2 is applied and leaves the chunk as it is.
  */
 const USE_CACHE_CROSS_REQUEST = 'use-cache-cross-request';
-/** The Workflow SDK's QuickJS engine, its WebAssembly shipped compiled (`patches/workflow-quickjs.ts`). */
-const WORKFLOW_QUICKJS = 'workflow-quickjs-wasm';
+/**
+ * The Workflow SDK's QuickJS engine, handed to it compiled where the SDK reads it from files, as it
+ * does from 5.12 (`patches/workflow-quickjs.ts`).
+ */
+const WORKFLOW_QUICKJS_MODULES = 'workflow-quickjs-modules';
 /**
  * The Turbopack WebAssembly loader, in the two shapes the range holds it: a module of its own from
  * 16.3, and the Turbopack runtime itself in 16.2 (`patches/wasm-loader.ts`).
@@ -65,13 +68,13 @@ export interface FixtureCoverage {
   readonly bundler?: 'webpack';
   /** A variant may copy another fixture before removing its project instrumentation hook. */
   readonly sourceFixture?: string;
+  /** Packages a variant is installed with at a version of its own, over the copied fixture's. */
+  readonly dependencies?: Readonly<Record<string, string>>;
   readonly removeOwnInstrumentation?: boolean;
   /** Replace proxy.go in a copied fixture to exercise an alternate static matcher declaration. */
   readonly goProxyFile?: string;
   /** A fixture may configure the built adapter with its own generic host hooks. */
   readonly adapterFile?: string;
-  /** What a variant installs other than its fixture's `package.json` asks for, by package. */
-  readonly dependencies?: Readonly<Record<string, string>>;
   /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
   readonly proofVersions?: readonly string[];
   /** The physical output in dependency records; omitted for the usual `.next/`. */
@@ -96,11 +99,6 @@ export function namesIn(expected: readonly Expected[]): string[] {
 
 const NEXT_GO_RC5 = '16.5.0-rc.5';
 const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
-const WORKFLOW_RUN = {
-  adapterFile: ADAPTER_FILE,
-  expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS],
-  chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS],
-} as const satisfies FixtureCoverage;
 
 export const FIXTURE_COVERAGE = {
   'next-webpack': {
@@ -195,7 +193,7 @@ export const FIXTURE_COVERAGE = {
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   // Every patch an application reaches without the Workflow SDK: this fixture exists to be the one
-  // build that reaches all of them. The SDK's own patch is `next-workflow`'s, below.
+  // build that reaches all of them. The SDK's own patch is `next-workflow-latest`'s, below.
   'next-minimal': {
     expected: [
       ...PACKAGE_PATCHES,
@@ -228,28 +226,26 @@ export const FIXTURE_COVERAGE = {
     expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [FETCH_CACHE_WAIT_UNTIL, GRAPH_MANIFESTS, TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
-  // The Workflow SDK, whose engine embeds its WebAssembly in a chunk of the flow route's: the one
-  // patch here that `next-minimal` cannot reach, and it fires in the workflow Function alone.
-  // `next-workflow-run`, below, has the releases that name its files in that chunk instead.
+  // The Workflow SDK, whose flow route is a Function of its own, and whose engine has WebAssembly in
+  // its code: neither is a patch's doing, and `workflowHolds` (`run.ts`) is what asks for both.
   'next-workflow': {
-    expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS],
+    expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [FETCH_CACHE_WAIT_UNTIL, GRAPH_MANIFESTS, TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  // The same application with the SDK as it is published today. The fixture pins a release that has
+  // the engine in its own code, and a later one moved it to files without anything here saying so:
+  // like a tag of Next.js, this is what a project installs now.
+  'next-workflow-latest': {
+    sourceFixture: 'next-workflow',
+    dependencies: { workflow: 'latest' },
+    expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS_MODULES],
     chunks: [
       FETCH_CACHE_WAIT_UNTIL,
       GRAPH_MANIFESTS,
       TURBOPACK_RUNTIME,
       TURBOPACK_ROOT,
-      WORKFLOW_QUICKJS,
+      WORKFLOW_QUICKJS_MODULES,
     ],
-  },
-  // A release of the SDK that names the files of its engine, and a run on it in workerd, from its
-  // start through a sleep and a hook to its end: whether the engine loads is what only a run says.
-  'next-workflow-run': WORKFLOW_RUN,
-  // The same with whatever release npm has as `latest`: the SDK has moved its engine once in a
-  // minor release, and every run on a release that does so again would fail.
-  'next-workflow-run-latest': {
-    ...WORKFLOW_RUN,
-    sourceFixture: 'next-workflow-run',
-    dependencies: { workflow: 'latest' },
   },
   // Two requests for one `"use cache"` entry in one isolate, the second while the first reads it,
   // against a cache host of the fixture's own: the Function is run in workerd, not only built.

@@ -74,8 +74,10 @@ const SECONDS_PER_DAY = 86_400;
  * of the run in hand, not for all of it.
  */
 const PROJECTION_SLICE_MS = 100;
-/** How often retention runs, where nothing has it come sooner (`retentionIntervalOf`). */
+/** How often retention runs, where no run left more than it lets go of at once (`nextRetentionAt`). */
 const RETENTION_INTERVAL_MS = 3_600_000;
+/** How long letting go of entries for their age alone takes to turn a full scope over: a day. */
+const TURNOVER_MS = 86_400_000;
 
 /** A setting that may be left out, or left empty in `.dev.vars`, which reads back as `''`. */
 const optionalKey = z
@@ -150,13 +152,9 @@ export interface ScopeLimits {
   readonly attemptsPerMinute: number;
   readonly bodyBytesPerScope: number;
   /**
-   * For a host that has the scope make room rather than refuse (`retention.ts`): past `most` bytes
-   * of bodies it lets go of the oldest entries made at runtime, until it holds `after`.
-   */
-  readonly keptBodyBytes?: { readonly most: number; readonly after: number } | undefined;
-  /**
-   * How many distinct tags the scope keeps a row for. A tag is remembered for good once it is
-   * invalidated, so an application that names a fresh one each time would grow the scope without end.
+   * How many distinct tags the scope keeps a row for. A tag has one from its first invalidation on, so
+   * an application that names a fresh one each time would grow the scope without end: past this many, a
+   * new one takes the place of the one invalidated the longest ago (`scope/tag-room.ts`).
    */
   readonly tagsPerScope: number;
   readonly maxArtifactBytes: number;
@@ -175,6 +173,11 @@ export interface ScopeLimits {
   readonly retainNoncurrentUnrecordedMs: number;
   readonly retainHistoryUnrecordedMs: number;
   readonly retentionIntervalMs: number;
+  /**
+   * How long a full scope takes to let go of as much as it may hold, where all that goes is its
+   * oldest entries (`scope/room.ts`).
+   */
+  readonly turnoverMs: number;
   readonly projectionSliceMs: number;
 }
 
@@ -195,6 +198,7 @@ export function limitsOf(vars: Vars): ScopeLimits {
     retainHistoryUnrecordedMs:
       vars.RETAIN_HISTORY_UNRECORDED_HOURS * SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND,
     retentionIntervalMs: RETENTION_INTERVAL_MS,
+    turnoverMs: TURNOVER_MS,
     projectionSliceMs: PROJECTION_SLICE_MS,
   };
 }

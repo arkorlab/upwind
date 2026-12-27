@@ -81,11 +81,11 @@ pnpm build
 | `packages/host/`, `deploy/`, `cache/`, `edge/`, `local/` | The edge, the runtime cache, deploying, and serving a build on one machine. Private: not published to npm yet                 |
 | `fixtures/`                                              | Apps built against every supported Next.js, one per feature — see [Examples](/docs/resources/examples#fixtures)               |
 | `examples/`                                              | Apps written to be read and run                                                                                               |
-| `web-site/`                                              | www.stayingupwind.com, including these docs                                                                                   |
+| `web-site/`                                              | [upwind.surf](https://upwind.surf), including these docs                                                                      |
 | `tools/`                                                 | The Next.js matrix, the deploy tests, the vocabulary check, the benchmark, and scripts CI runs                                |
 | `docs/`                                                  | Notes that belong to no one package, such as [Node.js 26](#nodejs-26)                                                         |
 
-`fixtures/`, `examples/` and `web-site/` are deliberately outside the pnpm workspace. The fixtures must be buildable with Next.js versions other than the workspace's one; the site depends on the **published** packages, so that what serves stayingupwind.com is a release. Each has its own install.
+`fixtures/`, `examples/` and `web-site/` are deliberately outside the pnpm workspace. The fixtures must be buildable with Next.js versions other than the workspace's one; the site depends on the **published** packages, so that what serves upwind.surf is a release. Each has its own install.
 
 ## Run the checks
 
@@ -155,6 +155,10 @@ The project would rather read a rough pull request than not see one:
 - **Breaking changes are allowed before 1.0**, including to the bundle. Say so in the description: hosts read these fields, and an honest release note is worth more than a compatibility shim.
 
 **Open an issue first** for a change to one of the three contracts with readers outside the repository — a field of the deployment bundle, the project manifest an edge reads, or the `x-arkor-*` protocol between an edge and a Function — so the shape can be agreed before you write it.
+
+### Your name on the community page
+
+When your pull request is merged, or a bug you reported is fixed, you are added to the [community page](https://upwind.surf/community): your name and picture as they are public on GitHub, and one line about what you did. If you would rather not be listed, feel free to say so in the pull request or the issue, or to reach out on [Discord](https://discord.gg/CvcmbJRmD7) at any time.
 
 ### Code style
 

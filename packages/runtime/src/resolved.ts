@@ -6,9 +6,10 @@ import { withoutPathPrefix, withPathPrefix } from '@stayingupwind/core/request';
 import { routedAt, routingI18n } from './locale-paths.ts';
 import { escapedNameOf, prerenderedName, withoutTrailingSlash } from './name-spellings.ts';
 import type { Resolved } from './outputs.ts';
-import { renderQuery, sameQuery, withRouteParameters } from './render-query.ts';
+import { handlerQuery, renderQuery, sameQuery, withRouteParameters } from './render-query.ts';
 import {
   appRouteParameters,
+  isReadOffPath,
   landedParameters,
   readsAsUnresolved,
   resolvedParams,
@@ -16,7 +17,7 @@ import {
   spelledParameters,
 } from './route-parameters.ts';
 import type { RenderParameters } from './serve.ts';
-import { answeringKind, hasGoRuntime, type Store } from './store.ts';
+import { answeringEntrypoint, answeringKind, hasGoRuntime, type Store } from './store.ts';
 
 /** What routing resolved a request to, and what the route's handler is handed of the request. */
 
@@ -50,40 +51,57 @@ function queryString(query: Record<string, string | string[]>): string {
  * App Router page: the path asked for comes with the query routing ended on, what the middleware
  * added and the route's parameters, which the handler takes from the query and leaves out of
  * `req.url` (`nxtP…`, `normalizeCdnUrl`) — "deployed proxies include query values added while
- * resolving rewrites in the URL passed to the function" (`middleware-rewrites`). A data request's
- * URL is the build's to name (`servePagesData`).
+ * resolving rewrites in the URL passed to the function" (`middleware-rewrites`). So does a route
+ * handler's or an API route's on the edge runtime for a rewrite of `next.config`, which Next.js's own
+ * server hands the query routing ended on (`runEdgeFunction`): told only what the client asked, one
+ * behind a rewrite that sets `?role=viewer` was told whatever `role` the client had written instead.
+ * A data request's URL is the build's to name (`servePagesData`).
  *
  * A member of a route the build closed resolves by its own name, which names no entrypoint: the
  * route it was built from does, and that is the page whose handler is asked. `named` is whether the
  * URL is to name the route's parameters: a catch-all with an escaped slash is handed over as
  * metadata, preserving its segment boundaries, which a prefixed query would override after decoding
- * and splitting them (`RouteModule.prepare`).
+ * and splitting them (`RouteModule.prepare`). Nor is one named of a path with a value spelled as its
+ * own placeholder, which the handler reads off the path or the metadata: Next.js takes the query's
+ * for parameters left unresolved, and puts each over the value it has — a catch-all's string over its
+ * array, whose page then failed to `join` it.
  */
 function handlerUrl(
   store: Store,
   route: string,
   { target, asked, named }: { target: Target; asked: Asked; named: boolean },
 ): string {
-  const targetQuery = named ? target.query : renderQuery(target.query);
-  const routed = `${target.pathname}${queryString(targetQuery)}`;
   const { url } = asked;
-  const kind = answeringKind(store, route);
-  if (
-    kind === undefined ||
-    url.pathname === target.pathname ||
-    isPagesDataRequestPath(store.manifest.config.basePath, url.pathname)
-  ) {
-    return routed;
+  const entrypoint = answeringEntrypoint(store, route);
+  if (entrypoint === undefined || isHandedTarget(store, target, url)) {
+    const query = named
+      ? handlerQuery(target.query, entrypoint?.runtime)
+      : renderQuery(target.query);
+    return `${target.pathname}${queryString(query)}`;
   }
+  const { kind, runtime } = entrypoint;
   const query = named
-    ? routeQuery(store, route, target, withoutTrailingSlash(target.pathname))
-    : targetQuery;
+    ? handlerQuery(routeQuery(store, route, target, withoutTrailingSlash(target.pathname)), runtime)
+    : renderQuery(target.query);
   if (asked.rewrite !== undefined) {
     const pathname =
       kind === 'pages' ? inLocaleOf(store, url.pathname, target.pathname) : url.pathname;
     return `${pathname}${queryString(query)}`;
   }
-  return `${url.pathname}${withRouteParameters(url.search, query)}`;
+  return runtime === 'edge' && (kind === 'app-route' || kind === 'pages-api')
+    ? `${url.pathname}${queryString(query)}`
+    : `${url.pathname}${withRouteParameters(url.search, query)}`;
+}
+
+/**
+ * Whether a handler is handed the path routing ended on: of a request nothing rewrote, and of one for
+ * a page's data. Its parameters are in it, where the path the client asked for holds none of them.
+ */
+function isHandedTarget(store: Store, target: Target, url: URL): boolean {
+  return (
+    url.pathname === target.pathname ||
+    isPagesDataRequestPath(store.manifest.config.basePath, url.pathname)
+  );
 }
 
 /**
@@ -125,15 +143,18 @@ function rewrittenParameters(
   }
   const pathname = withoutTrailingSlash(target.pathname);
   const params = kind === 'app-page' ? landedParameters(store, route, pathname) : undefined;
-  return params === undefined
-    ? { query: routeQuery(store, route, target, pathname), rewritten: true }
-    : { params, query, rewritten: true };
+  if (params !== undefined) {
+    return { params, query, rewritten: true };
+  }
+  // Next.js decodes a parameter named in this query as it does one in a URL's, whatever the runtime.
+  const named = handlerQuery(routeQuery(store, route, target, pathname), undefined);
+  return { query: named, rewritten: true };
 }
 
 /**
  * The path a route of one kind is routed by where nothing rewrites the request: the one asked for,
  * and for a page of the Pages Router in an application with `i18n`, that path behind its locale,
- * which the router leaves in front of no other route's (`readBack`, in `locale-names.ts`).
+ * which the router leaves in front of no other route's (`handedToRouter`, in `locale-routes.ts`).
  */
 function routedPathname(store: Store, kind: EntrypointKind, url: URL): string {
   const { i18n } = store.manifest.config;
@@ -221,7 +242,7 @@ export function resolvedOf(
   const url =
     apart !== undefined && answeringKind(store, page) === 'app-page'
       ? `${asked.url.pathname}${asked.url.search}`
-      : handlerUrl(store, page, { target, asked, named: apart?.params === undefined });
+      : handlerUrl(store, page, { target, asked, named: parameters?.params === undefined });
   return {
     route: page,
     pathname,
@@ -254,8 +275,8 @@ function withValuesEscaped(
 /**
  * The parameters and the query a render is handed apart from its URL, which cannot say them: a
  * catch-all's with a slash inside one of its values (`appRouteParameters`), what a rewrite came to
- * (`rewrittenParameters`), and for a resume a value spelled as its own placeholder
- * (`spelledParameters`).
+ * (`rewrittenParameters`), and a value spelled as its own placeholder (`spelledParameters`) — for a
+ * resume alone, where the handler reads it off the path it is handed.
  */
 function renderParametersOf(
   store: Store,
@@ -264,16 +285,21 @@ function renderParametersOf(
   asked: Asked,
 ): RenderParameters | undefined {
   const pathname = withoutTrailingSlash(target.pathname);
+  const query = renderQuery(target.query);
   const escaped = appRouteParameters(store, route, pathname);
   if (escaped !== undefined) {
-    return { params: escaped, query: renderQuery(target.query) };
-  }
-  const rewritten = rewrittenParameters(store, route, target, asked);
-  if (rewritten !== undefined) {
-    return rewritten;
+    return { params: escaped, query };
   }
   const spelled = spelledParameters(store, route, pathname);
-  return spelled === undefined
-    ? undefined
-    : { params: spelled, query: renderQuery(target.query), resumeOnly: true };
+  const rewritten = rewrittenParameters(store, route, target, asked);
+  if (rewritten !== undefined) {
+    return spelled !== undefined && rewritten.params === undefined
+      ? { params: spelled, query, rewritten: true }
+      : rewritten;
+  }
+  if (spelled === undefined) {
+    return undefined;
+  }
+  const isRead = isHandedTarget(store, target, asked.url) && isReadOffPath(spelled);
+  return { params: spelled, query, ...(isRead && { resumeOnly: true }) };
 }

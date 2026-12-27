@@ -44,7 +44,13 @@ export type WorkerBinding =
       readonly props?: Readonly<Record<string, unknown>>;
     }
   | { readonly type: 'kv_namespace'; readonly name: string; readonly namespace_id: string }
-  | { readonly type: 'r2_bucket'; readonly name: string; readonly bucket_name: string }
+  | {
+      readonly type: 'r2_bucket';
+      readonly name: string;
+      readonly bucket_name: string;
+      /** The jurisdiction the bucket was made in; absent for one made in none. */
+      readonly jurisdiction?: string;
+    }
   | { readonly type: 'd1'; readonly name: string; readonly database_id: string }
   | {
       readonly type: 'durable_object_namespace';

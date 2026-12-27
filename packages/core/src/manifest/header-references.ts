@@ -1,5 +1,9 @@
 import type { RouterReferences } from '../bundle/carried.ts';
-import { type ConditionCaptures, conditionCaptures } from '../request/conditions.ts';
+import {
+  type ConditionCaptures,
+  conditionCaptures,
+  type ConditionReading,
+} from '../request/conditions.ts';
 import { allowRecoveryScript } from '../request/csp.ts';
 import type { HeaderRule } from './schema.ts';
 
@@ -159,12 +163,13 @@ export function fillingOf(
   rule: HeaderRule,
   match: RegExpExecArray,
   references: RouterReferences | undefined,
-  request: { readonly url: URL; readonly headers: Headers },
+  request: { readonly url: URL; readonly headers: Headers; readonly reading: ConditionReading },
 ): Filling {
   const refers =
     rule.has !== undefined &&
     (refersToNames(rule.headers) || refersToNames(rule.documentHeaders ?? {}));
-  const captured = refers ? conditionCaptures(rule, request.url, request.headers) : NO_CAPTURES;
+  const { headers, reading, url } = request;
+  const captured = refers ? conditionCaptures(rule, url, headers, reading) : NO_CAPTURES;
   return { match, references, captured };
 }
 

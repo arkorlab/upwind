@@ -6,7 +6,7 @@
  * make every project that installs this package compile core's sources. What is here is the shape
  * of each export and nothing it is built from; `test/published-types.ts` and
  * `test/published-types-names.test.ts` hold it to the sources, so the two cannot drift apart.
- * `https://www.stayingupwind.com/docs/reference/adapter` describes every option.
+ * `https://upwind.surf/docs/reference/adapter` describes every option.
  */
 
 import type { NextAdapter } from 'next';
@@ -55,6 +55,9 @@ export interface DeployConfig {
 
 /** A resource already on the account that every Function is bound to; a deploy never changes it. */
 type ResourceBinding =
+  | { type: 'kv'; id: string }
+  | { type: 'r2'; bucket: string; jurisdiction?: string | undefined }
+  | { type: 'd1'; id: string }
   | { type: 'hyperdrive'; id: string }
   | { type: 'service'; service: string; entrypoint?: string | undefined }
   // eslint-disable-next-line unicorn/no-keyword-prefix -- Cloudflare's and Wrangler's own name for it.

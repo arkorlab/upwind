@@ -31,18 +31,21 @@ import type { Agent } from '../agent-links.ts';
 /** The landing page's sections, top to bottom: the order a reader meets them in. */
 export const LANDING_SECTIONS = [
   'hero',
-  'agent',
-  'bundle',
-  'dev',
-  'serves',
-  'packages',
-  'status',
+  'why',
+  'proof',
+  'agents',
+  'supported',
+  'commands',
+  'faq',
+  'open',
+  'start',
 ] as const;
 export type LandingSection = (typeof LANDING_SECTIONS)[number];
 
 /** What a reader of the landing page hands an agent, in the order they are offered. */
 export const AGENT_GOALS = [
   'try_app',
+  'check_app',
   'keep_vercel',
   'opennext',
   'cache_components',
@@ -56,6 +59,9 @@ export type LinkPlacement =
   | LandingSection
   | 'header'
   | 'footer'
+  | 'community_top'
+  | 'community_people'
+  | 'community_join'
   | 'not_found'
   | 'docs_header'
   | 'docs_footer'
@@ -73,24 +79,33 @@ export type LinkPlacement =
 export type OutboundTarget =
   | 'github_repository'
   | 'github_issues'
+  | 'github_pull_requests'
   | 'github_contributing'
   | 'github_license'
   | 'github_source'
   | 'github_edit'
+  | 'github_profile'
   | 'github_other'
   | 'npm_package'
   | 'npm_other'
+  | 'discord'
   | 'claude'
   | 'chatgpt'
   | 'other';
+
+/** The runs whose results the landing page shows, by what they came to (`scripts/example-report.mjs`). */
+export type ExampleName = 'success' | 'failure' | 'stopped';
+
+/** Where on the landing page a prompt or a command was taken from. */
+export type PromptSource = 'hero' | 'agents' | 'example_report';
 
 export interface AnalyticsEvents {
   /**
    * A landing-page section was reached: it, or a section below it, crossed the middle of the
    * window or was half on screen. Once per section per page view, always top to bottom, so a funnel
-   * of them in order shows where readers stop.
+   * of all of them in order shows where readers stop.
    */
-  'landing:section_view': {
+  'landing:section_view_v2': {
     readonly section_name: LandingSection;
     /** 1-based, top to bottom. */
     readonly section_index: number;
@@ -98,18 +113,19 @@ export interface AnalyticsEvents {
   };
   /** The `pnpm create upwind` command was copied: the landing page's activation step. */
   'landing:create_command_copy': Readonly<Record<string, never>>;
-  /** A goal was chosen for the prompt. The one that is chosen as the page opens sends nothing. */
-  'landing:agent_goal_click': {
-    readonly goal_name: AgentGoal;
-  };
   /** The prompt for a goal was copied, by its button. Never the prompt, nor the repository in it. */
   'landing:agent_prompt_copy': {
     readonly goal_name: AgentGoal;
+    readonly prompt_source: PromptSource;
+    /** From the example report: which app's was open. */
+    readonly example_name?: ExampleName;
     readonly is_success: boolean;
   };
   /** The command that checks an app without an agent was copied, by its button. */
   'landing:agent_command_copy': {
     readonly goal_name: AgentGoal;
+    /** The check panel's commands say so; the command further down the page does not. */
+    readonly prompt_source?: PromptSource;
     readonly is_success: boolean;
   };
   /**
@@ -117,6 +133,38 @@ export interface AnalyticsEvents {
    * more: nothing tells this site whether an app opened, or whether the prompt was sent. The link
    * itself holds the prompt, and is not sent; `site:outbound_link_click` leaves these links alone.
    */
+  /** The first screen's prompt was opened to be read. Once a page view. */
+  'landing:prompt_view': {
+    readonly prompt_source: PromptSource;
+  };
+  /** The example results were opened. */
+  'landing:example_report_view': {
+    readonly example_name: ExampleName;
+  };
+  /** Another example was chosen in it. */
+  'landing:example_report_select': {
+    readonly example_name: ExampleName;
+  };
+  /** What it changed, what it did not test, or the CLI's whole answer, was opened. */
+  'landing:example_report_detail_view': {
+    readonly example_name: ExampleName;
+    readonly detail_name: 'changes' | 'unverified' | 'cli_output';
+  };
+  /** A goal was chosen in the list of prompts: which jobs readers come with. */
+  'landing:agent_goal_select': {
+    readonly goal_name: AgentGoal;
+  };
+  /** A question on the landing page was opened or closed. `question_id` is one of the fixed ids. */
+  'landing:faq_toggle': {
+    readonly question_id: string;
+    readonly is_open: boolean;
+  };
+  /** The check panel was switched between the prompt and the commands, on either page it is on. */
+  'site:check_mode_switch': {
+    /** `inspect` is the command that only reads. */
+    readonly check_mode: 'prompt' | 'cli' | 'inspect';
+    readonly check_surface: 'landing' | 'docs';
+  };
   'site:agent_link_click': {
     readonly agent_name: Agent;
     readonly link_placement: LinkPlacement;
@@ -126,7 +174,7 @@ export interface AnalyticsEvents {
     readonly prompt_title?: string;
   };
   /**
-   * A link that leaves this site was followed — to GitHub, to npm, to an assistant. The site's
+   * A link that leaves this site was followed — to GitHub, to Discord, to npm, to an assistant. The site's
    * conversion goal: what a reader does once the page has done its work.
    */
   'site:outbound_link_click': {
@@ -211,6 +259,12 @@ export interface AnalyticsEvents {
   /** A prompt card's prompt was copied, to paste into a coding agent. */
   'docs:prompt_copy': {
     readonly prompt_title: string;
+    readonly is_success: boolean;
+  };
+  /** The form for a question about a client's project came on screen. */
+  'docs:client_question_view': Readonly<Record<string, never>>;
+  /** A question was sent from that form, and whether the server said it was received. */
+  'docs:client_question_send': {
     readonly is_success: boolean;
   };
   /** A heading's link was copied. */

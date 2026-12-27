@@ -223,6 +223,13 @@ function fileHeaderObjects(manifest: ProjectManifest): number {
   return objects;
 }
 
+/** What a manifest says of its application's locales: the record, its lists, and what they hold. */
+function localeObjects({ localeRouting }: ProjectManifest): number {
+  return localeRouting === undefined
+    ? 0
+    : 1 + listObjects(localeRouting.locales) + listObjects(localeRouting.domains);
+}
+
 /**
  * The files and pathnames a manifest lists, and the objects of its rules. A pathname found
  * to be of a gated route (`gatedPathnames`) is charged as an entry of its own: unlike one a split
@@ -264,7 +271,8 @@ function manifestObjects(manifest: ProjectManifest, exactPathCount: number): num
     ruleObjects(manifest.dynamicRoutes) +
     ruleObjects(manifest.reservedRoutes) +
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
-    ruleObjects(manifest.middleware?.matchers)
+    ruleObjects(manifest.middleware?.matchers) +
+    localeObjects(manifest)
   );
 }
 

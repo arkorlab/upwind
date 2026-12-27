@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Plugin } from 'rolldown';
 
 import { buildPaths } from '../build-paths.ts';
+import { jsLiteral } from '../codegen.ts';
 import { arkorWasmGlobal, type WasmCollector } from '../wasm.ts';
 import {
   isStubbedModule,
@@ -90,6 +91,16 @@ function stubModule(id: string): { code: string; moduleType: 'js' } {
   return { code: stubSourceFor(id.slice(STUB_ID_PREFIX.length)), moduleType: 'js' };
 }
 
+/** A file right under Next.js's `dist/server`, of its CommonJS build or its ES module one. */
+const NEXT_SERVER_FILE = /[/\\]next[/\\]dist[/\\](?:esm[/\\])?server[/\\][^/\\]+$/u;
+
+/** What Next.js's server imports by a path of its own, under the name it has outside the package. */
+function publishedName(source: string, importer: string | undefined): string {
+  return importer !== undefined && source.startsWith('./') && NEXT_SERVER_FILE.test(importer)
+    ? `next/dist/server/${source.slice(2)}`
+    : source;
+}
+
 /**
  * Module-loader hooks have nothing to hook in a Function, and resolve to an empty module; an
  * optional module of a feature the platform does not run resolves to one that says so; a module
@@ -108,14 +119,15 @@ export function stubPlugin(
     name: 'arkor-stubs',
     resolveId: {
       filter: {
-        id: /^(?:require|import)-in-the-middle|^critters$|compiled\/(?:raw-body|ws|jsonwebtoken|fast-jwt)$|^(?:node:)?(?:module|process|vm)$/u,
+        id: /^(?:require|import)-in-the-middle|^critters$|compiled\/(?:raw-body|ws|jsonwebtoken|fast-jwt)$|\/fast-response\.external(?:\.js)?$|^(?:node:)?(?:module|process|vm)$/u,
       },
-      handler(source, importer) {
+      handler(imported, importer) {
         // What a stub requires is the module it stands in front of: the `node:module` stub's own
         // require of `node:module` is workerd's, not the stub again.
         if (importer?.startsWith(STUB_ID_PREFIX) === true) {
           return null;
         }
+        const source = publishedName(imported, importer);
         if (
           !isStubbedModule(source) &&
           !(workflowFunction && isWorkflowVmImport(source, importer)) &&
@@ -169,6 +181,39 @@ export function externalsPlugin(
         onExternal(source, importer);
       }
       return null;
+    },
+  };
+}
+
+const WORKERS_MODULE = /^cloudflare:/u;
+const WORKERS_MODULE_PREFIX = '\0arkor-workers-module:';
+
+/**
+ * A module of Workers itself (`cloudflare:sockets`) that a package imports, in a bundle that is
+ * CommonJS. `require` answers it with `undefined` there, at the compatibility date a Function is
+ * built for: none has a default export, and that is what `require` gives. postgres.js 4 could make
+ * no socket: "Cannot read properties of undefined (reading 'connect')". It is asked of `process`,
+ * which has the module; an `import()` is as good, and left as it is.
+ */
+export function workersModulesPlugin(
+  onExternal: (specifier: string, importer: string | undefined) => void,
+): Plugin {
+  return {
+    name: 'arkor-workers-modules',
+    resolveId: {
+      filter: { id: WORKERS_MODULE },
+      handler(source, importer, { kind }) {
+        if (kind === 'dynamic-import') return null;
+        onExternal(source, importer);
+        return WORKERS_MODULE_PREFIX + source;
+      },
+    },
+    load: {
+      filter: { id: new RegExp(`^${WORKERS_MODULE_PREFIX}`, 'u') },
+      handler(id) {
+        const specifier = jsLiteral(id.slice(WORKERS_MODULE_PREFIX.length));
+        return `module.exports = process.getBuiltinModule(${specifier});`;
+      },
     },
   };
 }

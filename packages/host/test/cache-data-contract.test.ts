@@ -1,5 +1,4 @@
 import {
-  MAX_TAG_CHARACTERS_PER_VALUE,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_CALL,
   MAX_TAGS_PER_ENTRY,
@@ -27,6 +26,8 @@ import {
   tagsDeltaResponseSchema,
   tagsGetResponseSchema,
 } from '../src/cache/gateway-contract.ts';
+
+const REVALIDATED = { source: 'app-worker', api: 'revalidateTag' } as const;
 
 /** An entry's metadata: a `use cache` entry's under the handler that made it, a fetch entry's under none. */
 function entry(kind: 'data:fetch' | 'data:use-cache', count: number) {
@@ -65,21 +66,6 @@ describe('data-cache tag bounds', () => {
     expect(
       dataGetResponseSchema.safeParse({ ...read, entry: entry(kind, limit + 1) }).success,
     ).toBe(false);
-  });
-
-  /**
-   * Every tag of one call at the 256 characters Next.js takes, in characters it encodes as nine:
-   * what a `fetch` tagged in Japanese carries at the most.
-   */
-  it('takes the tags of one call as long as Next.js encodes them, and no more characters', () => {
-    const encoded = encodeURIComponent('記'.repeat(256));
-    const tags = Array.from({ length: MAX_TAGS_PER_FETCH }, () => encoded);
-    const write = { key: 'key', entry: { ...entry('data:fetch', 0), tags }, valueBase64: '' };
-    const wider = { ...entry('data:use-cache', 0), tags: [...tags, 'x'] };
-
-    expect(tags.join('')).toHaveLength(MAX_TAG_CHARACTERS_PER_VALUE);
-    expect(dataSetRequestSchema.safeParse(write).success).toBe(true);
-    expect(dataSetRequestSchema.safeParse({ ...write, entry: wider }).success).toBe(false);
   });
 });
 
@@ -410,7 +396,36 @@ describe("a tag's record in a delta or a tag read", () => {
   });
 });
 
-const REVALIDATED = { source: 'app-worker', api: 'revalidateTag' } as const;
+/** Every call that names a tag, and whether it may name this one. */
+const NAMING = [
+  {
+    call: 'a data write',
+    takes: (tag: string) => {
+      const metadata = { ...entry('data:fetch', 0), tags: [tag] };
+      return dataSetRequestSchema.safeParse({ key: 'key', entry: metadata, valueBase64: '' });
+    },
+  },
+  {
+    call: 'an invalidation',
+    takes: (tag: string) =>
+      invalidateRequestSchema.safeParse({ tags: [{ value: tag }], cause: REVALIDATED }),
+  },
+  {
+    call: 'a tag read',
+    takes: (tag: string) => tagsGetResponseSchema.safeParse({ tags: [tagRecord(tag)] }),
+  },
+  { call: 'the delta', takes: (tag: string) => tagDeltaEntrySchema.safeParse(tagRecord(tag)) },
+] as const;
+
+/** As Next.js counts it (`validateTags`): an emoji is two UTF-16 units, and one code point. */
+describe("a tag's length", () => {
+  it.each(NAMING)('is counted in UTF-16 units by $call', ({ takes }) => {
+    const longest = '😀'.repeat(MAX_TAG_LENGTH / '😀'.length);
+
+    expect(takes(longest).success).toBe(true);
+    expect(takes(`${longest}😀`).success).toBe(false);
+  });
+});
 
 /** An invalidation of one tag, stale for `expire` seconds. */
 function invalidationOf(expire: number) {

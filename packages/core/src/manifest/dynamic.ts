@@ -6,7 +6,7 @@ import {
   patternOf,
   routeFlagsOf,
 } from '../request/compiled-patterns.ts';
-import { conditionsHold } from '../request/conditions.ts';
+import { conditionReadingOf, conditionsHold } from '../request/conditions.ts';
 import { rulePathname, rulePathnamesOf } from '../request/locale-routing.ts';
 import { execWithin, testWithin } from '../request/pattern-budget.ts';
 import { requiresLiteral } from '../request/required-literal.ts';
@@ -158,12 +158,14 @@ function routedPatterns(manifest: Routed, url: URL, headers: Headers): RoutePatt
     return undefined;
   }
   const table = dynamicRouteTable(manifest.dynamicRoutes, routeFlagsOf(manifest));
+  const reading = conditionReadingOf(manifest);
   const { pathname } = url;
   const spelled = pathname.toLowerCase();
   const data = DATA_ROUTE_MARKERS.some((marker) => spelled.includes(marker));
   return (data ? table.all : table.pages).find(
     // A pattern that matches but whose conditions fail is passed over, as Next.js passes it over.
-    ({ routed }) => patternMatches(routed, pathname) && conditionsHold(routed.rule, url, headers),
+    ({ routed }) =>
+      patternMatches(routed, pathname) && conditionsHold(routed.rule, url, headers, reading),
   );
 }
 
@@ -348,12 +350,12 @@ export type { ConfiguredHeaders, RequestHeaderRules } from './configured-headers
 export { pathIsReserved } from './reserved.ts';
 
 /**
- * The rules that set headers, how the router fills them in, and what says which path it matches
- * them on.
+ * The rules that set headers, how the router reads their conditions and fills them in, and what says
+ * which path it matches them on.
  */
 export type HeaderRules = Pick<
   ProjectManifest,
-  'headerRules' | 'localeRouting' | 'routerReferences'
+  'headerRules' | 'localeRouting' | 'routerReferences' | 'routesAsWritten'
 >;
 
 function configuredHeaders(
@@ -364,18 +366,19 @@ function configuredHeaders(
 ): ConfiguredHeaders {
   const rules = manifest.headerRules ?? NO_HEADER_RULES;
   const pathnames = rulePathnamesOf(manifest.localeRouting, url);
+  const reading = conditionReadingOf(manifest);
   const all = gathered();
   const ahead = everyRulePhased(rules) ? gathered() : undefined;
   for (const compiled of compiledRules(rules, 'i')) {
     const { rule } = compiled;
     const match = patternMatch(compiled, rulePathname(rule, pathnames));
-    if (match === null || !conditionsHold(rule, url, headers)) {
+    if (match === null || !conditionsHold(rule, url, headers, reading)) {
       continue;
     }
     const conditioned = rule.has !== undefined || rule.missing !== undefined;
     const set = forDocument ? (rule.documentHeaders ?? rule.headers) : rule.headers;
     const recoverySources = forDocument ? rule.documentRecoverySources : undefined;
-    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
+    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers, reading });
     const forms = ahead !== undefined && rule.phase === 'beforeMiddleware' ? [all, ahead] : [all];
     for (const form of forms) {
       form.conditioned ||= conditioned;
@@ -412,6 +415,7 @@ export function requestHeaderRulesFor(
 ): RequestHeaderRules {
   const rules = manifest.headerRules ?? NO_HEADER_RULES;
   const pathnames = rulePathnamesOf(manifest.localeRouting, url);
+  const reading = conditionReadingOf(manifest);
   const response = gathered();
   const document = gathered();
   const phased = everyRulePhased(rules);
@@ -419,11 +423,11 @@ export function requestHeaderRulesFor(
   for (const compiled of compiledRules(rules, 'i')) {
     const { rule } = compiled;
     const match = patternMatch(compiled, rulePathname(rule, pathnames));
-    if (match === null || !conditionsHold(rule, url, headers)) {
+    if (match === null || !conditionsHold(rule, url, headers, reading)) {
       continue;
     }
     const conditioned = rule.has !== undefined || rule.missing !== undefined;
-    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers });
+    const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers, reading });
     const forms =
       ahead !== undefined && rule.phase === 'beforeMiddleware'
         ? [{ response, document }, ahead]

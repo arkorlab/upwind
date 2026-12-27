@@ -1,4 +1,5 @@
-import { requestSpelling } from './pages-data-prefix.ts';
+import { decodedPath, requestSpelling } from './pages-data-prefix.ts';
+import { withoutTrailingSlash } from './trailing-slash.ts';
 
 /**
  * The name Next.js gives what it builds, read off the path a request asks by: one reading for the
@@ -37,6 +38,21 @@ export function builtNameOf(path: string): string | undefined {
   }
 }
 
+/**
+ * Every name a deployment's router may read `path` as: as it is written, decoded whole, and as the
+ * name Next.js builds a member under (`builtNameOf`), each with and without the one slash it may end
+ * in. Not which of them it does read it as, which depends on what the names are of, and on which
+ * version of the runtime reads them: what may not be got wrong is asked of them all.
+ */
+export function readingsOfPath(path: string): string[] {
+  const read = path.includes('%') ? [path, decodedPath(path), builtNameOf(path)] : [path];
+  return [
+    ...new Set(
+      read.flatMap((name) => (name === undefined ? [] : [name, withoutTrailingSlash(name)])),
+    ),
+  ];
+}
+
 /** What a URL keeps in a path set on it, and reads otherwise in one: a `%` of no escape, and a `\`. */
 const READ_OTHERWISE = /%(?![\da-f]{2})|\\/giu;
 
@@ -48,6 +64,24 @@ const READ_OTHERWISE = /%(?![\da-f]{2})|\\/giu;
  */
 export function pagePathOf(name: string): string {
   return requestSpelling(name.replaceAll(READ_OTHERWISE, (found) => encodeURIComponent(found)));
+}
+
+/** An escape of a byte, whose hex a URL keeps in the case it was written in. */
+const ESCAPED_BYTE = /%[\da-f]{2}/giu;
+
+/**
+ * Whether a path is the one a page of its own is asked for by (`pagePathOf`), the hex of its escapes
+ * in either case. A URL keeps a link as it was written, and some encoders write small letters (.NET's
+ * `HttpUtility.UrlEncode`): `/%e8%a8%98%e4%ba%8b` is a link to `/記事`, and answered 404 it broke one
+ * that had always led there. A matcher and a rule of `next.config` hold for either.
+ */
+export function isPagePath(pathname: string, name: string): boolean {
+  const path = pagePathOf(name);
+  return (
+    path === pathname ||
+    (path.includes('%') &&
+      path === pathname.replaceAll(ESCAPED_BYTE, (escaped) => escaped.toUpperCase()))
+  );
 }
 
 /** What a URL keeps in a path as it is written and `encodeURIComponent` escapes. */

@@ -34,6 +34,8 @@ const FILE_SYSTEM = `export function readFileSync(file) {
 }`;
 
 const STUBS: Readonly<Record<string, string>> = {
+  // What a Function that carries no WebAssembly has.
+  './wasm.mjs': 'export {};',
   'node:fs': FILE_SYSTEM,
   'cloudflare:workers': 'export const env = {};',
   'cloudflare:node':
@@ -59,7 +61,6 @@ async function emit(dir: string, kind: string): Promise<{ file: string; code: st
     workflowSdk: false,
     modules: { app: 'app.cjs', edge: 'edge.cjs' },
     edge: false,
-    wasm: false,
     cacheHostModule: undefined,
   });
   return { file, code: await readFile(file, 'utf8') };
@@ -95,6 +96,7 @@ async function workerFor(file: string): Promise<MiddlewareWorker> {
     TextDecoder,
     AbortController,
     AbortSignal,
+    EventTarget,
     fetch,
     crypto,
     performance,

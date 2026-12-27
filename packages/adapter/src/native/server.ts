@@ -34,6 +34,7 @@ import { drainNativeWork } from './drain.ts';
 import { nativeOrigin, nativeRequest, writeNativeResponse } from './http.ts';
 import { keepAliveTimeoutOf, listeningOn } from './listening.ts';
 import { onStop } from './signals.ts';
+import { logUncaughtErrors } from './uncaught.ts';
 
 const SHUTDOWN_MS = 30_000;
 const DEFAULT_PORT = 3000;
@@ -268,6 +269,8 @@ async function main(): Promise<void> {
         const address = server.address();
         if (address !== null && typeof address !== 'string')
           listening = listeningOn(address, process.env, origin);
+        // Not ahead of this: what fails a server that is still starting has to end it.
+        logUncaughtErrors();
         resolve();
       });
     });

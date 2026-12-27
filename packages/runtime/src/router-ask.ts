@@ -1,10 +1,8 @@
 import type { ResolveRoutesParams, ResolveRoutesResult } from '@next/routing';
-import { urlAt } from '@stayingupwind/core/request';
 
-import { namesFor, readBack } from './locale-names.ts';
-import { routedAt, routingI18n } from './locale-paths.ts';
-import { casedRoutes, type LeftOut, routingTables } from './routing-tables.ts';
-import { pathnamesFor } from './routing.ts';
+import { handedToRouter } from './locale-routes.ts';
+import { type LeftOut, type RoutingTables, routingTables } from './routing-tables.ts';
+import { landedOnPage, pathnamesFor } from './routing.ts';
 import type { Store } from './store.ts';
 
 /** What `@next/routing` is asked about a request's path, and how its answer is read. */
@@ -14,6 +12,8 @@ export interface AskedOfRouter extends LeftOut {
   readonly url: URL;
   /** The URL the client asked by, where a middleware the edge ran rewrote the request to `url`. */
   readonly askedBy?: URL | undefined;
+  /** The request's headers, where the middleware may be asked: its matchers read them. */
+  readonly headers?: Headers | undefined;
 }
 
 /** How the middleware routing invokes is asked, where that is not at the URL the router has. */
@@ -36,56 +36,34 @@ export interface RouterAsk {
 
 /**
  * What the router is handed for a request: its URL, the names it resolves exactly and the build's
- * tables. In an application with `i18n`, the URL behind the locale Next.js routes it under
- * (`routedAt`), and the names and the dynamic routes for that path (`namesFor`), which a middleware's
- * rewrite may change: the router reads both as it goes, the names by the array and the routes by the
- * object it was handed.
+ * tables. In an application with `i18n`, the URL behind the locale Next.js routes it under, and the
+ * names and the dynamic routes for wherever routing has the request by then (`handedToRouter`).
  */
 export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
   const { buildId, config } = store.manifest;
-  const { basePath, i18n } = config;
-  const { askedBy, url } = asked;
-  if (i18n === null || i18n === undefined) {
-    const routes = routingTables(store, url, asked);
+  const { basePath, i18n: configured } = config;
+  const { askedBy, headers, url } = asked;
+  if (configured === null || configured === undefined) {
+    const routes = routingTables(store, url, asked, { headers });
     return {
       handed: { url, buildId, basePath, pathnames: pathnamesFor(store, url), routes },
-      readBack: (routed) => routed,
+      readBack: (routed) => landedOnPage(store, routed),
     };
   }
-  const locales = routingI18n(i18n);
-  const client = askedBy ?? url;
-  const { locale } = routedAt(store, locales, client);
-  const begin = (from: URL, rewritten: boolean) => {
-    const { pathname } = from;
-    const at = { ...routedAt(store, locales, from, rewritten ? locale : undefined), pathname };
-    const named = { asked: client.pathname, pathname, rewritten };
-    return { at, names: namesFor(store, i18n, at, named) };
-  };
-  let { at, names } = begin(url, askedBy !== undefined);
-  const routes = {
-    ...routingTables(store, at.url, asked),
-    dynamicRoutes: casedRoutes(names.dynamicRoutes),
-  };
-  // The request's own, where a middleware may have the names of another path put in it.
-  const pathnames =
-    routes.middlewareMatchers?.length === 0 ? names.pathnames : [...names.pathnames];
+  const tables = (at: URL): RoutingTables =>
+    routingTables(store, at, asked, { cameAt: url, headers });
+  const { i18n, rewrittenTo, settled, ...handed } = handedToRouter(store, configured, {
+    askedBy,
+    tables,
+    url,
+  });
   return {
-    handed: { url: at.url, buildId, basePath, i18n: locales, pathnames, routes },
+    handed: { ...handed, buildId, basePath, ...(i18n !== undefined && { i18n }) },
     middleware: {
-      invokedAt: at.url.pathname,
+      invokedAt: handed.url.pathname,
       asked: url,
-      rewritten: (to) => {
-        if (to.origin !== url.origin) {
-          return to;
-        }
-        ({ at, names } = begin(to, true));
-        pathnames.length = 0;
-        for (const name of names.pathnames) pathnames.push(name);
-        routes.dynamicRoutes = casedRoutes(names.dynamicRoutes);
-        // The locale as well, which the router puts there only as it begins.
-        return urlAt(to, at.url.pathname);
-      },
+      rewritten: (to) => (to.origin === url.origin ? rewrittenTo(to) : to),
     },
-    readBack: (routed) => readBack(store, names, at, routed),
+    readBack: settled,
   };
 }

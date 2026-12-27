@@ -1,84 +1,105 @@
-import type { ScopeLimits } from '../env.ts';
 import type { ScopeRow } from './rows.ts';
 import { type Refusal, refuse } from './state.ts';
+import type { TxInput } from './tx.ts';
+import { wantRoom } from './wanted-room.ts';
 
 /**
- * Per-scope ceilings: a deployment's regenerations are counted per minute, its entries and the
- * bytes it holds against fixed totals, so that one deployment's use cannot crowd out another's on
- * the shared storage and gateway.
+ * Per-scope ceilings: a deployment's renders are counted per minute, its entries and the bytes it
+ * holds against fixed totals, so that one deployment's use cannot crowd out another's on the shared
+ * storage and gateway.
+ *
+ * Anyone who can name a path can have it rendered, so a scope can be filled by whoever cares to.
+ * What the scope has held before is told apart from what it never has (`heldBefore`), here and in
+ * the minute's count: a page people read is not to wait behind paths made up a moment ago. What
+ * makes room again in a scope that is full is `room.ts`.
  */
 
 const MILLISECONDS_PER_MINUTE = 60_000;
-/** How much of a limit a scope holds before retention comes sooner to make room (`pressed`). */
-const PRESSED_SHARE = 0.9;
 /**
- * How often retention comes then: sooner than the regenerations a minute may bring fill what is
- * left, and no oftener, as each time it looks through all the scope holds.
+ * The part of a total kept past it for what the scope has held before: a sixteenth. An entry let go
+ * of to make room is rendered again at its next request and comes back here, however many new paths
+ * wait for the places that come free.
  */
-const PRESSED_INTERVAL_MS = 300_000;
-/** And in a scope past what it keeps: the disk it is on fills until the oldest entries are gone. */
-const ROOM_INTERVAL_MS = 1000;
+const RETURNING_PART = 16;
+
+/** The table a minute's renders are counted in: those of an entry held before, and first ones. */
+const WINDOWS = { returning: 'regeneration_windows', first: 'quota_windows' } as const;
+
+/** One render's place in the minute's count, by whether the scope has held the entry before. */
+export interface AttemptSlot {
+  readonly limit: number;
+  readonly returning: boolean;
+}
 
 /** What a scope at one of its limits answers, with the limit: the Function's log repeats it. */
 export function overQuota(what: 'bytes' | 'entries' | 'tags', limit: number): Refusal {
   return refuse('quota_exceeded', `the scope holds as many ${what} as it may: ${limit}`);
 }
 
-/** What a scope answers that has started all the regenerations it may this minute. */
-export function overAttempts(limit: number): Refusal {
+/** What a scope answers that has started all the renders of a kind it may this minute. */
+export function overAttempts({ limit, returning }: AttemptSlot): Refusal {
+  const renders = returning ? 'regenerations' : 'first renders';
   return refuse(
     'quota_exceeded',
-    `the scope has started as many regenerations this minute as it may: ${limit}`,
+    `the scope has started as many ${renders} this minute as it may: ${limit}`,
   );
-}
-
-/** Whether the scope holds more than it keeps, where the host has it make room (`keptBodyBytes`). */
-function pastKept(scope: Pick<ScopeRow, 'body_bytes'>, limits: ScopeLimits): boolean {
-  return limits.keptBodyBytes !== undefined && scope.body_bytes > limits.keptBodyBytes.most;
-}
-
-/** Whether the scope nears a limit it would refuse at, or is past what it makes room from. */
-export function pressed(
-  scope: Pick<ScopeRow, 'body_bytes' | 'entry_count'>,
-  limits: ScopeLimits,
-): boolean {
-  return (
-    scope.entry_count >= limits.entriesPerScope * PRESSED_SHARE ||
-    scope.body_bytes >= limits.bodyBytesPerScope * PRESSED_SHARE ||
-    pastKept(scope, limits)
-  );
-}
-
-/**
- * How often the scope's retention runs. Sooner in one that nears a limit: what has expired there or
- * was superseded has to be gone before anything is refused for want of its room, and an hourly run
- * left a full scope refusing for the rest of its hour.
- */
-export function retentionIntervalOf(scope: ScopeRow | undefined, limits: ScopeLimits): number {
-  if (scope === undefined || !pressed(scope, limits)) return limits.retentionIntervalMs;
-  const sooner = pastKept(scope, limits) ? ROOM_INTERVAL_MS : PRESSED_INTERVAL_MS;
-  return Math.min(sooner, limits.retentionIntervalMs);
 }
 
 function windowStart(now: number): number {
   return Math.floor(now / MILLISECONDS_PER_MINUTE) * MILLISECONDS_PER_MINUTE;
 }
 
-/** Take one regeneration slot in the current minute, or say the minute is full. */
-export function takeAttemptSlot(sql: SqlStorage, now: number, limit: number): boolean {
+/**
+ * Whether the scope has published a generation of the entry, as long as its history is kept: said
+ * by the generation's row, which stays behind for that long after the entry has gone.
+ */
+export function heldBefore(sql: SqlStorage, entryId: string): boolean {
+  return (
+    sql.exec(`SELECT 1 FROM generations WHERE entry_id = ? LIMIT 1`, entryId).toArray().length > 0
+  );
+}
+
+/** How far a total goes for what the scope has held before: past it, by its part. */
+export function returningCeiling(total: number): number {
+  return total + Math.floor(total / RETURNING_PART);
+}
+
+/**
+ * Whether there is a place for an entry the scope does not hold; where there is none, one is noted
+ * for the run that makes room (`wantRoom`).
+ */
+export function entryFits(
+  { sql, limits }: Pick<TxInput, 'sql' | 'limits'>,
+  scope: ScopeRow,
+  returning: boolean,
+): boolean {
+  const total = limits.entriesPerScope;
+  if (scope.entry_count < (returning ? returningCeiling(total) : total)) return true;
+  wantRoom(sql, { entries: true });
+  return false;
+}
+
+/**
+ * Take one render's slot in the current minute, or say the minute is full. First renders and those
+ * of what was held before are counted apart, each up to `limit`: counted together, requests for
+ * paths nobody has asked for would leave no slot to refresh the pages people read.
+ */
+export function takeAttemptSlot(
+  sql: SqlStorage,
+  now: number,
+  { limit, returning }: AttemptSlot,
+): boolean {
+  const table = returning ? WINDOWS.returning : WINDOWS.first;
   const start = windowStart(now);
   const used =
     sql
-      .exec<{ attempts: number }>(
-        `SELECT attempts FROM quota_windows WHERE window_start = ?`,
-        start,
-      )
+      .exec<{ attempts: number }>(`SELECT attempts FROM ${table} WHERE window_start = ?`, start)
       .toArray()[0]?.attempts ?? 0;
   if (used >= limit) {
     return false;
   }
   sql.exec(
-    `INSERT INTO quota_windows (window_start, attempts) VALUES (?, 1)
+    `INSERT INTO ${table} (window_start, attempts) VALUES (?, 1)
      ON CONFLICT (window_start) DO UPDATE SET attempts = attempts + 1`,
     start,
   );
@@ -87,5 +108,7 @@ export function takeAttemptSlot(sql: SqlStorage, now: number, limit: number): bo
 
 /** Windows older than the current one say nothing any more. */
 export function pruneQuotaWindows(sql: SqlStorage, now: number): void {
-  sql.exec(`DELETE FROM quota_windows WHERE window_start < ?`, windowStart(now));
+  for (const table of Object.values(WINDOWS)) {
+    sql.exec(`DELETE FROM ${table} WHERE window_start < ?`, windowStart(now));
+  }
 }

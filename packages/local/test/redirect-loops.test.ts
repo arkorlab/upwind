@@ -27,6 +27,9 @@ const MANIFEST = buildProjectManifest({
   deployment: { assetSetHash: SHA, observedAt: AT },
   app: { deploymentId: 'dpl_site', scriptName: 'app' },
   routes: [],
+  // As of a build whose Functions read a condition as Next.js does, by the whole of a value: read by a
+  // part of it, `example.com` holds for `www.example.com` as well.
+  routesAsWritten: true,
 });
 const ENDLESS = "redirected past the 20 redirects a browser's fetch follows, where it fails";
 const NO_REQUEST =

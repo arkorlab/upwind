@@ -3,6 +3,7 @@ export {
   encodedNameOf,
   escapedPathOf,
   isPageFile,
+  isPagePath,
   pagePathOf,
   requestPathOf,
 } from './built-names.ts';
@@ -51,7 +52,8 @@ export {
   redirectedAhead,
 } from './middleware-order.ts';
 export { functionFor, functionScript } from './functions.ts';
-export { gateFor, type RouteGate } from './gates.ts';
+export { propsPageAt } from './data-pages.ts';
+export { gatedPageAt, gateFor, type RouteGate, type UndecidedGate } from './gates.ts';
 export { documentRewriteEntry, pageSlashOf } from './page-keys.ts';
 export { parsePreloads, serializePreloads } from './preloads.ts';
 export { literalDocumentPath, literalDocumentRequestPath } from './rewrite-path.ts';

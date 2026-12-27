@@ -164,7 +164,8 @@ function splitByClass(manifest: ProjectManifest): ProjectManifest {
 
 /** The route whose gate a request for `path` is asked of. */
 function gateAt(manifest: ProjectManifest, path: string): string | undefined {
-  return gateFor(manifest, new URL(path, HOST), new Headers())?.route;
+  const gate = gateFor(manifest, new URL(path, HOST), new Headers());
+  return gate !== undefined && 'route' in gate ? gate.route : undefined;
 }
 
 /**
@@ -201,14 +202,15 @@ describe('the class of a path in another case', () => {
 
 describe('the gate of a route found as written', () => {
   it.each([
-    // The route a request is answered by is the one its gate is asked of, whatever another is.
+    // The route a request is answered by is one whose gate is asked, whatever another is: where a
+    // path is spelled as no URL writes a page, each route any version of the runtime reads it as.
     { gated: POST, path: '/posts/a', written: POST, decoded: POST },
     { gated: POST, path: '/Posts/a', written: undefined, decoded: POST },
     { gated: FILED, path: '/Posts/a', written: FILED, decoded: undefined },
-    { gated: POST, path: '/posts/n%65w', written: POST, decoded: undefined },
+    { gated: POST, path: '/posts/n%65w', written: POST, decoded: POST },
     { gated: NEW_POST, path: '/posts/new', written: NEW_POST, decoded: NEW_POST },
-    { gated: NEW_POST, path: '/posts/n%65w', written: undefined, decoded: NEW_POST },
-    { gated: '/private', path: '/%70rivate', written: undefined, decoded: '/private' },
+    { gated: NEW_POST, path: '/posts/n%65w', written: NEW_POST, decoded: NEW_POST },
+    { gated: '/private', path: '/%70rivate', written: '/private', decoded: '/private' },
   ])('of $gated is asked at $path as the page it is', ({ gated, path, written, decoded }) => {
     const bundle = bundleOf({ gates: { [gated]: 'checker' } });
     const asWritten = manifestOf(bundle);
@@ -230,7 +232,7 @@ describe('the gate of a route found as written', () => {
       label: 'a path that spells a page of its own otherwise, which is a member of the class',
       destination: '/posts/n%65w',
       written: [POST],
-      decoded: [],
+      decoded: [POST],
     },
     {
       label: 'a member written in another case, which is the next class’s',

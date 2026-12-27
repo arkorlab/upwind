@@ -22,7 +22,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 - **アダプターの実行前にビルドが失敗すると、前回の `.arkor/` がそのまま残ります。** `bundle.json` も残ります。型エラーやプリレンダリングの失敗で、アダプターを呼び出す前に `next build` が停止するためです。ビルドの成否は終了ステータスで判断してください。`bundle.json` の有無だけでは判別できません。
 - **場所は常にプロジェクトのルート**で、`next.config` と同じ階層です。`distDir` の設定には左右されません。`distDir` がプロジェクト外にあってもビルドできます。その場合、Function はビルドのファイルを `.upwind-build/` の下に含めます。ビルドに失敗するのは、`distDir` がプロジェクトディレクトリー自体かその親ディレクトリーである場合と、`public/` の中にある場合だけです。
 - **アダプターの処理中にビルドが失敗すると、不完全なディレクトリーが残ることがあります。** `blobs/` と `work/` があるのに `bundle.json` がない状態です。アダプターは処理が完了したときだけ `work/` を削除します。`bundle.json` がない場合はビルドされていないものとして扱ってください。
-- **`.gitignore` に追加してください。** `create-upwind` では `.upwind/` とともに追加済みです。ビルドはソースから再現できるので、このディレクトリーはアップロードするか CI で保管し、コミットには含めません。
+- **`.gitignore` に追加してください。** `create-upwind` では `.upwind/` とともに追加済みです。ビルドはソースから再現できるので、このディレクトリーはアップロードするか CI で保管し、コミットには含めません。:badge[次のリリース]{tone="next"} `.arkor/` と `.upwind/` は、それぞれ中身をすべて除外する `.gitignore` を自分で持ちます。プロジェクトの `.gitignore` に書かれていなくても、Git には表れません。0.9.0 では、[行が抜けていると Tailwind CSS の出力が変わります](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses)。
 
 ## バージョン管理と `v`
 
@@ -62,7 +62,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `projectDir`         | string              | リポジトリーのルートからのプロジェクトディレクトリーの相対パス（`apps/site`）。ルートなら `""`                                                                                            |
 | `generatedAt`        | string              | バンドルを書き出した日時（ISO 8601）                                                                                                                                                      |
 | `config`             | object              | ランタイムとエッジが必要とする `next.config` の一部（後述）                                                                                                                               |
-| `routing`            | object              | Next.js のルートテーブルをそのまま収録（後述）                                                                                                                                            |
+| `routing`            | object              | Next.js のルートテーブル（後述）                                                                                                                                                          |
 | `bypassToken`        | string              | ドラフトモード時の `__prerender_bypass` Cookie の値。このリクエストは必ずレンダリングされ、ビルド成果物やキャッシュからは返さない                                                         |
 | `entrypoints`        | array               | コードを実行する全ルート（後述）                                                                                                                                                          |
 | `sourcePages`        | array               | エントリーポイントごとの `{ id, sourcePage }`。元のソースファイルをルートグループと並列スロットを含めて記録。ツール向けで Function 内のコピーからは除外                                   |
@@ -97,7 +97,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 
 ### `routing`
 
-`next build` がアダプターに渡したルートテーブルをそのまま収録します。これにより、ランタイムは Next.js とまったく同じ方法で URL を解決します。各フェーズはルールの配列です。
+`next build` がアダプターに渡したルートテーブルを収録します。これにより、ランタイムは Next.js と同じ方法で URL を解決します。各フェーズはルールの配列です。
 
 | フェーズ             | 実行のタイミングと内容                                                               |
 | -------------------- | ------------------------------------------------------------------------------------ |
@@ -109,7 +109,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 
@@ -162,7 +162,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 
 ### `staticFiles`
 
-エッジがそのまま配信する全ファイルです。`/_next/static/…`、`public/` 内の全ファイル、Next.js が出力する小さなファイル（エラードキュメントや、アプリにあれば `favicon.ico` など）を含みます。
+エッジがそのまま配信する全ファイルです。`/_next/static/…`、`public/` のファイル、Next.js が出力する小さなファイル（エラードキュメントや、アプリにあれば `favicon.ico` など）を含みます。
 
 | フィールド  | 内容                                                                                                  |
 | ----------- | ----------------------------------------------------------------------------------------------------- |
@@ -170,7 +170,9 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `blob`      | ファイルのバイト列への blob 参照                                                                      |
 | `immutable` | Next.js が内容に基づいてファイル名を決めた場合は `true`。無期限にキャッシュでき、デプロイ間で共有可能 |
 
-`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。
+`public/` のファイルのうち、`public/.env` や `public/.DS_Store` のようにファイル名自体がドットで始まるものは含みません :badge[次のリリース]{tone="next"}。`next start` もこのようなファイルにはエラーを返すため、デプロイでも配信せず、該当するファイルをビルド時に表示します。ディレクトリー名は関係なく、`public/.well-known/security.txt` は配信されます。0.9.0 では `public/` の全ファイルを配信します。
+
+`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。:badge[次のリリース]{tone="next"} `next.config` のリライト先になりうる、より大きなファイルは Function に含めず、リクエストを受けたときにストレージから読みます（最大 32 MiB）。
 
 ### `functions`
 
@@ -227,7 +229,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | その他                                            | `application/octet-stream`                                         |
 
-以下の拡張子には 0.8.0 から対応しています。0.7.0 までは `application/octet-stream` になります。
+文書、アーカイブ、3D モデル、メディアのファイルも、それぞれの種類で配信します。
 
 | 拡張子                           | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |
@@ -290,7 +292,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `mainModule`         | エントリーモジュール。app Function と middleware Function はすべて `index.mjs`                                                                                                                                                                                                                                          |
 | `modules`            | モジュールごとの `{ name, type, blob }`。`type` は `esm`、`commonjs`、`text`、`json`、`wasm`、`data` のいずれか                                                                                                                                                                                                         |
 | `compatibilityDate`  | `YYYY-MM-DD` 形式の日付。アダプターは `2026-09-15` に固定。`2024-09-23` より前の日付はスキーマが拒否                                                                                                                                                                                                                    |
-| `compatibilityFlags` | `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"}。スキーマは安全なフラグだけを許可。Go プロキシーでは `request_signal_passthrough` を追加。0.8.1 では `enable_request_signal` を追加するのは Go ルートと Go プロキシーだけ |
+| `compatibilityFlags` | `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"}。スキーマは安全なフラグだけを許可。Go プロキシーでは `request_signal_passthrough` を追加。0.9.0 では `enable_request_signal` を追加するのは Go ルートと Go プロキシーだけ |
 
 app Function に含まれるモジュールは次のとおりです。
 
@@ -347,7 +349,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 | `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`                                                                                                                          |
 | `dynamicRequires`                    | バンドラーが追跡できなかった `require` や `import()` の呼び出し。エラー処理がない場合はビルドが失敗するが、Turbopack ランタイム自身の読み込みなどアダプターが安全と把握している一部は例外 |
 | `guardedRequires`                    | 上記のうち、`try` 内にあり `catch` で失敗を処理する読み込み。記録のみで拒否はしない                                                                                                       |
-| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名                                                                                                           |
+| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも記録                                         |
 | `unresolved`                         | ランタイムが遅延インポートするパッケージのうち、該当モジュールが見つからなかった指定子。記録のみで拒否はしない                                                                            |
 | `edge`                               | Function のエッジ向けバンドルについての同じ記録                                                                                                                                           |
 | `linked`                             | ES モジュールとしてリンクしたパッケージについての同じ記録                                                                                                                                 |

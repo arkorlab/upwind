@@ -239,6 +239,7 @@ export async function setNotice(text: string) {
 ## ローカルでの動作
 
 - **名前空間は `UPWIND_KV` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動してもキーは残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いた名前空間も使えます。** :badge[次のリリース]{tone="next"} `deploy.storage` と `deploy.bindings` の KV 名前空間は、`UPWIND_KV` の代わりに、それぞれの名前でローカルにバインドされます。最初の 1 つが `UPWIND_KV` のキーを引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **有効期限が適用されます。** `expirationTtl` または `expiration` で保存したキーは期限を過ぎると消えます。
 - **制限が適用されます。** ローカルランタイムも Cloudflare と同様に、512 バイトを超えるキー、25 MiB を超える値、1024 バイトを超えるメタデータ、60 秒未満の有効期限、30 未満の `cacheTtl` を拒否します。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行すると、ストレージは使えません。ビルド前に開発サーバーを停止してください。
@@ -280,7 +281,7 @@ export default {
 | `get` の一括取得でのキー数                             | 100                                 |
 | デプロイ先での 1 キーへの書き込み                      | 毎秒約 1 回                         |
 
-Upwind には、ローカルの名前空間が 1 つ（`UPWIND_KV`）に限られることと、`deploy.storage` のバインディング名が `^[A-Za-z_$][\w$]{0,63}$` に一致する必要があるという制限もあります。
+Upwind には、ローカルの名前空間が 1 つ（`UPWIND_KV`。:badge[次のリリース]{tone="next"} 設定ファイルに書いた場合はその数だけ）であることと、`deploy.storage` のバインディング名が `^[A-Za-z_$][\w$]{0,63}$` に一致する必要があるという制限もあります。
 
 ## トラブルシューティング
 

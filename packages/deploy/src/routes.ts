@@ -25,6 +25,7 @@ import type {
 } from '@stayingupwind/core/manifest';
 import {
   allowRecoveryScript,
+  asksForNoLocale,
   permitsAnyInlineScript,
   routeFlagsOf,
   rulePathname,
@@ -86,9 +87,10 @@ function middlewareCovers(
   // covered is a route with hints nothing there will use.
   const flags = routeFlagsOf(bundle);
   const asked = matcherPathnames(bundle, pathname);
-  return matchers.some((matcher) =>
-    asked.some((path) => patterns.test(matcher.sourceRegex, flags, path)),
-  );
+  return matchers.some((matcher) => {
+    const paths = asksForNoLocale(matcher) ? asked.ofNoLocale : asked.routed;
+    return paths.some((path) => patterns.test(matcher.sourceRegex, flags, path));
+  });
 }
 
 /**

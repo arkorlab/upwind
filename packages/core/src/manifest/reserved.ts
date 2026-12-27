@@ -1,11 +1,17 @@
 import { type CompiledRule, compiledRules, patternOf } from '../request/compiled-patterns.ts';
-import { conditionsHold } from '../request/conditions.ts';
+import { conditionReadingOf, conditionsHold } from '../request/conditions.ts';
 import { rulePathname, rulePathnamesOf } from '../request/locale-routing.ts';
 import { testWithin } from '../request/pattern-budget.ts';
 import type { ProjectManifest, ReservedRoute } from './schema.ts';
 
-/** The rules that claim a path, and what says which path the router matches them on. */
-export type ReservedRules = Pick<ProjectManifest, 'localeRouting' | 'reservedRoutes'>;
+/**
+ * The rules that claim a path, and what says which path the router matches them on, and how it reads
+ * their conditions.
+ */
+export type ReservedRules = Pick<
+  ProjectManifest,
+  'localeRouting' | 'reservedRoutes' | 'routesAsWritten'
+>;
 
 const NO_RULES: readonly ReservedRoute[] = [];
 
@@ -39,12 +45,13 @@ export function firstReservedRule(
   beforeFilesOnly: boolean,
 ): CompiledRule<ReservedRoute> | undefined {
   const pathnames = rulePathnamesOf(reserved.localeRouting, url);
+  const reading = conditionReadingOf(reserved);
   return compiledRules(reserved.reservedRoutes ?? NO_RULES, 'i').find((compiled) => {
     const { rule } = compiled;
     return (
       (!beforeFilesOnly || rule.beforeFiles === true) &&
       testWithin(patternOf(compiled), rulePathname(rule, pathnames)) &&
-      conditionsHold(rule, url, headers)
+      conditionsHold(rule, url, headers, reading)
     );
   });
 }

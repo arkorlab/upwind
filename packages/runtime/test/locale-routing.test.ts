@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { WebHandler } from '../src/app-module.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
-import { landedRoute } from '../src/routing.ts';
 import type { RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 import { foundRoute } from '../src/unrouted.ts';
@@ -187,8 +186,7 @@ async function landing(path: string, asking: Asking = {}): Promise<string> {
   if (!foundRoute(store, routed)) {
     return 'none';
   }
-  const { route, target } = landedRoute(store, routed.resolvedPathname, routed.invocationTarget);
-  return `${route} at ${target.pathname}`;
+  return `${routed.resolvedPathname} at ${routed.invocationTarget.pathname}`;
 }
 
 describe('an App Router page of an application with i18n', () => {

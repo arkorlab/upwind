@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
   kvGenerationKey,
+  MAX_TAGS_PER_CALL,
   r2BlobKey,
-  tagCallsOf,
   tagIdFor,
   tagKindOf,
 } from '@stayingupwind/core/cache';
@@ -62,7 +62,7 @@ import {
   type SettleRun,
 } from '../scope/settle.ts';
 import { isRefusal, readRevision, readScope, type Refusal, refuse } from '../scope/state.ts';
-import { findTag, tagsDelta, toDeltaEntry } from '../scope/tags.ts';
+import { readTag, tagsDelta } from '../scope/tags.ts';
 import type { Timing } from '../scope/timing.ts';
 import { authorityCommitRequest } from './contract.ts';
 import { CacheFiles } from './files.ts';
@@ -471,12 +471,10 @@ export class NativeAuthority implements CacheHost {
     const tags: TagInvalidations['tags'][number][] = [];
     const unique = new Set(values);
     for (const value of unique) {
-      const tag = findTag(
-        this.#sql,
-        await tagIdFor(this.#options.scopeId, tagKindOf(value), value),
-      );
-      if (tag?.stale_at !== null && tag?.stale_at !== undefined)
-        tags.push(toDeltaEntry(tag, this.#sql));
+      const kind = tagKindOf(value);
+      const tagId = await tagIdFor(this.#options.scopeId, kind, value);
+      const tag = readTag(this.#sql, { tagId, kind, value });
+      if (tag !== undefined) tags.push(tag);
     }
     return { tags };
   }
@@ -496,12 +494,12 @@ export class NativeAuthority implements CacheHost {
   async invalidate(request: InvalidateRequest): Promise<InvalidateOutcome> {
     let revision = readRevision(this.#sql);
     const invalidations: InvalidateOutcome['invalidations'][number][] = [];
-    const calls = tagCallsOf([...new Set(request.tags)]);
-    for (const tags of calls) {
+    const tags = [...new Set(request.tags)];
+    for (let offset = 0; offset < tags.length; offset += MAX_TAGS_PER_CALL) {
       const result = accepted(
         await this.#mutate((tx) => {
           return planInvalidate(tx, {
-            tags: tags.map((value) => ({ value })),
+            tags: tags.slice(offset, offset + MAX_TAGS_PER_CALL).map((value) => ({ value })),
             cause: { source: 'app-worker', api: request.api },
             ...(request.expire !== undefined && { expire: request.expire }),
             ...(request.inForceAt !== undefined && { inForceAt: request.inForceAt }),

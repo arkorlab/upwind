@@ -83,6 +83,6 @@ export async function unrouted(
   const asked: RoutedInput = { ...forwarded, routingHeaders: routed.resolvedHeaders };
   return afterRouting(
     asked,
-    withRoutingHeaders(await notFound(asked, store, at), routed.resolvedHeaders),
+    withRoutingHeaders(await notFound(asked, store, at), routed.resolvedHeaders, asked),
   );
 }

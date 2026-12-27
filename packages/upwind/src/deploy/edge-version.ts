@@ -17,8 +17,15 @@ import { cronTableParts } from './crons.ts';
 import type { ProjectNames } from './names.ts';
 import type { WorkerScript } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { COMPATIBILITY_DATE, ensureWorker, holdReach, shippedForm } from './uploads.ts';
-import { CRON_SECRET, type CronTable, cronsBindingName } from './workers/protocol.ts';
+import {
+  COMPATIBILITY_DATE,
+  deploymentAfterUpload,
+  ensureWorker,
+  holdReach,
+  type ListedWait,
+  shippedForm,
+} from './uploads.ts';
+import { CRON_SECRET, CRONS_BINDING, type CronTable, partBindingName } from './workers/protocol.ts';
 
 /**
  * The edge's version for a deployment: the shipped edge, its pointer fixed (`POINTER`), each of the
@@ -44,7 +51,25 @@ import { CRON_SECRET, type CronTable, cronsBindingName } from './workers/protoco
 
 const TAG_DIGITS = 12;
 
-export interface EdgeVersionInput {
+/**
+ * What the edge runs with: `node:zlib`, by which it compresses live responses; the signal that
+ * cancels an external rewrite when its visitor leaves; and `global_fetch_strictly_public`, as every
+ * Function has it (`FUNCTION_COMPATIBILITY_FLAGS`).
+ *
+ * The edge fetches two things itself: a remote image, and what a middleware rewrites to another
+ * origin. Without the last flag, one of them on a hostname of the site's own zone is asked of that
+ * hostname's origin, past the Workers and the security it has, and fails (`522`, `1042`) where a
+ * Worker on a route or on `workers.dev` is what answers there — while a rewrite of `next.config` to
+ * the same place, which a Function fetches, goes out the front door. What goes over a binding is the
+ * same with it or without.
+ */
+const EDGE_COMPATIBILITY_FLAGS = [
+  'nodejs_compat',
+  'enable_request_signal',
+  'global_fetch_strictly_public',
+] as const;
+
+export interface EdgeVersionInput extends ListedWait {
   readonly scope: AccountScope;
   readonly names: ProjectNames;
   readonly stores: Pick<ProjectStores, 'bucket' | 'cacheState' | 'edgeState'>;
@@ -120,7 +145,7 @@ function bindingsOf(input: EdgeVersionInput): WorkerBinding[] {
 
 /** One part of the deployment's cron jobs, under the binding of its place. */
 function cronPartBinding(text: string, part: number): WorkerBinding {
-  return { type: 'plain_text', name: cronsBindingName(part), text };
+  return { type: 'plain_text', name: partBindingName(CRONS_BINDING, part), text };
 }
 
 /** The deployment's cron jobs, in parts, and the secret they are sent with, jobs or none. */
@@ -160,10 +185,9 @@ export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVe
     !input.existing.has(names.edge) || (await liveDeployment(scope, names.edge)) === undefined;
   const form = shippedForm(input.script.script, {
     compatibility_date: COMPATIBILITY_DATE,
-    // The edge compresses live responses with `node:zlib` and cancels external rewrites on disconnect.
     compatibility_flags: input.goRoutes
-      ? ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough']
-      : ['nodejs_compat', 'enable_request_signal'],
+      ? [...EDGE_COMPATIBILITY_FLAGS, 'request_signal_passthrough']
+      : [...EDGE_COMPATIBILITY_FLAGS],
     bindings: bindingsOf(input),
     annotations: { 'workers/tag': tag, 'workers/message': input.message },
     ...(input.keepSecrets && { keep_bindings: ['secret_text'] }),
@@ -178,7 +202,7 @@ export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVe
   await ensureWorker(scope, names.edge, input.reach, input.existing);
   await putScript(scope, names.edge, form);
   await holdReach(scope, names.edge, input.reach);
-  const live = await liveDeployment(scope, names.edge);
+  const live = await deploymentAfterUpload(scope, names.edge, input);
   const versionId = live?.versions[0]?.version_id;
   if (versionId === undefined) {
     throw new Error(`${names.edge} was uploaded, and Cloudflare names no version of it live`);

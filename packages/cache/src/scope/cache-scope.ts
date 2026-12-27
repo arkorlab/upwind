@@ -27,7 +27,6 @@ import {
   type MutationPlan,
 } from './mutation-pipeline.ts';
 import { Alarm, ScopeQueue } from './mutations.ts';
-import { retentionIntervalOf } from './quotas.ts';
 import {
   type ArtifactLocation,
   locateArtifact,
@@ -516,13 +515,14 @@ export class CacheScope extends DurableObject<CacheBindings> {
       timing,
       carried,
     });
-    const scope = readScope(this.#sql);
-    const refused = isRefusal(outcome) ? outcome.code : undefined;
-    if (refused === undefined || (refused === 'quota_exceeded' && (scope?.body_bytes ?? 0) > 0)) {
+    const needsCleanup =
+      !isRefusal(outcome) ||
+      (outcome.code === 'quota_exceeded' && (readScope(this.#sql)?.body_bytes ?? 0) > 0);
+    if (needsCleanup) {
       // A dynamic app may only write data entries and never lease a route regeneration. It
       // still accumulates former generations. Keep an earlier lease or retry alarm, and
       // schedule cleanup even when an already-full scope cannot accept this write.
-      await this.#armAlarm(now + retentionIntervalOf(scope, this.#limits));
+      await this.#armAlarm(now + this.#limits.retentionIntervalMs);
     }
     timing.lap('cleanup');
     return isRefusal(outcome) ? outcome : { ...outcome, timing: timing.parts };

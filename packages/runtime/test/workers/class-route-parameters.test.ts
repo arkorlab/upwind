@@ -95,16 +95,25 @@ function handed(...[store, route, target, asked]: Parameters<typeof resolvedOf>)
 
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 
-/** What the page of `manifest` is handed as an App Router page, and its URL as a Pages Router one. */
+/**
+ * What the page of `manifest` is handed as an App Router page, and as a Pages Router one: its URL, and
+ * the parameters that URL cannot say.
+ */
 function ofEachRouter(
   manifest: Manifest,
   ...[route, target, asked]: Tail<Parameters<typeof resolvedOf>>
 ) {
   const inPagesRouter = manifest.entrypoints.map((entry) => ({ ...entry, kind: 'pages' as const }));
-  const pages = storeFrom({ ...manifest, entrypoints: inPagesRouter });
+  const pages = handed(
+    storeFrom({ ...manifest, entrypoints: inPagesRouter }),
+    route,
+    target,
+    asked,
+  );
   return {
     app: handed(storeFrom(manifest), route, target, asked),
-    pages: resolvedOf(pages, route, target, asked).url,
+    pages: pages.url,
+    pagesParams: pages.params,
   };
 }
 
@@ -312,6 +321,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=a%2Fb');
   });
 
+  /** The handler decodes a value once more than its query does, so a `%` of it is escaped twice. */
   it('names a value whose percent sign the build keeps as it is, which a request escapes', () => {
     const page = ofEachRouter(
       manifestOf('/[team]/docs/[[...slug]]', ['/100%/docs/[[...slug]]']),
@@ -321,7 +331,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     );
 
     expect(page.app).toStrictEqual({ url: '/docs', params: { team: '100%' }, query: {} });
-    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=100%25');
+    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=100%2525');
   });
 
   it('decodes a value once, as routing decodes the values it names', () => {
@@ -333,7 +343,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     );
 
     expect(page.app).toStrictEqual({ url: '/docs', params: { team: '%20' }, query: {} });
-    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=%2520');
+    expect(page.pages).toBe('/docs?nxtPslug=&nxtPteam=%252520');
   });
 
   it('names a parameter whose name has a period', () => {
@@ -384,7 +394,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     expect(page.pages).toBe('/manual?nxtPslug=');
   });
 
-  it('names a member’s value spelled as its own placeholder, which the build says is a page', () => {
+  /**
+   * Next.js takes such a value in the query for a parameter left unresolved, and puts it over the one
+   * it has: the values are handed over apart from the URL, and its query says none of them.
+   */
+  it('gives a member’s value spelled as its own placeholder, which the build says is a page', () => {
     const manifest: Manifest = {
       ...manifestOf('/blog/[post]', []),
       prerenders: [{ ...prerenderOf('/blog/[post]', '/blog/[post]'), parentFallbackMode: false }],
@@ -398,10 +412,11 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
     );
 
     expect(page.app).toStrictEqual({ url: '/alias', params: { post: '[post]' }, query: {} });
-    expect(page.pages).toBe('/alias?nxtPpost=%5Bpost%5D');
+    expect(page.pages).toBe('/alias');
+    expect(page.pagesParams).toStrictEqual({ post: '[post]' });
   });
 
-  it('names nothing a class holds the placeholder of, though its entries do not vary on it', () => {
+  it('gives a value spelled as a placeholder a class holds, though its entries do not vary on it', () => {
     const template = '/[lang]/[region]/posts/[id]';
     const manifest: Manifest = {
       ...manifestOf(template, []),
@@ -420,7 +435,8 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       params: { lang: 'de', region: 'fr', id: '[id]' },
       query: {},
     });
-    expect(page.pages).toBe('/alias?nxtPlang=de&nxtPregion=fr');
+    expect(page.pages).toBe('/alias');
+    expect(page.pagesParams).toStrictEqual({ lang: 'de', region: 'fr', id: '[id]' });
   });
 
   it('names nothing of a route whose static segments are not its template’s', () => {

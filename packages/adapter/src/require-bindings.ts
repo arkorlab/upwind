@@ -1,6 +1,6 @@
 import type { Node } from '@oxc-project/types';
 
-import { FUNCTION_TYPES, type Visit } from './load-visits.ts';
+import { FUNCTION_TYPES, pushChildren, type Visit } from './load-visits.ts';
 
 /**
  * The scopes in which a module binds a name itself: by a parameter, a declaration, an import, or
@@ -75,7 +75,7 @@ function nearest(visit: Visit, holds: (candidate: Visit) => boolean): Node {
 }
 
 /** The scope the identifier at `visit` binds its name in; `undefined` where it binds nothing. */
-export function scopeBoundIn(visit: Visit): Node | undefined {
+function scopeBoundIn(visit: Visit): Node | undefined {
   const { up, key } = wholePattern(visit);
   if (up?.up === undefined) {
     return undefined;
@@ -89,11 +89,75 @@ export function scopeBoundIn(visit: Visit): Node | undefined {
   return nearest(up.up, isVar ? holdsVariables : ({ node }) => BLOCK_TYPES.has(node.type));
 }
 
-/** Whether what is at `visit` stands in one of `scopes`. */
-export function isWithin(visit: Visit, scopes: ReadonlySet<Node>): boolean {
+/**
+ * The innermost of `scopes` that what is at `visit` stands in. What a `switch` compares its cases
+ * with does not stand in the scope of what they declare: it is read before that scope begins.
+ */
+function scopeAround(visit: Visit, scopes: ReadonlySet<Node>): Node | undefined {
   let at: Visit | undefined = visit;
-  while (at !== undefined && !scopes.has(at.node)) {
+  let through: Visit['key'];
+  while (at !== undefined && (through === 'discriminant' || !scopes.has(at.node))) {
+    through = at.key;
     at = at.up;
   }
-  return at !== undefined;
+  return at?.node;
+}
+
+/** What the name at `visit` is given there, as it is bound or later: `undefined` for nothing. */
+function givenAt({ node, up }: Visit): Node | null | undefined {
+  if (up?.node.type === 'VariableDeclarator') {
+    return up.node.id === node ? up.node.init : undefined;
+  }
+  if (up?.node.type === 'AssignmentPattern' || up?.node.type === 'AssignmentExpression') {
+    return up.node.left === node ? up.node.right : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Whether `value` is a loader of the module's making: `createRequire` is in it, which Rolldown
+ * writes by its own name whatever an import calls it, or a function is handed `import.meta.url`, as
+ * one kept under another name is. Not where only a function in it would make one.
+ */
+function makesLoader(value: Node): boolean {
+  const pending: Visit[] = [{ node: value, up: undefined, key: undefined, statement: value }];
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    const { node } = at;
+    if (
+      node.type === 'MetaProperty' ||
+      (node.type === 'Identifier' && /createRequire/iu.test(node.name))
+    ) {
+      return true;
+    }
+    if (!FUNCTION_TYPES.has(node.type)) {
+      pushChildren(at, pending);
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the name is the module's own value where it stands at a visit, given every place in the
+ * module it is `named`: in a scope that binds it, but for one that ever gives it a loader. The
+ * bundler follows neither what such a loader loads nor what it is asked for by a written-out name.
+ */
+export function ownNames(named: readonly Visit[]): (visit: Visit) => boolean {
+  const scopes = new Set<Node>();
+  for (const visit of named) {
+    const scope = scopeBoundIn(visit);
+    if (scope !== undefined) {
+      scopes.add(scope);
+    }
+  }
+  const loaders = new Set<Node | undefined>();
+  for (const visit of named) {
+    const given = givenAt(visit);
+    if (given !== undefined && given !== null && makesLoader(given)) {
+      loaders.add(scopeAround(visit, scopes));
+    }
+  }
+  return (visit) => {
+    const scope = scopeAround(visit, scopes);
+    return scope !== undefined && !loaders.has(scope);
+  };
 }

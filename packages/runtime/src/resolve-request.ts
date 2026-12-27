@@ -1,5 +1,5 @@
 import { resolveRoutes, type ResolveRoutesResult } from '@next/routing';
-import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
+import { CACHE_OUTCOME_HEADER, MIDDLEWARE_SET_COOKIE_HEADER } from '@stayingupwind/core/paas';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterBody } from './after-body.ts';
@@ -7,13 +7,18 @@ import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgedRedirects, edgeJudgesHeaderRules } from './incoming.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
+import { escapedNameOf, namesClass } from './name-spellings.ts';
 import { withLocationSettled } from './redirect-locations.ts';
-import { withExternalQueryPassed, withRequestQueryPassed } from './redirect-query.ts';
+import { withRequestQueryPassed, withRequestQuerySent } from './redirect-query.ts';
 import { endedBody } from './request-body.ts';
 import { askedOf } from './resolved.ts';
-import { queryAhead, settleRewrites } from './rewritten-path.ts';
+import { settleRewrites } from './rewritten-path.ts';
 import { routerAsk } from './router-ask.ts';
-import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
+import {
+  giveWayToMiddleware,
+  withRoutingHeaders,
+  withRoutingHeadersOverProxied,
+} from './routing-headers.ts';
 import type { LeftOut } from './routing-tables.ts';
 import {
   noteLaterHeaderRules,
@@ -55,12 +60,35 @@ export function untraced(): MiddlewareTrace {
 }
 
 /**
+ * What routing came to, unless that is a dynamic route found by its own name (`namesClass`), with no
+ * pattern of a route matching the request, which then came to nothing. The router is handed the name
+ * of each template and class for a pattern to land on, and finds a path that spells one by it, as it
+ * finds a page: `/closed/[slug]`, of a route with `dynamicParams = false`, whose pattern takes
+ * nothing but a draft's request, rendered the page of the value `[slug]` where Next.js answers 404.
+ */
+function butForOwnName(store: Store, routed: ResolveRoutesResult): ResolveRoutesResult {
+  const { resolvedHeaders, resolvedPathname, routeMatches, status } = routed;
+  if (
+    resolvedPathname === undefined ||
+    routeMatches !== undefined ||
+    !namesClass(store, escapedNameOf(store, resolvedPathname) ?? resolvedPathname)
+  ) {
+    return routed;
+  }
+  return {
+    ...(resolvedHeaders !== undefined && { resolvedHeaders }),
+    ...(status !== undefined && { status }),
+  };
+}
+
+/**
  * A request routed as Next.js's router routes it, by this deployment's tables, and never to a host a
  * rule does not name (`keptToTheirHosts`, `withLocationSettled`); a rule's redirect, and its rewrite
  * to another origin, with the request's query passed through to it (`withRequestQueryPassed`,
- * `withExternalQueryPassed`), and what is said of the rewrites it applied settled
- * (`settleRewrites`). Where the middleware answered the request itself, its answer, under what
- * routing collected ahead of it, is all routing comes to (`answeredItself`).
+ * `withRequestQuerySent`), and what is said of the rewrites it applied settled
+ * (`settleRewrites`), and no page found by the name of a class of them (`butForOwnName`). Where the
+ * middleware answered the request itself, its answer, under what routing collected ahead of it, is
+ * all routing comes to (`answeredItself`).
  */
 export async function routingOf(
   input: RoutedInput,
@@ -72,14 +100,17 @@ export async function routingOf(
   const edge = askedOf(request, initURL, asked.url, undefined);
   const askedBy = edge.rewrite === undefined ? undefined : edge.url;
   const leftOut = { skipHeaderRules, skipMiddleware, skipRedirects };
-  const ask = routerAsk(store, { url: asked.url, askedBy, ...leftOut });
+  const ask = routerAsk(store, { url: asked.url, askedBy, headers: asked.headers, ...leftOut });
   const { url, i18n, routes } = ask.handed;
+  // What a middleware the edge ran set, where the rules ahead of it are judged here all the same.
+  const handed = skipHeaderRules ? null : asked.headers.get(MIDDLEWARE_SET_COOKIE_HEADER);
   const routed = await resolveRoutes({
     ...ask.handed,
     requestBody: asked.body ?? endedBody(),
     headers: asked.headers,
     invokeMiddleware: middlewareInvoker(input, store, trace, { url, i18n, ask: ask.middleware }),
   });
+  giveWayToMiddleware(routed.resolvedHeaders, handed);
   if (trace.response !== undefined) {
     return answeredItself(trace, routed);
   }
@@ -90,7 +121,7 @@ export async function routingOf(
     from: url,
     rewrite: trace.rewrite,
   });
-  return kept;
+  return butForOwnName(store, kept);
 }
 
 /** What routing came to, with the request's query passed on where a rule sends the client or the request. */
@@ -99,13 +130,9 @@ function queryPassed(
   { rewrite, located }: MiddlewareTrace,
   url: URL,
 ): ResolveRoutesResult {
-  if (kept.externalRewrite === undefined) {
-    return withRequestQueryPassed(withLocationSettled(kept, located), url, located);
-  }
-  const from = rewrite ?? url;
-  return from.origin === url.origin
-    ? withExternalQueryPassed(kept, queryAhead(kept.resolvedHeaders, from))
-    : kept;
+  return kept.externalRewrite === undefined
+    ? withRequestQueryPassed(withLocationSettled(kept, located), url, located)
+    : withRequestQuerySent(kept, url, rewrite);
 }
 
 /**

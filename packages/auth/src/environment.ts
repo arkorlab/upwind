@@ -29,7 +29,10 @@ export function envValue(name: string): string | undefined {
  * this is a *substitution*: Next.js and `@stayingupwind/adapter` both replace that exact expression
  * with the string `production`. So the answer is fixed when the application is built, and no variable
  * a deployment is given can turn the safeguards that rest on it off. A computed `process.env[name]`
- * is an expression no bundler replaces, and would ask the deployment instead.
+ * is an expression no bundler replaces: it answers what the environment of the run says. A Function
+ * puts `NODE_ENV` there as it starts, for the packages that read it that way — Better Auth's own
+ * `isProduction` does, and takes a run that says nothing for a development one — and the safeguards
+ * here do not rest on anything having been put anywhere.
  *
  * The cast is what lets the expression be written at all: `ProcessEnv` is an index signature, and
  * this repository forbids reaching through one by property name. Casting to a type that declares the

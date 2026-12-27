@@ -11,15 +11,21 @@ import {
 } from '../src/request/blocking-metadata.ts';
 import {
   anyConditionHolds,
+  conditionReadingOf,
   conditionsHold,
   matcherConditionsHold,
   mayHoldForDocument,
+  withCookiesRead,
 } from '../src/request/conditions.ts';
 import { ROUTER_REQUEST_HEADERS } from '../src/request/constants.ts';
 
 const url = new URL('https://app.example.test/page?preview=1');
 
 const NO_HEADERS = new Headers();
+
+function withCookie(cookie: string): Headers {
+  return new Headers({ cookie });
+}
 
 function askedWith(query: string): URL {
   return new URL(`https://app.example.test/page${query}`);
@@ -48,11 +54,16 @@ describe('route conditions', () => {
   });
 
   it('require every condition of a rule, unlike a bypass list', () => {
-    expect(conditionsHold({ has: bypassFor }, url, new Headers({ 'next-action': 'abc' }))).toBe(
-      false,
-    );
     expect(
-      conditionsHold({ has: [{ type: 'query', key: 'preview', value: '1' }] }, url, new Headers()),
+      conditionsHold({ has: bypassFor }, url, new Headers({ 'next-action': 'abc' }), 'next'),
+    ).toBe(false);
+    expect(
+      conditionsHold(
+        { has: [{ type: 'query', key: 'preview', value: '1' }] },
+        url,
+        new Headers(),
+        'next',
+      ),
     ).toBe(true);
   });
 
@@ -81,10 +92,40 @@ describe('route conditions', () => {
     const condition: RouteHas = { type: 'header', key: 'x-role', value: example.value };
     const headers = new Headers({ 'x-role': example.supplied });
 
-    expect(conditionsHold({ has: [condition] }, url, headers)).toBe(example.matches);
-    expect(conditionsHold({ missing: [condition] }, url, headers)).toBe(!example.matches);
-    expect(matcherConditionsHold({ has: [condition] }, url, headers)).toBe(example.matches);
+    expect(conditionsHold({ has: [condition] }, url, headers, 'next')).toBe(example.matches);
+    expect(conditionsHold({ missing: [condition] }, url, headers, 'next')).toBe(!example.matches);
+    expect(matcherConditionsHold({ has: [condition] }, url, headers, 'next')).toBe(example.matches);
   });
+
+  /**
+   * The Functions of a build an earlier adapter made hand the router each pattern as it is written,
+   * which takes a part of a value too, its own text, and an empty cookie. Read otherwise at the edge, a
+   * redirect one of them does not follow was taken to claim a page behind a gate.
+   */
+  it.each([
+    { condition: { type: 'header', key: 'x-role', value: 'admin' }, matches: true },
+    { condition: { type: 'header', key: 'x-role', value: '^admin$' }, matches: false },
+    { condition: { type: 'header', key: 'x-text', value: '^a+$' }, matches: true },
+    { condition: { type: 'cookie', key: 'empty' }, matches: true },
+    { condition: { type: 'header', key: 'x-none' }, matches: false },
+  ] as const)(
+    'reads a rule of an earlier build as its router does: $condition',
+    ({ condition, matches }) => {
+      const headers = new Headers({
+        'x-role': 'superadmin',
+        'x-text': '^a+$',
+        'x-none': '',
+        cookie: 'empty=',
+      });
+
+      expect(conditionReadingOf({})).toBe('router');
+      expect(conditionReadingOf({ routesAsWritten: true })).toBe('next');
+      expect(conditionReadingOf({ routesAsWritten: 1 })).toBe('next');
+      expect(conditionsHold({ has: [condition] }, url, headers, 'router')).toBe(matches);
+      expect(conditionsHold({ missing: [condition] }, url, headers, 'router')).toBe(!matches);
+      expect(matcherConditionsHold({ has: [condition] }, url, headers, 'router')).toBe(matches);
+    },
+  );
 
   /** A rule for one host is not another's: a redirect from the one to the other would never end. */
   it.each([
@@ -96,9 +137,9 @@ describe('route conditions', () => {
     const asked = new URL(`https://${host}/page`);
     const named: RouteHas = { type: 'host', value: 'example.com' };
 
-    expect(conditionsHold({ has: [named] }, asked, NO_HEADERS)).toBe(matches);
-    expect(conditionsHold({ missing: [named] }, asked, NO_HEADERS)).toBe(!matches);
-    expect(matcherConditionsHold({ has: [named] }, asked, NO_HEADERS)).toBe(matches);
+    expect(conditionsHold({ has: [named] }, asked, NO_HEADERS, 'next')).toBe(matches);
+    expect(conditionsHold({ missing: [named] }, asked, NO_HEADERS, 'next')).toBe(!matches);
+    expect(matcherConditionsHold({ has: [named] }, asked, NO_HEADERS, 'next')).toBe(matches);
   });
 
   /** As the router reads one, and as Next.js writes the crawlers it names there to be read. */
@@ -144,10 +185,12 @@ describe('route conditions', () => {
       const headers = new Headers({ 'x-empty': '', cookie: example.cookie });
       const asked = new URL('https://app.example.test/page?empty=');
 
-      for (const holds of [conditionsHold, matcherConditionsHold]) {
-        expect(holds({ has: [example.condition] }, asked, headers)).toBe(example.matches);
-        expect(holds({ missing: [example.condition] }, asked, headers)).toBe(!example.matches);
-      }
+      expect(conditionsHold({ has: [example.condition] }, asked, headers, 'next')).toBe(
+        example.matches,
+      );
+      expect(conditionsHold({ missing: [example.condition] }, asked, headers, 'next')).toBe(
+        !example.matches,
+      );
     },
   );
 
@@ -178,8 +221,10 @@ describe('route conditions', () => {
       // Another key than the one asked for: a query key's case is its own.
       { query: '?resource=public&Resource=private', has: false, missing: false },
     ])('is read by every value: $query', ({ query, has, missing }) => {
-      expect(matcherConditionsHold({ has: [named] }, askedWith(query), NO_HEADERS)).toBe(has);
-      expect(matcherConditionsHold({ missing: [open] }, askedWith(query), NO_HEADERS)).toBe(
+      expect(matcherConditionsHold({ has: [named] }, askedWith(query), NO_HEADERS, 'next')).toBe(
+        has,
+      );
+      expect(matcherConditionsHold({ missing: [open] }, askedWith(query), NO_HEADERS, 'next')).toBe(
         missing,
       );
     });
@@ -199,10 +244,12 @@ describe('route conditions', () => {
         { type: 'query', key: 'skip' },
         { type: 'query', key: 'skip', value: '.*' },
       ] satisfies RouteHas[]) {
-        expect(matcherConditionsHold({ has: [condition] }, askedWith(query), NO_HEADERS)).toBe(any);
-        expect(matcherConditionsHold({ missing: [condition] }, askedWith(query), NO_HEADERS)).toBe(
-          !every,
-        );
+        expect(
+          matcherConditionsHold({ has: [condition] }, askedWith(query), NO_HEADERS, 'next'),
+        ).toBe(any);
+        expect(
+          matcherConditionsHold({ missing: [condition] }, askedWith(query), NO_HEADERS, 'next'),
+        ).toBe(!every);
       }
     });
 
@@ -212,8 +259,12 @@ describe('route conditions', () => {
       { query: '?resource=notpublic', has: false },
       { query: '?resource=public&resource=public-draft', has: true },
     ])('finds a key by a whole value alone: $query', ({ query, has }) => {
-      expect(matcherConditionsHold({ missing: [open] }, askedWith(query), NO_HEADERS)).toBe(true);
-      expect(matcherConditionsHold({ has: [open] }, askedWith(query), NO_HEADERS)).toBe(has);
+      expect(matcherConditionsHold({ missing: [open] }, askedWith(query), NO_HEADERS, 'next')).toBe(
+        true,
+      );
+      expect(matcherConditionsHold({ has: [open] }, askedWith(query), NO_HEADERS, 'next')).toBe(
+        has,
+      );
     });
 
     /** Next.js's own server passes the middleware over for the second (`^public|open$`). */
@@ -223,33 +274,99 @@ describe('route conditions', () => {
     ])('closes a choice asked to be missing in a group: $query', ({ query, missing }) => {
       const choice: RouteHas = { type: 'query', key: 'resource', value: 'public|open' };
 
-      expect(matcherConditionsHold({ missing: [choice] }, askedWith(query), NO_HEADERS)).toBe(
-        missing,
-      );
+      expect(
+        matcherConditionsHold({ missing: [choice] }, askedWith(query), NO_HEADERS, 'next'),
+      ).toBe(missing);
     });
 
     it('matches a pattern with a group against each value', () => {
       const grouped: RouteHas = { type: 'query', key: 'role', value: '^(?<role>admin|owner)$' };
 
       for (const query of ['?role=user&role=owner', '?role=owner&role=user']) {
-        expect(matcherConditionsHold({ has: [grouped] }, askedWith(query), NO_HEADERS)).toBe(true);
-        expect(matcherConditionsHold({ missing: [grouped] }, askedWith(query), NO_HEADERS)).toBe(
-          true,
-        );
+        expect(
+          matcherConditionsHold({ has: [grouped] }, askedWith(query), NO_HEADERS, 'next'),
+        ).toBe(true);
+        expect(
+          matcherConditionsHold({ missing: [grouped] }, askedWith(query), NO_HEADERS, 'next'),
+        ).toBe(true);
       }
 
       const all = askedWith('?role=admin&role=owner');
 
-      expect(matcherConditionsHold({ missing: [grouped] }, all, NO_HEADERS)).toBe(false);
+      expect(matcherConditionsHold({ missing: [grouped] }, all, NO_HEADERS, 'next')).toBe(false);
     });
 
     it('holds each condition of a matcher by a value of its own', () => {
       const both = { has: [named, open] };
 
       expect(
-        matcherConditionsHold(both, askedWith('?resource=public&resource=private'), NO_HEADERS),
+        matcherConditionsHold(
+          both,
+          askedWith('?resource=public&resource=private'),
+          NO_HEADERS,
+          'next',
+        ),
       ).toBe(true);
-      expect(matcherConditionsHold(both, askedWith('?resource=private'), NO_HEADERS)).toBe(false);
+      expect(matcherConditionsHold(both, askedWith('?resource=private'), NO_HEADERS, 'next')).toBe(
+        false,
+      );
+    });
+
+    /**
+     * Next.js's own server reads the first value of a repeated cookie and `@next/routing` the last,
+     * and the code behind the middleware may read either.
+     */
+    it('reads a cookie the request repeats by every value of it', () => {
+      const admin: RouteHas = { type: 'cookie', key: 'role', value: 'admin' };
+      const holds = (rule: { has: RouteHas[] } | { missing: RouteHas[] }, cookie: string) =>
+        matcherConditionsHold(rule, url, withCookie(cookie), 'next');
+
+      for (const cookie of ['role=user; role=admin', 'role=admin; role=user']) {
+        expect(holds({ has: [admin] }, cookie)).toBe(true);
+        expect(holds({ missing: [admin] }, cookie)).toBe(true);
+      }
+
+      expect(holds({ missing: [admin] }, 'role=admin; role=admin')).toBe(false);
+      expect(holds({ missing: [admin] }, 'role=admin; role=')).toBe(true);
+      expect(holds({ has: [admin] }, 'role=user; role=user')).toBe(false);
+    });
+
+    /** `if (!hasItem.value && value)`: the server finds no cookie in an empty one. */
+    it('takes an empty cookie for none', () => {
+      const session: RouteHas = { type: 'cookie', key: 'session' };
+      const absent = (cookie: string): boolean =>
+        matcherConditionsHold({ missing: [session] }, url, withCookie(cookie), 'next');
+
+      expect(absent('session=')).toBe(true);
+      expect(absent('session=a; session=')).toBe(true);
+      expect(absent('session=a')).toBe(false);
+    });
+
+    /** The router the Function hands a middleware's matchers to reads the last value alone. */
+    it('reads a repeated cookie ahead of a router that reads one value', () => {
+      const admin: RouteHas = { type: 'cookie', key: 'role', value: 'admin' };
+      const flagged: RouteHas = { type: 'header', key: 'x-flag' };
+      const matchers = [
+        { sourceRegex: '^/a$', has: [admin, flagged] },
+        { sourceRegex: '^/b$', missing: [flagged, admin] },
+        { sourceRegex: '^/c$', has: [flagged] },
+      ];
+
+      expect(withCookiesRead(matchers, withCookie('role=admin'))).toBe(matchers);
+      expect(withCookiesRead(matchers, NO_HEADERS)).toBe(matchers);
+      expect(withCookiesRead(matchers, withCookie('role=admin; role=user'))).toStrictEqual([
+        { sourceRegex: '^/a$', has: [flagged] },
+        { sourceRegex: '^/b$', missing: [flagged] },
+        { sourceRegex: '^/c$', has: [flagged] },
+      ]);
+      expect(withCookiesRead(matchers, withCookie('role=admin; role=admin'))).toStrictEqual([
+        { sourceRegex: '^/a$', has: [flagged] },
+        { sourceRegex: '^/c$', has: [flagged] },
+      ]);
+      expect(withCookiesRead(matchers, withCookie('role=user; role='))).toStrictEqual([
+        { sourceRegex: '^/b$', missing: [flagged] },
+        { sourceRegex: '^/c$', has: [flagged] },
+      ]);
     });
 
     it('reads a header, a cookie and the host as a rule does', () => {
@@ -258,16 +375,18 @@ describe('route conditions', () => {
         { type: 'cookie', key: 'role', value: '^admin$' },
         { type: 'host', value: String.raw`app\.example\.test` },
       ];
-      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=user; role=admin' });
+      const headers = new Headers({ 'x-role': 'admin', cookie: 'role=admin' });
 
       for (const condition of conditions) {
         for (const given of [headers, NO_HEADERS]) {
           const rule = { has: [condition] };
           const lacking = { missing: [condition] };
 
-          expect(matcherConditionsHold(rule, url, given)).toBe(conditionsHold(rule, url, given));
-          expect(matcherConditionsHold(lacking, url, given)).toBe(
-            conditionsHold(lacking, url, given),
+          expect(matcherConditionsHold(rule, url, given, 'next')).toBe(
+            conditionsHold(rule, url, given, 'next'),
+          );
+          expect(matcherConditionsHold(lacking, url, given, 'next')).toBe(
+            conditionsHold(lacking, url, given, 'next'),
           );
         }
       }
@@ -277,9 +396,9 @@ describe('route conditions', () => {
       const bare = askedWith('');
       const parsed = vi.spyOn(bare, 'searchParams', 'get');
 
-      expect(matcherConditionsHold({ has: [named], missing: [open] }, bare, NO_HEADERS)).toBe(
-        false,
-      );
+      expect(
+        matcherConditionsHold({ has: [named], missing: [open] }, bare, NO_HEADERS, 'next'),
+      ).toBe(false);
       expect(parsed).not.toHaveBeenCalled();
     });
   });
@@ -290,10 +409,10 @@ describe('route conditions', () => {
     const first = askedWith('?resource=private&resource=public');
     const last = askedWith('?resource=public&resource=private');
 
-    expect(conditionsHold({ has: [named] }, first, NO_HEADERS)).toBe(true);
-    expect(conditionsHold({ has: [named] }, last, NO_HEADERS)).toBe(false);
-    expect(conditionsHold({ missing: [named] }, first, NO_HEADERS)).toBe(false);
-    expect(conditionsHold({ missing: [named] }, last, NO_HEADERS)).toBe(true);
+    expect(conditionsHold({ has: [named] }, first, NO_HEADERS, 'next')).toBe(true);
+    expect(conditionsHold({ has: [named] }, last, NO_HEADERS, 'next')).toBe(false);
+    expect(conditionsHold({ missing: [named] }, first, NO_HEADERS, 'next')).toBe(false);
+    expect(conditionsHold({ missing: [named] }, last, NO_HEADERS, 'next')).toBe(true);
   });
 
   /**
@@ -310,8 +429,8 @@ describe('route conditions', () => {
       const bearer: RouteHas = { type: 'header', key: 'authorization', value: 'Bearer .*' };
       const headers = new Headers({ authorization: `Bearer ${long}` });
 
-      expect(conditionsHold({ has: [bearer] }, asked, headers)).toBe(true);
-      expect(conditionsHold({ missing: [bearer] }, asked, headers)).toBe(false);
+      expect(conditionsHold({ has: [bearer] }, asked, headers, 'next')).toBe(true);
+      expect(conditionsHold({ missing: [bearer] }, asked, headers, 'next')).toBe(false);
     });
 
     it('still bypasses the cache for a bypass list that names it', () => {
@@ -326,11 +445,11 @@ describe('route conditions', () => {
     it('still satisfies a `missing` the value does not match, so the rule applies', () => {
       const trusted: RouteHas = { type: 'header', key: 'x-skip', value: '^trusted$' };
 
-      expect(conditionsHold({ missing: [trusted] }, asked, new Headers({ 'x-skip': long }))).toBe(
-        true,
-      );
       expect(
-        conditionsHold({ missing: [trusted] }, asked, new Headers({ 'x-skip': 'trusted' })),
+        conditionsHold({ missing: [trusted] }, asked, new Headers({ 'x-skip': long }), 'next'),
+      ).toBe(true);
+      expect(
+        conditionsHold({ missing: [trusted] }, asked, new Headers({ 'x-skip': 'trusted' }), 'next'),
       ).toBe(false);
     });
 

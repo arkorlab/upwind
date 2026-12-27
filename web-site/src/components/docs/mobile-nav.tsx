@@ -41,7 +41,7 @@ export function MobileNav({
           dialog.current?.showModal();
           track('docs:mobile_nav_view', {});
         }}
-        className={buttonClasses({ variant: 'ghost', size: 'icon' })}
+        className={`${buttonClasses({ variant: 'ghost', size: 'icon' })} text-current! hover:bg-transparent`}
       >
         <Icon name="menu" className="size-5" />
       </button>
@@ -54,19 +54,16 @@ export function MobileNav({
             event.currentTarget.close();
           }
         }}
-        className="m-0 h-dvh max-h-none w-[min(20rem,85vw)] max-w-none bg-transparent p-0 text-fg backdrop:bg-black/40"
+        className="m-0 h-dvh max-h-none w-[min(20rem,85vw)] max-w-none bg-transparent p-0 text-on-field backdrop:bg-backdrop"
       >
-        <div
-          data-track-placement="mobile_nav"
-          className="flex h-full flex-col border-r-ui border-line bg-bg"
-        >
-          <div className="flex items-center justify-between border-b-ui border-line px-ui-stack py-2">
+        <div data-track-placement="mobile_nav" className="on-field flex h-full flex-col bg-field">
+          <div className="flex items-center justify-between px-ui-stack py-2">
             <span className="text-ui-label font-semibold">{label}</span>
             <button
               type="button"
               aria-label={closeLabel}
               onClick={() => dialog.current?.close()}
-              className={buttonClasses({ variant: 'ghost', size: 'icon-sm' })}
+              className={`${buttonClasses({ variant: 'ghost', size: 'icon' })} text-current! hover:bg-transparent`}
             >
               <Icon name="x" />
             </button>

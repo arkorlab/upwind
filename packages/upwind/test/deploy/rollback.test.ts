@@ -4,7 +4,7 @@ import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { readHistory } from '../../src/deploy/history.ts';
 import { chooseTarget, runRollback } from '../../src/deploy/rollback.ts';
 import { ownVersion } from '../../src/manifest.ts';
-import { type Deployed, fakeEdge, NAMES, uploadVersion } from './edge-history.ts';
+import { type Deployed, fakeEdge, NAMES, ofALaterRelease, uploadVersion } from './edge-history.ts';
 import { type FakeCloudflare, fakeCloudflare } from './fake-cloudflare.ts';
 import { projectWith } from './project.ts';
 
@@ -98,6 +98,16 @@ describe('`upwind rollback`', () => {
       expect.stringContaining('shop-artifacts is not on the account, and a rollback publishes'),
     ]);
     expect(printed).toStrictEqual([]);
+  });
+
+  it('passes over a deployment whose pointer it cannot read, and refuses it where it is named', async () => {
+    const { fake, edge, first, second } = threeDeployed();
+    ofALaterRelease(edge.script.versions.find((version) => version.id === second.versionId));
+
+    await expect(chosen(fake)).resolves.toBe(first.deploymentId);
+    await expect(chosen(fake, second.deploymentId)).resolves.toBe(
+      `${second.deploymentId}'s edge version holds no pointer this version of upwind can read; where a newer one deployed it, roll back with that`,
+    );
   });
 
   it('goes further back with each rollback, never forward to the one it went back from', async () => {

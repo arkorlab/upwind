@@ -69,10 +69,16 @@ export interface SiteOptions {
   readonly files?: Readonly<Record<string, string>> | undefined;
   /** Files kept from the deployment before (`KEPT_DEPLOYMENT`), stored the same way. */
   readonly keptFiles?: Readonly<Record<string, string>> | undefined;
+  /** The file each rewrite the edge answers itself serves, by the rewrite's path. */
+  readonly rewrittenFiles?: Readonly<Record<string, string>> | undefined;
   /** The build's `next/image` configuration; none, absent. */
   readonly images?: ImagesConfig | undefined;
   /** The build's dynamic routes, in Next.js's order; none, absent. */
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
+  /** The pages of their own that a dynamic route's pattern also matches; unsaid, absent. */
+  readonly filesystemPages?: readonly string[] | undefined;
+  /** That the build's Functions read a path and a rule as Next.js does; an earlier build's, absent. */
+  readonly routesAsWritten?: ProjectManifest['routesAsWritten'];
   /** The redirects and rewrites Next.js evaluates ahead of its dynamic routes; none, absent. */
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
   /** The page's prefetch segments, by the path the router names each with, each stored in KV. */
@@ -116,6 +122,7 @@ export const KEPT_DEPLOYMENT = 'dpl_before';
 /** What a file of `files` is stored with besides its bytes. */
 interface FileFields {
   readonly kept?: boolean;
+  readonly rewritten?: boolean;
   readonly headers?: SiteOptions['fileHeaders'];
   readonly prefixed?: SiteOptions['filePrefixedHeaders'];
 }
@@ -144,6 +151,7 @@ async function fileEntries(
       contentType: 'text/plain; charset=utf-8',
       immutable: false,
       ...(fields.kept === true && { deploymentId: KEPT_DEPLOYMENT }),
+      ...(fields.rewritten === true && { status: 200 }),
       ...(stored !== undefined && { headers: stored }),
       ...(prefixed !== undefined && { assetPrefixHeaders: prefixed }),
     };
@@ -210,6 +218,7 @@ export async function seedSite(options: SiteOptions): Promise<Site> {
     staticFiles: {
       ...(await fileEntries(options.keptFiles ?? {}, { ...stored, kept: true })),
       ...(await fileEntries(options.files ?? {}, stored)),
+      ...(await fileEntries(options.rewrittenFiles ?? {}, { ...stored, rewritten: true })),
     },
     ...(options.staticFileAssetPrefix !== undefined && {
       staticFileAssetPrefix: options.staticFileAssetPrefix,
@@ -220,7 +229,9 @@ export async function seedSite(options: SiteOptions): Promise<Site> {
       foldedHeaderRules: [...options.foldedHeaderRules],
     }),
     ...(options.dynamicRoutes !== undefined && { dynamicRoutes: [...options.dynamicRoutes] }),
+    ...(options.filesystemPages !== undefined && { filesystemPages: options.filesystemPages }),
     ...(options.reservedRoutes !== undefined && { reservedRoutes: options.reservedRoutes }),
+    routesAsWritten: options.routesAsWritten,
     localeRouting: options.localeRouting,
     gates: options.gates,
     gatedPathnames: options.gatedPathnames,

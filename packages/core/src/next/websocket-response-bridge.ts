@@ -17,16 +17,10 @@ const ORIGINAL =
   /(?:const|let)\s*\{\s*originalResponse(?:\s*:\s*[\w$]+)?\s*\}\s*=\s*(?<node>[\w$]+)\s*[,;]/gu;
 /** What the body is read into or tested by, right after that: a variable of its own, or an `if`. */
 const BODY_READ = /^(?:if\s*\(\s*|(?:(?:const|let)\s+)?[\w$]+\s*=\s*)/u;
-const BODY = /^(?<response>[\w$]+)\.body(?![\w$])/u;
+/** The same, further on: from canary 35, 16.6 takes `originalResponse` ahead of the status. */
+const BODY_TAKEN = /(?<![\w$.])(?:const|let)\s+[\w$]+\s*=\s*(?<response>[\w$]+)\.body\s*[,;]/gu;
 const COOKIE_RESPONSE =
   /new Response\((?<response>[\w$]+)\.body,\s*\{\s*status:\s*\k<response>\.status,\s*statusText:\s*\k<response>\.statusText,\s*headers(?:\s*:\s*[\w$]+)?\s*\}\)/gu;
-
-/** Next.js's response serializer, where it is about to send `response` through `node`. */
-interface Serializer {
-  readonly index: number;
-  readonly node: string;
-  readonly response: string;
-}
 
 function hasSend(source: string): boolean {
   return SEND_MARKS.every((mark) => source.includes(mark)) && REPEATED_HEADERS.test(source);
@@ -36,36 +30,86 @@ function hasCookies(source: string): boolean {
   return source.includes(COOKIE_MARK) && source.includes('mutableCookies');
 }
 
-/** The response whose body is read next to `declaration`: the one the serializer goes on to send. */
-function sentAfter(source: string, declaration: RegExpExecArray): string | undefined {
+/** Next.js's response serializer, where it has merged the headers and goes on to send the body. */
+interface Serializer {
+  readonly index: number;
+  readonly node: string;
+  readonly response: string;
+}
+
+/** The destructured response must be the one whose body the serializer sends next. */
+function sendsBodyAfter(source: string, declaration: RegExpExecArray, response: string): boolean {
   let next = source.slice(declaration.index + declaration[0].length).trimStart();
   while (next.startsWith('//')) {
     const end = next.indexOf('\n');
-    if (end === -1) return undefined;
+    if (end === -1) return false;
     next = next.slice(end + 1).trimStart();
   }
-  return BODY.exec(next.replace(BODY_READ, ''))?.groups?.['response'];
+  return next.replace(BODY_READ, '').startsWith(`${response}.body`);
+}
+
+/** What is left of the block that `from` is in. */
+function restOfBlock(source: string, from: number): string {
+  let depth = 0;
+  for (let at = from; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}') depth -= 1;
+    if (depth < 0) return source.slice(from, at);
+  }
+  return source.slice(from);
+}
+
+/** Whether `node` has its `originalResponse` taken ahead of `at`, in a block that goes on to it. */
+function isTakenAhead(source: string, node: string, at: number): boolean {
+  for (const declaration of source.slice(0, at).matchAll(ORIGINAL)) {
+    const from = declaration.index + declaration[0].length;
+    const reaches = from + restOfBlock(source, from).length > at;
+    if (reaches && declaration.groups?.['node'] === node) return true;
+  }
+  return false;
+}
+
+/** Where the body of `response` is read into a variable, in the block `rest` is left of. */
+function bodyTakenIn(rest: string, response: string): number | undefined {
+  for (const { groups, index } of rest.matchAll(BODY_TAKEN)) {
+    const before = rest.slice(0, index);
+    const isInside = before.split('{').length > before.split('}').length;
+    if (!isInside && groups?.['response'] === response) return index;
+  }
+  return undefined;
 }
 
 /**
- * The copies of the serializer: each takes `originalResponse` off a response it has copied a status
- * onto, and sends the body of the one the status came from. They are found from that end because the
- * other is not Next.js's alone: a chunk several routes share holds the application's modules too, and
- * a handler that answers with a `fetch` copies a status over in the very same words.
+ * The serializer that copies `status`, if one does. A status is copied elsewhere too: only Next.js
+ * takes `originalResponse` off what it copies it onto. Where it does and the body is not found, the
+ * build is refused, even beside a serializer that is known: the routes of this one would lose their
+ * sockets, and nothing would say so.
  */
+function serializerOf(source: string, status: RegExpExecArray): Serializer | undefined {
+  const node = status.groups?.['node'];
+  const response = status.groups?.['response'];
+  if (node === undefined || response === undefined) return undefined;
+  const from = status.index + status[0].length;
+  const rest = restOfBlock(source, from);
+  const declarations = [...rest.matchAll(ORIGINAL)];
+  const taken = declarations.find(({ groups }) => groups?.['node'] === node);
+  if (taken !== undefined && sendsBodyAfter(rest, taken, response)) {
+    return { index: from + taken.index, node, response };
+  }
+  const isAhead = isTakenAhead(source, node, status.index);
+  if (taken === undefined && !isAhead) return undefined;
+  const body = isAhead ? bodyTakenIn(rest, response) : undefined;
+  if (body !== undefined) return { index: from + body, node, response };
+  // The fast path of 16.6, from canary 35: it holds what it sends, with no stream, as no upgrade is.
+  if (rest.includes(`${response}.rawBody`)) return undefined;
+  throw new Error('websocket-response-bridge: unsupported Next response serializer');
+}
+
 function serializersIn(source: string): readonly Serializer[] {
-  const statuses = [...source.matchAll(STATUS), ...source.matchAll(STATUS_TEXT_READ)];
-  return [...source.matchAll(ORIGINAL)].flatMap((declaration) => {
-    const { index } = declaration;
-    const node = declaration.groups?.['node'];
-    const response = sentAfter(source, declaration);
-    if (node === undefined || response === undefined) return [];
-    const copied = statuses.some(
-      ({ groups, index: at }) =>
-        at < index && groups?.['node'] === node && groups['response'] === response,
-    );
-    return copied ? [{ index, node, response }] : [];
-  });
+  return [...source.matchAll(STATUS), ...source.matchAll(STATUS_TEXT_READ)]
+    .map((status) => serializerOf(source, status))
+    .filter((serializer) => serializer !== undefined)
+    .toSorted((a, b) => a.index - b.index);
 }
 
 export function isWebSocketResponseBridgeSource(source: string): boolean {

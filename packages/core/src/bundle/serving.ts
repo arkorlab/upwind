@@ -517,6 +517,7 @@ export function headerRuleSetOf(bundle: ServingBundle): HeaderRules {
   return {
     headerRules: headerRulesOf(bundle),
     routerReferences: bundle.routerReferences,
+    routesAsWritten: bundle.routesAsWritten === undefined ? undefined : true,
     localeRouting: localeRoutingOf(bundle),
   };
 }

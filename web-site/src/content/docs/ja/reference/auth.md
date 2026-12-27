@@ -16,15 +16,15 @@ sidebar: 認証
 | `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
 | `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
-| 要件                       | 値                                                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| ピア依存関係 `better-auth` | `>=1.7.16 <2`（0.8.1 までは `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
-| ピア依存関係 `next`        | `>=16.2.0 <17`                                                                                              |
-| ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント                                   |
-| Node.js                    | `>=24`                                                                                                      |
-| 依存関係                   | `@stayingupwind/sdk`（デフォルトのデータベース用）                                                          |
+| 要件                       | 値                                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| ピア依存関係 `better-auth` | `>=1.7.16 <2` :badge[次のリリース]{tone="next"}（0.9.0 は `>=1.7.0 <2`）。自分でインストールしてください。Upwind はそのコピーを使います。 |
+| ピア依存関係 `next`        | `>=16.2.0 <17`                                                                                                                            |
+| ルーター                   | App Router。Pages Router のみのプロジェクトではハンドラーを自分でマウント                                                                 |
+| Node.js                    | `>=24`                                                                                                                                    |
+| 依存関係                   | `@stayingupwind/sdk`（デフォルトのデータベース用）                                                                                        |
 
-バージョン 0.4.0 の最小構成プロジェクトで `better-auth` 1.7.29 を使うと、Better Auth とその依存関係によってアプリの Function のサイズが約 1.1 MB 増えます。ページからも認証設定をインポートすると、さらにほぼ同じだけ増えます。ルートは通常の Route Handler なので、Better Auth が評価されるのは初めてそのルートにリクエストが届いたときです。
+新しいアプリでは、Better Auth 1.7.32 とその依存関係によって、アプリの Function のサイズが 1.1 MB 増えます。ページからも認証設定をインポートすると、さらに 0.85 MB 増えます。ルートは通常の Route Handler なので、Better Auth が評価されるのは初めてそのルートにリクエストが届いたときです。
 
 ## defineAuth(options)
 
@@ -62,7 +62,7 @@ export const auth = defineAuth({
 
 ### 署名キーが設定済みとみなされる条件
 
-次のいずれかを指定すると、署名キーが設定済みとみなされます。空の環境変数は未設定扱いです。0.8.1 のオプションでは `undefined` 以外なら `''` も含めて設定済みです。:badge[次のリリース]{tone="next"} オプションでも環境変数でも、空白だけの値と、Better Auth のソースコードにあるデフォルトのキーは未設定として扱います。
+次のいずれかを指定すると、署名キーが設定済みとみなされます。空の環境変数は未設定扱いです。0.9.0 のオプションでは `undefined` 以外なら `''` も含めて設定済みです。:badge[次のリリース]{tone="next"} オプションでも環境変数でも、空白だけの値と、Better Auth のソースコードにあるデフォルトのキーは未設定として扱います。
 
 | 場所       | 名前                                                                  |
 | ---------- | --------------------------------------------------------------------- |
@@ -73,12 +73,13 @@ export const auth = defineAuth({
 
 ### 本番環境
 
-`NODE_ENV` が `production` と完全に一致する場合に本番とみなします。アダプターはビルド時に Function 内の値をリテラル `process.env.NODE_ENV` に置換するため、すべてのデプロイが該当します。
+`NODE_ENV` が `production` と完全に一致する場合に本番とみなします。アダプターはビルド時に `process.env.NODE_ENV` という式をこの値に置き換えるため、すべてのデプロイが該当します。
 
 - デプロイには署名キーの設定が必要です。Upwind の開発用キーが本番で読み取られることはありません。未設定の場合、ルートは `500` を返します（[toNextHandler](#tonexthandlerconfig) を参照）。
 - :badge[次のリリース]{tone="next"} `NODE_ENV` が `development` でも `test` でもなく、キーがない場合や、ローテーションに使えないキーが含まれる場合、インスタンスは何にも応答しません。`auth.handler`、すべての `auth.api` の呼び出し、`auth.$context` は、どこで使っても [`missingProductionSecret`](#missingproductionsecretoptions) のメッセージで失敗します。インスタンスの作成自体は失敗しないので、`next build` にキーは不要です。`auth.options` も読み取れるため、Better Auth の CLI によるマイグレーションにもキーは要りません。
 - 本番ではテーブルを作成しません。
 - ローカル開発以外では代替プロバイダーを追加しません。
+- :badge[次のリリース]{tone="next"} Better Auth 自身の本番用ルールも Cloudflare で有効です。リクエスト数の上限、`Secure` 付きの Cookie、そしてどの `basePath` でも既定の鍵を使わないことです。Better Auth は式ではなく変数を読むため、各 Function は自分のコードを評価する前に変数を設定します。[本番で有効になるもの](/docs/storage/auth#what-production-turns-on)を参照してください。
 
 ## ローカル開発と代替プロバイダー
 
@@ -95,6 +96,8 @@ OAuth 認証情報も署名キーもない場合、`defineAuth` は `upwind-fake
 
 `upwind dev` は待ち受けソケットから得たアドレスに応じて `UPWIND_AUTH_LOCAL_DEV` を設定します。ループバック（`127.0.0.0/8` または `::1`）なら `1`、ワイルドカードを含むそれ以外なら `0` です。`upwind dev` はデフォルトで `127.0.0.1` にバインドするので、代替プロバイダーをそのまま使えます。`--hostname` がループバック以外なら同じマシンからアクセスしても無効です。`upwind dev` 以外で起動したサーバーでも有効になりません。
 
+:badge[次のリリース]{tone="next"} ページは、リクエストの宛先も確かめます。`Host` と `X-Forwarded-Host` にあるすべての名前が、`localhost`、`.localhost` の下の名前、ループバックアドレス、`upwind dev` の `--hostname` のいずれかであれば応答します。トンネル経由などのそれ以外のリクエストには `404` を返し、理由を `warn` レベルでログに出します。
+
 ### 代替プロバイダーの動作
 
 | 動作             | 詳細                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -104,7 +107,7 @@ OAuth 認証情報も署名キーもない場合、`defineAuth` は `upwind-fake
 | ページ           | `email` なしの `GET` では「upwind is standing in for &lt;name&gt;」という HTML フォームを返す（名前は `GitHub` などのプロバイダーの表示名）。入力候補は `dev@localhost`。`cache-control: no-store`                                                                                                                                                                                          |
 | ログイン         | `email` 付きの `GET` では `<basePath>/callback/<id>?code=…&state=…` への `302` を返す。コードは認証用シークレットを使い HMAC-SHA-256 で署名した本人情報で、有効期限は 5 分                                                                                                                                                                                                                  |
 | ユーザー         | `email` は入力どおり、`emailVerified: true`、`name` はアドレスのローカル部から生成（`jane.doe@x` → `jane doe`）。アカウント ID は `<provider>:<email>`                                                                                                                                                                                                                                      |
-| 拒否条件         | ローカル開発以外、リクエストなしで `auth.api` 経由で呼び出した場合、未知の `provider`、空の `state` には `cache-control: no-store` 付きで `404` を返す                                                                                                                                                                                                                                      |
+| 拒否条件         | ローカル開発以外、このマシン宛てでないリクエスト、リクエストなしで `auth.api` 経由で呼び出した場合、未知の `provider`、空の `state` には `cache-control: no-store` 付きで `404` を返す                                                                                                                                                                                                      |
 | ネットワーク通信 | なし。トークン交換とユーザー情報の取得は関数呼び出しで完結                                                                                                                                                                                                                                                                                                                                  |
 | ログ出力         | 認証インスタンスの起動時に Better Auth のロガーから `info` レベルで出力。デフォルトの `warn` レベルでは表示されないため、確認するには `logger: { level: 'info' }` を設定。出力は `upwind is standing in for github: this project has no OAuth credentials and no AUTH_SECRET, so no request leaves this machine. Set them and the real provider answers instead.`（プロバイダー ID を表示） |
 
@@ -128,13 +131,13 @@ export function SignIn() {
 
 プロジェクトに認証設定がある場合、`upwind dev` と `upwind build` はそれを `/__upwind/auth` にマウントする Route Handler を生成します。
 
-| 項目           | 値                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 認証設定       | `app` または `pages` のあるディレクトリー（プロジェクトルートまたは `src`）で `auth.ts`、`auth.tsx`、`auth.mts`、`auth.js`、`auth.jsx`、`auth.mjs` の順に探し、最初に見つかったファイル。:badge[次のリリース]{tone="next"} 対象は、プロジェクトに `@stayingupwind/auth` がインストールされているか、ファイルの中にその名前がある場合だけです。Auth.js など、ほかのライブラリーの `auth.ts` には触れません |
-| ルートファイル | `<app>/%5F%5Fupwind/auth/[...all]/route.ts`。認証設定が JavaScript なら `route.js`。`_` で始まるフォルダーは非公開になるため、`%5F` を使ってルーティング対象にする                                                                                                                                                                                                                                        |
-| 生成時期       | `upwind dev` と `upwind build` の開始時（Vercel を含む）に、ファイルが存在しない場合のみ生成。:badge[次のリリース]{tone="next"} 以前のリリースが生成した未編集のファイルは書き換える                                                                                                                                                                                                                      |
-| 編集後の扱い   | 一度編集すると Upwind は再生成しない。別の言語で手書きのルートを用意すると Upwind が自分で生成したファイルを削除                                                                                                                                                                                                                                                                                          |
-| 削除           | 認証設定を削除すると次の実行時に未編集のルートを削除。生成したフォルダーも空であれば削除                                                                                                                                                                                                                                                                                                                  |
+| 項目           | 値                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 認証設定       | `app` または `pages` のあるディレクトリー（プロジェクトルートまたは `src`）で `auth.ts`、`auth.tsx`、`auth.mts`、`auth.js`、`auth.jsx`、`auth.mjs` の順に探し、最初に見つかったファイル。対象になるのは、プロジェクトに `@stayingupwind/auth` がインストールされているか、ファイルの中にその名前がある場合だけです。Auth.js など、ほかのライブラリーの `auth.ts` には触れません |
+| ルートファイル | `<app>/%5F%5Fupwind/auth/[...all]/route.ts`。認証設定が JavaScript なら `route.js`。`_` で始まるフォルダーは非公開になるため、`%5F` を使ってルーティング対象にする                                                                                                                                                                                                              |
+| 生成時期       | `upwind dev` と `upwind build` の開始時（Vercel を含む）に、ファイルが存在しない場合のみ生成。:badge[次のリリース]{tone="next"} 以前のリリースが生成した未編集のファイルは書き換える                                                                                                                                                                                            |
+| 編集後の扱い   | 一度編集すると Upwind は再生成しない。別の言語で手書きのルートを用意すると Upwind が自分で生成したファイルを削除                                                                                                                                                                                                                                                                |
+| 削除           | 認証設定を削除すると次の実行時に未編集のルートを削除。生成したフォルダーも空であれば削除                                                                                                                                                                                                                                                                                        |
 
 ```ts title="app/%5F%5Fupwind/auth/[...all]/route.ts" nocopy
 // アプリと同じ場所に認証設定があるため、upwind が生成したファイルです。
@@ -150,7 +153,7 @@ const { GET: handler } = toNextHandler(config);
 export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
-0.8.1 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。このファイルは `export const { GET, POST } = toNextHandler(config);` で終わるため、Better Auth の一部のプラグインが使う `PUT`、`PATCH`、`DELETE` には `405` が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
+0.9.0 までのファイルには `export const dynamic = 'force-dynamic';` という行もあり、`cacheComponents` を有効にしたプロジェクトでは Next.js がビルドを拒否します。その場合は、この行を削除してください。このファイルは `export const { GET, POST } = toNextHandler(config);` で終わるため、Better Auth の一部のプラグインが使う `PUT`、`PATCH`、`DELETE` には `405` が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 
@@ -169,7 +172,7 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 
 ### 独自のベースパス
 
-`basePath` を指定すると、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。:badge[次のリリース]{tone="next"} Next.js の `basePath` が `/docs` などの場合は、両側にパス全体（`/docs/api/auth`）を指定し、ルートのファイルの場所は変えないでください。Next.js はルートに渡すリクエストから `/docs` を取り除き、`defineAuth` のハンドラーがそれを付け直します。0.8.1 までは、[自分のルートで付け直さない](/docs/storage/auth#your-own-base-path)限り、このマウントはすべてのリクエストに `404` を返します。
+`basePath` を指定すると、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。:badge[次のリリース]{tone="next"} Next.js の `basePath` が `/docs` などの場合は、両側にパス全体（`/docs/api/auth`）を指定し、ルートのファイルの場所は変えないでください。Next.js はルートに渡すリクエストから `/docs` を取り除き、`defineAuth` のハンドラーがそれを付け直します。0.9.0 までは、[自分のルートで付け直さない](/docs/storage/auth#your-own-base-path)限り、このマウントはすべてのリクエストに `404` を返します。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -202,7 +205,7 @@ function toNextHandler(
 ): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>>;
 ```
 
-認証設定モジュールの名前空間を受け取り、1 つのハンドラーを各メソッドの名前で返します。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。0.8.1 までは `GET` と `POST` だけです。ハンドラーはリクエストごとに次の処理を順番に行います。
+認証設定モジュールの名前空間を受け取り、1 つのハンドラーを各メソッドの名前で返します。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。0.9.0 までは `GET` と `POST` だけです。ハンドラーはリクエストごとに次の処理を順番に行います。
 
 | 手順 | 確認内容                                                                                                                                    | 失敗時の応答                                                                                                                                                                                                                                                  |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -286,7 +289,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 :badge[次のリリース]{tone="next"} データベースへの最初のクエリーは、生成されたルート、自分でマウントしたハンドラー、`auth.api`、`auth.$context` のどこから来ても、マイグレーションの完了を待ちます。実行は 1 プロセス内の各認証インスタンスにつき 1 回なので、`auth.ts` に追加したプラグインのテーブルも作成されます。失敗すると呼び出し元にエラーが返り、次のクエリーで再試行します。デフォルトのオプションでは `user`、`session`、`account`、`verification` のテーブルと、`session.userId`、`account.userId`、`verification.identifier` のインデックスを作成します。
 
-0.8.1 までは、マイグレーションを行うのは `toNextHandler` だけで、`/__upwind/auth` への最初のリクエストを処理する前に実行します。ページやアクションから呼んだ `auth.api` も、自分でマウントしたハンドラーも実行しません。Better Auth はインスタンスでの初回クエリー時にスキーマを確認し、不一致があればそのインスタンスでマイグレーションするまで記憶します。そのリクエストより前に呼び出されたものは、開発サーバーを再起動するまで `Database schema mismatch`（`Missing tables user, session, account, verification`）を返します。
+0.9.0 までは、マイグレーションを行うのは `toNextHandler` だけで、`/__upwind/auth` への最初のリクエストを処理する前に実行します。ページやアクションから呼んだ `auth.api` も、自分でマウントしたハンドラーも実行しません。Better Auth はインスタンスでの初回クエリー時にスキーマを確認し、不一致があればそのインスタンスでマイグレーションするまで記憶します。そのリクエストより前に呼び出されたものは、開発サーバーを再起動するまで `Database schema mismatch`（`Missing tables user, session, account, verification`）を返します。
 
 独自に設定したデータベースとすべてのデプロイ先のデータベースでは、Better Auth CLI で自分でマイグレーションしてください。デフォルトのデータベースには実行環境で唯一の D1 を使うため、[SDK の規則](/docs/reference/sdk#errors)が適用されます。D1 が 0 個または複数なら最初のクエリーで例外が発生します。
 
@@ -298,9 +301,11 @@ Better Auth は本番環境でも、isolate ごとに 1 回テーブルを確認
 | ---------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AUTH_SECRET`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_SECRETS` | `@stayingupwind/auth`、Better Auth | 署名キー。設定するとゼロ設定モードと開発用シークレットが無効になる。本番では必須                                                                                                                    |
 | `<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_KEY`    | `@stayingupwind/auth`              | 宣言済みプロバイダーで 1 つでも指定するとゼロ設定モードが無効になる。値はオプションでプロバイダーに渡す。:badge[次のリリース]{tone="next"} 認証情報なしで宣言したプロバイダーには、ここから渡される |
-| `NODE_ENV`                                                 | `@stayingupwind/auth`              | `production` で本番用ルールを有効化                                                                                                                                                                 |
+| `NODE_ENV`                                                 | `@stayingupwind/auth`、Better Auth | `production` で本番用ルールを有効化                                                                                                                                                                 |
+| `BETTER_AUTH_URL`                                          | Better Auth                        | `baseURL` を設定していないときのベース URL。Better Auth は本番でどちらかを設定するよう求めている。ない場合はリクエストごとにアドレスを読み取る                                                      |
 | `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | 内部用。`upwind dev` と `upwind build` が渡す開発用シークレット                                                                                                                                     |
 | `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | 内部用。`upwind dev` のバインド先がループバックのとき `1`。代替プロバイダーに必須                                                                                                                   |
+| `UPWIND_AUTH_LOCAL_HOST`                                   | `@stayingupwind/auth`              | :badge[次のリリース]{tone="next"} 内部用。バインド先がループバックのときの `upwind dev` の `--hostname`。代替プロバイダーのページが応答する名前の 1 つ                                              |
 
 空の値は未設定扱いです。Upwind が読み取る全変数は[環境変数リファレンス](/docs/reference/environment-variables)を参照してください。
 

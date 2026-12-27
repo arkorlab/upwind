@@ -48,10 +48,10 @@ import {
   routesOf,
   weighs,
 } from './split.ts';
-import { inlineAssetFiles, type TracedFile, tracedFiles } from './traced-files.ts';
+import { type FilesRead, filesReadBy, withFiles } from './stray-declarations.ts';
+import { inlineAssetFiles } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
-import { collectWasm, type WasmChunk, type WasmCollector } from './wasm.ts';
-import { offerEngineWasm } from './workflow.ts';
+import { collectWasm, type WasmChunk } from './wasm.ts';
 
 /**
  * Building a deployment's Functions out of what the build collected: the app Function holding every
@@ -134,10 +134,7 @@ export interface FunctionsContext {
   readonly limitBytes?: number | undefined;
   readonly staticBlobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
   /** What the entries read through `node:fs`, for the Function holding every route and the middleware's. */
-  readonly files: {
-    readonly app: readonly TracedFile[];
-    readonly middleware: readonly TracedFile[];
-  };
+  readonly files: { readonly app: FilesRead; readonly middleware: FilesRead };
   /** Whether the build carries the Workflow SDK, which every one of its Functions is told. */
   readonly workflowSdk: boolean;
   /**
@@ -154,14 +151,12 @@ export interface FunctionsContext {
  * Each Function's chunk table names only what its entries can reach: the table is what Rolldown
  * bundles, so the middleware Function stays small and an app Function carries no other's routes.
  * A chunk whose code another chunk of the table has is loaded from that one's file, so the code is
- * bundled once (`same-chunks.ts`). The WebAssembly of the Workflow SDK's engine, which a chunk of
- * the table embeds or names, is offered to the Function's `wasm`, for the patch that has the engine
- * read it from there (`offerEngineWasm`).
+ * bundled once (`same-chunks.ts`).
  */
 export async function patchFor(
   context: FunctionsContext,
   own: readonly string[],
-  wasm: { readonly collector: WasmCollector; readonly chunks: readonly WasmChunk[] },
+  wasm: readonly WasmChunk[],
 ): Promise<PatchContext> {
   const table = new Set(own);
   for (const chunk of context.hook.chunks) {
@@ -186,8 +181,7 @@ export async function patchFor(
     }),
     instrumentation: context.hook.file,
     cacheHandlers: context.cacheHandlers,
-    wasm: wasm.chunks,
-    engineWasm: await offerEngineWasm(chunks, context.ctx.projectDir, wasm.collector),
+    wasm,
   };
 }
 
@@ -197,7 +191,7 @@ export interface HeldRoutes {
   readonly routes: ReadonlySet<string>;
 }
 
-/** The runtime a route's code is built for, as `tracedFiles` asks it. */
+/** The runtime a route's code is built for, as `filesReadBy` asks it. */
 function runtimeOf(route: RouteCode): 'edge' | 'nodejs' {
   return route.edge === undefined ? 'nodejs' : 'edge';
 }
@@ -229,7 +223,7 @@ export function partsOf(
   chunks: readonly string[];
   wasm: readonly string[];
   blobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
-  files: readonly TracedFile[];
+  files: FilesRead;
   manifests: readonly TextModule[];
 } {
   if (held === undefined) {
@@ -259,11 +253,9 @@ export function partsOf(
       ...context.shipped.filter((blob) => carriesBlob(blob, held.routes, known)),
       ...context.staticBlobs,
     ]),
-    files: tracedFiles(
+    files: filesReadBy(
       [...own.map((route) => ({ runtime: runtimeOf(route), assets: route.assets })), ...base],
-      context.ctx.projectDir,
-      context.ctx.distDir,
-      context.ctx.repoRoot,
+      context.ctx,
     ),
     manifests: manifestsOf(context.manifests, [...own, ...base], [...context.routes, ...base]),
   };
@@ -318,7 +310,7 @@ export async function appFunctionInput(
     repoRoot: ctx.repoRoot,
     clientAssetPrefix: nextClientAssetPrefix(ctx.config),
     outDir: context.outDir,
-    patch: await patchFor(context, [...parts.chunks, ...middleware.chunks], wasm),
+    patch: await patchFor(context, [...parts.chunks, ...middleware.chunks], wasm.chunks),
     entries: [...parts.modules, ...middleware.node],
     entryTraces: [
       ...parts.routes,
@@ -337,7 +329,7 @@ export async function appFunctionInput(
       keptMaps: context.keptMaps,
     }),
     blobs: parts.blobs,
-    files: [...parts.files, ...inlineAssetFiles(edgeEntries, ctx.projectDir, ctx.distDir)],
+    ...withFiles(parts.files, inlineAssetFiles(edgeEntries, ctx.projectDir, ctx.distDir)),
     blobStore: context.blobs,
     deferSizeAudit,
     workflowSdk: context.workflowSdk,
@@ -380,7 +372,7 @@ export async function buildMiddlewareFunction(
     repoRoot: ctx.repoRoot,
     clientAssetPrefix: nextClientAssetPrefix(ctx.config),
     outDir: context.outDir,
-    patch: await patchFor(context, middleware.chunks, wasm),
+    patch: await patchFor(context, middleware.chunks, wasm.chunks),
     entries: middleware.node,
     entryTraces: [
       ...middlewareEntryTraces(middleware),
@@ -398,10 +390,10 @@ export async function buildMiddlewareFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: [
-      ...context.files.middleware,
-      ...inlineAssetFiles(middleware.edge, ctx.projectDir, ctx.distDir),
-    ],
+    ...withFiles(
+      context.files.middleware,
+      inlineAssetFiles(middleware.edge, ctx.projectDir, ctx.distDir),
+    ),
     blobStore: context.blobs,
     workflowSdk: context.workflowSdk,
     previewData: context.previewData,
@@ -570,6 +562,7 @@ export async function layOutAppFunctions<
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     distDir: ctx.distDir,
+    config: ctx.config,
     budget,
     reservedFunctions: options.reservedFunctions,
   });

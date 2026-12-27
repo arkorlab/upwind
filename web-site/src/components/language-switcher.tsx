@@ -22,11 +22,11 @@ import { switchLocalePath } from '@/lib/routes.ts';
  */
 export function LanguageSwitcher({
   locale,
-  className = 'rounded-sm border border-border px-2 py-1 text-xs hover:bg-subtle disabled:text-muted',
+  className,
 }: {
   readonly locale: Locale;
-  /** The frame it sits in draws its controls its own way: the documentation's are Arkor's. */
-  readonly className?: string;
+  /** The bar it sits in draws its controls its own way. */
+  readonly className: string;
 }): ReactNode {
   const router = useRouter();
   const [pending, startTransition] = useTransition();

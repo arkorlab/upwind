@@ -14,14 +14,13 @@ description: 再起動しても続きから実行できる複数ステップの�
 | ビルド結果            | QuickJS で動く専用の Function（`functions.workflow`）    | クラスごとに 1 つの Function（`functions.cloudflareWorkflows`）          |
 | デプロイ先での実行者  | World を提供するホスト                                   | Workflow の実行環境を提供するホスト                                      |
 
-`upwind deploy` によるデプロイではまだどちらも実行できません。[ワークフローを実行できる環境](#where-workflows-run)を参照してください。
+自分の Cloudflare アカウントで動かす場合は、Cloudflare Workflows を[専用の Worker](https://developers.cloudflare.com/workflows/get-started/guide/) として Wrangler でデプロイし、アプリからは `deploy.bindings` の [Service Binding](/docs/deploy/cloudflare#resources-already-on-your-account) を通して実行を開始します。
 
 ## 始める前に
 
 - **`upwind` と `@stayingupwind/adapter`** を同じリリースで用意し、新規の Upwind アプリと同様に `next.config` でアダプターを設定します（`adapterPath`）。
-- **Workflow SDK を使う場合** は `workflow` 5.0.0 以降が必要です。以前のバージョンは Workers で動作しないため、ビルドが拒否されます。Upwind 0.8.1 以前では 5.11 以前を使ってください。それより新しいバージョンはビルドできても、実行がすべて失敗します。:badge[次のリリース]{tone="next"} 0.8.1 より後のリリースでは 5.12 以降も実行できます。
+- **Workflow SDK を使う場合** は `workflow` 5.0.0 以降が必要です。以前のバージョンは Workers で動作しないため、ビルドが拒否されます。Upwind 0.9.0 では 5.11（`workflow@~5.11.0`）を使ってください。5.12 以降の SDK はエンジンをファイルから読み込みますが、0.9.0 はそのファイルを同梱しないため、ビルドは成功しても実行がすべて失敗します。:badge[次のリリース]{tone="next"} 0.9.0 より後のリリースでは `workflow` 5.12 以降も動作します。
 - **Cloudflare Workflows を使う場合** は `@stayingupwind/sdk` を `upwind` と同じリリースで用意します。
-- デプロイには、使う種類のワークフローを実行できる **ホスト** が必要です。
 
 ## Workflow SDK
 
@@ -30,7 +29,7 @@ Vercel の Workflow SDK（[npm の `workflow`](https://www.npmjs.com/package/wor
 :::prompt{title="Workflow SDK でワークフローを追加する" description="Upwind アプリでコーディングエージェントに貼り付けてください。2 つのステップと待機処理を持つワークフローと、開始用のルートを追加します。ビルドでワークフロー専用の Function が作られることも確認します。"}
 この Upwind（Next.js）アプリに Vercel の Workflow SDK でワークフローを追加してください。
 
-1. プロジェクトのパッケージマネージャーで `workflow` をインストールしてください。インストール済みの `@stayingupwind/adapter` が 0.8.1 以前なら `workflow@~5.11.0` を使います（それより新しいバージョンはビルドできてもワークフローを実行できません）。0.8.1 より後なら 5.x の最新版を使います。
+1. プロジェクトのパッケージマネージャーで `workflow` をインストールしてください。インストール済みの `upwind` が 0.9.0 以前なら `workflow@~5.11.0`、それより新しければ 5.x の最新版を使ってください。
 2. `next.config.ts` で既存の設定を `workflow/next` の `withWorkflow` でラップし（`export default withWorkflow(config)`）、`adapterPath` も含めてすべての設定をそのまま維持してください。
 3. `workflows/greet.ts` を作成してください。ステップ関数 `shout(name: string)` は冒頭にディレクティブ `'use step'` を置き、`HELLO ${name.toUpperCase()}` を返します。エクスポートする `greet(name: string)` は `'use workflow'` で始め、`shout(name)` を await し、次に `sleep('1s')`（`workflow` からインポート）を await してから、最初の結果に `shout` を適用して返してください。
 4. `app/api/greet/route.ts` に `POST` ハンドラーを作成し、`workflow/api` の `start(greet, ['upwind'])` を呼んで `Response.json({ runId: run.runId })` を返してください。このルートにアクセスできれば誰でも実行を開始できるので、サインイン機能があるアプリ（`auth.ts` が `app` と同じ階層にあり `auth` をエクスポートしている場合）では、`POST` の冒頭で `await auth.api.getSession({ headers: request.headers })` が `null` なら 401 を返してください。サインイン機能がなければチェックなしでルートを書き、デプロイ前にチェックが必要だと知らせてください。
@@ -95,11 +94,11 @@ export async function POST(request: Request) {
 
 SDK を使うアプリをビルドすると、SDK 専用の Function が作成されます。
 
-- **フロールートはアプリから分離されます。** `withWorkflow` が生成する `basePath` 配下の `/.well-known/workflow/v1/flow` は SDK 5 でワークフローとステップの両方を実行するルートです。これだけが `functions.workflow` にビルドされ、バンドルに `workflow: { route, sdk }` として記録されます。アプリの Function にはこのルートがないため、訪問者からのリクエストは届きません。ホストがこのルートを呼び出して SDK のキューを配信します。配信時にはアプリのリダイレクト、リライト、ヘッダールールのいずれも適用されません。SDK が生成する Webhook ルートはアプリのルートとして残ります。:badge[次のリリース]{tone="next"} `withWorkflow` のオプション `workflows.experimentalRoutePrefix` で、これらのルートに独自のプレフィックスを付けることもできます。0.8.1 以前では、その場合のビルドは `a use of node:vm survived bundling` で失敗します。
-- **エンジンは QuickJS です。** SDK 4 がすべてのワークフローの実行に使う `node:vm` は Workers では動作しません。ランタイムは `WORKFLOW_VM=quickjs` を設定します（自分で設定した場合はそちらが優先）。Cloudflare は実行時に WebAssembly をコンパイルしないため、エンジンの WebAssembly はコンパイル済みモジュールとして同梱されます。ワークフローの Function では、`node:vm` は呼び出されると例外を投げるモジュールに解決されます。アプリの Function では引き続き `node:vm` はビルド時に拒否されます。
+- **フロールートはアプリから分離されます。** `withWorkflow` が生成する `basePath` 配下の `/.well-known/workflow/v1/flow` は SDK 5 でワークフローとステップの両方を実行するルートです。これだけが `functions.workflow` にビルドされ、バンドルに `workflow: { route, sdk }` として記録されます。アプリの Function にはこのルートがないため、訪問者からのリクエストは届きません。ホストがこのルートを呼び出して SDK のキューを配信します。配信時にはアプリのリダイレクト、リライト、ヘッダールールのいずれも適用されません。SDK が生成する Webhook ルートはアプリのルートとして残ります。:badge[次のリリース]{tone="next"} SDK の `workflows.experimentalRoutePrefix` を設定した場合も同じで、`route` はプレフィックス付きのパスになります。0.9.0 ではこのようなビルドは `node:vm` に関するエラーで失敗します。
+- **エンジンは QuickJS です。** SDK 4 がすべてのワークフローの実行に使う `node:vm` は Workers では動作しません。ランタイムは `WORKFLOW_VM=quickjs` を設定します（自分で設定した場合はそちらが優先）。Cloudflare は実行時に WebAssembly をコンパイルしないため、エンジンの WebAssembly はコンパイル済みモジュールとして同梱されます。:badge[次のリリース]{tone="next"} `workflow` 5.12 以降ではエンジンがバンドルの一部ではなくインストール済みパッケージのファイルになりますが、その場合も同様です。ワークフローの Function では、`node:vm` は呼び出されると例外を投げるモジュールに解決されます。アプリの Function では引き続き `node:vm` はビルド時に拒否されます。
 - **SDK 付属の World は除外されます。** `@workflow/world-local` はファイルシステムに状態を保存し、`@workflow/world-vercel` は Vercel に接続するため、どちらも Function では実行できません。ビルド時にこれらの代わりに実行を拒否するモジュールを割り当て、各 Function のサイズを約 1 MB 削減します。自分でエイリアスを設定した場合はそのまま維持されます。
 - **`workflow` がバージョン 5 未満だとビルドが失敗します。** ``@stayingupwind/adapter: `workflow` 4.x.y runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.``
-- **エンジンを見つけられないバージョンでもビルドが失敗します。** :badge[次のリリース]{tone="next"} SDK がエンジンを持つ形式は以前にも変わっており、今後も変わる可能性があります。``@stayingupwind/adapter: this version does not know how `workflow` 5.x.y loads its QuickJS engine, …`` と表示されたら、メッセージが示すバージョンをインストールするか、`@stayingupwind/adapter` をアップグレードしてください。
+- **エンジンのないワークフローの Function になる場合もビルドが失敗します。** :badge[次のリリース]{tone="next"} そのような Function は起動しても、渡された実行がすべて失敗します。インストールした `workflow` のエンジンが見つからなければ、ビルドがその旨を示します（[トラブルシューティング](#troubleshooting)）。
 
 ### World はホストが提供する
 
@@ -116,7 +115,7 @@ export default createAdapter({
 });
 ```
 
-ホストのビルドは、このモジュールを `NEXT_ADAPTER_PATH` で指定します。アダプターはどのルートも実行される前に、計装フックから SDK が探す場所に World を登録します。Upwind のリポジトリーにある [`fixtures/next-workflow-run`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow-run) は、この方法でビルドするアプリの例です。その World は自分では何も保存せず、すべてを Function の外のサービスに任せます。指定なしでビルドすると次の警告が表示されます。
+ホストのビルドは、このモジュールを `NEXT_ADAPTER_PATH` で指定します。アダプターはどのルートも実行される前に、計装フックから SDK が探す場所に World を登録します。指定なしでビルドすると次の警告が表示されます。
 
 ```text nocopy
 @stayingupwind/adapter: this build uses the Workflow SDK (5.11.0), and the host named no World for it (`workflowWorldModule`). …
@@ -124,7 +123,7 @@ export default createAdapter({
 
 かっこ内のバージョンは `workflow` パッケージのものです。警告があってもバンドルは作成されます。World を提供するホストにデプロイする場合、ローカルビルドでこの警告が出るのは正常です。World がなければ、どの実行も開始時点で失敗します。ワークフローには、実行状態を保存し、SDK のキューをワークフローの Function に配信するホストが必要です。
 
-World を指定する方法は `workflowWorldModule` だけです。0.8.1 以前の警告は SDK の `setWorld()` を `instrumentation.ts` から呼び出すよう案内しますが、この方法は使えません。`setWorld()` を提供する `workflow/runtime` は SDK のエンジンと `node:vm` も取り込むため、アプリのどこかでインポートするとビルドが `a use of node:vm survived bundling` で失敗します。実行の開始、参照、再開には、どちらも取り込まない `workflow/api` を使ってください。
+World を指定する方法は `workflowWorldModule` だけです。0.9.0 以前の警告は SDK の `setWorld()` を `instrumentation.ts` から呼び出すよう案内しますが、この方法は使えません。`setWorld()` を提供する `workflow/runtime` は SDK のエンジンと `node:vm` も取り込むため、アプリのどこかでインポートするとビルドが `a use of node:vm survived bundling` で失敗します。実行の開始、参照、再開には、どちらも取り込まない `workflow/api` を使ってください。
 
 このエンジンでは SDK は `VERCEL_URL` を使って Webhook の URL を組み立て、未設定なら `localhost` を使います。そこでホストはその環境変数名でデプロイ先のホスト名をワークフローの Function に渡します。
 
@@ -173,7 +172,7 @@ export class Approval extends WorkflowEntrypoint<Env, Params> {
 - **`step.sleep(name, duration)`** と **`step.sleepUntil(name, date)`** はリソースを占有せずに実行を一時停止します。
 - **`step.waitForEvent(name, { type, timeout? })`** は、アプリがその種類のイベントをインスタンスに送るまで実行を一時停止します。
 - **`event.payload`** は実行の作成時に渡した `params` で、`event.instanceId` はその ID です。
-- **`this.env`** にはホストがバインドしたものが入ります。ローカルではプロジェクトのストレージ（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）、Durable Objects、宣言した AI バインディング、ほかの登録済み Workflow です。
+- **`this.env`** にはホストがバインドしたものが入ります。ローカルではプロジェクトのストレージ（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）、Durable Objects、宣言した AI バインディング、ほかの登録済み Workflow です。:badge[次のリリース]{tone="next"} 設定ファイルに書いたストアは、[その名前](/docs/storage/overview#two-databases-in-one-project)で入ります。
 - **クラスは Durable Object と同様に単独でバンドルされます。** アプリ側ではクラス自体をインポートしません。型が必要な場合に限り `import type` を使ってください。
 
 ### 登録する
@@ -276,7 +275,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
 ### `upwind preview` での動作
 
-`upwind preview` はビルド済みのクラスをローカル環境で実行し、ネイティブのステップ、イベント待機、インスタンス操作に対応します。クラスには `deploy.storage` で宣言した D1、KV、R2 のストレージがバインドされます。プレビュー用に新規作成され、各インスタンスの状態とともにプレビューを停止するまで維持されます。Workflow のコードを変更したら再ビルドしてプレビューしてください。[ビルド結果をプレビューする](/docs/deploy/preview)を参照してください。
+`upwind preview` はビルド済みのクラスをローカル環境で実行し、ネイティブのステップ、イベント待機、インスタンス操作に対応します。クラスには、設定ファイルに書いた D1、KV、R2 のストアがバインドされます。プレビュー用に新規作成され、各インスタンスの状態とともにプレビューを停止するまで維持されます。Workflow のコードを変更したら再ビルドしてプレビューしてください。[ビルド結果をプレビューする](/docs/deploy/preview)を参照してください。
 
 ### ホストが提供するもの
 
@@ -291,28 +290,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 | World または Workflow 実行環境を提供するホスト | 実行可能                                                                                                                                                                                 | 実行可能                                                                                                                                                                                                                                                                                       |
 | `upwind preview`                               | 拒否されます。`<deployment> runs workflows, and a local stack runs no workflow World for it`                                                                                             | プレビュー停止まで実行可能                                                                                                                                                                                                                                                                     |
 | `upwind deploy`                                | 拒否されます。`the build runs workflows, and a self-hosted deployment runs no workflow World yet`                                                                                        | 拒否されます。`the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`                                                                                                                                                                   |
-| `upwind build --target=node`                   | ホストの World は拒否されます。`@stayingupwind/adapter: native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` :badge[次のリリース]{tone="next"} `UPWIND_CLOUDFLARE_WORKFLOWS` で指定したクラスも拒否されます。0.8.1 まではビルドが通りますが、実行する仕組みはありません |
+| `upwind build --target=node`                   | ホストの World は拒否されます。`@stayingupwind/adapter: native Node deployments do not support host instrumentation or a host Workflow World; project instrumentation remains supported` | 拒否されます。`@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows` :badge[次のリリース]{tone="next"} `UPWIND_CLOUDFLARE_WORKFLOWS` で指定したクラスも拒否されます。0.9.0 まではビルドが通りますが、実行する仕組みはありません |
 
-`upwind deploy` はワークフローを省略してアプリをデプロイすることはせず、デプロイ自体を拒否します。
+ビルド自体にワークフローがあると、`upwind deploy` はワークフロー抜きでデプロイすることはせず、デプロイを拒否します。
 
 ## トラブルシューティング
 
-| 表示や症状                                                                                                                                           | 原因                                                                                       | 対処方法                                                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm`, …``                                                                              | `workflow` がバージョン 5 未満です。                                                       | `workflow` をバージョン 5 以降に更新してください。                                                          |
-| ``@stayingupwind/adapter: this version does not know how `workflow` … loads its QuickJS engine, …`` :badge[次のリリース]{tone="next"}                | エンジンを別の形式で保持する SDK のリリースです。                                          | メッセージが示すバージョンをインストールするか、`@stayingupwind/adapter` をアップグレードしてください。     |
-| ``@stayingupwind/adapter: the engine the Workflow SDK runs workflows on could not be read from `quickjs-wasi`: …`` :badge[次のリリース]{tone="next"} | `quickjs-wasi` がないか、SDK が前提とするバージョンと異なります。                          | `quickjs-wasi` のバージョンを上書きせずに、プロジェクトの依存関係をインストールし直してください。           |
-| 実行時に `QuickJS engine startup failed: …`                                                                                                          | `workflow` 5.12 以降を Upwind 0.8.1 以前でビルドしています。                               | `workflow@~5.11.0` をインストールするか、新しいリリースが出たら Upwind をアップグレードしてください。       |
-| `@stayingupwind/adapter: this build uses the Workflow SDK …, and the host named no World for it`                                                     | `workflowWorldModule` がありません。                                                       | ホストが World を提供する場合、ローカルビルドでは想定される警告です。World がなければ実行を開始できません。 |
-| `a use of node:vm survived bundling`                                                                                                                 | アプリが `setWorld()` や `getWorld()` のために `workflow/runtime` をインポートしています。 | `workflow/api` を使ってください。World はホストが指定します。                                               |
-| 実行時に `node:vm.… cannot run on workerd, …`                                                                                                        | ワークフローの Function 内で `node:vm` が呼び出されました。                                | ランタイムの `WORKFLOW_VM=quickjs` を維持し、別のエンジンを指定しないでください。                           |
-| `` `workflow` found no storage published in this run, … ``                                                                                           | `next dev` または `next build` を直接実行しています。                                      | `UPWIND_CLOUDFLARE_WORKFLOWS` を指定して `upwind dev` を実行してください。                                  |
-| `` `workflow` found no Cloudflare Workflow among the storage published in this run, … ``                                                             | Workflow が未登録か、準備に失敗しました。                                                  | `UPWIND_CLOUDFLARE_WORKFLOWS` を設定し、開発サーバーの出力で `upwind:` から始まる行を確認してください。     |
-| `` `workflow` found 2 Cloudflare Workflows published — … ``                                                                                          | Workflow が 2 つ登録されています。                                                         | `workflow('NAME')` を使ってください。                                                                       |
-| `upwind: could not prepare a local Cloudflare Workflow: … install @stayingupwind/adapter to run local Cloudflare Workflows`                          | アダプターがプロジェクトにインストールされていません。                                     | `@stayingupwind/adapter` をインストールしてください。                                                       |
-| `… install matching upwind packages with Cloudflare Workflow support`                                                                                | 古いリリースのアダプターです。                                                             | `upwind` とアダプターを同じバージョンでインストールしてください。                                           |
-| `Cloudflare Workflow binding <NAME> conflicts with another local resource`                                                                           | AI バインディングでも同じ名前が使われています。                                            | どちらかの名前を変更してください。                                                                          |
-| `the Workflow bridge returned an invalid instance handle`                                                                                            | バインディングの操作結果にインスタンス ID がありません。                                   | Workflow バインディングの運用者に、失敗した操作とあわせて報告してください。                                 |
+| 表示や症状                                                                                                                  | 原因                                                                                       | 対処方法                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm`, …``                                                     | `workflow` がバージョン 5 未満です。                                                       | `workflow` をバージョン 5 以降に更新してください。                                                          |
+| 実行時に `QuickJS engine startup failed: Could not load QuickJS from the flow route …`                                      | Upwind 0.9.0 で `workflow` 5.12 以降を使っています。                                       | `workflow@~5.11.0` をインストールしてください。                                                             |
+| ``@stayingupwind/adapter: could not read the engine `workflow` runs workflows on: …``                                       | インストール済みパッケージが欠けているか変わっています。                                   | プロジェクトのパッケージをインストールし直して、もう一度ビルドしてください。                                |
+| `` `workflow` … loads the engine it runs workflows on in a way this release of Upwind does not know, … ``                   | `workflow` がこの Upwind の対応範囲より新しいものです。                                    | `workflow` 5.x の以前のバージョンか、新しい Upwind をインストールしてください。                             |
+| `@stayingupwind/adapter: this build has more than one flow route of the Workflow SDK, …`                                    | 別のプレフィックスでのビルドが残したルートがあります。                                     | `app/` 以下の `.well-known/workflow` をすべて削除し、再ビルドしてください。必要なものは SDK が生成します。  |
+| `@stayingupwind/adapter: this build uses the Workflow SDK …, and the host named no World for it`                            | `workflowWorldModule` がありません。                                                       | ホストが World を提供する場合、ローカルビルドでは想定される警告です。World がなければ実行を開始できません。 |
+| `a use of node:vm survived bundling`                                                                                        | アプリが `setWorld()` や `getWorld()` のために `workflow/runtime` をインポートしています。 | `workflow/api` を使ってください。World はホストが指定します。                                               |
+| 実行時に `node:vm.… cannot run on workerd, …`                                                                               | ワークフローの Function 内で `node:vm` が呼び出されました。                                | ランタイムの `WORKFLOW_VM=quickjs` を維持し、別のエンジンを指定しないでください。                           |
+| `` `workflow` found no storage published in this run, … ``                                                                  | `next dev` または `next build` を直接実行しています。                                      | `UPWIND_CLOUDFLARE_WORKFLOWS` を指定して `upwind dev` を実行してください。                                  |
+| `` `workflow` found no Cloudflare Workflow among the storage published in this run, … ``                                    | Workflow が未登録か、準備に失敗しました。                                                  | `UPWIND_CLOUDFLARE_WORKFLOWS` を設定し、開発サーバーの出力で `upwind:` から始まる行を確認してください。     |
+| `` `workflow` found 2 Cloudflare Workflows published — … ``                                                                 | Workflow が 2 つ登録されています。                                                         | `workflow('NAME')` を使ってください。                                                                       |
+| `upwind: could not prepare a local Cloudflare Workflow: … install @stayingupwind/adapter to run local Cloudflare Workflows` | アダプターがプロジェクトにインストールされていません。                                     | `@stayingupwind/adapter` をインストールしてください。                                                       |
+| `… install matching upwind packages with Cloudflare Workflow support`                                                       | 古いリリースのアダプターです。                                                             | `upwind` とアダプターを同じバージョンでインストールしてください。                                           |
+| `Cloudflare Workflow binding <NAME> conflicts with another local resource`                                                  | AI バインディングでも同じ名前が使われています。                                            | どちらかの名前を変更してください。                                                                          |
+| `the Workflow bridge returned an invalid instance handle`                                                                   | バインディングの操作結果にインスタンス ID がありません。                                   | Workflow バインディングの運用者に、失敗した操作とあわせて報告してください。                                 |
 
 ## 関連ページ
 

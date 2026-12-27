@@ -10,6 +10,7 @@ import {
 import { repairStorageRef } from './artifact-repair.ts';
 import { HELD_WITHOUT_CHARGE, ownedUploadOf } from './artifacts.ts';
 import { freshUploadStorageRef } from './attempt-upload.ts';
+import { bytesFit, uploadedBytes } from './byte-ceiling.ts';
 import {
   type EntryIdentity,
   findEntry,
@@ -21,7 +22,7 @@ import {
 } from './entries.ts';
 import { findGeneration, summaryOf } from './generations.ts';
 import type { EventInput } from './history.ts';
-import { overAttempts, overQuota, takeAttemptSlot } from './quotas.ts';
+import { entryFits, heldBefore, overAttempts, overQuota, takeAttemptSlot } from './quotas.ts';
 import { type AttemptRow, type EntryRow, toAttempt, toEntry, toEntryState } from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
 import { type Apply, record, type TxInput } from './tx.ts';
@@ -192,40 +193,25 @@ function expireEntryLease(input: TxInput, entry: EntryRow | undefined, events: E
   }
 }
 
-/** What a lease is asked with: `builtGroup` by a host in this process alone (`letGoOfOldest`). */
-type StartRequest = StartAttemptRequest & { readonly builtGroup?: string | undefined };
-
 interface StartPlan {
   readonly identity: EntryIdentity;
   readonly attemptId: string;
-  readonly request: StartRequest;
+  readonly request: StartAttemptRequest;
 }
 
 export async function planStartAttempt(
   input: TxInput,
-  request: StartRequest,
+  request: StartAttemptRequest,
 ): Promise<Apply<StartAttemptResponse | Refusal>> {
   const identity = await identifyEntry(input.scopeId, request.entry, request.allowQuery);
   const attemptId = createId(ATTEMPT_ID_PREFIX);
   return () => applyStartAttempt(input, { identity, attemptId, request });
 }
 
-/** The entry, made if the render is the first anyone asked for; a new one is an event. */
-function entryFor(input: TxInput, plan: StartPlan, events: EventInput[]): EntryRow | Refusal {
-  const { sql, limits, now, revision, scopeId } = input;
-  const existing = findEntry(sql, plan.identity.entryId);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const scope = requireActiveScope(sql);
-  if (isRefusal(scope)) {
-    return scope;
-  }
-  if (scope.entry_count >= limits.entriesPerScope) {
-    return overQuota('entries', limits.entriesPerScope);
-  }
-  const groupInstanceId = plan.request.builtGroup ?? null;
-  const entry = insertEntry(sql, { identity: plan.identity, groupInstanceId, revision, now });
+/** The entry of a render nobody asked for before, or not since the scope let go of it: an event. */
+function createEntry(input: TxInput, plan: StartPlan, events: EventInput[]): EntryRow {
+  const { sql, now, revision, scopeId } = input;
+  const entry = insertEntry(sql, { identity: plan.identity, seed: null, revision, now });
   events.push({
     entityType: 'entry',
     entityId: entry.entry_id,
@@ -290,18 +276,22 @@ function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptRespons
   // Serialized starts keep one holder per entry. End only this holder here, so its next lease
   // moves the fencing token without making a request drain unrelated expired leases.
   expireEntryLease(input, existing, events);
-  if (existing === undefined && scope.entry_count >= limits.entriesPerScope) {
-    finish(input, events);
-    return overQuota('entries', limits.entriesPerScope);
+  // One the scope has held a value of is no first render, whether the scope holds it still or let
+  // go of it to make room.
+  const returning =
+    existing === undefined ? heldBefore(sql, plan.identity.entryId) : existing.seq_max > 0;
+  const slot = { limit: limits.attemptsPerMinute, returning };
+  if (existing === undefined) {
+    if (!entryFits(input, scope, returning)) {
+      finish(input, events);
+      return overQuota('entries', limits.entriesPerScope);
+    }
+    if (!takeAttemptSlot(sql, now, slot)) {
+      finish(input, events);
+      return overAttempts(slot);
+    }
   }
-  if (existing === undefined && !takeAttemptSlot(sql, now, limits.attemptsPerMinute)) {
-    finish(input, events);
-    return overAttempts(limits.attemptsPerMinute);
-  }
-  const entry = entryFor(input, plan, events);
-  if (isRefusal(entry)) {
-    return entry;
-  }
+  const entry = existing ?? createEntry(input, plan, events);
   const current = currentSummary(sql, entry);
   const holder = liveLeaseOf(sql, entry.entry_id, now);
   if (holder !== undefined) {
@@ -331,9 +321,9 @@ function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptRespons
       current,
     };
   }
-  if (existing !== undefined && !takeAttemptSlot(sql, now, limits.attemptsPerMinute)) {
+  if (existing !== undefined && !takeAttemptSlot(sql, now, slot)) {
     finish(input, events);
-    return overAttempts(limits.attemptsPerMinute);
+    return overAttempts(slot);
   }
   lease(input, plan, entry, events);
   record(input, events);
@@ -436,6 +426,9 @@ export interface RecordedArtifact {
  * `scope.body_bytes` only moves at commit, so a quota asked about one artifact at a time lets a
  * generation with several outputs — or several attempts at once — each fit the remaining
  * allowance and together exceed it, with no check left by the time `publish` adds them all.
+ *
+ * Whether the scope holds a blob already is looked up for each, by its content: asked as a set, it
+ * would be every blob of the scope read again for each upload, a tenth of a second in a full one.
  */
 export function reservedBytes(sql: SqlStorage, sha256: string): number {
   return sql
@@ -446,7 +439,9 @@ export function reservedBytes(sql: SqlStorage, sha256: string): number {
          JOIN attempts a ON a.attempt_id = aa.attempt_id
          WHERE a.status IN ('leased', 'uploading')
            AND aa.sha256 <> ?
-           AND aa.sha256 NOT IN (SELECT sha256 FROM artifacts WHERE ${HELD_WITHOUT_CHARGE})
+           AND NOT EXISTS (
+             SELECT 1 FROM artifacts WHERE sha256 = aa.sha256 AND (${HELD_WITHOUT_CHARGE})
+           )
          GROUP BY aa.sha256
        )`,
       sha256,
@@ -460,7 +455,7 @@ export function applyRecordArtifact(
   attemptId: string,
   upload: UploadedArtifact & { readonly fencingToken: number },
 ): Refusal | RecordedArtifact {
-  const { sql, now, limits } = input;
+  const { sql, now } = input;
   const checked = checkLease(input, attemptId, upload.fencingToken);
   if (isRefusal(checked)) {
     return checked;
@@ -474,11 +469,17 @@ export function applyRecordArtifact(
     replace,
     storageRef: held,
   } = ownedUploadOf(sql, upload.sha256, upload.byteLength);
+  const uploaded = () => uploadedBytes(sql, attemptId, upload.sha256);
   if (
-    added > 0 &&
-    scope.body_bytes + reservedBytes(sql, upload.sha256) + added > limits.bodyBytesPerScope
+    !bytesFit(input, scope, {
+      entryId: checked.attempt.entry_id,
+      added,
+      reserved: () => reservedBytes(sql, upload.sha256),
+      own: () => uploaded().reduce((sum, blob) => sum + blob.charged, 0),
+      names: () => [upload.sha256, ...uploaded().map((blob) => blob.sha256)],
+    })
   ) {
-    return overQuota('bytes', limits.bodyBytesPerScope);
+    return overQuota('bytes', input.limits.bodyBytesPerScope);
   }
   const namespace = scope.repair_namespace;
   const fresh = replace && scope.pack_schema_version === 2 && typeof namespace === 'string';

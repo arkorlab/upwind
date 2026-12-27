@@ -4,19 +4,20 @@ import { expireLeases } from './attempts.ts';
 import { tryListDataUploads, uploadSweepDue } from './data-uploads.ts';
 import type { BlobStore } from './io.ts';
 import type { ScopeQueue } from './mutations.ts';
-import { retentionIntervalOf } from './quotas.ts';
 import { collectRepairGarbage, readRepairJob } from './repair-jobs.ts';
 import { REPAIR_CONTINUE_MS, type RepairRunner } from './repair-runner.ts';
 import {
   eraseScopeStorage,
   letGoOfRetired,
   retentionDue,
+  roomDue,
   runRetention,
+  runRoom,
   type TickOptions,
 } from './retention-run.ts';
 import type { ScopeContext } from './scope-context.ts';
 import type { SettleDeps } from './settle.ts';
-import { readRevision, readScope } from './state.ts';
+import { readRevision } from './state.ts';
 
 interface TickHost {
   readonly scope: ScopeContext;
@@ -44,10 +45,8 @@ export async function tickScope(host: TickHost, now: number, options: TickOption
   );
   if (garbageMore) await host.arm(Date.now() + REPAIR_CONTINUE_MS);
   const forced = options.retention === true;
-  const retains = (): boolean => {
-    const interval = retentionIntervalOf(readScope(host.storage.sql), host.limits());
-    return retentionDue(host.storage.sql, now, forced, interval);
-  };
+  const retains = (): boolean =>
+    retentionDue(host.storage.sql, now, forced, host.limits().retentionIntervalMs);
   const lists = retains() && (forced || uploadSweepDue(host.storage.sql, now));
   const page = lists ? await tryListDataUploads(host.deps()) : undefined;
   const deleteAll = await host.queue.run(async () => {
@@ -63,7 +62,8 @@ export async function tickScope(host: TickHost, now: number, options: TickOption
       });
     });
     const run = { ...host.deps(), limits: host.limits() };
-    return retains() && runRetention(run, now, page, forced);
+    const erasable = retains() && (await runRetention(run, now, page, forced));
+    return roomDue(host.storage.sql, now) ? runRoom(run, now) : erasable;
   });
   // Erasing waits for the whole run, and for one that left nothing owed: nothing of it may write
   // to storage after `deleteAll`, and what it could not deliver or write — whatever the host's

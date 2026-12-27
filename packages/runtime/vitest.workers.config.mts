@@ -21,6 +21,7 @@ export default defineConfig({
         compatibilityDate: TEST_COMPATIBILITY_DATE,
         // The bridge serves a Node handler through `node:http`, which workerd has under this flag.
         compatibilityFlags: ['nodejs_compat'],
+        modulesRules: [{ type: 'CompiledWasm', include: ['**/*.wasm'] }],
       },
     }),
   ],

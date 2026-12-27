@@ -24,7 +24,9 @@ const MAX_FUNCTION_FILE_BYTES = MAX_FUNCTION_FILE_KIB * KIB;
  * own, and each domain's, under its base path — what Next.js's filesystem check takes out of a
  * static file's path. `undefined` for an application without `i18n`.
  */
-export function staticFileLocalesOf(bundle: DeploymentBundle): StaticFileLocales | undefined {
+export function staticFileLocalesOf(bundle: {
+  readonly config: Pick<DeploymentBundle['config'], 'basePath' | 'i18n'>;
+}): StaticFileLocales | undefined {
   const { basePath, i18n } = bundle.config;
   if (i18n === null || i18n === undefined) {
     return undefined;

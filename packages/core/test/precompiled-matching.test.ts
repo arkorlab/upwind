@@ -585,8 +585,8 @@ describe('conditions compiled once each', () => {
       return [...BYPASS_FOR, ...ODD].flatMap((condition) => {
         const now = [
           anyConditionHolds([condition], url, headers),
-          conditionsHold({ has: [condition] }, url, headers),
-          conditionsHold({ missing: [condition] }, url, headers),
+          conditionsHold({ has: [condition] }, url, headers, 'next'),
+          conditionsHold({ missing: [condition] }, url, headers, 'next'),
         ];
         const before = [
           wasMatched(condition, url, headers),

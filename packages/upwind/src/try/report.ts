@@ -1,3 +1,4 @@
+import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
 import { printable } from '../printable.ts';
 import type { AskedPage } from './pages.ts';
@@ -34,6 +35,8 @@ export interface Checked {
   readonly passed: number;
   readonly failures: readonly { readonly path: string; readonly reason: string }[];
   readonly notJudged: readonly { readonly path: string; readonly reason: string }[];
+  /** The routes that run for each request, whose answers the check does not ask for. */
+  readonly notAsked: readonly { readonly path: string; readonly reason: string }[];
   readonly warnings: readonly string[];
 }
 
@@ -86,17 +89,9 @@ export interface Unverified {
   readonly why: string;
 }
 
-/** How many files or paths a line names; the JSON report has them all. */
-const NAMED = 5;
 /** How many of what was not verified a person is shown. */
 const SHOWN = 20;
 const MS_PER_SECOND = 1000;
-
-function named(names: readonly string[]): string {
-  const first = names.slice(0, NAMED).join(', ');
-  const more = names.length - NAMED;
-  return more > 0 ? `${first} and ${String(more)} more` : first;
-}
 
 /** What was seen to work. */
 export function verifiedOf(report: Report): string[] {
@@ -132,6 +127,43 @@ function unseen(page: AskedPage): Unverified {
   };
 }
 
+function segmentsOf(pathname: string): string[] {
+  return pathname.split('/').filter((segment) => segment !== '');
+}
+
+/** Whether `asked`, the path of a page, is one of `route`, whose dynamic segments stand for any. */
+function isOf(route: string, asked: string): boolean {
+  const named = segmentsOf(route);
+  const given = segmentsOf(new URL(asked, 'http://localhost').pathname);
+  // A catch-all is the last of its route: for one segment or more, and an optional one for none too.
+  const last = named.at(-1) ?? '';
+  const least = last.startsWith('[[...') ? named.length - 1 : named.length;
+  const most = last.includes('[...') ? Infinity : named.length;
+  return (
+    given.length >= least &&
+    given.length <= most &&
+    named.every((segment, at) => segment.startsWith('[') || segment === given[at])
+  );
+}
+
+/**
+ * The routes that run for each request and that the run asked nothing of either, which a person asks
+ * by naming a page of one. In one line: an application of an API has a hundred.
+ */
+function neverAsked({ checked, pages }: Report): Unverified[] {
+  const routes = (checked?.notAsked ?? [])
+    .map(({ path }) => path)
+    .filter((route) => pages.every(({ path }) => !isOf(route, path)));
+  if (routes.length === 0) {
+    return [];
+  }
+  const why =
+    routes.length === 1
+      ? 'it runs for each request, and was not asked for: ask it with --path'
+      : 'each runs for every request, and none was asked for: ask one with --path';
+  return [{ what: listed(routes), why }];
+}
+
 /** What the run says nothing of. */
 export function unverifiedOf(report: Report): Unverified[] {
   const { source, manual, checked, pages } = report;
@@ -144,7 +176,7 @@ export function unverifiedOf(report: Report): Unverified[] {
       ? []
       : [
           {
-            what: `${String(uncommitted.length)} uncommitted ${uncommitted.length === 1 ? 'file' : 'files'}: ${named(uncommitted)}`,
+            what: `${String(uncommitted.length)} uncommitted ${uncommitted.length === 1 ? 'file' : 'files'}: ${listed(uncommitted)}`,
             why: 'the copy is of the current commit: commit them to have them tried',
           },
         ]),
@@ -152,7 +184,7 @@ export function unverifiedOf(report: Report): Unverified[] {
       ? []
       : [
           {
-            what: `the values in ${named(envFiles)}`,
+            what: `the values in ${listed(envFiles)}`,
             why: 'no file of variables is copied, and what ran had only the values --env-file gives it',
           },
         ]),
@@ -160,7 +192,7 @@ export function unverifiedOf(report: Report): Unverified[] {
       ? []
       : [
           {
-            what: `what is in the Git submodules: ${named(submodules)}`,
+            what: `what is in the Git submodules: ${listed(submodules)}`,
             why: 'the copy has none of them, and a build that needs one fails',
           },
         ]),
@@ -168,7 +200,7 @@ export function unverifiedOf(report: Report): Unverified[] {
       ? []
       : [
           {
-            what: `what is behind links that lead out of the project: ${named(links)}`,
+            what: `what is behind links that lead out of the project: ${listed(links)}`,
             why: 'the copy has none of them, so that nothing is written through one',
           },
         ]),
@@ -181,6 +213,7 @@ export function unverifiedOf(report: Report): Unverified[] {
           },
         ]),
     ...(checked?.notJudged ?? []).map(({ path, reason }) => ({ what: path, why: reason })),
+    ...neverAsked(report),
     ...(checked?.warnings ?? []).map((warning) => ({ what: 'the preview', why: warning })),
     ...pages.filter(({ verdict }) => verdict === 'unseen').map((page) => unseen(page)),
     {

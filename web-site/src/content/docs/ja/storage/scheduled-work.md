@@ -61,17 +61,17 @@ export default {
 
 各ジョブのフィールドは次の 2 つだけです。
 
-| フィールド | 規則                                                                                                                                                                                                                               |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`     | `/` で始まり、その後に空白を含まない表示可能な ASCII 文字（`!` から `~`）を使います。`//…` は不可。最大 512 文字で、クエリー文字列も使えます（`/api/cron/sync?full=1`）。送信先はホストが決めるので URL ではなくパスを指定します。 |
-| `schedule` | 以下の書式の cron 式。UTC として解釈されます。                                                                                                                                                                                     |
+| フィールド | 規則                                           |
+| ---------- | ---------------------------------------------- |
+| `path`     |
+| `schedule` | 以下の書式の cron 式。UTC として解釈されます。 |
 
 - 1 プロジェクトにつき**最大 100 ジョブ**です。
 - 上の `/api/cron/digest` のように**同じパスを複数のスケジュールで実行できます**。同じスケジュールで重複すると `/api/cron/digest is scheduled twice on "0 8 * * 1"` になります。
 - **記述に誤りがあるとビルドが失敗し**、`@stayingupwind/adapter: upwind.config.ts: crons.1.schedule: invalid cron expression "*/15 * * * * *": expected 5 fields, found 6` のようにファイル名と該当箇所が表示されます。複数の誤りは `; ` で区切ってまとめて表示します。
 - **他のキーは無視されます。** `vercel.json` に Vercel 用の設定が多数あっても、読み取るのは `crons` だけです。
 
-0.8.0 からは、`@stayingupwind/adapter` がエクスポートする型を使って `satisfies UpwindConfig` と書くと、オブジェクトの内容をチェックできます（[TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)）。
+`@stayingupwind/adapter` がエクスポートする型を使って `satisfies UpwindConfig` と書くと、オブジェクトの内容をチェックできます（[TypeScript でファイルをチェックする](/docs/develop/configuration#check-the-file-with-typescript)）。
 
 ## スケジュールの書式
 
@@ -96,7 +96,7 @@ Vercel とまったく同じ書式です。UTC で、5 つのフィールドを�
 | `a-b/n` | `a` から `b` まで `n` ごと | `0 8-18/2 * * *` は 08:00、10:00、…、18:00       |
 | `x,y,…` | 列挙した項のいずれか       | `0 9,13 * * 1-5` は月曜から金曜の 09:00 と 13:00 |
 
-:badge[次のリリース]{tone="next"} `a/n` は `a` からフィールドの最大値まで `n` ごとの値を表します。`0/5 * * * *` は 5 分ごとです。0.8.1 までは `a` だけと解釈されるため、`0/5 * * * *` は受理されますが 1 時間に 1 回しか動きません。0.8.1 までは `*/5` と書き、途中の分から始める場合は `5-59/20` のように書いてください。
+:badge[次のリリース]{tone="next"} `a/n` は `a` からフィールドの最大値まで `n` ごとの値を表します。`0/5 * * * *` は 5 分ごとです。0.9.0 までは `a` だけと解釈されるため、`0/5 * * * *` は受理されますが 1 時間に 1 回しか動きません。0.9.0 までは `*/5` と書き、途中の分から始める場合は `5-59/20` のように書いてください。
 
 次の指定は受け付けません。
 
@@ -185,7 +185,7 @@ upwind: firing 4 cron jobs on their schedules, in UTC — the first on "*/15 * *
 - **指定した時刻に動くトリガーに変換します。** Cloudflare は曜日を 1 から数えるため、`0 9 * * 1`（月曜日）は `0 9 * * 2` になります。実行時刻が分単位ですべて一致するスケジュールは、トリガーを共有します。
 - **デプロイ前に検証します。** Cloudflare が受け付けないトリガーや、スケジュールと異なる時刻にも実行されるトリガーがあると、`the cron job of <path> on "<schedule>" would be the Cron Trigger "<trigger>", which Cloudflare fires at other times` でデプロイに失敗します。エッジに収まらない長さの場合も `… is over the 5000 bytes the edge holds of one job; shorten its path or its schedule` で失敗します。
 - **トラフィックの切り替え時に設定します。** デプロイに対応するエッジのバージョンがジョブを保持し、そのバージョンが稼働するとトリガーが設定されます。ロールバックすると戻り先のデプロイの設定に戻ります。
-- **ジョブの失敗はイベントの失敗として記録されます。** :badge[次のリリース]{tone="next"} ジョブへの応答が 400 以上の場合や、応答が途中で途切れた場合、同じトリガーのほかのジョブがすべて終わってから、Cloudflare の[過去の Cron Events](https://developers.cloudflare.com/workers/configuration/cron-triggers/#view-past-events) に失敗として記録されます。0.8.1 までは成功として記録され、ジョブへの応答はエッジのログでしか確認できません。どちらの場合も再試行はしません。
+- **ジョブの失敗はイベントの失敗として記録されます。** :badge[次のリリース]{tone="next"} ジョブへの応答が 400 以上の場合や、応答が途中で途切れた場合、同じトリガーのほかのジョブがすべて終わってから、Cloudflare の[過去の Cron Events](https://developers.cloudflare.com/workers/configuration/cron-triggers/#view-past-events) に失敗として記録されます。0.9.0 までは成功として記録され、ジョブへの応答はエッジのログでしか確認できません。どちらの場合も再試行はしません。
 - **Cloudflare の反映時間と上限。** Cloudflare の説明では、新しいトリガーが動き始めるまでに最大 15 分かかります。1 アカウントの全 Worker を合わせた Cron Triggers の上限は Workers Free で 5 個、Workers Paid で 1,000 個です。`upwind deploy` の出力にも両方の情報が表示されます。
 - **トリガーを設定できなかった場合**、デプロイは稼働したまま、その旨を表示してコマンドは失敗します。稼働中のデプロイを再デプロイすると設定できます。
 
@@ -208,6 +208,8 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 ```
 
 同じシークレットが Function に届き、ルートで照合されます。ジョブがあるのに `CRON_SECRET` がないプロジェクトをデプロイすると、`the project declares cron jobs, and CRON_SECRET is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name CRON_SECRET in deploy.secrets` と警告されます。
+
+値には英数字だけを使ってください。ジョブはこの値をヘッダーで受け取ります。ヘッダーに改行は入れられず、ASCII 以外の文字を送れるかどうかはホストによって異なります。末尾の空白や改行は送信時に取り除かれるため、ルートでの照合が一致せず 401 になります。:badge[次のリリース]{tone="next"} ジョブのあるプロジェクトの値がこれに当てはまると、デプロイとロールバックでは警告が出て、`upwind preview --crons` は停止します。どちらも値は表示しません。
 
 ロールバック時も同じ方法で `CRON_SECRET` を読みます。環境にも `--env-file` にも設定がなければ、エッジの最新バージョンが持つ値を維持し、その旨を表示します。`CRON_SECRET` の変更をまたいで以前のデプロイに戻すと、戻り先はデプロイ当時の値でジョブを照合するため、再デプロイするまでジョブを拒否します。
 
@@ -235,15 +237,16 @@ $ CRON_SECRET=… CLOUDFLARE_API_TOKEN=… upwind deploy
 
 ## トラブルシューティング
 
-| 症状                                                                                                              | 原因                                                                                                                                             | 対処方法                                                                                  |
-| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `@stayingupwind/adapter: <file>: crons.<n>.schedule: invalid cron expression …`                                   | スケジュールが対応する書式から外れています。                                                                                                     | 上記の書式に直します。日と曜日の両方を指定する場合はジョブを 2 つ宣言します。             |
-| `@stayingupwind/adapter: <file>: crons.<n>.path: expected a path beginning with "/"`                              | パスが URL または相対パスか、空白や ASCII 以外の文字を含んでいます。                                                                             | パスだけをパーセントエンコードして指定します。                                            |
-| ビルド中に `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified …` | プロジェクトの `package.json` に `"type"` がないため、Node.js が `export` を見つけると `upwind.config.ts` を ES モジュールとして解析し直します。 | 対応不要です。ジョブは通常どおり読み込まれます。                                          |
-| `vercel.json` のジョブが無視される                                                                                | `upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれかがあり、最初に見つかったファイルだけが読み込まれています。                           | ジョブをそのファイルに移します。                                                          |
-| 実行のたびにルートが 401 を返す                                                                                   | `deploy.secrets` に `CRON_SECRET` がないか、デプロイ時に値がありません。                                                                         | `deploy.secrets` に名前を指定し、値を設定します。                                         |
-| デプロイ直後にジョブが動かない                                                                                    | Cloudflare で新しいトリガーが動き始めるまで最大 15 分かかります。                                                                                | 少し待ち、`wrangler tail <project>-edge` で `upwind cron:` の行を確認します。             |
-| `upwind deploy` がアカウントの Cron Triggers で失敗する                                                           | アカウントの上限に達しています。                                                                                                                 | 他の Worker のトリガーを削除するか、スケジュールをまとめるか、Workers Paid に移行します。 |
+| 症状                                                                                                              | 原因                                                                                                                                             | 対処方法                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `@stayingupwind/adapter: <file>: crons.<n>.schedule: invalid cron expression …`                                   | スケジュールが対応する書式から外れています。                                                                                                     | 上記の書式に直します。日と曜日の両方を指定する場合はジョブを 2 つ宣言します。                                |
+| `@stayingupwind/adapter: <file>: crons.<n>.path: expected a path beginning with "/"`                              | パスが URL または相対パスか、空白や ASCII 以外の文字を含んでいます。                                                                             | パスだけをパーセントエンコードして指定します。                                                               |
+| `@stayingupwind/adapter: <file>: crons.<n>.path: expected no "\" in the path, which a URL reads as "/"`           | :badge[次のリリース]{tone="next"} パスにバックスラッシュが含まれています。                                                                       | 区切りなら `/`、名前に含まれるバックスラッシュなら `%5C` と書きます。                                        |
+| ビルド中に `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified …` | プロジェクトの `package.json` に `"type"` がないため、Node.js が `export` を見つけると `upwind.config.ts` を ES モジュールとして解析し直します。 | 対応不要です。ジョブは通常どおり読み込まれます。:badge[次のリリース]{tone="next"} この警告は表示されません。 |
+| `vercel.json` のジョブが無視される                                                                                | `upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれかがあり、最初に見つかったファイルだけが読み込まれています。                           | ジョブをそのファイルに移します。                                                                             |
+| 実行のたびにルートが 401 を返す                                                                                   | `deploy.secrets` に `CRON_SECRET` がないか、デプロイ時に値がありません。                                                                         | `deploy.secrets` に名前を指定し、値を設定します。                                                            |
+| デプロイ直後にジョブが動かない                                                                                    | Cloudflare で新しいトリガーが動き始めるまで最大 15 分かかります。                                                                                | 少し待ち、`wrangler tail <project>-edge` で `upwind cron:` の行を確認します。                                |
+| `upwind deploy` がアカウントの Cron Triggers で失敗する                                                           | アカウントの上限に達しています。                                                                                                                 | 他の Worker のトリガーを削除するか、スケジュールをまとめるか、Workers Paid に移行します。                    |
 
 ## 関連ページ
 

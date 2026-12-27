@@ -32,7 +32,7 @@ After `proxy.ts` and rewrites, the selected handler receives the destination URL
 :::prompt{title="Add a Go Route Handler" description="Paste into a coding agent at the root of a Next.js 16.5 app that uses Upwind."}
 Add a Go Route Handler to this Next.js app, served by Upwind on Workers.
 
-1. Check the prerequisites and stop with what is missing if any fails: the file `src/go-route-modules.ts` exists in the adapter this app builds with — `node_modules/@stayingupwind/adapter/`, or the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into (otherwise the adapter is too old to have Go support); `node -p "require('next/package.json').version"` prints `16.5.3`, `16.5.2`, `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
+1. Check the prerequisites and stop with what is missing if any fails: the version in `node_modules/@stayingupwind/adapter/package.json` is 0.9.0 or later; `node -p "require('next/package.json').version"` prints `16.5.3`, `16.5.2`, `16.5.1`, `16.5.0` or `16.5.0-rc.5`; `go version` prints Go 1.24 or later; the build does not use `--webpack`.
 2. In `next.config`, add `goRoutes: true` inside `experimental`, keeping every other setting (an existing `adapterPath` especially).
 3. Create `app/api/hello/[name]/route.go` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly:
 
@@ -248,7 +248,7 @@ As in Next.js, Go workspaces, vendoring, versioned module replacements, director
 
 ## With a Go Proxy
 
-An app with both Go features compiles them into two modules: `routes.wasm` for the routes and `proxy.wasm` for the [Go Proxy](/docs/develop/go-proxy). The Proxy's header and cookie conditions then guard the routes too, so that skipping the Proxy cannot expose a different reading of the request to Go's `Header.Get` or `Cookie`. A Go route answers `400` — `Bad Request` from its JavaScript entry, or `Go proxy conditions require unambiguous request headers` from Go — when a header the Proxy's matchers test is a hop-by-hop header or one the `Connection` header names, or starts with `x-next-internal-`, or when a cookie they test appears twice. That holds even for a request the Proxy itself was skipped for. In 0.8.1 and earlier, a comma is answered the same: in the value of a header the matchers test, or in the `Cookie` header when they test a cookie. [Go Proxy on Workers](/docs/develop/go-proxy#conditions-on-a-worker) has the details.
+An app with both Go features compiles them into two modules: `routes.wasm` for the routes and `proxy.wasm` for the [Go Proxy](/docs/develop/go-proxy). The Proxy's header and cookie conditions then guard the routes too, so that skipping the Proxy cannot expose a different reading of the request to Go's `Header.Get` or `Cookie`. A Go route answers `400` — `Bad Request` from its JavaScript entry, or `Go proxy conditions require unambiguous request headers` from Go — when a header the Proxy's matchers test is a hop-by-hop header or one the `Connection` header names, or starts with `x-next-internal-`, or when a cookie they test appears twice. That holds even for a request the Proxy itself was skipped for. In 0.9.0 and earlier, a comma is answered the same: in the value of a header the matchers test, or in the `Cookie` header when they test a cookie. [Go Proxy on Workers](/docs/develop/go-proxy#conditions-on-a-worker) has the details.
 
 ## Troubleshooting
 

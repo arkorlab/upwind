@@ -91,7 +91,6 @@ describe('the module of a runtime', () => {
       workflowSdk: false,
       modules: { app: 'app.cjs', edge: 'edge.cjs' },
       edge: false,
-      wasm: false,
       cacheHostModule: undefined,
     });
     return readFile(outFile, 'utf8');

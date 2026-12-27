@@ -3,6 +3,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
+import { releaseStream } from '@stayingupwind/core/util';
+
 import { HeaderBytes } from './header-bytes.ts';
 
 /** Hop-by-hop headers belong to each HTTP connection, never to its forwarded message. */
@@ -74,8 +76,16 @@ export function messageRequest(
  * (GHSA-pc58-hwjq-p385): the entry module the adapter writes for this server takes `content-length`,
  * `content-encoding` and `transfer-encoding` off each such answer (`node-edge-answer.ts`), as
  * Next.js's sandbox does for every Edge function's result.
+ *
+ * An answer whose client has left is sent nowhere, and its body is let go of. `pipeline` refuses an
+ * output already closed before it listens to the body it was to read: never cancelled, the handler
+ * wrote on for nobody, and one that failed was an `error` with no listener, which ends the process.
  */
 export async function sendWebResponse(response: Response, output: ServerResponse): Promise<void> {
+  if (output.destroyed) {
+    releaseStream(response.body, 'client disconnected');
+    return;
+  }
   const bytes = new HeaderBytes();
   output.statusCode = response.status;
   for (const [name, value] of response.headers) {

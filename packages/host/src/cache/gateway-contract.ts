@@ -6,8 +6,6 @@ import {
   entryDescriptorSchema,
   headerValuesSchema,
   invalidationStateSchema,
-  MAX_TAG_CHARACTERS_PER_VALUE,
-  MAX_TAG_LENGTH,
   MAX_TAG_HISTORY,
   MAX_TAGS_PER_CALL,
   MAX_TAGS_PER_ENTRY,
@@ -284,7 +282,7 @@ export const commitOutputSchema = z.object({
 });
 export type CommitOutput = z.infer<typeof commitOutputSchema>;
 
-const tagValueSchema = z.string().min(1).max(MAX_TAG_LENGTH);
+const tagValueSchema = generationTagSchema.shape.value;
 const dependencyTargetInputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tag'), value: tagValueSchema }),
   z.object({ kind: z.literal('entry'), entryId: z.string().min(1) }),
@@ -343,8 +341,9 @@ export type CommitGeneration = z.infer<typeof commitGenerationSchema>;
 /**
  * What a render's view of the tags held of each of the generation's tags, by value: the revision of
  * the scope through which every read the render made under the tag was judged against its
- * invalidations — the view's own revision of a tag no read was made under — and nothing of a tag it
- * held nothing of. Of no more tags than a generation carries.
+ * invalidations — the view's own revision of a tag no read was made under, and 0 of one a read knew
+ * nothing of. A tag it leaves out is one it says nothing of: a runtime from before the 0 left such a
+ * tag out as well. Of no more tags than a generation carries.
  */
 const heldTagRevisionsSchema = z
   .record(tagValueSchema, z.number().int().nonnegative())
@@ -360,10 +359,11 @@ export const commitRequestSchema = z.object({
   /**
    * What the renderer's view held of each of the generation's tags (`heldTagRevisionsSchema`): an
    * invalidation of a tag at or before both what this says of it and `observedTagRevision` is one
-   * the render's reads under the tag were judged against. Absent from a runtime from before it,
-   * whose commit is judged as one whose view held no tag: `observedTagRevision` says what the view
-   * was brought up to, not what it kept of each tag — it lets a tag go past so many, and judges a
-   * read under it by a copy of the tags that may be behind.
+   * the render's reads under the tag were judged against, and one past what this says of it is one
+   * they may have missed, though it was recorded before the lease. Absent from a runtime from before
+   * it, whose commit is judged as one whose view held no tag: `observedTagRevision` says what the
+   * view was brought up to, not what it kept of each tag — it lets a tag go past so many, and judges
+   * a read under it by a copy of the tags that may be behind.
    */
   heldTagRevisions: heldTagRevisionsSchema.optional(),
   generation: commitGenerationSchema,
@@ -452,14 +452,6 @@ const HANDLER_OF_KIND = {
   path: ['handler'],
 } as const;
 
-function charactersOf(tags: readonly string[]): number {
-  let characters = 0;
-  for (const tag of tags) {
-    characters += tag.length;
-  }
-  return characters;
-}
-
 export const dataEntryMetadataSchema = z
   .object({
     kind: z.enum(['data:fetch', DATA_USE_CACHE_KIND]),
@@ -480,10 +472,6 @@ export const dataEntryMetadataSchema = z
       path: ['tags'],
     },
   )
-  .refine((entry) => charactersOf(entry.tags) <= MAX_TAG_CHARACTERS_PER_VALUE, {
-    message: `The tags of an entry may have at most ${MAX_TAG_CHARACTERS_PER_VALUE} characters`,
-    path: ['tags'],
-  })
   .refine(namesItsHandler, HANDLER_OF_KIND);
 export type DataEntryMetadata = z.infer<typeof dataEntryMetadataSchema>;
 
@@ -671,7 +659,12 @@ export const tagsDeltaResponseSchema = z
   .object({
     /** The scope's revision the delta was read at: the next `since`. */
     revision: z.number().int().nonnegative(),
-    /** The oldest revision still answerable; a `since` below it means a full resync. */
+    /**
+     * The oldest revision still answerable. Past 0 once the scope has let go of a tag to make room
+     * for another: the delta says nothing more of that tag, whose own record in KV still does. A
+     * reader whose `since` is below it may have missed an invalidation of any tag it knows nothing
+     * later of, and says so of each it reads under (`CommitRequest.heldTagRevisions`).
+     */
     floor: z.number().int().nonnegative(),
     truncated: z.boolean(),
     tags: z.array(tagDeltaEntrySchema).max(MAX_DELTA_PAGE_TAGS),

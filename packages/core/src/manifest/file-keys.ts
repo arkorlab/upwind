@@ -1,4 +1,4 @@
-import { encodedNameOf, isPageFile, pagePathOf } from './built-names.ts';
+import { encodedNameOf, isPageFile, isPagePath } from './built-names.ts';
 import {
   type ProjectManifest,
   REQUEST_FILE_KEYS_SCHEMA_VERSION,
@@ -75,7 +75,7 @@ export function isPageEntry(key: string, entry: StaticFileEntry): boolean {
 /**
  * The key a record of files holds a pathname under decoded whole, where the path writes what stands
  * in front of the file as written (`writesPrefixOf`). A page the build wrote as a file, and what a
- * rewrite is answered with, only by the one path a URL writes the name as (`pagePathOf`), where the
+ * rewrite is answered with, only by the one path a URL writes the name as (`isPagePath`), where the
  * deployment's Functions find a page so (`routesAsWritten`, as in `pageKeyOf`).
  */
 function decodedKeyOf(
@@ -96,7 +96,7 @@ function decodedKeyOf(
   return Object.hasOwn(record, decoded) &&
     (manifest.routesAsWritten !== true ||
       isFile(decoded, record[decoded]) ||
-      pagePathOf(decoded) === pathname) &&
+      isPagePath(pathname, decoded)) &&
     writesPrefixOf(pathname, decoded, prefix, manifest)
     ? decoded
     : undefined;

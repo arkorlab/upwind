@@ -4,9 +4,12 @@ import { constants } from 'node:os';
 import { appFunctions } from '@stayingupwind/core/bundle';
 import type { CronJob } from '@stayingupwind/core/cron';
 import {
+  type CheckFailure,
+  checkOnDemand,
   checkStack,
   type LocalStack,
   type LocalStorage,
+  type ServedStack,
   startStack,
   type StackOptions,
 } from '@stayingupwind/local';
@@ -14,12 +17,15 @@ import { ciOf, isVersion, note } from '@stayingupwind/telemetry';
 
 import { unsignedAuthWarning } from '../auth/unsigned.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
+import { cronSecretProblem } from '../deploy/crons.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
+import { type ExistingBinding, storesIn } from '../deploy/existing-bindings.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
 import { carriesCacheHost } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
+import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
 import type { PreviewOptions } from './args.ts';
 import { ageOf, type Build, buildToServe } from './build.ts';
@@ -27,6 +33,7 @@ import { checkedPaths, failedChecks } from './checks.ts';
 import { type RunningCronJobs, startCronJobs } from './crons.ts';
 import { drawsInPlace, type Progress, startProgress } from './progress.ts';
 import { type PreviewSettings, readPreviewSettings } from './settings.ts';
+import { unloadedOf } from './unloaded.ts';
 
 /**
  * `upwind preview`: the build `upwind build` left, served on this machine as a deployment of it is
@@ -36,10 +43,11 @@ import { type PreviewSettings, readPreviewSettings } from './settings.ts';
  *
  * What a deployment is given that the build does not say comes from the project's `deploy` section,
  * as a deploy reads it: the secrets, the nonce, the hostnames the site is reached on, the paths a
- * deploy asks before it switches, the storage its Functions bind — each a store of the preview's
- * own, empty — and whether the edge transforms images. The build's cron jobs fire only where
- * `--crons` asks (`crons.ts`), which a preview that fires none says; and a build older than the
- * project it serves is said rather than left to be found.
+ * deploy asks before it switches, the storage its Functions bind, made for the project or on the
+ * account already — each a store of the preview's own, empty — and whether the edge transforms
+ * images. The build's cron jobs fire only where `--crons` asks (`crons.ts`), which a preview that
+ * fires none says; and a build older than the project it serves is said rather than left to be
+ * found.
  */
 
 /** What a run waits on and is told of, where a test runs it: in place of a signal, the stack. */
@@ -47,7 +55,7 @@ export interface PreviewIo {
   /** Ends a serving preview, as a signal does. */
   readonly stopped?: Promise<unknown> | undefined;
   /** Told the stack once it serves. */
-  readonly serving?: ((stack: LocalStack) => void) | undefined;
+  readonly serving?: ((stack: ServedStack) => void) | undefined;
 }
 
 /** The signals a serving preview stops on. */
@@ -84,11 +92,25 @@ function answering(port: number): Promise<boolean> {
   });
 }
 
-/** The stores of `deploy.storage`, by kind, as a stack binds them. */
-export function storageOf(bindings: readonly StorageBinding[]): LocalStorage {
+/** Every store a deployment's Functions are bound to: the project's, and the account's it names. */
+export function storesOf({
+  storage,
+  bindings,
+}: Pick<PreviewSettings, 'bindings' | 'storage'>): readonly StorageBinding[] {
+  return [...storage, ...storesIn(bindings)];
+}
+
+/** Those stores, by kind, as a stack binds them. */
+export function storageOf(stores: readonly StorageBinding[]): LocalStorage {
   const named = (kind: StorageKind): string[] =>
-    bindings.filter((binding) => binding.kind === kind).map(({ name }) => name);
+    stores.filter((store) => store.kind === kind).map(({ name }) => name);
   return { kv: named('kv'), r2: named('r2'), d1: named('d1') };
+}
+
+/** The bindings a preview has nothing in place of: every one that is not a store. */
+function unboundOf(bindings: readonly ExistingBinding[]): readonly ExistingBinding[] {
+  const stores = new Set(storesIn(bindings).map(({ name }) => name));
+  return bindings.filter(({ name }) => !stores.has(name));
 }
 
 /** What a preview serves otherwise than a deployment would, or than the project may expect. */
@@ -113,8 +135,16 @@ async function warningsOf(
       `the storage deploy.storage names — ${named} — is bound to stores of the preview's own, empty as it starts and gone when it stops`,
     );
   }
-  if (settings.bindings.length > 0) {
-    const named = settings.bindings.map(({ name, type }) => `${name} (${type})`).join(', ');
+  const stores = storesIn(settings.bindings);
+  if (stores.length > 0) {
+    const named = stores.map(({ name, kind }) => `${name} (${kind})`).join(', ');
+    warnings.push(
+      `the stores deploy.bindings names — ${named} — are not the account's here, which a preview does not reach: each is bound to one of the preview's own, empty as it starts and gone when it stops`,
+    );
+  }
+  const unbound = unboundOf(settings.bindings);
+  if (unbound.length > 0) {
+    const named = unbound.map(({ name, type }) => `${name} (${type})`).join(', ');
     warnings.push(
       `deploy.bindings — ${named} — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here`,
     );
@@ -179,7 +209,7 @@ function signalStop(): { readonly asked: Promise<void>; serving(): void; release
 }
 
 /** The stack let go, within a time: a process that ends regardless stops its runtime as it ends. */
-async function disposed(stack: LocalStack): Promise<void> {
+async function disposed(stack: ServedStack): Promise<void> {
   const { promise: late, resolve } = Promise.withResolvers<undefined>();
   const timer = setTimeout(resolve, DISPOSE_MS, undefined);
   try {
@@ -210,6 +240,16 @@ interface CronFiring {
   readonly secret: string | undefined;
 }
 
+/** The cron jobs a serving preview is asked to fire; nothing where it is not, or there are none. */
+function cronsToFire(
+  options: PreviewOptions,
+  build: Build,
+  secrets: ReadonlyMap<string, string>,
+): CronFiring | undefined {
+  const jobs = options.crons ? (build.bundle.crons ?? []) : [];
+  return jobs.length > 0 ? { jobs, secret: secrets.get(CRON_SECRET) } : undefined;
+}
+
 /** Fire the build's cron jobs on their schedules at the site, saying when the first fires. */
 function firingCrons(site: URL, firing: CronFiring): RunningCronJobs {
   const running = startCronJobs({ jobs: firing.jobs, site, secret: firing.secret });
@@ -232,7 +272,7 @@ async function serve(
   crons: CronFiring | undefined,
 ): Promise<number> {
   const signals = io.stopped === undefined ? signalStop() : undefined;
-  let stack: LocalStack;
+  let stack: ServedStack;
   try {
     stack = await startStack({ ...stackOptions, signals: 'caller' });
   } catch (error) {
@@ -283,10 +323,11 @@ function sayChecked(input: {
   readonly progress: Progress;
   readonly paths: readonly CheckResult[];
   readonly checked: number;
-  readonly failures: readonly { readonly path: string; readonly reason: string }[];
-  readonly skipped: readonly { readonly path: string; readonly reason: string }[];
+  readonly failures: readonly CheckFailure[];
+  readonly skipped: readonly CheckFailure[];
+  readonly notAsked: readonly CheckFailure[];
 }): void {
-  const { paths, checked, failures, skipped } = input;
+  const { paths, checked, failures, skipped, notAsked } = input;
   for (const { path: asked, reason } of skipped) {
     console.log(`upwind: ${asked}: not judged, ${reason}`);
   }
@@ -309,6 +350,11 @@ function sayChecked(input: {
   if (paths.length > 0) {
     console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);
   }
+  if (notAsked.length > 0) {
+    console.log(
+      `  what these routes answer was not seen, as each runs for every request: ${listed(notAsked.map(({ path: route }) => route))} — \`upwind inspect <path>\` asks for one`,
+    );
+  }
   if (checked === 0) {
     console.log('  nothing of the build could be judged, which says nothing of whether it works');
   }
@@ -327,7 +373,7 @@ async function check(
   );
   try {
     // Miniflare's own handling of the signals: a check stopped part way exits as one that failed.
-    stack = await startStack(stackOptions);
+    stack = await startStack({ ...stackOptions, backstage: true });
   } catch (error) {
     progress.stop();
     throw new Error(
@@ -339,7 +385,7 @@ async function check(
   try {
     progress.phase('asking deploy.checks', plural(settings.checks.length, 'path', 'paths'));
     const paths = await checkedPaths(stack.url, settings.checks);
-    const { checked, failures, skipped } = await checkStack(stack, {
+    const build = await checkStack(stack, {
       // Every page and file of the application once: that the edge answers each browser alike is
       // proved by its own tests.
       visitors: 'one',
@@ -349,7 +395,17 @@ async function check(
         progress.phase(name, detail);
       },
     });
+    progress.phase("asking the build's Route Handlers whether they load");
+    const onDemand = await checkOnDemand(stack);
     progress.stop();
+    const { notAsked } = onDemand;
+    const unloaded = unloadedOf(
+      onDemand.failures,
+      unboundOf(settings.bindings).map(({ name }) => name),
+    );
+    const checked = build.checked + onDemand.checked - unloaded.notJudged.length;
+    const failures = [...build.failures, ...unloaded.failures];
+    const skipped = [...build.skipped, ...unloaded.notJudged];
     const pathFailures = paths.filter((result) => !result.ok).length;
     note({
       checked,
@@ -358,7 +414,8 @@ async function check(
       deploy_checks: settings.checks.length,
       deploy_check_failures: pathFailures,
     });
-    sayChecked({ deploymentId: stack.deploymentId, progress, paths, checked, failures, skipped });
+    const found = { paths, checked, failures, skipped, notAsked };
+    sayChecked({ deploymentId: stack.deploymentId, progress, ...found });
     setJson({
       elapsedMs: progress.elapsedMs(),
       build: {
@@ -369,6 +426,7 @@ async function check(
       },
       failures: toJson(failures),
       notJudged: toJson(skipped),
+      notAsked: toJson(notAsked),
       deployChecks: toJson(paths.map((result) => ({ ...result, expect: result.expect ?? null }))),
     });
     const passed = pathFailures === 0 && failures.length === 0;
@@ -431,8 +489,14 @@ async function previewWith(
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(settings.storage),
+    reserved: reservedNames(storesOf(settings)),
   });
+  const crons = cronsToFire(options, build, secrets);
+  const unsent = cronSecretProblem(crons?.secret);
+  if (unsent !== undefined) {
+    console.error(`upwind: ${unsent}`);
+    return 1;
+  }
   if (options.port !== 0 && (await answering(options.port))) {
     console.error(
       `upwind: something answers on port ${String(options.port)} already; serve on another with --port`,
@@ -465,7 +529,7 @@ async function previewWith(
     env: Object.fromEntries(secrets),
     hostnames: settings.hostnames,
     cspNonce: settings.cspNonce,
-    storage: storageOf(settings.storage),
+    storage: storageOf(storesOf(settings)),
     images: settings.images,
     scripts: await shippedStackScripts(),
     log:
@@ -480,8 +544,5 @@ async function previewWith(
   if (progress !== undefined) {
     return check(stackOptions, settings, progress);
   }
-  const jobs = build.bundle.crons ?? [];
-  const crons =
-    options.crons && jobs.length > 0 ? { jobs, secret: secrets.get(CRON_SECRET) } : undefined;
   return serve(stackOptions, settings, io, crons);
 }

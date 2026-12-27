@@ -1,6 +1,6 @@
 # Writing the documentation
 
-The documentation at [stayingupwind.com/docs](https://www.stayingupwind.com/docs) is Markdown under
+The documentation at [upwind.surf/docs](https://upwind.surf/docs) is Markdown under
 `web-site/src/content/docs/`, one file per page and language. This file is how to write a page.
 
 ## A page

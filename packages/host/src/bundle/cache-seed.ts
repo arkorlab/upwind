@@ -17,8 +17,9 @@ import {
   buildGenerationIdFor,
   deriveEntry,
   generationResponseHeaders,
+  hostTagOf,
   implicitTagsFor,
-  isUnnameablePathTag,
+  isLongTag,
   MAX_TAGS_PER_ENTRY,
   parseCacheTagsHeader,
   policyFromBuild,
@@ -149,9 +150,7 @@ export function buildTagsOf(kind: RouteEntryKind, prerender: Prerender): Generat
   for (const value of implicit) {
     values.add(value);
   }
-  return [...values]
-    .filter((value) => !isUnnameablePathTag(value))
-    .map((value) => ({ kind: tagKindOf(value), value }));
+  return [...values].map((value) => ({ kind: tagKindOf(value), value }));
 }
 
 /**
@@ -186,11 +185,17 @@ function seededTagsOf(
 }
 
 /**
- * The longest tag a manifest names. An entry's may be longer (`MAX_TAG_LENGTH`), and is recorded with
- * the entry; but an edge from before those were taken reads no manifest that names one, and would
- * lose every route of the deployment over it.
+ * `tags` by the names the host keeps them under: one longer than the host takes by its digest
+ * (`hostTagOf`), as the Function's own regenerations and invalidations name it. By itself it had the
+ * host refuse the page's seed, and the manifest leave its tags out: a page with a long path was
+ * served as the build wrote it for as long as the deployment was, past its lifetime and past any
+ * `revalidatePath` of it.
  */
-const MAX_MANIFEST_TAG_LENGTH = 256;
+async function hostTagsOf(tags: GenerationTag[]): Promise<GenerationTag[]> {
+  return tags.some(({ value }) => isLongTag(value))
+    ? Promise.all(tags.map(async ({ kind, value }) => ({ kind, value: await hostTagOf(value) })))
+    : tags;
+}
 
 /**
  * A seed outside the authority's per-entry quota is still submitted for that entry's refusal,
@@ -198,10 +203,7 @@ const MAX_MANIFEST_TAG_LENGTH = 256;
  * whole build: leave it unknown, as it was before build tags were recorded.
  */
 function manifestTagsOf(tags: GenerationTag[]): GenerationTag[] | undefined {
-  return tags.length > MAX_TAGS_PER_ENTRY ||
-    tags.some((tag) => tag.value.length > MAX_MANIFEST_TAG_LENGTH)
-    ? undefined
-    : tags;
+  return tags.length > MAX_TAGS_PER_ENTRY ? undefined : tags;
 }
 
 /** When the build ran, in unix milliseconds: the origin every seeded lifetime is measured from. */
@@ -370,6 +372,7 @@ export async function seedRouteFor(
     // Preserve the prohibition alone; application/CDN freshness never grants sharing authority.
     headers['cache-control'] = 'no-transform';
   }
+  const tags = await hostTagsOf(seededTagsOf(bundle, prerender, kind, derived.entryId));
   const input: SeedEntryInput = {
     descriptor,
     // Never a terminal shell's, whose regeneration names none: they say nothing of what varies.
@@ -388,12 +391,12 @@ export async function seedRouteFor(
       }),
       status: prerender.initialStatus ?? HTTP_OK,
       headers,
-      tags: seededTagsOf(bundle, prerender, kind, derived.entryId),
+      tags,
       outputs: outputsOf(bundle, kind, prerender),
       dependencyCoverage: 'complete',
     },
   };
-  const buildTags = manifestTagsOf(input.generation.tags);
+  const buildTags = manifestTagsOf(tags);
   return {
     input,
     cache:

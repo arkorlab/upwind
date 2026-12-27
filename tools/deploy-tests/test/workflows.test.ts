@@ -48,24 +48,41 @@ const jobs = [...workflows.keys()].flatMap((file) =>
 );
 
 describe('every workflow', () => {
-  /** A group that a pull request's runs share, and each other run has to itself. */
-  const APART =
-    /^ {2}group: [a-z-]+-\$\{\{ github\.event_name == 'pull_request' && github\.ref \|\| github\.run_id \}\}$/mu;
+  /** What lets a run under way be cancelled by a push to its own pull request, or by nothing. */
+  const TO_ITS_END =
+    /^ {2}cancel-in-progress: (?:false|\$\{\{ github\.event_name == 'pull_request' \}\})$/mu;
 
   it('ends each run that a push to `main`, a schedule or a tag started', () => {
     const started = [...workflows].filter(([, text]) =>
       /^ {2}(?:push|schedule|workflow_run):/mu.test(under('on', text)),
     );
-    const dropping = started.filter(([, text]) => {
-      const rule = under('concurrency', text);
-      // Beside the run under way, a group holds one that waits unless it is told to hold them all.
-      const waits =
-        /^ {2}cancel-in-progress: false$/mu.test(rule) && /^ {2}queue: max$/mu.test(rule);
-      return !waits && !APART.test(rule);
-    });
+    const cancelled = started.filter(([, text]) => !TO_ITS_END.test(under('concurrency', text)));
 
     expect(started.length).toBeGreaterThan(5);
-    expect(dropping.map(([file]) => file)).toStrictEqual([]);
+    expect(cancelled.map(([file]) => file)).toStrictEqual([]);
+  });
+
+  /**
+   * Beside the run under way a group holds one that waits, the newest, unless it is told to hold them
+   * all. The newest commit of `main` holds what the ones before it brought; a deployment, a benchmark
+   * or a release that was asked for by itself is in no other run.
+   */
+  it('drops no run that was asked for by itself while it waits', () => {
+    const waiting = [...workflows].filter(([, text]) =>
+      /^ {2}queue: max$/mu.test(under('concurrency', text)),
+    );
+
+    expect(waiting.map(([file]) => file)).toStrictEqual([
+      'benchmark-publish.yaml',
+      'benchmark.yaml',
+      'deploy-tests-account.yaml',
+      'deploy-tests.yaml',
+      'release.yaml',
+    ]);
+    // Started by a release, the checks share no group with a merge, whose run would take their place.
+    expect(under('concurrency', workflows.get('ci.yaml') ?? '')).toContain(
+      '\n  group: ci-${{ inputs.revision && github.run_id || github.ref }}\n',
+    );
   });
 
   it('starts from a token that reads at most, and lets write only the jobs that have to', () => {

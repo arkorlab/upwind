@@ -18,6 +18,7 @@ Vercel はビルド時に環境変数 `VERCEL` を設定します。`VERCEL` の
 - **アダプターを指定しません**。`NEXT_ADAPTER_PATH` を空にしてプロジェクトの `next build` を実行するので、`.env` ファイルでもアダプターを指定できません。
 - **ストレージを公開しません**。ビルド時のプリレンダリングで読み取れるバインディングはありません。
 - **認証の準備は行います**。`@stayingupwind/auth` でユーザーがサインインするプロジェクトでは、どこでビルドしても同じアプリになるよう、Next.js が `app` を読み込む前にルートを書き出します。
+- :badge[次のリリース]{tone="next"} **Vercel プロジェクトの Node.js で動きます**。22 でもかまいません。0.9.0 は、24.10 より古い Node.js では停止します。[`package.json` で 24.x を指定してください](/docs/resources/troubleshooting#nodejs-is-too-old)。
 - **次の 1 行を出力**して、この動作を知らせます。
 
 ```text nocopy
@@ -140,13 +141,14 @@ Vercel では Upwind のアダプターは動かず、アプリの配信にも U
 
 ## トラブルシューティング
 
-| 症状                                                                    | 原因と対処法                                                                                                                                  |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VERCEL=1 pnpm build` で `.next/next-server.js.nft.json` が生成されない | `next.config` でアダプターを無条件に指定しているため、Upwind 用のビルドになっています。[条件を付けてください](#make-nextconfig-conditional)。 |
-| ビルドログに `VERCEL is set…` の行がない                                | Vercel が `build` スクリプトを使わず `next build` を直接実行したか、プロジェクトの環境変数に `NEXT_ADAPTER_PATH` が設定されています。         |
-| Vercel で `` `db` found no storage published in this run… ``            | Vercel に Upwind のストレージはありません。独自のデータベースクライアントを使ってください。                                                   |
-| Vercel でサインインすると 500 が返る                                    | `AUTH_SECRET` を設定し、認証設定で `database` を指定してください。                                                                            |
-| cron ジョブが Cloudflare と Vercel の片方でしか動かない                 | `vercel.json` と Upwind の設定ファイルの両方に宣言してください。                                                                              |
+| 症状                                                                    | 原因と対処法                                                                                                                                           |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `VERCEL=1 pnpm build` で `.next/next-server.js.nft.json` が生成されない | `next.config` でアダプターを無条件に指定しているため、Upwind 用のビルドになっています。[条件を付けてください](#make-nextconfig-conditional)。          |
+| ビルドログに `VERCEL is set…` の行がない                                | Vercel が `build` スクリプトを使わず `next build` を直接実行したか、プロジェクトの環境変数に `NEXT_ADAPTER_PATH` が設定されています。                  |
+| `upwind 0.9.0 runs on Node.js 24.10 and later…`                         | Vercel プロジェクトが古い Node.js でビルドしています。[`package.json` で 24.x を指定してください](/docs/resources/troubleshooting#nodejs-is-too-old)。 |
+| Vercel で `` `db` found no storage published in this run… ``            | Vercel に Upwind のストレージはありません。独自のデータベースクライアントを使ってください。                                                            |
+| Vercel でサインインすると 500 が返る                                    | `AUTH_SECRET` を設定し、認証設定で `database` を指定してください。                                                                                     |
+| cron ジョブが Cloudflare と Vercel の片方でしか動かない                 | `vercel.json` と Upwind の設定ファイルの両方に宣言してください。                                                                                       |
 
 ## 関連ページ
 

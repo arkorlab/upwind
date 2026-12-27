@@ -1,7 +1,7 @@
 import type { ResolveRoutesResult, Route as RoutingRoute } from '@next/routing';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
-import { redirects } from './rewritten-path.ts';
+import { redirects } from './routing-routes.ts';
 
 /**
  * Where a redirect of `next.config` to a path of the application sends the client: to a path of the

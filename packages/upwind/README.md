@@ -1,37 +1,51 @@
 # upwind
 
-Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/). Your app keeps
-its own Next.js and its own `next build`; the build also writes one deployment, `.arkor/`, which runs
-on Cloudflare Workers in your own account or on a Node.js server. This package is its command line.
+**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
+
+Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/), and this package
+is its command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
+deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
+
+- **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
+  fails none of them, OpenNext 1,109 and vinext 1,147.
+  [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
+- **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
+  from storage at once, and a Function streams the rest.
+  [Run the example](https://upwind.surf/docs/deploy/cache-components)
+- **It costs less than Vercel Pro, on a larger network.** Workers Paid starts at $5 a month for the whole
+  account, with no charge for data transfer. Vercel Pro starts at $20.
+- **Your code stays as it is.** Nothing in your pages imports Upwind, and leaving takes one diff.
+
+## Start
 
 **On an app you already have**, in its directory, with Node.js 24.10 or later:
 
 ```bash
-npx upwind@latest migrate --dry-run   # says whether it fits and what would change; writes nothing
+npx upwind@latest try                 # builds and checks a temporary copy, and says whether it works
+npx upwind@latest migrate --dry-run   # says what would change in the app itself; writes nothing
 npx upwind@latest migrate             # shows the changes, and asks before it writes them
 ```
 
-npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
-run it from an empty directory outside it and pass the app's path:
-`npx upwind@latest migrate /path/to/app --dry-run`.
+To look at a checkout you do not trust yet, run `npx upwind@latest migrate /path/to/app --dry-run` from
+an empty directory outside it. It reads the app and runs none of its code.
 
-Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local
-Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
+After `migrate`, install, and run `upwind build` and `upwind preview --check`, which checks the build in
+the local Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
 
 **With a coding agent**, tell it:
 
 ```text
-Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
+Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://www.stayingupwind.com/SKILL.md) before the first command. Until the user
-agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
+agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
 Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
-[Documentation](https://www.stayingupwind.com/docs) ·
-[Add Upwind to an existing app](https://www.stayingupwind.com/docs/get-started/existing-app) ·
-[Commands](https://www.stayingupwind.com/docs/reference/cli) ·
-[Release status](https://www.stayingupwind.com/docs/resources/release-status)
+[Documentation](https://upwind.surf/docs) ·
+[Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
+[Commands](https://upwind.surf/docs/reference/cli) ·
+[Release status](https://upwind.surf/docs/resources/release-status)
 
 ## `upwind dev`
 
@@ -51,7 +65,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.8.1 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -144,7 +158,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.1",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -298,6 +312,9 @@ A page can read the project's own storage while it prerenders — `generateStati
 slugs out of D1 is the case this is for — and `upwind build` is what makes that possible: it hands
 the process that renders a runtime bound to `.upwind/`, the same one `upwind dev` uses, and tells the
 adapter to render in one process because a directory of storage belongs to one runtime at a time.
+Either binds a store under each name the project's `deploy.storage` and `deploy.bindings` give one, so
+`kv('SESSIONS')` finds here what it finds deployed; a kind the project names no store of has one all
+the same, `UPWIND_D1`, `UPWIND_KV` or `UPWIND_R2`.
 
 Three consequences worth knowing before you meet them.
 
@@ -340,7 +357,8 @@ the file traces Vercel's own build does: `next-server.js.nft.json` and
 `next-minimal-server.js.nft.json` are absent from `.next/` when an adapter is named, and written when
 none is. So `upwind build` on Vercel does not name the adapter and publishes no storage for one; what
 runs is the project's own `next build`, and a line says so, because a command that stops doing the one
-thing it is for owes you the reason.
+thing it is for owes you the reason. That build runs on the Node.js the Vercel project has, 22
+included, where every other command asks for 24.10.
 
 That is this command's half of it. The other half is the project's, and it is the half that decides:
 **a `next.config` that names an adapter outranks anything the environment says**, including the
@@ -384,10 +402,11 @@ nothing, so a change is seen once the project is built again, and it deploys not
   that asks its own site by one of them reaches this preview rather than the deployment; and each of
   `deploy.checks` is asked once the preview serves. The Functions are given those secrets and
   nothing else of this machine's environment: no `.env` file is read for them.
-- **The storage `deploy.storage` names is bound under the same names**, each a D1 database, KV
-  namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's is, and gone
-  when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read. A PostgreSQL server the
-  Functions connect to is reached over the network from this machine, on `localhost` too.
+- **The stores `deploy.storage` and `deploy.bindings` name are bound under the same names**, each a D1
+  database, KV namespace or R2 bucket of the preview's own: empty as it starts, as a new deployment's
+  is, and gone when it stops. Nothing of `.upwind/`, which `upwind dev` keeps, is read, and nothing of
+  the account. A PostgreSQL server the Functions connect to is reached over the network from this
+  machine, on `localhost` too.
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
@@ -399,18 +418,24 @@ nothing, so a change is seen once the project is built again, and it deploys not
   lockfile an upgrade rewrote — is served as it was built, and the files are named. So is a Function
   built without the runtime cache's host, by an older upwind or a plain `next build`: every cache
   read of it is a miss.
+- **A request that ends without an answer is printed with the reason.** Its visitor sees a 502 alone, and
+  the application may have logged nothing: one that waits for what never comes is ended by workerd.
 - **Cron jobs fire only with `--crons`.** Each job of the build is then a GET of its path on its
   schedule, in UTC, sent as a deployment's edge sends it — `user-agent: upwind-cron/1.0`, the
   schedule in `x-vercel-cron-schedule`, and `CRON_SECRET` as a bearer token where the secrets hold
-  one — and each answer is printed. Without it, none fires: a preview beside a deployment of the
-  same project would run every job twice, against whatever both of them reach. A job is not tried
-  again, and one missed while the machine slept is not made up.
+  one — and each answer is printed. A `CRON_SECRET` no header carries as it is written, such as one
+  with a line break in it, stops the preview before it serves. Without `--crons`, none fires: a
+  preview beside a deployment of the same project would run every job twice, against whatever both of
+  them reach. A job is not tried again, and one missed while the machine slept is not made up.
 - **`--check` asks the build once and ends**, for a job in CI: every route and file of the build, as
   a deployment's edge has to answer it, and each of `deploy.checks`, as a deploy asks it before it
-  switches. It ends with `1` where anything answered otherwise, and listens on a free port unless
-  `--port` names one. It says which phase it is in and how long it has taken as it goes — a line
-  redrawn on a terminal, a line a phase anywhere else — and ends with what it judged, passed, failed
-  and did not judge; `--json` prints that as one JSON object.
+  switches. What a page or a handler that runs for each request answers is the application's own, so
+  it asks for none: it names them, and asks each Route Handler `OPTIONS`, which Next.js answers once
+  the handler's code has loaded. One that needs what a Worker has not, such as a native addon, fails.
+  It ends with `1` where anything answered otherwise, and listens on a free port unless `--port`
+  names one. It says which phase it is in and how long it has taken as it goes — a line redrawn on a
+  terminal, a line a phase anywhere else — and ends with what it judged, passed, failed and did not
+  judge; `--json` prints that as one JSON object.
 - **It listens on the loopback alone**: on `--port`, else `$PORT`, else 3000. A port something
   answers on already is refused rather than moved from. Ctrl-C stops it; a second stops it at once.
 
@@ -448,7 +473,9 @@ proposal and remain untouched.
   `--prebuilt` deploys what that build left, in a job that does.
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
-  environment before the project's configuration or its build runs, so neither is handed them.
+  environment before the project's configuration or its build runs, so neither is handed them, and
+  with them every other variable `cf`, Wrangler, `cloudflared` or Cloudflare's SDK reads a
+  credential from.
   Without a token, the login `cf auth login` left on the machine is used, or else the one
   `wrangler login` left: the profile that CLI uses in the project's directory, read where it keeps
   it, file or OS keychain, before the project's code runs, its token renewed as it expires. A login
@@ -460,24 +487,28 @@ proposal and remain untouched.
   `--env-file` adds a file's variables to those secrets. Nothing is guessed from the code: storage
   a project does not name is not made.
 - **Resources already on the account are bound, never owned.** `deploy.bindings` binds every
-  Function to a Hyperdrive configuration, another Worker (with an entrypoint), a Durable Object
-  namespace another Worker owns, a Secrets Store secret or Images, by the identifiers Cloudflare's
-  API takes. Each is checked before anything changes where the token can read it — one it cannot
-  is said to be unchecked, and Cloudflare checks it at upload — and none is made, changed or
-  deleted by a deploy, a rollback or a destroy. A preview binds none of them. The application reads
-  them from `env` of `cloudflare:workers`, imported inside a function
-  ([an example](https://www.stayingupwind.com/docs/deploy/cloudflare#read-them-in-your-code)): the SDK
-  does not list them.
+  Function to a KV namespace, an R2 bucket or a D1 database with the data it holds, a Hyperdrive
+  configuration, another Worker (with an entrypoint), a Durable Object namespace another Worker
+  owns, a Secrets Store secret or Images, by the identifiers Cloudflare's API takes. The SDK finds
+  the stores, the Workers and the Durable Objects by the names given here; the application reads the
+  rest from `env` of `cloudflare:workers`, imported inside a function
+  ([an example](https://upwind.surf/docs/deploy/cloudflare#read-a-binding-in-your-code)). Each is
+  checked before anything changes where the token can read it — one it cannot is said to be
+  unchecked, and Cloudflare checks it at upload — and none is made, changed or deleted by a deploy, a
+  rollback or a destroy. On this machine each store has a local one in its place, and the others have
+  nothing.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in
   with no key among its secrets is warned of, since its auth configuration may name one itself;
-  so is one with cron jobs and no `CRON_SECRET`, since its routes may check none.
+  so is one with cron jobs and no `CRON_SECRET`, or one no header carries as it is written, since its
+  routes may check none.
 - **What can be refused without a build is refused before one**: no `CLOUDFLARE_API_TOKEN` and no
   login of `cf` or Wrangler for a deploy that reaches the account, an adapter missing or of another version, settings no deploy
   could use, a secret `deploy.secrets` names that nothing sets (not for `--build-only`, whose
   build holds no secret). Each is said with how to fix it and what to run again; the token is never
-  asked for or printed. `--build-only` needs no token, looks for no login and reads no account.
+  asked for or printed, not even one no request can carry, which is refused by its variable's name.
+  `--build-only` needs no token, looks for no login and reads no account.
   `--dry-run` needs neither: without one it says the account was not read, and with one it reads
   the account, and changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
@@ -519,24 +550,37 @@ For a project named `shop`, the account holds:
 | `shop-edge`                                         | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`. |
 | `shop-<deployment>-app`, `-app-2`…, `-mw`           | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                       |
 | `shop-cache`, `shop-cache-read`, `shop-prefetch`    | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                |
-| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. It writes only what a deployment's files are named by: their digests.                                    |
+| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes. |
 | `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
 | `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
+
+A Worker is the project's only where a deploy uploaded one of its versions, each of which it tags.
+One under a name above that no deploy did, as a Worker of your own may be once a destroy has freed
+the name, stops a deploy, a rollback or a destroy before anything changes, and the run names it.
+
+The project is the one `deploy.name` names, or the package's name with its scope dropped. The mark
+says which package deployed it last, by its whole name, and another package whose name comes to the
+same project is refused, by a deploy, a rollback and a destroy alike, unless its configuration names
+the project in `deploy.name`.
 
 A deploy uploads the new deployment's Functions and a version of the edge that takes no traffic,
 then asks that version, by name, which deployment it serves, and asks it for each of
 `deploy.checks` (`/` by default). Only when it answers as itself, and no check answers with a 5xx,
 is it given all the edge's traffic. Otherwise the version that was live stays live, and the run
-says what failed. A deploy stopped part way can be run again: what it wrote is found again, under
-its digest or the deployment's id. A deployment is what it was built as: deploying the live one
-again changes nothing, so a new secret's value reaches the Functions with a new build.
+says what failed. The scripts and styles of the deployment live before it stay served beside its
+own, to pages still open; where the bucket no longer holds one of them, or keeps no bundle of that
+deployment this version of upwind can read, the deploy says so and goes on without. A deploy
+stopped part way can be run again: what it wrote is found again, under its digest or the
+deployment's id. A deployment is what it was built as: deploying the live one again changes
+nothing, so a new secret's value reaches the Functions with a new build.
 
 Once a deployment is live, a deploy keeps it, every deployment the edge's traffic is with, and the
 newest `deploy.keep` others (`--keep`, for one run) whose version of the edge can still be given
-the traffic again; the rest lose their Functions, and their scope of the runtime cache. Cloudflare
-keeps the newest hundred versions of the edge for a deployment to choose among, so nothing older can
-be gone back to, whatever is kept. Every deployment's files stay in the bucket. One deploy of a
-project runs at a time.
+the traffic again; the rest lose their Functions, and their scope of the runtime cache. One whose
+version of the edge this version of upwind cannot read, as a newer one may make it, is left as it
+is, and said. Cloudflare keeps the newest hundred versions of the edge for a deployment to choose
+among, so nothing older can be gone back to, whatever is kept. Every deployment's files stay in the
+bucket. One deploy of a project runs at a time.
 
 The token needs, on the account: **Workers Scripts: Edit**, **Workers KV Storage: Edit**, **Workers
 R2 Storage: Edit**, and **D1: Edit** where `deploy.storage` names a database. A custom domain is
@@ -583,10 +627,11 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 - **`upwind deployments`** lists the project's deployments, the one deployed most recently first: the
   live one, one held at none of the traffic while a run checks it, those kept — their edge version
-  and Functions still there, so a rollback tries them — those whose Functions are gone, and those
-  deployed before the runtime cache's key was reset (`key reset`). It reads the Workers API alone
-  and changes nothing on the account, so a deployment it lists as kept may still be refused by a
-  rollback, for a bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
+  and Functions still there, so a rollback tries them — those whose Functions are gone, those
+  deployed before the runtime cache's key was reset (`key reset`), and those a newer version of
+  upwind made that this one cannot read (`unreadable`). It reads the Workers API alone and changes
+  nothing on the account, so a deployment it lists as kept may still be refused by a rollback, for a
+  bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
 - **`upwind rollback`** gives the edge's traffic back to an older deployment — one first deployed
   before the live one, the one live most recently among those first, or the one `--to` names. Run
   again, it goes further back: a deployment gone back to is no newer for it. One that cannot be
@@ -615,11 +660,14 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   There is no expiry or automatic takeover: a crashed command, a lost create answer or a failed
   release can leave the bucket. An unknown outcome of any mutating API or agent request also keeps
   the lock, stops further writes and disables retries of that write: a timed-out request can still
-  commit after its caller stops waiting. A caught cleanup error cannot silently release this lock.
-  A `500` to an upload or a cache seed is handled apart. A first deploy can be answered one where the
-  Workers and stores it just made are not there yet, and these leave the same made twice as once, so
-  each is made again for up to two minutes, or 30 seconds where the agent answered the `500` itself.
-  Once it is taken the lock is released as usual; if it never is, the lock is kept.
+  commit after its caller stops waiting. The one write still made takes the agent's key away as the
+  run ends. A caught cleanup error cannot silently release this lock.
+  A request that breaks off before Cloudflare has all of it is no such request: it was not made, so it
+  is made again on a new connection, for at least two minutes, and never keeps the lock.
+  What a deployment is staged with, its files, its Functions and its cache's seeds, leaves the same
+  made twice as once. So it is made again where its answer is lost, and where it is a `500`, which a
+  first deploy can meet while the Workers and stores it just made are not there yet. Once it is taken
+  the lock is released as usual; if it never is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete
@@ -663,7 +711,7 @@ Options
   -v, --version  Show upwind's version
 
 Run `upwind <command> --help` for a command's options.
-Docs: https://www.stayingupwind.com/docs/reference/cli
+Docs: https://upwind.surf/docs/reference/cli
 All options: upwind <command> --help-all
 ```
 
@@ -740,25 +788,15 @@ Workflow or account credential is needed. Source changes restart the local runti
 
 `upwind build` also stores these classes in the deployment bundle. `upwind preview` runs the built
 classes in the local Miniflare stack, including native steps, event waits and instance controls.
-Workflow previews bind the KV, R2 and D1 stores declared in `deploy.storage`; those stores and
-Workflow instance state last until the preview stops. Rebuild to preview changed Workflow code.
+Workflow previews bind the KV, R2 and D1 stores that `deploy.storage` and `deploy.bindings` name; those
+stores and Workflow instance state last until the preview stops. Rebuild to preview changed Workflow
+code.
 
 Application code uses `workflow('JOBS')` from `@stayingupwind/sdk` or the sole accessor from
 `@stayingupwind/sdk/workflow`, with the same scoped bridge protocol used by a supporting host.
 Import and lookup never start a run. Keep run creation in explicit actions or API handlers when it
 should not execute during prerendering. The standalone `upwind deploy` command rejects these bundles
 until its host provisions Workflow execution; it does not silently omit their classes.
-
-### 日本語
-
-`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
-`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
-インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
-クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
-
-`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
-`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
-ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
 
 ## Workers AI
 
@@ -785,19 +823,6 @@ service binding under the declared name in `this.env`, rather than the account-w
 
 `@stayingupwind/sdk/ai` selects the sole binding lazily. `ai(name)` supports named access. See the
 [SDK documentation](../sdk/README.md#workers-ai-inference) for an explicit POST Route Handler example.
-
-### 日本語
-
-`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
-開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
-`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
-推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
-接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
-
-SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
-Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
-複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
-推論は POST Route Handler から明示的に呼び出してください。
 
 ## Local Durable Objects
 

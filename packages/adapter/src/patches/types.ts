@@ -1,3 +1,5 @@
+import type { WorkflowEngine } from '../workflow.ts';
+
 /**
  * A patch is a build-time rewrite of one file of Next.js's Node.js output, for a place where it
  * reaches for something workerd does not have. Each is a pure function of the file's source and
@@ -62,10 +64,10 @@ export interface PatchContext {
   /** The WebAssembly Turbopack's Node.js loader asks for, by the path it asks for it under. */
   readonly wasm: readonly { readonly chunkPath: string; readonly global: string }[];
   /**
-   * The sha256 of each WebAssembly module of the Workflow SDK's engine that a chunk embeds or names,
-   * and this Function was given to carry (`offerEngineWasm` in `workflow.ts`). Absent, none was.
+   * The Workflow SDK's engine, where the SDK reads it from files: the modules this Function was given
+   * to carry in their place (`carryEngine` in `workflow.ts`). The workflow Function's alone.
    */
-  readonly engineWasm?: ReadonlySet<string> | undefined;
+  readonly workflowEngine?: WorkflowEngine | undefined;
 }
 
 export interface PatchResult {

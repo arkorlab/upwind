@@ -739,6 +739,104 @@ describe('ordinary RSC navigation of an unbuilt fallback', () => {
     expect(invokeNodeHandler).not.toHaveBeenCalled();
   });
 
+  /**
+   * Behind a rewrite, the visitor's parameters are handed over apart from the path
+   * (`rewrittenParameters`). The capture is of the class, and reads its own off the class's path.
+   */
+  it('captures a class with none of the visitor’s parameters', async () => {
+    const pathname = '/required-fallback-params/t2/b1';
+    const completed = '/required-fallback-params/t2/[bottom]';
+    const input: RoutedInput = {
+      app: { entries: {} },
+      edge: { entries: {} },
+      request: new Request(`https://app.test${pathname}`, { headers: RSC_HEADERS }),
+      initURL: `https://app.test${pathname}`,
+      cache: cache().runtime,
+      run: (work) => work(),
+      waitUntil: vi.fn(),
+      parameters: { params: { top: 't2', bottom: 'b1' }, query: { from: 'b1' }, rewritten: true },
+    };
+    vi.mocked(getStore).mockReturnValue(deployment(true));
+    vi.mocked(invokeNodeHandler).mockImplementation((call) => completedResponse(call));
+
+    const answer = await renderCompletedRscForVisitor(
+      {
+        input,
+        store: deployment(true),
+        target: {
+          descriptor: { kind: 'app-page', route: PARTIAL_ROUTE, pathname: completed },
+          handler,
+        },
+      },
+      {
+        route: PARTIAL_ROUTE,
+        pathname: completed,
+        representation: 'rsc',
+        url: pathname,
+        onMiss: 'render',
+      },
+      true,
+    );
+    await answer?.body?.cancel();
+
+    const [captured] = vi.mocked(invokeNodeHandler).mock.calls.map(([call]) => call);
+
+    expect(captured?.url).toBe(completed);
+    expect(captured?.requestMeta).not.toHaveProperty('params');
+    expect(captured?.requestMeta).not.toHaveProperty('query');
+  });
+
+  /**
+   * Behind a rewrite, a visitor's value that spells its own placeholder is handed over apart from
+   * the path (`spelledParameters`). The capture is the class's, which leaves that one unresolved: it
+   * is told the parameters its own path names (`entryMetaOf`), and never the visitor's.
+   */
+  it.each([{ resumeOnly: undefined }, { resumeOnly: true }] as const)(
+    'captures a class with none of the visitor’s parameters: a resume’s alone, $resumeOnly',
+    async ({ resumeOnly }) => {
+      const pathname = '/required-fallback-params/t2/b1';
+      const completed = '/required-fallback-params/t2/[bottom]';
+      const input: RoutedInput = {
+        app: { entries: {} },
+        edge: { entries: {} },
+        request: new Request(`https://app.test${pathname}`, { headers: RSC_HEADERS }),
+        initURL: `https://app.test${pathname}`,
+        cache: cache().runtime,
+        run: (work) => work(),
+        waitUntil: vi.fn(),
+        parameters: { params: { top: 't2', bottom: 'b1' }, query: {}, resumeOnly },
+      };
+      vi.mocked(invokeNodeHandler).mockImplementation((call) => completedResponse(call));
+
+      const answer = await renderCompletedRscForVisitor(
+        {
+          input,
+          store: deployment(true),
+          target: {
+            descriptor: { kind: 'app-page', route: PARTIAL_ROUTE, pathname: completed },
+            handler,
+          },
+        },
+        {
+          route: PARTIAL_ROUTE,
+          pathname: completed,
+          representation: 'rsc',
+          url: pathname,
+          onMiss: 'render',
+        },
+        true,
+      );
+
+      const [captured] = vi.mocked(invokeNodeHandler).mock.calls.map(([call]) => call);
+
+      expect(answer).toBeDefined();
+      expect(captured?.url).toBe(completed);
+      expect(captured?.requestMeta).not.toHaveProperty('params');
+
+      await answer?.body?.cancel();
+    },
+  );
+
   it('keeps a valid draft and a matching bypass on their request-specific paths', async () => {
     const base = deployment(true, undefined, undefined, {
       bypassFor: [{ type: 'header', key: 'x-bypass', value: 'yes' }],

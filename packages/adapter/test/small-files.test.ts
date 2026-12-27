@@ -10,8 +10,6 @@ import { collectPrerenders, type PrerenderCollection } from '../src/collect.ts';
 import { functionSize } from '../src/function-size.ts';
 import { collectManifests } from '../src/manifests.ts';
 import { sameChunks } from '../src/same-chunks.ts';
-import { WasmCollector } from '../src/wasm.ts';
-import { offerEngineWasm } from '../src/workflow.ts';
 
 /**
  * A build stores and reads thousands of small files one after another. Through the thread pool, each
@@ -83,10 +81,6 @@ function comparesChunks(root: string, count: number): Promise<unknown> {
   return sameChunks(filesIn(root, count), { carried: false });
 }
 
-function looksForWasm(root: string, count: number): Promise<unknown> {
-  return offerEngineWasm(filesIn(root, count), root, new WasmCollector());
-}
-
 function readsManifests(root: string, count: number): Promise<unknown> {
   const distDir = path.join(root, '.next');
   for (let index = 0; index < count; index += 1) {
@@ -118,7 +112,6 @@ describe('the small files of a build', () => {
     ['stores the pages it prerendered', storesPages],
     ['stores and weighs the modules of a Function', weighsModules],
     ['compares its chunks', comparesChunks],
-    ['looks for WebAssembly in its chunks', looksForWasm],
     ['reads the manifests of its routes', readsManifests],
   ] as const)('%s in as many trips for forty as for one', async (_what, work) => {
     const tripsFor = async (count: number): Promise<number> => {

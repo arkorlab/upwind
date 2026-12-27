@@ -145,58 +145,50 @@ export const IMAGE_OPTIMIZER_HEADERS: ReadonlySet<string> = new Set([
   'x-nextjs-cache',
 ]);
 
+/**
+ * What of the rules' fields goes out on an answer the edge makes, whose `own` are the answer's to
+ * say: what describes its bytes. Not the protocol's, nor those of a hop, which a rule's Connection
+ * names among the rules' alone (RFC 9110, 7.6.1).
+ */
+export function configuredFields(
+  fields: Readonly<Record<string, string>>,
+  own: ReadonlySet<string>,
+): [name: string, value: string][] {
+  const connection = fields[CONNECTION_HEADER];
+  const nominated =
+    connection === undefined
+      ? undefined
+      : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
+  return Object.entries(fields).filter(([name]) => {
+    const normalized = name.toLowerCase();
+    return !(
+      own.has(normalized) ||
+      HOP_BY_HOP_HEADERS.includes(normalized) ||
+      normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
+      nominated?.has(normalized) === true
+    );
+  });
+}
+
 /** Supplement image headers without replacing byte metadata or exporting a hop's fields. */
 export function layImageConfiguredUnder(
   headers: Headers,
   configured: ConfiguredHeaders,
   scope: PassthroughResponseContext,
 ): void {
-  const connection = configured.headers['connection'];
-  const nominated =
-    connection === undefined
-      ? undefined
-      : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
-  for (const [name, value] of Object.entries(configured.headers)) {
-    const normalized = name.toLowerCase();
-    if (
-      COMPOSED_ENTITY_HEADERS.has(normalized) ||
-      HOP_BY_HOP_HEADERS.includes(normalized) ||
-      normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
-      nominated?.has(normalized) === true
-    ) {
-      continue;
-    }
+  for (const [name, value] of configuredFields(configured.headers, COMPOSED_ENTITY_HEADERS)) {
     setConfiguredUnder(headers, name, value, scope);
   }
 }
 
-/**
- * A stored file, document or router part's configured fields, before independent middleware.
- * A rule's Connection names only that rule layer's hop fields (RFC 9110, 7.6.1); the file's
- * byte metadata still belongs to the representation. Iterate once, as the original overlay did.
- */
+/** A stored file or router part's configured fields, before independent middleware. */
 export function layStoredConfiguredOver(
   headers: Headers,
   configured: ConfiguredHeaders | undefined,
   scope: PassthroughResponseContext,
   entityHeaders: ReadonlySet<string>,
 ): void {
-  const fields = configured?.headers ?? {};
-  const connection = fields[CONNECTION_HEADER];
-  const nominated =
-    connection === undefined
-      ? undefined
-      : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
-  for (const [name, value] of Object.entries(fields)) {
-    const normalized = name.toLowerCase();
-    if (
-      entityHeaders.has(normalized) ||
-      HOP_BY_HOP_HEADERS.includes(normalized) ||
-      normalized.startsWith(PLATFORM_HEADER_PREFIX) ||
-      nominated?.has(normalized) === true
-    ) {
-      continue;
-    }
+  for (const [name, value] of configuredFields(configured?.headers ?? {}, entityHeaders)) {
     setConfigured(headers, name, value, scope);
   }
 }
@@ -222,8 +214,9 @@ function scopedValue(name: string, value: string, scope: PassthroughResponseCont
  * have sent either. Left off instead, and the rest of the answer is the application's.
  *
  * The native setter checks the value without a separate validation pass.
- * The result lets a retained generation decline replay instead of dropping
- * one of its recorded protections; configured-rule callers keep their existing omission policy.
+ * The result lets a retained generation decline replay instead of dropping one of its recorded
+ * protections, and a document one of its rules' (`layDocumentRules`); the other callers of
+ * configured rules leave off a value as they do a name.
  */
 export function setConfigured(
   headers: Headers,

@@ -1,11 +1,22 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { prepareAuth } from '../src/auth/prepare.ts';
+
+vi.mock(import('node:fs/promises'), { spy: true });
 
 /** The one file upwind writes into a project's source: when it does, and whose it is afterwards. */
 
@@ -28,7 +39,7 @@ const { GET: handler } = toNextHandler(config);
 export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 `;
 
-/** What the releases from 0.4 to 0.8 wrote, which projects have committed. */
+/** What every release from 0.4.0 to 0.9.0 wrote, which projects have committed. */
 const FORMER = `${HEADER}
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +80,10 @@ describe('the generated auth route', () => {
     await writeFile(routeFile(name), text);
   }
 
+  function filesBesideRoute(): Promise<string[]> {
+    return readdir(path.dirname(routeFile()));
+  }
+
   it.each([
     ['auth.ts', 'route.ts'],
     ['auth.mjs', 'route.js'],
@@ -96,6 +111,14 @@ describe('the generated auth route', () => {
     },
   );
 
+  it('goes where an earlier release wrote it for such a config', async () => {
+    await commit(FORMER);
+    await writeFile(path.join(dir, 'auth.ts'), "import NextAuth from 'next-auth';");
+    await prepareAuth(dir);
+
+    expect(existsSync(path.join(dir, 'app/%5F%5Fupwind'))).toBe(false);
+  });
+
   it('is written for a config that has its instance from elsewhere, where the package is installed', async () => {
     const installed = path.join(dir, 'node_modules/@stayingupwind/auth');
     await mkdir(installed, { recursive: true });
@@ -107,6 +130,17 @@ describe('the generated auth route', () => {
     await expect(readFile(routeFile(), 'utf8')).resolves.toBe(CURRENT);
   });
 
+  it('is written through a link to a project whose workspace has the package installed', async () => {
+    const workspace = path.join(dir, 'workspace');
+    await mkdir(path.join(workspace, 'site/app'), { recursive: true });
+    await mkdir(path.join(workspace, 'node_modules/@stayingupwind/auth'), { recursive: true });
+    await writeFile(path.join(workspace, 'site/auth.ts'), "export { auth } from './lib/auth';");
+    const link = path.join(dir, 'link');
+    await symlink(path.join(workspace, 'site'), link, 'dir');
+
+    await expect(prepareAuth(link)).resolves.not.toStrictEqual({});
+  });
+
   it.each([
     ['as it was written', FORMER],
     ['with the line endings of a Windows checkout', onWindows(FORMER)],
@@ -115,6 +149,52 @@ describe('the generated auth route', () => {
     await prepareAuth(dir);
 
     await expect(readFile(routeFile(), 'utf8')).resolves.toBe(CURRENT);
+    await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts']);
+  });
+
+  it('is brought up to date with nothing beside it touched', async () => {
+    await commit(FORMER);
+    await commit('kept by hand', 'route.ts.earlier');
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile('route.ts.earlier'), 'utf8')).resolves.toBe('kept by hand');
+    await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts', 'route.ts.earlier']);
+  });
+
+  describe('changed by somebody as it is being replaced', () => {
+    const edited = `${FORMER}export const maxDuration = 30;\n`;
+
+    it('is left as they saved it', async () => {
+      await commit(FORMER);
+      vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+        await writeFile(from, edited);
+        await rename(from, to);
+      });
+      await prepareAuth(dir);
+
+      await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
+      await expect(filesBesideRoute()).resolves.toStrictEqual(['route.ts']);
+    });
+
+    it('is kept, and told of, where another file has come to its place meanwhile', async () => {
+      const another = 'export const GET = () => new Response();\n';
+      await commit(FORMER);
+      vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+        await writeFile(from, edited);
+        await rename(from, to);
+        await writeFile(from, another);
+      });
+      const warned = vi.spyOn(console, 'warn').mockReturnValue();
+      await prepareAuth(dir);
+
+      await expect(readFile(routeFile(), 'utf8')).resolves.toBe(another);
+
+      const files = await filesBesideRoute();
+      const aside = files.find((name) => name !== 'route.ts') ?? '';
+
+      await expect(readFile(routeFile(aside), 'utf8')).resolves.toBe(edited);
+      expect(warned).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(routeFile(aside)));
+    });
   });
 
   it.each([

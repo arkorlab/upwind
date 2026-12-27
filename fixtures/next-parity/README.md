@@ -11,15 +11,15 @@ the one a rule of `next.config.js` is asked of. Next.js's router, the edge, the 
 Node.js server each do that moving themselves, and what one of them gets wrong under two settings
 together is answered well enough under either alone, with a build that succeeds and a page that loads.
 
-| File                         | What it is for                                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `settings.js`                | the settings, by the name `PARITY` gives a build: none, a base path and a slash, and `i18n` in three combinations |
-| `asks.js`                    | every request asked, as a command sends it, as a browser opens a page, and as a client navigation asks for props  |
-| `next.config.js`             | rules with conditions on the host, a header and a query, redirects ahead of the proxy, and each kind of rewrite   |
-| `proxy.js`                   | rewrites onto paths a redirect claims, a request header, a cookie, and a header it leaves empty                   |
-| `pages/`, `app/`, `public/`  | a page, a handler and a file of each kind there is, built, prerendered on request and rendered for each request   |
-| `pages/kept/`, `app/kept/`   | what `/open/…` opens: a redirect leads every request for `/kept/…` itself away                                    |
-| `public/data.json.br`        | a file compressed before the build, whose rule alone says so                                                      |
+| File | What it is for |
+| --- | --- |
+| `settings.js` | the settings, by the name `PARITY` gives a build: none, a base path and a slash, and `i18n` in three combinations |
+| `asks.js` | every request asked, as a command sends it, as a browser opens a page, and as a client navigation asks for props |
+| `next.config.js` | rules with conditions on the host, a header and a query, redirects ahead of the proxy, and each kind of rewrite |
+| `proxy.js` | rewrites onto paths a redirect claims, a request header, a cookie, and a header it leaves empty |
+| `pages/`, `app/`, `public/` | a page, a handler and a file of each kind there is, built, prerendered on request and rendered for each request |
+| `pages/kept/`, `app/kept/` | what `/open/…` opens: a redirect leads every request for `/kept/…` itself away |
+| `public/data.json.br` | a file compressed before the build, whose rule alone says so |
 
 ```console
 $ PARITY=i18n-slash npm run build && PARITY=i18n-slash npm start     # what the others are held to

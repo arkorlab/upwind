@@ -15,7 +15,7 @@ import { type EntryTables, nodeHandlerOf } from './entries.ts';
 import { descriptorFor } from './generations.ts';
 import { staticRenderParameters } from './route-parameters.ts';
 import { bypassesPrerender } from './serve.ts';
-import { builtGroupOf, findShell, getStore, isClassShell, variesOnQuery } from './store.ts';
+import { findShell, getStore, isClassShell, variesOnQuery } from './store.ts';
 
 function fields(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -108,7 +108,6 @@ export async function warmResourceRoute(input: ResourceWarmInput): Promise<Resou
               entry.pathname,
             ),
           }),
-          builtGroup: builtGroupOf(store, entry.pathname),
           ...parameters,
         },
         staticPagesManifest: store.manifest,

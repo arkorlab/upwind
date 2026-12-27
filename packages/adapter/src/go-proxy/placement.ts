@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type DeploymentBundle, type Route, routeSchema } from '@stayingupwind/core/bundle';
-import { MIDDLEWARE_ONLY_HEADER } from '@stayingupwind/core/paas';
+import { MIDDLEWARE_ONLY_HEADER, type MiddlewareMatching } from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 import * as z from '@stayingupwind/core/schema';
 
@@ -63,6 +63,8 @@ interface PlacementOptions {
   readonly outDir: string;
   readonly distDir: string;
   readonly bypassToken: string | undefined;
+  /** What of the build the edge reads a matcher's path by (`middlewareRuns`), for a Go Proxy's entry. */
+  readonly readBy: Omit<MiddlewareMatching, 'middleware'>;
   /** What the application's own Node.js proxy registers the hook through (`proxyRegistration`). */
   readonly registration?: string | undefined;
 }
@@ -104,12 +106,14 @@ async function placeGoProxy(
   const checked = path.join(directory, 'checked.mjs');
   const runtime = path.join(await adapterRoot(), 'src', 'go-proxy', 'entry.mjs');
   const { conditionHeaders, conditionCookies } = compiled;
+  // Without what is undefined of it, which has no form in the generated source.
+  const judged = JSON.stringify({ conditionHeaders, conditionCookies, readBy: options.readBy });
   await writeFile(
     checked,
     [
       `import { createGoProxyHandler } from ${jsLiteral(runtime)};`,
       `import { handler as invoke } from ${jsLiteral(conditional ? delegate : compiled.filePath)};`,
-      `export const handler = createGoProxyHandler(JSON.parse(${jsLiteral(JSON.stringify(matchers))}), invoke, ${jsLiteral({ conditionHeaders, conditionCookies })});`,
+      `export const handler = createGoProxyHandler(JSON.parse(${jsLiteral(JSON.stringify(matchers))}), invoke, JSON.parse(${jsLiteral(judged)}));`,
       '',
     ].join('\n'),
   );

@@ -31,6 +31,8 @@ const HEADERS = {
 };
 const PAGE = new URL('https://site.example/about?variant=selected&_rsc=navigation-digest');
 const DEFAULT_MATCHER: MiddlewareMatcher = { sourceRegex: '^/about$' };
+/** `matcher: '/about'`, as Next.js 16.5 compiles it for an application with `i18n`. */
+const LOCALIZED_MATCHER = String.raw`^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/)[^/.]{1,}))\/about(\.json)?[\/#\?]?$`;
 const VISITOR_STATE = stateTreeOf('/visitor');
 const VISITOR_TREE: RouteHas = {
   type: 'header',
@@ -300,6 +302,20 @@ describe('router-state rules that can affect the requested payload', () => {
     expect(reason).toContain('a rule of next.config asks');
   });
 
+  /** The router tries a rule of `next.config` behind the default locale, in an application with one. */
+  it.each(['reserved', 'headers'] as const)(
+    'judges a %s source on the path an application with i18n tries it on',
+    (kind) => {
+      const asksForLocale = { sourceRegex: String.raw`^(?:\/(en|fr))\/about(?:\/)?$`, has: [TREE] };
+      const plain = withRule(kind, asksForLocale);
+      const localeRouting = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
+      const localized = { ...plain, manifest: { ...plain.manifest, localeRouting } };
+
+      expect(stateTreeUnproved(localized, PAGE, HEADERS)).toContain('a rule of next.config asks');
+      expect(stateTreeUnproved(plain, PAGE, HEADERS)).toBeUndefined();
+    },
+  );
+
   it('does not prove an invalid state-sensitive pattern irrelevant', () => {
     expect(reasonFor({ sourceRegex: '[', has: [TREE] })).toContain('a rule of next.config asks');
   });
@@ -328,6 +344,21 @@ describe('router-state rules that can affect the requested payload', () => {
     const reason = stateTreeUnproved(withMiddleware(options), PAGE, HEADERS);
 
     expect(reason !== undefined).toBe(unproved);
+  });
+
+  it.each([
+    { localeRouting: { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' } },
+    {
+      staticFileLocales: { basePath: '', locales: ['en'] },
+      spelledPrefix: { basePath: '', locales: ['en', 'fr'] },
+    },
+  ])('reads a middleware that asks for a locale on a path that names none: %o', (manifest) => {
+    const base = withMiddleware({ normalize: true, path: LOCALIZED_MATCHER, running: true });
+
+    expect(stateTreeUnproved(base, PAGE, HEADERS)).toBeUndefined();
+    expect(stateTreeUnproved({ ...base, manifest }, PAGE, HEADERS)).toContain(
+      "the application's middleware sees the router state",
+    );
   });
 
   it.each(['reserved', 'dynamic'] as const)(

@@ -1,5 +1,5 @@
 import type { ScopeLimits } from '../env.ts';
-import { deleteArtifactRow, findArtifactBySha, releaseArtifact } from './artifacts.ts';
+import { deleteArtifactRow, findArtifactBySha } from './artifacts.ts';
 import { entryStateEvent } from './attempts.ts';
 import { expireControlFences } from './control-fences.ts';
 import { WRITER_MARK_WINDOW_MS } from './data.ts';
@@ -7,21 +7,15 @@ import {
   deletePrunedBefore,
   formerAhead,
   type FormerPlace,
-  generationsHolding,
-  markPruned,
   presentGenerations,
   prunableGenerations,
 } from './generations.ts';
 import type { ScopeHistory } from './history.ts';
 import { foldInvalidations } from './invalidation-fold.ts';
 import { forgetReferenced, pendingDeletions, queueDeletions } from './pending-deletions.ts';
-import { pressed, pruneQuotaWindows } from './quotas.ts';
-import {
-  type AttemptArtifactRow,
-  type EntryRow,
-  generationOutputs,
-  type GenerationRow,
-} from './rows.ts';
+import { pruneQuotaWindows } from './quotas.ts';
+import { releaseGeneration } from './release.ts';
+import type { AttemptArtifactRow, EntryRow } from './rows.ts';
 import {
   commitRevision,
   deleteMeta,
@@ -47,8 +41,7 @@ import {
  * them, the attempt for a commit still in flight. A former generation's time is counted from when a
  * newer one replaced it, not from its own commit, so one that served for a long while is not
  * dropped as soon as it is replaced. How long a retired scope lasts before it is erased is the same
- * either way. One that nears a limit of its own (`pressed`) keeps no copy to roll back to either:
- * nothing goes back to it, and what it takes is refused to a page that someone asked for.
+ * either way.
  *
  * A run looks through a stretch of the entries, and once those are done of the former generations,
  * from where the run before it stopped (`advanceRound`): a large scope's are a round of many runs, a
@@ -57,7 +50,7 @@ import {
  * second a backlog lasted.
  */
 
-const PRUNE_BATCH = 200;
+export const PRUNE_BATCH = 200;
 /** As many blobs as one call to R2 deletes. */
 const DELETE_BATCH = 1000;
 /** How many entries a run looks through for values that expired, and how many former generations. */
@@ -104,8 +97,6 @@ export interface RetentionPlan {
    * go of, and the next run comes soon rather than an interval later (`nextRetentionAt`).
    */
   readonly more: boolean;
-  /** Whether entries that still stood were let go of for want of room (`letGoOfOldest`). */
-  readonly madeRoom: boolean;
 }
 
 /**
@@ -129,63 +120,19 @@ function bytesRemain(sql: SqlStorage): boolean {
   return counted > 0;
 }
 
-function releaseGeneration(
-  input: RetentionInput,
-  generation: GenerationRow,
-  deletable: string[],
-): void {
-  const { sql, now, history } = input;
-  let freed = 0;
-  for (const output of generationOutputs(generation)) {
-    for (const artifact of output.artifacts) {
-      const released = releaseArtifact(sql, artifact.sha256);
-      if (released?.deletable === true) {
-        deletable.push(released.storageRef);
-        freed += released.byteLength;
-        deleteArtifactRow(sql, released.sha256);
-      }
-    }
-  }
-  markPruned(sql, generation.generation_id, now);
-  sql.exec(`UPDATE scope SET body_bytes = MAX(0, body_bytes - ?)`, freed);
-  const revision = readRevision(sql) + 1;
-  commitRevision(sql, revision);
-  history.append(
-    { sql, revision, now },
-    {
-      entityType: 'generation',
-      entityId: generation.generation_id,
-      kind: 'generation.pruned',
-      payload: {
-        generationId: generation.generation_id,
-        entryId: generation.entry_id,
-        prunedAt: now,
-      },
-    },
-  );
-}
-
 /** How long what is no longer current is kept: longer for a scope whose history is looked at. */
 interface Windows {
   readonly noncurrentMs: number;
   readonly historyMs: number;
-  /** Whether each entry keeps the generation before its current one, however old it is. */
-  readonly rollback: boolean;
 }
 
 function windowsOf(input: RetentionInput): Windows {
-  const { limits, sql } = input;
-  const scope = readScope(sql);
-  return input.history.keeps(sql)
-    ? {
-        noncurrentMs: limits.retainNoncurrentMs,
-        historyMs: limits.retainHistoryMs,
-        rollback: true,
-      }
+  const { limits } = input;
+  return input.history.keeps(input.sql)
+    ? { noncurrentMs: limits.retainNoncurrentMs, historyMs: limits.retainHistoryMs }
     : {
         noncurrentMs: limits.retainNoncurrentUnrecordedMs,
         historyMs: limits.retainHistoryUnrecordedMs,
-        rollback: scope === undefined || !pressed(scope, limits),
       };
 }
 
@@ -196,12 +143,10 @@ function pruneFormerGenerations(
   deletable: string[],
 ): FormerPlace | undefined {
   const { sql } = input;
-  const windows = windowsOf(input);
   const through = formerAhead(sql, after, FORMERS_LOOKED_THROUGH);
   const expired = prunableGenerations(sql, {
-    before: input.now - windows.noncurrentMs,
+    before: input.now - windowsOf(input).noncurrentMs,
     retain: input.limits.retainNoncurrentGenerations,
-    rollback: windows.rollback,
     after,
     through,
     limit: PRUNE_BATCH,
@@ -295,8 +240,15 @@ function ageOutHistory(input: RetentionInput, deletable: string[]): boolean {
   return attempts.length === PRUNE_BATCH || generations.length === PRUNE_BATCH;
 }
 
-/** Withdraw what the entries hold, each of which keeps its slot until its record is out of KV. */
-function withdrawEntries(input: RetentionInput, entries: readonly EntryRow[]): void {
+/**
+ * Withdraw the values of entries that are to go: the settle after this deletes their records from
+ * KV, and the entries themselves follow (`letGoOfWithdrawn`). Their generations' bytes are for the
+ * caller to let go of.
+ */
+export function retireEntryValues(input: RetentionInput, entries: readonly EntryRow[]): void {
+  if (entries.length === 0) {
+    return;
+  }
   const { sql, now } = input;
   const revision = readRevision(sql) + 1;
   commitRevision(sql, revision);
@@ -357,9 +309,7 @@ function retireExpiredData(input: RetentionInput, after: number): number | undef
       PRUNE_BATCH,
     )
     .toArray();
-  if (entries.length > 0) {
-    withdrawEntries(input, entries);
-  }
+  retireEntryValues(input, entries);
   return entries.length === PRUNE_BATCH ? entries.at(-1)?.place : through;
 }
 
@@ -396,54 +346,6 @@ function advanceRound(input: RetentionInput, deletable: string[]): boolean {
   }
   deleteMeta(sql, META_ROUND);
   return false;
-}
-
-/**
- * The entries longest without a new generation, let go of where the scope is past what it keeps
- * (`ScopeLimits.keptBodyBytes`): only those made at runtime, whose next request renders them again.
- * Never one the build left an output for (`group_instance_id`): with no record of it that output
- * would answer again, older than what was let go of. Whether any went, and whether more have to.
- */
-function letGoOfOldest(
-  input: RetentionInput,
-  deletable: string[],
-): Pick<RetentionPlan, 'madeRoom' | 'more'> {
-  const { sql, limits } = input;
-  const kept = limits.keptBodyBytes;
-  let held = readScope(sql)?.body_bytes ?? 0;
-  if (kept === undefined || held <= kept.most) {
-    return { madeRoom: false, more: false };
-  }
-  // Made by the first run that has to choose, as only a host that keeps to a size asks this.
-  sql.exec(
-    `CREATE INDEX IF NOT EXISTS entries_made_at_runtime ON entries (updated_at)
-     WHERE group_instance_id IS NULL AND current_generation_id IS NOT NULL`,
-  );
-  const oldest = sql
-    .exec<EntryRow>(
-      `SELECT e.* FROM entries e INDEXED BY entries_made_at_runtime
-       WHERE e.group_instance_id IS NULL AND e.current_generation_id IS NOT NULL AND ${UNLEASED}
-       ORDER BY e.updated_at LIMIT ?`,
-      PRUNE_BATCH,
-    )
-    .toArray();
-  const going: EntryRow[] = [];
-  const holding: GenerationRow[] = [];
-  for (const entry of oldest) {
-    if (held <= kept.after) break;
-    const generations = generationsHolding(sql, entry.entry_id);
-    held -= generations.reduce((sum, generation) => sum + generation.body_bytes, 0);
-    going.push(entry);
-    holding.push(...generations);
-  }
-  const madeRoom = going.length > 0;
-  if (madeRoom) {
-    withdrawEntries(input, going);
-  }
-  for (const generation of holding) {
-    releaseGeneration(input, generation, deletable);
-  }
-  return { madeRoom, more: madeRoom && held > kept.after };
 }
 
 /** Let go of entries: their tags, their rows and their places in the scope's count. */
@@ -503,20 +405,24 @@ export function letGoOfWithdrawn(sql: SqlStorage): boolean {
   return false;
 }
 
-/** Keep historical attempts/generations, but release entries that can no longer serve a value. */
-function dropUnusedEntries(input: RetentionInput): boolean {
+/**
+ * Keep historical attempts/generations, but release entries that can no longer serve a value: one
+ * that never published, once it has been left alone for `idleMs`, and one that has been withdrawn.
+ * How many went, a batch at the most.
+ */
+export function dropUnusedEntries(input: RetentionInput, idleMs = UPLOAD_GRACE_MS): number {
   const { sql, now } = input;
   const entries = sql
     .exec<EntryRow>(
       `SELECT * FROM entries e WHERE ${UNUSED}
        AND ((e.publication = 'none' AND e.updated_at < ?) OR (${WITHDRAWN}))
      ORDER BY e.updated_at LIMIT ?`,
-      now - UPLOAD_GRACE_MS,
+      now - idleMs,
       PRUNE_BATCH,
     )
     .toArray();
   if (entries.length === 0) {
-    return false;
+    return 0;
   }
   // One retirement, one event: an entry whose value expired was announced retired as its record
   // was withdrawn (`retireExpiredData`), and one that never published is announced now, at a
@@ -540,7 +446,7 @@ function dropUnusedEntries(input: RetentionInput): boolean {
     }
   }
   letGoOf(sql, entries);
-  return entries.length === PRUNE_BATCH;
+  return entries.length;
 }
 
 /** Expired ordering marks, one indexed page so a busy scope leaves room for other requests. */
@@ -588,23 +494,18 @@ export function applyRetention(input: RetentionInput): RetentionPlan {
   const deletable: string[] = [];
   const scope = readScope(input.sql);
   if (scope === undefined) {
-    return { deletable, deleteAll: false, more: false, madeRoom: false };
+    return { deletable, deleteAll: false, more: false };
   }
   const retired = scope.status === 'retired';
-  let madeRoom = false;
   expireControlFences(input.sql, input.now);
   // A step whose batch came back full leaves the rest to a run that comes soon (`more`).
   const full: boolean[] = [];
   if (retired) {
     full.push(pruneEverything(input, deletable));
   } else {
-    const left = advanceRound(input, deletable);
-    // What still stands goes last, once nothing expired or superseded is left to go before it.
-    const oldest = left ? { madeRoom: false, more: true } : letGoOfOldest(input, deletable);
-    madeRoom = oldest.madeRoom;
     full.push(
-      oldest.more,
-      dropUnusedEntries(input),
+      advanceRound(input, deletable),
+      dropUnusedEntries(input) === PRUNE_BATCH,
       foldInvalidations(input),
       forgetWriterMarks(input),
     );
@@ -615,13 +516,17 @@ export function applyRetention(input: RetentionInput): RetentionPlan {
     forgetUnusedBorrowedArtifacts(input),
   );
   queueDeletions(input.sql, deletable, input.now);
-  forgetReferenced(input.sql);
-  const page = pendingDeletions(input.sql, DELETE_BATCH);
+  return planDeletions(input, full.includes(true));
+}
+
+/** What storage is asked to delete now, of the keys written down and due. */
+export function planDeletions(input: RetentionInput, full: boolean): RetentionPlan {
+  forgetReferenced(input.sql, input.now);
+  const page = pendingDeletions(input.sql, input.now, DELETE_BATCH);
   return {
     deletable: page,
     deleteAll: scopeErasable(input),
-    more: full.includes(true) || page.length === DELETE_BATCH,
-    madeRoom,
+    more: full || page.length === DELETE_BATCH,
   };
 }
 

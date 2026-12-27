@@ -2,15 +2,17 @@ import type { WorkerFunctionSpec, SourceMapRef, WorkflowSpec } from '@stayingupw
 import type { AdapterOutput } from 'next';
 
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
-import { type BuildContext, collectEntrypoints } from './collect.ts';
+import { type BuildContext, collectEntrypoints, RSC_SUFFIX } from './collect.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
+import { workflowQuickjsModulesPatch } from './patches/workflow-quickjs.ts';
 import { carriesMaps } from './source-maps.ts';
-import type { TracedFile } from './traced-files.ts';
+import type { FilesRead } from './stray-declarations.ts';
 import { collectWasm } from './wasm.ts';
 import {
-  assertEngineShips,
+  carryEngine,
   flowRouteOf,
-  isEngineFile,
+  isEngineCopy,
+  type WorkflowEngine,
   workflowSdkVersion,
   writeWorldRegistration,
 } from './workflow.ts';
@@ -43,20 +45,25 @@ export async function workflowBuildOf(
   },
 ): Promise<WorkflowBuild> {
   // A static export runs none of the application's code.
-  const flow = input.exported ? undefined : flowRouteOf(ctx.outputs.appRoutes);
+  const flow = input.exported ? undefined : flowRouteOf(ctx.outputs.appRoutes, ctx.config.basePath);
   if (flow === undefined) {
     return { flow, sdk: undefined, outputs: ctx.outputs, hosts: input.hosts };
   }
+  // Next.js names every App Router output twice, the second time with `.rsc`. That one is no entry of
+  // the application's (`collectEntrypoints`), and left among its routes it would still have the app
+  // Function carry what the flow route reads.
+  const names = new Set([`${flow.pathname}${RSC_SUFFIX}`, flow.pathname]);
   const outputs = {
     ...ctx.outputs,
-    appRoutes: ctx.outputs.appRoutes.filter((output) => output.pathname !== flow.pathname),
+    appRoutes: ctx.outputs.appRoutes.filter((output) => !names.has(output.pathname)),
   };
   const registration =
     input.worldModule === undefined
       ? []
       : [await writeWorldRegistration(input.outDir, input.worldModule)];
+  const assets = Object.entries(flow.assets).filter(([, filePath]) => !isEngineCopy(filePath));
   return {
-    flow,
+    flow: { ...flow, assets: Object.fromEntries(assets) },
     sdk: await workflowSdkVersion(ctx.projectDir),
     outputs,
     hosts: [...input.hosts, ...registration],
@@ -103,7 +110,7 @@ export interface WorkflowFunctionInput {
     readonly routing: Readonly<Record<string, unknown>>;
   };
   /** What the flow route and the instrumentation hook read through `node:fs` (`filesRead`). */
-  readonly files: readonly TracedFile[];
+  readonly files: FilesRead;
 }
 
 /**
@@ -123,6 +130,32 @@ const DELIVERY_ROUTING = {
   fallback: [],
   shouldNormalizeNextData: false,
 } as const;
+
+/**
+ * Held to the Function as it was bundled: one that was handed no engine builds, uploads and answers,
+ * and every run delivered to it fails on the first thing it does.
+ *
+ * An SDK that reads its engine from files is handed it by a patch, which has to have applied. Any
+ * other carries it in its own code, where the bundle takes it from (`embedded-wasm.ts`). One
+ * generator writes all of that engine's modules, so a release that carries them some way this build
+ * does not read has none that is found; `tools/next-matrix` asks for each of them by name.
+ */
+function auditEngine(
+  sdk: string | undefined,
+  engine: WorkflowEngine | undefined,
+  built: BuiltFunction,
+): BuiltFunction {
+  const handed =
+    engine === undefined
+      ? built.spec.modules.some((module) => module.type === 'wasm')
+      : built.dependencies.patches.some(({ patch }) => patch === workflowQuickjsModulesPatch.name);
+  if (handed) {
+    return built;
+  }
+  throw new Error(
+    `@stayingupwind/adapter: \`workflow\` ${sdk ?? ''} loads the engine it runs workflows on in a way this release of Upwind does not know, so no workflow would run in the deployment. Install an earlier 5.x of \`workflow\`, or a later Upwind.`,
+  );
+}
 
 /**
  * The workflow Function: the SDK's flow route, and nothing else of the application's — every run's
@@ -166,17 +199,19 @@ export async function buildWorkflowFunction(
     staticFiles: [],
   };
   const wasm = await collectWasm(ctx.distDir, [...entry.wasm, ...context.hook.wasm], []);
-  const patch = await patchFor(context, entry.chunks, wasm);
-  // Webpack keeps in the route's own file what no other route has, the state the engine is handed
-  // over in among it.
-  const files = [...patch.chunks, ...entry.modules.map((module) => module.filePath)];
-  await assertEngineShips({ ...patch, chunks: files }, build.sdk);
-  return buildFunction({
+  const patch = await patchFor(context, entry.chunks, wasm.chunks);
+  // Asked of the route's own modules besides its chunks, where Webpack leaves what one route uses.
+  const engine = await carryEngine(
+    ctx.projectDir,
+    [...entry.chunks, ...entry.modules.map((module) => module.filePath)],
+    wasm.collector,
+  );
+  const built = await buildFunction({
     kind: 'workflow',
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     outDir: context.outDir,
-    patch,
+    patch: { ...patch, workflowEngine: engine },
     entries: entry.modules,
     edgeEntries: [],
     wasm: wasm.collector,
@@ -188,11 +223,12 @@ export async function buildWorkflowFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: input.files.filter((file) => !isEngineFile(file.name)),
+    ...input.files,
     blobStore: context.blobs,
     workflowSdk: true,
     // The flow route is the World's to call, with what its queue delivers: no visitor's cookie, and
     // so no preview data to verify, whatever routes the build has.
     previewData: false,
   });
+  return auditEngine(build.sdk, engine, built);
 }

@@ -33,7 +33,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Add a Rust Route Handler" description="Paste into a coding agent at the root of a Next.js app that uses Upwind."}
 Add a Rust Route Handler to this Next.js app, served by Upwind.
 
-1. Check that the adapter this app builds with supports Rust routes: the file `src/rust-routes/compiler.ts` must exist in it — in `node_modules/@stayingupwind/adapter/`, or in the Upwind checkout that `adapterPath` in `next.config` (or `NEXT_ADAPTER_PATH`) points into. If it does not, stop and tell me: the adapter is too old to have Rust support.
+1. Check that the version in `node_modules/@stayingupwind/adapter/package.json` is 0.9.0 or later. If it is older, stop and tell me to upgrade Upwind.
 2. Check the toolchain and stop with what is missing if any check fails: `rustc --version` prints 1.85 or later; `rustup target list --installed` lists `wasm32-unknown-unknown` (add it with `rustup target add wasm32-unknown-unknown`); `wasm-bindgen --version` prints 0.2.130 (install it with `cargo install --locked --version 0.2.130 wasm-bindgen-cli`, which needs Rust 1.88 or later).
 3. Create `app/api/hello/[name]/route.rs` — under `src/app` instead if the project has `src/app` and no `app` directory — with exactly this content, and no `Cargo.toml` beside it:
 
@@ -202,34 +202,30 @@ The wrapper exports nothing but the methods, so route segment config — `dynami
 
 Return a `Response` built on a `ReadableStream`, and its chunks go out as they are enqueued. The single-file manifest enables `ReadableStream`, `TransformStream`, `WritableStream` and `WritableStreamDefaultWriter`; a stream from an `UnderlyingSource` needs `UnderlyingSource` and `ReadableStreamDefaultController` in a `Cargo.toml` of your own. Watch `request.signal()` (the `AbortSignal` feature) to stop work when the client disconnects.
 
-### Panics
+### When a handler panics
 
-:badge[Next release]{tone="next"} A panic fails the request it happens in, and no other. Before headers are sent, the request answers `500`, as for a Route Handler that throws; after, the response body is cut off.
+Rust does not unwind on this target: a panic stops the Wasm instance where it stands, with every lock it held still taken. It ends the request it happens in. Next.js answers 500, or the body is cut off where the answer had begun.
 
-Nothing unwinds on this target: a panic drops nothing, and what the code had borrowed or locked stays so. The WebAssembly instance therefore takes no request after it. The next request starts a new one, in which Rust's globals have their first values again, and the requests that were waiting in the old one finish there. Instances that ended may hold 16 MB between them; past that, the oldest give up their memory, and a request still waiting in one fails too.
+- **The next request gets a new instance.** :badge[Next release]{tone="next"} Rust globals start over in it. Requests and response bodies the old instance was serving finish there, unless they need a lock the panic held. In 0.9.0 the instance stays in use: requests that need such a lock fail for as long as the isolate lives, and an `async` handler that panics does not answer until the platform cancels the request.
+- **A JavaScript exception that passes through Rust does the same**: one from `throw_str`, or from an imported function declared without `catch`. An `Err` does not. By then the handler has returned, so its instance stays.
+- **Log Rust's message with a hook.** Without one, the log says only `RuntimeError: unreachable`. A `start` function runs for each instance:
 
-A JavaScript exception that passes through Rust does the same as a panic: one from `wasm_bindgen::throw_str`, or from an imported function not marked `catch`. For an error you expect, return an `Err`. It answers `500` as well, and the instance goes on.
+  ```rust
+  #[wasm_bindgen]
+  extern "C" {
+      #[wasm_bindgen(js_namespace = console, js_name = error)]
+      fn log(message: &str);
+  }
 
-In 0.8.1 and earlier, the instance goes on after a panic too. A `RefCell` or a lock the panic left taken then fails every later request in that isolate, and a panic in an `async fn` leaves its own request without an answer.
-
-The logs show a panic as `RuntimeError: unreachable`. For its message and its place in the source, set a panic hook as the module starts:
-
-```rust
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(message: &str);
-}
-
-#[wasm_bindgen(start)]
-fn start() {
-    std::panic::set_hook(Box::new(|panic| error(&panic.to_string())));
-}
-```
+  #[wasm_bindgen(start)]
+  fn start() {
+      std::panic::set_hook(Box::new(|info| log(&info.to_string())));
+  }
+  ```
 
 ### What the target does not have
 
-`wasm32-unknown-unknown` has no operating system. What `std` needs one for — files, threads, sockets, the system clock — is unsupported there, and some of it [panics](#panics). Reach the platform through JavaScript instead: `js_sys` for `Date`, `JSON` and `Reflect`, `web_sys` for the Fetch API's types and streams, and `#[wasm_bindgen] extern "C"` for a global such as `fetch` or `setTimeout`. `std::env::consts::ARCH` reads `wasm32`. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) covers the platform side.
+`wasm32-unknown-unknown` has no operating system. What `std` needs one for — files, threads, sockets, the system clock — is unsupported there, and some of it panics. Reach the platform through JavaScript instead: `js_sys` for `Date`, `JSON` and `Reflect`, `web_sys` for the Fetch API's types and streams, and `#[wasm_bindgen] extern "C"` for a global such as `fetch` or `setTimeout`. `std::env::consts::ARCH` reads `wasm32`. [Rust on Workers](https://developers.cloudflare.com/workers/languages/rust/) covers the platform side.
 
 ## Dependencies
 
@@ -298,11 +294,11 @@ For each route, from the project directory (so `.cargo/config.toml` in it or abo
 
 What it leaves behind:
 
-| Path                               | What it is                                                                                                                                                                                                                                                 |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/…/route.upwind-rust.js`       | The generated Route Handler. It starts with `// Generated by Upwind from route.rs. SHA-256: …`, which is how the adapter knows the file is its own and unmodified.                                                                                         |
-| `.upwind/rust-routes/<key>/`       | One directory per route, named by the SHA-256 of its source page: the generated module (`route.mjs`, `bindings.js`, `bindings_bg.wasm`, and after 0.8.1 `instance.mjs`) in a subdirectory named by the hash of its contents, and Cargo's target directory. |
-| `.upwind/rust-routes/cargo-build/` | Intermediate artifacts shared by every route, with Cargo 1.91 or later. Older Cargo keeps them in each route's target directory.                                                                                                                           |
+| Path                               | What it is                                                                                                                                                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/…/route.upwind-rust.js`       | The generated Route Handler. It starts with `// Generated by Upwind from route.rs. SHA-256: …`, which is how the adapter knows the file is its own and unmodified.                                                         |
+| `.upwind/rust-routes/<key>/`       | One directory per route, named by the SHA-256 of its source page: the generated module (`route.mjs`, `bindings.js`, `bindings_bg.wasm`) in a subdirectory named by the hash of its contents, and Cargo's target directory. |
+| `.upwind/rust-routes/cargo-build/` | Intermediate artifacts shared by every route, with Cargo 1.91 or later. Older Cargo keeps them in each route's target directory.                                                                                           |
 
 In `.arkor/bundle.json`, the route is an entrypoint like any Route Handler's, with `"kind": "app-route"` and `"sourceLanguage": "rust"`. Its Wasm is a module of the Function that holds the route.
 
@@ -329,29 +325,28 @@ When the adapter replaces or removes a `route.upwind-rust.js`, it keeps the prev
 - **Workers only.** Rust routes are built and tested for the Workers (`cloudflare`) target.
 - **No static export.** `output: 'export'` writes no Function, and a Rust route needs one to run.
 - **A Function is at most 64 MiB**, uncompressed, its Wasm included. The build refuses a Function past that. Keep `opt-level = "s"` (or `"z"`) and `lto = true` for large crates.
-- **Each isolate initializes the Wasm once**, on the first request for a route in that isolate, then reuses the instance. Rust globals (a `static`, a `OnceCell`) live as long as that isolate and are not shared between isolates. :badge[Next release]{tone="next"} After a [panic](#panics), the next request starts a new instance, with globals of its own.
+- **Each isolate initializes the Wasm once**, on the first request for a route in that isolate, then reuses the instance. Rust globals (a `static`, a `OnceCell`) live as long as that instance, which ends with the isolate or with [a panic](#when-a-handler-panics), and are not shared between isolates.
 - **`/404` and `/500`.** A Rust route at either path owns that URL. Next.js's built-in status page is still used to render errors in every Function.
 - **Platform limits** — CPU time, memory, subrequests — are Cloudflare's, as for any Worker.
 
 ## Troubleshooting
 
-| Message                                                                                                                               | Cause and fix                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Cargo must build route.rs as a [lib] with crate-type = ["cdylib"]`                                                                   | Your `Cargo.toml` does not build `route.rs` as a `cdylib` library. Add the `[lib]` section shown [above](#your-own-cargotoml). |
-| `commit the Cargo lockfile at <path>`                                                                                                 | No `Cargo.lock` at the workspace root. Generate it with `cargo generate-lockfile` there and commit it.                         |
-| Cargo says the lock file needs to be updated                                                                                          | A dependency changed and the lockfile did not. Update it locally and commit it: the build runs `--locked`.                     |
-| `export a handler such as #[wasm_bindgen] pub fn get`                                                                                 | No method function is exported. Mark it `pub` and `#[wasm_bindgen]`.                                                           |
-| `export only one handler for <METHOD>`                                                                                                | Two exports name the same method, such as `get` and `GET`. Keep one.                                                           |
-| `… route.rs conflicts with <file>`                                                                                                    | Another `route.*`, `page.*` or `route.go` is in the same directory. Move one of them.                                          |
-| `remove rs from pageExtensions …`                                                                                                     | `next.config` lists `rs` in `pageExtensions`. Remove it.                                                                       |
-| `… is reserved for Rust routes and is not an unmodified generated entry`                                                              | A `route.upwind-rust.js` was edited, or is not the adapter's. Delete it and let the adapter write it again.                    |
-| `cargo` or `wasm-bindgen` not found (`ENOENT`)                                                                                        | The tool is not on the `PATH` of the process running Next.js. Install it, or fix `PATH` in that shell or CI job.               |
-| wasm-bindgen reports a schema or version mismatch                                                                                     | The CLI and the `wasm-bindgen` crate differ. Install CLI 0.2.130 and pin the crate to `=0.2.130`.                              |
-| `Cargo input links kept changing during compilation`                                                                                  | A symlink among Cargo's inputs kept changing target during the build. Stop whatever rewrites it and build again.               |
-| `Rust sources kept changing during failed builds …`                                                                                   | See [Local development](#local-development): a failing build writes into its own inputs.                                       |
-| `RuntimeError: unreachable` in the logs, and a `500`                                                                                  | The handler panicked. [Panics](#panics) shows how to log the message.                                                          |
-| `The WebAssembly instance this request was waiting in ended when another request panicked in it, …` :badge[Next release]{tone="next"} | Requests that waited long, while others panicked again and again. Fix the [panics](#panics) that the logs show before it.      |
-| The URL answers `404`                                                                                                                 | No adapter with Rust support is in use, the file is in a private folder, or it is not named `route.rs`.                        |
+| Message                                                                  | Cause and fix                                                                                                                  |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Cargo must build route.rs as a [lib] with crate-type = ["cdylib"]`      | Your `Cargo.toml` does not build `route.rs` as a `cdylib` library. Add the `[lib]` section shown [above](#your-own-cargotoml). |
+| `commit the Cargo lockfile at <path>`                                    | No `Cargo.lock` at the workspace root. Generate it with `cargo generate-lockfile` there and commit it.                         |
+| Cargo says the lock file needs to be updated                             | A dependency changed and the lockfile did not. Update it locally and commit it: the build runs `--locked`.                     |
+| `export a handler such as #[wasm_bindgen] pub fn get`                    | No method function is exported. Mark it `pub` and `#[wasm_bindgen]`.                                                           |
+| `export only one handler for <METHOD>`                                   | Two exports name the same method, such as `get` and `GET`. Keep one.                                                           |
+| `… route.rs conflicts with <file>`                                       | Another `route.*`, `page.*` or `route.go` is in the same directory. Move one of them.                                          |
+| `remove rs from pageExtensions …`                                        | `next.config` lists `rs` in `pageExtensions`. Remove it.                                                                       |
+| `… is reserved for Rust routes and is not an unmodified generated entry` | A `route.upwind-rust.js` was edited, or is not the adapter's. Delete it and let the adapter write it again.                    |
+| `cargo` or `wasm-bindgen` not found (`ENOENT`)                           | The tool is not on the `PATH` of the process running Next.js. Install it, or fix `PATH` in that shell or CI job.               |
+| wasm-bindgen reports a schema or version mismatch                        | The CLI and the `wasm-bindgen` crate differ. Install CLI 0.2.130 and pin the crate to `=0.2.130`.                              |
+| `Cargo input links kept changing during compilation`                     | A symlink among Cargo's inputs kept changing target during the build. Stop whatever rewrites it and build again.               |
+| `RuntimeError: unreachable`                                              | The handler panicked. [A panic hook](#when-a-handler-panics) logs Rust's message and the line it came from.                    |
+| `Rust sources kept changing during failed builds …`                      | See [Local development](#local-development): a failing build writes into its own inputs.                                       |
+| The URL answers `404`                                                    | No adapter with Rust support is in use, the file is in a private folder, or it is not named `route.rs`.                        |
 
 ## A complete example
 

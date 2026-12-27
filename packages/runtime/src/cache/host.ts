@@ -133,7 +133,11 @@ export interface CacheHost {
   /** Store one value of the data cache. */
   setData(request: DataWriteRequest): Promise<DataWritten>;
 
-  /** The invalidations recorded against these tags, whatever their age. */
+  /**
+   * The invalidations recorded against these tags, whatever their age. No tag the runtime names to a
+   * host, here or in any other call, is longer than `MAX_TAG_LENGTH`: it names a longer one of
+   * Next.js's by its digest (`longTagName`), as the build's seeds do.
+   */
   getTags(tags: readonly string[]): Promise<TagInvalidations>;
 
   /**
@@ -204,12 +208,6 @@ export interface AttemptRequest {
    * with the answer (`AttemptOutcome.record`).
    */
   readonly replaces?: string | null | undefined;
-  /**
-   * The group of the output the build left for the entry, where it left one: what the runtime
-   * answers with once the host holds no generation of the entry. A host that lets go of entries to
-   * make room keeps this one, whose visitors would otherwise go back to the build's page.
-   */
-  readonly builtGroup?: string | undefined;
 }
 
 /**
@@ -335,13 +333,14 @@ export interface CommitRequest {
    * What the render's view held of each of the generation's tags, by value: the revision of the
    * scope through which what the view knew of the tag was whole as the render's reads were judged
    * under it — the view's own, unless it had let go of a mark of the tag past what it knew of it
-   * then, and that otherwise — the least of those; `observedTagRevision` of a tag no read of the
-   * render was judged under, while the reads noted no more tags than a generation may carry
-   * (`MAX_TAGS_PER_ENTRY`), and nothing of it once they noted more; nothing of one the view held
-   * nothing of; and never past `observedTagRevision` (`cache/held-tags.ts`). An invalidation of a
-   * tag at or before what this says of it is one every read under the tag was judged against.
-   * `observedTagRevision` alone does not say it: the view keeps so many tags, and its revision
-   * stays where it was as it lets one go.
+   * then, or may never have been told of one (`TagDelta.floor`), and that otherwise — the least of
+   * those, 0 where it knew nothing; `observedTagRevision` of a tag no read of the render was judged
+   * under, while the reads noted no more tags than a generation may carry (`MAX_TAGS_PER_ENTRY`),
+   * and nothing of it once they noted more; and never past `observedTagRevision`
+   * (`cache/held-tags.ts`). An invalidation of a tag at or before what this says of it is one every
+   * read under the tag was judged against, and one after it is one a read may have missed, though
+   * the lease was taken after it. `observedTagRevision` alone does not say it: the view keeps so
+   * many tags, and its revision stays where it was as it lets one go.
    */
   readonly heldTagRevisions: Readonly<Record<string, number>>;
   readonly generation: CommitGeneration;
@@ -466,6 +465,12 @@ export interface TagDelta extends TagInvalidations {
   readonly revision: number;
   /** Set when more remains past what this answer holds. */
   readonly truncated: boolean;
+  /**
+   * The latest revision of a tag the host's deltas name no more, from a host that keeps so many tags
+   * and lets one go for another. A `since` before it may be from before an invalidation of such a
+   * tag, which `getTags` alone still says.
+   */
+  readonly floor?: number | undefined;
 }
 
 export interface InvalidateRequest {

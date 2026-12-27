@@ -371,3 +371,15 @@ export function landedRoute(
   );
   return { route: page, target: { ...target, query } };
 }
+
+/** What the router came to, with a page of the build's own where it let a dynamic route claim one. */
+export function landedOnPage(store: Store, routed: ResolveRoutesResult): ResolveRoutesResult {
+  const { invocationTarget, resolvedPathname } = routed;
+  if (invocationTarget === undefined || resolvedPathname === undefined) {
+    return routed;
+  }
+  const { route, target } = landedRoute(store, resolvedPathname, invocationTarget);
+  return route === resolvedPathname
+    ? routed
+    : { ...routed, resolvedPathname: route, invocationTarget: target };
+}

@@ -58,6 +58,17 @@ function ids(prerenders: readonly { id: string }[]): string[] {
   return prerenders.map((prerender) => prerender.id);
 }
 
+/**
+ * A pattern of `next.config` as `next build` compiles one in an application with `i18n`: a locale
+ * ahead of the path it names, which the router puts in front of a path that names none.
+ */
+function localized(source: string): Pick<Route, 'source' | 'sourceRegex'> {
+  return {
+    source: `/:nextInternalLocale(en|fr)${source}`,
+    sourceRegex: `^(?:\\/(en|fr))\\${source}(?:\\/)?$`,
+  };
+}
+
 /** A redirect `next.config` puts ahead of the filesystem, of `source` alone. */
 function redirectOf(source: string): Route {
   return {
@@ -388,6 +399,60 @@ describe('a conditional claim on a page', () => {
     const onRouter = { ...claim, has: [{ type: 'header' as const, key: 'next-router-prefetch' }] };
 
     expect(completeIn({ i18n: true, beforeFiles: [onRouter] })).toStrictEqual(['/static']);
+  });
+});
+
+/**
+ * In an application with `i18n`, `next build` has a rule ask for a locale ahead of the path it
+ * names, unless the rule says `locale: false`, and the router puts the default one in front of a
+ * path that names none before it tries any. A page is asked for by the path without it.
+ */
+describe('a rule of an application with i18n', () => {
+  const claims = { destination: '/en/elsewhere', status: 307 };
+  const denied = { headers: { 'X-Frame-Options': 'DENY' } };
+
+  it('claims the page whose path it names', () => {
+    const rule = { ...localized('/static'), ...claims };
+
+    expect(completeIn({ i18n: true, beforeFiles: [rule] })).toStrictEqual([]);
+    expect(completeIn({ i18n: true, redirects: [rule] })).toStrictEqual([]);
+    expect(
+      completeIn({ i18n: true, beforeFiles: [{ ...localized('/other'), ...claims }] }),
+    ).toStrictEqual(['/static']);
+  });
+
+  it('claims it under a base path', () => {
+    const rule = {
+      source: '/app/:nextInternalLocale(en|fr)/static',
+      sourceRegex: String.raw`^\/app(?:\/(en|fr))\/static(?:\/)?$`,
+      ...claims,
+    };
+
+    expect(completeIn({ basePath: '/app', i18n: true, redirects: [rule] })).toStrictEqual([]);
+  });
+
+  /** The router tries it on the path behind the default locale, which is not the one it names. */
+  it('claims no page of the default locale with a source written without one', () => {
+    const literal = { ...redirectOf('/static'), ...claims };
+
+    expect(completeIn({ redirects: [literal] })).toStrictEqual([]);
+    expect(completeIn({ i18n: true, redirects: [literal] })).toStrictEqual(['/static']);
+  });
+
+  /** One `next build` writes itself is tried with the default locale taken off again. */
+  it('claims it with a source next build wrote itself, by the path as it is asked for', () => {
+    const own = { ...redirectOf('/static'), ...claims, priority: true };
+
+    expect(completeIn({ i18n: true, redirects: [own] })).toStrictEqual([]);
+  });
+
+  it('puts its headers on the page whose path it names', () => {
+    const headerRules = [{ ...localized('/static'), ...denied }];
+    const headersOf = (options: FixtureBundleOptions) =>
+      shellHeaders(fixtureBundle({ ...options, headerRules }), staticPrerender());
+
+    expect(headersOf({ i18n: true })).toMatchObject({ 'x-frame-options': 'DENY' });
+    expect(headersOf({})).not.toHaveProperty('x-frame-options');
   });
 });
 

@@ -17,6 +17,7 @@ import {
 import { deploymentLabel, projectNames } from '../../src/deploy/names.ts';
 import { sha256Of } from '../../src/deploy/shipped.ts';
 import { type FakeCloudflare, type FakeVersion, fakeCloudflare } from './fake-cloudflare.ts';
+import { listingLate } from './late-listing.ts';
 
 const NAMES = projectNames('shop');
 const SCRIPT = 'export default {}; // edge';
@@ -80,13 +81,12 @@ function bindingsOf(version: FakeVersion): readonly Record<string, unknown>[] {
   return version.metadata['bindings'] as readonly Record<string, unknown>[];
 }
 
-/** The compatibility flags a file gives the edge, with a Go route and without one. */
-function edgeFlagsIn(file: string): readonly string[] {
+/** The compatibility flags a file writes out for every edge. One with a Go route has one more. */
+function edgeFlagsIn(file: string): readonly (string | undefined)[] {
   const source = readFileSync(path.resolve(import.meta.dirname, '../../..', file), 'utf8');
-  return source
-    .split('[')
-    .filter((list) => list.startsWith("'nodejs_compat', 'enable_request_signal'"))
-    .map((list) => list.slice(0, list.indexOf(']')));
+  const [, list = ''] =
+    /\[\s*('nodejs_compat',\s*'enable_request_signal',[^\].]*)/u.exec(source) ?? [];
+  return [...list.matchAll(/'(\w+)'/gu)].map(([, flag]) => flag);
 }
 
 function versionUploads(fake: FakeCloudflare): number {
@@ -101,7 +101,12 @@ describe("the edge's version for a deployment", () => {
     await uploadEdgeVersion({ ...inputOf(fake, createId('dpl')), goRoutes: true });
 
     expect(newest(fake).metadata).toMatchObject({
-      compatibility_flags: ['nodejs_compat', 'enable_request_signal', 'request_signal_passthrough'],
+      compatibility_flags: [
+        'nodejs_compat',
+        'enable_request_signal',
+        'global_fetch_strictly_public',
+        'request_signal_passthrough',
+      ],
     });
   });
 
@@ -109,7 +114,11 @@ describe("the edge's version for a deployment", () => {
   it('has the flags the local stack gives its edge', () => {
     const deployed = edgeFlagsIn('upwind/src/deploy/edge-version.ts');
 
-    expect(deployed).toHaveLength(2);
+    expect(deployed).toStrictEqual([
+      'nodejs_compat',
+      'enable_request_signal',
+      'global_fetch_strictly_public',
+    ]);
     expect(edgeFlagsIn('local/src/stack.ts')).toStrictEqual(deployed);
   });
 
@@ -133,7 +142,11 @@ describe("the edge's version for a deployment", () => {
     const uploaded = newest(fake);
 
     expect(uploaded.metadata).toMatchObject({
-      compatibility_flags: ['nodejs_compat', 'enable_request_signal'],
+      compatibility_flags: [
+        'nodejs_compat',
+        'enable_request_signal',
+        'global_fetch_strictly_public',
+      ],
       annotations: {
         'workers/tag': edgeTag(first, input.pointer),
         'workers/message': `upwind deploy ${first}`,
@@ -151,6 +164,46 @@ describe("the edge's version for a deployment", () => {
         (service) => ({ type: 'service', name: functionBinding(service ?? ''), service }),
       ),
     ]);
+  });
+
+  it('is waited for where the account does not list a first deployment yet', async () => {
+    const fake = fakeCloudflare();
+    const late = listingLate(fake, NAMES.edge, 3);
+    const clock = { ms: 0 };
+    const version = await uploadEdgeVersion(
+      inputOf(fake, createId('dpl'), {
+        scope: late.scope,
+        now: () => clock.ms,
+        sleep: (ms) => {
+          clock.ms += ms;
+          return Promise.resolve();
+        },
+      }),
+    );
+
+    expect(late.asked()).toBe(4);
+    expect(version).toStrictEqual({
+      versionId: fake.scripts.get(NAMES.edge)?.deployments[0]?.versions[0]?.version_id,
+      live: true,
+    });
+  });
+
+  it('fails, and says so, where the account never lists it', async () => {
+    const fake = fakeCloudflare();
+    const clock = { ms: 0 };
+    const input = inputOf(fake, createId('dpl'), {
+      scope: listingLate(fake, NAMES.edge, Infinity).scope,
+      now: () => clock.ms,
+      sleep: (ms) => {
+        clock.ms += ms;
+        return Promise.resolve();
+      },
+    });
+
+    await expect(uploadEdgeVersion(input)).rejects.toThrow(
+      'shop-edge was uploaded, and Cloudflare names no version of it live',
+    );
+    expect(clock.ms).toBe(30_000);
   });
 
   it('is uploaded with no traffic for every later deployment, and with images where asked', async () => {

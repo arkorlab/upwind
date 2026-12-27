@@ -6,6 +6,7 @@ import { handleAsNodeRequest } from 'cloudflare:node';
 
 import { changesSomething, type InvokeInput, type Run } from './invocation.ts';
 import { dispositionAsGiven } from './loopback-framing.ts';
+import { PacedResponse } from './paced-response.ts';
 import { sentAsEncoded, withHeadersChanged } from './reframe.ts';
 import { runWithTaskScheduler } from './tasks.ts';
 
@@ -85,6 +86,8 @@ interface Dispatch {
   readonly upgrade?: { response?: Response };
   /** The handler's own end, once it was handed the request; never a rejection (`handle`). */
   handled?: Promise<void>;
+  /** The response the handler writes to, from when the server has made it. */
+  written?: ServerResponse;
 }
 
 interface BridgedRequest extends IncomingMessage {
@@ -291,6 +294,7 @@ function onRequest(req: IncomingMessage, res: ServerResponse): void {
   closeWithClient(dispatch.input.request.signal, res);
   singleRedirectLocation(res);
   dispositionAsGiven(res);
+  dispatch.written = res;
   if (dispatch.upgrade !== undefined) {
     const upgrade = dispatch.upgrade;
     Reflect.set(res, Symbol.for(WEBSOCKET_RESPONSE_SYMBOL), (response: Response): void => {
@@ -368,7 +372,7 @@ class Bridge {
 
   port(): number {
     if (!this.#listening) {
-      createServer(onRequest).listen(BRIDGE_PORT);
+      createServer({ ServerResponse: PacedResponse }, onRequest).listen(BRIDGE_PORT);
       this.#listening = true;
     }
     return BRIDGE_PORT;
@@ -392,13 +396,15 @@ const UNNAMED_REASON = 'unknown';
  * gzip. Node.js's server writes the bytes as they are, and so does this: `'manual'` wherever the
  * handler named a coding, the body untouched. And a reason nobody named is left unnamed, for the
  * status's own to be sent in its place, as the answers made from this one keep its reason
- * (`withHeadersChanged`). Any other answer is the one it was.
+ * (`withHeadersChanged`). One still being written goes out with the body `res` keeps for it, which
+ * is written no faster than it is read (`PacedResponse`). Any other answer is the one it was.
  */
-function asWritten(response: Response): Response {
+function asWritten(response: Response, res: ServerResponse | undefined): Response {
+  const own = res instanceof PacedResponse ? res.handOver(response) : undefined;
   const coding = response.headers.get('content-encoding');
   const coded = coding !== null && coding.trim().toLowerCase() !== 'identity';
   const unnamed = response.statusText === UNNAMED_REASON;
-  if (!coded && !unnamed) {
+  if (own === undefined && !coded && !unnamed) {
     return response;
   }
   // workerd's own member of `ResponseInit`, which the DOM's type does not know.
@@ -408,7 +414,7 @@ function asWritten(response: Response): Response {
     headers: response.headers,
     ...(coded && { encodeBody: 'manual' }),
   };
-  const written = new Response(response.body, init);
+  const written = new Response(own ?? response.body, init);
   return coded ? sentAsEncoded(written) : written;
 }
 
@@ -432,5 +438,5 @@ export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
     await dispatch.handled;
     return new Response(null, { status: HTTP_CLIENT_CLOSED_REQUEST });
   }
-  return dispatch.upgrade?.response ?? asWritten(response);
+  return dispatch.upgrade?.response ?? asWritten(response, dispatch.written);
 }

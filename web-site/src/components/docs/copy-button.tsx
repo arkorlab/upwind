@@ -55,6 +55,10 @@ function trackCopy(tracking: CopyTracking, copied: boolean, page: PageProperties
  *
  * `textId` names the element that shows the same text: when the clipboard refuses, it is brought
  * into view and selected, for the reader to copy by hand.
+ *
+ * `failedBelow` says the refusal on a line of its own under the button, which keeps its word: a
+ * sentence that tells the reader what to do next does not fit a button on a phone, and one that
+ * could not wrap widened the whole page.
  */
 export function CopyButton({
   value,
@@ -65,6 +69,8 @@ export function CopyButton({
   className,
   tracking,
   textId,
+  leading,
+  failedBelow = false,
 }: {
   readonly value: string;
   readonly labels: CopyLabels;
@@ -73,13 +79,20 @@ export function CopyButton({
   readonly iconOnly?: boolean;
   readonly variant?: ButtonVariant;
   readonly size?: ButtonSize;
+  /** What stands before the word in place of the copy icon: who the text is for, say. */
+  readonly leading?: ReactNode;
+  readonly failedBelow?: boolean;
   readonly className?: string;
 }): ReactNode {
   const { status, copy } = useCopyFeedback();
   const button = useRef<HTMLButtonElement>(null);
-  const word = { idle: labels.copy, copied: labels.copied, failed: labels.failed }[status];
+  const word = {
+    idle: labels.copy,
+    copied: labels.copied,
+    failed: failedBelow ? labels.copy : labels.failed,
+  }[status];
   const icon = status === 'copied' ? 'check' : 'copy';
-  return (
+  const control = (
     <button
       ref={button}
       type="button"
@@ -105,7 +118,7 @@ export function CopyButton({
         className,
       )}
     >
-      <Icon name={icon} />
+      {leading === undefined || status === 'copied' ? <Icon name={icon} /> : leading}
       {iconOnly ? (
         <span aria-live="polite" className="sr-only">
           {status === 'idle' ? '' : word}
@@ -114,5 +127,22 @@ export function CopyButton({
         <span aria-live="polite">{word}</span>
       )}
     </button>
+  );
+  if (!failedBelow) {
+    return control;
+  }
+  return (
+    <div className="flex max-w-full min-w-0 flex-col items-start gap-2 sm:items-end">
+      {control}
+      <p
+        role="status"
+        className={cx(
+          'max-w-72 text-ui-caption font-medium text-pretty sm:text-right',
+          status !== 'failed' && 'hidden',
+        )}
+      >
+        {status === 'failed' ? labels.failed : ''}
+      </p>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { AgentGoal } from '@/lib/analytics/events.ts';
-import type { PackageId } from '@/lib/site.ts';
+import type { Command, FooterGroup, ProofRow, Reason, Served, ServedGroup } from '@/lib/landing.ts';
 
 /**
  * Every word this site puts on a screen.
@@ -30,86 +30,113 @@ export interface Copy {
   readonly nav: {
     readonly skipToContent: string;
     readonly docs: string;
+    readonly community: string;
     readonly repository: string;
+    /** Said after the repository's name, with `{count}` where the number goes. */
+    readonly stars: string;
     readonly npm: string;
   };
   readonly hero: {
-    readonly tagline: string;
-    readonly body: string;
-    readonly commandCaption: string;
-    readonly commandNote: string;
-    readonly primary: string;
-    readonly secondary: string;
+    /** The headline, broken where it is meant to break. It says what Upwind is, in both languages. */
+    readonly title: readonly string[];
+    /** Where it runs, and what the reader keeps. */
+    readonly body: readonly string[];
+    /** What it is built on: the one interface, named where it is easy to find. */
+    readonly builtOn: string;
+    /** What the tests of Upwind came to, on a link to the page that shows it: not a check of the reader's app. */
+    readonly badge: string;
   };
-  /** The prompts for a coding agent, and the words around them. */
-  readonly agent: {
+  /** Why Upwind: the reasons, and what was measured. */
+  readonly why: {
+    readonly title: string;
+    readonly items: Readonly<Record<Reason, Term>>;
+    readonly compare: string;
+    /** Beside it, for the reader who already runs OpenNext. */
+    readonly fromOpennext: string;
+  };
+  readonly proof: {
+    /** What the figures show, and the first of them in words. */
     readonly title: string;
     readonly body: string;
-    readonly goalsLabel: string;
+    /** Names the first column, for a reader who cannot see the table. */
+    readonly measure: string;
+    readonly rows: Readonly<Record<ProofRow, string>>;
+    /** A time of the table, where `{n}` is the number. */
+    readonly seconds: string;
+    readonly report: string;
+    /** What is run every day, beside what was measured once. */
+    readonly daily: { readonly title: string; readonly body: string; readonly runs: string };
+  };
+  /** The prompts for a coding agent. */
+  readonly agent: {
     readonly goals: Readonly<
-      Record<AgentGoal, { readonly label: string; readonly prompt: string }>
+      Record<
+        AgentGoal,
+        /** `summary`: what the agent does with this prompt and what comes back, shown for the goal chosen. */
+        { readonly label: string; readonly summary: string; readonly prompt: string }
+      >
     >;
-    readonly repositoryLabel: string;
-    readonly repositoryHint: string;
-    readonly repositoryInvalid: string;
-    readonly repositoryUpwind: string;
-    /** What a repository adds to the start of the prompt, where `{repository}` is its name. */
-    readonly repositoryLine: string;
-    readonly promptLabel: string;
+    readonly title: string;
+    /** Names the choice of a goal, for a reader who cannot see the choices. */
+    readonly choose: string;
     readonly copyPrompt: string;
+    /** Said on the button while the copy is fresh. */
+    readonly promptCopied: string;
+    /** Said under the button once the clipboard took the prompt: where it goes next. */
     readonly copied: string;
     readonly copyFailed: string;
-    readonly openIn: string;
-    readonly openInNote: string;
-    readonly commandLabel: string;
-    readonly commandNote: string;
-    readonly newAppCommandNote: string;
+    readonly showPrompt: string;
+    readonly guide: string;
+    /** The link to the page about working with a coding agent: it says what is behind it. */
+    readonly allAgents: string;
     readonly copyCommand: string;
-    /** The link to the Agent Skill the prompts name. */
-    readonly skill: string;
+    /** Said under a command the clipboard refused: the command is selected by then. */
+    readonly commandFailed: string;
+    readonly commandCopied: string;
+  };
+  /** Whether an app is supported: the command that says, and what a build may be made of. */
+  readonly supported: {
+    readonly title: string;
+    readonly note: string;
+    readonly groups: Readonly<Record<ServedGroup, string>>;
+    /** What a build may be made of, each a name and no more: the page links each to its guide. */
+    readonly items: Readonly<Record<Served, string>>;
+    /** The condition a name alone would hide, beside the name. */
+    readonly conditions: Readonly<Partial<Record<string, string>>>;
+    /** To the page for agencies: where a client's app is delivered, and its existing data. */
+    readonly clients: string;
     readonly more: string;
   };
-  readonly bundle: {
+  /** The four commands, in the order they are run. */
+  readonly commands: {
     readonly title: string;
-    readonly body: string;
-    readonly items: readonly Term[];
-    readonly note: string;
+    readonly items: Readonly<Record<Command, string>>;
+    readonly reference: string;
+    /** To the page for who would serve other people's apps: a bundle can go to a host of their own. */
+    readonly hosts: string;
   };
-  readonly dev: {
+  readonly open: {
     readonly title: string;
     readonly body: string;
-    readonly endpoints: readonly Term[];
-    readonly note: string;
-  };
-  readonly serves: {
-    readonly title: string;
-    readonly body: string;
-    readonly items: readonly Term[];
-    readonly rangeLabel: string;
-    readonly rangeNote: string;
-  };
-  readonly packages: {
-    readonly title: string;
-    readonly body: string;
-    readonly summaries: Readonly<Record<PackageId, string>>;
-    readonly npmLabel: string;
-    readonly readmeLabel: string;
-  };
-  readonly status: {
-    readonly title: string;
-    readonly body: string;
-    readonly points: readonly string[];
-    /** `MIT` and `Apache-2.0` are their own names; these are the words around them. */
-    readonly licence: {
-      readonly label: string;
-      readonly conjunction: string;
-      readonly note: string;
-    };
+    readonly star: string;
     readonly contributing: string;
     readonly issues: string;
+    readonly releases: string;
+    readonly packages: string;
+    readonly licence: { readonly label: string; readonly conjunction: string };
+  };
+  readonly start: {
+    readonly title: string;
+    readonly newApp: string;
+    /** Whose print the foot of the page carries, and where the picture of it is from. */
+    readonly print: string;
+    /** The mascot's picture, for a reader who cannot see it. */
+    readonly mascot: string;
   };
   readonly footer: {
     readonly builtWith: string;
+    /** The headings of the footer's lists of pages. */
+    readonly groups: Readonly<Record<FooterGroup, string>>;
     readonly docs: string;
     readonly repository: string;
     readonly npm: string;
@@ -119,5 +146,8 @@ export interface Copy {
     readonly title: string;
     readonly body: string;
     readonly home: string;
+    readonly docs: string;
+    readonly existingApp: string;
+    readonly troubleshooting: string;
   };
 }

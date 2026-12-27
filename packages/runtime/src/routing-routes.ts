@@ -4,6 +4,37 @@ import { ruleValuePattern, wholeValuePattern } from '@stayingupwind/core/request
 
 import { escapeRegex } from './escape-regex.ts';
 
+/** Another origin, as the router tells one in a destination (`isExternalDestination`). */
+export const EXTERNAL = /^https?:\/\//u;
+/**
+ * What a destination names ahead of its path: a scheme, perhaps, and then the authority after two
+ * slashes, either of which a browser reads a backslash as. A group that begins with the slash of a
+ * path ends it (`SLASHED_GROUP`).
+ */
+export const AUTHORITY =
+  /^(?:[a-z][\d+.a-z-]*:)?[/\\]{2}(?<authority>(?:(?!\$withSlash(?:Root|[a-z]))[^/?#\\])*)/iu;
+
+const REDIRECTION = 300;
+const CLIENT_ERROR = 400;
+/** What makes the router read a rule with a redirect's status as a redirect, not a rewrite. */
+const REDIRECT_HEADERS: ReadonlySet<string> = new Set(['location', 'refresh']);
+
+/** What of a rule tells a redirect from a rewrite. */
+interface Redirecting {
+  readonly status?: number | undefined;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+}
+
+/** A rule the router follows as a redirect: a redirect's status, and where to send the client. */
+export function redirects(route: Redirecting): boolean {
+  return (
+    route.status !== undefined &&
+    route.status >= REDIRECTION &&
+    route.status < CLIENT_ERROR &&
+    Object.keys(route.headers ?? {}).some((name) => REDIRECT_HEADERS.has(name.toLowerCase()))
+  );
+}
+
 /**
  * The bundle's rules as the router takes them. The bundle's routes carry optional fields as
  * `undefined`, which the router wants absent, and each condition is written for the router to hold

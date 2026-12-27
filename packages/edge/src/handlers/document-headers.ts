@@ -32,6 +32,7 @@ const CACHE_CONTROL_HEADER = 'cache-control';
 const CSP_HEADER = 'content-security-policy';
 const SERVER_TIMING_HEADER = 'server-timing';
 const CONTENT_ENCODING_HEADER = 'content-encoding';
+const CONTENT_TYPE_HEADER = 'content-type';
 const NEXT_CACHE_HEADER = 'x-nextjs-cache';
 const LINK_HEADER = 'link';
 export const ACCEPT_ENCODING_HEADER = 'accept-encoding';
@@ -356,6 +357,11 @@ export function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
  * Function answered, and was missing where a browser opened the page. So they are laid as on a file,
  * in their own order: the later of two rules naming one header wins, as in the application's own
  * router. Their `Link` goes where `link` says (`documentLinksOf`).
+ *
+ * The type recorded is left to the shell, whose bytes it is of (`documentHeaders`), and one a rule
+ * names stands. A value no header can have throws, as a recorded one does: the Function answers
+ * instead, and fails as Next.js's server does, where the document would go out without a policy its
+ * visitor had only to spell so.
  */
 export function replayedDocumentHeaders(
   recorded: Readonly<Record<string, string>>,
@@ -364,7 +370,11 @@ export function replayedDocumentHeaders(
   link: DocumentLinks['rule'],
 ): Headers {
   const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-  layDocumentRules(headers, rules, scope, link);
+  headers.delete(CONTENT_TYPE_HEADER);
+  const refused = layDocumentRules(headers, rules, scope, link);
+  if (refused.length > 0) {
+    throw new TypeError(`a rule sets ${refused.join(', ')} to a value no header can have`);
+  }
   return headers;
 }
 
@@ -378,15 +388,28 @@ function currentRecoveryPolicy(headers: Headers, complete: boolean): void {
 }
 
 /**
- * A middleware that times its own work says so in `Server-Timing` as well, and the merge set its
- * list in place of the edge's. Both stand, in one header: what the application measured, then what
- * the request waited on at the edge. One the middleware set empty is no list of its own, and the
- * edge's goes out alone.
+ * `Server-Timing` with the application's own list, if it has one, ahead of the edge's: what the
+ * application measured, then what the request waited on at the edge, in one header. An empty one
+ * is no list.
  */
-function joinServerTiming(headers: Headers, middlewareHeaders: Headers, timing: string): void {
-  const own = middlewareHeaders.get(SERVER_TIMING_HEADER)?.trim();
-  if (own !== undefined) {
-    headers.set(SERVER_TIMING_HEADER, own === '' ? timing : `${own}, ${timing}`);
+function joinedTiming(own: string | null, timing: string): string {
+  const list = own?.trim() ?? '';
+  return list === '' ? timing : `${list}, ${timing}`;
+}
+
+/**
+ * A middleware that times its own work says so in `Server-Timing` as well, and the merge set its
+ * list in place of the edge's and a rule's (`ruled`). Next.js's router replaces a rule's with it
+ * too, but for one the middleware set empty, which it skips.
+ */
+function joinServerTiming(
+  headers: Headers,
+  middlewareHeaders: Headers,
+  { timing, ruled }: { readonly timing: string; readonly ruled: string },
+): void {
+  const own = middlewareHeaders.get(SERVER_TIMING_HEADER);
+  if (own !== null) {
+    headers.set(SERVER_TIMING_HEADER, own.trim() === '' ? ruled : joinedTiming(own, timing));
   }
 }
 
@@ -436,7 +459,10 @@ function timingEntries(header: DocumentHeaderInput): ServerTimingEntry[] {
 
 export function documentHeaders(header: DocumentHeaderInput): Headers {
   const { entry, edge, shell, headers, nonce } = header;
-  headers.set('content-type', entry.shell.contentType);
+  // A rule's stands, as Next.js types a page only where nothing did (`sendRenderResult`).
+  if (!headers.has(CONTENT_TYPE_HEADER)) {
+    headers.set(CONTENT_TYPE_HEADER, entry.shell.contentType);
+  }
   if (header.nextCache !== undefined) {
     headers.set(NEXT_CACHE_HEADER, header.nextCache);
   }
@@ -450,7 +476,8 @@ export function documentHeaders(header: DocumentHeaderInput): Headers {
     headers.set(CONTENT_ENCODING_HEADER, coding);
   }
   const timing = serverTiming(timingEntries(header));
-  headers.set(SERVER_TIMING_HEADER, timing);
+  const ruled = joinedTiming(headers.get(SERVER_TIMING_HEADER), timing);
+  headers.set(SERVER_TIMING_HEADER, ruled);
   const manifestPrefix = manifestIdPrefix(edge.manifestId);
   // `policy` lets validation assert that it exercised the candidate it asked for.
   const encoded = shell.encoding === IDENTITY_ENCODING ? '' : `;enc=${encodingMarker(shell)}`;
@@ -462,7 +489,7 @@ export function documentHeaders(header: DocumentHeaderInput): Headers {
   if (header.middleware !== undefined) {
     const { responseHeaders } = header.middleware;
     mergeScopedMiddlewareHeaders(headers, responseHeaders, edge.forwarding, header.linkLaying);
-    joinServerTiming(headers, responseHeaders, timing);
+    joinServerTiming(headers, responseHeaders, { timing, ruled });
   }
   // Old immutable deployments permitted the previous default script. Rotate only that source,
   // after every replacing policy has had its say, without parsing policies or walking their rules.

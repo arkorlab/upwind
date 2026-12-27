@@ -1,16 +1,17 @@
 import { createRequire } from 'node:module';
 
+import { unsentCookieNames, unsentCookies } from '@stayingupwind/core/paas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { unsentCookieNames } from '../../host/src/splice/cookies.ts';
-
 /**
- * The edge lets a resume repeat the cookies a middleware set on the shell (`@stayingupwind/host`,
- * `splice/cookies.ts`): Next.js hands them to the render and writes them back on its response. How
- * it writes them back is Next.js's to decide, so this asks the Next.js the repository builds with —
- * its own `NextResponse` for the middleware, its own request store for the render — and a 16.4
- * release beside it: an upgrade that writes them otherwise fails here, rather than sending a route's
- * shell off the edge.
+ * The edge lets a resume repeat the cookies a middleware set on the shell (`unsentCookieNames`):
+ * Next.js hands them to the render and writes them back on its response. How it writes them back is
+ * Next.js's to decide, so this asks the Next.js the repository builds with — its own `NextResponse`
+ * for the middleware, its own request store for the render — and a 16.4 release beside it: an upgrade
+ * that writes them otherwise fails here, rather than sending a route's shell off the edge.
+ *
+ * And the order the two go out in where the render answers whole is that of Next.js's server, which
+ * is asked as well (`patchSetHeaderWithCookieSupport`).
  */
 
 interface MiddlewareCookies {
@@ -43,18 +44,46 @@ interface RequestStoreModule {
   readonly createRequestStoreForRender: CreateRequestStore;
 }
 
+/** What the release's server does to a response, so that a middleware's cookies go out on it. */
+interface SetHeaderModule {
+  readonly patchSetHeaderWithCookieSupport: (
+    request: Record<string, unknown>,
+    response: { setHeader(name: string, value: string[]): void },
+  ) => void;
+}
+
+interface RequestMetaModule {
+  readonly addRequestMeta: (request: Record<string, unknown>, key: string, value: unknown) => void;
+}
+
 /** A Next.js release: its middleware's response, and the request store its render writes from. */
 interface Release extends RequestStoreModule, ResponseModule {
   /** What the release's render gives its request store for the request's headers. */
   readonly given: (headers: RequestHeaders) => unknown;
+  /** The cookies its server sends, of a render's answer to a request its middleware set some for. */
+  readonly served: (middleware: readonly string[], own: string[]) => string[];
 }
 
 function asRelease(
   { NextResponse }: ResponseModule,
   { createRequestStoreForRender }: RequestStoreModule,
+  { patchSetHeaderWithCookieSupport, addRequestMeta }: RequestMetaModule & SetHeaderModule,
   given: Release['given'],
 ): Release {
-  return { NextResponse, createRequestStoreForRender, given };
+  const served: Release['served'] = (middleware, own) => {
+    const request = {};
+    let sent: string[] = [];
+    const response = {
+      setHeader: (_: string, value: string[]) => {
+        sent = value;
+      },
+    };
+    addRequestMeta(request, 'middlewareCookie', middleware);
+    patchSetHeaderWithCookieSupport(request, response);
+    response.setHeader('Set-Cookie', own);
+    return sent;
+  };
+  return { NextResponse, createRequestStoreForRender, given, served };
 }
 
 const require = createRequire(import.meta.url);
@@ -69,6 +98,10 @@ const RELEASES = [
     asRelease(
       require('next/dist/server/web/spec-extension/response.js') as ResponseModule,
       require('next/dist/server/async-storage/request-store.js') as RequestStoreModule,
+      {
+        ...(require('next/dist/server/lib/patch-set-header.js') as SetHeaderModule),
+        ...(require('next/dist/server/request-meta.js') as RequestMetaModule),
+      },
       (headers) => headers,
     ),
   ],
@@ -77,6 +110,10 @@ const RELEASES = [
     asRelease(
       require('next-16-4-5/dist/server/web/spec-extension/response.js') as ResponseModule,
       require('next-16-4-5/dist/server/async-storage/request-store.js') as RequestStoreModule,
+      {
+        ...(require('next-16-4-5/dist/server/lib/patch-set-header.js') as SetHeaderModule),
+        ...(require('next-16-4-5/dist/server/request-meta.js') as RequestMetaModule),
+      },
       (headers) => ({ headers }),
     ),
   ],
@@ -265,5 +302,22 @@ describe.each(RELEASES)('the cookies a middleware set, as %s writes them back', 
 
     expect(sent).toStrictEqual([]);
     expect(unsentCookieNames(set, sent, handed)).toStrictEqual(['b']);
+  });
+
+  /**
+   * A whole answer's own cookies go out after the middleware's, less its copies of those
+   * (`unsentCookies`): what the release's server sends, but for a copy it sends beside the original.
+   */
+  it('sends a render’s own cookies after the middleware’s, in the order its server does', () => {
+    vi.useFakeTimers();
+    const middleware = setting('choice', 'renewed', { httpOnly: true });
+    const { sent, handed, set } = resume(release, middleware);
+    const own = ['choice=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT', 'other=1; Path=/'];
+
+    expect(release.served(sent, [...set, ...own])).toStrictEqual([...sent, ...own]);
+    expect([...sent, ...unsentCookies([...set, ...own], sent, handed)]).toStrictEqual([
+      ...sent,
+      ...own,
+    ]);
   });
 });

@@ -95,7 +95,7 @@ async function checkedAlone(
   bundleDir: string,
   cspNonce: CspNonceSetting | undefined,
 ): Promise<string[]> {
-  const stack = await startStack({ bundleDir, cspNonce });
+  const stack = await startStack({ bundleDir, cspNonce, backstage: true });
   try {
     const { failures } = await checkStack(stack, { visitors: 'one' });
     const as = cspNonce === undefined ? '' : ' with a nonce';

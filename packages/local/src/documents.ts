@@ -113,6 +113,8 @@ interface Judged {
   readonly answer: Reading;
   /** Whether the application set a header itself — its route, its rules, its middleware. */
   readonly setByApplication: (header: string) => boolean;
+  /** The type it goes out as: a rule's of `next.config`, or its shell's. */
+  readonly type: string;
   /**
    * The bytes the build wrote for the route's shell, as the edge serves them: with the nonce it
    * minted for the document stamped in them, where it minted one. None where the build holds none.
@@ -134,13 +136,13 @@ function shellFailure(route: RouteEntry, judged: Judged): string | undefined {
   if (answer.status !== route.status) {
     return `answered ${answer.status}`;
   }
-  // The edge serves a document as the type its shell was written as, which nothing else it does
-  // changes, and which a middleware's response headers are not merged over
+  // The edge serves a document as the type its shell was written as, or a rule of `next.config`
+  // gives it, over which a middleware's response headers are not merged
   // (`mergeMiddlewareResponseHeaders` leaves `Content-Type` as it is): a browser shows HTML of
   // another type as text.
   const type = answer.headers['content-type'];
-  if (type !== route.shell.contentType) {
-    return `answered as ${type ?? 'no type'}, not ${route.shell.contentType}`;
+  if (type !== judged.type) {
+    return `answered as ${type ?? 'no type'}, not ${judged.type}`;
   }
   const coded = codingFailure(answer, { coding: judged.coding, agent: judged.agent });
   if (coded !== undefined) {
@@ -204,7 +206,8 @@ async function servedFailure(
     built === undefined || nonced.kind === 'none'
       ? built
       : await stampedOf(stack, built, nonced.nonce);
-  const judged = { answer, setByApplication, shell, head, partial, ...codedOf(read) };
+  const type = laid.get('content-type') ?? served.route.shell.contentType;
+  const judged = { answer, setByApplication, type, shell, head, partial, ...codedOf(read) };
   // The rest of it as the shell, rendered by Next.js with the nonce the edge handed it: its every
   // script named by the nonce, and the preloads of them.
   return (

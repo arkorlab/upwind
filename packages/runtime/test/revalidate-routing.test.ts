@@ -41,8 +41,6 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 const SCOPE = 'revalidate-routing';
 /** How long a host leaves a lease that nobody renews. */
 const LEASE_MS = 60_000;
-/** A path segment whose page's own tag is past what a tag may have. */
-const OVERSIZED = 'b'.repeat(MAX_TAG_LENGTH);
 const RENDER = {
   html: new Uint8Array(),
   postponed: undefined,
@@ -421,15 +419,6 @@ describe('manual revalidation of a shared terminal shell', () => {
     expect(regenerate).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['the build rendered', {}, '1'],
-    ['the build left to its first request', { body: undefined }, undefined],
-  ])('says of a shell %s whose output it has', async (_shell, overrides, builtGroup) => {
-    await revalidate(terminalDeployment(overrides), '/prefix/b/foo');
-
-    expect(vi.mocked(regenerate).mock.calls[0]?.[0].target.builtGroup).toBe(builtGroup);
-  });
-
   it('leaves the previous class untouched when its manual render fails', async () => {
     const invalidated = new InvalidatedTags();
 
@@ -610,21 +599,26 @@ describe('manual revalidation of a shared terminal shell', () => {
     ]);
   });
 
-  it.each([
-    ['an oversized tag of its own', `/prefix/${OVERSIZED}/foo`, [OVERSIZED, 'c']],
-    ['the shared shell named itself', '/prefix/b/[two]', ['b', 'c']],
-  ] as const)(
-    'invalidates nothing more after publishing a shared shell for %s',
-    async (_label, urlPath, classes) => {
-      await revalidate(terminalDeployment({}, true, classes), urlPath);
+  it('invalidates nothing more after publishing a shared shell named itself', async () => {
+    await revalidate(terminalDeployment(), '/prefix/b/[two]');
 
-      expect(regenerate).toHaveBeenCalledTimes(1);
-      expect(invalidateNow).not.toHaveBeenCalled();
-    },
-  );
+    expect(regenerate).toHaveBeenCalledTimes(1);
+    expect(invalidateNow).not.toHaveBeenCalled();
+  });
 
-  it('invalidates a long shared class through its bounded identity without an oversized pathname tag', async () => {
-    const prefix = OVERSIZED;
+  it('invalidates an entry of the page’s own after its shared shell, however long its path', async () => {
+    const prefix = 'b'.repeat(500);
+
+    await revalidate(terminalDeployment({}, true, [prefix, 'c']), `/prefix/${prefix}/foo`);
+
+    expect(regenerate).toHaveBeenCalledTimes(1);
+    expect(invalidateNow).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
+      `${IMPLICIT_TAG_PREFIX}/prefix/${prefix}/foo`,
+    ]);
+  });
+
+  it('invalidates a long shared class through its identity, and the page by its own tag', async () => {
+    const prefix = 'b'.repeat(500);
     const store = terminalDeployment({}, true, [prefix, 'c']);
     vi.mocked(elsewhere).mockReturnValue('app-other');
     const descriptor = {
@@ -636,7 +630,10 @@ describe('manual revalidation of a shared terminal shell', () => {
 
     await revalidate(store, `/prefix/${prefix}/foo`, true);
 
-    expect(invalidateNow).toHaveBeenCalledWith(expect.anything(), [sharedShellTagOf(entryId)]);
+    expect(invalidateNow).toHaveBeenCalledWith(expect.anything(), [
+      `${IMPLICIT_TAG_PREFIX}/prefix/${prefix}/foo`,
+      sharedShellTagOf(entryId),
+    ]);
     expect(regenerate).not.toHaveBeenCalled();
   });
 
@@ -727,8 +724,8 @@ describe('manual revalidation route precedence', () => {
     },
   );
 
-  it('names no slash spelling past the tag bound for a page in another Function', async () => {
-    const seed = 's'.repeat(MAX_TAG_LENGTH - IMPLICIT_TAG_PREFIX.length - 1);
+  it('names both spellings of a page in another Function, however long its path', async () => {
+    const seed = 's'.repeat(MAX_TAG_LENGTH);
     const seeded = seededDeployment(true, true, false, seed);
     const store = {
       ...seeded,
@@ -746,8 +743,10 @@ describe('manual revalidation route precedence', () => {
 
     await revalidate(store, `/${seed}/`, true);
 
+    // `invalidateNow` names each to the host within the host's bound (`hostTagsOf`).
     expect(invalidateNow).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
       `${IMPLICIT_TAG_PREFIX}/${seed}`,
+      `${IMPLICIT_TAG_PREFIX}/${seed}/`,
     ]);
   });
 

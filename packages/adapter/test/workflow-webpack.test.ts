@@ -139,6 +139,7 @@ describe('the Workflow SDK in a webpack build', () => {
       stubs: [],
       externals: new Set(),
       wasm: [],
+      embedded: [],
       linked: new Set(),
     };
     const distDir = path.join(projectDir, '.next');

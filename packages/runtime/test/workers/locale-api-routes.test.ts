@@ -3,7 +3,6 @@ import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
 import { routerAsk } from '../../src/router-ask.ts';
-import { landedRoute } from '../../src/routing.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -89,8 +88,7 @@ async function resolvedFor(store: Store, path: string) {
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
     return 'unrouted';
   }
-  const { route, target } = landedRoute(store, routed.resolvedPathname, routed.invocationTarget);
-  return { route, query: target.query };
+  return { route: routed.resolvedPathname, query: routed.invocationTarget.query };
 }
 
 describe('a dynamic API route of an application with i18n', () => {

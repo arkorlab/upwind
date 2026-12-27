@@ -12,7 +12,7 @@ import {
   isStatement,
   pushChildren,
 } from './load-visits.ts';
-import { isWithin, scopeBoundIn } from './require-bindings.ts';
+import { ownNames } from './require-bindings.ts';
 
 export type { DynamicLoad } from './load-visits.ts';
 
@@ -693,22 +693,22 @@ function goesByName({ node, up, key }: Visit): boolean {
  */
 function usesIn(program: Program): Use[] {
   const found: { readonly use: Use; readonly visit: Visit }[] = [];
-  // Where `require` is a value of the module's own. A binding may come after what it covers.
-  const bound = new Set<Node>();
+  // Each place the name stands: a binding of the module's own may come after what it covers.
+  const named: Visit[] = [];
   const pending: Visit[] = [{ node: program, up: undefined, key: undefined, statement: program }];
   for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
     const use = useAt(visit);
     if (use !== undefined) {
       found.push({ use, visit });
     }
-    const scope = isNamedRequire(visit.node) ? scopeBoundIn(visit) : undefined;
-    if (scope !== undefined) {
-      bound.add(scope);
+    if (isNamedRequire(visit.node)) {
+      named.push(visit);
     }
     pushChildren(visit, pending);
   }
+  const isOwn = ownNames(named);
   return found
-    .filter(({ visit }) => !goesByName(visit) || !isWithin(visit, bound))
+    .filter(({ visit }) => !goesByName(visit) || !isOwn(visit))
     .map(({ use }) => use)
     .toSorted((a, b) => a.node.start - b.node.start);
 }

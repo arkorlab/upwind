@@ -33,14 +33,9 @@ export function selectText(id: string): void {
   getSelection()?.selectAllChildren(element);
 }
 
-/**
- * A clipboard write with a short-lived outcome (Arkor's `use-copy-feedback.ts`). The clipboard may
- * be missing (an insecure context) or refuse (a permission policy); either is reported as `failed`
- * rather than let out of the transition, where React would hand it to the page's error boundary.
- */
-export function useCopyFeedback(): CopyFeedback {
+/** The same short-lived feedback for a plain text copy and a page fetched as Markdown. */
+export function useCopyStatus(): readonly [CopyStatus, (status: CopyStatus) => void] {
   const [status, setStatus] = useState<CopyStatus>('idle');
-  const [, startTransition] = useTransition();
 
   useEffect(() => {
     if (status === 'idle') {
@@ -53,6 +48,18 @@ export function useCopyFeedback(): CopyFeedback {
       clearTimeout(timer);
     };
   }, [status]);
+
+  return [status, setStatus];
+}
+
+/**
+ * A clipboard write with a short-lived outcome. The clipboard may
+ * be missing (an insecure context) or refuse (a permission policy); either is reported as `failed`
+ * rather than let out of the transition, where React would hand it to the page's error boundary.
+ */
+export function useCopyFeedback(): CopyFeedback {
+  const [status, setStatus] = useCopyStatus();
+  const [, startTransition] = useTransition();
 
   function copy(text: string, onDone?: (copied: boolean) => void): void {
     startTransition(async () => {

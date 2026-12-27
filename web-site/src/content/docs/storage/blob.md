@@ -259,6 +259,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
 
 - **`writeHttpMetadata(headers)`** writes the stored `contentType`, `contentLanguage`, `contentDisposition`, `contentEncoding`, `cacheControl` and `cacheExpiry` as their HTTP headers.
 - **`httpEtag`** is the ETag quoted for HTTP; `etag` is the same value unquoted.
+- **The client sets the pace.** :badge[Next release]{tone="next"} The file is read from R2 as fast as the client takes it. Up to 0.9.0, a route on the Node.js runtime reads it as fast as R2 sends it, and what a slow client has not taken yet waits in the Function's memory.
 - **The bucket is private.** Nothing in it is reachable except through a route of your app, so the route decides who may read what.
 
 ### Files people upload
@@ -361,6 +362,7 @@ To spread the parts over several requests — a browser sending one part per req
 ## Locally
 
 - **One bucket, `UPWIND_R2`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Objects survive restarts. Delete `.upwind/` to start from empty.
+- **Or the buckets you name.** :badge[Next release]{tone="next"} Each R2 bucket of `deploy.storage` and `deploy.bindings` is bound locally under its own name, in place of `UPWIND_R2`, and the first keeps the objects that one had. See [Two databases in one project](/docs/storage/overview#two-databases-in-one-project).
 - **The same API.** Conditional and ranged reads, metadata, `list` with delimiters, and multipart uploads all work as they do deployed, and the local runtime refuses what R2 refuses (see [Limits](#limits)).
 - **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage. Stop the dev server before building.
 - **A plain `next dev`, `next build` or test runner has no bucket.** The default export throws there: `` `blob` found no storage published in this run, so there is no R2 bucket to reach: … ``.

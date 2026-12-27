@@ -40,8 +40,8 @@ export function dataUploadScanPending(sql: SqlStorage): boolean {
 
 /**
  * Whether a listing is under way, or none has run for as long as an upload may wait to be adopted.
- * Retention may come more often than that (`retentionIntervalOf`), and a listing reads the names of
- * all the scope stores.
+ * Retention may come more often than that (`ScopeLimits.retentionIntervalMs`), and a listing reads
+ * the names of all the scope stores.
  */
 export function uploadSweepDue(sql: SqlStorage, now: number): boolean {
   const sweptAt = Number(readMeta(sql, META_SWEEP_CLOCK) ?? '0');

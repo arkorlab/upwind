@@ -20,8 +20,11 @@ export interface DependencyInput {
   readonly bytes: number;
 }
 
-/** A source file carried as a native compiled module, without a published global. */
-interface CompiledWasmModule {
+/**
+ * A compiled module of the Function's, and the `file` it came from: the `.wasm` that it is
+ * (`object-wasm.ts`, `wasm.ts`), or the code it was taken out of (`embedded-wasm.ts`).
+ */
+export interface CompiledWasmModule {
   readonly file: string;
   readonly module: string;
 }
@@ -32,6 +35,13 @@ export function bundled(
   module: { readonly renderedLength: number },
 ): DependencyInput {
   return { file, bytes: module.renderedLength };
+}
+
+/** What a bundle's trace says of the compiled modules it reads (`CompiledWasmModule`): none, unless any. */
+export function compiledIn(
+  modules: readonly CompiledWasmModule[],
+): Pick<BundleTrace, 'compiledWasmModules'> {
+  return modules.length === 0 ? {} : { compiledWasmModules: modules };
 }
 
 /** What one of a Function's bundles is made of; a Function has one for its code and one for its edge code. */
@@ -86,7 +96,7 @@ export interface BundleDependencies {
    * `patches` instead, as the `wasm-loader` patch's table.
    */
   readonly wasmModules: readonly string[];
-  /** Native compiled modules imported directly by name rather than through a global. */
+  /** The compiled modules read without a global: imported by name, or taken out of a package's code. */
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
 }
 
@@ -325,6 +335,9 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'buffer',
   // Imported by Sentry's Node SDK and never called from a Function: a stub in workerd.
   'child_process',
+  // Imported by `rate-limiter-flexible` and `prom-client`, for the limiter and the registry an
+  // application shares between the processes of a cluster: a stub in workerd.
+  'cluster',
   'console',
   // workerd implements it with the real values — `O_RDONLY`, `SIGTERM` and the rest — rather than a
   // stub. Required by `graceful-fs`, so by `fs-extra` and everything built on it.
@@ -336,6 +349,11 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'diagnostics_channel',
   // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
   'dns',
+  // workerd provides it natively, but for the choice of servers. Imported by `redis`.
+  'dns/promises',
+  // Imported by `asap`, so by `formidable` and `superagent`, for a process that has entered a
+  // domain, which a Function never does; and by version 2 of `aws-sdk`: a stub in workerd.
+  'domain',
   'events',
   'fs',
   'fs/promises',
@@ -348,8 +366,9 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'net',
   'os',
   'path',
-  // workerd provides it natively; the match is exact, so the subpath needs a line of its own.
+  // workerd provides both natively; the match is exact, so each subpath needs a line of its own.
   'path/posix',
+  'path/win32',
   'perf_hooks',
   // workerd implements it in full, encoding and decoding both. Deprecated in Node.js and still
   // imported by `tough-cookie`, so by `request` and the HTTP clients that kept its cookie jar.
@@ -360,6 +379,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   // Imported by better-auth's Kysely adapter for the SQLite it can drive; not the one here.
   'sqlite',
   'stream',
+  // workerd provides it natively.
+  'stream/consumers',
   'stream/promises',
   'stream/web',
   'string_decoder',
@@ -370,6 +391,8 @@ const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
   'url',
   'util',
   'util/types',
+  // workerd answers the heap statistics `prom-client` reads, and nothing it serializes.
+  'v8',
   'worker_threads',
   'zlib',
 ]);

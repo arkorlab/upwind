@@ -1,3 +1,4 @@
+import type { ResolveRoutesResult } from '@next/routing';
 import { type ImagesConfig, isImageOptimizerName } from '@stayingupwind/core/images';
 import {
   MIDDLEWARE_DONE_HEADER,
@@ -79,7 +80,6 @@ import { askedOf, resolvedOf } from './resolved.ts';
 import { resumeParametersOf, resumeUrlOf } from './route-parameters.ts';
 import { withRoutingHeaders, withRoutingHeadersOverProxied } from './routing-headers.ts';
 import {
-  landedRoute,
   noteLaterHeaderRules,
   parametersDecode,
   redirectedBeforeRouting,
@@ -394,7 +394,8 @@ async function routeAndServe(
     return unrouted(routed, forwarded, store, trace.rewrite ?? url);
   }
   return serveLanded(forwarded, store, url, {
-    landed: landedRoute(store, routed.resolvedPathname, routed.invocationTarget),
+    route: routed.resolvedPathname,
+    target: routed.invocationTarget,
     asked,
     headers: routed.resolvedHeaders,
     // The status the middleware gave its rewrite, whichever ran it: the edge names it where it did.
@@ -405,7 +406,8 @@ async function routeAndServe(
 
 /** Where routing landed a request, and what it collected on the way. */
 interface Landing {
-  readonly landed: ReturnType<typeof landedRoute>;
+  readonly route: string;
+  readonly target: NonNullable<ResolveRoutesResult['invocationTarget']>;
   readonly asked: ReturnType<typeof askedOf>;
   readonly headers: Headers | undefined;
   readonly status: number | undefined;
@@ -420,7 +422,7 @@ async function serveLanded(
   url: URL,
   landing: Landing,
 ): Promise<Response> {
-  const { route, target } = landing.landed;
+  const { route, target } = landing;
   const routed: Routed = {
     resolved: resolvedOf(store, route, target, landing.asked),
     // At the path `images.path` advertises, or at Next.js's own (`imageOptimizerNames`).
@@ -469,10 +471,8 @@ async function answerResolved(
     rewriteStatus: routed.status,
     routingHeaders: routed.headers,
   };
-  const answer = withRoutingHeaders(
-    await serveResolved(asked, store, resolved, url),
-    routed.headers,
-  );
+  const served = await serveResolved(asked, store, resolved, url);
+  const answer = withRoutingHeaders(served, routed.headers, asked);
   return afterRouting(asked, withRewriteStatus(store, resolved.route, answer, routed.status));
 }
 

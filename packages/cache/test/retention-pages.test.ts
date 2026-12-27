@@ -12,12 +12,10 @@ import { insertGeneration } from '../src/scope/generations.ts';
 import { type EventInput, NO_HISTORY } from '../src/scope/history.ts';
 import { planInvalidate } from '../src/scope/invalidations.ts';
 import { blobStore } from '../src/scope/io.ts';
-import { retentionIntervalOf } from '../src/scope/quotas.ts';
 import { nextRetentionAt, runRetention } from '../src/scope/retention-run.ts';
 import { applyRetention, type RetentionInput } from '../src/scope/retention.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope } from '../src/scope/seed.ts';
-import { readScope } from '../src/scope/state.ts';
 import { scopeStub } from '../src/scope/stub.ts';
 
 const NOW = 1_800_000_000_000;
@@ -57,7 +55,7 @@ async function scopeForTest() {
 
 async function dataHistory(sql: SqlStorage, scopeId: string, expired = true) {
   const identity = await identifyEntry(scopeId, { kind: 'data:fetch', key: 'busy-key' });
-  insertEntry(sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+  insertEntry(sql, { identity, seed: null, revision: 2, now: NOW });
   for (let index = 1; index <= HISTORY + PRESENT; index += 1) {
     insertGeneration(sql, {
       generationId: `generation-${String(index).padStart(5, '0')}`,
@@ -211,7 +209,7 @@ async function lastingEntries(sql: SqlStorage, scopeId: string, count: number) {
   for (let index = 0; index < count; index += 1) {
     insertEntry(sql, {
       identity: { ...identity, entryId: `lasting-${String(index).padStart(6, '0')}` },
-      groupInstanceId: null,
+      seed: null,
       revision: 2,
       now: NOW,
     });
@@ -252,51 +250,6 @@ describe('retention of a scope larger than one run looks through', () => {
   });
 });
 
-describe('retention of a scope that nears a limit', () => {
-  it.each([
-    ['its entries', { entriesPerScope: 1 }],
-    ['its bytes', { bodyBytesPerScope: 1 }],
-  ])('keeps no copy to roll back to, near %s', async (_limit, near) => {
-    const { stub, scopeId } = await scopeForTest();
-    const drained = await runInDurableObject(stub, async (_instance, state) => {
-      const { sql } = state.storage;
-      await dataHistory(sql, scopeId, false);
-      sql.exec(`UPDATE scope SET body_bytes = 1`);
-      const now = NOW + LIMITS.retainNoncurrentUnrecordedMs + 1;
-      sql.exec(`UPDATE generations SET cache_timestamp = ?`, now);
-      const drain = (limits: RetentionInput['limits']) => {
-        for (;;) {
-          const { plan, ...left } = expirePage(
-            { sql, limits, now, history: NO_HISTORY },
-            state.storage,
-          );
-          if (!plan.more) return left;
-        }
-      };
-      return [drain(LIMITS), drain({ ...LIMITS, ...near })];
-    });
-
-    expect(drained.map((left) => left.present)).toStrictEqual([2, 1]);
-    expect(drained.map((left) => left.published)).toStrictEqual([1, 1]);
-  });
-
-  it('comes round for it in minutes rather than within the hour', async () => {
-    const { stub, scopeId } = await scopeForTest();
-    const intervals = await runInDurableObject(stub, async (_instance, state) => {
-      const { sql } = state.storage;
-      const near = { ...LIMITS, entriesPerScope: 1 };
-      const past = { ...LIMITS, keptBodyBytes: { most: 0, after: 0 } };
-      const empty = retentionIntervalOf(readScope(sql), { ...near, ...past });
-      await lastingEntries(sql, scopeId, 1);
-      sql.exec(`UPDATE scope SET body_bytes = 1`);
-      const scope = readScope(sql);
-      return [empty, retentionIntervalOf(scope, near), retentionIntervalOf(scope, past)];
-    });
-
-    expect(intervals).toStrictEqual([3_600_000, 300_000, 1000]);
-  });
-});
-
 describe('a scope at a limit', () => {
   it('says which limit it refuses for', async () => {
     const { stub, scopeId } = await scopeForTest();
@@ -331,104 +284,10 @@ describe('a scope at a limit', () => {
       { code: 'quota_exceeded', message: 'the scope holds as many entries as it may: 0' },
       {
         code: 'quota_exceeded',
-        message: 'the scope has started as many regenerations this minute as it may: 0',
+        message: 'the scope has started as many first renders this minute as it may: 0',
       },
       { code: 'quota_exceeded', message: 'the scope holds as many tags as it may: 0' },
     ]);
-  });
-});
-
-/** Pages of a hundred bytes each, a millisecond apart: made at runtime, or in a group of the build's. */
-async function madePages(sql: SqlStorage, scopeId: string, group: string | null, names: string[]) {
-  for (const [index, pathname] of names.entries()) {
-    const identity = await identifyEntry(scopeId, { kind: 'app-page', route: '/page', pathname });
-    const generationId = `generation-of-${pathname}`;
-    const now = NOW + index;
-    insertEntry(sql, { identity, groupInstanceId: group, revision: 2, now });
-    insertGeneration(sql, {
-      generationId,
-      entryId: identity.entryId,
-      seq: 1,
-      source: 'runtime',
-      attemptId: null,
-      cacheTimestamp: now,
-      producedAt: now,
-      policy: policyFromBuild({ initialRevalidate: 1 }),
-      status: 200,
-      headers: {},
-      tags: [],
-      dependencyCoverage: 'complete',
-      dependencyRevision: 2,
-      publishedRevision: 2,
-      condemned: null,
-      bodyBytes: 100,
-      producer: null,
-      outputs: [],
-      committedAt: now,
-    });
-    publishEntry(sql, { entryId: identity.entryId, generationId, seq: 1, revision: 2, now });
-  }
-}
-
-function standingPages(sql: SqlStorage) {
-  return Array.from(
-    sql.exec<{ pathname: string }>(
-      `SELECT pathname FROM entries WHERE publication = 'published' ORDER BY pathname`,
-    ),
-    (row) => row.pathname,
-  );
-}
-
-/** A run of retention in a scope of five pages that holds `held` bytes, past 350 down to 300. */
-async function makeRoom(held: number, prepare?: (sql: SqlStorage) => void) {
-  const { stub, scopeId } = await scopeForTest();
-  return runInDurableObject(stub, async (_instance, state) => {
-    const { sql } = state.storage;
-    const keptBodyBytes = { most: 350, after: 300 };
-    await madePages(sql, scopeId, '1', ['/built', '/built-too']);
-    await madePages(sql, scopeId, null, ['/first', '/second', '/third']);
-    sql.exec(`UPDATE scope SET body_bytes = ?`, held);
-    prepare?.(sql);
-    const { plan } = expirePage(
-      { sql, limits: { ...LIMITS, keptBodyBytes }, now: NOW, history: NO_HISTORY },
-      state.storage,
-    );
-    return { madeRoom: plan.madeRoom, pages: standingPages(sql) };
-  });
-}
-
-/** A render of the oldest page is under way. */
-function leaseFirst(sql: SqlStorage): void {
-  sql.exec(
-    `INSERT INTO attempts (attempt_id, entry_id, reason, status, fencing_token,
-     dependency_revision, lease_expires_at, started_at)
-     SELECT 'under-way', entry_id, 'stale', 'leased', 1, 2, ?, ? FROM entries
-     WHERE pathname = '/first'`,
-    NOW + 60_000,
-    NOW,
-  );
-}
-
-describe('retention where the host keeps to a size', () => {
-  it('lets go of the oldest entries made at runtime, and of no more than it has to', async () => {
-    await expect(makeRoom(350)).resolves.toStrictEqual({
-      madeRoom: false,
-      pages: ['/built', '/built-too', '/first', '/second', '/third'],
-    });
-    await expect(makeRoom(500)).resolves.toStrictEqual({
-      madeRoom: true,
-      pages: ['/built', '/built-too', '/third'],
-    });
-  });
-
-  it('keeps an entry the build left an output for, which would answer in its place', async () => {
-    await expect(makeRoom(5000)).resolves.toMatchObject({ pages: ['/built', '/built-too'] });
-  });
-
-  it('leaves an entry that is being rendered', async () => {
-    await expect(makeRoom(400, leaseFirst)).resolves.toMatchObject({
-      pages: ['/built', '/built-too', '/first', '/third'],
-    });
   });
 });
 
@@ -436,7 +295,7 @@ const CUTOFF = NOW - LIMITS.retainHistoryUnrecordedMs;
 
 async function attemptHistory(sql: SqlStorage, scopeId: string, count: number) {
   const identity = await identifyEntry(scopeId, { kind: 'data:fetch', key: 'attempt-key' });
-  insertEntry(sql, { identity, groupInstanceId: null, revision: 2, now: NOW });
+  insertEntry(sql, { identity, seed: null, revision: 2, now: NOW });
   const add = (id: string, status: string, finished: number | null): void => {
     sql.exec(
       `INSERT INTO attempts (attempt_id, entry_id, reason, status, fencing_token,

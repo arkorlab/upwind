@@ -1,13 +1,19 @@
 # @stayingupwind/auth
 
-[Better Auth](https://better-auth.com), with nothing to configure.
+[Better Auth](https://better-auth.com) for your Next.js app on [Upwind](https://upwind.surf), with nothing
+to configure.
 
 ```ts
 // auth.ts, beside your app
 import { defineAuth } from '@stayingupwind/auth';
 
 export const auth = defineAuth({
-  socialProviders: { github: {} },
+  socialProviders: {
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID ?? '',
+      clientSecret: process.env.GITHUB_CLIENT_SECRET ?? '',
+    },
+  },
 });
 ```
 
@@ -17,6 +23,7 @@ upwind dev
 
 That is a working sign-in. No client id, no client secret, no `AUTH_SECRET`, no database, and no
 route to mount — press your sign-in button and you are signed in.
+[Sign-in, from the first page to production](https://upwind.surf/docs/storage/auth)
 
 ## What it fills in
 
@@ -40,6 +47,11 @@ does not reach GitHub. It reaches a page upwind serves:
 `upwind dev` binds to `127.0.0.1` by default. An explicit non-loopback or wildcard `--hostname`
 disables this identity issuer, including for local visitors; configure a real provider and signing
 key for remote development. A server started outside `upwind dev` does not enable the issuer.
+
+A tunnel or a forwarded port brings visitors from elsewhere to a loopback address too, so the page
+also asks what each request is for. It answers one for `localhost`, a name under it, a loopback
+address or the `--hostname` you gave, in `Host` and in any `X-Forwarded-Host`. Any other is a `404`,
+with the name in the log of `upwind dev`.
 
 > **upwind is standing in for GitHub**
 > This is not GitHub. Nothing here reaches it, and no account of yours is involved.
@@ -100,12 +112,22 @@ Better Auth's CLI.
 
 Your own tests need none: a run with `NODE_ENV=test` signs with a random key of its own.
 
-## The rate limit
+## In production
 
-In production, Better Auth limits how often one visitor may ask, sign-ins above all. It counts by the
-address in `x-forwarded-for`, which upwind writes itself and no request can claim. On the Node.js
-server behind a proxy there is no such address, and all visitors share one count until you name the
-header your proxy writes in `advanced.ipAddress.ipAddressHeaders`.
+Better Auth keeps some of its rules for production, and a deployment has them all: a limit on how
+often one visitor may ask, `Secure` cookies, and no default key, at whatever `basePath`. It reads
+`NODE_ENV` for that as it is evaluated, and the Function has set it by then.
+
+The limit goes by the visitor's address in `x-forwarded-for`, which upwind writes itself and no
+request can claim. On the Node.js server behind a proxy there is no such address, and all visitors
+share one count until you name the header your proxy writes in `advanced.ipAddress.ipAddressHeaders`.
+
+It counts in memory, so each copy of a Function has a count of its own. For a single one, keep it in
+the database, which needs a `rateLimit` table beside the others:
+
+```ts
+export const auth = defineAuth({ rateLimit: { storage: 'database' } });
+```
 
 ## The route
 
@@ -115,8 +137,9 @@ header your proxy writes in `advanced.ipAddress.ipAddressHeaders`.
 app/%5F%5Fupwind/auth/[...all]/route.ts
 ```
 
-It hands `auth.ts` to `@stayingupwind/auth/next` and answers every method Better Auth's plugins use, and
-it is yours: commit it, edit it, or delete `auth.ts` and it goes too. Once you have changed it, upwind never touches it again.
+It hands `auth.ts` to `@stayingupwind/auth/next` and answers every method Better Auth's plugins use,
+and it is yours: commit it, edit it, or delete `auth.ts` and it goes too. Once you have changed it,
+upwind never touches it again.
 (The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
 routable.)
 
@@ -193,15 +216,14 @@ The auth route is an ordinary Next.js route handler, so it is evaluated by the f
 reaches `/__upwind/auth` and by no other. A request that never touches authentication never
 evaluates Better Auth.
 
-The Function's script does grow: Better Auth and its dependencies added about **1.7 MB** to the app
-Function in a minimal project. That is download and parse, not evaluation — the same trade upwind
-already makes for `next/og`.
+The Function's script does grow: Better Auth 1.7.32 and its dependencies add 1.1 MB to the app
+Function of a new app. That is download and parse, not evaluation.
 
 ## Requirements
 
-Next.js 16.2 or later, App Router, and `better-auth` 1.7.16 or later installed in your project — it is
-a peer dependency, so you keep one copy and upwind uses yours. 1.7.16 is the first version with the
-fixes of Better Auth's [security release of November 3, 2026](https://better-auth.com/blog/security-release-2026-11-03).
+Next.js 16.2 or later, App Router, and `better-auth` 1.7.16 or later installed in your project — it
+is a peer dependency, so you keep one copy and upwind uses yours. The 1.7 releases before it have
+[known vulnerabilities](https://better-auth.com/blog/security-release-2026-11-03).
 
 ## Licence
 

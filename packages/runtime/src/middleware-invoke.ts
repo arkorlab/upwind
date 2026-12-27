@@ -18,7 +18,7 @@ import {
 import { dataPageUrl, isDataRequest } from './data-locale.ts';
 import { keepNonce } from './document-mark.ts';
 import { middlewareHandler } from './entries.ts';
-import { hasBody } from './incoming.ts';
+import { dropRouteParameterKeys, hasBody } from './incoming.ts';
 import { claimedAhead, type RoutedWith } from './redirects-ahead.ts';
 import { withHeadersChanged } from './reframe.ts';
 import type { MiddlewareAsk } from './router-ask.ts';
@@ -354,6 +354,11 @@ export function middlewareInvoker(
       return { rewrite: new URL(ANSWERED) };
     }
     if (result.rewrite !== undefined) {
+      if (result.rewrite.origin === ctx.url.origin) {
+        // None of a route's parameters, as none is left in the URL the edge sends a request its own
+        // middleware rewrote on by.
+        dropRouteParameterKeys(result.rewrite);
+      }
       result.rewrite = ask?.rewritten(result.rewrite) ?? result.rewrite;
     }
     keepDecision(trace, result, response.status);

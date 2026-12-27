@@ -23,7 +23,7 @@ import {
 } from './plan.ts';
 import type { ProjectConfig, ProjectSplit } from './project-config.ts';
 import { codeModules } from './source-maps.ts';
-import { tracedFiles } from './traced-files.ts';
+import { type Build, filesReadBy } from './stray-declarations.ts';
 
 /**
  * Splitting an application's routes across app Functions: when to, on what budgets, and what each
@@ -188,7 +188,7 @@ export interface BasePart {
 }
 
 /** What the planner is handed, beyond the routes and the budgets. */
-export interface SplitInput {
+export interface SplitInput extends Build {
   readonly routes: readonly RouteCode[];
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -204,9 +204,6 @@ export interface SplitInput {
   readonly every: ReadonlySet<string>;
   /** What every Function carries besides its routes. */
   readonly base: readonly BasePart[];
-  readonly projectDir: string;
-  readonly repoRoot?: string | undefined;
-  readonly distDir: string;
   readonly budget: PlanBudget;
   readonly reservedFunctions?: number | undefined;
 }
@@ -231,8 +228,9 @@ interface Weights {
   readonly blobsOf: ReadonlyMap<string, readonly string[]>;
   readonly manifests: ReadonlyMap<string, string>;
   /**
-   * The ES modules the one Function carried, by name and size: among them each package the chunks
-   * linked from `.next/node_modules` (`linked-externals.ts`), under the name a chunk imports it by.
+   * The ES modules and the WebAssembly the one Function carried, by name and size: among them each
+   * package the chunks linked from `.next/node_modules` (`linked-externals.ts`), under the name a
+   * chunk imports it by.
    */
   readonly modules: ReadonlyMap<string, number>;
   /** The linked packages each server chunk imports, as read so far. */
@@ -299,7 +297,7 @@ function weightsOf(input: SplitInput): Weights {
   }
   const modules = new Map(
     input.single.spec.modules
-      .filter((module) => module.type === 'esm')
+      .filter((module) => module.type === 'esm' || module.type === 'wasm')
       .map((module) => [module.name, module.blob.byteLength]),
   );
   return { code, items, blobsOf, manifests, modules, linkedIn: new Map() };
@@ -363,8 +361,8 @@ function wasmOf(route: RouteCode): string[] {
 /**
  * The pieces one route needs, by the name the planner weighs them under: the code its trace reaches
  * (`c:` in `app.cjs`, `e:` in `edge.cjs`), the linked packages that code imports (`l:`), its
- * WebAssembly (`w:`), the files it reads (`f:`), its own manifests (`m:`) and the blobs its
- * prerenders name (`b:`).
+ * WebAssembly (`w:`), that code's own included, the files it reads (`f:`), its own manifests (`m:`)
+ * and the blobs its prerenders name (`b:`).
  */
 async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): Promise<string[]> {
   const pieces: string[] = [];
@@ -390,18 +388,20 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
       weights.items.set(key, { bytes, code: true });
     }
   }
-  for (const file of wasmOf(route)) {
-    const name = `w:${path.resolve(file)}`;
-    pieces.push(name);
-    weights.items.set(name, { bytes: await sizeOf(file), code: true });
-  }
-  const read = tracedFiles(
-    [{ assets: route.assets }],
-    input.projectDir,
-    input.distDir,
-    input.repoRoot,
+  // One module, whether a route has the file of it or has it in its code, and none where nothing
+  // reads the file: a trace names more WebAssembly than the Function carries (`WasmCollector`).
+  const reached = new Set(
+    [...files.app, ...files.edge, ...wasmOf(route)].map((file) => path.resolve(file)),
   );
-  for (const file of read) {
+  for (const { file, module } of input.single.wasm) {
+    const bytes = weights.modules.get(module);
+    if (bytes !== undefined && reached.has(path.resolve(file))) {
+      pieces.push(`w:${module}`);
+      weights.items.set(`w:${module}`, { bytes, code: true });
+    }
+  }
+  const read = filesReadBy([{ assets: route.assets }], input);
+  for (const file of read.files) {
     const name = `f:${file.name}`;
     pieces.push(name);
     weights.items.set(name, { bytes: await sizeOf(file.filePath), code: false });

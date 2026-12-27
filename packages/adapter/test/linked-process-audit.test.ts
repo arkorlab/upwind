@@ -17,6 +17,7 @@ import {
   type LinkedExternals,
   linkedModuleName,
 } from '../src/linked-externals.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 function bundle(externals: readonly string[]): BundleDependencies {
   return {
@@ -78,6 +79,7 @@ async function linkedPackage(
     workDir: path.join(dir, 'work'),
     kind: 'app',
     ids: [linkedId],
+    wasm: new WasmCollector(),
   });
   if (linked === undefined) {
     throw new Error('expected linked modules');
@@ -167,8 +169,8 @@ describe('linked ES module process import audit', () => {
 
   it('still refuses other disallowed built-ins in linked ES modules', () => {
     expect(() => {
-      auditFunction('app', { app: '', linked: '' }, dependencies([], { linked: ['node:v8'] }));
-    }).toThrow('node:v8 is imported but not known to be provided');
+      auditFunction('app', { app: '', linked: '' }, dependencies([], { linked: ['node:repl'] }));
+    }).toThrow('node:repl is imported but not known to be provided');
   });
 
   it('loads linked ESM imports of CJS dependencies requiring process in workerd', async () => {

@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import {
   type DeploymentBundle,
   documentPrerenders,
+  type Entrypoint,
   type EntrypointKind,
   type ManifestHead,
   type PackedPrerenders,
@@ -16,7 +17,6 @@ import {
   terminalShellPathname,
   unpackPrerenders,
 } from '@stayingupwind/core/bundle';
-import { normalizeRoutePathname } from '@stayingupwind/core/cache';
 import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest';
 import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
@@ -34,8 +34,7 @@ const BUNDLE_ROOT =
 const RUNTIME_MANIFEST = 'runtime.json';
 /**
  * The group `next build` captures the locale with in a dynamic route of an application with `i18n`.
- * No parameter's name begins it or begins with it (`nxtP…`, `nxtI…`), so it keeps its own, which
- * says of a match that the path was behind a locale (`readBack`, in `locale-names.ts`).
+ * No parameter's name begins it or begins with it (`nxtP…`, `nxtI…`), so it keeps its own.
  */
 export const LOCALE_GROUP = 'nextLocale';
 const NAMED_GROUP = /\(\?<([A-Za-z_$][\w$]*)>/gu;
@@ -56,7 +55,9 @@ const BLOB_MEMO_BYTES = BLOB_MEMO_MIB * MIB;
 
 /**
  * The runtime manifest: the deployment bundle minus the parts only the platform needs. Its
- * `staticFiles` are the few shipped with the Function (documents and `public/`), not `_next/static`.
+ * `staticFiles` are the few the Function answers itself: the ones shipped with it (documents, and
+ * what is small of `public/`), and the ones a rewrite of the build's may land on, which it reads
+ * from its host (`staticFileResponse`).
  */
 type RuntimeManifest = Omit<DeploymentBundle, 'functions' | 'projectDir' | 'generatedAt'>;
 
@@ -109,7 +110,8 @@ export interface Store {
   readonly slashSpellings: ReadonlyMap<string, string>;
   /**
    * The dynamic routes as the router is handed them (`routerDynamicRoutes`): in an application with
-   * `i18n`, for a path the router itself put a locale in front of (`locale-names.ts`).
+   * `i18n`, for a path the router itself put a locale in front of (`handedToRouter`, in
+   * `locale-routes.ts`).
    */
   readonly dynamicRoutes: readonly Route[];
   /**
@@ -498,15 +500,6 @@ export function findShell(store: Store, route: string, pathname: string): Preren
 }
 
 /**
- * The group of the output the build left for the entry at `pathname`, where it left one to answer
- * with: an entry is named by a request's pathname, slash and all, and the build's output without.
- */
-export function builtGroupOf(store: Store, pathname: string): string | undefined {
-  const built = store.prerendersByPathname.get(normalizeRoutePathname(pathname));
-  return built?.body === undefined ? undefined : String(built.groupId);
-}
-
-/**
  * The entry a member of a route that blocks is kept under, from the class it is a member of
  * (`shell`, the route's own entry or a class narrower than it, which carries no shell):
  * `/de/fr/posts/[id]` for `/de/fr/posts/1` of `/[lang]/[region]/posts/[id]`, where the build keys
@@ -598,9 +591,15 @@ export function entrypointKindOf(store: Store, route: string): EntrypointKind | 
 }
 
 /**
- * The kind of entrypoint that answers a route: its own, or, for a member of a route the build
- * closed — which resolves by its own name and names no entrypoint — the route it was built from.
+ * The entrypoint that answers a route: its own, or, for a member of a route the build closed — which
+ * resolves by its own name and names no entrypoint — that of the route it was built from.
  */
+export function answeringEntrypoint(store: Store, route: string): Entrypoint | undefined {
+  const built = store.prerendersByPathname.get(route)?.route ?? route;
+  return store.manifest.entrypoints.find((entry) => entry.pathname === built);
+}
+
+/** The kind of entrypoint that answers a route (`answeringEntrypoint`). */
 export function answeringKind(store: Store, route: string): EntrypointKind | undefined {
-  return entrypointKindOf(store, store.prerendersByPathname.get(route)?.route ?? route);
+  return answeringEntrypoint(store, route)?.kind;
 }

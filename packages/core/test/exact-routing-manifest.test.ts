@@ -8,6 +8,7 @@ import {
   parseProjectManifest,
   serializeManifest,
 } from '../src/manifest/manifest.ts';
+import type { ProjectManifest } from '../src/manifest/schema.ts';
 import { compactManifestForStorage, fromStoredManifest } from '../src/manifest/stored.ts';
 
 const shared = [
@@ -77,6 +78,27 @@ describe('split exact path storage', () => {
         'app-2',
       );
     }
+  });
+
+  /**
+   * A Function whose router decodes a path answers the page by any path that decodes to its name; one
+   * whose router reads it as it is written answers none of them but that name, and is not named for
+   * another: whichever Function is asked says there is no such page.
+   */
+  it('names the Function of a page by every path its router finds the page by', () => {
+    const asWritten = { ...site(), routesAsWritten: true as const };
+    const named = (manifest: ProjectManifest, path: string): string | undefined =>
+      functionFor(manifest, new URL(path, 'https://example.test'), new Headers());
+
+    for (const path of ['/%6Fwner-only', '/%6fwner%2Donly']) {
+      expect(named(site(), path)).toBe('app-2');
+      expect(named(asWritten, path)).toBeUndefined();
+    }
+
+    expect([named(site(), '/owner-only'), named(asWritten, '/owner-only')]).toStrictEqual([
+      'app-2',
+      'app-2',
+    ]);
   });
 
   it('leaves disabled, disjoint and non-winning maps in their own format', () => {

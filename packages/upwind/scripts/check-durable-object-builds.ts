@@ -21,8 +21,6 @@ const CONDITIONAL_WORKER = 'worker.js';
 const CONDITIONAL_NODE = 'node.js';
 const UNEXPECTED_NODE_MARKER = 'node-branch-must-not-run';
 const NON_INTEGER_REVISION = 1.5;
-/** How often a class that reads the mode in three ways names it, with the statement that sets it. */
-const MODE_COUNT = 4;
 
 export async function checkDefinitionRevision(
   project: string,
@@ -177,11 +175,8 @@ export async function checkBuildResolution(
       options,
     );
     assert.ok(object);
-    // Every way the class reads it is replaced. What still names the variable is the Worker's first
-    // statement, which sets it to the same mode.
-    const count = (text: string): number => object.source.split(text).length - 1;
-    assert.equal(count(options.mode ?? 'production'), MODE_COUNT);
-    assert.equal(count('process.env.NODE_ENV'), 1);
+    assert.ok(object.source.includes(options.mode ?? 'production'));
+    assert.ok(!object.source.includes('process.env.NODE_ENV'));
   }
 }
 

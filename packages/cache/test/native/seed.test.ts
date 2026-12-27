@@ -7,6 +7,7 @@ import {
   buildGenerationIdFor,
   decodeGenerationPack,
   deriveEntry,
+  hostTagOf,
   IMPLICIT_TAG_PREFIX,
   MAX_TAGS_PER_ENTRY,
   policyFromBuild,
@@ -139,9 +140,11 @@ describe('seeding the native cache with a build', () => {
 
   it('takes in a page whose path is past 256 characters as Next.js encodes it, and invalidates it', async () => {
     const warned = warnings();
-    const long = await page(LONG_PATHNAME, ['posts', LONG_TAG]);
+    // As a build's seed and an invalidation of the runtime's name it (`hostTagOf`).
+    const named = await hostTagOf(LONG_TAG);
+    const long = await page(LONG_PATHNAME, ['posts', named]);
     const host = await open([long]);
-    const { revision } = await host.invalidate({ tags: [LONG_TAG], api: 'updateTag' });
+    const { revision } = await host.invalidate({ tags: [named], api: 'updateTag' });
 
     expect(LONG_TAG.length).toBeGreaterThan(256);
 

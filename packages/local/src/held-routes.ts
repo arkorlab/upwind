@@ -4,6 +4,7 @@ import {
   edgeServablePrerenders,
   functionOfPrerender,
   headerRulesOf,
+  matcherPathnames,
   placedRoutes,
   type Prerender,
   prerenderResponseHeaders,
@@ -24,6 +25,7 @@ import type {
 } from '@stayingupwind/core/manifest';
 import {
   allowRecoveryScript,
+  asksForNoLocale,
   routeFlagsOf,
   sandboxBlocksRecovery,
 } from '@stayingupwind/core/request';
@@ -229,8 +231,13 @@ function middlewareCoversRoute(stack: CheckedStack, pathname: string): boolean {
   }
   // Compiled by Next.js for its own router, without the unicode flag, and matched as it matches them.
   const flags = routeFlagsOf(stack.bundle);
-  // eslint-disable-next-line security/detect-non-literal-regexp
-  return matchers.some((matcher) => new RegExp(matcher.sourceRegex, flags).test(pathname));
+  const asked = matcherPathnames(stack.bundle, pathname);
+  return matchers.some((matcher) => {
+    const paths = asksForNoLocale(matcher) ? asked.ofNoLocale : asked.routed;
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    const pattern = new RegExp(matcher.sourceRegex, flags);
+    return paths.some((path) => pattern.test(path));
+  });
 }
 
 /** The policies a hint answers to (`withoutForbidden`), by the lowercase names they go by. */

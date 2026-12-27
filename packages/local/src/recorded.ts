@@ -52,6 +52,7 @@ export interface ServedGeneration {
 
 /** What the edge's account says after a route's name of the generation it served it from. */
 const GENERATION_SUFFIX = /^;cache=[^;]*;seq=(\d+)(;member=1)?$/u;
+const CONTENT_TYPE_HEADER = 'content-type';
 /** What the edge says of a document it composed whole, with nothing for a resume to complete. */
 const WHOLE = 'cont=none';
 
@@ -118,7 +119,8 @@ export interface Application {
    * what a shell goes out with, and the rules over it (`replayedDocumentHeaders`), then the
    * middleware's as the edge merges them (`mergeScopedMiddlewareHeaders`) — each cookie scoped as
    * the edge scopes it (`cookieScopeOf`), and none of the edge's own headers, nor a lifetime for
-   * shared caches, which the edge takes off a document whoever rendered it.
+   * shared caches, which the edge takes off a document whoever rendered it. Its type is a rule's of
+   * `next.config`, or none, and then the shell's.
    */
   laid(recorded: Readonly<Record<string, string>>): Headers;
 }
@@ -155,9 +157,11 @@ export function applicationOf(
     },
     laid: (recorded) => {
       const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
+      headers.delete(CONTENT_TYPE_HEADER);
       // The rules' `Link` ahead of the page's, and the middleware's in place of a rule's, as the edge
       // lays them on a document it composes, and on the Function's (`layAfterMiddleware`).
       const links = documentLinksOf(stack.manifest, rules, decided);
+      // One that Node.js takes for no header's value, and the edge may, is not judged.
       layDocumentRules(headers, configured, scope, links.rule);
       if (decided?.kind === 'continue') {
         const added = decided.responseHeaders;
@@ -176,7 +180,7 @@ export function applicationOf(
 const DOCUMENT_JUDGED_APART: ReadonlySet<string> = new Set([
   'cache-control',
   'content-encoding',
-  'content-type',
+  CONTENT_TYPE_HEADER,
   EDGE_HEADER,
   EDGE_VALIDATED_HEADER,
   'set-cookie',

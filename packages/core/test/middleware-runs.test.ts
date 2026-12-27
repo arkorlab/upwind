@@ -62,6 +62,16 @@ describe('whether a middleware runs in an application with i18n', () => {
     expect(runs(japanese, '/members.txt', { host: 'example.jp' })).toBe(true);
   });
 
+  it('is asked of a page’s data that names no locale as of the page behind the default one', () => {
+    const ROOT = String.raw`${LOCALIZED}(\.json)?[\/#\?]?$`;
+    const root = guarding(ROOT, { pagesDataPrefix: '/_next/data/b' });
+
+    expect(runs(root, '/_next/data/b/index.json')).toBe(true);
+    expect(runs(root, '/_next/data/b/ja.json')).toBe(true);
+    expect(runs(root, '/_next/data/b/dashboard.json')).toBe(false);
+    expect(runs(root, '/_next/data/b/ja/dashboard.json')).toBe(false);
+  });
+
   it('judges the conditions of a matcher on the request as it came', () => {
     const matching = guarding(MEMBERS, {
       middleware: {
@@ -78,6 +88,54 @@ describe('whether a middleware runs in an application with i18n', () => {
     expect(runs(matching, '/members.txt?v=2')).toBe(true);
     expect(runs(matching, '/members.txt')).toBe(false);
     expect(runs(matching, '/members.txt?v=2', { headers: { cookie: 'session=1' } })).toBe(false);
+  });
+});
+
+/**
+ * `{ source: '/api/:path*', locale: false }` is what Next.js's documentation shows for it. Its server
+ * has the default locale in front of the path by then, and never runs that one; what it guarded was
+ * guarded on every version before.
+ */
+describe('whether a middleware runs by a matcher that names no locale', () => {
+  const REST = String.raw`(?:\/((?:[^\/#\?]+?)(?:\/(?:[^\/#\?]+?))*))?(\.json)?[\/#\?]?$`;
+  const DATA = String.raw`^(?:\/(_next\/data\/[^/]{1,}))?`;
+
+  it('is asked of the path as it came, and of it behind the default locale', () => {
+    const api = guarding(String.raw`${DATA}\/api${REST}`);
+    const english = guarding(String.raw`${DATA}\/en\/dashboard${REST}`);
+
+    expect(runs(api, '/api/items/1')).toBe(true);
+    expect(runs(api, '/api')).toBe(true);
+    expect(runs(api, '/en/api/items/1')).toBe(false);
+    expect(runs(api, '/items/1')).toBe(false);
+    expect(runs(english, '/dashboard')).toBe(true);
+    expect(runs(english, '/en/dashboard/a')).toBe(true);
+    expect(runs(english, '/ja/dashboard')).toBe(false);
+  });
+
+  it('is asked of a page’s data as it came', () => {
+    const plain = guarding(String.raw`${DATA}\/dashboard${REST}`, {
+      pagesDataPrefix: '/_next/data/b',
+    });
+
+    expect(runs(plain, '/_next/data/b/dashboard.json')).toBe(true);
+    expect(runs(plain, '/_next/data/b/about.json')).toBe(false);
+  });
+
+  it('is judged with its conditions', () => {
+    const sourceRegex = String.raw`${DATA}\/api${REST}`;
+    const matcher = { sourceRegex, has: [{ type: 'header' as const, key: 'authorization' }] };
+    const api = guarding(sourceRegex, { middleware: { matchers: [matcher] } });
+
+    expect(runs(api, '/api/items', { headers: { authorization: 'Bearer a' } })).toBe(true);
+    expect(runs(api, '/api/items')).toBe(false);
+  });
+
+  it('asks no other of the path as it came, whose first segment it took for a locale', () => {
+    const butApi = guarding(String.raw`${LOCALIZED}(?:\/((?!api).*))?(\.json)?[\/#\?]?$`);
+
+    expect(runs(butApi, '/api/keys')).toBe(false);
+    expect(runs(butApi, '/keys')).toBe(true);
   });
 });
 

@@ -114,8 +114,6 @@ interface RegenerationTarget extends StaticRouteParameters {
    * where it judged one (`supersededBy`); absent where it did not say.
    */
   readonly replaces?: string | null | undefined;
-  /** The group of the output the build left for the entry (`builtGroupOf`). */
-  readonly builtGroup?: string | undefined;
   /** Which generations are as good to the caller as one of its own (`madeSince`). */
   readonly since?: number | undefined;
 }

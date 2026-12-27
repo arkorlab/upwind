@@ -6,17 +6,11 @@ description: Sign users in with Better Auth and `@stayingupwind/auth` — an `au
 
 `@stayingupwind/auth` is [Better Auth](https://better-auth.com) with its setup done for you. You write one file, `auth.ts`, beside your app, and `upwind dev` serves a working sign-in: no client ID, no client secret, no `AUTH_SECRET`, no database to create and no route to mount. Until you have real OAuth credentials, Upwind stands in for the provider on your machine, so you can sign in as any address you type. Everything else is Better Auth exactly as its documentation describes it. This page covers setting it up, what is filled in for you and when, the stand-in, the database, and what to do before production.
 
-```ts title="auth.ts"
-import { defineAuth } from '@stayingupwind/auth';
-
-export const auth = defineAuth();
-```
-
 ## Before you begin
 
 - **Next.js 16.2 or later, with the App Router.** A project with only `pages/` gets no route written for it.
 - **Node.js 24.10 or later**, as for the rest of Upwind.
-- **`@stayingupwind/auth`, and `better-auth` 1.7.16 or later**, the first version with the fixes of its [security release of November 3, 2026](https://better-auth.com/blog/security-release-2026-11-03). `better-auth` is a peer dependency: you install it, and Upwind uses your copy. 0.8.1 and earlier also accept 1.7.0 to 1.7.15, which lack those fixes.
+- **`@stayingupwind/auth` and `better-auth` 1.7.16 or later.** `better-auth` is a peer dependency: you install it, and Upwind uses your copy. The 1.7 releases before it have [known vulnerabilities](https://better-auth.com/blog/security-release-2026-11-03). 0.9.0 accepts them; the next release does not.
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -56,7 +50,7 @@ Do not edit the generated route file, and do not add `AUTH_SECRET` or OAuth cred
 
    `defineAuth(options)` takes Better Auth's options and returns what `betterAuth(options)` returns, with the gaps filled (see [What is filled in](#what-is-filled-in)). Its types are your declaration's: `auth.api` and your plugins' endpoints are typed as you declared them.
 
-   :badge[Next release]{tone="next"} For those two variables, `github: {}` is enough: a provider declared without credentials gets the ones the environment has under its name. In 0.8.1 and earlier its type refuses that, and nothing reads the variables for you.
+   :badge[Next release]{tone="next"} For those two variables, `github: {}` is enough: a provider declared without credentials gets the ones the environment has under its name. In 0.9.0 and earlier its type refuses that, and nothing reads the variables for you.
 
 2. Start `upwind dev`
 
@@ -117,7 +111,7 @@ Do not edit the generated route file, and do not add `AUTH_SECRET` or OAuth cred
 
    The `<Suspense>` lets the rest of the page answer before the session is read. With [`cacheComponents`](/docs/deploy/cache-components), which a new Next.js 16.5 app has on, the build requires it, and `connection()` keeps the session out of every prerender.
 
-   :badge[Next release]{tone="next"} The first query creates the tables, from `auth.api` in a page as from the route (see [The database](#the-database)). In 0.8.1 and earlier, only a request to `/__upwind/auth` does. So in a new project, open `/__upwind/auth/get-session` once before the first page that calls `auth.api`: Better Auth keeps the schema mismatch it finds, and such a page answers `Database schema mismatch … Missing tables user, session, account, verification` until `upwind dev` restarts.
+   :badge[Next release]{tone="next"} The first query creates the tables, from `auth.api` in a page as from the route (see [The database](#the-database)). In 0.9.0 and earlier, only a request to `/__upwind/auth` does. So in a new project, open `/__upwind/auth/get-session` once before the first page that calls `auth.api`: Better Auth keeps the schema mismatch it finds, and such a page answers `Database schema mismatch … Missing tables user, session, account, verification` until `upwind dev` restarts.
 :::
 
 ## Check who is asking, where you write
@@ -184,8 +178,8 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 
 - **`%5F%5Fupwind`** is Next.js's own escape for `__upwind`: a folder whose name starts with `_` is private to Next.js and routes nothing.
 - **It is yours.** Commit it. Once you have edited it, Upwind does not touch it again. :badge[Next release]{tone="next"} A route from an earlier release that you have not edited is brought up to date. A JavaScript config gets `route.js`.
-- :badge[Next release]{tone="next"} **It builds with `cacheComponents`.** Up to 0.8.1 the file also has the line `export const dynamic = 'force-dynamic';`, and Next.js refuses to build it in such a project. Delete that line.
-- :badge[Next release]{tone="next"} **It serves every method.** Better Auth's own endpoints use `GET` and `POST`; plugins such as SCIM also use `PUT`, `PATCH` and `DELETE`. Up to 0.8.1 the file ends in `export const { GET, POST } = toNextHandler(config);`, and the other methods answer 405. Write its last two statements as above to serve them.
+- :badge[Next release]{tone="next"} **It builds with `cacheComponents`.** Up to 0.9.0 the file also has the line `export const dynamic = 'force-dynamic';`, and Next.js refuses to build it in such a project. Delete that line: every request still reaches the handler.
+- :badge[Next release]{tone="next"} **It serves every method.** Better Auth's own endpoints use `GET` and `POST`; plugins such as SCIM also use `PUT`, `PATCH` and `DELETE`. Up to 0.9.0 the file ends in `export const { GET, POST } = toNextHandler(config);`, and the other methods answer 405. Write its last two statements as above to serve them.
 - **It goes when the config goes.** Delete `auth.ts` and the next run removes the route — if you have not changed it.
 - **`toNextHandler(config)`** returns `{ GET, POST }`, one handler under both names. :badge[Next release]{tone="next"} It has `PUT`, `PATCH` and `DELETE` too. It takes the module's `auth` export, or its default, and answers:
 
@@ -196,7 +190,7 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 | A production run with no signing key          | `500`, in a text that names the variable to set (see [The signing key](#the-signing-key)).                                                          |
 | Otherwise                                     | Better Auth's own answer. In development, the tables are created first (see [The database](#the-database)).                                         |
 
-The route is evaluated by the first request to `/__upwind/auth` and by no other: a request that never touches authentication never loads Better Auth. It does add to the app Function's size — about 1.1 MB for Better Auth and its dependencies in a minimal 0.4.0 project with `better-auth` 1.7.29, and nearly as much again once a page imports `auth.ts` too — which is download and parse, not work at request time.
+The route is evaluated by the first request to `/__upwind/auth` and by no other: a request that never touches authentication never loads Better Auth. It does add to the app Function's size: 1.1 MB in a new app, for Better Auth 1.7.32 and its dependencies, and 0.85 MB more once a page imports `auth.ts` too. That is download and parse, not work at request time.
 
 A project with only `pages/` gets a warning instead: ``upwind: <path to auth.ts> is an auth config, but this project has no `app` directory — mount it yourself, …``. An `auth.ts` in the other root (the project root when `app` is under `src/`, or the reverse) is read by nothing, and `upwind dev` says so.
 
@@ -226,7 +220,7 @@ export const authClient = createAuthClient({ basePath: '/api/auth' });
 
 :badge[Next release]{tone="next"} **Under a Next.js `basePath`**, say `/docs`, there is nothing to set: auth is served at `/docs/__upwind/auth`, the client asks there, and a provider sends the browser back there. To mount it yourself, name the whole path on both halves, `basePath: '/docs/api/auth'`, and leave the route file in `app/api/auth/`.
 
-In 0.8.1 and earlier, a provider sends the browser back to a path without `/docs`. There, mount it yourself with the whole path, and have your route put `/docs` back in front of the path in `request.url` before it hands the request to `auth.handler`, which otherwise answers 404.
+In 0.9.0 and earlier, a provider sends the browser back to a path without `/docs`. There, mount it yourself with the whole path, and have your route put `/docs` back in front of the path in `request.url` before it hands the request to `auth.handler`, which otherwise answers 404.
 
 To use Better Auth's client directly, take the path from the package, with your Next.js `basePath` in front of it if you have one:
 
@@ -264,7 +258,7 @@ It also adds two plugins, after yours: the stand-in provider when it is in use, 
 - **On Workers, each isolate counts for itself**, because the counts are in memory. `rateLimit: { storage: 'database' }` keeps one count for all of them, in a table named `rateLimit`, and reads and writes the database on every auth request.
 - **Behind a proxy on the Node.js server** there is no address, and all visitors share one count until you [name the header your proxy writes](/docs/deploy/node#the-visitors-address).
 
-In 0.8.1 and earlier, a deployment on Cloudflare has no limit unless you set `rateLimit: { enabled: true }`.
+In 0.9.0 and earlier, a deployment on Cloudflare has no limit unless you set `rateLimit: { enabled: true }`.
 
 ## The stand-in provider
 
@@ -307,12 +301,14 @@ A signing key turns it off because it means you have decided how authentication 
 
 `upwind dev` binds `127.0.0.1` by default, and an explicit non-loopback or wildcard `--hostname` turns the stand-in off, for local visitors too; a server started outside `upwind dev` never has it.
 
+:badge[Next release]{tone="next"} A tunnel or a forwarded port brings visitors from elsewhere to a loopback address too. So the page answers a request for this machine alone: one that names `localhost`, a name under it, a loopback address or the `--hostname` you gave, both in `Host` and in any `X-Forwarded-Host`. Under another name it is a `404`, and `upwind dev` logs the name. To sign in from there, set real credentials and a signing key. Set them before you open a raw TCP tunnel, too: a client behind one can write any `Host` it likes.
+
 ## The database
 
 By default, users, sessions and accounts are stored in the project's D1 database — the one `@stayingupwind/sdk/db` finds, under the same rule: exactly one must be published. Locally that is `UPWIND_D1`, which exists without setup. See [Database (D1)](/docs/storage/database).
 
 - **In development, the tables are created for you**: Better Auth's migrations run against the project's database and create `user`, `session`, `account` and `verification`, with their indexes, and what your plugins need. This happens only in development, and only for the project's database.
-- :badge[Next release]{tone="next"} **The first query creates them**, wherever it comes from: the route, a handler you mounted yourself, or `auth.api` in a page, a Server Action or a proxy. In 0.8.1 and earlier, only a request to `/__upwind/auth` does. Open `/__upwind/auth/get-session` once before a page reads the session, and before you give auth a path of its own. Otherwise Better Auth finds no tables, keeps that finding, and answers `Database schema mismatch` until `upwind dev` restarts.
+- :badge[Next release]{tone="next"} **The first query creates them**, wherever it comes from: the route, a handler you mounted yourself, or `auth.api` in a page, a Server Action or a proxy. In 0.9.0 and earlier, only a request to `/__upwind/auth` does. Open `/__upwind/auth/get-session` once before a page reads the session, and before you give auth a path of its own. Otherwise Better Auth finds no tables, keeps that finding, and answers `Database schema mismatch` until `upwind dev` restarts.
 - **A `database` you set yourself is yours to migrate.** Upwind runs no DDL against a database a team may share.
 - **A deployed Function never migrates.** Create the tables in a deployed database yourself before people sign in: with Better Auth's own CLI, or by applying the same statements development produced (`select sql from sqlite_master where sql is not null` in the local database lists the tables and indexes; leave out `_cf_METADATA`, which is the local runtime's own) as in [Create your tables](/docs/storage/database#create-your-tables).
 - **Where no D1 database is published** — Vercel, a host without one, or the native Node.js target — set `database` yourself, as Better Auth's documentation describes.
@@ -332,6 +328,38 @@ By default, users, sessions and accounts are stored in the project's D1 database
 
    Create them in the deployed database (see [The database](#the-database)). Better Auth checks them on the first auth call of each isolate, which costs that call two round trips to D1. [Tables](/docs/reference/auth#tables) says how to leave the check out.
 :::
+
+### What production turns on
+
+:badge[Next release]{tone="next"} Better Auth keeps some of its rules for production. A deployment on Cloudflare has them all:
+
+- **A [limit](https://better-auth.com/docs/concepts/rate-limit) on how often one visitor may ask**: 100 requests in 10 seconds, and 3 to sign in, to sign up, or to change a password or an email address. Past it the answer is `429`, with the seconds to wait in `X-Retry-After`. Calls to `auth.api` from your own code are not counted. Visitors are told apart by the address that Cloudflare saw, so none can pass for another.
+- **`Secure` cookies**, with names that start with `__Secure-`, unless your base URL is an `http` one.
+- **No default key.** Without a signing key, a `basePath` of your own answers `500` too, with an empty body. The log names the variable to set.
+
+Better Auth counts in memory, so each copy of a Function that Cloudflare runs has a count of its own. For a single count, keep it in the database. It needs one more table there, `rateLimit`, made in the same way as [the others](#the-database):
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  rateLimit: { storage: 'database' },
+});
+```
+
+In 0.9.0 a deployment on Cloudflare has none of the three. **The first deploy with them signs everyone out once**, because the session cookie gets a new name, unless the project already sets an `https` base URL (`baseURL`, or `BETTER_AUTH_URL` in the environment). To keep the old name and the sessions, turn the prefix off and keep `Secure`:
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { useSecureCookies: false, defaultCookieAttributes: { secure: true } },
+});
+```
+
+`upwind preview` runs as production too. It has no visitor's address, so all requests there share one count. Some versions of Safari keep no `Secure` cookie from `http://localhost`: put `BETTER_AUTH_URL=http://localhost:3000`, with the preview's own port, in its `--env-file`, and the cookies are ordinary ones.
+
+The native Node.js server ran as production before, and has no visitor's address either until your proxy names it. See [Behind a reverse proxy](/docs/deploy/node#behind-a-reverse-proxy).
 
 ### With `upwind deploy`
 
@@ -357,26 +385,28 @@ A deploy of a project with an auth config and no signing key among its secrets w
 | `@stayingupwind/auth/next`   | `toNextHandler(config)` → `{ GET, POST }`. :badge[Next release]{tone="next"} `PUT`, `PATCH` and `DELETE` too                                                                                                                                                                                                                             |
 | `@stayingupwind/auth/client` | `createAuthClient(options?)`; `UPWIND_AUTH_BASE_PATH` (`'/__upwind/auth'`); `DEV_PROVIDER_ID`                                                                                                                                                                                                                                            |
 
-Requirements: `better-auth` `>=1.7.16 <2` (`>=1.7.0 <2` up to 0.8.1) and `next` `>=16.2.0 <17` as peer dependencies, Node.js 24 or later. Full signatures are in the [auth reference](/docs/reference/auth).
+Requirements: `better-auth` 1.7.16 or later, below 2, and `next` `>=16.2.0 <17` as peer dependencies, Node.js 24 or later. Full signatures are in the [auth reference](/docs/reference/auth).
 
 ## Troubleshooting
 
 | You see                                                                                                          | Why                                                                                                                                 | Fix                                                                                                                                                                     |
 | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-in requests answer 404                                                                                      | The client calls `/api/auth` (Better Auth's default), or `basePath` was set and nothing mounts it.                                  | Use `createAuthClient` from `@stayingupwind/auth/client`; with your own `basePath`, mount it and pass it to the client.                                                 |
-| Signing in with a provider ends on a 404 under a Next.js `basePath`                                              | Up to 0.8.1, the address the provider sends the browser back to leaves the `basePath` out.                                          | Mount auth yourself, as in [Your own base path](#your-own-base-path). :badge[Next release]{tone="next"} The address has it.                                             |
-| Every auth request answers 404 with `trailingSlash: true`                                                        | Up to 0.8.1, Better Auth refuses the path Next.js redirects to, which ends in a slash.                                              | Set `advanced: { skipTrailingSlashes: true }` in `auth.ts`. :badge[Next release]{tone="next"} `defineAuth` sets it.                                                     |
+| Signing in with a provider ends on a 404 under a Next.js `basePath`                                              | Up to 0.9.0, the address the provider sends the browser back to leaves the `basePath` out.                                          | Mount auth yourself, as in [Your own base path](#your-own-base-path). :badge[Next release]{tone="next"} The address has it.                                             |
+| Every auth request answers 404 with `trailingSlash: true`                                                        | Up to 0.9.0, Better Auth refuses the path Next.js redirects to, which ends in a slash.                                              | Set `advanced: { skipTrailingSlashes: true }` in `auth.ts`. :badge[Next release]{tone="next"} `defineAuth` sets it.                                                     |
 | `500` `… exports no Better Auth instance …`                                                                      | `auth.ts` exports the instance under another name.                                                                                  | Export it as `auth`, or as the default.                                                                                                                                 |
 | `… production run with no signing key …`, or `… this run has no key to sign sessions with …`                     | No `AUTH_SECRET` or other key in the deployment.                                                                                    | Set one as a secret.                                                                                                                                                    |
-| ``Route segment config "dynamic" is not compatible with `nextConfig.cacheComponents` ``, for the generated route | Up to 0.8.1, the route sets `dynamic`.                                                                                              | Delete the line `export const dynamic = 'force-dynamic';` from it. :badge[Next release]{tone="next"} It is written without that line, and an unedited one is rewritten. |
-| `Module not found: Can't resolve '@stayingupwind/auth/next'` in an app that uses Auth.js                         | Up to 0.8.1, Upwind takes every `auth.ts` beside `app` for its own and writes a route for it.                                       | Move that file, to `lib/auth.ts` for example, and delete `app/%5F%5Fupwind`. :badge[Next release]{tone="next"} The config of another library is left alone.             |
+| ``Route segment config "dynamic" is not compatible with `nextConfig.cacheComponents` ``, for the generated route | Up to 0.9.0, the route sets `dynamic`.                                                                                              | Delete the line `export const dynamic = 'force-dynamic';` from it. :badge[Next release]{tone="next"} It is written without that line, and an unedited one is rewritten. |
+| `Module not found: Can't resolve '@stayingupwind/auth/next'` in an app that uses Auth.js                         | Up to 0.9.0, Upwind takes every `auth.ts` beside `app` for its own and writes a route for it.                                       | Move that file, to `lib/auth.ts` for example, and delete `app/%5F%5Fupwind`. :badge[Next release]{tone="next"} The config of another library is left alone.             |
 | The stand-in page appears when you expected GitHub                                                               | No credentials and no key in this run.                                                                                              | Set the provider's credentials, or a signing key.                                                                                                                       |
+| The stand-in page is a `404`, and `upwind dev` logs `upwind: the stand-in sign-in page answers only under …`     | The app was opened through a tunnel, a forwarded port or a proxy, under a name that is not this machine's.                          | Open it at `localhost`, or set real credentials and a signing key.                                                                                                      |
+| Sign-in answers `429`                                                                                            | Better Auth's limit, which a deployment and `upwind preview` have.                                                                  | Wait the seconds `X-Retry-After` says. For tests that sign in often, set `rateLimit: { enabled: false }` where they run.                                                |
 | GitHub answers instead of the stand-in, or sign-in fails with `OAuth provider requires clientId`                 | A key or a credential is set somewhere — an `AUTH_SECRET` in `.env`, say.                                                           | Remove it for local work, or register a real OAuth app.                                                                                                                 |
 | Everyone is signed out after a restart                                                                           | `.upwind/auth/secret` was deleted, or could not be written (`upwind: could not keep a development auth secret in …`).               | Keep `.upwind/` writable.                                                                                                                                               |
 | `` `db` found no storage published in this run, … `` from an auth request                                        | Under a plain `next dev`, or no D1 database where it runs.                                                                          | Use `upwind dev`; elsewhere set `database`.                                                                                                                             |
-| `Database schema mismatch` … `Missing tables user, session, account, verification`, in development               | Up to 0.8.1, only a request to `/__upwind/auth` creates the tables, and a page, or auth at a path of its own, was asked before one. | Without a `basePath` of yours, open `/__upwind/auth/get-session` once, then restart `upwind dev`. :badge[Next release]{tone="next"} The first query creates them.       |
+| `Database schema mismatch` … `Missing tables user, session, account, verification`, in development               | Up to 0.9.0, only a request to `/__upwind/auth` creates the tables, and a page, or auth at a path of its own, was asked before one. | Without a `basePath` of yours, open `/__upwind/auth/get-session` once, then restart `upwind dev`. :badge[Next release]{tone="next"} The first query creates them.       |
 | `Database schema mismatch` … `Missing tables`, or `no such table: user`, when deployed                           | The deployed database was never migrated.                                                                                           | Create the tables, as above.                                                                                                                                            |
-| `[BetterAuthError]: You are using the default secret …` printed by `upwind build`, which still succeeds          | Up to 0.8.1, `next build` evaluates the route in production mode with no signing key in its environment.                            | Nothing to fix for the build; the deployment needs `AUTH_SECRET` all the same. :badge[Next release]{tone="next"} The build does not print it.                           |
+| `[BetterAuthError]: You are using the default secret …` printed by `upwind build`, which still succeeds          | Up to 0.9.0, `next build` evaluates the route in production mode with no signing key in its environment.                            | Nothing to fix for the build; the deployment needs `AUTH_SECRET` all the same. :badge[Next release]{tone="next"} The build does not print it.                           |
 | `[Better Auth]: … Base URL is not set …` on every auth request                                                   | Better Auth's own warning: with no `baseURL`, it takes the origin from each request.                                                | Harmless locally. For a deployment, set `baseURL` or `BETTER_AUTH_URL` as Better Auth documents.                                                                        |
 
 ## Related

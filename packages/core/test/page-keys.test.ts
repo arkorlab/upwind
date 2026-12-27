@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { builtNameOf } from '../src/manifest/built-names.ts';
 import { routeRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
-import { pageKeyOf } from '../src/manifest/page-keys.ts';
+import { isOwnPage, matchedAlike, pageKeyOf } from '../src/manifest/page-keys.ts';
 
 /**
  * The path a request asks for a route by (`routeRequestPathOf`), as the edge finds the route: a
@@ -211,6 +211,8 @@ describe('the page a path names, of a deployment that reads it as written', () =
     ['/pricing', '/pricing'],
     ['/about%20us', '/about us'],
     ['/caf%C3%A9', '/café'],
+    // A URL keeps the hex of a link that was written with small letters.
+    ['/caf%c3%a9', '/café'],
     ['/a%2Fb', '/a%2Fb'],
   ])('finds the page of its own at %s', (path, page) => {
     expect(keyOf(path)).toBe(page);
@@ -218,7 +220,7 @@ describe('the page a path names, of a deployment that reads it as written', () =
 
   it.each([
     ['/%70ricing', 'a letter escaped'],
-    ['/caf%c3%a9', 'hex no URL writes'],
+    ['/c%61f%C3%A9', 'a letter escaped beside one past ASCII'],
     ['/a%252Fb', 'its escape escaped again'],
     ['/docs/a%2Fb', 'its slash escaped: a member of the route that matches it, and none was built'],
     ['/about%20us%2F', 'a slash of its own'],
@@ -233,6 +235,7 @@ describe('the page a path names, of a deployment that reads it as written', () =
     ['/blog/a%20b', '/blog/a b'],
     ['/blog/a%2fb', '/blog/a%2Fb'],
     ['/%E6%97%A5%E6%9C%AC/x%20%79', '/日本/x y'],
+    ['/%e6%97%a5%e6%9c%ac/x%20y', '/日本/x y'],
     ['/docs/%e6%97%a5%e6%9c%ac', '/docs/日本'],
   ])('finds the member at %s, by what its parameter decodes to', (path, member) => {
     expect(keyOf(path)).toBe(member);
@@ -240,7 +243,6 @@ describe('the page a path names, of a deployment that reads it as written', () =
 
   it.each([
     ['/%62log/hello', 'the route’s own segment is spelled otherwise'],
-    ['/%e6%97%a5%e6%9c%ac/x%20y', 'the route’s own segment is in hex no URL writes'],
     ['/blog%2Fhello', 'the slash the route writes is escaped'],
   ])('finds no member at %s: %s', (path) => {
     expect(keyOf(path)).toBeUndefined();
@@ -356,5 +358,31 @@ describe('the file a path names, of a deployment that reads it as written', () =
       staticFileKey({ staticFiles: manifest.staticFiles }, path),
       'and one a deployment that decodes it finds',
     ).toBe(decodeURIComponent(path));
+  });
+});
+
+/** What a request's gate is found by, where a path may be read as more than one page (`gateFor`). */
+describe('what the dynamic routes make of a path and of a page', () => {
+  const manifest = manifestOf(['/dashboard', '/docs/one'], ['/docs/fixed']);
+
+  it('tells a page of its own from a member, and one listed as such', () => {
+    expect(isOwnPage(manifest, '/dashboard')).toBe(true);
+    expect(isOwnPage(manifest, '/docs/one')).toBe(false);
+    expect(isOwnPage(manifest, '/docs/fixed')).toBe(true);
+  });
+
+  it('finds the same routes take both where only a value is escaped', () => {
+    const dynamicRoutes = [{ sourceRegex: '^/docs/([^/]+?)$' }, { sourceRegex: '^/(.+?)$' }];
+    const earlier = { dynamicRoutes };
+    const asWritten = { dynamicRoutes, routesAsWritten: true as const };
+
+    for (const build of [earlier, asWritten]) {
+      expect(matchedAlike(build, '/docs/%6Fne', '/docs/one')).toBe(true);
+      expect(matchedAlike(build, '/d%6Fcs/one', '/docs/one')).toBe(false);
+    }
+
+    expect(matchedAlike(earlier, '/DOCS/one', '/docs/one')).toBe(true);
+    expect(matchedAlike(asWritten, '/DOCS/one', '/docs/one')).toBe(false);
+    expect(matchedAlike({}, '/d%6Fcs/one', '/docs/one')).toBe(true);
   });
 });

@@ -44,6 +44,13 @@ export const UPWIND_AUTH_SECRET_ENV = 'UPWIND_AUTH_SECRET';
 export const UPWIND_AUTH_LOCAL_DEV_ENV = 'UPWIND_AUTH_LOCAL_DEV';
 
 /**
+ * The name the dev listener was asked for (`--hostname`), set beside the attestation above and only
+ * with it. A request says which name it came under, and the stand-in provider answers one that is
+ * this machine's own: a loopback address, `localhost`, or this one (`@stayingupwind/auth`).
+ */
+export const UPWIND_AUTH_LOCAL_HOST_ENV = 'UPWIND_AUTH_LOCAL_HOST';
+
+/**
  * The key Better Auth signs with when it is given none. Its source has it for anybody to read, so
  * what it signs proves nothing about who wrote it: to upwind it is no key.
  */

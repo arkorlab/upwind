@@ -7,6 +7,7 @@ import {
   isPageFile,
   memberValuesOf,
   readablePathOf,
+  readingsOfPath,
   requestPathOf,
   spellingReaching,
   spellingsOf,
@@ -413,5 +414,20 @@ describe('the values a page’s name was built from', () => {
 
   it('asks for values by a path that holds each segment whole', () => {
     expect(readablePathOf(['', 'docs', 'a/b%252F'])).toBe('/docs/a%2Fb%25252F');
+  });
+});
+
+describe('the names a path may be read as', () => {
+  it('is itself alone where nothing in it is escaped, with and without a slash at its end', () => {
+    expect(readingsOfPath('/docs')).toStrictEqual(['/docs']);
+    expect(readingsOfPath('/docs/')).toStrictEqual(['/docs/', '/docs']);
+    expect(readingsOfPath('/')).toStrictEqual(['/']);
+  });
+
+  it('is the path as written, decoded whole, and by the name a member is built under', () => {
+    expect(readingsOfPath('/a%2Fb%20c')).toStrictEqual(['/a%2Fb%20c', '/a/b c', '/a%2Fb c']);
+    // An escaped slash at its end may be read as the one a path may end in, and as a value's.
+    expect(readingsOfPath('/private%2F')).toStrictEqual(['/private%2F', '/private/', '/private']);
+    expect(readingsOfPath('/100%')).toStrictEqual(['/100%']);
   });
 });

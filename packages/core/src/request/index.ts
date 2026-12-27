@@ -43,7 +43,13 @@ export {
   unsharedUnlessPublic,
 } from './cache-control.ts';
 export { type PatternFlags, routeFlagsOf } from './compiled-patterns.ts';
-export { anyConditionHolds, ruleValuePattern, wholeValuePattern } from './conditions.ts';
+export {
+  anyConditionHolds,
+  conditionsHold,
+  ruleValuePattern,
+  wholeValuePattern,
+  withCookiesRead,
+} from './conditions.ts';
 export { type DocumentLoad, documentLoadOf } from './document-load.ts';
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
@@ -62,6 +68,7 @@ export {
   withoutPathPrefix,
   withPathPrefix,
 } from './locale-routing.ts';
+export { asksForNoLocale } from './matcher-locale.ts';
 export {
   type ByteRange,
   clientHolds,

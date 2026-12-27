@@ -2,6 +2,7 @@ import { writtenSeconds } from '@stayingupwind/core/cache';
 
 import { nowMs } from './clock.ts';
 import { requestContext } from './context.ts';
+import { hostTagsOf } from './host-tags.ts';
 import type { InvalidateOutcome, InvalidateRequest } from './host.ts';
 import * as ownMarks from './own-marks.ts';
 import type { CacheRuntime } from './runtime.ts';
@@ -24,20 +25,21 @@ export function windowOf(durations: Durations | undefined): number {
 }
 
 /**
- * Invalidate `tags` — at once, as `updateTag` and `revalidateTag` without a window do, or within the
- * window `durations` names — in force in this isolate before the host is asked
+ * Invalidate the tags `named` — at once, as `updateTag` and `revalidateTag` without a window do, or
+ * within the window `durations` names — in force in this isolate before the host is asked
  * (`TagState.applyLocal`), at the moment the request puts it in force at (`own-marks.ts`), which the
  * host is told (`InvalidateRequest.inForceAt`). What the host answers stands for the mark here once
  * it comes; a call it fails leaves the mark in force all the same, and fails.
  */
 export async function invalidate(
   runtime: CacheRuntime,
-  tags: readonly string[],
+  named: readonly string[],
   durations: Durations | undefined,
 ): Promise<void> {
-  if (tags.length === 0) {
+  if (named.length === 0) {
     return;
   }
+  const tags = hostTagsOf(named);
   const now = nowMs();
   const expire = windowOf(durations);
   // The moment the request puts it in force at: no earlier than what it stamped before, and before

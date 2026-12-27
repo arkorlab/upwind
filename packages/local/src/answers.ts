@@ -1,9 +1,8 @@
-import { type DeploymentBundle, localeRoutingOf } from '@stayingupwind/core/bundle';
 import { kvGenerationKey } from '@stayingupwind/core/cache';
 import { pageSlashOf, redirectedAhead } from '@stayingupwind/core/manifest';
 import {
   MIDDLEWARE_ONLY_HEADER,
-  type MiddlewareMatching,
+  middlewareMatchingOf,
   type MiddlewareResult,
   middlewareRuns,
   spelledRewrite,
@@ -238,15 +237,6 @@ export function unrunFailure(
   return covered && decided === undefined
     ? `the application's middleware covers it, and the edge ${done} without running the middleware`
     : undefined;
-}
-
-/** What the build itself says of whether its middleware runs for a request, as a deploy carries it. */
-export function middlewareMatchingOf(bundle: DeploymentBundle): MiddlewareMatching {
-  return {
-    localeRouting: localeRoutingOf(bundle),
-    middleware: bundle.middleware,
-    routesAsWritten: bundle.routesAsWritten === 1 ? true : undefined,
-  };
 }
 
 /**

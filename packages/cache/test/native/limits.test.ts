@@ -1,10 +1,12 @@
 import type * as fs from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { deriveEntry, policyFromBuild } from '@stayingupwind/core/cache';
+import { sha256Hex } from '@stayingupwind/core/artifact';
+import { buildGenerationIdFor, deriveEntry, policyFromBuild } from '@stayingupwind/core/cache';
+import type { SeedEntryInput } from '@stayingupwind/host/cache';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_CACHE_VARS } from '../../src/env.ts';
@@ -14,11 +16,13 @@ import { nativeLimits } from '../../src/native/limits.ts';
 const SCOPE = 'native-limits';
 const ROUTE = '/blog/[slug]';
 const SECOND_MS = 1000;
-/** Longer than the upkeep of a full cache waits, and far short of the minute it otherwise does. */
+/** Longer than a full cache waits to make room, and far short of the minute its upkeep does. */
 const SECONDS_MS = 3000;
 const MINUTE_MS = 60_000;
 /** The bytes of each page's document. */
 const PAGE_BYTES = 1000;
+/** What the build made each of its pages of. */
+const BUILT = new TextEncoder().encode('<p>build</p>');
 
 /** The disk under the cache, as large as a test says. */
 const disk = vi.hoisted(() => ({ blocks: 1, free: Infinity }));
@@ -33,13 +37,51 @@ function descriptorOf(pathname: string) {
   return { kind: 'app-page' as const, route: ROUTE, pathname };
 }
 
+/** A page of the build's, as each start of its server seeds the cache with it. */
+async function builtPage(pathname: string): Promise<SeedEntryInput> {
+  const descriptor = descriptorOf(pathname);
+  const { entryId } = await deriveEntry(SCOPE, descriptor);
+  const sha256 = await sha256Hex(BUILT);
+  return {
+    descriptor,
+    groupInstanceId: null,
+    generation: {
+      generationId: await buildGenerationIdFor(SCOPE, entryId),
+      cacheTimestamp: Date.now(),
+      producedAt: Date.now(),
+      policy: policyFromBuild({ initialRevalidate: 3600, initialExpiration: undefined }),
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      tags: [],
+      dependencyCoverage: 'complete',
+      outputs: [
+        {
+          representationKey: 'html',
+          pathname,
+          status: 200,
+          headers: {},
+          compute: 'static',
+          response: 'complete',
+          htmlSize: BUILT.byteLength,
+          artifacts: [
+            {
+              role: 'html',
+              sha256,
+              byteLength: BUILT.byteLength,
+              contentType: 'text/html',
+              encoding: 'identity',
+              storageRef: `build/${sha256}`,
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 /** Render and publish a page, as the first request for it does. */
-async function publish(host: NativeAuthority, pathname: string, builtGroup?: string) {
-  const lease = await host.startAttempt({
-    entry: descriptorOf(pathname),
-    reason: 'miss',
-    builtGroup,
-  });
+async function publish(host: NativeAuthority, pathname: string) {
+  const lease = await host.startAttempt({ entry: descriptorOf(pathname), reason: 'miss' });
   if (lease.kind !== 'leased') throw new Error(`${pathname} is rendered by another`);
   const { attemptId, fencingToken } = lease;
   const html = await host.uploadArtifact({
@@ -100,16 +142,29 @@ describe('the limits of a cache that is one server’s own', () => {
     return directory;
   }
 
-  async function open(directory: string): Promise<NativeAuthority> {
+  /** The server of a build that made `built`, started on `directory`. */
+  async function open(directory: string, built: readonly string[] = []): Promise<NativeAuthority> {
     await authority?.close();
-    authority = await NativeAuthority.open({ directory, scopeId: SCOPE, buildId: 'build-test' });
+    // This is a private temporary directory, never a request-controlled path.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    await writeFile(path.join(directory, await sha256Hex(BUILT)), BUILT);
+    const entries = await Promise.all(built.map((pathname) => builtPage(pathname)));
+    authority = await NativeAuthority.open({
+      directory,
+      scopeId: SCOPE,
+      buildId: 'build-test',
+      seed: { entries, blobsDirectory: directory },
+    });
     return authority;
   }
 
   /** The server started again once its retention is due. */
-  async function reopenLater(directory: string): Promise<NativeAuthority> {
+  async function reopenLater(
+    directory: string,
+    built: readonly string[] = [],
+  ): Promise<NativeAuthority> {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + MINUTE_MS });
-    return open(directory);
+    return open(directory, built);
   }
 
   /** Which of the pages the cache holds. */
@@ -151,17 +206,16 @@ describe('the limits of a cache that is one server’s own', () => {
 
   it('keep it to a share of the disk, past which the pages longest without a render go', async () => {
     const directory = await directoryOf();
-    const first = await open(directory);
-    const pages = ['/blog/built', '/blog/first', '/blog/second', '/blog/third'];
-    for (const pathname of pages) {
-      await publish(first, pathname, pathname === '/blog/built' ? '1' : undefined);
-    }
+    const built = ['/blog/built'];
+    const first = await open(directory, built);
+    const pages = [...built, '/blog/first', '/blog/second', '/blog/third'];
+    for (const pathname of pages) await publish(first, pathname);
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {
       // What is said is asserted below.
     });
     // A quarter of what is free or taken by the pages made at runtime: room for two and more.
     disk.free = PAGE_BYTES * 8;
-    const host = await reopenLater(directory);
+    const host = await reopenLater(directory, built);
 
     await vi.waitFor(async () => {
       await expect(heldOf(host, pages)).resolves.toStrictEqual([
@@ -172,65 +226,66 @@ describe('the limits of a cache that is one server’s own', () => {
     });
 
     expect(warned.mock.calls.flat()).toStrictEqual([
-      expect.stringContaining('"msg":"oldest entries let go of for room"'),
+      expect.stringContaining('"msg":"the scope is full"'),
     ]);
 
-    // It is rendered again for its next visitor, and kept.
+    // It is rendered again for its next visitor, and kept where there is room.
     disk.free = Infinity;
-    await publish(host, '/blog/first');
-
+    const roomy = await reopenLater(directory, built);
     await vi.waitFor(async () => {
-      await expect(heldOf(host, pages)).resolves.toStrictEqual(pages);
+      await publish(roomy, '/blog/first');
     });
+
+    await expect(heldOf(roomy, pages)).resolves.toStrictEqual(pages);
   });
 
-  it('count no later render of a page the build left, which stays, into that share', async () => {
+  it('count no later render of a page the build made, which stays, into that share', async () => {
     const directory = await directoryOf();
-    const first = await open(directory);
     const built = ['/blog/built-1', '/blog/built-2', '/blog/built-3', '/blog/built-4'];
-    const made = ['/blog/first', '/blog/second', '/blog/third'];
-    for (const pathname of built) await publish(first, pathname, '1');
-    for (const pathname of made) await publish(first, pathname);
+    const pages = [...built, '/blog/first', '/blog/second', '/blog/third'];
+    const first = await open(directory, built);
+    for (const pathname of pages) await publish(first, pathname);
     vi.spyOn(console, 'warn').mockImplementation(() => {
-      // That entries go for want of room is said in the test above.
+      // That the cache is full is said in the test above.
     });
     // A quarter of what is free or taken by the other pages: room for one and a half.
     disk.free = PAGE_BYTES * 3;
-    const host = await reopenLater(directory);
+    const host = await reopenLater(directory, built);
 
     await vi.waitFor(async () => {
-      await expect(heldOf(host, [...built, ...made])).resolves.toStrictEqual([
-        ...built,
-        '/blog/third',
-      ]);
+      await expect(heldOf(host, pages)).resolves.toStrictEqual([...built, '/blog/third']);
     });
   });
 
-  it('have the oldest go within seconds of passing it, not at the next upkeep', async () => {
+  it('make room for a page past it within seconds, not at the next upkeep', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.spyOn(console, 'warn').mockImplementation(() => {
-      // That entries go for want of room is said in the test above.
+      // That the cache is full is said in the test above.
     });
-    disk.free = PAGE_BYTES * 10;
+    disk.free = PAGE_BYTES * 8;
     const host = await open(await directoryOf());
     // The upkeep a server starts with finds nothing to do, and sets the timer of the next.
     await vi.advanceTimersByTimeAsync(SECOND_MS);
     await vi.waitFor(() => {
       expect(vi.getTimerCount()).toBe(1);
     });
-    const pages = ['/blog/first', '/blog/second', '/blog/third', '/blog/fourth'];
-    for (const pathname of pages) await publish(host, pathname);
+    await publish(host, '/blog/first');
+    await publish(host, '/blog/second');
+
+    await expect(publish(host, '/blog/third')).rejects.toThrow('as many bytes as it may: 2000');
 
     await vi.advanceTimersByTimeAsync(SECONDS_MS);
 
     await vi.waitFor(async () => {
-      await expect(heldOf(host, pages)).resolves.toStrictEqual(pages.slice(1));
+      await expect(heldOf(host, ['/blog/first', '/blog/second'])).resolves.toStrictEqual([
+        '/blog/second',
+      ]);
     });
   });
 
   it('have no share of a disk that does not say how large it is', () => {
     Object.assign(disk, { blocks: 0, free: 0 });
 
-    expect(nativeLimits('/cache', undefined).keptBodyBytes).toBeUndefined();
+    expect(nativeLimits('/cache', undefined).bodyBytesPerScope).toBe(Infinity);
   });
 });

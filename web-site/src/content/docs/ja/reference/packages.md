@@ -29,7 +29,7 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 ## バージョン
 
-すべてのパッケージのバージョンは **0.8.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
+すべてのパッケージのバージョンは **0.9.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
 
 非公開パッケージは初回公開の準備が整うまでリリース対象から外れます。
 
@@ -41,14 +41,14 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 CLI です。[CLI リファレンス](/docs/reference/cli)を参照してください。
 
-| 項目         | 値                                                                                                                                         |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 実行ファイル | `upwind` → `dist/cli.js`                                                                                                                   |
-| エクスポート | `./websocket-dev`, `./package.json`                                                                                                        |
-| コマンド     | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `migrate`（`init` でも可）, `telemetry`     |
-| 依存関係     | `@stayingupwind/core`, `@cloudflare/workers-auth`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`, `yaml` |
-| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                        |
-| Node.js      | `>=24.10`                                                                                                                                  |
+| 項目         | 値                                                                                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 実行ファイル | `upwind` → `dist/cli.js`                                                                                                                      |
+| エクスポート | `./websocket-dev`, `./package.json`                                                                                                           |
+| コマンド     | `dev`, `build`, `start`, `preview`, `inspect`, `deploy`, `deployments`, `rollback`, `destroy`, `try`, `migrate`（`init` でも可）, `telemetry` |
+| 依存関係     | `@stayingupwind/core`, `@cloudflare/workers-auth`, `jsonc-parser`, `miniflare`, `rolldown`, `smol-toml`, `tldts`, `wrangler`, `ws`, `yaml`    |
+| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                           |
+| Node.js      | `>=24.10`                                                                                                                                     |
 
 `./websocket-dev` は通常の `next dev` で WebSocket Route Handler を使えるよう、開発時に事前読み込みするモジュールです。`upwind dev` では自動で有効になります。
 
@@ -58,7 +58,7 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 | 項目         | 値                                                                                                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| エクスポート | `.`（`dist/index.js`。0.8.0 から型宣言あり）、`./project-config`（型宣言あり）                                                                                     |
+| エクスポート | `.`（`dist/index.js`）、`./project-config`。どちらも型宣言あり                                                                                                     |
 | 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
 | ピア依存関係 | `next >=16.2.0 <17`。ビルド対応は 16.2〜16.5                                                                                                                       |
 | Node.js      | `>=24`                                                                                                                                                             |
@@ -71,7 +71,7 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 | ------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | エクスポート | `.`, `./db`, `./kv`, `./blob`, `./durable-object`, `./ai`, `./workflow`, `./service`, `./logs`, `./errors`, `./websocket` |
 | 依存関係     | `@cloudflare/workers-types`, `@types/node`                                                                                |
-| ピア依存関係 | `ws >=8.22.0 <9`（`./websocket` 用、任意）                                                                                |
+| ピア依存関係 | `ws >=8.23.4 <9` :badge[次のリリース]{tone="next"}（0.9.0 は `>=8.22.0 <9`。`./websocket` 用、任意）                      |
 
 型宣言付きのコンパイル済み JavaScript です。`sideEffects: false` を指定しています。
 
@@ -79,12 +79,12 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 Upwind のデフォルト設定を適用した Better Auth です。[認証リファレンス](/docs/reference/auth)を参照してください。
 
-| 項目         | 値                                                                          |
-| ------------ | --------------------------------------------------------------------------- |
-| エクスポート | `.`, `./next`, `./client`                                                   |
-| 依存関係     | `@stayingupwind/sdk`（同じバージョン）                                      |
-| ピア依存関係 | `better-auth >=1.7.16 <2`（0.8.1 までは `>=1.7.0 <2`）, `next >=16.2.0 <17` |
-| Node.js      | `>=24`                                                                      |
+| 項目         | 値                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------- |
+| エクスポート | `.`, `./next`, `./client`                                                                                 |
+| 依存関係     | `@stayingupwind/sdk`（同じバージョン）                                                                    |
+| ピア依存関係 | `better-auth >=1.7.16 <2` :badge[次のリリース]{tone="next"}（0.9.0 は `>=1.7.0 <2`）, `next >=16.2.0 <17` |
+| Node.js      | `>=24`                                                                                                    |
 
 ### `create-upwind`
 
@@ -136,6 +136,7 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 | `./paas/go-proxy`  | Go プロキシーのバインディング `UPWIND_GO_PROXY` と、それをホストする Function の判定                                 |
 | `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、そのリクエストに付けるヘッダー                                  |
 | `./source-archive` | コンパクトなソースマップと一緒に保存する元のソース                                                                   |
+| `./embedded-wasm`  | :badge[次のリリース]{tone="next"} パッケージのコードから取り出した WebAssembly の代わりに置くデータ                  |
 
 ## 非公開パッケージ
 

@@ -225,7 +225,7 @@ async function contextOf(
     wasm: [],
     shipped: [],
     staticBlobs: [],
-    files: { app: [], middleware: [] },
+    files: { app: { files: [] }, middleware: { files: [] } },
     workflowSdk: false,
     previewData: false,
   };

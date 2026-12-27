@@ -12,12 +12,12 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { compileRustRoute } from '../src/rust-routes/compiler.ts';
+import { rustRoute } from './rust-route.ts';
 
 const run = promisify(execFile);
 const TIMEOUT = 180_000;
@@ -71,21 +71,11 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
       expect(compiled.inputs).toStrictEqual([sourcePath]);
       await expect(compileRustRoute(options)).resolves.toStrictEqual(compiled);
 
-      const directory = pathToFileURL(`${path.dirname(compiled.modulePath)}/`);
-      const { default: bindings } = (await import(new URL('bindings.js', directory).href)) as {
-        default: unknown;
-      };
-      type Get = (request: Request, params: { name: string }) => Promise<Response>;
-      type Post = (request: Request) => Response;
-      type Handlers = (module: WebAssembly.Module, bindings: unknown) => { GET: Get; POST: Post };
-      const { handlers } = (await import(new URL('instance.mjs', directory).href)) as {
-        handlers: Handlers;
-      };
-      const module = await WebAssembly.compile(await readFile(compiled.wasmPath));
-      const { GET: get, POST: post } = handlers(module, bindings);
+      const { GET: get, POST: post } = await rustRoute(compiled);
       const url = 'https://example.com/hello';
+      const hello = await get?.(new Request(url), { name: 'Ada' });
 
-      await expect((await get(new Request(url), { name: 'Ada' })).text()).resolves.toBe('Ada');
+      await expect(hello?.text()).resolves.toBe('Ada');
 
       const stream = new TransformStream<Uint8Array, Uint8Array>();
       // Node's Fetch requires duplex to construct a Request whose body is a stream.
@@ -94,8 +84,8 @@ describe.runIf(process.env['UPWIND_TEST_RUST'] === '1')('rust route compiler', (
         body: stream.readable,
         duplex: 'half',
       };
-      const response = post(new Request(url, init));
-      const text = response.text();
+      const response = await post?.(new Request(url, init), {});
+      const text = response?.text();
       const writer = stream.writable.getWriter();
       await writer.write(new TextEncoder().encode('after headers'));
       await writer.close();

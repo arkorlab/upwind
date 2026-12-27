@@ -96,6 +96,7 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
     dependencies: dependencies(size),
     sourceMaps: [],
     inputs: [],
+    wasm: [],
   });
 }
 
@@ -165,7 +166,7 @@ function context(
     routes,
     shipped,
     staticBlobs: [],
-    files: { app: [], middleware: [] },
+    files: { app: { files: [] }, middleware: { files: [] } },
     workflowSdk: false,
     previewData: false,
     requireBundleBlobReader: false,

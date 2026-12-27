@@ -38,12 +38,10 @@ on:
 permissions: {}
 
 # Never two at once: retention and the clean-up of earlier runs both read the whole account, and a
-# run in flight is not one another may take for left behind. And none is dropped: by default the
-# newest run to wait takes the place of the one that waited, and a merge would go out unchecked.
+# run in flight is not one another may take for left behind. Of the merges meanwhile the newest waits.
 concurrency:
   group: deploy-cloudflare
   cancel-in-progress: false
-  queue: max
 
 env:
   # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or

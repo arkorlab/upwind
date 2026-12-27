@@ -1,12 +1,12 @@
+// The WebAssembly the deployment carries, published under the names its code reads it from. Its
+// only export is that side effect, and it has to happen before the environment, which answers a
+// package that carries its own from it (`embedded-wasm.ts`), and before either bundle below is
+// evaluated. Naming it first says so: modules are evaluated in the order they are named.
+import 'arkor:wasm';
 // Evaluated before anything of Next.js: the scheduler its prerenders run on, and the hooks it
 // reads off the global at its first request, must be there by then, whichever module asks first.
 import './environment.ts';
 import './cache/install.ts';
-// The WebAssembly the deployment carries, published under the names its code reads it from. Its
-// only export is that side effect, and it has to happen before either bundle below is evaluated,
-// which is what naming it above them says: modules are evaluated in the order they are named. A
-// deployment that reached no WebAssembly has no such module, and this import is then empty.
-import 'arkor:wasm';
 import { publishFunctionEnv } from '@stayingupwind/core/paas';
 import app from 'arkor:app';
 // A namespace import: a host module that exports no blob reader — one written before there was one

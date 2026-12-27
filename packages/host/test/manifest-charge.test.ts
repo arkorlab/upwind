@@ -596,6 +596,27 @@ describe('the header sets stored on files', () => {
   });
 });
 
+describe('what a manifest says of its application’s locales', () => {
+  it('charges the record, its lists and each domain of it', () => {
+    const plain = manifestOf([]);
+    const localeRouting = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
+    const domains = [
+      { domain: 'example.fr', defaultLocale: 'fr' },
+      { domain: 'example.com', defaultLocale: 'en' },
+    ];
+    const base = manifestCharge(plain, JSON_BYTES);
+
+    expect(manifestCharge({ ...plain, localeRouting }, JSON_BYTES) - base).toBeGreaterThanOrEqual(
+      2 * ENTRY_BYTES,
+    );
+    expect(
+      manifestCharge({ ...plain, localeRouting: { ...localeRouting, domains } }, JSON_BYTES),
+    ).toBe(
+      manifestCharge({ ...plain, localeRouting }, JSON_BYTES) + (1 + domains.length) * ENTRY_BYTES,
+    );
+  });
+});
+
 describe('split exact path storage', () => {
   it('charges the restored split pathname tables even when their serialized spellings were shared', () => {
     const paths = Array.from({ length: 30 }, (_, i) => `/catalog/"商品"/${i}`);

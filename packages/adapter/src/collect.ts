@@ -74,6 +74,7 @@ export type MiddlewareOutput =
   | AdapterOutput['MIDDLEWARE']
   | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
+/** What the second of an App Router output's two names ends with: the one its RSC payload is asked by. */
 export const RSC_SUFFIX = '.rsc';
 
 /**

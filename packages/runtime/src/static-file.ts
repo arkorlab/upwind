@@ -5,8 +5,9 @@ import type { Store } from './store.ts';
 
 /**
  * A file the manifest names, under `status`: with the bytes the Function carries, or — for one it
- * does not carry, a file under `_next/static` a rewrite of the build's may land on, which the
- * adapter lists for such a build only — with the host's, which keeps every file of the build.
+ * does not carry, a file under `_next/static` or a large one of `public/` that a rewrite of the
+ * build's may land on, which the adapter lists for such a build only — with the host's, which keeps
+ * every file of the build.
  * `undefined` where neither has it. A `HEAD` is answered with the headers alone, and reads nothing
  * where the host could give the file: the host's bytes are a read of the whole of it.
  */

@@ -1,6 +1,6 @@
 import type { RouteHas } from '../bundle/carried.ts';
 import { ROUTER_REQUEST_HEADERS } from './constants.ts';
-import { assertAffordable, execWithin } from './pattern-budget.ts';
+import { assertAffordable, execWithin, testsBounded } from './pattern-budget.ts';
 
 /**
  * The `has` / `missing` conditions Next.js attaches to a route or a middleware matcher, evaluated
@@ -9,19 +9,41 @@ import { assertAffordable, execWithin } from './pattern-budget.ts';
  * absent one. Not the way `@next/routing` evaluates the same condition, which takes a part of a
  * value where the whole does not match: `example.com` held for `www.example.com` too, so the
  * redirect from the one to the other never ended. The Function hands its router each pattern
- * written so that both read it alike (`routingRoutes`).
+ * written so that both read it alike (`routingRoutes`). One an earlier adapter built hands it each as
+ * it is written, and is read as it reads them (`ConditionReading`).
  *
  * A request may repeat a cookie or a query key, and here the router is followed: the last value of a
  * cookie, and the first of a query key for a rule (`conditionsHold`), where a middleware's matcher
  * reads every one of them (`matcherConditionsHold`).
  *
- * A prerender's `bypassFor` is no rule, and alone is read as the router reads a condition
+ * A prerender's `bypassFor` is no rule, and is read as the router reads a condition whatever built it
  * (`anyConditionHolds`): Next.js writes the crawlers it names there to be found within a user agent.
  */
 
 /**
- * The longest value the *substring* attempt of a `bypassFor` is made against; past it only the
- * whole-value one is.
+ * How the Functions of a deployment read a condition of a rule: as Next.js's own server does
+ * (`matchHas`), or as `@next/routing` does with the pattern as it is written, which takes a part of a
+ * value, the pattern's own text, and an empty cookie as well.
+ */
+export type ConditionReading = 'next' | 'router';
+
+/**
+ * As Next.js for a build that says its Functions route as it does (`routesAsWritten`, of its bundle or
+ * its manifest), and as the router alone for one an earlier adapter built.
+ *
+ * What reads such a deployment has to read it as they do. Of one that redirects `/plan` unless a
+ * header says `pro`, the edge would take a request that says `not-pro` for the redirect's, which the
+ * Function it is handed on to does not follow: a page behind a gate went out with no gate asked.
+ */
+export function conditionReadingOf(deployment: {
+  readonly routesAsWritten?: true | 1 | undefined;
+}): ConditionReading {
+  return deployment.routesAsWritten === undefined ? 'router' : 'next';
+}
+
+/**
+ * The longest value the *substring* attempt of the router's reading is made against where tests are
+ * not bounded (`budgetPatterns`); past it only the whole-value one is.
  *
  * `unsafeRoutePatternReason` refuses the patterns that backtrack exponentially, but it is a shape
  * check and says so: a pattern of the `a+b` shape is admitted. Anchored, such a pattern is tried
@@ -37,19 +59,29 @@ import { assertAffordable, execWithin } from './pattern-budget.ts';
  * else matches. Nothing such a list names — a crawler, a content type — is near this length, and
  * one written `^admin$`, `Bearer .*` or `multipart/form-data;.*` is answered exactly as Next.js
  * answers it however long the value is.
+ *
+ * The edge does not take that non-match. A redirect that waits for a header to be missing is one it
+ * finds then, and the Function of a build from before, whose router tries a value of any length, does
+ * not: the gated page behind the redirect went out with no gate asked, for a header made long enough.
+ * Where tests are bounded, what a test may cost bounds this one as well, and one past it hands the
+ * request on rather than being read as either.
  */
 const MAX_SUBSTRING_MATCH_LENGTH = 4096;
 
-function cookieValue(header: string | null, key: string | undefined): string | undefined {
+const NO_VALUES: readonly string[] = [];
+
+/** Every value the request gives a condition's cookie, in order, the empty ones included. */
+function cookieValues({ key }: RouteHas, headers: Headers): readonly string[] {
+  const header = headers.get('cookie');
   if (header === null || header === '') {
-    return undefined;
+    return NO_VALUES;
   }
-  let found: string | undefined;
+  const found: string[] = [];
   const parts = header.split(';');
   for (const part of parts) {
     const [name, ...value] = part.trim().split('=');
     if (name !== '' && name === key) {
-      found = value.join('=');
+      found.push(value.join('='));
     }
   }
   return found;
@@ -65,7 +97,7 @@ function conditionValue(condition: RouteHas, url: URL, headers: Headers): string
       return nonemptyValue(headers.get(condition.key ?? ''));
     }
     case 'cookie': {
-      return cookieValue(headers.get('cookie'), condition.key);
+      return cookieValues(condition, headers).at(-1);
     }
     case 'query': {
       return nonemptyValue(url.searchParams.get(condition.key ?? ''));
@@ -163,7 +195,7 @@ function ruleValueMatches(condition: RouteHas, value: string | undefined): boole
   return patternHolds(rule, value);
 }
 
-/** Whether a condition of a `bypassFor` holds for `value`: for the whole of it, or a part. */
+/** Whether a condition holds for `value` as the router reads it: for the whole of it, or a part. */
 function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (value === undefined) {
     return false;
@@ -182,7 +214,7 @@ function valueMatches(condition: RouteHas, value: string | undefined): boolean {
   if (patternHolds(whole, value)) {
     return true;
   }
-  if (value.length > MAX_SUBSTRING_MATCH_LENGTH) {
+  if (value.length > MAX_SUBSTRING_MATCH_LENGTH && !testsBounded()) {
     return false;
   }
   const part = patternOf(condition, condition.value, 'part');
@@ -190,9 +222,7 @@ function valueMatches(condition: RouteHas, value: string | undefined): boolean {
     // Where tests are bounded (`budgetPatterns`), a test this value is too long to afford is not
     // made: it throws, and the request goes to the Function — not read as the non-match it may not
     // be, an answer the Function's unbounded test need not share, chosen by the length of a header.
-    // A value past the cap is not tried at all, bounded or not, and is no match wherever this runs
-    // (what that gives up is above); where tests are not bounded, as in an application's own
-    // Function, that cap is all that holds.
+    // Where they are not, as in an application's own Function, the cap above is all that holds.
     assertAffordable(part, value);
     return patternHolds(part, value);
   }
@@ -212,22 +242,41 @@ function conditionMatches(condition: RouteHas, url: URL, headers: Headers): bool
   return valueMatches(condition, conditionValue(condition, url, headers));
 }
 
-function ruleConditionMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
-  return ruleValueMatches(condition, conditionValue(condition, url, headers));
+/** Whether a rule's condition holds for `value`, as the deployment's Functions read it. */
+function valueHolds(
+  condition: RouteHas,
+  value: string | undefined,
+  reading: ConditionReading,
+): boolean {
+  return reading === 'next' ? ruleValueMatches(condition, value) : valueMatches(condition, value);
 }
-
-const NO_VALUES: readonly string[] = [];
 
 /** Every value the request gives a condition's query key, in order, the empty ones included. */
 function queryValues(condition: RouteHas, url: URL): readonly string[] {
   return url.search === '' ? NO_VALUES : url.searchParams.getAll(condition.key ?? '');
 }
 
-/** A matcher's `has` condition: of a query key, one any of its values meets. */
-function anyValueMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
-  return condition.type === 'query'
-    ? queryValues(condition, url).some((value) => ruleValueMatches(condition, value))
-    : ruleConditionMatches(condition, url, headers);
+/**
+ * Every value the request gives what a matcher's condition names, in order: of a query key and of a
+ * cookie, which a request may repeat, and the one it has of anything else.
+ */
+function valuesOf(
+  condition: RouteHas,
+  url: URL,
+  headers: Headers,
+): readonly (string | undefined)[] {
+  switch (condition.type) {
+    case 'query': {
+      return queryValues(condition, url).map((value) => nonemptyValue(value));
+    }
+    case 'cookie': {
+      return cookieValues(condition, headers);
+    }
+    case 'header':
+    case 'host': {
+      return [conditionValue(condition, url, headers)];
+    }
+  }
 }
 
 /** Whether a condition's pattern, closed in a group, matches the whole of `value`. */
@@ -248,15 +297,22 @@ function wholeValueMatches(condition: RouteHas, value: string | undefined): bool
   return patternHolds(whole, value);
 }
 
+/** A matcher's `has` condition: one any of the values the request gives meets. */
+function anyValueMatches(
+  condition: RouteHas,
+  url: URL,
+  headers: Headers,
+  reading: ConditionReading,
+): boolean {
+  return valuesOf(condition, url, headers).some((value) => valueHolds(condition, value, reading));
+}
+
 /**
- * A matcher's `missing` condition: a query key is found only where every value of it meets it, and
- * a value meets it only as a whole.
+ * A matcher's `missing` condition: what it names is found only where every value the request gives
+ * meets it, and a value meets it only as a whole.
  */
 function everyValueMatches(condition: RouteHas, url: URL, headers: Headers): boolean {
-  if (condition.type !== 'query') {
-    return wholeValueMatches(condition, conditionValue(condition, url, headers));
-  }
-  const values = queryValues(condition, url);
+  const values = valuesOf(condition, url, headers);
   return values.length > 0 && values.every((value) => wholeValueMatches(condition, value));
 }
 
@@ -285,14 +341,21 @@ export function anyConditionHolds(
  * For a rule of the application's routing: a redirect, a rewrite, a header rule, a dynamic route. A
  * query key the request repeats is read by its first value, as `@next/routing` reads it for the same
  * rule in the application's Function (`checkHasConditions`), so that the two take the request the
- * same way. Not for a middleware's matcher (`matcherConditionsHold`).
+ * same way: each value as that Function reads it (`reading`, `conditionReadingOf`). Not for a
+ * middleware's matcher (`matcherConditionsHold`).
  */
-export function conditionsHold(rule: Conditioned, url: URL, headers: Headers): boolean {
-  const has = (rule.has ?? []).every((condition) => ruleConditionMatches(condition, url, headers));
-  const missing = (rule.missing ?? []).every(
-    (condition) => !ruleConditionMatches(condition, url, headers),
+export function conditionsHold(
+  rule: Conditioned,
+  url: URL,
+  headers: Headers,
+  reading: ConditionReading,
+): boolean {
+  const holds = (condition: RouteHas): boolean =>
+    valueHolds(condition, conditionValue(condition, url, headers), reading);
+  return (
+    (rule.has ?? []).every((condition) => holds(condition)) &&
+    (rule.missing ?? []).every((condition) => !holds(condition))
   );
-  return has && missing;
 }
 
 /**
@@ -304,19 +367,77 @@ export function conditionsHold(rule: Conditioned, url: URL, headers: Headers): b
  * The code a middleware guards may read the first value, the last or all of them, so the middleware
  * runs wherever any of them asks for it and is passed over only where every one of them allows it.
  * Read so whichever Next.js the application is built with: an earlier release tests one value, and
- * which one differs between its own server and `@next/routing`.
+ * which one differs between its own server and `@next/routing`. So does which value of a cookie a
+ * request repeats is read, the first there and the last here: a cookie is read as a query key is, and
+ * the Function reads one ahead of its router (`withCookiesRead`).
  *
  * For the same reason a `missing` condition's pattern is closed in a group: `public|open` is met by
  * `public` and by `open`, and not by `public-draft`, which Next.js's own server passes the
  * middleware over for (`ruleValuePattern`). The Function hands its router the pattern closed so too
  * (`matcherRoutes`). A `has` condition is read as a rule's is, for no request fewer than Next.js.
  */
-export function matcherConditionsHold(rule: Conditioned, url: URL, headers: Headers): boolean {
-  const has = (rule.has ?? []).every((condition) => anyValueMatches(condition, url, headers));
+export function matcherConditionsHold(
+  rule: Conditioned,
+  url: URL,
+  headers: Headers,
+  reading: ConditionReading,
+): boolean {
+  const has = (rule.has ?? []).every((condition) =>
+    anyValueMatches(condition, url, headers, reading),
+  );
   const missing = (rule.missing ?? []).every(
     (condition) => !everyValueMatches(condition, url, headers),
   );
   return has && missing;
+}
+
+/** Whether a request's `Cookie` names one cookie twice, so that which value is read matters. */
+function repeatsCookie(condition: RouteHas, headers: Headers): boolean {
+  return condition.type === 'cookie' && cookieValues(condition, headers).length > 1;
+}
+
+/** Only a cookie is asked for by `repeatsCookie`, which no URL says anything of. */
+const NO_URL = new URL('https://request.invalid');
+
+/**
+ * A middleware's matchers for a router that reads one value of a cookie, for a request that repeats
+ * one: a condition on a cookie the request repeats is read here, by every value of it
+ * (`matcherConditionsHold`), and left out of the matcher it holds for; a matcher it fails is left out
+ * whole. The list itself where the request repeats no cookie a condition names, which is every
+ * request a browser sends.
+ */
+export function withCookiesRead<Matcher extends Conditioned>(
+  matchers: readonly Matcher[],
+  headers: Headers,
+): readonly Matcher[] {
+  const repeated = (condition: RouteHas): boolean => repeatsCookie(condition, headers);
+  const asked = matchers.some(
+    ({ has = [], missing = [] }) =>
+      has.some((condition) => repeated(condition)) ||
+      missing.some((condition) => repeated(condition)),
+  );
+  if (!asked) {
+    return matchers;
+  }
+  return matchers.flatMap((matcher) => {
+    const { has = [], missing = [] } = matcher;
+    const read = {
+      has: has.filter((condition) => repeated(condition)),
+      missing: missing.filter((condition) => repeated(condition)),
+    };
+    if (!matcherConditionsHold(read, NO_URL, headers, 'next')) {
+      return [];
+    }
+    return [
+      {
+        ...matcher,
+        ...(matcher.has !== undefined && { has: has.filter((condition) => !repeated(condition)) }),
+        ...(matcher.missing !== undefined && {
+          missing: missing.filter((condition) => !repeated(condition)),
+        }),
+      },
+    ];
+  });
 }
 
 /** What the conditions of a rule matched, by the names its text refers to each by. */
@@ -334,11 +455,40 @@ function namedGroups(match: RegExpExecArray | null): [string, string][] | undefi
     : Object.entries(groups).filter((group): group is [string, string] => Boolean(group[1]));
 }
 
+/** How a pattern is tried against a value to see what of it is matched, in turn. */
+const TRIED: Readonly<Record<ConditionReading, readonly Closing[]>> = {
+  next: ['rule'],
+  router: ['whole', 'part'],
+};
+
+/** What of `held`, the value a condition holds for, its pattern matched. */
+function matchIn(
+  condition: RouteHas,
+  held: string,
+  reading: ConditionReading,
+): RegExpExecArray | null {
+  const { value: pattern = '' } = condition;
+  if (pattern === '') {
+    return null;
+  }
+  for (const closing of TRIED[reading]) {
+    const compiled = patternOf(condition, pattern, closing);
+    const match = compiled === undefined ? null : execWithin(compiled, held);
+    if (match !== null) {
+      return match;
+    }
+  }
+  return null;
+}
+
 /** What one of them matched in `held`, the value it holds for. */
-function capturesOf(condition: RouteHas, held = ''): [string, string][] {
-  const { key = '', type, value: pattern = '' } = condition;
-  const compiled = pattern === '' ? undefined : patternOf(condition, pattern, 'rule');
-  const match = compiled === undefined ? null : execWithin(compiled, held);
+function capturesOf(
+  condition: RouteHas,
+  held: string,
+  reading: ConditionReading,
+): [string, string][] {
+  const { key = '', type } = condition;
+  const match = matchIn(condition, held, reading);
   const groups = namedGroups(match);
   const whole = match?.[0] ?? held;
   if (type === 'host') {
@@ -360,10 +510,11 @@ export function conditionCaptures(
   rule: Conditioned,
   url: URL,
   headers: Headers,
+  reading: ConditionReading,
 ): ConditionCaptures {
   return new Map(
     (rule.has ?? []).flatMap((condition) =>
-      capturesOf(condition, conditionValue(condition, url, headers)),
+      capturesOf(condition, conditionValue(condition, url, headers) ?? '', reading),
     ),
   );
 }

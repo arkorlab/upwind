@@ -29,14 +29,14 @@ const orderedOf = new WeakMap<ProjectManifest, Ordered>();
 function ordered(manifest: ProjectManifest): Ordered {
   let known = orderedOf.get(manifest);
   if (known === undefined) {
-    const { localeRouting, reservedRoutes = [] } = manifest;
+    const { localeRouting, reservedRoutes = [], routesAsWritten } = manifest;
     const ahead = reservedRoutes.filter((rule) => rule.beforeMiddleware === true);
     const after = reservedRoutes.filter((rule) => rule.beforeMiddleware !== true);
     known =
       ahead.length === 0 && localeRouting?.detectsLocale !== true
         ? { ahead: undefined, after: manifest }
         : {
-            ahead: { localeRouting, reservedRoutes: ahead },
+            ahead: { localeRouting, reservedRoutes: ahead, routesAsWritten },
             after: { ...manifest, reservedRoutes: after },
           };
     orderedOf.set(manifest, known);

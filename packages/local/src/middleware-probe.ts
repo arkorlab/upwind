@@ -5,14 +5,13 @@ import {
   routeRequestPathOf,
   validationPathnameFor,
 } from '@stayingupwind/core/manifest';
-import { middlewareRuns } from '@stayingupwind/core/paas';
+import { middlewareMatchingOf, middlewareRuns } from '@stayingupwind/core/paas';
 
 import {
   answerTo,
   type CheckedStack,
   failed,
   forwarded,
-  middlewareMatchingOf,
   skipped,
   type Verdict,
 } from './answers.ts';

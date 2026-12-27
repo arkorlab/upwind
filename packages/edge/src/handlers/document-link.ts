@@ -2,7 +2,7 @@ import type { ConfiguredHeaders, ProjectManifest } from '@stayingupwind/core/man
 import type { LinkLaying } from '@stayingupwind/core/paas';
 import type { PassthroughResponseContext } from '@stayingupwind/core/request';
 
-import { DOCUMENT_ENTITY_HEADERS, layStoredConfiguredOver } from './configured-headers.ts';
+import { configuredFields, DOCUMENT_ENTITY_HEADERS, setConfigured } from './configured-headers.ts';
 
 /**
  * The `Link` of a document the edge composes, which up to three name: a rule of `next.config` judged
@@ -62,24 +62,51 @@ export function documentLinksOf(
   return ruled ? OVER_WHOSEVER : RULE_OVER_WHOSEVER;
 }
 
-/** Lay the rules judged on the request over what was recorded with a document, their `Link` as said. */
+/** Whether a header can have this name: one a rule makes of the request's path may be none. */
+function isHeaderName(name: string): boolean {
+  try {
+    new Headers().has(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Lay the rules' fields on a document; the names of those whose value no header can have. */
+function layFields(
+  headers: Headers,
+  rules: ConfiguredHeaders,
+  scope: PassthroughResponseContext,
+): readonly string[] {
+  return configuredFields(rules.headers, DOCUMENT_ENTITY_HEADERS).flatMap(([name, value]) => {
+    return setConfigured(headers, name, value, scope) || !isHeaderName(name) ? [] : [name];
+  });
+}
+
+/**
+ * Lay the rules judged on the request over what was recorded with a document, their `Link` as said.
+ *
+ * A name no header can have is left off, as on any answer (`setConfigured`). So is a value none can
+ * have, and its name handed back: the request made it of a rule (`frame-ancestors :from`), and could
+ * take a policy off a document by it.
+ */
 export function layDocumentRules(
   headers: Headers,
   rules: ConfiguredHeaders,
   scope: PassthroughResponseContext,
   link: DocumentLinks['rule'],
-): void {
+): readonly string[] {
   if (link === 'over' || !Object.hasOwn(rules.headers, LINK_HEADER)) {
-    layStoredConfiguredOver(headers, rules, scope, DOCUMENT_ENTITY_HEADERS);
-    return;
+    return layFields(headers, rules, scope);
   }
   // The page's own is put back behind the rule's, as the page appends it once routing's is set.
   const own = headers.get(LINK_HEADER);
   headers.delete(LINK_HEADER);
-  layStoredConfiguredOver(headers, rules, scope, DOCUMENT_ENTITY_HEADERS);
+  const refused = layFields(headers, rules, scope);
   if (link === 'left') headers.delete(LINK_HEADER);
   if (own !== null) {
     const ruled = headers.get(LINK_HEADER) ?? '';
     headers.set(LINK_HEADER, ruled === '' ? own : `${ruled}, ${own}`);
   }
+  return refused;
 }

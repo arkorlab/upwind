@@ -66,15 +66,24 @@ export function ruledPathnames(
     : rulePathnamesUnder(routing, routing.defaultLocale, asked);
 }
 
-/**
- * The paths the matchers of a middleware are matched on for a request of that page: the routed one
- * (`ruledPathnames`), and then decoded, as Next.js tries it (`middlewareApplies`).
- */
+/** The paths the matchers of a middleware are matched on for a request of a page. */
+export interface MatcherPathnames {
+  /** The routed path (`ruledPathnames`), and then decoded, as Next.js tries it (`middlewareApplies`). */
+  readonly routed: readonly string[];
+  /**
+   * For a matcher that names no locale (`asksForNoLocale`), which is asked of the path as it came too:
+   * those, and with `i18n` the path that leaves the default locale out, which asks for the same page.
+   */
+  readonly ofNoLocale: readonly string[];
+}
+
 export function matcherPathnames(
   bundle: Pick<DeploymentBundle, 'config'>,
   pathname: string,
-): readonly string[] {
-  const { routed } = ruledPathnames(bundle, pathname);
-  const decoded = decodedPath(routed);
-  return decoded === undefined || decoded === routed ? [routed] : [routed, decoded];
+): MatcherPathnames {
+  const { internal, routed } = ruledPathnames(bundle, pathname);
+  const spelled = (paths: readonly string[]): readonly string[] => {
+    return [...new Set(paths.flatMap((path) => [path, decodedPath(path) ?? path]))];
+  };
+  return { routed: spelled([routed]), ofNoLocale: spelled([routed, internal]) };
 }

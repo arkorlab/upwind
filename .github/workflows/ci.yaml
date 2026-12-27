@@ -23,15 +23,16 @@ on:
 permissions:
   contents: read
 
-# A push to a pull request cancels the run of what it replaces. Nothing replaces a commit of `main`,
-# and no other run says whether it holds, so each run there is a group of its own: in one they
-# shared, a merge would cancel the run of the merge before it.
+# A push to a pull request cancels the run of what it replaces. A run on `main` goes to its end: with
+# each merge cancelling the run of the merge before it, a busy afternoon left no commit of `main` known
+# to hold. Of what is merged meanwhile the newest waits for it, and holds what the others brought. The
+# run of a release is a group of its own, where no merge takes its place.
 #
 # A run that a push cancels must be over before the next one queues anything. The jobs that sum up
 # others therefore ask for `!cancelled()`: under `always()` each would still wait for a runner first.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  group: ci-${{ inputs.revision && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
@@ -285,10 +286,12 @@ jobs:
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-parity --versions "$matrix_next_version"
+      # At the version of the Workflow SDK that the fixture pins. `next-matrix.yaml` takes the newest one
+      # on npm as well, which changes with no commit here, and a release of ours waits for this run.
       - name: A workflow's run, on the Workflow SDK's engine in workerd
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
-          pnpm check:matrix --fixture next-workflow-run --versions "$matrix_next_version"
+          pnpm check:matrix --fixture next-workflow --versions "$matrix_next_version"
       - name: WebSocket Worker and development integration
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
@@ -656,10 +659,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: web-site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Website adapter selection, analytics and agent link rules
+      - name: Website tests and adapter selection
         timeout-minutes: 2
         run: |
-          node --test scripts/agent-links.test.mjs scripts/check-adapter-config.test.mjs scripts/sanitize.test.mjs
+          node --test scripts/*.test.mjs
           node scripts/check-adapter-config.mjs "$RUNNER_TEMP/website-adapter-config-check.json"
       - name: Documentation links, and the Agent Skill against the published CLI
         timeout-minutes: 2
@@ -668,8 +671,19 @@ jobs:
           node scripts/skill.mjs --check
       - run: pnpm run typegen
       - run: pnpm typecheck
+      - name: Website design rules and pictures
+        timeout-minutes: 2
+        run: |
+          node scripts/brand/check.mjs
+          node scripts/brand/render.mjs --check
       # Build the website with its released adapter, independently of workspace packages.
       - run: pnpm build
+      # In the runner's own Chrome, on the build just made (the middleware check below builds again
+      # for itself): where the pages stand between a phone and a desk, and what a copy does when the
+      # clipboard is slow or refuses.
+      - name: Built pages in a browser
+        timeout-minutes: 5
+        run: node scripts/check-pages.mjs
       - name: Compiled Edge middleware behavior
         timeout-minutes: 2
         run: node scripts/check-middleware.mjs

@@ -54,7 +54,9 @@ describe('a path that ends in a slash, as every one of a project with `trailingS
       email: 'dev@localhost',
     });
     const answer = await auth.handler(
-      new Request(`${ORIGIN}/shop/auth/fake/authorize/?${query.toString()}`),
+      new Request(`${ORIGIN}/shop/auth/fake/authorize/?${query.toString()}`, {
+        headers: { host: 'localhost' },
+      }),
     );
     const next = new URL(answer.headers.get('location') ?? '', ORIGIN);
 

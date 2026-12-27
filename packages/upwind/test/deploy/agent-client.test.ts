@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   agentClient,
+  agentTakesKey,
   FAILED_WAIT_MS,
   KEY_POLL_MS,
   KEY_WAIT_MS,
 } from '../../src/deploy/agent-client.ts';
+import { AGAIN_MS, GONE_MS, UndeliveredError } from '../../src/deploy/deploy-fetch.ts';
 import { AGENT_CALL_HEADER, AGENT_HEADER, AGENT_PATHS } from '../../src/deploy/workers/protocol.ts';
 
 /**
@@ -275,12 +277,84 @@ describe('a 500 to a call of the deploy agent', () => {
     expect(waits).toStrictEqual([500, 1000, 2000]);
   });
 
-  it('is given up sooner where the agent keeps being failed, with what it said', async () => {
+  it('is waited out where a cache just made fails the agent for longer than half a minute', async () => {
+    const waits: number[] = [];
+    const agent = failing(30_000 / KEY_POLL_MS + 1);
+    const answer = await clientOf(agent, waits).call('POST', AGENT_PATHS.seedScope, { body: '{}' });
+
+    expect(answer?.status).toBe(204);
+    expect(waits).toHaveLength(30_000 / KEY_POLL_MS + 1);
+  });
+
+  it('is given up where the agent keeps being failed, with what it said', async () => {
     const waits: number[] = [];
 
     await expect(
       clientOf(failing(Infinity), waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' }),
     ).rejects.toThrow('the deploy agent answered 500 to PUT /v1/blob/: the bucket is not there');
     expect(waits).toHaveLength(FAILED_WAIT_MS / KEY_POLL_MS);
+  });
+});
+
+describe('a call the deploy agent does not answer', () => {
+  const gone = new UndeliveredError('shop-agent.example.workers.dev could not be reached');
+  const lost = new Error('read ECONNRESET');
+
+  /** The agent behind a connection that ends the first requests with these, and answers those after. */
+  function cutOff(failures: readonly Error[]): Agent {
+    let count = 0;
+    return {
+      fetch: () => {
+        const failure = failures[count];
+        count += 1;
+        return failure === undefined
+          ? Promise.resolve(new Response(null, { status: 204 }))
+          : Promise.reject(failure);
+      },
+      asked: () => count,
+    };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      // What is said on the way.
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("is made again until the network is back, without spending a failure's attempts", async () => {
+    const agent = cutOff([gone, gone, gone, gone, gone, lost, lost, lost]);
+    const waits: number[] = [];
+
+    const answer = await clientOf(agent, waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' });
+
+    expect(answer?.status).toBe(204);
+    expect(waits).toStrictEqual([...Array.from({ length: 5 }, () => AGAIN_MS), 500, 1000, 2000]);
+    expect(vi.mocked(console.warn).mock.calls.flat()).toStrictEqual([
+      `upwind: ${gone.message}; trying again`,
+      `upwind: the deploy agent did not answer PUT ${AGENT_PATHS.blob}: ${lost.message}; trying again`,
+    ]);
+  });
+
+  it('fails with why, once the network has been gone for too long', async () => {
+    const waits: number[] = [];
+    const agent = cutOff(Array.from({ length: 1000 }, () => gone));
+
+    await expect(
+      clientOf(agent, waits).call('PUT', AGENT_PATHS.blob, { body: 'hi' }),
+    ).rejects.toThrow(`the deploy agent did not answer PUT ${AGENT_PATHS.blob}: ${gone.message}`);
+    expect(waits).toHaveLength(GONE_MS / AGAIN_MS);
+  });
+
+  it('ends at once where it is told not to wait, for its caller to ask again', async () => {
+    const agent = cutOff([gone]);
+    const client = agentClient({ url: AGENT_URL, key: KEY, fetch: agent.fetch, waits: false });
+
+    await expect(agentTakesKey(client)).resolves.toBe(false);
+    expect(agent.asked()).toBe(1);
+    expect(console.warn).not.toHaveBeenCalled();
   });
 });

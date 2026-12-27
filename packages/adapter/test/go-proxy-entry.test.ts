@@ -1,4 +1,5 @@
 import type { Route, RouteHas } from '@stayingupwind/core/bundle';
+import { type MiddlewareMatching, middlewareMatchingOf } from '@stayingupwind/core/paas';
 import { describe, expect, it, vi } from 'vitest';
 
 import { goProxyCandidateMatchers } from '../src/go-proxy/matchers.ts';
@@ -11,6 +12,7 @@ type Handler = (request: Request, context?: Context) => Promise<Response>;
 interface Guards {
   conditionHeaders?: string[];
   conditionCookies?: string[];
+  readBy?: Omit<MiddlewareMatching, 'middleware'>;
 }
 type Create = (matchers: Route[], invoke: Handler, guards?: Guards) => Handler;
 const asset = new URL('../src/go-proxy/entry.mjs', import.meta.url);
@@ -27,19 +29,60 @@ describe('go Proxy entry', () => {
     expect(query.has).toHaveLength(1);
   });
 
-  it('matches path-only and conditional rules regardless of pathname case', async () => {
+  it('matches path-only and conditional rules with case, as the router does', async () => {
     const pathOnly = createGoProxyHandler([gate], terminal);
     const conditional = createGoProxyHandler(
       [{ ...gate, has: [{ type: 'query', key: 'role', value: 'staff' }] }],
       terminal,
     );
-    const direct = await pathOnly(new Request(`${origin}/GaTe`));
-    const matched = await conditional(new Request(`${origin}/%47aTe?role=staff`));
-    const missed = await conditional(new Request(`${origin}/GaTe?role=STAFF`));
+    const direct = await pathOnly(new Request(`${origin}/gate`));
+    const matched = await conditional(new Request(`${origin}/%67ate?role=staff`));
+    const missed = await conditional(new Request(`${origin}/gate?role=STAFF`));
+    const otherwise = await pathOnly(new Request(`${origin}/GaTe`));
 
     await expect(direct.text()).resolves.toBe('proxy');
     await expect(matched.text()).resolves.toBe('proxy');
     expect(missed.headers.get('x-middleware-next')).toBe('1');
+    expect(otherwise.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  /** `/API/keys` is a page of `[...path]`, and none of `/api`: the edge sends it to the guard. */
+  it('covers a path that only its case tells from one the matcher leaves out', async () => {
+    const guarded = {
+      source: '/((?!api).*)',
+      sourceRegex: String.raw`^(?:\/((?!api).*))[\/#\?]?$`,
+    };
+    const handler = createGoProxyHandler([guarded], terminal);
+    const spelled = await handler(new Request(`${origin}/API/keys`));
+    const left = await handler(new Request(`${origin}/api/keys`));
+
+    await expect(spelled.text()).resolves.toBe('proxy');
+    expect(left.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  /** Next.js compiles a matcher of an application with `i18n` to ask for a locale. */
+  it('matches a path that names no locale under the default one', async () => {
+    const localized = {
+      source: '/gate',
+      sourceRegex: String.raw`^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/)[^/.]{1,}))\/gate(\.json)?[\/#\?]?$`,
+    };
+    const config = { basePath: '', i18n: { locales: ['en', 'fr'], defaultLocale: 'en' } };
+    const handler = createGoProxyHandler([localized], terminal, {
+      readBy: middlewareMatchingOf({ buildId: 'build', config, routesAsWritten: 1 } as Parameters<
+        typeof middlewareMatchingOf
+      >[0]),
+    });
+    const answered = async (path: string): Promise<string> => {
+      const response = await handler(new Request(`${origin}${path}`));
+      return response.headers.get('x-middleware-next') === '1' ? 'passed over' : response.text();
+    };
+
+    const covered = ['/gate', '/en/gate', '/FR/gate', '/_next/data/build/gate.json'];
+    for (const path of [...covered, '/_next/data/build/en/gate.json']) {
+      await expect(answered(path)).resolves.toBe('proxy');
+    }
+
+    await expect(answered('/blog/gate')).resolves.toBe('passed over');
   });
 
   /**

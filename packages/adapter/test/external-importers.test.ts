@@ -279,7 +279,7 @@ describe('a build refused over an import', () => {
     const chunk = await write(
       root,
       '.next/server/edge/chunks/route.js',
-      "globalThis._ENTRIES = { route: { handler: () => require('node:cluster') } };\n",
+      "globalThis._ENTRIES = { route: { handler: () => require('node:repl') } };\n",
     );
     const entry: EdgeEntry = {
       id: '/edge',
@@ -292,7 +292,7 @@ describe('a build refused over an import', () => {
     };
 
     await expect(build(root, 'exports.x = 1;\n', { edgeEntries: [entry] })).rejects.toThrow(
-      `\n  - node:cluster ${REFUSED} (imported by .next/server/edge/chunks/route.js)`,
+      `\n  - node:repl ${REFUSED} (imported by .next/server/edge/chunks/route.js)`,
     );
   });
 

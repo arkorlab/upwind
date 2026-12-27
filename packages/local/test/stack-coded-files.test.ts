@@ -133,7 +133,11 @@ describe('a file compressed before the build', () => {
   beforeAll(async () => {
     const scripts = await bundleStackScripts();
     state.dir = await mkdtemp(path.join(tmpdir(), 'upwind-local-coded-'));
-    state.stack = await startStack({ bundleDir: await writeBundle(state.dir), scripts });
+    state.stack = await startStack({
+      bundleDir: await writeBundle(state.dir),
+      scripts,
+      backstage: true,
+    });
   }, START_MS);
 
   afterAll(async () => {

@@ -14,6 +14,7 @@ export {
 } from './resource-cache-bridge.ts';
 export { rendersFormActionsWithResumeData } from './form-actions.ts';
 export { rendersWholeForCrawlers } from './crawlers.ts';
+export { keepsSpelledLocales } from './spelled-locales.ts';
 export { registersHookAheadOfProxy } from './proxy.ts';
 export { AVIF_SHARP_ADVISORY_URL, AVIF_SHARP_FLOOR, sharpReadsAvif } from './sharp.ts';
 export { revalidatesStaleUseCacheBehind } from './use-cache.ts';

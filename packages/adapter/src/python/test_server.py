@@ -86,6 +86,15 @@ FILES = {
             yield f"{environ['PATH_INFO']}?{environ['QUERY_STRING']} {environ['HTTP_HOST']} ".encode()
             yield body
     """,
+    "api/environ.py": """
+        import json
+
+        def app(environ, start_response):
+            body = environ["wsgi.input"].read(int(environ.get("CONTENT_LENGTH") or 0))
+            start_response("200 OK", [("content-type", "application/json")])
+            seen = {key: value for key, value in environ.items() if isinstance(value, str)}
+            return [json.dumps({"environ": seen, "body": body.decode()}).encode()]
+    """,
     "api/asgi.py": """
         import asyncio
 
@@ -787,6 +796,7 @@ FILES = {
 ENTRIES = {
     "/api/alias": "api/alias/index.py",
     "/api/alias/index": "api/alias/index.py",
+    "/api/environ": "api/environ.py",
     "/api/terminated": "api/terminated.py",
     "/api/raises": "api/raises.py",
     "/api/times_out": "api/times_out.py",
@@ -891,6 +901,14 @@ def logged() -> Iterator[list[str]]:
         yield messages
 
 
+def close(instance: server.Server) -> None:
+    """Closes a server, and its event loop, which a server's own process ends with. Python tells of a
+    loop left open as it exits, and so after the result of the tests, which is read from the end."""
+    instance.server_close()
+    instance.lifespans.thread.join(5)
+    instance.lifespans.loop.close()
+
+
 class ServerTest(unittest.TestCase):
     root: str
     marker: str
@@ -921,7 +939,7 @@ class ServerTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.instance.drain()
         cls.instance.shutdown()
-        cls.instance.server_close()
+        close(cls.instance)
         os.chdir(cls.cwd)
         sys.path.remove(cls.root)
         shutil.rmtree(cls.root, ignore_errors=True)
@@ -1374,6 +1392,48 @@ class ServerTest(unittest.TestCase):
             (200, "yes", "", b"/api/wsgi?a=b example.com "),
         )
 
+    def test_leaves_a_header_named_with_an_underscore_out_of_the_environ(self) -> None:
+        # In an environ, `X_Forwarded_For` is `X-Forwarded-For`: the header a host sets and an
+        # application believes, which its visitor would otherwise add to, or bring where there is none.
+        status, _, answered = self.request(
+            "POST",
+            "/x",
+            entry="/api/environ",
+            body=b"payload",
+            headers={
+                "X-Forwarded-For": "203.0.113.7",
+                "X_Forwarded_For": "198.51.100.1",
+                "X-Forwarded_Proto": "http",
+                "X_User": "somebody",
+                "x_upwind_other": "no",
+                "Content-Type": "application/json",
+                "Content_Type": "text/plain",
+                "Content_Length": "0",
+            },
+        )
+        self.assertEqual(status, 200)
+        seen = json.loads(answered)
+        environ = seen["environ"]
+        self.assertEqual(environ["HTTP_X_FORWARDED_FOR"], "203.0.113.7")
+        self.assertEqual(environ["CONTENT_TYPE"], "application/json")
+        # The length of the body is the one it was sent with, so all of it is there to read.
+        self.assertEqual((environ["CONTENT_LENGTH"], seen["body"]), ("7", "payload"))
+        others = {"HTTP_X_FORWARDED_PROTO", "HTTP_X_USER", "HTTP_X_UPWIND_OTHER"}
+        self.assertEqual(others & environ.keys(), set())
+
+    def test_joins_the_values_of_a_header_sent_twice(self) -> None:
+        connection = http.client.HTTPConnection("127.0.0.1", self.instance.server_address[1], timeout=10)
+        connection.putrequest("GET", "/x")
+        connection.putheader(server.CONTROL_TOKEN_HEADER, TOKEN)
+        connection.putheader(server.ENTRY_HEADER, "/api/environ")
+        connection.putheader(server.REQUEST_URL_HEADER, "http://example.com/x")
+        connection.putheader("X-Seen", "one")
+        connection.putheader("x-seen", "two")
+        connection.endheaders()
+        environ = json.loads(connection.getresponse().read())["environ"]
+        connection.close()
+        self.assertEqual(environ["HTTP_X_SEEN"], "one,two")
+
     def test_serves_asgi_streaming_after_its_lifespan_started(self) -> None:
         status, _, body = self.request("POST", "/x", entry="/api/asgi", url="https://example.com/api/asgi", body=b"payload")
         self.assertEqual((status, body), (200, b"one two payload /api/asgi 1"))
@@ -1776,7 +1836,7 @@ class ServerTest(unittest.TestCase):
         # holds them. One it has no room for connects once its client tries again, a second later.
         instance = server.Server(("127.0.0.1", 0), self.root, {}, TOKEN)
         with contextlib.ExitStack() as opened:
-            opened.callback(instance.server_close)
+            opened.callback(close, instance)
             for _ in range(100):
                 opened.enter_context(socket.create_connection(instance.server_address, timeout=0.5))
 
@@ -1853,7 +1913,7 @@ class DrainTest(unittest.TestCase):
             self.assertEqual(get("GET", "/x", "/slow")[0], 503)
             self.assertEqual(json.loads(get("GET", "/__upwind/tasks")[1])["draining"], True)
             instance.shutdown()
-            instance.server_close()
+            close(instance)
         finally:
             if root in sys.path:
                 sys.path.remove(root)

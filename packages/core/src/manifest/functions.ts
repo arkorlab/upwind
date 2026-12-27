@@ -1,9 +1,9 @@
 import { PRIMARY_FUNCTION } from '../bundle/function-name.ts';
-import { pageOfPagesData } from '../bundle/pages-data.ts';
 import { isImageOptimizerPath } from '../images/optimizer-path.ts';
 import { middlewareRuns } from '../paas/middleware-runs.ts';
 import { type CompiledRule, patternOf } from '../request/compiled-patterns.ts';
 import { execWithin } from '../request/pattern-budget.ts';
+import { propsPageAt } from './data-pages.ts';
 import {
   casedDynamicRouteFor,
   isCanonicalPathname,
@@ -141,15 +141,7 @@ function pairedPropsFunction(
   headers: Headers,
 ): string | undefined {
   const pathname = url.pathname;
-  const props =
-    manifest.pagesDataPrefix === undefined
-      ? undefined
-      : pageOfPagesData(
-          manifest.pagesDataPrefix,
-          manifest.pagesDataBasePath ?? '',
-          pathname,
-          manifest.trailingSlash === true,
-        );
+  const props = propsPageAt(manifest, pathname);
   if (props !== undefined) {
     const pageUrl = new URL(url.href);
     pageUrl.pathname = props;

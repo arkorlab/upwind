@@ -33,7 +33,7 @@ cargo install --locked --version 0.2.130 wasm-bindgen-cli
 :::prompt{title="Rust の Route Handler を追加する" description="Upwind を使っている Next.js アプリのルートで、コーディングエージェントに貼り付けてください。"}
 この Next.js アプリに Rust の Route Handler を追加し、Upwind で配信できるようにしてください。
 
-1. このアプリのビルドで使うアダプターが Rust ルートに対応しているか確認してください。`node_modules/@stayingupwind/adapter/`、または `next.config` の `adapterPath` か `NEXT_ADAPTER_PATH` が指す Upwind のチェックアウトに `src/rust-routes/compiler.ts` が必要です。なければ Rust 対応前の古いアダプターなので、作業を止めて報告してください。
+1. `node_modules/@stayingupwind/adapter/package.json` のバージョンが 0.9.0 以降か確認してください。それより古ければ作業を止め、Upwind を更新するよう私に知らせてください。
 2. ツールチェーンを確認し、条件を満たさないものがあれば作業を止めて不足点を報告してください。`rustc --version` が 1.85 以降を表示すること。`rustup target list --installed` に `wasm32-unknown-unknown` が含まれること（`rustup target add wasm32-unknown-unknown` で追加）。`wasm-bindgen --version` が 0.2.130 を表示すること（Rust 1.88 以降を使って `cargo install --locked --version 0.2.130 wasm-bindgen-cli` でインストール）。
 3. `app/api/hello/[name]/route.rs` を次の内容どおりに作り、隣に `Cargo.toml` は置かないでください。`app` ディレクトリーがなく `src/app` がある場合は、`src/app` 配下に置いてください。
 
@@ -202,34 +202,30 @@ pub async fn post(request: web_sys::Request, params: js_sys::Object) -> Result<w
 
 `ReadableStream` から作った `Response` を返すと、チャンクがキューに入るたびに送信されます。単一ファイル用のマニフェストでは `ReadableStream`、`TransformStream`、`WritableStream`、`WritableStreamDefaultWriter` が有効です。`UnderlyingSource` からストリームを作るには独自の `Cargo.toml` で `UnderlyingSource` と `ReadableStreamDefaultController` を有効にします。クライアントの切断時に処理を止めるには `request.signal()`（`AbortSignal` 機能）を監視します。
 
-### パニック
+### ハンドラーがパニックしたとき
 
-:badge[次のリリース]{tone="next"} パニックで失敗するのは、それが起きたリクエストだけです。ヘッダーの送信前なら、例外を投げた Route Handler と同じく `500` を返します。送信後ならレスポンスボディーが途中で切れます。
+このターゲットの Rust はスタックを巻き戻しません。パニックが起きると Wasm インスタンスはその場で止まり、取得していたロックは解放されずに残ります。パニックが起きたリクエストはそこで終わります。Next.js が 500 を返すか、レスポンスの送信が始まっていればボディーが途中で切れます。
 
-このターゲットではスタックの巻き戻しが行われません。パニックが起きても値は破棄されず、コードが借用やロックをしていたものはそのまま残ります。そのため、WebAssembly のインスタンスはパニックの後、新しいリクエストを受け付けません。次のリクエストは新しいインスタンスを開始し、Rust のグローバル変数は初期値に戻ります。古いインスタンスで待機していたリクエストは、そこで最後まで処理されます。終了したインスタンスが保持できるメモリーは合計 16 MB までです。超えると古いものからメモリーを解放し、そこでまだ待機しているリクエストも失敗します。
+- **次のリクエストは新しいインスタンスで処理します。** :badge[次のリリース]{tone="next"} Rust のグローバル変数は初期状態に戻ります。元のインスタンスが処理していたリクエストやレスポンスボディーは、パニック時に取得されていたロックを必要としない限り、そのまま最後まで続きます。0.9.0 では同じインスタンスを使い続けるため、そのロックを必要とするリクエストは isolate が存続する間ずっと失敗し、パニックした `async` ハンドラーはプラットフォームがリクエストを打ち切るまで応答しません。
+- **Rust を通り抜ける JavaScript の例外も同じ扱いです。** `throw_str` や、`catch` を付けずに宣言したインポート関数が投げる例外が該当します。`Err` は該当しません。その時点でハンドラーは値を返し終えているので、インスタンスはそのまま使われます。
+- **Rust のメッセージはフックでログに出します。** フックがなければ、ログには `RuntimeError: unreachable` としか出ません。`start` 関数はインスタンスごとに実行されます。
 
-JavaScript の例外が Rust を通り抜けた場合も、パニックと同じ扱いです。`wasm_bindgen::throw_str` や、`catch` を付けずにインポートした関数が投げる例外が該当します。想定内のエラーには `Err` を返してください。この場合も `500` を返しますが、インスタンスはそのまま使われます。
+  ```rust
+  #[wasm_bindgen]
+  extern "C" {
+      #[wasm_bindgen(js_namespace = console, js_name = error)]
+      fn log(message: &str);
+  }
 
-0.8.1 以前では、パニックの後も同じインスタンスを使い続けます。パニック時に確保されたままの `RefCell` やロックがあると、その isolate では以降のリクエストがすべて失敗します。また、`async fn` でパニックが起きると、そのリクエストには応答が返りません。
-
-ログには `RuntimeError: unreachable` と記録されます。メッセージとソースコード上の位置を出力するには、モジュールの開始時にパニックフックを設定します。
-
-```rust
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(message: &str);
-}
-
-#[wasm_bindgen(start)]
-fn start() {
-    std::panic::set_hook(Box::new(|panic| error(&panic.to_string())));
-}
-```
+  #[wasm_bindgen(start)]
+  fn start() {
+      std::panic::set_hook(Box::new(|info| log(&info.to_string())));
+  }
+  ```
 
 ### ターゲットで使えない機能
 
-`wasm32-unknown-unknown` には OS がありません。ファイル、スレッド、ソケット、システム時計など `std` が OS を必要とする機能は未対応で、一部は[パニック](#panics)を起こします。プラットフォームの機能には JavaScript 経由でアクセスします。`Date`、`JSON`、`Reflect` には `js_sys`、Fetch API の型とストリームには `web_sys`、`fetch` や `setTimeout` などのグローバルには `#[wasm_bindgen] extern "C"` を使います。`std::env::consts::ARCH` の値は `wasm32` です。プラットフォーム側は [Workers での Rust](https://developers.cloudflare.com/workers/languages/rust/) を参照してください。
+`wasm32-unknown-unknown` には OS がありません。ファイル、スレッド、ソケット、システム時計など `std` が OS を必要とする機能は未対応で、一部はパニックを起こします。プラットフォームの機能には JavaScript 経由でアクセスします。`Date`、`JSON`、`Reflect` には `js_sys`、Fetch API の型とストリームには `web_sys`、`fetch` や `setTimeout` などのグローバルには `#[wasm_bindgen] extern "C"` を使います。`std::env::consts::ARCH` の値は `wasm32` です。プラットフォーム側は [Workers での Rust](https://developers.cloudflare.com/workers/languages/rust/) を参照してください。
 
 ## 依存関係
 
@@ -298,11 +294,11 @@ codegen-units = 1
 
 次のファイルやディレクトリーが残ります。
 
-| パス                               | 内容                                                                                                                                                                                                                                                                                |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/…/route.upwind-rust.js`       | 生成された Route Handler。先頭の `// Generated by Upwind from route.rs. SHA-256: …` で、アダプター自身が生成し未変更のファイルだと判定します。                                                                                                                                      |
-| `.upwind/rust-routes/<key>/`       | ルートごとに、ソースページの SHA-256 を名前にしたディレクトリーができます。ここに内容のハッシュを名前にしたサブディレクトリー内の生成モジュール（`route.mjs`、`bindings.js`、`bindings_bg.wasm`。0.8.1 より後は `instance.mjs` も）と、Cargo のターゲットディレクトリーが入ります。 |
-| `.upwind/rust-routes/cargo-build/` | Cargo 1.91 以降で全ルートが共有する中間生成物。それ以前の Cargo は各ルートのターゲットディレクトリーに保存します。                                                                                                                                                                  |
+| パス                               | 内容                                                                                                                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/…/route.upwind-rust.js`       | 生成された Route Handler。先頭の `// Generated by Upwind from route.rs. SHA-256: …` で、アダプター自身が生成し未変更のファイルだと判定します。                                                                                                    |
+| `.upwind/rust-routes/<key>/`       | ルートごとに、ソースページの SHA-256 を名前にしたディレクトリーができます。ここに内容のハッシュを名前にしたサブディレクトリー内の生成モジュール（`route.mjs`、`bindings.js`、`bindings_bg.wasm`）と、Cargo のターゲットディレクトリーが入ります。 |
+| `.upwind/rust-routes/cargo-build/` | Cargo 1.91 以降で全ルートが共有する中間生成物。それ以前の Cargo は各ルートのターゲットディレクトリーに保存します。                                                                                                                                |
 
 `.arkor/bundle.json` では、ほかの Route Handler と同じようにルートがエントリーポイントになり、`"kind": "app-route"` と `"sourceLanguage": "rust"` が付きます。Wasm はそのルートを含む Function のモジュールです。
 
@@ -329,29 +325,28 @@ Rust ルートは `upwind dev` で動作し、`next.config` にアダプター�
 - **Workers 専用です。** Rust ルートは Workers（`cloudflare`）ターゲット向けにビルド、テストされています。
 - **静的エクスポートには対応しません。** `output: 'export'` は Function を書き出さず、Rust ルートの実行には Function が必要です。
 - **Function の上限は非圧縮で 64 MiB** で、Wasm も含みます。超えるとビルドが失敗します。大きなクレートでは `opt-level = "s"`（または `"z"`）と `lto = true` を維持してください。
-- **各 isolate は Wasm を一度だけ初期化します。** その isolate でルートが最初にリクエストされたときに初期化し、以降はインスタンスを再利用します。Rust のグローバル変数（`static`、`OnceCell`）はその isolate の存続中は保持され、ほかの isolate とは共有されません。:badge[次のリリース]{tone="next"} [パニック](#panics)の後は、次のリクエストが新しいインスタンスを開始し、グローバル変数も新しくなります。
+- **各 isolate は Wasm を一度だけ初期化します。** その isolate でルートが最初にリクエストされたときに初期化し、以降はインスタンスを再利用します。Rust のグローバル変数（`static`、`OnceCell`）はそのインスタンスが続く間だけ保持されます。インスタンスは isolate の終了か[パニック](#when-a-handler-panics)で終わり、ほかの isolate とは共有されません。
 - **`/404` と `/500`。** これらのパスに Rust ルートがあれば、そのルートが URL を処理します。どの Function でもエラーの描画には引き続き Next.js 組み込みのステータスページを使います。
 - **プラットフォームの制限**（CPU 時間、メモリー、サブリクエスト）は、ほかの Worker と同じく Cloudflare の規定に従います。
 
 ## トラブルシューティング
 
-| メッセージ                                                                                                                            | 原因と対処                                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cargo must build route.rs as a [lib] with crate-type = ["cdylib"]`                                                                   | `Cargo.toml` で `route.rs` を `cdylib` ライブラリーとしてビルドしていません。[上記](#your-own-cargotoml)の `[lib]` セクションを追加してください。       |
-| `commit the Cargo lockfile at <path>`                                                                                                 | ワークスペースのルートに `Cargo.lock` がありません。そこで `cargo generate-lockfile` を実行して生成し、コミットしてください。                           |
-| Cargo がロックファイルの更新を求める                                                                                                  | 依存関係を変更した後、ロックファイルが更新されていません。ビルドには `--locked` を使うため、手元で更新してコミットしてください。                        |
-| `export a handler such as #[wasm_bindgen] pub fn get`                                                                                 | メソッド関数がエクスポートされていません。`pub` と `#[wasm_bindgen]` を付けてください。                                                                 |
-| `export only one handler for <METHOD>`                                                                                                | `get` と `GET` のように同じメソッドが 2 つエクスポートされています。片方だけを残してください。                                                          |
-| `… route.rs conflicts with <file>`                                                                                                    | 同じディレクトリーに別の `route.*`、`page.*`、`route.go` があります。どちらかを移動してください。                                                       |
-| `remove rs from pageExtensions …`                                                                                                     | `next.config` の `pageExtensions` に `rs` があります。削除してください。                                                                                |
-| `… is reserved for Rust routes and is not an unmodified generated entry`                                                              | `route.upwind-rust.js` が編集されたか、アダプターの生成したファイルではありません。削除し、アダプターに再生成させてください。                           |
-| `cargo` または `wasm-bindgen` が見つからない（`ENOENT`）                                                                              | Next.js を実行するプロセスの `PATH` にツールがありません。インストールするか、そのシェルや CI ジョブの `PATH` を修正してください。                      |
-| wasm-bindgen がスキーマやバージョンの不一致を報告する                                                                                 | CLI と `wasm-bindgen` クレートのバージョンが異なります。CLI 0.2.130 をインストールし、クレートを `=0.2.130` に固定してください。                        |
-| `Cargo input links kept changing during compilation`                                                                                  | Cargo の入力にあるシンボリックリンクのリンク先がビルド中に変わり続けました。書き換える処理を止めて再ビルドしてください。                                |
-| `Rust sources kept changing during failed builds …`                                                                                   | 失敗したビルドが自身の入力に書き込んでいます。[ローカル開発](#local-development)を参照してください。                                                    |
-| ログに `RuntimeError: unreachable` があり、`500` が返る                                                                               | ハンドラーでパニックが起きました。メッセージの出力方法は[パニック](#panics)を参照してください。                                                         |
-| `The WebAssembly instance this request was waiting in ended when another request panicked in it, …` :badge[次のリリース]{tone="next"} | 長く待機していたリクエストがある間に、ほかのリクエストで何度もパニックが起きました。ログでその前に記録されている[パニック](#panics)を修正してください。 |
-| URL が `404` を返す                                                                                                                   | Rust 対応のアダプターを使っていない、ファイルがプライベートフォルダーにある、ファイル名が `route.rs` でない、のいずれかです。                           |
+| メッセージ                                                               | 原因と対処                                                                                                                                        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Cargo must build route.rs as a [lib] with crate-type = ["cdylib"]`      | `Cargo.toml` で `route.rs` を `cdylib` ライブラリーとしてビルドしていません。[上記](#your-own-cargotoml)の `[lib]` セクションを追加してください。 |
+| `commit the Cargo lockfile at <path>`                                    | ワークスペースのルートに `Cargo.lock` がありません。そこで `cargo generate-lockfile` を実行して生成し、コミットしてください。                     |
+| Cargo がロックファイルの更新を求める                                     | 依存関係を変更した後、ロックファイルが更新されていません。ビルドには `--locked` を使うため、手元で更新してコミットしてください。                  |
+| `export a handler such as #[wasm_bindgen] pub fn get`                    | メソッド関数がエクスポートされていません。`pub` と `#[wasm_bindgen]` を付けてください。                                                           |
+| `export only one handler for <METHOD>`                                   | `get` と `GET` のように同じメソッドが 2 つエクスポートされています。片方だけを残してください。                                                    |
+| `… route.rs conflicts with <file>`                                       | 同じディレクトリーに別の `route.*`、`page.*`、`route.go` があります。どちらかを移動してください。                                                 |
+| `remove rs from pageExtensions …`                                        | `next.config` の `pageExtensions` に `rs` があります。削除してください。                                                                          |
+| `… is reserved for Rust routes and is not an unmodified generated entry` | `route.upwind-rust.js` が編集されたか、アダプターの生成したファイルではありません。削除し、アダプターに再生成させてください。                     |
+| `cargo` または `wasm-bindgen` が見つからない（`ENOENT`）                 | Next.js を実行するプロセスの `PATH` にツールがありません。インストールするか、そのシェルや CI ジョブの `PATH` を修正してください。                |
+| wasm-bindgen がスキーマやバージョンの不一致を報告する                    | CLI と `wasm-bindgen` クレートのバージョンが異なります。CLI 0.2.130 をインストールし、クレートを `=0.2.130` に固定してください。                  |
+| `Cargo input links kept changing during compilation`                     | Cargo の入力にあるシンボリックリンクのリンク先がビルド中に変わり続けました。書き換える処理を止めて再ビルドしてください。                          |
+| `RuntimeError: unreachable`                                              | ハンドラーがパニックしました。[パニックフック](#when-a-handler-panics)で Rust のメッセージと発生した行をログに出せます。                          |
+| `Rust sources kept changing during failed builds …`                      | 失敗したビルドが自身の入力に書き込んでいます。[ローカル開発](#local-development)を参照してください。                                              |
+| URL が `404` を返す                                                      | Rust 対応のアダプターを使っていない、ファイルがプライベートフォルダーにある、ファイル名が `route.rs` でない、のいずれかです。                     |
 
 ## 完全なサンプル
 

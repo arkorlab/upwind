@@ -7,6 +7,7 @@ export {
   isUpwindAuthPath,
   UPWIND_AUTH_BASE_PATH,
   UPWIND_AUTH_LOCAL_DEV_ENV,
+  UPWIND_AUTH_LOCAL_HOST_ENV,
   UPWIND_AUTH_SECRET_ENV,
 } from './auth.ts';
 export {
@@ -37,7 +38,11 @@ export {
   routedTarget,
   spelledRewrite,
 } from './middleware.ts';
-export { type MiddlewareMatching, middlewareRuns } from './middleware-runs.ts';
+export {
+  type MiddlewareMatching,
+  middlewareMatchingOf,
+  middlewareRuns,
+} from './middleware-runs.ts';
 export {
   DOCUMENT_ASKED_HEADER,
   DOCUMENT_ASKED_VALUE,
@@ -46,6 +51,7 @@ export {
   documentMadeValue,
   parseDocumentMade,
 } from './document-made.ts';
+export { unhandedCookies, unsentCookieNames, unsentCookies } from './middleware-cookies.ts';
 export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,
