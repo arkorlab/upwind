@@ -103,7 +103,7 @@ Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時�
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
 ```
 
-**PostgreSQL など、自分で用意したデータベース**には、手元のマシンから接続します。ドライバーは、接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えます。デプロイした Function には、[ネットワーク上の](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)データベースのアドレスを渡してください。
+**[PostgreSQL など、自分で用意したデータベース](/docs/storage/external-databases)**には、手元のマシンから接続します。ドライバーは、接続文字列が指すデータベースに接続します。`localhost` のデータベースも使えます。デプロイした Function には、[ネットワーク上の](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)データベースのアドレスを渡してください。
 
 ## フラグ
 

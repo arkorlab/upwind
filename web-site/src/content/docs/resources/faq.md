@@ -96,6 +96,10 @@ There are two ways to keep the data you have:
 
 `deploy.storage` takes a name and a kind, not the ID of a store you already have. If the account holds a store of the same name that this project did not make, the deploy stops and leaves it as it is.
 
+### Can I keep my PostgreSQL, MySQL, MongoDB or Redis?
+
+Yes, with the driver your app uses now. [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) says which clients work as they are, and how to connect with each.
+
 ### Can I keep my Hyperdrive connection and service bindings?
 
 Yes. Name them in `deploy.bindings`, and [read them from `env`](/docs/deploy/cloudflare#read-a-binding-in-your-code) in your code. Durable Objects of another Worker, Secrets Store secrets and Cloudflare Images are bound the same way: see [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).

@@ -344,7 +344,8 @@ the file traces Vercel's own build does: `next-server.js.nft.json` and
 `next-minimal-server.js.nft.json` are absent from `.next/` when an adapter is named, and written when
 none is. So `upwind build` on Vercel does not name the adapter and publishes no storage for one; what
 runs is the project's own `next build`, and a line says so, because a command that stops doing the one
-thing it is for owes you the reason.
+thing it is for owes you the reason. That build runs on the Node.js the Vercel project has, 22
+included, where every other command asks for 24.10.
 
 That is this command's half of it. The other half is the project's, and it is the half that decides:
 **a `next.config` that names an adapter outranks anything the environment says**, including the
@@ -403,6 +404,8 @@ nothing, so a change is seen once the project is built again, and it deploys not
   lockfile an upgrade rewrote — is served as it was built, and the files are named. So is a Function
   built without the runtime cache's host, by an older upwind or a plain `next build`: every cache
   read of it is a miss.
+- **A request that ends without an answer is printed with the reason.** Its visitor sees a 502 alone, and
+  the application may have logged nothing: one that waits for what never comes is ended by workerd.
 - **Cron jobs fire only with `--crons`.** Each job of the build is then a GET of its path on its
   schedule, in UTC, sent as a deployment's edge sends it — `user-agent: upwind-cron/1.0`, the
   schedule in `x-vercel-cron-schedule`, and `CRON_SECRET` as a bearer token where the secrets hold
