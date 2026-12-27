@@ -47,9 +47,10 @@ for r in records:
     ver = r["verification"] or {}
     probes = {f["feature"]: f for f in ver.get("features", [])}
     if r["status"] == "ok":
-        assert ver["ok"] and probes and all(p["ok"] for p in probes.values())
+        assert ver["ok"] and probes and all(p["ok"] and not p.get("skipped") for p in probes.values())
         assert probes["source-edit"]["evidence"]["served"] == r["editToken"]
         if nth == 0:
+            assert "hydration" in probes, "audit preflight requires browser verification"
             eligible.add(k)
     b = r["build"]
     ms = dict.fromkeys(measures)

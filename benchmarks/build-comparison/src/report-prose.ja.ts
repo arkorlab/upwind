@@ -8,6 +8,16 @@
  * `report.ts` says which ones were.
  */
 export const JA_PROSE: Readonly<Record<string, string>> = {
+  'The offline build-only path invokes the project’s Next.js build with a deployment ID and emits a deployment note. A plain preview build lacks this evidence.':
+    'オフラインのビルド専用コマンドはデプロイ ID を渡してプロジェクトの Next.js をビルドし、デプロイ用の情報を記録します。通常のプレビュー用ビルドにはこの記録がありません。',
+  'The package script names `upwind build`. The harness directly invokes `upwind deploy --build-only` for the timed build. `next.config.mjs` is unchanged.':
+    'パッケージのビルドスクリプトは `upwind build` ですが、計測時にハーネスが直接呼ぶのは `upwind deploy --build-only` です。`next.config.mjs` は変更しません。',
+  'With the default postponed state limit in our audit control, the shell arrived but neither dynamic marker did. The missing runtime value prevented a tag test in that control.':
+    '監査の対照実験で延期状態の上限を既定値に戻すと、シェルは届きましたが、動的部分はどちらも届きませんでした。実行時のキャッシュ値を取得できず、その条件ではタグの検証に進めませんでした。',
+  'Next.js 16.5.3 requests a 500 MiB zlib output ceiling by default. The tested workerd rejected limits above 128 MiB. This setting lowers the request to 125 MiB. The fixture then served both dynamic parts.':
+    'Next.js 16.5.3 は既定で zlib に 500 MiB の出力上限を指定します。検証した workerd は 128 MiB を超える上限を拒否しました。この設定で指定値を 125 MiB に下げると、両方の動的部分を配信できました。',
+  'In the audit fixture, vinext 1.4.9 delivered the shell early but the cached value was created after server start. With explicit prerendering, the manifest marked the root as dynamic and skipped it. A cache timestamp does not date the HTML.':
+    '監査用アプリで vinext 1.4.9 はシェルを先に返しましたが、キャッシュ値が作られたのはサーバー起動後でした。事前レンダリングを明示した場合も、マニフェストでルートは動的と判定されてスキップされました。キャッシュの時刻だけでは HTML の作成時刻は分かりません。',
   'per round: each fixture, each scenario, every target once; the first target advances by one each round':
     'ラウンドごとに、各 fixture・各シナリオについて全ターゲットを 1 回ずつビルドし、先頭のターゲットはラウンドごとに 1 つずつずらす',
   'Plain `next build`, served by `next start` on Node.js. The reference for behaviour.':

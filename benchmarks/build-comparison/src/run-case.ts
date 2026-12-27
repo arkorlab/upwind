@@ -39,6 +39,7 @@ export type RunStatus =
   | 'phase-split-failed'
   | 'artifacts-failed'
   | 'server-failed'
+  | 'probes-skipped'
   | 'probes-failed';
 
 const BUILD_TIMEOUT_MS = 15 * 60_000;
@@ -345,9 +346,11 @@ export async function runCase(input: CaseInput): Promise<RunRecord> {
   if (!verification.ok) {
     const failed = verification.features.filter((feature) => !feature.ok);
     return record(
-      'probes-failed',
+      failed.every((feature) => feature.skipped !== undefined) ? 'probes-skipped' : 'probes-failed',
       failed
         .map((feature) => {
+          if (feature.skipped !== undefined)
+            return `${feature.feature} skipped (${feature.skipped})`;
           const first = feature.checks.find((check) => !check.ok);
           return `${feature.feature}: ${first?.name ?? 'failed'} (${first?.detail ?? 'no detail'})`;
         })

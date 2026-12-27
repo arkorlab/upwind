@@ -138,8 +138,8 @@ export const upwind: Target = {
     },
     {
       kind: 'configuration',
-      what: 'The build script is `upwind build` instead of `next build`. `next.config.mjs` is unchanged.',
-      why: '`upwind build` names the adapter to the project’s own `next build` and supplies the runtime cache’s host. A plain `next build` with `adapterPath` writes a bundle without that host, in which every `"use cache"` read is a miss.',
+      what: 'The package script names `upwind build`. The harness directly invokes `upwind deploy --build-only` for the timed build. `next.config.mjs` is unchanged.',
+      why: 'The offline build-only path invokes the project’s Next.js build with a deployment ID and emits a deployment note. A plain preview build lacks this evidence.',
     },
   ],
   gaps: [],

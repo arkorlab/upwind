@@ -51,6 +51,8 @@ if (values.json) {
       process.stdout.write(`    ${check.ok ? 'ok  ' : 'FAIL'} ${check.name}: ${check.detail}\n`);
     }
   }
-  process.stdout.write(report.ok ? '\nall probes passed\n' : '\nat least one probe FAILED\n');
+  process.stdout.write(
+    report.ok ? '\nall probes passed\n' : '\nat least one probe failed or was skipped\n',
+  );
 }
 process.exit(report.ok ? 0 : 1);

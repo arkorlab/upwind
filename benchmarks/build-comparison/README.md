@@ -22,8 +22,8 @@ two public deployments over the network. This one measures builds, on one machin
 
 ## Run it
 
-Linux, Node.js **24.10 or later** (Upwind's own floor) and pnpm. Nothing to install for the harness
-itself: its scripts are TypeScript that Node.js runs directly, with no dependency. Memory is read
+Linux, Node.js **24.10 or later** (Upwind's own floor) and pnpm. Node.js runs the TypeScript directly.
+Install Playwright and Chromium for the default browser checks. Memory is read
 from `/proc`, so the harness refuses to start anywhere else.
 
 Each application names pnpm 12.18.0 in its `packageManager`, and another version of pnpm hands over
@@ -32,6 +32,13 @@ to that one each time it starts. OpenNext starts pnpm inside the time that is me
 
 ```sh
 cd benchmarks/build-comparison
+
+# Install the same tools used on the dedicated runner outside the workspace.
+tools="$(mktemp -d)"
+npm install --prefix "$tools" --no-audit --no-fund pnpm@12.18.0 playwright@1.62.1
+export PATH="$tools/node_modules/.bin:$PATH"
+export NODE_PATH="$tools/node_modules"
+playwright install --with-deps chromium --only-shell
 
 # 1. Write the eight applications (2 fixtures × 4 targets) and install each one's locked dependencies.
 node src/prepare.ts --work-dir /path/outside/any/repository
@@ -198,9 +205,10 @@ fixture requirement and does not establish permanent non-support.
 
 Three more checks guard the harness rather than compare the targets. **Client assets**: every
 script and stylesheet the page names answers, whole. **Source edit**: the page carries the token the
-harness last wrote into `app/edit-token.js`. **Hydration** (preflight only, when Playwright is
-installed): Chromium loads the page, a click reaches the client component, and the streamed parts
-replace their fallbacks.
+harness last wrote into `app/edit-token.js`. **Hydration** (preflight only) loads the page in Chromium, checks that a click reaches the client component, and waits for
+the streamed parts to replace their fallbacks. A requested browser check with missing Playwright
+is marked skipped and cannot qualify the build. Use `--no-browser` for HTTP-only diagnostics.
+Such runs do not qualify for the independent audit recount.
 
 A response counts only if its status is 200 and its body was framed to its end. A body cut off
 before its last chunk, one shorter than its `content-length`, an error status and a timeout are

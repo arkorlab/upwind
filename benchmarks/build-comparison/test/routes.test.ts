@@ -55,3 +55,27 @@ for (const profile of ['static', 'ssr']) {
     );
   });
 }
+
+test('compare.ts refuses to mix route profiles under the core name', async (t) => {
+  const { spawnSync } = await import('node:child_process');
+  const { writeFile } = await import('node:fs/promises');
+  const root = await mkdtemp(path.join(tmpdir(), 'route-compare-'));
+  t.after(() => rm(root, { recursive: true }));
+  for (const profile of ['static', 'ssr']) {
+    const dir = path.join(root, profile);
+    await mkdir(dir);
+    const summary = {
+      timings: [],
+      features: [{ features: { ['routes-' + profile]: { ok: true } } }],
+    };
+    await writeFile(path.join(dir, 'summary.json'), JSON.stringify(summary));
+  }
+  const cli = path.join(import.meta.dirname, '../src/compare.ts');
+  const result = spawnSync(
+    process.execPath,
+    [cli, path.join(root, 'static'), path.join(root, 'ssr')],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /different route profiles/);
+});

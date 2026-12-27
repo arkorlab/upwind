@@ -4,7 +4,7 @@
  * The HTTP probes show that a document and its scripts are served. They do not show that the
  * scripts run: that the page hydrates, that a click reaches a client component, that the streamed
  * parts replace their fallbacks. This does, with Playwright's Chromium, and only in the preflight.
- * Where Playwright is not installed the probe says so and counts as not run, never as passed.
+ * Where Playwright is missing, the requested check is skipped and the preflight is incomplete.
  */
 import { createRequire } from 'node:module';
 
@@ -55,7 +55,7 @@ export async function probeHydration(context: ProbeContext): Promise<FeatureResu
     return {
       feature: 'hydration',
       title: 'The page hydrates in a browser',
-      ok: true,
+      ok: false,
       skipped: playwright,
       checks: [],
       evidence: {},

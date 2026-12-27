@@ -67,3 +67,9 @@ python3 cache-observations.py "$INPUT/measured/cache-components" "$out/cache-com
 ```
 
 [Additional observations](cache-components/observations.csv) link log indicators, readiness retries and shell IDs by run. The [cross-check](../cache-observations.py) reads the served IDs across reuse and tag responses, the final artifact scan, dynamic IDs, response timings and log evidence. A blank start offset means that a successful timed assertion was compacted. Run status alone does not establish a passed comparison. The workflow succeeds when data collection finishes, including measurements with failed checks.
+
+### Version and preflight audit
+
+A live `npm view <package> dist-tags.latest` check on December 27, 2026 returned 1.21.2 for `@opennextjs/cloudflare`, 1.4.9 for `vinext` and 1.5.1 for `@vinext/cloudflare`. There was no newer stable adapter version under those tags to test. Dist-tags can move. The timing run used the existing lockfiles.
+
+A missing Playwright installation originally returned a hydration record with both `skipped` and `ok: true`. This could admit unverified builds to the preflight comparison. All eight December 26 preflights and all eight core and Cache Components preflights in this run actually performed hydration. The correction has no numerical effect on these results. The harness now marks the requested but missing browser probe as skipped with `ok: false`. The independent recount also rejects a nominally successful browserless preflight. A deliberate `--no-browser` run is useful only for diagnostics.

@@ -102,7 +102,7 @@ export const vinext: Target = {
     {
       fixture: 'cache-components',
       feature: 'shell-entry-age',
-      why: 'vinext 1.4.9 has no partial prerendering. A page with a request-time hole is rendered whole for each request: the shell does reach the client before the delayed parts, but it is rendered on demand, and its `"use cache"` entry is made by the running Worker rather than by the build. With `prerender` on, the build records `/` as skipped ("dynamic"). The package’s README lists Cache Components and partial shells as a known gap.',
+      why: 'In the audit fixture, vinext 1.4.9 delivered the shell early but the cached value was created after server start. With explicit prerendering, the manifest marked the root as dynamic and skipped it. A cache timestamp does not date the HTML.',
     },
   ],
 };

@@ -36,6 +36,17 @@ if (first === undefined || second === undefined) {
   process.exit(2);
 }
 const [a, b] = await Promise.all([load(first), load(second)]);
+// A route profile retains the core fixture name in the raw results. Keep it distinct here.
+function profile(summary: Summary): string | undefined {
+  for (const row of summary.features) {
+    const kind = Object.keys(row.features).find((name) => name.startsWith('routes-'));
+    if (kind !== undefined) return kind;
+  }
+  return undefined;
+}
+if (profile(a) !== profile(b)) {
+  throw new Error('The runs used different route profiles. Compare the same workloads.');
+}
 const later = new Map(b.timings.map((entry) => [keyOf(entry), entry]));
 const lines = [
   `| Fixture | Scenario | Target | Total, ${path.basename(first)} | Total, ${path.basename(second)} | Change | Peak RSS, first | Peak RSS, second | Change |`,
@@ -53,7 +64,7 @@ for (const entry of a.timings) {
     continue;
   }
   lines.push(
-    `| ${entry.fixture} | ${entry.scenario} | ${entry.target} | ${(entry.totalMs.median / MS_PER_S).toFixed(2)} s | ${(other.totalMs.median / MS_PER_S).toFixed(2)} s | ${change(entry.totalMs.median, other.totalMs.median)} | ${Math.round(entry.peakTreeRssBytes.median / MIB)} MiB | ${Math.round(other.peakTreeRssBytes.median / MIB)} MiB | ${change(entry.peakTreeRssBytes.median, other.peakTreeRssBytes.median)} |`,
+    `| ${profile(a) ?? entry.fixture} | ${entry.scenario} | ${entry.target} | ${(entry.totalMs.median / MS_PER_S).toFixed(2)} s | ${(other.totalMs.median / MS_PER_S).toFixed(2)} s | ${change(entry.totalMs.median, other.totalMs.median)} | ${Math.round(entry.peakTreeRssBytes.median / MIB)} MiB | ${Math.round(other.peakTreeRssBytes.median / MIB)} MiB | ${change(entry.peakTreeRssBytes.median, other.peakTreeRssBytes.median)} |`,
   );
 }
 process.stdout.write(`${lines.join('\n')}\n`);

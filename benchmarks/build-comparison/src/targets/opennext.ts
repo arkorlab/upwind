@@ -104,7 +104,7 @@ export const opennext: Target = {
       fixture: 'cache-components',
       kind: 'configuration',
       what: "`experimental.maxPostponedStateSize: '25mb'` in `next.config.mjs`. Not part of OpenNext’s documented setup.",
-      why: 'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: all four features fail. With it, three pass.',
+      why: 'Next.js 16.5.3 requests a 500 MiB zlib output ceiling by default. The tested workerd rejected limits above 128 MiB. This setting lowers the request to 125 MiB. The fixture then served both dynamic parts.',
     },
   ],
   gaps: [
@@ -116,7 +116,7 @@ export const opennext: Target = {
     {
       fixture: 'cache-components',
       feature: 'shell-arrival',
-      why: 'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.',
+      why: 'With the default postponed state limit in our audit control, the shell arrived but neither dynamic marker did. The missing runtime value prevented a tag test in that control.',
     },
   ],
 };
