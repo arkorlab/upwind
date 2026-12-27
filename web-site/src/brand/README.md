@@ -71,15 +71,17 @@ Most readers hand the work to a coding agent, and read as little as they can. A 
 
 ## Pictures
 
-One template, `upwind/card.ts`, draws the Open Graph card, the README's banners and releases. Change the template, never a picture.
+`upwind/card.ts` draws the Open Graph card, the README's banners and releases, and `upwind/tally.ts` the README's test results. Change the template, never a picture.
 
 ```bash
-node scripts/brand/render.mjs        # banners and icons, in place
+node scripts/brand/render.mjs        # the README's pictures and the icons, in place
 node scripts/brand/render.mjs release --version 0.8.0 \
   --en "Migrate, inspect,|deploy." --ja "移行し、確かめ、|デプロイする。"
 ```
 
 Add `--print great-wave` or `--print ejiri` for a release that should carry a print. Both are public domain, from The Metropolitan Museum of Art's Open Access collection, _The Great Wave off Kanagawa_ and _Ejiri in Suruga Province_.
+
+**The test results are counted in sand.** The README's picture has one grain for each of Next.js's own deployment tests that failed, so Upwind's column is bare and the other two have a dune each. No two grains touch, and there is no other sand in it: a grain that stood for nothing would make decoration of the rest. The figures are the ones the landing page shows (`lib/landing.ts`), so after changing them there, draw the picture again (decided 2026-12-27: a table gives the numbers, and the sand shows how far apart they are).
 
 ## Checking
 

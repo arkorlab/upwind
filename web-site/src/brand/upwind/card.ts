@@ -39,7 +39,7 @@ export function japaneseFamily(slice: number): string {
 
 const WIDE = 1500;
 
-function colourOf(hex: string): Colour {
+export function colourOf(hex: string): Colour {
   const channel = (start: number): number => Number.parseInt(hex.slice(start, start + 2), 16);
   return [channel(1), channel(3), channel(5)];
 }

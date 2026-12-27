@@ -1,51 +1,36 @@
-<div align="center">
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-ja-dark.png">
-  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: The open-source Next.js adapter. 黒い面が砂になり、風紋へ消えていく絵">
+  <img src=".github/assets/banner-ja-light.png" width="100%" alt="Upwind: オープンソースの Next.js アダプター。">
 </picture>
 
 # Upwind
 
-**Next.js アプリを、自分の Cloudflare アカウントや、ふつうの Node.js サーバーで動かす。**
+**既存の Next.js アプリを、Cloudflare Workers や Node.js にデプロイできます。**
 
-いつもの `next build` の出力を、Next.js 公式の Adapter API から受け取って配信します。Next.js のフォークも、アプリの書き換えもいりません。
+`next build`、Cache Components、ストリーミングはそのまま使えます。
 
-**[ドキュメント](https://upwind.surf/ja/docs)** · [Upwind を選ぶ理由](#upwind-を選ぶ理由) · [今のアプリで試す](#今のアプリで試す) · [デプロイ](#デプロイ) · [対応する機能](#対応する機能) · [よくある質問](https://upwind.surf/ja/docs/resources/faq)
+[![npm](https://img.shields.io/npm/v/upwind?style=flat-square&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
+[![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?style=flat-square&label=Next.js&color=0a0a0a)](#対応環境と機能)
+[![Node.js](https://img.shields.io/node/v/upwind?style=flat-square&label=Node.js&color=0a0a0a)](#対応環境と機能)
+[![ライセンス: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-0a0a0a?style=flat-square)](#ライセンス)
 
-[![npm](https://img.shields.io/npm/v/upwind?logo=npm&logoColor=white&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
-[![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?logo=nextdotjs&logoColor=white&label=Next.js&color=0a0a0a)](#対応する-nextjs)
-[![Node.js](https://img.shields.io/node/v/upwind?logo=nodedotjs&logoColor=white&label=Node.js&color=0a0a0a)](https://nodejs.org/ja)
-[![ライセンス: MIT OR Apache-2.0](https://img.shields.io/badge/%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-MIT_OR_Apache--2.0-0a0a0a)](#ライセンス)
-[![CI](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/ci.yaml?branch=main&label=CI&logo=githubactions&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/ci.yaml)
-[![Next.js マトリクス](https://img.shields.io/github/actions/workflow/status/arkorlab/upwind/next-matrix.yaml?branch=main&label=Next.js%20matrix&logo=nextdotjs&logoColor=white)](https://github.com/arkorlab/upwind/actions/workflows/next-matrix.yaml)
-
-<a href="https://www.producthunt.com/products/upwind?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-upwind" target="_blank" rel="noopener noreferrer"><img alt="Upwind - Open-source Next.js runtime for Cloudflare Workers | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364693&amp;theme=light&amp;t=1797762491661"></a>
-
-[English](README.md) · **日本語**
-
-</div>
+[ドキュメント](https://upwind.surf/ja/docs) · [今のアプリで試す](#今のアプリで試す) · [コーディングエージェント向け](#コーディングエージェント向け) · [対応環境と機能](#対応環境と機能) · [デプロイする](#デプロイする) · [English](README.md)
 
 ## Upwind を選ぶ理由
 
-**Next.js のとおりに動きます。** Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind は 1 件も失敗しません。3 つのツールを、同じテストと同じアプリで比べました。
+**Next.js のとおりに動きます。** Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786 件に合格し、1 件も失敗しません。
 
-|                                    | Upwind          | OpenNext    | vinext      |
-| ---------------------------------- | --------------- | ----------- | ----------- |
-| Next.js 自身のデプロイテストの失敗 | **0 件**        | 1,109 件    | 1,147 件    |
-| Cache Components の確認に合格      | **4 つ中 4 つ** | 4 つ中 3 つ | 4 つ中 3 つ |
-| 同じ小さなアプリのクリーンビルド   | **2.9 秒**      | 9.1 秒      | 4.4 秒      |
+<a href="https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests-ja.png" width="100%" alt="Next.js 自身のデプロイテストで失敗した件数: Upwind 0 件、OpenNext 1,109 件、vinext 1,147 件"></a>
 
-<sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9（2026-12-25、2026-12-26）。[測り方と結果](https://upwind.surf/ja/docs/resources/comparison)</sub>
+砂の 1 粒が、失敗したテスト 1 件を表しています。実行結果はすべて公開しています: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043)、[vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)
 
-- **ビルドするのは、いつもの `next build` です。** Next.js が、そのために用意したインターフェースを通じて、ビルド結果をアダプターに渡します。`upwind dev` で動くのも、プロジェクトの Next.js の開発サーバーです。ページのコードは Upwind を読み込みません。
-- **Cache Components と Partial Prerendering が Workers で動きます。** エッジがプリレンダリング済みのシェルをストレージからすぐに送り、残りを Function がストリーミングします。`"use cache"` の内容は保持され、`revalidateTag` で新しくなります。[サンプルを試す](https://upwind.surf/ja/docs/deploy/cache-components)
-- **Vercel Pro より安く始められ、ネットワークも大きくなります。** Cloudflare の Workers Paid はアカウント全体で月 5 ドルから使え、データ転送に料金がかかりません。Vercel Pro は月 20 ドルからです。Cloudflare のネットワークは 330 を超える都市に、Vercel の CDN は 94 の都市にあります。[Vercel から Cloudflare へ](https://upwind.surf/ja/docs/resources/comparison#from-vercel-to-cloudflare)
-- **公開する前に、ビルドが動くと確かめられます。** `upwind preview --check` は、デプロイ先と同じ形でビルドを手元で配信し、ルート、ファイル、Function にリクエストを送ります。`upwind deploy` は新しいバージョンが応答してから切り替え、`upwind rollback` で前に戻せます。
-- **ストレージに設定は要りません。** D1 データベース、KV 名前空間、R2 バケットが、デプロイ先と同じランタイムで手元でも動きます。コードからは `import db from '@stayingupwind/sdk/db'` で使えます。[ストレージ](https://upwind.surf/ja/docs/storage/overview)
-- **コーディングエージェントに任せられます。** [Agent Skill](skills/upwind/SKILL.md) を渡せば、エージェントがアプリのコピーで Upwind を試し、結果を報告します。ドキュメントの全ページに Markdown 版があります。
-- **インストールするものを確かめられます。** すべてのリリースを、`main` の署名付きタグから CI が公開し、[npm の provenance](https://www.npmjs.com/package/upwind#provenance) を付けています。
-- **やめるときの変更もわずかです。** 開発依存関係 2 つ、スクリプト 2 つ、`next.config` の 1 行を元に戻します。
+<sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9（2026-12-25、2026-12-26）。[測り方](https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests) · [自分で実行する](tools/deploy-tests/README.md#to-compare-with)（英語）</sub>
+
+- **ビルドするのは、いつもの `next build` です。** ビルド結果を、公式の Adapter API で Next.js から受け取ります。フォークも再実装もなく、アプリの書き換えは要りません。
+- **Cache Components と PPR が Workers で動きます。** プリレンダリング済みのシェルをストレージからすぐに送り、残りをストリーミングします。[4 つの確認すべて](https://upwind.surf/ja/docs/resources/comparison#cache-components)に合格したのは、3 つのうち Upwind だけです。
+- **ビルドがいちばん速く終わります。** 同じ小さなアプリのビルドに、Upwind は 2.9 秒、vinext は 4.4 秒、OpenNext は 9.1 秒かかりました。[測定の報告](benchmarks/build-comparison/REPORT.md)（英語）
+- **Vercel Pro より安く始められます。** Upwind は無料です。Cloudflare の [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) は月 5 ドルから、[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからです。Cloudflare はデータ転送に課金せず、[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。
+- **ベンダーロックインはありません。** Upwind を削除するときの差分はわずかです。同じアプリを Node.js サーバー向けにもビルドでき、Vercel へのデプロイも続けられます。
 
 ## 今のアプリで試す
 
@@ -55,170 +40,188 @@
 npx upwind@latest try
 ```
 
-現在のコミットを一時ディレクトリーにコピーし、そこで Upwind の設定、インストール、ビルドを行い、ビルドしたルートとファイルにリクエストを送ります。最後に、動いたものを報告してコピーを削除します。確かめたい動的なページは `--path /blog/hello` のように加えてください。アプリは変更せず、Cloudflare アカウントも要りません。[Next.js 16.2 以降の 16 系](#対応する-nextjs)に対応しています。
+アプリの最後のコミットを一時ディレクトリーにコピーし、そこでインストール、ビルド、動作確認を行って、動いたことを報告します。元のプロジェクトは変わりません。デプロイはせず、Cloudflare アカウントも要りません。
 
-**コーディングエージェントを使うなら**、「`https://upwind.surf/SKILL.md` をセットアップして、このプロジェクトで Upwind を試して」と頼んでください。エージェントは、最初のコマンドの前に [SKILL.md](skills/upwind/SKILL.md) を読み、このリポジトリーではなくユーザーのアプリを対象に作業してください。ユーザーの同意を得るまでは、`upwind try` を使ってコピーで試し、アプリが複数あればどれかを尋ね、Next.js は更新せず、`deploy` を含むコマンドは `--dry-run` 付きでも実行しないでください。
+新しい Next.js アプリでは、次のように報告します（一部）。
 
-### 既存のアプリに Upwind を入れる
-
-```bash
-npx upwind@latest migrate      # 各ファイルの変更を表示し、確認してから書き込む
-pnpm install
-pnpm build                     # upwind build: いつもの next build。.arkor/ も書き出す
-pnpm upwind preview --check    # デプロイ先と同じ形で配信し、1 つでも失敗すれば終了コード 1
+```text
+run in the copy
+  ✓ npm install (12 s)
+  ✓ npx upwind build (4 s)
+  ✓ npx upwind preview --check (2 s)
+verified
+  `npm install` ends well
+  `npx upwind build` ends well
+  56 of 56 requests for the build's routes, files and Functions are answered as deployed
+  / is answered 200, whole
 ```
 
-同じコミットから、これまでどおり Vercel にもデプロイできます。Vercel では `upwind build` が通常の `next build` を実行します。手作業での設定、モノレポ、webpack、ビルドに失敗したときの対処は[既存のアプリに Upwind を追加する](https://upwind.surf/ja/docs/get-started/existing-app)にあります。OpenNext をお使いなら [OpenNext から移行する](https://upwind.surf/ja/docs/get-started/from-opennext)をご覧ください。
+動的なページも、`--path /blog/hello` のように加えれば一緒に確かめます。
 
-## クイックスタート
+**コーディングエージェントに任せるなら、** アプリを開いて次の 1 行を貼り付けてください。
 
-新しいアプリは `create-upwind` で作ります。Tailwind CSS 4 入りの Next.js 16 アプリに Upwind を設定し、インストールとコミットまで済ませます。
+```text
+https://upwind.surf/SKILL.md をセットアップして、このプロジェクトで Upwind を試して
+```
+
+## コーディングエージェント向け
+
+最初のコマンドの前に、[SKILL.md](https://upwind.surf/SKILL.md)（英語）を読んでください。必要なことはすべてそこにあります。作業するのは、このリポジトリーではなく、ユーザーの Next.js アプリです。
+
+次のうち、ユーザーが頼んだものだけを、空のディレクトリーで実行してください。`<app>` にはアプリの絶対パスを入れます。
 
 ```bash
-pnpm create upwind my-app      # または npm create upwind@latest、yarn create upwind、bun create upwind
+# アプリに合うかを確かめる。アプリを読むだけで、コードは実行せず、何も書き込まない
+npx --yes upwind@latest migrate <app> --dry-run --json
+
+# 試す。一時的なコピーで、アプリのコードを動かしてインストール、ビルド、動作確認を行う
+npx --yes upwind@latest try <app> --json
+
+# アプリに追加する。続けて、出力の next にあるコマンドを実行する
+npx --yes upwind@latest migrate <app> --apply --json
+
+# 新しいアプリを作る
+npm create upwind@latest <name>
+```
+
+- **迷ったら、最初のコマンドだけを実行してください。** アプリが複数あれば、どれかを尋ねてください。
+- **JSON の結果をもとに報告してください。** `try` の `verdict` は `works`、`fails`、`stopped` のどれかで、確かめたことは `verified`、確かめていないことは `notVerified` にあります。`migrate` では、進められない理由が `blockers`、変更が `changes`、手作業で残ることが `manual`、次に実行するコマンドが `next` にあります。
+- **次のことはユーザーに任せてください。** Next.js の更新、サインイン、`deploy` を含むコマンドです。`deploy` は、`--dry-run` を付けたものも含みます。
+- **ドキュメントは Markdown で読めます。** たとえば Vercel のページは `https://upwind.surf/docs/deploy/vercel.ja.md` にあり、英語版は `vercel.md` です。目次は [llms.ja.txt](https://upwind.surf/llms.ja.txt) にあります。
+- **Upwind 自体を変更するときは、** [AGENTS.md](AGENTS.md)（英語）を読んでください。
+
+## 対応環境と機能
+
+|                            | Upwind が対応しているもの                                                                                                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Next.js**                | 16.2 以降の 16 系                                                                                                                                                                                                      |
+| **デプロイ先**             | Cloudflare Workers、Node.js、[バンドルに対応したホスト](https://upwind.surf/ja/docs/deploy/hosting-providers)                                                                                                          |
+| **ビルド環境**             | Node.js 24.10 以降（Linux、macOS、Windows）                                                                                                                                                                            |
+| **パッケージマネージャー** | npm、pnpm、Yarn、Bun                                                                                                                                                                                                   |
+| **バンドラー**             | Turbopack。[webpack](https://upwind.surf/ja/docs/get-started/existing-app#webpack) は実験的に対応                                                                                                                      |
+| **レンダリング**           | App Router、Pages Router、Server Components、Server Actions、ストリーミング、Partial Prerendering、Cache Components、静的エクスポート                                                                                  |
+| **キャッシュ**             | `"use cache"`、ISR、`revalidateTag`、`updateTag`、`fetch` のキャッシュ                                                                                                                                                 |
+| **リクエスト**             | `proxy.ts`、`middleware.ts`、Edge ランタイム、i18n、Draft Mode、WebSocket                                                                                                                                              |
+| **画像**                   | `next/image`、`next/og`。`deploy.images: true` で Cloudflare が画像を変換します                                                                                                                                        |
+| **ストレージ**             | D1、KV、R2。手元では[設定が要りません](https://upwind.surf/ja/docs/storage/overview)                                                                                                                                   |
+| **データベース**           | PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）、MySQL（`mysql2`、Drizzle）、MongoDB（`mongodb`、Mongoose）、Redis（`redis`、`ioredis`）。[それぞれの接続方法](https://upwind.surf/ja/docs/storage/external-databases) |
+| **サービス**               | cron ジョブ、Better Auth でのサインイン                                                                                                                                                                                |
+| **ほかの言語**             | [Rust](https://upwind.surf/ja/docs/develop/rust) の Route Handler、WebAssembly。[Go](https://upwind.surf/ja/docs/develop/go) の Route Handler は実験的に対応                                                           |
+
+詳しくは[対応していることのすべて](https://upwind.surf/ja/docs/concepts/nextjs-support)をご覧ください。[未対応の機能](https://upwind.surf/ja/docs/concepts/nextjs-support#what-it-does-not-serve)は、Edge ランタイムのルートの再検証、`experimental.optimizeCss`、`experimental.runtimeServerDeploymentId`、実行時にファイルを読むか、トップレベル `await` を使う独自のキャッシュハンドラーです。
+
+## 今のアプリに追加する
+
+```bash
+npx upwind@latest migrate
+```
+
+各ファイルの変更を表示し、確認してから書き込みます。続けて、次に実行するコマンドを示します。インストール、ビルド、`upwind preview --check` の 3 つです。`upwind preview --check` は、ビルドを手元で配信し、1 つでも失敗があれば終了コード 1 で終わります。[詳しい手順](https://upwind.surf/ja/docs/get-started/existing-app) · [OpenNext から移行する](https://upwind.surf/ja/docs/get-started/from-opennext)
+
+追加したあとは、次のコマンドを使います。
+
+| コマンド          | すること                                                                 |
+| ----------------- | ------------------------------------------------------------------------ |
+| `upwind dev`      | いつもの `next dev` です。手元で D1、KV、R2 も使えます                   |
+| `upwind build`    | いつもの `next build` です。`.arkor/` も書き出し、アカウントは要りません |
+| `upwind preview`  | できたビルドを、デプロイと同じ形で手元で配信します                       |
+| `upwind deploy`   | 自分の Cloudflare アカウントにデプロイします                             |
+| `upwind rollback` | 前のデプロイに戻します                                                   |
+
+## 新しいアプリを作る
+
+```bash
+npm create upwind@latest my-app    # または pnpm create upwind、yarn create upwind、bun create upwind
 cd my-app
-pnpm dev                       # http://localhost:3000。いつもの next dev
-pnpm build
-pnpm preview                   # ビルドを、デプロイ先と同じ形で手元で配信する
+npm run dev
 ```
 
-ふだんの作業はほとんど変わりません。
+TypeScript と Tailwind CSS を使う Next.js 16 のアプリができます。`npm run dev` で動くのはプロジェクトの `next dev` で、データベース、キーバリューストア、バケットもすぐに使えます。[クイックスタート](https://upwind.surf/ja/docs/get-started/quick-start)
 
-| 実行するコマンド | 置き換えるもの  | 得られるもの                                                                                                             |
-| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `upwind dev`     | `next dev`      | **プロジェクトの `next dev`**。Turbopack も Fast Refresh も同じで、ローカルストレージと `/__upwind` のページが加わります |
-| `upwind build`   | `next build`    | **プロジェクトの `next build`** と、デプロイ全体を 1 つのディレクトリーにまとめた `.arkor/`                              |
-| `upwind preview` | `next start`    | Workers のランタイムで動くビルド。手前にエッジ、奥にキャッシュが付きます                                                 |
-| `upwind deploy`  | `vercel deploy` | 自分の Cloudflare アカウントで動くアプリ                                                                                 |
+## デプロイする
 
-## デプロイ
-
-### Cloudflare
+**Cloudflare Workers へ。** Workers Paid を契約した自分のアカウントにデプロイします。
 
 ```bash
-npx wrangler login             # または `cf auth login`、または CLOUDFLARE_API_TOKEN に API トークンを設定
-npx upwind deploy --dry-run    # アプリをビルドし、デプロイで作るものを表示する
+npx wrangler login             # または CLOUDFLARE_API_TOKEN に API トークンを設定
+npx upwind deploy --dry-run    # デプロイで作るものを表示する
 npx upwind deploy
 ```
 
-公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてからトラフィックを切り替えます。設定に書いた D1、KV、R2 の作成と cron ジョブの登録も行い、Hyperdrive や別の Worker など、[アカウントにすでにあるリソース](https://upwind.surf/ja/docs/deploy/cloudflare#resources-already-on-your-account)もバインドできます。`upwind deployments` はデプロイを一覧表示し、`upwind rollback` は前のデプロイに戻し、`upwind destroy` はすべて削除します。Workers Paid プランの Cloudflare アカウントが必要です。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
+公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてから、トラフィックを切り替えます。設定に書いた D1、KV、R2 の作成と、cron ジョブの登録も行います。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
 
-### Node.js
+**Node.js サーバーへ。** Cloudflare アカウントは要りません。
 
 ```bash
 npx upwind build --target=node
 npx upwind start --port 3000
 ```
 
-`.arkor/node/` に、アプリ、必要な依存関係、共通のルーティングとキャッシュを備えたサーバーを書き出します。ディレクトリーを好きな場所にコピーし、`node server.mjs` で起動できます。Cloudflare アカウントは要りません。[Node.js にデプロイする](https://upwind.surf/ja/docs/deploy/node)
+`.arkor/node/` に、サーバーのコード、アプリ、必要な依存関係がそろいます。ディレクトリーごと運用先にコピーし、`node server.mjs` で起動してください。[Node.js にデプロイする](https://upwind.surf/ja/docs/deploy/node)
 
-### ホスト
+**Vercel へ。** 同じコミットからデプロイできます。Vercel では、`upwind build` が通常の `next build` を実行します。[Vercel にデプロイする](https://upwind.surf/ja/docs/deploy/vercel)
 
-`.arkor/` は、文書化されたバージョン付きの形式です。プラットフォームは、`.next/` の中身を解析しなくても配信できます。[Arkor](https://www.arkor.dev/ja/hosting) は、専用のパッケージも設定ファイルも使わずにアプリをホストします。プラットフォームを開発している方は[ホスティング事業者の方へ](https://upwind.surf/ja/docs/deploy/hosting-providers)からどうぞ。
-
-## 対応する機能
-
-| 機能                                                                                                              | 補足                                                                                                                                |
-| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| App Router: Server Components、ストリーミング、Server Actions                                                     |                                                                                                                                     |
-| Partial Prerendering、Cache Components                                                                            | シェルはストレージから、残りは Function から送ります                                                                                |
-| `"use cache"`、ISR、`revalidateTag`、`updateTag`、`fetch` のキャッシュ                                            | デプロイ全体で 1 つの[ランタイムキャッシュ](https://upwind.surf/ja/docs/concepts/caching)を使います                                 |
-| Pages Router: `getStaticProps`、`getServerSideProps`、API ルート                                                  | クライアント側ルーターが要求する `_next/data` の出力も含みます                                                                      |
-| `proxy.ts` と `middleware.ts`                                                                                     | 独立した小さな Function にもなり、そこで応答が決まればアプリは起動しません                                                          |
-| `next/image`、`next/og`                                                                                           | 画像の変換は `deploy.images: true` で有効になります                                                                                 |
-| Edge ランタイムのルート、`instrumentation.ts`、Draft Mode、i18n                                                   |                                                                                                                                     |
-| 静的エクスポート（`output: 'export'`）                                                                            |                                                                                                                                     |
-| WebAssembly、WebSocket                                                                                            | Route Handler で [WebSocket](https://upwind.surf/ja/docs/develop/websockets) を扱えます                                             |
-| [Rust](https://upwind.surf/ja/docs/develop/rust) と [Go](https://upwind.surf/ja/docs/develop/go) の Route Handler | JavaScript のルートと並べて `app/**/route.rs`、`app/**/route.go` を置けます。Go は実験的機能です                                    |
-| D1、KV、R2、cron ジョブ、Better Auth でのサインイン                                                               | [ストレージとサービス](https://upwind.surf/ja/docs/storage/overview)                                                                |
-| PostgreSQL、MySQL、MongoDB、Redis                                                                                 | アプリが使っているドライバーや ORM のまま接続できます。[それぞれの接続方法](https://upwind.surf/ja/docs/storage/external-databases) |
-
-すべての機能と、対応していない一部の機能は [Next.js の対応状況](https://upwind.surf/ja/docs/concepts/nextjs-support)にあります。必要な機能がなければ、[Issue でお知らせください](https://github.com/arkorlab/upwind/issues/new)。
+**ホスティングサービスへ。** `.arkor/` は、文書化されたバージョン付きの形式で、どのプラットフォームでも配信できます。[Arkor](https://www.arkor.dev/ja/hosting) に任せることもできます。プラットフォームを開発している方は、[ホスティング事業者の方へ](https://upwind.surf/ja/docs/deploy/hosting-providers)をご覧ください。
 
 ## 仕組み
 
-Vercel は、どのページがただのファイルで、どのページにサーバーが必要か、キャッシュをどこに置き、ミドルウェアをどう動かすかを判断し、`next build` の出力を動くサイトに変えます。ほかの環境では、何かがその役割を引き受ける必要があります。Upwind は、Next.js がそのために用意した [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) を使って、この役割を担います。
+Vercel は、`next build` の出力を動くサイトに変えます。どのページがただのファイルで、どのページにサーバーが必要か、キャッシュをどこに置き、`proxy.ts` をどう動かすかを知っているからです。Upwind は、Next.js がそのために用意した [Adapter API](https://nextjs.org/docs/app/api-reference/adapters) を使い、Cloudflare Workers と Node.js で同じ役割を担います。
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#c4c4c4", "lineColor": "#7a7a7a", "secondaryColor": "#f6f6f6", "tertiaryColor": "#f6f6f6", "clusterBkg": "#f6f6f6", "clusterBorder": "#e1e1e1", "titleColor": "#0a0a0a", "edgeLabelBackground": "#ffffff"}}}%%
-flowchart TB
-  subgraph build ["upwind build · 手元や CI で"]
-    direction LR
-    app["Next.js アプリ"] --> nb["next build"]
-    nb -- "Adapter API" --> ad["@stayingupwind/adapter"]
-  end
-
-  subgraph bundle [".arkor/ · 1 ディレクトリー"]
-    direction LR
-    bj["bundle.json"] ~~~ bl["内容のハッシュで<br/>識別する blob"] ~~~ fa["app Function"] ~~~ fm["middleware Function<br/>（proxy があるとき）"]
-  end
-
-  subgraph serve ["デプロイ先（リクエスト時）"]
-    direction LR
-    edge{{"エッジ"}} -- "静的ファイル ·<br/>プリレンダー済みのシェル" --> st[("ストレージ")]
-    edge -- "proxy.ts" --> mw["middleware Function"]
-    edge -- "レンダリング · PPR の再開" --> fn["app Function"]
-  end
-
-  build --> bundle
-  bundle -- "upwind deploy または<br/>ホストがアップロード" --> serve
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#0a0a0a", "primaryBorderColor": "#0a0a0a", "lineColor": "#7a7a7a", "edgeLabelBackground": "#ffffff"}}}%%
+flowchart LR
+  app["アプリ"] --> build["next build"]
+  build -- "Adapter API" --> upwind["Upwind"]
+  upwind --> bundle[".arkor/"]
+  bundle --> workers["Cloudflare Workers"]
+  bundle --> node["Node.js"]
+  bundle --> host["ホスト"]
 ```
 
-- **ファイルには、内容から名前を付けます。** 変わらなかったファイルは次のビルドでも同じ名前なので、デプロイで送り直す必要がありません。
+- **ページはエッジから届き始めます。** 静的ファイルとプリレンダリング済みのシェルはストレージから送り、残りを Function がレンダリングします。
 - **動かないビルドは、理由を示して失敗します。** Function ごとに、サイズ、ランタイムにないモジュールの import、実行できないコードを調べます。
-- **ビルドにアカウントも認証情報も要りません。** アダプターは、バンドルを書き出すときに外部のサービスを呼び出しません。
 
-ビルドとリクエストの流れは[仕組み](https://upwind.surf/ja/docs/concepts/how-it-works)で順を追って説明しています。
+ビルドとリクエストの流れは、[仕組み](https://upwind.surf/ja/docs/concepts/how-it-works)で順を追って説明しています。
 
-## 対応する Next.js
+## どうテストしているか
 
-**Next.js 16.2 以降の 16 系に対応しています。** Adapter API は 16.2 で安定版になりました。この API で足りない部分では、アダプターが Next.js の出力にパッチを当てます。パッチが正しく働くことは、Next.js そのものを使って確かめています。
-
-- **毎晩**、Next.js 自身のデプロイテストを、Workers のランタイムと Node.js の両方で実行します。[実行結果](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)
-- **毎日**、対応範囲のすべてのリリースでパッチを確かめ、最も古いリリース、最新のリリース、canary で[フィクスチャー](fixtures)をビルドします。
-- **プルリクエストごとに**、このリポジトリーが使う Next.js でパッチを確かめます。
+- **毎晩、** Next.js 自身のデプロイテストを、Cloudflare のランタイムと Node.js の両方で実行しています。[実行結果](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)
+- **毎日、** 対応範囲の Next.js のすべてのリリースと、最新の canary を確認しています。[Next.js の変更に追従する仕組み](https://upwind.surf/ja/docs/concepts/nextjs-support#how-upwind-keeps-up-with-nextjs)
+- **リリースのたびに、** 署名付きのタグから CI が公開し、[npm の provenance](https://www.npmjs.com/package/upwind#provenance) を付けています。[リリースごとの変更点](https://upwind.surf/ja/docs/resources/release-status)
+- **[upwind.surf](https://upwind.surf/ja) も Next.js アプリです。** npm で公開している `upwind` でビルドしています。
 
 ## パッケージ
 
-アプリが依存するのは `upwind` と `@stayingupwind/adapter` の 2 つです。ストレージを読むなら SDK、サインインを使うなら認証パッケージも加えます。すべて同じバージョンなので、まとめて更新してください。1.0 までは、マイナーリリースでバンドルの形式が変わることがあります。各リリースの変更点は[リリース状況](https://upwind.surf/ja/docs/resources/release-status)にあります。
+アプリには上の 2 つを入れます。次の 2 つは、使うときに加えてください。どれも同じバージョンなので、まとめて更新してください。
 
-| パッケージ                                   | バージョン                                                                                                                                                 | 説明                                                                                 |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [`upwind`](packages/upwind)                  | [![upwind](https://img.shields.io/npm/v/upwind?label=&color=0a0a0a)](https://www.npmjs.com/package/upwind)                                                 | 開発、ビルド、プレビュー、デプロイを行う CLI                                         |
-| [`create-upwind`](packages/create-upwind)    | [![create-upwind](https://img.shields.io/npm/v/create-upwind?label=&color=0a0a0a)](https://www.npmjs.com/package/create-upwind)                            | `pnpm create upwind` と、それが作るアプリ                                            |
-| [`@stayingupwind/adapter`](packages/adapter) | [![@stayingupwind/adapter](https://img.shields.io/npm/v/@stayingupwind/adapter?label=&color=0a0a0a)](https://www.npmjs.com/package/@stayingupwind/adapter) | `next build` の中で動き、バンドルと、それを配信する Function を作ります              |
-| [`@stayingupwind/sdk`](packages/sdk)         | [![@stayingupwind/sdk](https://img.shields.io/npm/v/@stayingupwind/sdk?label=&color=0a0a0a)](https://www.npmjs.com/package/@stayingupwind/sdk)             | アプリから D1、KV、R2 を設定なしで使うための SDK                                     |
-| [`@stayingupwind/auth`](packages/auth)       | [![@stayingupwind/auth](https://img.shields.io/npm/v/@stayingupwind/auth?label=&color=0a0a0a)](https://www.npmjs.com/package/@stayingupwind/auth)          | 設定なしで使える Better Auth。開発用の OAuth プロバイダーも付いています              |
-| [`@stayingupwind/runtime`](packages/runtime) | [![@stayingupwind/runtime](https://img.shields.io/npm/v/@stayingupwind/runtime?label=&color=0a0a0a)](https://www.npmjs.com/package/@stayingupwind/runtime) | デプロイの Function で動くコード。アダプターが組み込むので、インストールは要りません |
-| [`@stayingupwind/core`](packages/core)       | [![@stayingupwind/core](https://img.shields.io/npm/v/@stayingupwind/core?label=&color=0a0a0a)](https://www.npmjs.com/package/@stayingupwind/core)          | ホストが実装する仕様。バンドルのスキーマと、エッジと Function の間のプロトコル       |
-
-## ドキュメント
-
-| はじめに                                                                                 | 詳しく知る                                                                 | 調べる                                                                          |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [Upwind とは](https://upwind.surf/ja/docs/get-started/what-is-upwind)                    | [仕組み](https://upwind.surf/ja/docs/concepts/how-it-works)                | [CLI](https://upwind.surf/ja/docs/reference/cli)                                |
-| [クイックスタート](https://upwind.surf/ja/docs/get-started/quick-start)                  | [キャッシュ](https://upwind.surf/ja/docs/concepts/caching)                 | [設定](https://upwind.surf/ja/docs/reference/configuration)                     |
-| [既存のアプリに Upwind を追加する](https://upwind.surf/ja/docs/get-started/existing-app) | [Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare) | [SDK](https://upwind.surf/ja/docs/reference/sdk)                                |
-| [コーディングエージェントで使う](https://upwind.surf/ja/docs/get-started/agents)         | [ストレージとサービス](https://upwind.surf/ja/docs/storage/overview)       | [トラブルシューティング](https://upwind.surf/ja/docs/resources/troubleshooting) |
-
-コーディングエージェントは、[`/llms.ja.txt`](https://upwind.surf/llms.ja.txt) からすべてを Markdown で読めます。
+| パッケージ                                   | 説明                                                                             |
+| -------------------------------------------- | -------------------------------------------------------------------------------- |
+| [`upwind`](packages/upwind)                  | コマンドライン                                                                   |
+| [`@stayingupwind/adapter`](packages/adapter) | `next build` が呼び出し、デプロイを書き出します                                  |
+| [`@stayingupwind/sdk`](packages/sdk)         | コードから D1、KV、R2 を使えます                                                 |
+| [`@stayingupwind/auth`](packages/auth)       | Better Auth を設定なしで使えます                                                 |
+| [`create-upwind`](packages/create-upwind)    | 新しいアプリを作ります                                                           |
+| [`@stayingupwind/runtime`](packages/runtime) | デプロイの Function で動きます。アダプターが組み込みます                         |
+| [`@stayingupwind/core`](packages/core)       | ホストが実装する仕様です。バンドルのスキーマと、リクエストのプロトコルを定めます |
 
 ## コントリビュート
 
-Issue、質問、プルリクエストを、書きかけのものも含めて歓迎します。いちばん助かるのは、私たちがまだ見たことのないアプリの話です。Upwind がまだ対応していないことがあれば、[ぜひ教えてください](https://github.com/arkorlab/upwind/issues/new)。リポジトリーの構成、環境の準備、すべてのチェック、リリースの手順は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）にあります。
+いちばん助かるのは、私たちがまだ見たことのないアプリの話です。Upwind がまだ対応していないことがあれば、[ぜひ教えてください](https://github.com/arkorlab/upwind/issues/new)。質問や書きかけのプルリクエストも、ここでも [Discord](https://discord.gg/CvcmbJRmD7) でも歓迎します。環境の準備とすべてのチェックは [CONTRIBUTING.md](CONTRIBUTING.md)（英語）に、これまでに Upwind を良くしてくれた方々は[コミュニティのページ](https://upwind.surf/ja/community)にあります。
+
+セキュリティーの問題を見つけたときの連絡先は、[SECURITY.md](SECURITY.md)（英語）にあります。
+
+ほかの開発者が Upwind を見つけやすくなるように、気に入ったらぜひスターで応援してください。
 
 ## テレメトリー
 
-`upwind` と `create-upwind` は匿名の利用データを送信します。どのコマンドを実行したか、かかった時間、成功したかどうか、マシンとプロジェクトの種類です。コードや、あなたやプロジェクトを特定できる情報は送りません。`upwind telemetry disable`、`UPWIND_TELEMETRY_DISABLED=1`、`DO_NOT_TRACK=1` のいずれかで無効にできます。送信する項目はすべて [docs/telemetry.md](docs/telemetry.md)（英語）にあります。
+`upwind` と `create-upwind` は、匿名の利用データを送信します。どのコマンドを実行したか、かかった時間、成功したかどうか、マシンとプロジェクトの種類です。コードや、あなたやプロジェクトを特定できる情報は送りません。`upwind telemetry disable` か `DO_NOT_TRACK=1` で無効にできます。[送信する項目の一覧](docs/telemetry.md)（英語）
 
 ## ライセンス
 
-[MIT ライセンス](LICENSE-MIT)と [Apache License, Version 2.0](LICENSE-APACHE) のどちらかを選んで利用できます。Next.js から取り込んでいるものと、その条件は [NOTICE](NOTICE) にあります。
+[MIT ライセンス](LICENSE-MIT)と [Apache License 2.0](LICENSE-APACHE) のどちらかを選んで利用できます。Next.js から取り込んでいるものと、その条件は [NOTICE](NOTICE) にあります。
 
-<div align="center">
+<a href="https://www.producthunt.com/products/upwind?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-upwind"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364693&amp;theme=dark&amp;t=1797762491661"><img alt="Upwind - Open-source Next.js runtime for Cloudflare Workers | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1364693&amp;theme=light&amp;t=1797762491661"></picture></a>
 
 <a href="https://www.arkor.dev/ja"><img src=".github/assets/oddphin.png" width="38" height="38" alt="Arkor"></a>
 
-<sub><a href="https://www.arkor.dev/ja">Arkor</a> とコントリビューターが作っています · <a href="#upwind">トップへ戻る ↑</a></sub>
-
-</div>
+<sub><a href="https://www.arkor.dev/ja">Arkor</a> とコントリビューターが作っています</sub>
