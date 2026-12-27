@@ -240,12 +240,12 @@ export default {
 
 Controls whether a large app is split across several app Functions, each holding some of the routes, and into what sizes. See [Large apps](/docs/develop/large-apps).
 
-| Value                      | With `upwind deploy` and `upwind build` :badge[Next release]{tone="next"}                                        | On a host with its own `createAdapter({ functions: { split } })`                  |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| absent                     | Split only an app over the 64 MiB limit that leaving its largest prerendered pages out does not bring within it. | The host decides. A host with `projects: 'opted-in'` does not split this project. |
-| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.                                        | The same.                                                                         |
-| `true`                     | Split past 40 MiB, or past 20 MiB of code.                                                                       | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
-| `{ maxMiB?, maxCodeMiB? }` | Split past sizes of your own. A field left out is 40 or 20, and `maxMiB` is never more than the limit.           | Split with budgets that are the smaller of yours and the host's.                  |
+| Value                      | With `upwind deploy` and `upwind build` :badge[Next release]{tone="next"}                                                                                      | On a host with its own `createAdapter({ functions: { split } })`                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| absent                     | Split only an app that is over the limit even without its largest prerendered pages. The limit is 64 MiB, or less where `UPWIND_FUNCTION_LIMIT_BYTES` says so. | The host decides. A host with `projects: 'opted-in'` does not split this project. |
+| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.                                                                                      | The same.                                                                         |
+| `true`                     | Split past 40 MiB, or past 20 MiB of code.                                                                                                                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
+| `{ maxMiB?, maxCodeMiB? }` | Split past sizes of your own. A field left out is 40 or 20, and `maxMiB` is never more than the limit.                                                         | Split with budgets that are the smaller of yours and the host's.                  |
 
 | Field        | Type   | Constraints    | Description                                                              |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
@@ -253,6 +253,8 @@ Controls whether a large app is split across several app Functions, each holding
 | `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
 
 The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. In 0.9.0, `upwind build` and `upwind deploy` are such hosts.
+
+On a host with `projects: 'over-limit'`, each value does what the table says of `upwind deploy`, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }

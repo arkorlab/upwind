@@ -17,7 +17,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 :::prompt{title="app Function が大きい原因を調べる" description="Upwind プロジェクトのコーディングエージェントに貼り付けてください。アプリをビルドしてサイズの記録を確認し、Function が大きい原因と対策を報告します。変更は加えません。"}
 このアプリの Upwind の各 Function のサイズと、大きくなっている原因を調べてください。
 
-1. プロジェクトで使っているパッケージマネージャーで `build` スクリプトを実行してください。`@stayingupwind/adapter: the app server bundle is … MiB, over the 64.0 MiB limit; its largest modules are …` で失敗した場合は、その行と続く行を報告に含めてください。
+1. プロジェクトで使っているパッケージマネージャーで、アプリを `upwind build` でビルドしてください。`build` スクリプトが `upwind build` を実行するならそのスクリプトを、そうでなければ `upwind build` を直接実行します（`next build` だけでは、サイズによる分割は行われません）。`@stayingupwind/adapter:` で始まるエラーで失敗した場合は、大きすぎるものの名前が書かれているので、エラーを最後の行まで報告に含めてください。失敗したビルドは `.arkor/dependencies.json` を書き出さないため、続けて手順 4 に進んでください。
 2. それ以外の場合は `.arkor/dependencies.json` を開いてください。各 Function（`app`、`middleware`、あれば `app-2` 以降も）について、非圧縮サイズと gzip 圧縮後のサイズを MiB で示し、バイト数が大きいパッケージとファイルを上位 10 件ずつ報告してください。
 3. バンドルが分割されている場合（app Function が複数ある場合）は、各 Function が持つルートと想定サイズ（MiB）を示す `plan` セクションを転記してください。
 4. すべての Function に含まれる `proxy.ts`/`middleware.ts` と `instrumentation.ts`、そのインポート先を確認し、大きいパッケージを列挙してください。
@@ -57,7 +57,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 
 分割後の Function は、上限いっぱいではなく、合計 40 MiB、うちコード 20 MiB を目標にします。Worker の起動には 1 秒の制限があり、起動時間の大半はコードのコンパイルに使われるためです。分割計画は推定値から立てるので、その誤差を吸収する余裕も必要です。
 
-ほとんどのルートが大量のコードを共有する場合、そのコードは共有するルートのあるすべての Function に入ります。Upwind はその横に複数のルートが入るように、上限の 95% までの範囲で両方の目標を引き上げます。
+ほとんどのルートが大量のコードを共有する場合、そのコードは共有するルートのあるすべての Function に入ります。Upwind はその横に複数のルートが入るように、両方の目標を引き上げます。コードを含む合計の目標は、上限の 95% を超えません。
 
 ### 分割の代償
 
@@ -85,7 +85,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 
 数値は、2026 年 12 月 27 日のビルドをそれぞれ 5 回起動した中央値です。Cloudflare のマシンでは数値は変わりますが、傾向は同じです。
 
-64 MiB 以内のアプリでも、Cloudflare が起動に許す 1 秒を超えることがあります。その場合、Cloudflare は `Script startup exceeded CPU time limit` でデプロイを拒否します。[`functions.split` を `true`](#choosing-the-sizes-yourself) にすると、各 Worker がコンパイルするコードが減ります。
+64 MiB 以内のアプリでも、Cloudflare が起動に許す 1 秒を超えることがあります。その場合、Cloudflare は `Script startup exceeded CPU time limit` でデプロイを拒否します。[`functions.split` を `true`](#choosing-the-sizes-yourself) にすると、各 Worker がコンパイルするコードが減ります :badge[次のリリース]{tone="next"}。0.9.0 では、[Function を小さくしてください](#making-a-function-smaller)。
 
 ## サイズを自分で決める
 
@@ -144,7 +144,7 @@ How to make a Function smaller, and when its routes can be split: https://upwind
 - app Function が上限を超える場合だけ、大きな**完成済み**のページ本文（Node.js ランタイム上の App Router ページの HTML と完全な RSC ペイロード）を除外して再構成します。すべての Function が収まるまで、**大きい順に必要な分だけ**外します。除外した本文の数とバイト数はビルドログに表示されます。
 - 除外した本文を返す必要がある場合、Function は応答ごとに 1 回、バンドルのストレージからその本文を読みます。`HEAD` リクエストでは読みません。
 - 除外できる本文は **16 KiB 以上 32 MiB 以下**です。それより小さい本文、Partial Prerendering のシェル、エラーページ、Pages Router とエッジランタイムの出力は常に Function に残ります。
-- 対象の本文をすべて除外しても上限を超える場合、本文は Function に残し、代わりにアプリを[分割](#automatic-splitting)します :badge[次のリリース]{tone="next"}。0.9.0 ではビルドが失敗します。
+- 対象の本文をすべて除外しても上限を超える場合は、代わりにアプリを[分割](#automatic-splitting)し、本文は分割後の Function に残します :badge[次のリリース]{tone="next"}。その Function が本文を含めると上限を超えるときは、同じように大きい順に除外します。0.9.0 ではビルドが失敗します。
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` で 1 回のビルドに限って挙動を変更できます。
 
@@ -164,7 +164,7 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 
 ### ルートの配置方法
 
-- **分割単位はモジュールです。** ビルド済みファイルを共有するルートはまとめます。
+- **分割単位はモジュールです。** 1 つのエントリーファイルにビルドされたルートはまとめます。同じコードをインポートしているだけのルートは、別々の Function に入ることがあります。その場合、コードは両方に入ります。
 - **Pages Router は丸ごとまとめます。** `res.revalidate()` が Pages Router のどのページもレンダリングできるように、すべて同じ Function に置きます。別の Function の App Router ページが指定された場合は、`revalidatePath` と同じようにそのページを無効化し、次のリクエスト時にそのページの Function がレンダリングします。
 - **各 Function に同じ共通部分を含めます。** ミドルウェア、計測用フック、not-found ページ、Pages Router のエラーページ、全ルートが読むマニフェスト、`/_next/` の外にある 256 KiB 以下のファイル、ルーティングテーブルです。これにより、すべての Function が Next.js と同じようにリクエストを振り分け、全ルートの配置を把握できます。
 - **単位を 2 つずつ統合します。** 両方のサイズを守れる範囲で、大きい方に追加するコード量が最小になる組み合わせを毎回選びます。レイアウトとライブラリーを共有するルートが先で、何も共有しないルートは最後です。結果として、コードを共有するルートを少数の Function にまとめられます。最小個数を求めるには時間のかかるビンパッキング問題を解く必要があるため、ビルドでは貪欲法を採用しています。
@@ -176,7 +176,7 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 2. **サイズを超える単位は単独にして**できるだけ小さく保ちます。ただし、コードの大半が共通する単位は、分けると同じコードが重複するので取り込みます。
 3. **app Function は最大 32 個です。** それを超える場合は、2 つのサイズにかかわらず追加コストの小さい組み合わせから統合を続けます。上限以内で済む間は、上限を守ります。
 
-[Rust](/docs/develop/rust) と [Go](/docs/develop/go) の Route Handler は、アプリのサイズにかかわらず専用の Function に入ります。これは言語による分離で、サイズは関係しません。
+[Rust](/docs/develop/rust) と [Go](/docs/develop/go) の Route Handler は、アプリのサイズにかかわらず専用の Function に入ります。これは言語による分離で、サイズは関係しません。JavaScript のルートがないアプリでは、どちらか一方の言語のルートが `app` に入ります。
 
 ### ビルド結果
 

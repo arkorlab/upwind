@@ -363,10 +363,10 @@ whichever of them go is split. The build log says so, with what the one Function
 and how many it builds instead, and nothing is bundled twice to find out: the one Function is what
 every route is weighed by. The budgets are then what the Functions of the split aim for. Where most
 routes share so much code that less than half of a budget is left beside it, the budget is raised,
-to 95% of the limit at most: that code is in every Function whatever the plan is, and a Function for
-every route or two would carry it as often. On such a host a project's own `functions.split` is taken
-as it is written, up to the limit: `true` splits past the budgets, an object past its own, and
-`false` never.
+`maxMiB` to 95% of the limit at most: that code is in every Function whatever the plan is, and a
+Function for every route or two would carry it as often. On such a host a project's own
+`functions.split` is taken as it is written, up to the limit: `true` splits past the budgets, an
+object past its own, and `false` never.
 
 That is how `upwind deploy` and `upwind build` split what they serve themselves, at 40 MiB in all
 and 20 MiB of code, or the host's `UPWIND_FUNCTION_LIMIT_BYTES` where that is less than 40. The
@@ -413,13 +413,15 @@ in its Function on its entrypoint (`function`), and the bundle is version 2
 (`SPLIT_BUNDLE_VERSION`), which a reader of version 1 refuses rather than taking `app` for the whole
 application. A Function's code modules are named after it — `app-2.cjs`, `edge-2.cjs` — and so are
 its source maps (`app-2/app-2.cjs`), so a stack frame says which Function it came from.
-`dependencies.json` records each Function and the `plan`: what the one Function weighed (`asOne`),
-its routes and what each Function was expected to weigh.
+`dependencies.json` records each Function and the `plan`: what the one Function weighed that it was
+made from (`asOne`), the budgets, and each Function's routes and what it was expected to weigh.
 
-**What cannot be split.** A route is not divided, nor the Pages Router, nor the base. A Function
-that is over the limit for one of them fails the build, and the size audit's error says which it is:
-the routes that Function holds, why no plan gives it fewer, and what weighs the most of what they
-need and of what every Function carries (`function-holds.ts`). Where a project's own
+**What cannot be split.** A route is not divided, nor the Pages Router, nor the base. Where one of
+them is over the limit by itself, or the routes come to more Functions than a deployment may have,
+the build is refused before the Functions of the plan are built (`plan-refusal.ts`), once the
+smallest one that shows it has been: the error names the routes, and what weighs the most of what
+they need and of what every Function carries. A Function the plan expected to fit and that does not
+is refused by the size audit, which says the same of the routes in it. Where a project's own
 `functions.split: false` is what keeps the routes together, it says that instead.
 
 **What a host does with it.** It sends each request to the Function its route is in. The manifest

@@ -17,7 +17,7 @@ This page explains when an app is split, what a split costs, what cannot be spli
 :::prompt{title="Find out why the app Function is large" description="Paste into a coding agent in your Upwind project. It builds the app, reads the size record, and reports what makes the Function large, with suggestions. It changes nothing."}
 Find out how large this app's Upwind Functions are and what makes them large.
 
-1. Run the project's `build` script with the package manager this project already uses. If it fails with `@stayingupwind/adapter: the app server bundle is … MiB, over the 64.0 MiB limit; its largest modules are …`, copy that line and the lines under it into the report.
+1. Build the app with `upwind build`, using the package manager this project already uses: run the project's `build` script if that is what it runs, and `upwind build` itself if it is not, since a plain `next build` does not split an app by size. If the build fails with an error that begins with `@stayingupwind/adapter:`, copy the whole error into the report, every line of it: it names what is too large. Then go on with step 4, because a build that fails writes no `.arkor/dependencies.json`.
 2. Otherwise open `.arkor/dependencies.json`. For each Function (`app`, `middleware`, and `app-2` and on if present), report its uncompressed size and its gzipped size in MiB, and its ten largest packages and files by bytes.
 3. If the bundle is split (more than one app Function), copy the `plan` section: which routes each Function holds and the MiB it was expected to weigh.
 4. Look at what every Function carries: `proxy.ts`/`middleware.ts` and `instrumentation.ts` and everything they import. List any large package they import.
@@ -57,7 +57,7 @@ This applies to every build Upwind serves itself: `upwind deploy`, with `--build
 
 The Functions of a split aim for 40 MiB, of which 20 MiB is code, rather than for the limit. A Worker has one second to start in, and compiling its code is what most of a start is; and a plan is made from estimates, so it needs some room.
 
-Where most routes share a lot of code, that code is in every Function that holds any of them. Upwind then raises both numbers, up to 95% of the limit, so that several routes still fit beside it.
+Where most routes share a lot of code, that code is in every Function that holds any of them. Upwind then raises both numbers, so that several routes still fit beside it. It never raises the total, which the code is part of, past 95% of the limit.
 
 ### What a split costs
 
@@ -85,7 +85,7 @@ A build writes `.arkor/dependencies.json`, which records each Function's size un
 
 Each number is the median of five starts, with builds made on 2026-12-27. Cloudflare's machines give other numbers, in the same direction.
 
-An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile.
+An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile :badge[Next release]{tone="next"}. In 0.9.0, [make the Function smaller](#making-a-function-smaller) instead.
 
 ## Choosing the sizes yourself
 
@@ -144,7 +144,7 @@ Prerendered pages travel inside the Function that answers them, so a site with l
 - Only when an app Function would be over the limit does it lay them out again, without its largest **completed** page bodies (HTML and whole RSC payloads of App Router pages on the Node.js runtime). It leaves out **the largest first, and only as many as it takes** for every Function to fit. The build log says how many bodies and bytes were left out.
 - When a Function has to answer with a body that was left out, it reads the body from the bundle's storage, one read per answer. A `HEAD` request reads nothing.
 - Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
-- Where leaving all of those out is not enough, they stay in, and the app is [split](#automatic-splitting) instead :badge[Next release]{tone="next"}. In 0.9.0, the build fails.
+- Where leaving all of those out is not enough, the app is [split](#automatic-splitting) instead, and the bodies stay in its Functions :badge[Next release]{tone="next"}. If one of those is over the limit with them, the largest are left out there in the same way. In 0.9.0, the build fails.
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` changes this for one build:
 
@@ -164,7 +164,7 @@ A project whose `next.config` names an adapter module of its own configures this
 
 ### How routes are placed
 
-- **The unit is a module.** Routes that share a built file go together.
+- **The unit is a module.** Routes built into one entry file go together. Routes that only import the same code need not: each Function that holds one of them has a copy of it.
 - **The Pages Router goes whole.** `res.revalidate()` can render any of its pages, so they all stay in one Function. When it asks for an App Router page held by another Function, that page is invalidated instead, as `revalidatePath` would, and its own Function renders it for the next request.
 - **Every Function carries the same base**: the middleware, the instrumentation hook, the not-found page, the Pages Router's error pages, the manifests every route reads, the files outside `/_next/` of at most 256 KiB, and the routing table, so each routes a request as Next.js would and knows where every route is.
 - **Units are merged two at a time**, always the pair whose union adds the least code to the larger of them — routes that share a layout and its libraries first, routes that share nothing last — while the result stays within both sizes. The result is few Functions, each holding routes that share code. Few, not the fewest: the merge is greedy, because finding the fewest is bin packing, which no build should wait on.
@@ -176,7 +176,7 @@ Three rules keep a plan from being worse than not splitting:
 2. **An oversized unit stands alone**, as small as it can be, but takes in a unit whose code it mostly shares, since splitting them would carry that code twice.
 3. **At most 32 app Functions.** Past that, the cheapest merges go on whatever the two sizes say, within the limit as long as that is enough.
 
-[Rust](/docs/develop/rust) and [Go](/docs/develop/go) Route Handlers go in Functions of their own whatever the app weighs. That separation is by language, not by size.
+[Rust](/docs/develop/rust) and [Go](/docs/develop/go) Route Handlers go in Functions of their own whatever the app weighs. That separation is by language, not by size. In an app without JavaScript routes, one of the two languages is in `app`.
 
 ### What is built
 
