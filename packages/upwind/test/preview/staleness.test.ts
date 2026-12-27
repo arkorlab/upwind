@@ -15,15 +15,21 @@ import { changedSinceBuild } from '../../src/preview/staleness.ts';
 
 /** What the walk asked the file system, each as the call and the path it named. */
 const asked = vi.hoisted((): string[] => []);
+/** Paths the file system is asked about as another, as a volume that does not tell cases apart does. */
+const opens = vi.hoisted((): Map<string, string> => new Map());
 
 vi.mock(import('node:fs/promises'), async (importOriginal) => {
   const actual = await importOriginal();
   /** The call as it is, with the path it names noted. */
   function noted<Call extends (...given: never[]) => unknown>(name: string, call: Call): Call {
     return new Proxy(call, {
-      apply: (target, self, given) => {
-        asked.push(`${name} ${String(given[0])}`);
-        const answer: unknown = Reflect.apply(target, self, given);
+      apply: (target, self, given: unknown[]) => {
+        const [file, ...rest] = given;
+        asked.push(`${name} ${String(file)}`);
+        const answer: unknown = Reflect.apply(target, self, [
+          opens.get(String(file)) ?? file,
+          ...rest,
+        ]);
         return answer;
       },
     });
@@ -32,7 +38,6 @@ vi.mock(import('node:fs/promises'), async (importOriginal) => {
     ...actual,
     lstat: noted('lstat', actual.lstat),
     opendir: noted('opendir', actual.opendir),
-    readlink: noted('readlink', actual.readlink),
     stat: noted('stat', actual.stat),
   };
 });
@@ -71,11 +76,12 @@ const TELLS_CASES_APART = !existsSync(
 
 /**
  * Makes `Public` the directory that the path `public` opens, as Next.js and the adapter open it: a
- * volume that does not tell cases apart does that by itself, and on one that does a link stands in.
+ * volume that does not tell cases apart does that by itself, and on one that does the file system
+ * is asked about the one path as the other, which is what such a volume answers.
  */
 function openAsPublic(dir: string): void {
   if (TELLS_CASES_APART) {
-    symlinkSync('Public', path.join(dir, 'public'));
+    opens.set(path.join(dir, 'public'), path.join(dir, 'Public'));
   }
 }
 
@@ -170,11 +176,16 @@ describe('what of a project changed after its build', () => {
 
     await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toMatchObject({ count: 1 });
     // Every project but a few has one: finding it costs them no call.
-    expect(asked.filter((call) => /^(?:lstat|readlink) /u.test(call))).toStrictEqual([]);
+    expect(asked.filter((call) => call.startsWith('lstat '))).toStrictEqual([]);
   });
 
   it('counts a log in the directory `public` opens, whatever that directory is called', async () => {
-    const dir = projectOf({ 'build.log': AFTER, 'Public/releases/changes.log': AFTER });
+    const dir = projectOf({
+      // Another directory at the top, which the path does not open.
+      'Assets/build.log': AFTER,
+      'build.log': AFTER,
+      'Public/releases/changes.log': AFTER,
+    });
     openAsPublic(dir);
 
     // Served at /releases/changes.log, so an edit of it is one the preview would not show.
@@ -205,73 +216,54 @@ describe('what of a project changed after its build', () => {
   );
 
   it.each([
-    { where: 'beneath the top of the project', links: { public: 'assets/public' } },
-    { where: 'through another link', links: { public: 'shared/public', shared: 'assets' } },
-    { where: 'by way of the directory above it', links: { public: 'assets/lib/../public' } },
-    {
-      // Read from the directory the link is in, as a system reads it.
-      where: 'through a link beneath the top',
-      links: { public: 'assets/current', 'assets/current': 'public' },
-    },
-  ])('counts a log in the directory a link called `public` leads to, $where', async ({ links }) => {
-    const dir = projectOf({
-      'assets/build.log': AFTER,
-      'assets/lib/index.ts': BEFORE,
-      'assets/public/releases/changes.log': AFTER,
-    });
-    link(dir, links);
-
-    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
-      count: 1,
-      named: ['assets/public/releases/changes.log'],
-    });
-  });
-
-  it('counts every log where a link called `public` leads to the project itself', async () => {
-    const dir = projectOf({ 'build.log': AFTER, 'logs/preview.log': AFTER });
-    link(dir, { public: '.' });
-
-    // The adapter serves every file of the project then, a log among them.
-    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
-      count: 2,
-      named: ['build.log', 'logs/preview.log'],
-    });
-  });
-
-  it.each([
-    { how: 'at once', links: (out: string) => ({ public: `../${out}/public` }) },
-    {
-      how: 'through another link',
-      links: (out: string) => ({ public: 'shared/public', shared: `../${out}` }),
-    },
-  ])('opens no link called `public` that leads out of the project, $how', async ({ links }) => {
+    { where: 'beneath the top of the project', target: () => 'assets/public' },
+    { where: 'out of the project', target: (out: string) => `../${out}/public` },
+    { where: 'to the project itself', target: () => '.' },
+    { where: 'to nothing', target: () => 'no-such-directory' },
+    { where: 'back to itself', target: () => 'public' },
+  ])('counts every log where `public` is a link, $where', async ({ target }) => {
     const elsewhere = projectOf({ 'public/releases/changes.log': AFTER });
-    const dir = projectOf({ 'app/page.tsx': BEFORE, 'build.log': AFTER });
-    const made = links(path.basename(elsewhere));
-    link(dir, made);
+    const dir = projectOf({ 'assets/public/releases/changes.log': AFTER, 'build.log': AFTER });
+    const at = path.join(dir, 'public');
+    link(dir, { public: target(path.basename(elsewhere)) });
     asked.length = 0;
 
+    // Where the link leads is not looked for, so no log is taken for a command's own.
     await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
-      count: 0,
-      named: [],
+      count: 2,
+      named: ['build.log', 'assets/public/releases/changes.log'],
     });
-
-    // Each link is read for what it says and no more: opening one that names a share on another
+    // The link is told from a directory and no more: opening one that names a share on another
     // machine would have Windows sign in to it.
-    const read = Object.keys(made).flatMap((name) => {
-      const at = path.join(dir, name);
-      return [`lstat ${at}`, `readlink ${at}`];
-    });
-
-    expect(
-      asked.filter((call) => Object.keys(made).some((name) => call.includes(name))),
-    ).toStrictEqual(read);
+    expect(asked.filter((call) => call.includes(at))).toStrictEqual([`lstat ${at}`]);
     expect(asked.filter((call) => call.includes(path.basename(elsewhere)))).toStrictEqual([]);
   });
 
-  it('takes links called `public` that lead round to one another for no served directory', async () => {
-    const dir = projectOf({ 'build.log': AFTER, 'logs/preview.log': AFTER });
-    link(dir, { public: 'static', static: 'public' });
+  it('counts every log where the served directory holds a link', async () => {
+    const dir = projectOf({
+      'build.log': AFTER,
+      'docs/notes/changes.log': AFTER,
+      'public/releases/changes.log': AFTER,
+    });
+    link(dir, { 'public/notes': '../docs/notes' });
+    asked.length = 0;
+
+    // Served at /notes/changes.log through the link, which the adapter follows. The log in the
+    // served directory counts once, as it does with no link by it.
+    await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
+      count: 3,
+      named: ['public/releases/changes.log', 'build.log', 'docs/notes/changes.log'],
+    });
+    expect(asked.filter((call) => call.includes(path.join('public', 'notes')))).toStrictEqual([]);
+  });
+
+  it("takes a log for a command's own where the only link is outside the served directory", async () => {
+    const dir = projectOf({
+      'build.log': AFTER,
+      'docs/notes/changes.log': AFTER,
+      'public/robots.txt': BEFORE,
+    });
+    link(dir, { latest: 'docs/notes', 'docs/current': 'notes' });
 
     await expect(changedSinceBuild(dir, BUILT.getTime())).resolves.toStrictEqual({
       count: 0,
