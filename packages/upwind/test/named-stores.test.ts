@@ -127,22 +127,41 @@ describe('the local stores of a project that names its own', () => {
     expect(keptStores([], { d1: 'ORDERS' })).toStrictEqual({ d1: 'ORDERS' });
   });
 
-  it('gives it to a store named as the default is, whatever an earlier run chose', () => {
+  it('gives it on a first run to the store that is named as the default, wherever the list has it', () => {
     const named = [
       { name: 'ORDERS', type: 'd1' },
       { name: 'UPWIND_D1', type: 'd1' },
     ] as const;
 
-    expect(keptStores(named, { d1: 'ORDERS' })).toStrictEqual({ d1: 'UPWIND_D1' });
-    expect(entriesFor(named, { d1: 'ORDERS' }).slice(0, 2)).toStrictEqual([
+    expect(keptStores(named)).toStrictEqual({ d1: 'UPWIND_D1' });
+    expect(entriesFor(named).slice(0, 2)).toStrictEqual([
       { name: 'ORDERS', type: 'd1' },
       { name: 'UPWIND_D1', type: 'd1', storageName: 'UPWIND_D1' },
     ]);
   });
 
+  it('leaves it with the store an earlier run chose when one named as the default is added', () => {
+    // Given to `UPWIND_D1`, the rows of `ORDERS` would be read under the other name, and would stay
+    // with it when the project takes that name off its list again.
+    const orders = { name: 'ORDERS', type: 'd1' } as const;
+    const added = { name: 'UPWIND_D1', type: 'd1' } as const;
+
+    expect(keptStores([added, orders], { d1: 'ORDERS' })).toStrictEqual({ d1: 'ORDERS' });
+    expect(entriesFor([added, orders], { d1: 'ORDERS' }).slice(0, 2)).toStrictEqual([
+      { name: 'UPWIND_D1', type: 'd1', storageName: 'UPWIND_D1-named' },
+      { name: 'ORDERS', type: 'd1', storageName: 'UPWIND_D1' },
+    ]);
+    // Its own store is the same one without `ORDERS` beside it.
+    expect(entriesFor([added], { d1: 'ORDERS' })[0]).toStrictEqual({
+      name: 'UPWIND_D1',
+      type: 'd1',
+      storageName: 'UPWIND_D1-named',
+    });
+  });
+
   it('never has two bindings read one store', () => {
-    // The store named as the default is keeps its data, wherever the project lists it: given to the
-    // first instead, `UPWIND_KV` and `SESSIONS` would both be the namespace `UPWIND_KV`.
+    // On a first run the store named as the default is keeps its data: given to the first of the
+    // list instead, `UPWIND_KV` and `SESSIONS` would both be the namespace `UPWIND_KV`.
     const entries = entriesFor([
       { name: 'SESSIONS', type: 'kv_namespace' },
       { name: 'UPWIND_KV', type: 'kv_namespace' },
@@ -445,11 +464,12 @@ describe('reading the stores of a project', () => {
       await after.dispose();
     }
 
-    // A later run, whose configuration lists another namespace above `SESSIONS`. Read with the
-    // runtime's own options again, for the reason above.
+    // A later run, whose configuration lists two more namespaces above `SESSIONS`, one of them named
+    // as the default is. Read with the runtime's own options again, for the reason above.
     const listed = entriesFor(
       [
         { name: 'EARLIER', type: 'kv_namespace' },
+        { name: 'UPWIND_KV', type: 'kv_namespace' },
         { name: 'SESSIONS', type: 'kv_namespace' },
         { name: 'HITS', type: 'kv_namespace' },
         { name: 'ORDERS', type: 'd1' },
@@ -468,8 +488,10 @@ describe('reading the stores of a project', () => {
       const greeting = async (name: string): Promise<string | null> =>
         ((await later.getKVNamespace(name)) as Namespace).get('greeting');
 
-      // By the order alone, `EARLIER` would have opened on what `SESSIONS` holds.
+      // By the order alone, `EARLIER` would have opened on what `SESSIONS` holds, and by its name
+      // `UPWIND_KV` would.
       await expect(greeting('EARLIER')).resolves.toBeNull();
+      await expect(greeting('UPWIND_KV')).resolves.toBeNull();
       await expect(greeting('SESSIONS')).resolves.toBe('hello');
       await expect(greeting('HITS')).resolves.toBe('another');
     } finally {

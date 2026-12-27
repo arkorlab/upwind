@@ -27,25 +27,40 @@ const DEFAULTS: readonly (LocalStorageEntry & NamedStore)[] = [
 const TRIAL_SECOND_D1: LocalStorageEntry = { name: 'UPWIND_D1_2', type: 'd1' };
 
 /**
- * The store of a kind that holds the data its default held, if the project lists it: the one named
- * as the default is, or the one an earlier run chose, or on a first run the first.
+ * The store of a kind that holds the data its default held, if the project lists it: the one an
+ * earlier run chose, or on a first run the one named as the default is, or else the first.
  *
- * An earlier run's choice comes before the order of the list, because the list changes. With the
- * order alone, a store added above `ORDERS` opened on the tables of `ORDERS`, and `ORDERS` on an
- * empty database. So a choice is made once, and none is made again when the chosen store is no
- * longer listed: every other store has data of its own by then, and would open on another's. And a
- * store named as the default comes before both, because that name is the data's own.
+ * The choice is made once, because the list changes. By the order alone, a store added above
+ * `ORDERS` opened on the tables of `ORDERS`, and `ORDERS` on an empty database. Asked for before the
+ * choice, a store added under the default's own name did the same, and kept those tables when the
+ * project took it off the list again. And no other is chosen when the chosen store is no longer
+ * listed: each has data of its own by then.
  */
 function keeperOf(
   defaultName: string,
   ofKind: readonly NamedStore[],
   remembered: string | undefined,
 ): NamedStore | undefined {
-  const namedAsDefault = ofKind.find(({ name }) => name === defaultName);
-  if (namedAsDefault !== undefined || remembered === undefined) {
-    return namedAsDefault ?? ofKind[0];
+  if (remembered !== undefined) {
+    return ofKind.find(({ name }) => name === remembered);
   }
-  return ofKind.find(({ name }) => name === remembered);
+  return ofKind.find(({ name }) => name === defaultName) ?? ofKind[0];
+}
+
+/**
+ * What a named store is kept as, where that is not its name: as its kind's default is, for the one
+ * that holds the default's data, and apart from it, for another that has the default's name.
+ */
+function storageNameOf(
+  { name }: NamedStore,
+  defaultName: string,
+  keeper: NamedStore | undefined,
+): Pick<LocalStorageEntry, 'storageName'> {
+  if (name === keeper?.name) {
+    return { storageName: defaultName };
+  }
+  // No other store can be kept under it: a binding's name has no hyphen.
+  return name === defaultName ? { storageName: `${defaultName}-named` } : {};
 }
 
 /**
@@ -93,9 +108,7 @@ function storesOfKind(
     return [{ name, type: kept.type, storageName: kept.name }];
   }
   const keeper = keeperOf(kept.name, ofKind, remembered);
-  return ofKind.map((store) =>
-    store === keeper ? { ...store, storageName: kept.name } : { ...store },
-  );
+  return ofKind.map((store) => ({ ...store, ...storageNameOf(store, kept.name, keeper) }));
 }
 
 /** Keep native customer names and SDK defaults, with the original storage identifiers. */
