@@ -285,6 +285,8 @@ upwind: could not start this project's local storage (<first line of the error>)
 
 **対処法。** `upwind` を呼び出すプロジェクトの `dev` と `build` スクリプトを実行します。テストではクライアントを注入するなど、別の方法でテスト対象にストレージを提供します。`upwind build` の場合はプロジェクトに `@stayingupwind/sdk` がインストールされていることも確認してください。ビルドがストレージを提供するのは、プロジェクトから SDK を解決できる場合だけです。
 
+**マシンの CPU の一部だけを使えるコンテナーや CI のジョブでは**、ストレージが起動していても、ビルドがこのエラーで失敗することがあります。Next.js 16.5 以降、そうした環境のビルドは複数のプロセスでページをレンダリングし、`Generating static pages using 2 workers` のように表示します。ストレージを使えるのは、そのうちの 1 つだけです。`next.config` に `experimental: { cpus: 1, memoryBasedWorkersCount: false }` を設定してください。次のリリースでは、Upwind が自動で設定します :badge[次のリリース]{tone="next"}。
+
 ### 該当する種類のストレージがない、または複数ある
 
 ```text nocopy
