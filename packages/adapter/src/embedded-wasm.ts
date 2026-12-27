@@ -260,6 +260,12 @@ function read(code: string): {
   return { modules, decompressions };
 }
 
+/** A module taken out of the code it was written in. */
+interface TakenModule {
+  readonly sha256: string;
+  readonly bytes: Uint8Array;
+}
+
 /** What the finished code has in it where a stand-in is, in whichever way it was written. */
 function tracesOf(sha256: string): readonly string[] {
   const standIn = standInFor(sha256);
@@ -274,8 +280,8 @@ export function embeddedWasmPlugin(
   wasm: WasmCollector,
   onEmbedded: (embedded: CompiledWasmModule) => void,
 ): Plugin {
-  const taken: { readonly file: string; readonly sha256: string; readonly bytes: Uint8Array }[] =
-    [];
+  /** What was taken out of each file, until the bundle it is in is made. */
+  const taken = new Map<string, readonly TakenModule[]>();
   return {
     name: 'upwind-embedded-wasm',
     transform: {
@@ -290,26 +296,35 @@ export function embeddedWasmPlugin(
           rewritten.remove(start, blob.start);
           rewritten.overwrite(blob.end, end, GUNZIP);
         }
+        const own: TakenModule[] = [];
         for (const { start, end, bytes, write } of modules) {
           const sha256 = await sha256Hex(bytes);
           rewritten.overwrite(start, end, write(standInFor(sha256)));
-          taken.push({ file: id, sha256, bytes });
+          own.push({ sha256, bytes });
         }
+        taken.set(id, own);
         return { code: rewritten };
       },
     },
     // Only once the bundle is made is it known which are in it: the bundler drops the code of a
-    // package that nothing uses, and a module nothing asks for would be uploaded all the same.
+    // package that nothing uses, and a module nothing asks for would be uploaded all the same. Only of
+    // this bundle's own files: some of a Function's are compiled apart, a few at a time, by the same
+    // plugins and while the bundle they are taken out of is under way (`compiled-files.ts`).
     generateBundle(_options, output) {
-      if (taken.length === 0) {
+      // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
+      const own = [...taken].filter(([file]) => this.getModuleInfo(file) !== null);
+      if (own.length === 0) {
         return;
       }
       const code = Object.values(output).map((file) => (file.type === 'chunk' ? file.code : ''));
-      for (const { file, sha256, bytes } of taken) {
-        const traces = tracesOf(sha256);
-        if (code.some((text) => traces.some((trace) => text.includes(trace)))) {
-          wasm.embed(sha256, bytes);
-          onEmbedded({ file, module: wasmModuleName(sha256) });
+      for (const [file, modules] of own) {
+        taken.delete(file);
+        for (const { sha256, bytes } of modules) {
+          const traces = tracesOf(sha256);
+          if (code.some((text) => traces.some((trace) => text.includes(trace)))) {
+            wasm.embed(sha256, bytes);
+            onEmbedded({ file, module: wasmModuleName(sha256) });
+          }
         }
       }
     },

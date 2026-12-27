@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ import { apartFrom, BATCH_BYTES } from '../src/compiled-files.ts';
 import { functionCode } from '../src/function-code.ts';
 import type { BuildFunctionInput } from '../src/function.ts';
 import type { PatchContext } from '../src/patches/index.ts';
-import { WasmCollector } from '../src/wasm.ts';
+import { WasmCollector, wasmModuleName } from '../src/wasm.ts';
 
 /**
  * The files a build wrote for the server are compiled apart from the bundle that loads them, so that
@@ -43,6 +44,11 @@ vi.mock(import('rolldown'), async (importOriginal) => {
 });
 
 const MIB = 1024 ** 2;
+
+/** WebAssembly with a memory of so many pages, which it exports as `m`. */
+function memory(pages: number): Uint8Array {
+  return Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, pages, 7, 5, 1, 1, 109, 2, 0);
+}
 
 /** The Function's code, as the runtime imports it: each route's module, by its id. */
 interface AppModule {
@@ -269,6 +275,44 @@ describe('the files of a build compiled apart from their bundle', () => {
     expect(seen.mock.calls).toStrictEqual(names.map(() => [path.sep]));
 
     vi.unstubAllGlobals();
+  });
+
+  it('have the WebAssembly in them carried, and recorded once for each file it was in', async () => {
+    const [shared, own] = [1, 2].map((pages) => Buffer.from(memory(pages)).toString('base64'));
+    const engine = path.join(projectDir, 'node_modules/engine/index.js');
+    await written({ 'node_modules/engine/index.js': `exports.engine = '${String(own)}';` });
+    const { code, text } = await built(
+      {
+        'one.js': `exports.engine = '${String(shared)}';`,
+        // Alone in its batch, and an ES module, which is left to the bundle.
+        'two.js': `/*${'x'.repeat(BATCH_BYTES)}*/exports.engine = '${String(shared)}';`,
+        'module.js': `export const engine = '${String(shared)}';`,
+      },
+      {
+        // The bundle has the package of its own while the files are compiled.
+        entries: [
+          { id: '/route', filePath: path.join(distDir, 'server/app/route.js') },
+          { id: '/engine', filePath: engine },
+        ],
+      },
+    );
+    const recorded = code.app.trace.compiledWasmModules ?? [];
+    const names = [1, 2].map((pages) =>
+      wasmModuleName(createHash('sha256').update(memory(pages)).digest('hex')),
+    );
+
+    expect(text).not.toContain(shared);
+    expect(text).not.toContain(own);
+    expect(new Set(code.wasm.map(({ name }) => name))).toStrictEqual(
+      new Set(['wasm.mjs', ...names]),
+    );
+    expect(Object.fromEntries(recorded.map(({ file, module }) => [file, module]))).toStrictEqual({
+      [chunk('one.js')]: names[0],
+      [chunk('two.js')]: names[0],
+      [chunk('module.js')]: names[0],
+      [engine]: names[1],
+    });
+    expect(recorded).toHaveLength(4);
   });
 
   it('are not in the Function where nothing in it asks for them', async () => {

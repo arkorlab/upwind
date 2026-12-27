@@ -146,6 +146,12 @@ async function bundleApp(
   };
 }
 
+/** Takes what was reported of `file` out of `reported`, which the plugins of a bundle add to. */
+function forgetIn(reported: { readonly file: string }[], file: string): void {
+  const kept = reported.filter((each) => each.file !== file);
+  reported.splice(0, reported.length, ...kept);
+}
+
 /**
  * One bundle of the app Function's code, written to `outFile`: with the page runtime as React alone
  * (`reactOnly`), every require of it then kept in `pageRuntime` for `bundleApp` to judge. The files
@@ -207,8 +213,8 @@ async function writeAppBundle(
       input: bundleOptions,
       output: { ...written, dir: path.dirname(outFile) },
       forget(file) {
-        const kept = sinks.patches.filter((applied) => applied.file !== file);
-        sinks.patches.splice(0, sinks.patches.length, ...kept);
+        forgetIn(sinks.patches, file);
+        forgetIn(sinks.embedded, file);
       },
     },
   );
