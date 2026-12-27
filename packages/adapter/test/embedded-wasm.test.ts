@@ -153,6 +153,12 @@ describe('the WebAssembly in a package’s code', () => {
       `export const greeting = '波の上 🏄';
       export const bytes = Buffer.from('${BASE64}', 'base64');`,
     ],
+    [
+      'in CommonJS that returns at its top level',
+      `exports.bytes = Buffer.from('${BASE64}', 'base64');
+      if (exports.bytes) return;
+      exports.bytes = undefined;`,
+    ],
   ])('is taken out of it, written %s, and its stand-in decoded there', async (_, source) => {
     const { exports, modules, embedded } = await taken(source);
 

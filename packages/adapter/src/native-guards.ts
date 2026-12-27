@@ -9,29 +9,62 @@ import {
   usesIn,
   withRequire,
 } from './dynamic-loads.ts';
-import { pushChildren, type Visit } from './load-visits.ts';
+import { FUNCTION_TYPES, pushChildren, type Visit } from './load-visits.ts';
 import { required, stringOf } from './native-ast.ts';
 
-/** What catches the failure of an operation that a Worker does not have: a `try` around it. */
+/**
+ * What catches the failure of an operation that a Worker does not have: a `try` around it. Not one
+ * whose `catch` throws whatever comes, `kerberos` the same error again and rollup one that says more:
+ * that is a failure too, for whoever loads the package.
+ */
 
 type Guard = 'ambiguous' | 'plain';
+
+/** The statements that leave a block with no error. */
+const WAYS_OUT: ReadonlySet<string> = new Set([
+  'BreakStatement',
+  'ContinueStatement',
+  'ReturnStatement',
+]);
+
+function* visitsIn(root: Node, into: (node: Node) => boolean = () => true): Generator<Visit> {
+  const pending: Visit[] = [{ node: root, up: undefined, key: undefined, statement: root }];
+  for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
+    yield visit;
+    if (into(visit.node)) pushChildren(visit, pending);
+  }
+}
+
+/** Whether `statement` may leave the block it is in with no error. A function in it leaves itself. */
+function mayLeave(statement: Node): boolean {
+  const visits = [...visitsIn(statement, ({ type }) => !FUNCTION_TYPES.has(type))];
+  return visits.some(({ node }) => WAYS_OUT.has(node.type));
+}
+
+/** Whether `statement` ends in an error whichever way it goes. */
+function alwaysThrows(statement: Node): boolean {
+  if (statement.type === 'ThrowStatement') return true;
+  if (statement.type === 'IfStatement') {
+    const { consequent, alternate } = statement;
+    return alternate !== null && alwaysThrows(consequent) && alwaysThrows(alternate);
+  }
+  if (statement.type !== 'BlockStatement') return false;
+  const thrown = statement.body.findIndex((each) => alwaysThrows(each));
+  return thrown !== -1 && statement.body.slice(0, thrown).every((each) => !mayLeave(each));
+}
+
+/** Whether a failure in the block of the `try` that `node` is may end there. */
+function mayCatch(node: Node): boolean {
+  return node.type === 'TryStatement' && node.handler !== null && !alwaysThrows(node.handler.body);
+}
 
 function guardAround(visit: Visit): Guard | undefined {
   if (inGuardedBlock(visit)) return 'plain';
   for (let at = visit; at.up !== undefined; at = at.up) {
     if (runsLater(at.up, at.key)) break;
-    if (at.key === 'block' && at.up.node.type === 'TryStatement' && at.up.node.handler !== null)
-      return 'ambiguous';
+    if (at.key === 'block' && mayCatch(at.up.node)) return 'ambiguous';
   }
   return undefined;
-}
-
-function* visitsIn(program: Program): Generator<Visit> {
-  const pending: Visit[] = [{ node: program, up: undefined, key: undefined, statement: program }];
-  for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
-    yield visit;
-    pushChildren(visit, pending);
-  }
 }
 
 /** Reuse the existing optional-operation proof for native capability classification. */
@@ -77,8 +110,8 @@ export function uncaughtLoads(program: Program): string[] {
 }
 
 /**
- * Whether a module fails at a load the bundler could not follow: one of them has no `try` around it,
- * whatever the `catch` of one that has does. `undefined` for a module with no such load.
+ * Whether a module fails at a load the bundler could not follow: one of them has nothing around it
+ * that may catch its failure. `undefined` for a module with no such load.
  */
 export function failsToLoad(file: string, code: string): boolean | undefined {
   const source = withRequire(code);

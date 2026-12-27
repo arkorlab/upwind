@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Node } from '@oxc-project/types';
 import type { OutputChunk, Plugin, PluginContext } from 'rolldown';
 
-import { parseChunk } from './chunk-ast.ts';
+import { parseModule } from './chunk-ast.ts';
 import { type CompiledFile, syntaxOf } from './compiled-files.ts';
 import { packageOf, packageRootOf } from './dependencies.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
@@ -115,7 +115,7 @@ function namesModule(specifier: string, importer: string, file: string): boolean
 function loadsUncaught(modules: BundledModules, importer: string, file: string): boolean {
   // The application's own code, as the build wrote it, names its packages in ways of the bundler's.
   if (packageRootOf(importer) === undefined) return true;
-  const names = uncaughtLoads(parseChunk(modules.codeOf(importer)));
+  const names = uncaughtLoads(parseModule(modules.codeOf(importer)));
   return names.some((name) => namesModule(name, importer, file));
 }
 
@@ -140,7 +140,7 @@ function namesGiven(pattern: Node): string[] {
 
 /** Whether `code` calls what the package `loader` exports with nothing to catch its failure. */
 function callsUncaught(code: string, loader: string): boolean {
-  const program = parseChunk(code);
+  const program = parseModule(code);
   const guards = nativeOperationGuards(program);
   const tree = walk(program);
   const names = new Set(

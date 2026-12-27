@@ -1,7 +1,7 @@
 import type { Program } from '@oxc-project/types';
 import type { Plugin } from 'rolldown';
 
-import { parseChunk } from './chunk-ast.ts';
+import { parseModule } from './chunk-ast.ts';
 import { edited } from './module-edits.ts';
 import { identifier, nativeBindings } from './native-ast.ts';
 
@@ -34,7 +34,7 @@ export function pdfjsPlugin(): Plugin {
     transform: {
       filter: { id: /[\\/]node_modules[\\/]/u, code: 'new DOMMatrix', moduleType: ['js'] },
       handler(code) {
-        const edits = matricesAtStart(parseChunk(code)).map((start) => {
+        const edits = matricesAtStart(parseModule(code)).map((start) => {
           return {
             start,
             end: start,

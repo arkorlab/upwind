@@ -160,6 +160,43 @@ describe('the packages that need a native addon', () => {
           "export const hash = async () => (await import('./addon.js')).hash();",
       },
     ],
+    [
+      'tries two builds of its addon, and throws what the second one failed with', // kerberos
+      {
+        'node_modules/package/index.js': `function load() {
+          try { return require('./build/Release/a.node'); } catch {
+            try { return require('./build/Debug/a.node'); } catch (error) { throw error; }
+          }
+        }
+        module.exports = load();`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'finds its addon by the platform, and says more of its failure than the addon did', // rollup
+      {
+        'node_modules/package/index.js': `const load = (name) => {
+          try { return require(name); } catch (error) {
+            if (process.platform === 'win32') throw new Error('Install its runtime');
+            else if (error.code === 'ERR_DLOPEN_FAILED') throw error;
+            throw new Error('Cannot find ' + name, { cause: error });
+          }
+        };
+        module.exports = load('./a.' + process.platform + '.node');`,
+        'node_modules/package/a.linux.node': ADDON,
+      },
+    ],
+    [
+      'asks `node-pre-gyp` where the file is, and returns at its top level',
+      {
+        'node_modules/package/index.js': `const { find } = require('@mapbox/node-pre-gyp');
+        module.exports = require(find(__dirname + '/package.json'));
+        if (module.exports) return;
+        module.exports = 1;`,
+        'node_modules/package/lib/binding/a.node': ADDON,
+        'node_modules/@mapbox/node-pre-gyp/index.js': 'exports.find = (manifest) => manifest;',
+      },
+    ],
   ])('finds one that %s', async (_title, files) => {
     const { use } = await nativeUseOf(files, "exports.answer = () => require('package');");
 
@@ -202,6 +239,46 @@ describe('the packages that need a native addon', () => {
         'node_modules/package/index.js': `try { module.exports = require('./build/Release/a.node'); }
         catch { module.exports = require('./fallback.js'); }`,
         'node_modules/package/fallback.js': 'module.exports = 1;',
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'throws its addon’s failure in some cases only',
+      {
+        'node_modules/package/index.js': `try { module.exports = require('./build/Release/a.node'); }
+        catch (error) {
+          if (error.code !== 'ERR_DLOPEN_FAILED') throw error;
+          module.exports = 1;
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'has something else for it, but where it is told not to',
+      {
+        'node_modules/package/index.js': `function load(isOptional) {
+          try { return require('./build/Release/a.node'); }
+          catch (error) { if (isOptional) return 1; throw error; }
+        }
+        module.exports = load(true);`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'throws an error of its own, and catches that one',
+      {
+        'node_modules/package/index.js': `try {
+          try { module.exports = require('./build/Release/a.node'); }
+          catch (cause) { throw new Error('Has no addon', { cause }); }
+        } catch (error) { module.exports = error.message; }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'returns at its top level once its addon has loaded',
+      {
+        'node_modules/package/index.js': `try { module.exports = require('./build/Release/a.node'); return; }
+        catch { module.exports = 1; }`,
         'node_modules/package/build/Release/a.node': ADDON,
       },
     ],

@@ -4,10 +4,9 @@ import { pathToFileURL } from 'node:url';
 
 import type { Node } from '@oxc-project/types';
 import type { Plugin } from 'rolldown';
-import { parseAst } from 'rolldown/parseAst';
 
 import { BUNDLE_ROOT, type BuildPaths } from './build-paths.ts';
-import { parseChunk } from './chunk-ast.ts';
+import { parseModule } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { packageOf } from './dependencies.ts';
 import { type Edit, edited, replacedNames } from './module-edits.ts';
@@ -108,15 +107,6 @@ function resolvedName(node: Node, bindings: NativeBindings): string | undefined 
     : undefined;
 }
 
-/** A module's syntax tree: a CommonJS one's, which may return at its top level, where it is no other. */
-function parsed(code: string): Node {
-  try {
-    return parseChunk(code);
-  } catch {
-    return parseAst(code, { lang: 'js', sourceType: 'commonjs' });
-  }
-}
-
 /** Tells the modules of packages where they are: `placeOf` says it of a file, in the Function. */
 export function packagePathsPlugin(placeOf: (file: string) => string | undefined): Plugin {
   return {
@@ -126,7 +116,7 @@ export function packagePathsPlugin(placeOf: (file: string) => string | undefined
       async handler(code, id) {
         const own = packageOf(id) === 'next' ? undefined : placeOf(id);
         if (own === undefined) return null;
-        const program = parsed(code);
+        const program = parseModule(code);
         const module = { id, code, tree: walk(program), bindings: nativeBindings(program) };
         const edits = [
           ...ownNames(module, own),
