@@ -91,15 +91,31 @@ describe('a suite kept for a record', () => {
       interrupted: false,
       runtimeError: false,
       cases: [
-        { ancestorTitles: ['feed'], title: 'answers', fullName: 'feed answers', status: 'passed' },
         {
+          invocations: 1,
+          numPassingAsserts: 0,
+          ancestorTitles: ['feed'],
+          title: 'answers',
+          fullName: 'feed answers',
+          status: 'passed',
+        },
+        {
+          invocations: 1,
+          numPassingAsserts: 0,
           ancestorTitles: ['feed'],
           title: 'revalidates',
           fullName: 'feed revalidates',
           status: 'failed',
           failure: 'other',
         },
-        { ancestorTitles: ['feed'], title: 'streams', fullName: 'feed streams', status: 'pending' },
+        {
+          invocations: 1,
+          numPassingAsserts: 0,
+          ancestorTitles: ['feed'],
+          title: 'streams',
+          fullName: 'feed streams',
+          status: 'pending',
+        },
       ],
     });
     expect(JSON.stringify(kept)).not.toContain('app.test');

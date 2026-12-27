@@ -7,9 +7,7 @@ import path from 'node:path';
  *
  *   node src/account/record.ts <build|deploy|served>
  *
- * A suite whose application was never served fails every one of its cases, and its result says so
- * and not why. This is what tells a build an adapter does not take from a deployment that failed:
- * the suite's path and the stage it stopped in, and nothing of what was said.
+ * Each invocation is an attempt. A stopped attempt alone cannot identify blocked cases.
  */
 
 const [stage] = process.argv.slice(2);

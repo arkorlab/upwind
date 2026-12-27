@@ -34,10 +34,9 @@ case "$target" in
   account) if [ "${ADAPTER_TEST_ADAPTER:-}" != upwind ]; then own_build=0; fi ;;
 esac
 
-# How far this got, for a run on an account or of another adapter to tell a build an adapter does not
-# take from a deployment that failed (`src/account/record.ts`).
+# A suite can build several times and intentionally expect some builds to fail.
 stage=build
-if [ "$target" = account ] || [ "$own_build" = 0 ]; then
+if [ "$target" != host ] && [ -n "${ADAPTER_TEST_RECORDS_DIR:-}" ]; then
   trap 'node "${tool_dir}/src/account/record.ts" "$stage" || true' EXIT
 fi
 

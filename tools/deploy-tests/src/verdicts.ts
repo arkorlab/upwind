@@ -1,4 +1,4 @@
-import type { Stopped } from './account/summary.ts';
+import type { Records } from './account/records.ts';
 import { incomplete, type Read, type Verdict } from './judge.ts';
 import type { Population } from './population.ts';
 import { isCompared } from './target.ts';
@@ -16,11 +16,9 @@ export interface ShardVerdict extends Verdict {
    * (`runner-watchdog.ts`). Their results stand; the job's log holds what the processes were doing.
    */
   readonly ended?: readonly string[];
-  /**
-   * The suites with an application another adapter did not build, or did not serve once built
-   * (`account/records.ts`): why every case of theirs that needed it failed. Absent for upwind's.
-   */
-  readonly stopped?: Readonly<Record<string, Stopped>>;
+  /** Legacy summary of stopped attempts, including expected rejections. */
+  readonly stopped?: Records['stopped'];
+  readonly attempts?: Records['attempts'];
   /** What Next.js skips in deploy mode, where the run took that (`population.ts`); absent otherwise. */
   readonly population?: 'skipped';
 }
@@ -125,17 +123,17 @@ export function describe(
       `**${counted(stopped.length, 'shard')} whose runner did not finish:** ${shards}. Its job's log names the suite it was still running.`,
     );
   }
-  const never = verdicts.flatMap(({ shard, stopped: suites = {} }) => {
+  const attempts = verdicts.flatMap(({ shard, stopped: suites = {} }) => {
     return Object.entries(suites).map(([suite, stage]) =>
       failureLine(shard, suite, undefined, stage === 'build' ? 'not built' : 'not served'),
     );
   });
-  if (never.length > 0) {
+  if (attempts.length > 0) {
     lines.push(
       '',
-      `**${counted(never.length, 'suite')} with no application to test:**`,
+      `**${counted(attempts.length, 'suite')} with at least one stopped attempt (including expected rejections and retries within a suite):**`,
       '',
-      ...never,
+      ...attempts,
     );
   }
   const unexplained = verdicts.flatMap(({ shard, unexplained: list }) =>

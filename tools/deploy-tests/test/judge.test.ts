@@ -1509,6 +1509,7 @@ describe('a shard judged by the workflow', () => {
       target: 'opennext',
       records: [
         { suite: GATED, stage: 'build' },
+        { suite: GATED, stage: 'served' },
         { suite: 'test/e2e/of-another-shard.test.ts', stage: 'build' },
       ],
     });
@@ -1519,6 +1520,8 @@ describe('a shard judged by the workflow', () => {
 
     expect(run.status).toBe(0);
     expect(verdict).toMatchObject({ target: 'opennext', cases: { failed: 1 } });
+    expect(verdict.attempts).toStrictEqual({ [GATED]: { build: 1, deploy: 0, served: 1 } });
+    expect(text).toContain('at least one stopped attempt');
     expect(verdict.stopped).toStrictEqual({ [GATED]: 'build' });
     expect(text).toContain(`- \`${GATED}\` › expire-time something else: not reviewed (shard 3)`);
     expect(text).toContain(`- \`${GATED}\`: not built (shard 3)`);

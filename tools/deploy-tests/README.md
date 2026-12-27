@@ -200,8 +200,12 @@ $ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=a
 To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
 against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
 for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
-does not fail the shard; a suite that left no result, or none that can be read, does. The verdict also names the suites whose
-application was not built, or was built and not served. The results are the run's artifacts, for a
+does not fail the shard; a suite that left no result, or none that can be read, does. The verdict records each local target's
+attempt counts by suite. A build stop can include preparation or installation. A deploy stop is
+after building but before the hook returned a URL. A suite can expect rejection or later serve
+another application. Check the individual Jest error and the test source before counting a case
+as blocked. The results retain Jest's invocation and passing assertion counts when available.
+Zero passing assertions alone does not distinguish empty callbacks from other assertion libraries. The results are the run's artifacts, for a
 month, and are not kept in Git.
 
 What it does not say: how an adapter does once deployed. A local preview has one isolate and one
