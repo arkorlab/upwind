@@ -295,13 +295,13 @@ CPU time and memory are those of all the build's processes together. They are re
 
 **`--json`.** The object has, besides `command`, `ok` and `exitCode`:
 
-| Field                                                         | What it has                                                                                                                                                     |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `report.durationMs`, `report.cpuMs`, `report.peakMemoryBytes` | The whole build. The last two are missing where the system does not tell                                                                                        |
-| `report.phases`                                               | The same three for each part, and its `name`: `compile`, `types`, `page-data`, `prerender` or `adapter`                                                         |
-| `report.reused`                                               | `nextCache`: whether Next.js's bundler started from a cache. `serverFiles` of `allServerFiles`: how many the adapter took as an earlier build had compiled them |
-| `report.before`                                               | What the build before took                                                                                                                                      |
-| `error.message`                                               | Of a build that the system killed: that it did, and the memory there is                                                                                         |
+| Field                                                         | What it has                                                                                                                                                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`, `report.cpuMs`, `report.peakMemoryBytes` | The whole build. The last two are missing where the system does not tell                                                                                                                      |
+| `report.phases`                                               | The same three for each part, and its `name`: `compile`, `types`, `page-data`, `prerender` or `adapter`                                                                                       |
+| `report.reused`                                               | `nextCache`: whether Next.js's bundler started from a cache, left out where it keeps none. `serverFiles` of `allServerFiles`: how many the adapter took as an earlier build had compiled them |
+| `report.before`                                               | What the build before took                                                                                                                                                                    |
+| `error.message`                                               | Of a build that the system killed: that it did, and the memory there is                                                                                                                       |
 
 ### On Vercel
 

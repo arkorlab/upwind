@@ -36,8 +36,11 @@ export interface PhaseTook extends Took {
 }
 
 export interface Reused {
-  /** Whether Turbopack, which this command builds with, started from what an earlier build compiled. */
-  readonly nextCache: boolean;
+  /**
+   * Whether Turbopack, which this command builds with, started from what an earlier build compiled;
+   * missing where it keeps nothing for the next build.
+   */
+  readonly nextCache?: boolean | undefined;
   /** The server files the adapter took as an earlier build had compiled them, and how many there are. */
   readonly serverFiles?: number | undefined;
   readonly allServerFiles?: number | undefined;
@@ -79,7 +82,7 @@ function foundCache(distDir: string, before: readonly string[], sinceMs: number)
 
 function reusedBy({ caches, serverFiles }: AdapterNotes, distDir: string, sinceMs: number): Reused {
   return {
-    nextCache: caches !== undefined && foundCache(distDir, caches, sinceMs),
+    ...(caches !== undefined && { nextCache: foundCache(distDir, caches, sinceMs) }),
     ...(serverFiles !== undefined && {
       serverFiles: serverFiles.reused,
       allServerFiles: serverFiles.reused + serverFiles.compiled,

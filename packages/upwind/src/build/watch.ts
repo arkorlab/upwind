@@ -26,13 +26,10 @@ export class BuildWatch {
   #report(failed: boolean): BuildReport {
     const toMs = Date.now();
     try {
-      return reportOf({
-        fromMs: this.#fromMs,
-        toMs,
-        moments: this.#usage?.stop(),
-        notes: this.#notes?.take() ?? {},
-        failed,
-      });
+      // Before anything else that may not be readable: their file is not to be left behind.
+      const notes = this.#notes?.take() ?? {};
+      const moments = this.#usage?.stop();
+      return reportOf({ fromMs: this.#fromMs, toMs, moments, notes, failed });
     } catch {
       // A file or a directory that this may not read: not a reason for a build that went well to fail.
       return { durationMs: toMs - this.#fromMs, phases: [] };

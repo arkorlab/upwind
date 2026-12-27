@@ -142,11 +142,14 @@ export class BuildUsage {
     return { atMs: Date.now(), cpuMs, bytes: own + files };
   }
 
-  /** Every sample, the last of them taken now: once the build has ended, its time is all in it. */
-  stop(): readonly Moment[] {
+  /**
+   * Every sample, the last of them taken now: once the build has ended, its time is all in it.
+   * Nothing where the system answered none of them, which is not a build that used nothing.
+   */
+  stop(): readonly Moment[] | undefined {
     clearInterval(this.#timer);
-    this.#moments.push(this.#moment());
-    return this.#moments;
+    this.#sample();
+    return this.#moments.length === 0 ? undefined : this.#moments;
   }
 }
 

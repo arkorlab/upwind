@@ -14,9 +14,11 @@ interface Process {
   readonly ownMib: number;
 }
 
-/** What `/proc` shows, in place of this machine's: nothing where it cannot be listed. */
+/** What `/proc` shows, in place of this machine's: nothing where it cannot be read. */
 interface Proc {
   shown?: ReadonlyMap<number, Process> | undefined;
+  /** Whether each process can be read, and the list of them cannot. */
+  unlisted?: boolean;
 }
 
 const proc = vi.hoisted((): Proc => ({}));
@@ -40,6 +42,7 @@ vi.mock(import('node:fs'), async (original) => {
   };
   const readdirSync = (directory: string): string[] => {
     if (directory !== '/proc') return actual.readdirSync(directory);
+    if (proc.unlisted === true) throw new Error('EACCES');
     return ['meminfo', ...[...shown().keys()].map(String)];
   };
   const readFileSync = (file: string, encoding: BufferEncoding): string => {
@@ -62,6 +65,7 @@ describe('the processes of a build', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    proc.unlisted = false;
     Object.defineProperty(process, 'pid', { value: COMMAND });
   });
 
@@ -95,5 +99,15 @@ describe('the processes of a build', () => {
       cpuMs: 1500,
       peakMemoryBytes: 51 * MIB,
     });
+  });
+
+  it('are not said to have used nothing, where the system does not list them', () => {
+    proc.shown = new Map([[process.pid, { parent: 1, ticks: 100, ownMib: 50 }]]);
+    proc.unlisted = true;
+    const usage = BuildUsage.watch();
+    vi.advanceTimersByTime(500);
+
+    expect(usage).toBeDefined();
+    expect(usage?.stop()).toBeUndefined();
   });
 });

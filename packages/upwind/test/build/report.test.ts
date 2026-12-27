@@ -99,13 +99,16 @@ describe('the report of a build', () => {
     expect(readsOne([older])).toBe(true);
   });
 
-  it('knows that a build which keeps no cache read none', () => {
+  it('knows that a build which keeps no cache read none, and restoring one would not help', () => {
     write(`${TURBOPACK}/00000001.sst`, 'compiled before it was turned off', FROM - 60_000);
+    vi.stubEnv('CI', 'true');
     const notes = { distDir: distDir(), serverFiles: { compiled: 3, reused: 146 } };
+    const report = build({ notes });
 
-    expect(sentenceOf(build({ notes }))).toContain(
+    expect(sentenceOf(report)).toContain(
       '. Reused from an earlier build: 146 of 149 server files.',
     );
+    expect(tableOf(report, work.dir, 4096 * MIB)).not.toContain('https:');
   });
 
   it('takes a cache that cannot be read for one that the build did not read', () => {

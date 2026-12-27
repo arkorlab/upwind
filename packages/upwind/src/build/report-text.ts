@@ -48,7 +48,7 @@ function described({ durationMs, cpuMs, peakMemoryBytes }: Took): string {
 
 function reuseOf({ nextCache, serverFiles, allServerFiles }: Reused): string {
   const reused = [
-    ...(nextCache ? ["Next.js's cache"] : []),
+    ...(nextCache === true ? ["Next.js's cache"] : []),
     ...((serverFiles ?? 0) > 0
       ? [`${String(serverFiles)} of ${String(allServerFiles)} server files`]
       : []),
