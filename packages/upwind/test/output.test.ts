@@ -77,6 +77,13 @@ describe('`upwind deploy --json`', () => {
       project: 'shop',
       plan: {
         accountRead: false,
+        functions: [
+          {
+            name: 'app',
+            worker: expect.stringMatching(/^shop-.*-app$/u) as string,
+            bytes: expect.any(Number) as number,
+          },
+        ],
         projectWorkers: [
           'shop-edge',
           'shop-cache',
