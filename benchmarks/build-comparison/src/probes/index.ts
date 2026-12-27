@@ -3,6 +3,7 @@ import { probeHydration } from './browser.ts';
 import {
   probeCacheComponents,
   probeStaticShellFirst,
+  probeShellEntryAge,
   probeStreaming,
   probeTagRevalidation,
 } from './cache-components.ts';
@@ -17,7 +18,7 @@ export type FixtureName = 'core' | 'cache-components';
 export const FIXTURES: readonly FixtureName[] = ['core', 'cache-components'];
 
 /**
- * In order. `source-edit` and `static-shell-first` run before `tag-revalidation` because they read
+ * In order. `source-edit` and the shell probes run before `tag-revalidation` because they read
  * the shell the build prerendered, which revalidating the shell's tag replaces: a build that left an
  * old shell in place would be seen only after the new code had made it again.
  */
@@ -26,6 +27,7 @@ const PROBES: Readonly<Record<FixtureName, readonly Probe[]>> = {
   'cache-components': [
     probeSourceEdit,
     probeStaticShellFirst,
+    probeShellEntryAge,
     probeStreaming,
     probeCacheComponents,
     probeTagRevalidation,
@@ -36,7 +38,13 @@ const PROBES: Readonly<Record<FixtureName, readonly Probe[]>> = {
 /** The features the comparison is about, as opposed to the harness's own integrity checks. */
 export const FEATURES: Readonly<Record<FixtureName, readonly string[]>> = {
   core: ['static-page', 'cookie-page', 'og-image'],
-  'cache-components': ['static-shell-first', 'streaming', 'cache-components', 'tag-revalidation'],
+  'cache-components': [
+    'shell-arrival',
+    'shell-entry-age',
+    'streaming',
+    'cache-components',
+    'tag-revalidation',
+  ],
 };
 
 export interface ProbeReport {

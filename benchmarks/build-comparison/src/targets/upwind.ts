@@ -1,7 +1,7 @@
 /**
  * Upwind: the fixture's own `next build`, with `@stayingupwind/adapter` on Next.js's Adapter API.
  *
- * `upwind build` runs the project's `next build` with the adapter named and the runtime cache's
+ * `upwind deploy --build-only` runs the project's `next build` with the adapter named and the runtime cache's
  * host wired in; the adapter does its work inside that build, in `onBuildComplete`, and writes
  * `.arkor/`. `upwind preview` then serves `.arkor/` under Miniflare the way a deployment is
  * served: an edge Worker in front, the runtime cache behind it, the build's Function last.
@@ -18,6 +18,7 @@ interface BlobRef {
 }
 
 interface Bundle {
+  readonly deploymentId?: string;
   readonly functions: Readonly<
     Record<string, { readonly modules: readonly { name: string; type: string; blob: BlobRef }[] }>
   >;
@@ -51,7 +52,13 @@ export const upwind: Target = {
   bundler: 'Turbopack for `next build`; Rolldown for the Function, inside the adapter',
   localServer:
     '`upwind preview`: edge, runtime cache and the app Function in `workerd` (Miniflare)',
-  build: [{ name: 'upwind build', phase: 'framework', command: ['upwind', 'build'] }],
+  build: [
+    {
+      name: 'upwind deploy --build-only',
+      phase: 'framework',
+      command: ['upwind', 'deploy', '--build-only'],
+    },
+  ],
   splitPhases: (appDir, steps) =>
     splitByNextTrace(appDir, steps, {
       adapter: true,
@@ -74,6 +81,13 @@ export const upwind: Target = {
     const bundle = JSON.parse(
       await readFile(path.join(appDir, '.arkor', 'bundle.json'), 'utf8'),
     ) as Bundle;
+    // The preview command can also serve a plain `upwind build`, which --prebuilt rejects.
+    const note = JSON.parse(
+      await readFile(path.join(appDir, '.arkor', 'upwind-deploy.json'), 'utf8'),
+    ) as { deploymentId?: string };
+    if (!note.deploymentId || note.deploymentId !== bundle.deploymentId) {
+      throw new Error('the build note and bundle must identify the same deployment');
+    }
     const functions = Object.entries(bundle.functions).map(([name, definition]) => ({
       label: `${name} Function (built by this build)`,
       files: definition.modules.map((module): ArtifactFile => ({
@@ -112,7 +126,7 @@ export const upwind: Target = {
       assets: [...stored.values()],
       notes: [
         'Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.',
-        'This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed.',
+        'The timed command is `upwind deploy --build-only`. It sets a deployment ID, leaves prefetch segments out of the Function and writes the note needed by `--prebuilt`. No account is used.',
       ],
     };
   },

@@ -10,7 +10,7 @@ import { closeSync, openSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import { performance } from 'node:perf_hooks';
 
-import { request } from './http.ts';
+import { type HttpResult, NAVIGATION, request } from './http.ts';
 import { activeSessions, endSession, unlessInterrupted } from './process.ts';
 
 const READY_POLL_MS = 200;
@@ -23,6 +23,7 @@ export interface ServerSpec {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly port: number;
   readonly logFile: string;
+  readonly navigationMarkers?: readonly string[];
   readonly readyPath: string;
   /**
    * A line the server prints once it is ready. Where given, nothing is asked of the server until
@@ -34,6 +35,7 @@ export interface ServerSpec {
 }
 
 export interface RunningServer {
+  readonly initialResponse: HttpResult;
   readonly baseUrl: string;
   readonly startedAtMs: number;
   readonly readyMs: number;
@@ -127,11 +129,12 @@ export async function startServer(spec: ServerSpec): Promise<RunningServer | Ser
     // No request is waited for past the time the server has: an answer after it is not in time.
     const leftMs = spec.readyTimeoutMs - (performance.now() - started);
     const response = await request(`${baseUrl}${spec.readyPath}`, {
+      ...(spec.navigationMarkers && { headers: NAVIGATION, markers: spec.navigationMarkers }),
       timeoutMs: Math.min(READY_REQUEST_TIMEOUT_MS, Math.max(1, Math.ceil(leftMs))),
     });
     const readyMs = performance.now() - started;
     if (response.status === 200 && response.complete && readyMs <= spec.readyTimeoutMs) {
-      return { baseUrl, startedAtMs, readyMs, warmup, stop };
+      return { initialResponse: response, baseUrl, startedAtMs, readyMs, warmup, stop };
     }
     note(
       response.status === undefined ? (response.error ?? 'no answer') : `HTTP ${response.status}`,
