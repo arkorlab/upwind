@@ -3,7 +3,7 @@ import type { AnyEventRequest } from '@workflow/world';
 import { requireAttributeChanges, requireAttributeEventSize } from './attributes.ts';
 import { encode, encodedSize } from './codec.ts';
 import { type EventData, eventDataOf } from './events.ts';
-import { startRejected, worldError } from './failures.ts';
+import { eventTooLarge, startRejected, worldError } from './failures.ts';
 import { MAX_PAYLOAD_BYTES, RUN_RETENTION_DAYS, RUN_RETENTION_MS } from './limits.ts';
 import { holdableToken, requireName, requireNameIfGiven } from './names.ts';
 import { msOf, SECOND_MS } from './time.ts';
@@ -189,10 +189,7 @@ function requireEventData(eventType: string, requirement: Requirement, eventData
 function requireEventSize(data: EventData): void {
   const size = encodedSize(encode(data));
   if (size > MAX_PAYLOAD_BYTES) {
-    throw worldError(
-      `An event of ${String(size)} bytes is past the ${String(MAX_PAYLOAD_BYTES)} one may carry here: keep a value this large in storage of its own, such as R2, and pass on where it is`,
-      { status: 413, code: 'PAYLOAD_TOO_LARGE' },
-    );
+    throw eventTooLarge(size);
   }
 }
 

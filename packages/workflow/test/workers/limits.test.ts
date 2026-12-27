@@ -14,6 +14,8 @@ import {
 
 /** The most an event may carry, and the kind of value that comes nearest to what a row may hold. */
 const LARGEST = 7_900_000;
+/** More than one call of an object may carry, which is 32 MiB (Workers RPC). */
+const PAST_A_CALL = 34_000_000;
 
 function stepCreated(input: unknown) {
   return {
@@ -81,14 +83,18 @@ describe('what one event may carry', () => {
     // Counted in bytes, not in characters.
     const text = stepCreated('あ'.repeat(LARGEST / 2));
     const message = { body: new Uint8Array(LARGEST + 100_000) };
+    const refusal = { name: 'WorkflowWorldError', code: 'PAYLOAD_TOO_LARGE', status: 413 };
 
-    await expect(write(runId, large)).rejects.toMatchObject({
-      name: 'WorkflowWorldError',
-      code: 'PAYLOAD_TOO_LARGE',
-      status: 413,
-    });
-    await expect(write(runId, text)).rejects.toMatchObject({ status: 413 });
-    await expect(queueTurn(runId, {}, message)).rejects.toMatchObject({ status: 413 });
+    await expect(write(runId, large)).rejects.toMatchObject(refusal);
+    await expect(write(runId, text)).rejects.toMatchObject(refusal);
+    await expect(queueTurn(runId, {}, message)).rejects.toMatchObject(refusal);
+
+    // What would not reach the World at all, too.
+    const beyond = new Uint8Array(PAST_A_CALL);
+
+    await expect(write(runId, stepCreated(beyond))).rejects.toMatchObject(refusal);
+    await expect(queueTurn(runId, {}, { body: beyond })).rejects.toMatchObject(refusal);
+    await expect(world.streams.write(runId, 'out', beyond)).rejects.toMatchObject(refusal);
     await expect(world.steps.list({ runId })).resolves.toMatchObject({ data: [] });
   });
 });

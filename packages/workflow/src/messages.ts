@@ -1,14 +1,12 @@
 import { type Encoded, encode, encodedSize } from './codec.ts';
-import { worldError } from './failures.ts';
-import { MAX_PAYLOAD_BYTES } from './limits.ts';
+import { messageTooLarge } from './failures.ts';
+import { MAX_MESSAGE_BYTES } from './limits.ts';
 
 /**
  * What the World reads of a message the SDK queues (`queue()`): which run it is for, and whether it
  * may reach an object that holds no run yet. The client reads the first too, to know which object to
  * send a message to.
  */
-
-const PAYLOAD_TOO_LARGE = 413;
 
 type Message = Readonly<Record<string, unknown>>;
 
@@ -41,13 +39,6 @@ export function runInputOf(message: unknown): Message | undefined {
 }
 
 /**
- * What a queued message may carry beyond what an event may. A run's first turn carries the run's
- * `run_created` data again (`runInput`), beside the run's id and its trace context: one refused where
- * that event was taken would leave the run made, and never run.
- */
-const QUEUED_BEYOND_EVENT_BYTES = 65_536;
-
-/**
  * A queued message as the run's queue keeps it, in the form an event is kept in, its byte arrays apart and
  * as they are: measured as an event is, rather than as base64 text a third larger than the input the
  * run's `run_created` was taken with.
@@ -58,11 +49,8 @@ export function queuedPayload(message: {
   readonly deploymentId: string;
 }): Encoded {
   const payload = encode(message);
-  if (encodedSize(payload) > MAX_PAYLOAD_BYTES + QUEUED_BEYOND_EVENT_BYTES) {
-    throw worldError('A queued message is past the size one may be', {
-      status: PAYLOAD_TOO_LARGE,
-      code: 'PAYLOAD_TOO_LARGE',
-    });
+  if (encodedSize(payload) > MAX_MESSAGE_BYTES) {
+    throw messageTooLarge();
   }
   return payload;
 }

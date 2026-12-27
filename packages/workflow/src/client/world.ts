@@ -16,7 +16,9 @@ import type {
   World,
 } from '@workflow/world';
 
-import { hookNotFound } from '../failures.ts';
+import { bytesIn } from '../codec.ts';
+import { eventTooLarge, hookNotFound, messageTooLarge, streamWriteTooLarge } from '../failures.ts';
+import { MAX_MESSAGE_BYTES, MAX_PAYLOAD_BYTES, MAX_STREAM_WRITE_BYTES } from '../limits.ts';
 import { routingRunId } from '../messages.ts';
 import { holdableToken } from '../names.ts';
 import {
@@ -49,6 +51,10 @@ import { listRuns } from './run-list.ts';
  * A run's object is named by the run's id, so whatever is about one run is a call straight to where
  * that run is kept. A hook is found by its token through the one object that token has, and a list of
  * runs through the one the project has.
+ *
+ * What is too large for the World is refused here, in the World's own words, before it is sent. Past
+ * 32 MiB it would not reach the World to be refused (Workers RPC): that fails as a World that is not
+ * there does, for which the SDK runs a step again and again, whose result is as large every time.
  */
 
 /** The most of a stream that one call carries: half of what the run's object takes of one. */
@@ -142,6 +148,9 @@ async function queued(calls: Calls, request: QueueRequest): Promise<string> {
   if (runId === undefined) {
     throw refused('A queued message names the run it is for (`runId`)', BAD_REQUEST);
   }
+  if (bytesIn(request.message) > MAX_MESSAGE_BYTES) {
+    throw refusalOf(messageTooLarge());
+  }
   const { messageId } = await calls.run(runId, (run) => run.enqueue(runId, request));
   return messageId;
 }
@@ -168,6 +177,9 @@ function streamCalls(
   for (const chunk of chunks) {
     const size =
       typeof chunk === 'string' ? new TextEncoder().encode(chunk).byteLength : chunk.length;
+    if (size > MAX_STREAM_WRITE_BYTES) {
+      throw refusalOf(streamWriteTooLarge());
+    }
     const last = calls.at(-1);
     if (last === undefined || bytes + size > STREAM_CALL_BYTES) {
       calls.push([chunk]);
@@ -266,6 +278,10 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
       create: async (runId: string | null, data: unknown, params?: CreateEventParams) => {
         if (runId === null) {
           throw refused('A run is made under an id of its caller’s here', BAD_REQUEST);
+        }
+        const bytes = bytesIn(data);
+        if (bytes > MAX_PAYLOAD_BYTES) {
+          throw refusalOf(eventTooLarge(bytes));
         }
         const options = optionsOf(params);
         return calls.run(

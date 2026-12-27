@@ -11,6 +11,21 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
  */
 export const MAX_PAYLOAD_BYTES = 7_900_000;
 
+/** What of a queued message is not its run's input: the run's id, and its trace context. */
+const BESIDE_PAYLOAD_BYTES = 65_536;
+/**
+ * The most a queued message may carry, which is more than an event may. A run's first turn carries the
+ * run's `run_created` data again (`runInput`): one refused where that event was taken would leave the
+ * run made, and never run.
+ */
+export const MAX_MESSAGE_BYTES = MAX_PAYLOAD_BYTES + BESIDE_PAYLOAD_BYTES;
+
+/**
+ * The most one write's chunks to a stream may come to together. Each is cut into rows, so it is the
+ * write as a whole that is held to something: half of what one RPC message may carry.
+ */
+export const MAX_STREAM_WRITE_BYTES = 16_000_000;
+
 /**
  * How long a run is kept once it has ended, then deleted with everything it holds. It is also as long
  * as a hook may ask to be kept past its run (`minRetention`), since it is the run that says whose the

@@ -201,6 +201,38 @@ describe('a call that failed', () => {
   });
 });
 
+describe('what is too large for the World', () => {
+  it('is refused as the World would refuse it, and not sent', async () => {
+    vi.stubEnv('NEXT_DEPLOYMENT_ID', 'dpl_1');
+    const call = vi.fn(() => answered(null));
+    const world = worldOver({
+      createEvent: call,
+      enqueue: call as unknown as RunCalls['enqueue'],
+      writeStream: call,
+    });
+    const refusal = { name: 'WorkflowWorldError', code: 'PAYLOAD_TOO_LARGE', status: 413 };
+    const result = new Uint8Array(7_900_001);
+    const chunk = new Uint8Array(16_000_001);
+
+    await expect(
+      write(world, { eventType: 'step_completed', eventData: { result } }),
+    ).rejects.toMatchObject({ ...refusal, message: expect.stringContaining('R2') as string });
+    await expect(
+      world.queue('__wkf_workflow_greet', {
+        runId: 'wrun_1',
+        runInput: { input: new Uint8Array(8_000_000) },
+      } as never),
+    ).rejects.toMatchObject(refusal);
+    // None of a write goes where one of its chunks cannot.
+    await expect(world.streams.writeMulti?.('wrun_1', 'out', ['a', chunk])).rejects.toMatchObject(
+      refusal,
+    );
+    expect(call).not.toHaveBeenCalled();
+
+    vi.unstubAllEnvs();
+  });
+});
+
 describe('a batch of messages', () => {
   afterEach(() => {
     vi.unstubAllEnvs();

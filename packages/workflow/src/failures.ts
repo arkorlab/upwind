@@ -1,3 +1,4 @@
+import { MAX_PAYLOAD_BYTES, MAX_STREAM_WRITE_BYTES } from './limits.ts';
 import type { WorldFailure, WorldOutcome } from './protocol.ts';
 
 /**
@@ -20,6 +21,7 @@ export class WorldRefusalError extends Error {
 const BAD_REQUEST = 400;
 const GONE = 410;
 const CONFLICT = 409;
+const TOO_LARGE = 413;
 const TOO_EARLY = 425;
 
 export function runNotFound(runId: string): WorldRefusalError {
@@ -66,6 +68,27 @@ export function worldError(
   options: { readonly status: number; readonly code?: string; readonly reason?: string },
 ): WorldRefusalError {
   return new WorldRefusalError({ name: 'WorkflowWorldError', message, ...options });
+}
+
+/** More than the World keeps of one thing: a status the SDK does not try again. */
+function tooLarge(message: string): WorldRefusalError {
+  return worldError(message, { status: TOO_LARGE, code: 'PAYLOAD_TOO_LARGE' });
+}
+
+export function eventTooLarge(bytes: number): WorldRefusalError {
+  return tooLarge(
+    `An event of ${String(bytes)} bytes is past the ${String(MAX_PAYLOAD_BYTES)} one may carry here: keep a value this large in storage of its own, such as R2, and pass on where it is`,
+  );
+}
+
+export function messageTooLarge(): WorldRefusalError {
+  return tooLarge('A queued message is past the size one may be');
+}
+
+export function streamWriteTooLarge(): WorldRefusalError {
+  return tooLarge(
+    `A stream write of more than ${String(MAX_STREAM_WRITE_BYTES)} bytes is past what one may carry`,
+  );
 }
 
 /**

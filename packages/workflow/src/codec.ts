@@ -99,6 +99,16 @@ export function decode(json: string, blob: ArrayBuffer | Uint8Array | null): unk
   });
 }
 
+/** The bytes of the byte arrays a value holds, which is what makes one of the SDK's large. */
+export function bytesIn(value: unknown): number {
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
+    return value.byteLength;
+  }
+  return typeof value === 'object' && value !== null
+    ? Object.values(value).reduce<number>((total, each) => total + bytesIn(each), 0)
+    : 0;
+}
+
 /** The bytes a value would take in a row, for the size limits: its text as UTF-8, and its blob. */
 export function encodedSize(encoded: Encoded): number {
   return encoder.encode(encoded.json).byteLength + (encoded.blob?.byteLength ?? 0);

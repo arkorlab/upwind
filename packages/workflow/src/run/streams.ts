@@ -1,5 +1,5 @@
-import { worldError } from '../failures.ts';
-import { MAX_STREAMS_PER_RUN } from '../limits.ts';
+import { streamWriteTooLarge, worldError } from '../failures.ts';
+import { MAX_STREAM_WRITE_BYTES, MAX_STREAMS_PER_RUN } from '../limits.ts';
 import type { Sql } from '../schema-on-demand.ts';
 import {
   bytesFrom,
@@ -50,22 +50,13 @@ interface SizedChunk {
   readonly row: number;
 }
 
-/**
- * The most one write's chunks may come to together. Each is cut into rows, so it is the write as a
- * whole that is held to something: half of what one RPC message may carry.
- */
-const MAX_WRITE_BYTES = 16_000_000;
-
 /** A write's chunks as the bytes they are kept as, a write past the bound refused whole. */
 export function chunkBytes(chunks: readonly (string | Uint8Array)[]): Uint8Array[] {
   const encoded = chunks.map((chunk) =>
     typeof chunk === 'string' ? encoder.encode(chunk) : chunk,
   );
-  if (encoded.reduce((total, bytes) => total + bytes.byteLength, 0) > MAX_WRITE_BYTES) {
-    throw worldError(
-      `A stream write of more than ${String(MAX_WRITE_BYTES)} bytes is past what one may carry`,
-      { status: 413, code: 'PAYLOAD_TOO_LARGE' },
-    );
+  if (encoded.reduce((total, bytes) => total + bytes.byteLength, 0) > MAX_STREAM_WRITE_BYTES) {
+    throw streamWriteTooLarge();
   }
   return encoded;
 }
