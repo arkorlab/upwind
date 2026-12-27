@@ -598,3 +598,15 @@ replaces; the cleanup hook gives the project back and nothing else.
 One environment note, from a machine that needed it: where IPv6 is advertised but unreachable, every
 call waits out the happy-eyeballs attempt first.
 `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2000` is what made it bearable.
+
+## Production prerendering in comparison runs
+
+The application requirements in [response-cache.ts](src/response-cache.ts) cover a pinned upstream
+revision. The status test [explicitly requires production prerendering](https://github.com/vercel/next.js/blob/975316f40fa35190800c810527eeeeba42f09310/test/e2e/prerendered-http-status-codes/index.test.ts#L4-L6).
+The fixture has no mutable ISR, path or tag invalidation requirement. It also tests a dynamic
+`connection()` path. Keep all of its original assertions. Next's build already produces the static
+responses for Upwind and OpenNext. For this local profile, vinext uses the documented Static Assets
+response cache with KV as its data cache. Other suites keep writable response caching. The workflow
+passes the checked-out SHA in `ADAPTER_TEST_NEXT_COMMIT`. Re-review the application before extending
+the list to a new revision. This profile came from historical diagnosis. The separate KV result
+remains available in the [audit](../../benchmarks/compatibility-audit/README.md).

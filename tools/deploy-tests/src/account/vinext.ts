@@ -9,6 +9,7 @@ import {
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
+import { immutablePrerender } from '../response-cache.ts';
 import {
   type Adapter,
   type BuildOptions,
@@ -114,6 +115,10 @@ async function build(
     env: applicationEnv({ __NEXT_TEST_MODE: 'e2e', VINEXT_NEXT_DEPLOY_CACHE_CONTROL: '1' }),
     deadline,
   };
+  // Keep KV for data. Only immutable production snapshots may use the read-only response cache.
+  const immutable =
+    images &&
+    immutablePrerender(process.env['ADAPTER_TEST_NEXT_COMMIT'], process.env['JEST_SUITE_NAME']);
   await install(options);
   await run(
     'pnpm',
@@ -122,7 +127,7 @@ async function build(
       'vinext',
       'init',
       '--platform=cloudflare',
-      '--cdn-cache=data-cache',
+      immutable ? '--cdn-cache=static-assets' : '--cdn-cache=data-cache',
       '--data-cache=kv',
       // The Images binding reaches every image an account keeps, so no application is given it there.
       `--image-optimization=${images ? 'cloudflare-images' : 'none'}`,

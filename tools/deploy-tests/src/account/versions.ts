@@ -72,11 +72,11 @@ function observe(
   }
 }
 
-export function observedVersions(cwd: string, target: string | undefined): Versions {
+export function observedVersions(cwd: string, target = ''): Versions {
   const found: Record<string, string> = { node: process.versions.node };
   for (const key of FIXTURE) observe(found, cwd, key);
   let runtime: string | undefined;
-  switch (target ?? '') {
+  switch (target) {
     case 'cloudflare': {
       runtime = path.resolve(import.meta.dirname, '../../../../packages/local');
 
