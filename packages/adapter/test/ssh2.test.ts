@@ -10,6 +10,7 @@ import type { NextAdapter } from 'next';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BlobStore } from '../src/blobs.ts';
+import { jsLiteral } from '../src/codegen.ts';
 import { type FunctionCode, functionCode } from '../src/function-code.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { createAdapter } from '../src/index.ts';
@@ -340,7 +341,7 @@ describe('ssh2Plugin', { timeout: 60_000 }, () => {
   function asking(route: string, name: string): Route {
     return {
       file: `app/${route}/route.js`,
-      code: `exports.answer = () => require(${JSON.stringify(name)});\n`,
+      code: `exports.answer = () => require(${jsLiteral(name)});\n`,
     };
   }
   const SSH: Readonly<Record<string, Route>> = { '/ssh': asking('ssh', 'ssh2') };
@@ -408,7 +409,7 @@ const ENVIRONMENT = fileURLToPath(new URL('../../runtime/src/environment.ts', im
 /** As much of the Function's own entry as there is before it serves: `function.ts` in the runtime. */
 const ENTRY = `
 import 'arkor:wasm';
-import ${JSON.stringify(ENVIRONMENT)};
+import ${jsLiteral(ENVIRONMENT)};
 import app from 'arkor:app';
 
 export default {
