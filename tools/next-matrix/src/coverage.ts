@@ -70,6 +70,8 @@ export interface FixtureCoverage {
   readonly adapterFile?: string;
   /** A dedicated proof: opt in with `--fixture` and use one of these resolved Next.js versions. */
   readonly proofVersions?: readonly string[];
+  /** Install without any package's install script, as pnpm and npm 12 do unless they are told of it. */
+  readonly ignoreScripts?: boolean;
   /** The physical output in dependency records; omitted for the usual `.next/`. */
   readonly buildDirectory?: string;
   /** Every patch a build of this fixture has to apply, in one Function or the other. */
@@ -231,6 +233,19 @@ export const FIXTURE_COVERAGE = {
     adapterFile: ADAPTER_FILE,
     expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT, USE_CACHE_CROSS_REQUEST],
+  },
+  // An SSH connection out of the Function in workerd, by a package with two native addons it goes
+  // without there: with both compiled by the install, and with neither (`ssh2Holds`).
+  'next-ssh2': {
+    expected: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+    chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  'next-ssh2-webpack': {
+    sourceFixture: 'next-ssh2',
+    bundler: 'webpack',
+    ignoreScripts: true,
+    expected: [WEBPACK_RUNTIME],
+    chunks: [WEBPACK_RUNTIME],
   },
   // Prerenders of parameters the build never saw, done by the Function in workerd: what the patches
   // that keep a prerender's tasks in order are for, and what no reading of a bundle shows.
