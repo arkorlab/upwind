@@ -92,8 +92,14 @@ export async function lastDeployed(scope: AccountScope, name: string): Promise<s
 }
 
 /** Upload a version and deploy it at once; creates the Worker where there is none. */
-export async function putScript(scope: AccountScope, name: string, form: FormData): Promise<void> {
+export async function putScript(
+  scope: AccountScope,
+  name: string,
+  form: FormData,
+  options: Pick<RequestOptions, 'staged'> = {},
+): Promise<void> {
   await scope.client.request('PUT', script(scope, name), {
+    ...options,
     body: form,
     timeoutMs: UPLOAD_TIMEOUT_MS,
     repeatable: true,

@@ -1,13 +1,71 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CloudflareApiError,
   createCloudflareClient,
   listPages,
-  TokenUnavailableError,
+  READ_TIMEOUT_MS,
   unlessMissing,
+  WRITE_TIMEOUT_MS,
 } from '../../src/deploy/cloudflare/client.ts';
+import { AGAIN_MS, GONE_MS, UndeliveredError } from '../../src/deploy/deploy-fetch.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
+
+const GONE = 'api.cloudflare.com could not be reached: getaddrinfo ENOTFOUND api.cloudflare.com';
+
+/** The fake account's API behind a connection that ends its first requests with these. */
+function behind(fake: ReturnType<typeof fakeCloudflare>, failures: readonly Error[]) {
+  const left = [...failures];
+  const waits: number[] = [];
+  let ms = 0;
+  const client = createCloudflareClient({
+    apiToken: 'token',
+    fetch: (input, init) => {
+      const failure = left.shift();
+      return failure === undefined ? fake.fetch(input, init) : Promise.reject(failure);
+    },
+    sleep: (waited) => {
+      waits.push(waited);
+      ms += waited;
+      return Promise.resolve();
+    },
+    now: () => ms,
+    random: () => 0.5,
+  });
+  return { client, waits };
+}
+
+const EXPIRED = new Error('the cf login has expired');
+
+/** The same behind a login that gives each of these in turn, then the last for good, and what was sent. */
+function loggedIn(
+  fake: ReturnType<typeof fakeCloudflare>,
+  tokens: readonly (string | Error)[],
+  failures: readonly Error[] = [],
+) {
+  const left = [...failures];
+  const sent: (string | null)[] = [];
+  let asked = 0;
+  let ms = 0;
+  const client = createCloudflareClient({
+    apiToken: () => {
+      const token = tokens[Math.min(asked, tokens.length - 1)];
+      asked += 1;
+      return typeof token === 'string' ? Promise.resolve(token) : Promise.reject(token ?? EXPIRED);
+    },
+    fetch: (input, init) => {
+      sent.push(new Request(input, init).headers.get('authorization'));
+      const failure = left.shift();
+      return failure === undefined ? fake.fetch(input, init) : Promise.reject(failure);
+    },
+    sleep: (waited) => {
+      ms += waited;
+      return Promise.resolve();
+    },
+    now: () => ms,
+  });
+  return { client, sent };
+}
 
 function clientOf(
   fake: ReturnType<typeof fakeCloudflare>,
@@ -144,76 +202,155 @@ describe('the Cloudflare client', () => {
   it('asks a login for its token before each attempt, and sends the one it gives', async () => {
     const fake = fakeCloudflare();
     fake.fail({ path: /\/workers\/subdomain$/u }, 503);
-    const sent: (string | null)[] = [];
-    const tokens = ['token-1', 'token-2'];
-    const client = createCloudflareClient({
-      apiToken: () => Promise.resolve(tokens.shift() ?? 'none'),
-      fetch: (input, init) => {
-        sent.push(new Request(input, init).headers.get('authorization'));
-        return fake.fetch(input, init);
-      },
-      sleep: () => Promise.resolve(),
-    });
+    const { client, sent } = loggedIn(fake, ['token-1', 'token-2']);
 
     await expect(
       client.request('GET', '/accounts/account-1/workers/subdomain'),
     ).resolves.toMatchObject({ result: { subdomain: 'example' } });
     expect(sent).toStrictEqual(['Bearer token-1', 'Bearer token-2']);
   });
+});
 
-  it('sends nothing where the login gives no token, and says the request was not sent', async () => {
-    const fake = fakeCloudflare();
-    const client = createCloudflareClient({
-      apiToken: () => Promise.reject(new Error('the cf login has expired')),
-      fetch: fake.fetch,
+describe('a request to Cloudflare that got no answer', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      // What is said on the way; read where a test is of it.
     });
-    const refused = client.request('PUT', '/accounts/account-1/r2/buckets/b/objects/a', {
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is made again whatever it does, where Cloudflare cannot have had all of it', async () => {
+    const fake = fakeCloudflare();
+    const gone = new UndeliveredError(GONE);
+    const { client, waits } = behind(fake, [gone, gone]);
+
+    await client.request('POST', '/accounts/account-1/r2/buckets', { body: { name: 'b' } });
+
+    expect(fake.buckets.has('b')).toBe(true);
+    expect(waits).toStrictEqual([AGAIN_MS, AGAIN_MS]);
+    expect(vi.mocked(console.warn).mock.calls).toStrictEqual([[`upwind: ${GONE}; trying again`]]);
+  });
+
+  it('was not made, and says so, where the network stays gone', async () => {
+    const fake = fakeCloudflare();
+    const { client, waits } = behind(
+      fake,
+      Array.from({ length: GONE_MS / AGAIN_MS + 1 }, () => new UndeliveredError(GONE)),
+    );
+    const failed = client.request('GET', '/accounts/account-1/workers/subdomain');
+
+    await expect(failed).rejects.toBeInstanceOf(UndeliveredError);
+    await expect(failed).rejects.toThrow(
+      `GET /accounts/account-1/workers/subdomain failed: ${GONE}`,
+    );
+    expect(waits).toHaveLength(GONE_MS / AGAIN_MS);
+    expect(fake.requests).toStrictEqual([]);
+  });
+
+  it('may have been made where an attempt before the network went may have been', async () => {
+    const { client } = behind(fakeCloudflare(), [
+      new Error('there was no answer for 150 s'),
+      ...Array.from({ length: GONE_MS / AGAIN_MS + 1 }, () => new UndeliveredError(GONE)),
+    ]);
+
+    await expect(
+      client.request('PUT', '/accounts/account-1/r2/buckets/b/objects/a', {
+        body: 'hi',
+        repeatable: true,
+      }),
+    ).rejects.toMatchObject({ name: 'CloudflareApiError', status: 0 });
+  });
+
+  it('is made again where it was lost only where it may be, and is said to be', async () => {
+    const fake = fakeCloudflare();
+    const lost = new Error('there was no answer for 150 s');
+    const read = behind(fake, [lost]);
+
+    await read.client.request('GET', '/accounts/account-1/workers/subdomain');
+
+    expect(read.waits).toStrictEqual([1000]);
+    expect(vi.mocked(console.warn).mock.calls).toStrictEqual([
+      [
+        'upwind: GET /accounts/account-1/workers/subdomain failed: there was no answer for 150 s; trying again',
+      ],
+    ]);
+
+    await expect(
+      behind(fake, [lost]).client.request('POST', '/accounts/account-1/r2/buckets', {
+        body: { name: 'b' },
+      }),
+    ).rejects.toMatchObject({ name: 'CloudflareApiError', status: 0 });
+    expect(fake.buckets.has('b')).toBe(false);
+  });
+
+  it('is sent with the token the login gives by then, once it gives one', async () => {
+    const fake = fakeCloudflare();
+    const { client, sent } = loggedIn(
+      fake,
+      ['token-1', EXPIRED, 'token-2'],
+      [new UndeliveredError(GONE)],
+    );
+
+    await client.request('POST', '/accounts/account-1/r2/buckets', { body: { name: 'b' } });
+
+    expect(fake.buckets.has('b')).toBe(true);
+    expect(sent).toStrictEqual(['Bearer token-1', 'Bearer token-2']);
+  });
+
+  it('was not made, and says so, where the login gives no token for it', async () => {
+    const { client, sent } = loggedIn(fakeCloudflare(), [EXPIRED]);
+    const failed = client.request('PUT', '/accounts/account-1/r2/buckets/b/objects/a', {
       body: 'hi',
     });
 
-    await expect(refused).rejects.toBeInstanceOf(TokenUnavailableError);
-    await expect(refused).rejects.toThrow(
-      'PUT /accounts/account-1/r2/buckets/b/objects/a was not sent: the cf login has expired',
+    await expect(failed).rejects.toBeInstanceOf(UndeliveredError);
+    await expect(failed).rejects.toThrow(
+      'PUT /accounts/account-1/r2/buckets/b/objects/a failed: the cf login has expired',
     );
-    expect(fake.requests).toStrictEqual([]);
+    expect(sent).toStrictEqual([]);
   });
 
-  it('sends nothing with a token no header can carry, and does not say it', async () => {
-    const fake = fakeCloudflare();
-    const client = createCloudflareClient({
-      apiToken: () => Promise.resolve('secret-token\nsecond-line'),
-      fetch: fake.fetch,
-    });
-    const refused = client.request('GET', '/accounts/account-1/workers/subdomain');
+  it('was not made with a token no header can carry, and does not say it', async () => {
+    const { client, sent } = loggedIn(fakeCloudflare(), ['secret-token\nsecond-line']);
+    const failed = client.request('GET', '/accounts/account-1/workers/subdomain');
 
-    await expect(refused).rejects.toBeInstanceOf(TokenUnavailableError);
-    await expect(refused).rejects.toThrow(
-      /^GET \/accounts\/account-1\/workers\/subdomain was not sent: the token holds a character no header can carry$/u,
+    await expect(failed).rejects.toBeInstanceOf(UndeliveredError);
+    await expect(failed).rejects.toThrow(
+      /^GET \/accounts\/account-1\/workers\/subdomain failed: the token holds a character no header can carry$/u,
     );
-    expect(fake.requests).toStrictEqual([]);
+    expect(sent).toStrictEqual([]);
   });
 
-  it('says what the attempt it sent came to where no token is given for the next', async () => {
-    const fake = fakeCloudflare();
-    fake.fail({ path: /\/workers\/subdomain$/u }, 503);
-    const tokens = ['token-1'];
-    const client = createCloudflareClient({
-      apiToken: () => {
-        const token = tokens.shift();
-        return token === undefined
-          ? Promise.reject(new Error('the cf login has expired'))
-          : Promise.resolve(token);
-      },
-      fetch: fake.fetch,
-      sleep: () => Promise.resolve(),
-    });
-    const refused = client.request('GET', '/accounts/account-1/workers/subdomain');
-
-    await expect(refused).rejects.not.toBeInstanceOf(TokenUnavailableError);
-    await expect(refused).rejects.toMatchObject({ status: 503 });
-    await expect(refused).rejects.toThrow(
-      'GET /accounts/account-1/workers/subdomain could not be made again after Cloudflare answered 503: the cf login has expired',
+  it('may have been made where an attempt before the login gave no token may have been', async () => {
+    const { client, sent } = loggedIn(
+      fakeCloudflare(),
+      ['token-1', EXPIRED],
+      [new Error('there was no answer for 150 s')],
     );
-    expect(fake.requests).toHaveLength(1);
+
+    await expect(
+      client.request('PUT', '/accounts/account-1/r2/buckets/b/objects/a', {
+        body: 'hi',
+        repeatable: true,
+      }),
+    ).rejects.toMatchObject({ name: 'CloudflareApiError', status: 0 });
+    expect(sent).toStrictEqual(['Bearer token-1']);
+  });
+
+  it.each([
+    ['GET', READ_TIMEOUT_MS],
+    ['PUT', WRITE_TIMEOUT_MS],
+  ])('is waited for as long as a %s may take: %i ms', async (method, waited) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fake = fakeCloudflare();
+    const path = '/accounts/account-1/workers/scripts/shop/schedules';
+
+    await expect(
+      clientOf(fake).request(method, path, { body: method === 'PUT' ? [] : undefined }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(timeout.mock.calls).toStrictEqual([[waited]]);
   });
 });
