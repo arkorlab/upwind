@@ -17,7 +17,7 @@ export function refuseOldNode(running: NodeJS.ProcessVersions = process.versions
   const minimum = newerNodeNeeded(manifest.engines?.node, running);
   if (minimum !== undefined) {
     throw new Error(
-      `@stayingupwind/adapter ${manifest.version ?? ''} runs on Node.js ${minimum} and later, and this build runs on ${running.node}. Run it again on a newer Node.js: https://www.stayingupwind.com/docs/resources/troubleshooting#nodejs-is-too-old`,
+      `@stayingupwind/adapter ${manifest.version ?? ''} runs on Node.js ${minimum} and later, and this build runs on ${running.node}. Run it again on a newer Node.js: https://upwind.surf/docs/resources/troubleshooting#nodejs-is-too-old`,
     );
   }
 }

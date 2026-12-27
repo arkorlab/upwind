@@ -163,6 +163,16 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 
 With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
 
+**The client's address.** A header of another name reaches your app, `X-Client-IP` for one. Have the proxy set it on every request, over whatever the client sent, as below, and let nothing but the proxy reach the server. Then name it to what needs the address. For Better Auth that is its [rate limit](/docs/storage/auth#what-production-turns-on), which otherwise counts all visitors as one:
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { ipAddress: { ipAddressHeaders: ['x-client-ip'] } },
+});
+```
+
 **A Server Action's own requests.** Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
@@ -174,6 +184,7 @@ server {
   location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
+    proxy_set_header X-Client-IP $remote_addr;
   }
 }
 ```
@@ -181,6 +192,8 @@ server {
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
+
+:badge[Next release]{tone="next"} What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.9.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
 
 ## Shutting down
 
@@ -257,17 +270,16 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 
 ## Troubleshooting
 
-| Message                                                                                 | What to do                                                                                                                  |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `start`; the commands are `dev` and `build` ``                        | The installed `upwind` predates `upwind start`. Update `upwind` and `@stayingupwind/adapter` together, to the same version. |
-| ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                                               |
-| `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.                                     |
-| `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                                               |
-| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.                                     |
-| `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                                                    |
-| A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.                                        |
-| `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.                                       |
-| Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again.                             |
+| Message                                                                                 | What to do                                                                                      |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| ``no native artifact was found; run `upwind build --target=node` first``                | Build for Node first. A Cloudflare build in `.arkor/` is not a Node artifact.                   |
+| `unsupported native artifact format`                                                    | `.arkor/node/manifest.json` was written by another version of the adapter. Build again.         |
+| `` `--target` must be `cloudflare` or `node` ``                                         | Fix the flag.                                                                                   |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                 | Your adapter's `target` disagrees with `--target` or `UPWIND_BUILD_TARGET`. Remove one.         |
+| `ECONNRESET` at your proxy or client                                                    | Set `--keepAliveTimeout` above the proxy's idle timeout.                                        |
+| A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.            |
+| `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |
+| Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again. |
 
 ## Related
 

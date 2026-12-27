@@ -4,7 +4,7 @@ import { locales } from '@/i18n/locales.ts';
 import { docsPath } from '@/lib/docs/paths.ts';
 import { docsSlugs } from '@/lib/docs/registry.ts';
 import { localeAlternates, localePath } from '@/lib/routes.ts';
-import { SITE_URL } from '@/lib/site.ts';
+import { COMMUNITY_PATH, SITE_URL } from '@/lib/site.ts';
 
 /**
  * Every page, twice: the English one and the Japanese one, each naming the other as its alternate.
@@ -15,8 +15,8 @@ import { SITE_URL } from '@/lib/site.ts';
  * changed when it did not.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
-  // The landing page, then every documentation page — each in both frames, naming the other.
-  const paths = ['/', ...docsSlugs().map((slug) => docsPath(slug))];
+  // The landing page, the community, then every documentation page — each in both frames, naming the other.
+  const paths = ['/', COMMUNITY_PATH, ...docsSlugs().map((slug) => docsPath(slug))];
   return paths.flatMap((path) => {
     const alternates = localeAlternates(path);
     const languages = {

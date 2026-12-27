@@ -257,7 +257,9 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 | 9          | コンパクトなテーブル                      | 必要時       |
 | 10         | 完全一致のルーティング                    | 必要時       |
 
-エッジがルーティングに使うフィールドには `dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
+エッジがルーティングに使うフィールドには `middleware`、`dynamicRoutes`、`trailingSlash`、`i18n` :badge[次のリリース]{tone="next"}、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`routerReferences`、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`spelledSegments` :badge[次のリリース]{tone="next"}、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
+
+`i18n` を使うアプリでは、`reservedRoutes` と `headerRules` のルールをリクエストされたパスそのものとは照合しません。Next.js のルーターは、ロケールを含まないパスの前に既定ロケール（ドメインに固有のものがあればそのロケール）を付けます。`next.config` のルールはこのパスと照合します。`internal` が付いたルールは `next build` 自身が書いたもので、そのロケールを外したパスと照合します。`i18n` フィールドには、この処理に必要なロケール、ドメイン、ベースパスが入ります。
 
 ### ルートゲートのヘッダー
 

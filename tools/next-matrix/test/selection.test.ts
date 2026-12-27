@@ -22,6 +22,7 @@ describe('dedicated proof fixture selection', () => {
       'next-minimal',
       'next-edge',
       'next-workflow',
+      'next-workflow-latest',
       'next-use-cache-concurrency',
       'next-prerender-on-demand',
     ]);

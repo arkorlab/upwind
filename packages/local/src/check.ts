@@ -186,7 +186,7 @@ export interface CheckOptions {
  * every request of the check says it came (`forwarded`) and the stack then addresses it, under the
  * stack's own host or `hostname`.
  */
-function siteOf(stack: LocalStack, hostname: string | undefined): URL {
+export function siteOf(stack: LocalStack, hostname: string | undefined): URL {
   const site = new URL(`https://${hostname ?? stack.url.host}/`);
   if (hostname !== undefined) {
     const registered = stack.siteOrigins ?? [new URL(`https://${stack.url.host}/`).origin];

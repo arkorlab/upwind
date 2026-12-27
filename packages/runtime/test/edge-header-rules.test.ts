@@ -6,6 +6,7 @@ import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_SET_COOKIE_HEADER,
   MISDIRECTED_STATUS,
   ORIGINAL_URL_HEADER,
   ROUTED_HEADER,
@@ -165,18 +166,20 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     vi.clearAllMocks();
   });
 
-  it('avoids an intermediate rule-list allocation when routing keeps every rule', async () => {
+  it('makes the lists routing reads once, and none for a request after the first', async () => {
     const store = deployment();
     const counted = countedRoutes(store.manifest.routing.beforeMiddleware);
     store.manifest.routing.beforeMiddleware = counted.values;
     vi.mocked(getStore).mockReturnValue(store);
     const { app } = passing();
-    const response = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const first = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const made = counted.allocations();
+    const second = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get('x-target')).toBe('rule');
-    // Conversion to the router's shape and rewrite marking already make their two lists.
-    expect(counted.allocations()).toBeLessThanOrEqual(2);
+    expect(first.headers.get('x-target')).toBe('rule');
+    expect(second.headers.get('x-target')).toBe('rule');
+    expect(made).toBeGreaterThan(0);
+    expect(counted.allocations()).toBe(made);
   });
 
   it('leaves them out, and says so, where the edge judged them', async () => {
@@ -275,6 +278,31 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     expect(response.headers.get('x-target')).toBe('rule');
     expect(response.headers.get('x-changed')).toBe('rule');
     expect(response.headers.has(HEADER_RULES_LEFT_HEADER)).toBe(false);
+  });
+
+  /** The edge sends the middleware's ahead of all this answer carries, a rule's cookies included. */
+  it.each([
+    ['leaves out a rule’s cookie the middleware the edge ran set too', 'choice=rule; Path=/', []],
+    ['keeps one it did not set', 'ruled=1; Path=/', ['ruled=1; Path=/']],
+  ])('%s', async (_, cookie, kept) => {
+    const own = 'own=1; Path=/';
+    const store = deployment();
+    store.manifest.routing.beforeMiddleware = [
+      { sourceRegex: `^${TARGET}$`, headers: { 'set-cookie': cookie } },
+    ];
+    vi.mocked(getStore).mockReturnValue(store);
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      new Response('page', { headers: [['set-cookie', own]] }),
+    );
+    const { app } = passing();
+    const handed = {
+      [MIDDLEWARE_DONE_HEADER]: '1',
+      [MIDDLEWARE_SET_COOKIE_HEADER]: 'choice=renewed; Path=/',
+    };
+
+    const response = await handle(app, fromTheEdge(handed));
+
+    expect(response.headers.getSetCookie()).toStrictEqual([...kept, own]);
   });
 
   /** A judging named without the middleware run is no one's: the request is routed whole. */

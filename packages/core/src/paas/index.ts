@@ -2,6 +2,7 @@ export {
   isUpwindAuthPath,
   UPWIND_AUTH_BASE_PATH,
   UPWIND_AUTH_LOCAL_DEV_ENV,
+  UPWIND_AUTH_LOCAL_HOST_ENV,
   UPWIND_AUTH_SECRET_ENV,
 } from './auth.ts';
 export {
@@ -20,15 +21,21 @@ export {
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
 export {
+  type MatcherLocales,
+  matcherLocalesOf,
+  matcherLocalesOfConfig,
+} from './matcher-locales.ts';
+export { matchersCover, middlewareApplies } from './middleware-matchers.ts';
+export {
   layLinkAhead,
   type LinkLaying,
   MIDDLEWARE_SET_COOKIE_HEADER,
-  middlewareApplies,
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
   onLoopbackOrigin,
   readMiddlewareResponse,
 } from './middleware.ts';
+export { unhandedCookies, unsentCookieNames, unsentCookies } from './middleware-cookies.ts';
 export {
   CACHE_ENTRY_HEADER,
   CACHE_OUTCOME_HEADER,

@@ -26,7 +26,7 @@ function field(name: string): string {
   return line?.slice(`${name}: `.length) ?? '';
 }
 
-/** Each `upwind <command> …` the Skill has as code, in a block or a line, with its options. */
+/** Each `upwind <command> …` the Skill has as code, by its name or its path in `.bin`, with its options. */
 function commandLines(): { runs: boolean; command: string; options: string[] }[] {
   // The blocks first, then what is left between single backticks: the odd pieces of each split.
   const pieces = skill.split('```');
@@ -39,7 +39,7 @@ function commandLines(): { runs: boolean; command: string; options: string[] }[]
       .flatMap((text) => text.split('\n'))
       .map((line) => {
         const words = line.trim().split(' ');
-        const at = words.findLastIndex((word) => word === 'upwind' || word.startsWith('upwind@'));
+        const at = words.findLastIndex((word) => /^(?:\S*\/\.bin\/)?upwind(?:@|$)/u.test(word));
         const options = words.slice(at + 2).filter((word) => word.startsWith('--'));
         return {
           // `create upwind` is another package's command.

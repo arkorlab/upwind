@@ -8,6 +8,7 @@ import {
   requestHeaderRulesFor,
 } from '@stayingupwind/core/manifest';
 import {
+  matcherLocalesOf,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
   middlewareApplies,
@@ -31,6 +32,7 @@ import type { EdgeMetric } from '../observability/metrics.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stampLogCorrelation } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
+import { layCookiesAhead } from './answer-cookies.ts';
 import { layConfiguredUnder } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import {
@@ -282,8 +284,9 @@ export function middlewareMatches(
     return false;
   }
   const { matchers } = manifest.middleware;
+  const locales = matcherLocalesOf(manifest);
   if (!rulesReadHeaders(matchers)) {
-    return middlewareApplies(matchers, url, headers);
+    return middlewareApplies(matchers, url, headers, locales);
   }
   const handed = handedHeaders(edge, headers);
   return middlewareApplies(
@@ -292,6 +295,7 @@ export function middlewareMatches(
     isPagesDataRequestPath(manifest.pagesDataBasePath ?? '', url.pathname)
       ? dataRequestHeaders(handed)
       : handed,
+    locales,
   );
 }
 
@@ -325,6 +329,18 @@ export function judgeHeaderRulesAhead(
   headers: Headers,
 ): RequestHeaderRules {
   return requestHeaderRulesFor(manifest, url, routedHeaders(edge, manifest.headerRules, headers));
+}
+
+/**
+ * Whether a redirect of `next.config` answers the request, by the rules judged on it as it came
+ * (`judgeHeaderRulesAhead`): the manifest carries one as the rule that sets its `Location`. Next.js
+ * answers it before its middleware, which never hears of the request, so nothing of the middleware's
+ * — an answer of its own, a cookie, a header — may reach the client with it. A rule of `headers()`
+ * that sets a `Location` reads the same, and the Function, handed the request, runs the middleware.
+ */
+export function redirectedAhead(rules: RequestHeaderRules): boolean {
+  const { headers } = rules.response.aheadOfMiddleware ?? rules.response;
+  return Object.hasOwn(headers, 'location');
 }
 
 /**
@@ -587,8 +603,9 @@ function recordMiddlewareAnswer(
  * it (`res.setHeader`, in httpxy). So a name the answer carries is the answer's, and routing's
  * stands only where the answer names none. Routing's are merged as the middleware's are on any
  * answer the edge hands on (`mergeScopedMiddlewareHeaders`): not the body's type, encoding, framing
- * or caching. A cookie is its own: routing's go out beside the answer's, scoped to the host, as on
- * every answer the edge hands on. A rule's name that no header can have is left off.
+ * or caching. A cookie is its own: routing's go out ahead of the answer's (`layCookiesAhead`), scoped
+ * to the host, as on every answer the edge hands on. A rule's name that no header can have is left
+ * off.
  *
  * The body's type is the answer's where it names one; where the answer names none, routing's
  * stands — the middleware's, else a rule's.
@@ -617,9 +634,7 @@ function layRouted(
     scopedMiddlewareHeaders(rewrite.responseHeaders, edge.forwarding),
     'over',
   );
-  for (const cookie of routed.getSetCookie()) {
-    headers.append(SET_COOKIE_HEADER, cookie);
-  }
+  layCookiesAhead(headers, routed.getSetCookie());
   // Each name once: a name `routed` repeats (none but `set-cookie` can) is taken once.
   const names = new Set(routed.keys());
   for (const name of names) {

@@ -1,6 +1,6 @@
 /**
- * The reader's colour scheme, as Arkor keeps it (`apps/web/src/components/theme.ts`): the system's,
- * unless they chose the other one with the switch in the documentation's header. A choice is
+ * The reader's colour scheme, the system's, unless they chose the other one with
+ * the switch in the header. A choice is
  * `light` or `dark` on `<html>`, which the `dark` variant in `globals.css` goes by, and in local
  * storage, from which `THEME_SCRIPT` puts it back on `<html>` before the first paint of every page.
  *
@@ -20,7 +20,7 @@ export type ThemeChoice = 'light' | 'dark';
  */
 export const THEME_SCRIPT = `try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}`;
 
-/** Sent on the page when the choice changes, so that every switch on it reads it again. */
+/** Sent on the page when the choice is applied, so that every switch and every canvas on it reads it again. */
 export const THEME_CHANGED = 'upwind:theme-changed';
 
 /** The choice the switch leaves: the other scheme, or none when that scheme is the system's own. */
@@ -56,10 +56,17 @@ export function storeChoice(choice: ThemeChoice | null): void {
   }
 }
 
+/**
+ * Puts a choice on the page and says so (`THEME_CHANGED`). The one way a choice is applied, so that
+ * whatever reads the scheme from script hears of every change: the sand is drawn on a canvas in the
+ * colours of the moment, and a choice that arrived from another tab was once applied without the
+ * event, which left the grains in the old scheme's colour until the window was resized.
+ */
 export function applyChoice(choice: ThemeChoice | null): void {
   const root = document.documentElement;
   root.classList.remove('light', 'dark');
   if (choice !== null) {
     root.classList.add(choice);
   }
+  dispatchEvent(new Event(THEME_CHANGED));
 }

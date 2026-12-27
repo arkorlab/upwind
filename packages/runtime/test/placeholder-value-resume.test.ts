@@ -117,11 +117,14 @@ describe('spelledParameters', () => {
     expect(appRouteParameters(storeOf(ROUTE), ROUTE, '/shop/tea/%5Bid%5D')).toBeUndefined();
   });
 
-  it('leaves a route of the Pages Router to its query', () => {
+  /** Its query cannot hold that spelling for it either; any other value it hands over as it is. */
+  it('names those of a route of the Pages Router, which reads every other from its query', () => {
     const route = '/blog/[post]';
+    const store = storeOf(route, 'pages');
 
-    expect(spelledParameters(storeOf(route, 'pages'), route, '/blog/%5Bpost%5D')).toBeUndefined();
-    expect(routingParameters(storeOf(route, 'pages'), route, '/blog/%5Bpost%5D')).toBeUndefined();
+    expect(spelledParameters(store, route, '/blog/%5Bpost%5D')).toStrictEqual({ post: '[post]' });
+    expect(spelledParameters(store, route, '/blog/%5Bother%5D')).toBeUndefined();
+    expect(routingParameters(store, route, '/blog/%5Bpost%5D')).toBeUndefined();
   });
 });
 

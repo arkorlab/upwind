@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -14,6 +14,7 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
+import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
@@ -29,12 +30,12 @@ import {
 import { assertBuildPaths } from './build-paths.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
+import { bundleRouting } from './bundle-routing.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
 import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
-  bundleRouting,
   bypassTokenOf,
   deploymentId,
   imagesConfig,
@@ -67,6 +68,7 @@ import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
 import { posixOutputNames } from './output-names.ts';
+import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
 import { readProjectConfig } from './project-config.ts';
@@ -87,7 +89,7 @@ import {
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
-import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
@@ -136,9 +138,9 @@ function filesRead(
     readonly exported: boolean;
   },
 ): {
-  readonly app: readonly TracedFile[];
-  readonly middleware: readonly TracedFile[];
-  readonly workflow: readonly TracedFile[];
+  readonly app: FilesRead;
+  readonly middleware: FilesRead;
+  readonly workflow: FilesRead;
 } {
   const own = build.middleware === undefined ? [] : [build.middleware];
   const hook = [{ assets: build.hookAssets }];
@@ -146,27 +148,11 @@ function filesRead(
   const { appPages, appRoutes, pages, pagesApi } = outputs;
   return {
     app: build.exported
-      ? []
-      : tracedFiles(
-          [...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook],
-          ctx.projectDir,
-          ctx.distDir,
-          ctx.repoRoot,
-        ),
-    middleware: tracedFiles([...own, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
-    workflow:
-      flow === undefined
-        ? []
-        : tracedFiles([flow, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
+      ? { files: [] }
+      : filesReadBy([...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook], ctx),
+    middleware: filesReadBy([...own, ...hook], ctx),
+    workflow: flow === undefined ? { files: [] } : filesReadBy([flow, ...hook], ctx),
   };
-}
-
-/** The build's own directory, emptied: what this build writes is all that is ever in it. */
-async function emptyOutDir(projectDir: string): Promise<string> {
-  const outDir = path.join(projectDir, OUT_DIR_NAME);
-  await rm(outDir, { recursive: true, force: true });
-  await mkdir(outDir, { recursive: true });
-  return outDir;
 }
 
 async function onBuildComplete(
@@ -185,7 +171,7 @@ async function onBuildComplete(
   // So are the gates the environment declares, which a build that cannot read them must not leave
   // out of what it writes.
   const gates = declaredGates();
-  const outDir = await emptyOutDir(ctx.projectDir);
+  const outDir = await emptied(path.join(ctx.projectDir, OUT_DIR_NAME));
   const blobs = new BlobStore(outDir);
   await blobs.init();
 
@@ -247,10 +233,12 @@ async function onBuildComplete(
   const hasGoProxy = middleware?.runtime === 'go';
   const matchers = middlewareMatchers(middleware);
   const bypassToken = bypassTokenOf(ctx.outputs);
+  const config = bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders);
   const placement = await middlewarePlacement(middleware, collected.goProxy, matchers, {
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    locales: matcherLocalesOfConfig(config),
     registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
@@ -280,7 +268,7 @@ async function onBuildComplete(
     deploymentId: id,
     nextVersion: ctx.nextVersion,
     buildId: ctx.buildId,
-    config: bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders),
+    config,
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints: withPythonRoutes(entrypoints, python, { prerenders, files: allFiles }),
@@ -292,7 +280,7 @@ async function onBuildComplete(
       ...rewriteTargetFiles(
         staticFiles.filter((file) => !shippedStatic.includes(file)),
         routing,
-        ctx.config.basePath,
+        config,
       ),
     ],
   };
@@ -780,12 +768,12 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
           checkCustomWebpackChunks(config);
-          renderInOneProcessForStorage(config);
+          renderInOneProcessForStorage(config, context.nextVersion);
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
-        // postgres.js reaches the Function's bundler, which serves its clients per request; so does
-        // the MCP server, whose JSON Schema validator it resolves to the Workers one.
+        // postgres.js and `redis` reach the Function's bundler, which serves their clients per
+        // request; so does the MCP server, whose JSON Schema validator it resolves to the Workers one.
         if (target === 'cloudflare') {
           externalizeDatabaseDrivers(config);
           externalizeMcpServer(config);
@@ -799,6 +787,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           );
         }
       }
+      // Once all that this writes there has been, and before Next.js compiles the app.
+      await leaveOwnDirectoriesOut(projectDir);
       return config;
     },
     async onBuildComplete(handed) {

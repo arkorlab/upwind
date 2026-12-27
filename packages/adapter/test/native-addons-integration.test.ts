@@ -73,7 +73,7 @@ async function contextOf(directory: string, native: boolean): Promise<FunctionsC
     routes: [route],
     shipped: [],
     staticBlobs: [],
-    files: { app: [], middleware: [] },
+    files: { app: { files: [] }, middleware: { files: [] } },
     workflowSdk: false,
     previewData: false,
   };
@@ -137,7 +137,7 @@ describe('native trace context through real app Function assembly', () => {
     expect(failure.message).toContain(NATIVE_CONTEXT);
     expect(failure.message).toContain(`"${ROUTE}": "${NATIVE_ASSET}"`);
     expect(bundleRuntimeModule).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ kind: 'app', name: 'app', edge: false, wasm: false }),
+      expect.objectContaining({ kind: 'app', name: 'app', edge: false }),
     );
   });
 
@@ -150,7 +150,7 @@ describe('native trace context through real app Function assembly', () => {
     expect(failure.message).toContain('binary');
     expect(failure.message).not.toContain(NATIVE_CONTEXT);
     expect(bundleRuntimeModule).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ kind: 'app', name: 'app', edge: false, wasm: false }),
+      expect.objectContaining({ kind: 'app', name: 'app', edge: false }),
     );
   });
 

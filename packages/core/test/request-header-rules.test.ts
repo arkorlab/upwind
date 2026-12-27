@@ -193,6 +193,88 @@ describe('one judgement of a request’s response and document header rules', ()
   });
 });
 
+describe('what the conditions of a rule took of the request', () => {
+  const embedded: HeaderRule = {
+    sourceRegex: '^/embed$',
+    has: [{ type: 'query', key: 'from', value: '^(?<from>.+)$' }],
+    headers: { 'Content-Security-Policy': 'frame-ancestors $from', 'X-Embedded-By': '$from' },
+    documentRecoverySources: { 'Content-Security-Policy': RECOVERY_SOURCE },
+  };
+  const url = new URL('https://app.example/embed?from=partner.example');
+  let current: PatternBudget | undefined;
+
+  beforeAll(() => {
+    budgetPatterns(() => current);
+  });
+
+  afterEach(() => {
+    current = undefined;
+  });
+
+  it('is what its headers name, in both forms', () => {
+    const policy = 'frame-ancestors partner.example';
+
+    expect(requestHeaderRulesFor(manifestFor([embedded]), url, new Headers())).toStrictEqual({
+      response: {
+        headers: { 'content-security-policy': policy, 'x-embedded-by': 'partner.example' },
+        conditioned: true,
+      },
+      document: {
+        headers: { 'content-security-policy': policy, 'x-embedded-by': 'partner.example' },
+        conditioned: true,
+      },
+    });
+    expect(
+      documentHeaderRulesFor(manifestFor([embedded]), url, new Headers()).headers,
+    ).toStrictEqual({ 'content-security-policy': policy, 'x-embedded-by': 'partner.example' });
+  });
+
+  /** A policy that says what may run is permitted the recovery script once it is filled in. */
+  it('is in a policy before the recovery script is permitted in it', () => {
+    const scripts = { 'Content-Security-Policy': 'script-src $from' };
+    const { document, response } = requestHeaderRulesFor(
+      manifestFor([{ ...embedded, headers: scripts }]),
+      url,
+      new Headers(),
+    );
+
+    expect([document.headers, response.headers]).toStrictEqual([
+      { 'content-security-policy': `script-src partner.example ${RECOVERY_SOURCE}` },
+      { 'content-security-policy': 'script-src partner.example' },
+    ]);
+  });
+
+  /** The router before 16.4 filled each name in turn, the path's before the conditions'. */
+  it('is filled in in turn for a deployment that routes with the router before', () => {
+    const manifest = manifestFor([
+      {
+        ...embedded,
+        sourceRegex: '^/(embed)$',
+        headers: { 'x-embedded-by': '$1 $from $fromage' },
+      },
+    ]);
+
+    const before = { ...manifest, routerReferences: undefined };
+
+    expect(headerRulesFor(before, url, new Headers()).headers).toStrictEqual({
+      'x-embedded-by': 'embed partner.example partner.exampleage',
+    });
+  });
+
+  /** What is left of the allowance once a rule that sets `value` is judged. */
+  function remaining(value: string): number {
+    current = createPatternBudget();
+    const rule = { ...embedded, headers: { 'x-embedded-by': value } };
+    headerRulesFor(manifestFor([rule]), url, new Headers());
+    return current.remaining;
+  }
+
+  it('is matched again for a rule whose headers name it, and for no other', () => {
+    expect(remaining('US$5, $1')).toBe(remaining('yes'));
+    expect(remaining('$from')).toBeLessThan(remaining('yes'));
+  });
+});
+
 describe('recovery sources for policies resolved from captures', () => {
   const captured: HeaderRule = {
     sourceRegex: '^/docs/(.*)$',

@@ -16,7 +16,7 @@ export default function Home() {
       ) : (
         <a
           className="text-sm underline underline-offset-4"
-          href="https://www.stayingupwind.com/docs"
+          href="https://upwind.surf/docs"
         >
           Upwind documentation
         </a>

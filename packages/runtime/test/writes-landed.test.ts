@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RequestWrites } from '../src/cache/context.ts';
 import { keepsItsLength } from '../src/kept-length.ts';
-import { WRITES_LAND_WITHIN_MS, withWritesLanded } from '../src/serve.ts';
+import { concatShell, WRITES_LAND_WITHIN_MS, withWritesLanded } from '../src/serve.ts';
 
 // The bridge is Cloudflare's alone, and nothing here renders through it.
 vi.mock(import('../src/node-bridge.ts'), () => {
@@ -187,5 +187,77 @@ describe('a response ended after its request’s cache writes', () => {
     write.resolve();
 
     await expect(held).resolves.toBe(empty);
+  });
+});
+
+/** A page whose shell went out first, and what came of the rest of it. */
+function page(rest: Response): Response {
+  return new Response(concatShell(new TextEncoder().encode('shell'), Promise.resolve(rest)));
+}
+
+/** The rest of a page is joined to its shell by a stream of the runtime's own. */
+describe('a page whose shell went out first, ended after its request’s cache writes', () => {
+  it('goes out as it is, and ends once the writes have landed', async () => {
+    const writes = new RequestWrites();
+    const write = deferred();
+    writes.add(write.promise);
+    const answered = page(new Response('rest'));
+    const { body } = answered;
+
+    const held = await withWritesLanded(answered, writes);
+    const reader = held.body!.getReader();
+
+    expect(held.body).toBe(body);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('shell');
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('rest');
+
+    const end = reader.read();
+
+    await expect(settledYet(end)).resolves.toBe(false);
+
+    write.resolve();
+
+    await expect(end).resolves.toStrictEqual({ done: true, value: undefined });
+  });
+
+  it('ends after the writes where nothing follows the shell', async () => {
+    const writes = new RequestWrites();
+    const write = deferred();
+    writes.add(write.promise);
+
+    const held = await withWritesLanded(page(new Response(null)), writes);
+    const text = held.text();
+
+    await expect(settledYet(text)).resolves.toBe(false);
+
+    write.resolve();
+
+    await expect(text).resolves.toBe('shell');
+  });
+
+  it('is let go of by a reader that leaves while its end waits', async () => {
+    const writes = new RequestWrites();
+    const write = deferred();
+    writes.add(write.promise);
+    const held = await withWritesLanded(page(new Response('rest')), writes);
+    const reader = held.body!.getReader();
+    await reader.read();
+    await reader.read();
+    await settledYet(reader.closed);
+
+    await expect(reader.cancel()).resolves.toBeUndefined();
+
+    write.resolve();
+
+    await expect(writes.ended).resolves.toBeUndefined();
+  });
+
+  it('breaks off where the rest of it failed', async () => {
+    const writes = new RequestWrites();
+    const rest = new Response('no', { status: 500 });
+
+    const held = await withWritesLanded(page(rest), writes);
+
+    await expect(held.text()).rejects.toThrow('resume answered 500');
   });
 });

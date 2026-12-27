@@ -1,6 +1,6 @@
 {
   "name": "create-upwind",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "`pnpm create upwind` — a Next.js application wired to upwind, ready to run.",
   "keywords": [
     "cloudflare-workers",
@@ -9,7 +9,7 @@
     "nextjs",
     "upwind"
   ],
-  "homepage": "https://www.stayingupwind.com",
+  "homepage": "https://upwind.surf",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",

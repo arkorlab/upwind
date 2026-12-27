@@ -1,8 +1,8 @@
-import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { routingI18n, routingTables } from '../../src/routing.ts';
+import { routingOf, untraced } from '../../src/resolve-request.ts';
+import type { RoutedInput } from '../../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -77,16 +77,13 @@ function storeOf({ skipTrailingSlashRedirect, i18n, basePath = '' }: Application
 async function routed(application: Application, path: string) {
   const store = storeOf(application);
   const url = new URL(`https://app.example${path}`);
-  const result = await resolveRoutes({
+  const result = await routingOf({ request: new Request(url) } as RoutedInput, store, {
     url,
-    buildId: BUILD_ID,
-    basePath: application.basePath ?? '',
-    requestBody: new ReadableStream(),
     headers: new Headers(),
-    pathnames: store.pathnames,
-    ...(application.i18n !== undefined && { i18n: routingI18n(application.i18n) }),
-    routes: routingTables(store, true, url, false),
-    invokeMiddleware: () => Promise.resolve({}),
+    body: undefined,
+    skipMiddleware: true,
+    skipHeaderRules: false,
+    trace: untraced(),
   });
   const resolved = result.resolvedPathname;
   return {

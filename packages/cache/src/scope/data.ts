@@ -20,10 +20,12 @@ import {
   referenceArtifact,
 } from './artifacts.ts';
 import { reservedBytes } from './attempts.ts';
+import { bytesFit, releaseReplaced } from './byte-ceiling.ts';
 import { controlFenceFloorInvalidations, controlFenceInvalidations } from './control-fences.ts';
 import { advanceDataRepair, prepareDataRepair } from './data-repair.ts';
 import {
   type EntryIdentity,
+  expiresAtOf,
   findEntry,
   identifyEntry,
   insertEntry,
@@ -40,6 +42,7 @@ import {
 import type { EventInput } from './history.ts';
 import type { BlobStore } from './io.ts';
 import { type IsrWrite, isrWriteOf, sameOutputs } from './metering.ts';
+import { entryFits, heldBefore } from './quotas.ts';
 import type { RepairJob, RepairPending, RepairStart, RepairStep } from './repair-jobs.ts';
 import {
   type EntryRow,
@@ -384,21 +387,27 @@ function dataLocation(sql: SqlStorage, plan: DataPlan) {
 function dataQuota(
   input: TxInput,
   scope: ScopeRow,
+  plan: DataPlan,
   location: ReturnType<typeof dataLocation>,
 ): Refusal | undefined {
-  const { sql, limits } = input;
+  const { sql } = input;
   const { repair, reference, entry } = location;
   const added =
     repair?.previouslyOwned === false ? reference.byteLength : addedBytesOf(sql, reference);
+  const { entryId } = plan.identity;
   if (
-    added > 0 &&
-    scope.body_bytes + reservedBytes(sql, reference.sha256) + added > limits.bodyBytesPerScope
+    !bytesFit(input, scope, {
+      entryId,
+      added,
+      reserved: () => reservedBytes(sql, reference.sha256),
+      names: () => [reference.sha256],
+    })
   ) {
     return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
   }
-  return entry === undefined && scope.entry_count >= limits.entriesPerScope
-    ? refuse('quota_exceeded', 'the scope holds as many entries as it may')
-    : undefined;
+  return entry !== undefined || entryFits(input, scope, heldBefore(sql, entryId))
+    ? undefined
+    : refuse('quota_exceeded', 'the scope holds as many entries as it may');
 }
 
 /** Continue the accepted data publication after the shared snapshots have been healed. */
@@ -449,7 +458,7 @@ function applySetData(
   // would stay behind at a revision nothing records — an entry no event ever announced. The bytes
   // live attempts have uploaded count too (`reservedBytes`), as they do for another upload: their
   // commits would add them after this write had taken the room.
-  const quota = dataQuota(input, scope, location);
+  const quota = dataQuota(input, scope, plan, location);
   if (quota !== undefined) return quota;
   if (repair !== undefined && !preflighted)
     return prepareDataRepair(input, plan, {
@@ -483,7 +492,7 @@ function publishDataGeneration(
   const { value, entry: metadata } = plan.input;
   const events: EventInput[] = [];
   if (entry === undefined) {
-    entry = insertEntry(sql, { identity: plan.identity, groupInstanceId: null, revision, now });
+    entry = insertEntry(sql, { identity: plan.identity, seed: null, revision, now });
     events.push({
       entityType: 'entry',
       entityId: entry.entry_id,
@@ -557,6 +566,8 @@ function publishDataGeneration(
     seq,
     revision,
     now,
+    expiresAt: expiresAtOf({ cacheTimestamp: metadata.timestamp, policy: dataPolicy(metadata) }),
+    heldBytes: value.byteLength,
   });
   markWriter(
     sql,
@@ -579,6 +590,7 @@ function publishDataGeneration(
     });
   }
   record(input, events);
+  releaseReplaced(input, entry.entry_id);
   return {
     entryId: entry.entry_id,
     generationId: plan.generationId,

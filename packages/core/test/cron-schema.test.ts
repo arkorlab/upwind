@@ -19,6 +19,8 @@ describe('cronJobSchema', () => {
     ['a relative path', 'api/cron'],
     ['an absolute URL', 'https://example.test/api/cron'],
     ['a protocol-relative URL', '//example.test/api/cron'],
+    ['a protocol-relative URL written with a backslash', '/\\example.test/api/cron'],
+    ['a path with a backslash, which a URL reads as a slash', '/api\\cron?full=1'],
     ['a path with a space', '/api/ cron'],
     ['a path with a newline', '/api/cron\n'],
     ['an empty path', ''],
@@ -31,6 +33,43 @@ describe('cronJobSchema', () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toMatch(/invalid cron expression/u);
+  });
+});
+
+/** What a job on the path is read as. */
+function read(path: string): ReturnType<typeof cronJobSchema.safeParse> {
+  return cronJobSchema.safeParse({ path, schedule: '0 5 * * *' });
+}
+
+describe("a job's path", () => {
+  it('is refused for a backslash with the reason', () => {
+    expect(read('/api\\cron').error?.issues).toStrictEqual([
+      expect.objectContaining({
+        path: ['path'],
+        message: 'expected no "\\" in the path, which a URL reads as "/"',
+      }),
+    ]);
+  });
+
+  it.each([
+    '/',
+    '/api/cron?full=1&since=2026-01-01#top',
+    '/api/cron?match=a\\b',
+    '/docs/[slug]/{id}/~me@site:1;v=2,(x)',
+  ])('may be %s', (path) => {
+    expect(read(path).data?.path).toBe(path);
+  });
+
+  it('is never a URL of another host, whatever it begins with', () => {
+    const printable = Array.from({ length: 0x7e - 0x21 + 1 }, (_value, index) =>
+      String.fromCodePoint(0x21 + index),
+    );
+    const taken = printable
+      .flatMap((first) => printable.map((second) => `/${first}${second}example.test/x`))
+      .filter((path) => read(path).success);
+    const hosts = new Set(taken.map((path) => new URL(path, 'https://site.example').host));
+
+    expect(hosts).toStrictEqual(new Set(['site.example']));
   });
 });
 

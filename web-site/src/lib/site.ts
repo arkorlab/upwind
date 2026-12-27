@@ -4,11 +4,15 @@
  *
  * The origin is written out rather than read from the environment. There is one deployment of this
  * site and one name for it, and a canonical URL assembled from a variable is a canonical URL that
- * can be wrong in an environment nobody checked. `www` is the name: the apex redirects to it, so
- * every absolute URL this site emits — canonical, hreflang, the sitemap, the Open Graph card —
- * names the host a visitor ends up on.
+ * can be wrong in an environment nobody checked. The bare domain is the name, without `www`: every
+ * absolute URL this site emits — canonical, hreflang, the sitemap, the Open Graph cards — names it,
+ * whichever of the site's other names a request came in by: `www.upwind.surf`, or
+ * `stayingupwind.com`, where the site was before.
  */
-export const SITE_URL = 'https://www.stayingupwind.com';
+export const SITE_URL = 'https://upwind.surf';
+
+/** The page of the people who build Upwind, without a locale (`app/[locale]/community/`). */
+export const COMMUNITY_PATH = '/community';
 
 export const REPOSITORY_URL = 'https://github.com/arkorlab/upwind';
 /** Who makes Upwind. The footer names them, and so does the structured data (`structured-data.ts`). */
@@ -17,6 +21,7 @@ export const MAKER_URL = 'https://www.arkor.dev';
 export const MAKER_GITHUB_URL = 'https://github.com/arkorlab';
 
 export const ISSUES_URL = `${REPOSITORY_URL}/issues`;
+export const NEW_ISSUE_URL = `${ISSUES_URL}/new`;
 export const CONTRIBUTING_URL = `${REPOSITORY_URL}/blob/main/CONTRIBUTING.md`;
 export const LICENSE_MIT_URL = `${REPOSITORY_URL}/blob/main/LICENSE-MIT`;
 export const LICENSE_APACHE_URL = `${REPOSITORY_URL}/blob/main/LICENSE-APACHE`;
@@ -28,6 +33,12 @@ export const LICENSE_APACHE_URL = `${REPOSITORY_URL}/blob/main/LICENSE-APACHE`;
  * the wrong guess. Each package in the table below links to its own anyway.
  */
 export const NPM_URL = 'https://www.npmjs.com/package/upwind';
+
+/** The Discord server. It is Arkor's, and named so: a page that links here says whose it is. */
+export const DISCORD_URL = 'https://discord.gg/CvcmbJRmD7';
+
+/** The nightly runs of Next.js's own deployment tests against what Upwind builds. */
+export const DAILY_RUNS_URL = `${REPOSITORY_URL}/actions/workflows/deploy-tests.yaml`;
 
 /**
  * The Product Hunt badge at the top of the landing page: the product's page, and the badge Product
@@ -43,8 +54,18 @@ export const PRODUCT_HUNT_BADGE_ALT =
 
 /** What the hero tells a reader to run, and the one command this site asks anybody to trust. */
 export const CREATE_COMMAND = 'pnpm create upwind';
-/** What says how an existing app would change, and writes nothing. Works with any package manager. */
-export const CHECK_COMMAND = 'npx --yes upwind@latest migrate --dry-run';
+
+/**
+ * What each step of the landing page prints or changes: the commands' own words, as the
+ * documentation shows them, cut to the lines that say what happened. The same in every language.
+ */
+export const SAMPLES = {
+  dev: '- Local:     http://127.0.0.1:3000\n✓ Next.js 16.5.3 ready in 1188ms',
+  build: 'wrote .arkor/bundle.json\n(8 prerenders, 12 static files, 45 blobs)',
+  preview: 'upwind preview --check',
+  deploy: 'upwind deploy --dry-run',
+  leave: '- "build": "upwind build"\n+ "build": "next build"',
+} as const;
 
 /**
  * The Next.js a reader can run this on.

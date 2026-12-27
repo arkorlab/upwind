@@ -23,6 +23,7 @@
 import type { CaptureResult } from 'posthog-js';
 
 import { DOCS_ORDER } from '../docs/nav.ts';
+import { COMMUNITY_PATH } from '../site.ts';
 import { siteContext } from './context.ts';
 import type { AnalyticsEventName, AnalyticsEvents } from './events.ts';
 
@@ -36,11 +37,17 @@ const UNKNOWN_PATH = '(unknown)';
 
 /** The site's own events. A record, so that one added to `events.ts` and not here is a type error. */
 const SITE_EVENTS: Readonly<Record<AnalyticsEventName, true>> = {
-  'landing:section_view': true,
+  'landing:section_view_v2': true,
   'landing:create_command_copy': true,
-  'landing:agent_goal_click': true,
   'landing:agent_prompt_copy': true,
   'landing:agent_command_copy': true,
+  'landing:prompt_view': true,
+  'landing:example_report_view': true,
+  'landing:example_report_select': true,
+  'landing:example_report_detail_view': true,
+  'landing:agent_goal_select': true,
+  'landing:faq_toggle': true,
+  'site:check_mode_switch': true,
   'site:agent_link_click': true,
   'site:outbound_link_click': true,
   'site:internal_link_click': true,
@@ -55,6 +62,8 @@ const SITE_EVENTS: Readonly<Record<AnalyticsEventName, true>> = {
   'docs:page_actions_view': true,
   'docs:code_block_copy': true,
   'docs:prompt_copy': true,
+  'docs:client_question_view': true,
+  'docs:client_question_send': true,
   'docs:heading_link_copy': true,
   'docs:tab_click': true,
   'docs:mobile_nav_view': true,
@@ -80,7 +89,13 @@ const SITE_PROPERTIES: Readonly<Record<SiteProperty, true>> = {
   destination_hash: true,
   destination_host: true,
   destination_path: true,
+  check_mode: true,
+  check_surface: true,
+  detail_name: true,
+  example_name: true,
   goal_name: true,
+  is_open: true,
+  question_id: true,
   heading_id: true,
   http_status: true,
   is_new_tab: true,
@@ -90,6 +105,7 @@ const SITE_PROPERTIES: Readonly<Record<SiteProperty, true>> = {
   link_placement: true,
   link_target: true,
   package_name: true,
+  prompt_source: true,
   prompt_title: true,
   search_input_method: true,
   search_query_length: true,
@@ -274,8 +290,8 @@ export function knownPath(pathname: string): string {
   if (pathname === SKILL_PATH) {
     return SKILL_PATH;
   }
-  if (rest === '/docs') {
-    return `${prefix}/docs`;
+  if (rest === '/docs' || rest === COMMUNITY_PATH) {
+    return `${prefix}${rest}`;
   }
   if (!rest.startsWith('/docs/')) {
     return `${prefix}/${UNKNOWN_PATH}`;

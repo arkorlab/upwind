@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +22,7 @@ import {
   PREFETCH_INTERNAL_ORIGIN,
 } from '@stayingupwind/host/bindings';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { bundleWorker } from '../src/bundle.ts';
 import { checkStack } from '../src/check.ts';
@@ -33,6 +35,9 @@ import { type LocalStack, siteNamesOf, siteUrlOf, startStack } from '../src/stac
  * A stack started on a bundle of a few small modules rather than a build: what the stack does
  * itself — bind, deploy, forward — without anything Next.js does.
  */
+
+// Run as ever, and kept with what each stack has it run.
+vi.mock(import('../src/miniflare.ts'), { spy: true });
 
 const ASSET_PATH = '/_next/static/chunks/asset.js';
 const ASSET = 'console.log("served from the bucket");';
@@ -109,6 +114,7 @@ async function defaultPortWorkers(): Promise<RunningWorkers> {
  * under the site's own.
  */
 const APP = `
+import { connect } from 'cloudflare:sockets';
 import data from './data.json';
 
 export default {
@@ -156,6 +162,11 @@ export default {
     }
     if (url.pathname === '/echo-port') {
       return Response.json({ url: request.url, method: request.method, body: await request.text() });
+    }
+    if (url.pathname === '/connect') {
+      const socket = connect(url.searchParams.get('server'));
+      await socket.writable.getWriter().write(new TextEncoder().encode('asked'));
+      return new Response(await new Response(socket.readable).text());
     }
     if (url.pathname.startsWith('/_upwind-local-check/') && url.hostname !== 'localhost') {
       return new Response('asked under ' + url.host, { status: 500 });
@@ -407,6 +418,7 @@ describe('a local stack', () => {
       },
       storage: { kv: ['APP_KV'] },
       hostnames: ['alias.invalid', 'default-port.invalid:443'],
+      backstage: true,
     });
   }, START_MS);
 
@@ -513,7 +525,7 @@ describe('a local stack', () => {
           },
         };`,
         );
-        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME) });
+        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME), backstage: true });
         const response = await fetch(new URL('middleware?path=/guard', stack.backstage), {
           headers: {
             via: 'the visitor',
@@ -550,7 +562,7 @@ describe('a local stack', () => {
           },
         };`,
         );
-        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME) });
+        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME), backstage: true });
         const probe = new URL('middleware?path=/guard', stack.backstage);
         const codings = ['identity', 'zstd', 'gzip, br'];
         const responses = await Promise.all(
@@ -613,6 +625,7 @@ describe('a local stack', () => {
         stack = await startStack({
           bundleDir: path.join(dir, OUT_DIR_NAME),
           hostnames: ['alias.invalid'],
+          backstage: true,
         });
         const trace = new URL('trace/portless-rewrite', stack.backstage);
         const registered = await fetch(trace, { method: 'PUT' });
@@ -739,6 +752,75 @@ describe('a local stack', () => {
     });
     await expect(split.json()).resolves.toStrictEqual({ port: stack.url.port });
     expect(Number(stack.url.port)).toBeGreaterThan(0);
+  });
+
+  it('answers nothing on its backstage that does not name the token of its own run', async () => {
+    const { backstage } = started();
+    const token = backstage.pathname.slice(1, -1);
+    const others = ['', `${token.slice(1)}/`, `${token}A/`, `${'A'.repeat(token.length)}/`, token];
+    const asked: readonly (readonly [string, string])[] = [
+      ['PUT', 'trace/guessed'],
+      ['GET', 'trace/guessed'],
+      ['DELETE', 'trace/guessed'],
+      ['GET', 'function/app?path=%2Fecho'],
+      ['GET', 'middleware?path=%2Fguard'],
+      ['GET', 'generation/scope/entry'],
+      ['POST', 'stamp?nonce=n0nce'],
+      ['POST', 'stamped-digest?nonce=n0nce'],
+      ['POST', 'nonced?nonce=n0nce&mode=enforce'],
+    ];
+
+    const answers = await Promise.all(
+      others.flatMap((other) => {
+        return asked.map(async ([method, route]) => {
+          const response = await fetch(new URL(`/${other}${route}`, backstage), {
+            method,
+            ...(method === 'POST' && { body: '{}' }),
+          });
+          return `${String(response.status)} ${await response.text()}`;
+        });
+      }),
+    );
+
+    expect(token).toMatch(/^[\w-]{43}$/u);
+    expect(new Set(answers)).toStrictEqual(new Set(['401 ']));
+  });
+
+  it(
+    'opens no backstage for a stack that only serves',
+    async () => {
+      const serving = await startStack({ bundleDir: path.join(state.dir ?? '', OUT_DIR_NAME) });
+      try {
+        const [workers = []] = vi.mocked(runWorkers).mock.lastCall ?? [];
+        const response = await fetch(new URL('/echo', serving.url));
+
+        expect(response.status).toBe(200);
+        expect(serving).not.toHaveProperty('backstage');
+        expect(workers.map((worker) => worker.name)).toContain('upwind-edge');
+        expect(workers.flatMap((worker) => worker.entrypointSockets ?? [])).toStrictEqual([]);
+      } finally {
+        await serving.dispose();
+      }
+    },
+    START_MS,
+  );
+
+  it('opens a TCP connection a Function asks for, as a database driver does', async () => {
+    const server = createServer((socket) => {
+      socket.once('data', (data) => socket.end(`${data.toString()}, and answered`));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(
+        new URL(`/connect?server=127.0.0.1:${String(port)}`, started().url),
+      );
+
+      await expect(response.text()).resolves.toBe('asked, and answered');
+    } finally {
+      server.close();
+    }
   });
 
   it('traces a request only under an id a check registered, which no Function sees', async () => {

@@ -58,19 +58,19 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, 0.7.0 and 0.8.0 fail with a syntax error that does not name the cause ([Troubleshooting](/docs/resources/troubleshooting#nodejs-is-too-old)). :badge[Next release]{tone="next"} After 0.8.0, every command stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`.
+On a Node.js older than 24.10, every command but `telemetry` stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`. :badge[Next release]{tone="next"} `upwind build` [on Vercel](#on-vercel) runs on the older one too. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
 
 **The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.8.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
 ## `upwind try`
 
-:badge[Next release]{tone="next"} Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
+Tries Upwind on a copy of your app, and leaves the app as it is. It copies the current commit to a temporary directory, makes the changes [`upwind migrate`](#upwind-migrate) would make, installs, runs `upwind build` and `upwind preview --check`, asks the home page, reports, and deletes the copy.
 
 ```console nocopy
 upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--json]
@@ -80,7 +80,7 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--path <path>`     | Asks this page too, such as `/blog/hello` for a dynamic route. It has to be there: a 404 or another error makes the verdict `fails`. A redirect, a 401 or a 403 does not: the page is listed under `notVerified`. Up to 20. |
 | `--env-file <file>` | Gives the build and the pages the variables in the file. Use values made for a test.                                                                                                                                        |
-| `--keep`            | Keeps the copy and says where it is, with the logs beside it.                                                                                                                                                               |
+| `--keep`            | Keeps the copy and says where it is, with the logs beside it. In the copy, run `upwind inspect` and `upwind preview` from a shell without production values, and give them the same `--env-file`, by its absolute path.     |
 | `--json`            | One JSON report on stdout.                                                                                                                                                                                                  |
 
 **What it copies.** The whole repository at its current commit, so a workspace keeps its other packages and its lockfile. Uncommitted changes are not in the copy, and the report names them. A project that is in no commit is copied file by file, without what Git ignores. Either way it needs Git on your machine. In a directory with one Next.js app below it, it tries that app. With several, it stops and lists them.
@@ -91,23 +91,23 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
 
-It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. A page or a handler that runs for each request is asked for only where `--path` names it, and the report lists the others. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
 
 **`--json`.** The object has, besides `command`, `ok` and `exitCode`:
 
-| Field                               | What it says                                                                                                                                                                                                           |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verdict`                           | `works`, `fails`, or `stopped` when the run did not get far enough to say either.                                                                                                                                      |
-| `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                            |
-| `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                           |
-| `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                   |
-| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                             |
-| `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                         |
-| `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                  |
-| `originalUnchanged`                 | Whether the project is as it was before the run.                                                                                                                                                                       |
-| `next`, `needsDecision`, `decision` | The commands that follow, and what the app's owner has to decide first.                                                                                                                                                |
-| `retryable`, `error`                | Whether the same run may pass later with nothing changed; and `message`, with a `code`, a `hint` and the last lines of the `log` where there are any. The values of `--env-file` are replaced by their names in `log`. |
-| `blockers`                          | Where it is `not-migratable`: the same as [`upwind migrate`](#upwind-migrate)'s.                                                                                                                                       |
+| Field                               | What it says                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verdict`                           | `works`, `fails`, or `stopped` when the run did not get far enough to say either.                                                                                                                                                                                                                                       |
+| `stage`                             | `finished`, or where it stopped: `not-migratable`, `copy-failed`, `install-failed`, `build-failed`, `check-unfinished`, `checks-failed`, `nothing-judged` or `interrupted`.                                                                                                                                             |
+| `source`                            | `from` (`commit` or `files`), `commit`, `uncommitted` and `envFilesLeftOut`.                                                                                                                                                                                                                                            |
+| `changes`, `manual`                 | What was changed in the copy, with diffs, and the steps left to you.                                                                                                                                                                                                                                                    |
+| `writtenByInstall`                  | What the install wrote into the package manager's settings, in the same form as `changes`.                                                                                                                                                                                                                              |
+| `steps`, `check`, `pages`           | Each command with its time, what `preview --check` found, and each page asked.                                                                                                                                                                                                                                          |
+| `verified`, `notVerified`           | What was seen to work, and what was not looked at or could not be, with why. A deployment is always in `notVerified`.                                                                                                                                                                                                   |
+| `originalUnchanged`                 | Whether the project is as it was before the run, by its manifest, lockfile, `next.config`, `.gitignore` and Upwind output and, where a commit was copied, its `git status`. Another edit to any other file that already had changes does not show, and in a project that is in no commit, no edit to another file does. |
+| `next`, `needsDecision`, `decision` | The commands that follow, and what the app's owner has to decide first.                                                                                                                                                                                                                                                 |
+| `retryable`, `error`                | Whether the same run may pass later with nothing changed; and `message`, with a `code`, a `hint` and the last lines of the `log` where there are any. The values of `--env-file` are replaced by their names in `log`, and in each `reason` of `check`.                                                                 |
+| `blockers`                          | Where it is `not-migratable`: the same as [`upwind migrate`](#upwind-migrate)'s.                                                                                                                                                                                                                                        |
 
 ## `upwind migrate`
 
@@ -125,7 +125,17 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
-:badge[Next release]{tone="next"} The JSON report says what follows, so that a script or a coding agent does not have to read the text:
+`upwind deploy --dry-run` is another check, for later. The two differ in what they run and touch:
+
+|                       | `upwind migrate --dry-run` | [`upwind deploy --dry-run`](#upwind-deploy)                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runs the app's code   | No                         | Yes: it builds, unless `--prebuilt`                                                                                                                                                                                                                                                                                                                                                                         |
+| Writes to the project | Nothing                    | What a build writes: Next.js's own output, the build in `.arkor/` and `.upwind/deploy/cache-host.mjs`. With an `@stayingupwind/auth` config, the build also prepares the [`/__upwind/auth`](/docs/concepts/front-door#__upwindauth) route under `app/` and its secret; once the config is gone, it removes the route it wrote. With `--prebuilt` it builds nothing and reads the build already in `.arkor/` |
+| Reads your account    | No                         | Only where a token or a login is found; it changes nothing                                                                                                                                                                                                                                                                                                                                                  |
+
+Ask for the first to learn whether an app can take Upwind, and the second once it builds.
+
+The JSON report says what follows, so that a script or a coding agent does not have to read the text:
 
 - `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
 - `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
@@ -172,7 +182,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -330,13 +340,13 @@ Serves the bundle that `upwind build` wrote, on this machine, the way a deployme
 upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] | --crons]
 ```
 
-| Option                | Type             | Default                                                    | Description                                                                                  |
-| --------------------- | ---------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `-p`, `--port <port>` | integer          | `$PORT`, else `3000`; under `--check`, `0` (any free port) | Port. `PORT` is not read under `--check`.                                                    |
-| `--env-file <file>`   | path, repeatable | none                                                       | Secrets for the Functions, read and refused as `upwind deploy` reads them.                   |
-| `--check`             | boolean          | off                                                        | Request every route and file of the build once, and the paths in `deploy.checks`, then stop. |
-| `--crons`             | boolean          | off                                                        | Run the build's cron jobs on their schedules while serving.                                  |
-| `--json`              | boolean          | off                                                        | With `--check`: print one JSON result on stdout, and everything else on stderr.              |
+| Option                | Type             | Default                                                    | Description                                                                     |
+| --------------------- | ---------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `-p`, `--port <port>` | integer          | `$PORT`, else `3000`; under `--check`, `0` (any free port) | Port. `PORT` is not read under `--check`.                                       |
+| `--env-file <file>`   | path, repeatable | none                                                       | Secrets for the Functions, read and refused as `upwind deploy` reads them.      |
+| `--check`             | boolean          | off                                                        | Ask the build once, and the paths in `deploy.checks`, then stop.                |
+| `--crons`             | boolean          | off                                                        | Run the build's cron jobs on their schedules while serving.                     |
+| `--json`              | boolean          | off                                                        | With `--check`: print one JSON result on stdout, and everything else on stderr. |
 
 `--check` and `--crons` together are an error: `--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other`. So is `--json` without `--check`: `--json prints the result of a check, and a preview that serves has none: give --check with it`.
 
@@ -353,15 +363,15 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - files of the project are newer than the build (`the build is older than N files of the project (…)`);
 - a Function was built without the runtime cache's host, so every cache read is a miss;
 - `deploy.storage` names storage: the preview binds stores of its own, empty as it starts and gone when it stops;
-- `deploy.bindings` names resources: they are bound only once deployed, and the preview puts nothing in their place;
+- `deploy.bindings` names resources: they are bound only once deployed, and the preview puts nothing in their place. :badge[Next release]{tone="next"} In place of a KV namespace, an R2 bucket or a D1 database it binds an empty one, and says so;
 - the build declares cron jobs and `--crons` was not given;
 - `--crons` was given and there are no jobs;
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;
 - `PORT` is among the secrets (the Functions get the preview's port instead).
 
-**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for the output and the fields of `--json`.
+**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`.
 
-**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC.
+**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC. :badge[Next release]{tone="next"} A `CRON_SECRET` that a header does not carry as it is written stops the preview before it serves ([Scheduled work](/docs/storage/scheduled-work#cron_secret)).
 
 **Exit codes.** `0` for a stop you asked for or a check that passed. `1` for a check that failed, a check that could not finish, a missing bundle, a busy port or another error. A signal received while the preview is starting exits at once with `128 + n`. Once it serves, the first Ctrl-C stops it cleanly, and a second exits at once.
 
@@ -375,7 +385,7 @@ upwind preview --crons --env-file .env.local
 
 Asks one path of the build `upwind build` left, served on your machine as `upwind preview` serves it, and says how each answer was served. It asks twice: once as an anonymous `GET`, and once as a desktop browser's navigation to the page.
 
-Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function. :badge[Next release]{tone="next"} The navigation arrives with `sec-fetch-mode: navigate`. Up to 0.8.0, `inspect` sends it as `cors`, so it reports `passthrough` with the reason `sec-fetch-mode` for a page a browser is served from the shell.
+Each request sends only its own headers. The navigation sends the Fetch Metadata a browser sends (`sec-fetch-dest: document`, `sec-fetch-mode: navigate`), and the anonymous `GET` sends none. The edge decides by these headers (see [Requests](/docs/concepts/requests)), so the two answers can differ: for a prerendered App Router page, the navigation is composed from the stored shell and the anonymous `GET` goes to the Function.
 
 ```console nocopy
 upwind inspect <path> [directory] [--env-file <file>]... [--json]
@@ -383,9 +393,9 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 
 For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own cache behind the edge; the edge's decision (`shell`, `static-page`, `static`, `passthrough` and others), its reason and the cache it read from, from the edge's `x-arkor-edge` header; `cache-control`, `age` and `server-timing` where present; a redirect's `location`; and the time to the headers and to the last byte. A field that no header gives is `unknown`. `x-nextjs-cache: HIT` is not read as the edge serving from storage. It does not guess whether a page has a static shell, which parts are dynamic, or what Cache Components did.
 
-`path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array. It exits `0` when both requests are answered, whatever their status, and `1` otherwise.
+`path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array.
 
-:badge[Next release]{tone="next"} It also exits `1` when an answer is a 5xx, or a page that did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
+It exits `1` when a request got no answer, when an answer is a 5xx, or when a page did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
 
 ```console nocopy
 upwind: / of dpl_4fJq8ZrT2mKx9WbN3cYhV, as this machine serves the build — nothing deployed was asked
@@ -429,7 +439,7 @@ Argument errors:
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 
-**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
+**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. :badge[Next release]{tone="next"} It also deletes `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
 
 **Secrets.** Each name in `deploy.secrets` is read from this process's environment and wins over the env files. A name listed there but set nowhere stops the deploy. These secrets are refused:
 
@@ -475,7 +485,7 @@ upwind: 2 things stop this deployment:
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
-**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object.
+**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object. :badge[Next release]{tone="next"} Where the account was read, `plan.live` lists what the edge serves (`deploymentId`, `versionId` and `percentage`; `[]` before a first deploy), and `plan.lastDeployedBy` is the package that deployed the project last, or `null` where the account does not say; `plan.package` is this one.
 
 **What a deploy creates**, for a project named `shop`:
 
@@ -488,7 +498,7 @@ upwind: 2 things stop this deployment:
 
 The resources `deploy.bindings` names are on the account already: a deploy binds them, and never creates, changes or deletes them. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).
 
-The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. See [Configuration reference](/docs/reference/configuration#deploy).
+The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. :badge[Next release]{tone="next"} Where `deploy.name` is not set and another package deployed the project last, as `@acme/web` and `@other/web` would both be `web`, `deploy`, `rollback` and `destroy` stop before they change anything, and name both packages. See [Configuration reference](/docs/reference/configuration#the-project-name).
 
 **After a successful deploy: one question about a GitHub star.** After a deploy that makes a new deployment live, `upwind deploy` may ask once:
 

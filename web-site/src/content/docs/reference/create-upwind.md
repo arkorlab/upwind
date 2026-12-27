@@ -63,7 +63,7 @@ Where should the application go? (my-upwind-app)
 
 An empty answer or Ctrl-D accepts `my-upwind-app`. If stdin is not a terminal (in CI, or when piped), it uses `my-upwind-app` without asking.
 
-Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`. Up to 0.7.0, Ctrl-C counts as an empty answer, and creates the application in `my-upwind-app`.
+Ctrl-C cancels: it prints `create-upwind: Cancelled.`, writes nothing and exits `1`.
 
 ## Name rules
 
@@ -115,8 +115,6 @@ pnpm 11 and later refuse to finish an install while a dependency's build script 
 
 Inside an existing pnpm workspace it writes nothing, because the workspace's settings govern the install. If that install fails, the error says to add `esbuild: true` and `workerd: false` to the workspace's `allowBuilds`. If a pnpm install fails outside a workspace, the error says to answer each package pnpm names under `allowBuilds`.
 
-`create-upwind` 0.6.0 and earlier did not write this file. An application one of them made needs it on pnpm 11 and later: see [Troubleshooting](/docs/resources/troubleshooting#pnpm-stops-at-err_pnpm_ignored_builds).
-
 ## What it writes
 
 ### Template files
@@ -166,14 +164,14 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.8.0",
+    "@stayingupwind/adapter": "^0.9.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.8.0"
+    "upwind": "^0.9.0"
   }
 }
 ```

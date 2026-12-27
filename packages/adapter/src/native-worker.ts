@@ -32,6 +32,7 @@ interface WorkerContext {
   readonly nodeTarget?: boolean | undefined;
   readonly tree?: readonly Node[] | undefined;
 }
+type WorkerReading = Omit<WorkerContext, 'imports' | 'tree'>;
 
 interface RetainedWorkerOptions {
   readonly nodeTarget: boolean;
@@ -479,6 +480,15 @@ export function retainedWorkerCapabilityNodes(
       invokedCapability(node, context) !== undefined
     );
   });
+}
+
+/**
+ * Whether anything in `tree` writes to the module, or to what was taken from it: the one thing by
+ * which code makes a capability site, as they are told above, of code it does not enclose.
+ */
+export function writesToWorkerModule(tree: readonly Node[], read: WorkerReading): boolean {
+  const context = { ...read, imports: workerImports(tree), tree };
+  return workerSelectionWasMutated(tree, (value) => workerOrigin(value, context));
 }
 
 export interface NativeWorkerSite {

@@ -34,6 +34,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/get-started/existing-app.md'),
     ja: async () => import('@/content/docs/ja/get-started/existing-app.md'),
   },
+  'get-started/client-projects': {
+    en: async () => import('@/content/docs/get-started/client-projects.md'),
+    ja: async () => import('@/content/docs/ja/get-started/client-projects.md'),
+  },
   'get-started/from-opennext': {
     en: async () => import('@/content/docs/get-started/from-opennext.md'),
     ja: async () => import('@/content/docs/ja/get-started/from-opennext.md'),
@@ -122,6 +126,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/storage/database.md'),
     ja: async () => import('@/content/docs/ja/storage/database.md'),
   },
+  'storage/external-databases': {
+    en: async () => import('@/content/docs/storage/external-databases.md'),
+    ja: async () => import('@/content/docs/ja/storage/external-databases.md'),
+  },
   'storage/kv': {
     en: async () => import('@/content/docs/storage/kv.md'),
     ja: async () => import('@/content/docs/ja/storage/kv.md'),
@@ -181,6 +189,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'deploy/vercel': {
     en: async () => import('@/content/docs/deploy/vercel.md'),
     ja: async () => import('@/content/docs/ja/deploy/vercel.md'),
+  },
+  'deploy/hosting-providers': {
+    en: async () => import('@/content/docs/deploy/hosting-providers.md'),
+    ja: async () => import('@/content/docs/ja/deploy/hosting-providers.md'),
   },
   'deploy/other-hosts': {
     en: async () => import('@/content/docs/deploy/other-hosts.md'),
@@ -245,10 +257,6 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'resources/faq': {
     en: async () => import('@/content/docs/resources/faq.md'),
     ja: async () => import('@/content/docs/ja/resources/faq.md'),
-  },
-  'resources/common-questions': {
-    en: async () => import('@/content/docs/resources/common-questions.md'),
-    ja: async () => import('@/content/docs/ja/resources/common-questions.md'),
   },
   'resources/contributing': {
     en: async () => import('@/content/docs/resources/contributing.md'),

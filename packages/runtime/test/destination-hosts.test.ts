@@ -153,7 +153,8 @@ describe('a rule that puts the request in the host it sends a request to', () =>
 
     expect(response.status).toBe(200);
     await expect(response.text()).resolves.toBe('upstream');
-    expect(fetched()).toStrictEqual([`https://${host}/users`]);
+    // What the request asked goes on with it, as it does to a host that is written out.
+    expect(fetched()).toStrictEqual([`https://${host}/users?region=${value}`]);
     expect(marked(response)).toBe(false);
   });
 
@@ -213,7 +214,7 @@ describe('a rule that puts the request in the host it sends a request to', () =>
     const response = await handle('/api/users?region=%C3%A9');
 
     expect(response.status).toBe(200);
-    expect(fetched()).toStrictEqual(['https://xn--9ca.api.example.com/users']);
+    expect(fetched()).toStrictEqual(['https://xn--9ca.api.example.com/users?region=%C3%A9']);
   });
 
   /**
@@ -225,47 +226,47 @@ describe('a rule that puts the request in the host it sends a request to', () =>
     const kept = await handle('/prefixed?region=eu');
 
     expect(kept.status).toBe(200);
-    expect(fetched()).toStrictEqual(['https://api-eu.example.com/']);
+    expect(fetched()).toStrictEqual(['https://api-eu.example.com/?region=eu']);
 
     const refused = await handle('/prefixed?region=%C3%A9');
 
     expect(refused.status).toBe(400);
-    expect(fetched()).toStrictEqual(['https://api-eu.example.com/']);
+    expect(fetched()).toStrictEqual(['https://api-eu.example.com/?region=eu']);
   });
 
   it('holds a host to the rule when the name it is filled in by is past ASCII', async () => {
     const kept = await handle('/named?zone=eu');
 
     expect(kept.status).toBe(200);
-    expect(fetched()).toStrictEqual(['https://eu.api.example.com/']);
+    expect(fetched()).toStrictEqual(['https://eu.api.example.com/?zone=eu']);
 
     const refused = await handle('/named?zone=attacker.example%2F%23');
 
     expect(refused.status).toBe(400);
-    expect(fetched()).toStrictEqual(['https://eu.api.example.com/']);
+    expect(fetched()).toStrictEqual(['https://eu.api.example.com/?zone=eu']);
   });
 
   it('holds a written host to the text after the name it is filled in by', async () => {
     const kept = await handle('/joined/users?region=eu');
 
     expect(kept.status).toBe(200);
-    expect(fetched()).toStrictEqual(['https://euexample.com/users']);
+    expect(fetched()).toStrictEqual(['https://euexample.com/users?region=eu']);
 
     const refused = await handle('/joined/users?region=attacker.com%2F');
 
     expect(refused.status).toBe(400);
-    expect(fetched()).toStrictEqual(['https://euexample.com/users']);
+    expect(fetched()).toStrictEqual(['https://euexample.com/users?region=eu']);
   });
 
   it('reads a written host that spells a stand-in as written, not as a value', async () => {
     const kept = await handle('/spelled/users?region=eu');
 
     expect(kept.status).toBe(200);
-    expect(fetched()).toStrictEqual(['https://eu.upwindvalue.example/users']);
+    expect(fetched()).toStrictEqual(['https://eu.upwindvalue.example/users?region=eu']);
 
     const refused = await handle('/spelled/users?region=attacker.test.example%2F');
 
     expect(refused.status).toBe(400);
-    expect(fetched()).toStrictEqual(['https://eu.upwindvalue.example/users']);
+    expect(fetched()).toStrictEqual(['https://eu.upwindvalue.example/users?region=eu']);
   });
 });

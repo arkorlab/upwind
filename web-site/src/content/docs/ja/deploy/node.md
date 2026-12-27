@@ -163,6 +163,16 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 
 オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
 
+**クライアントのアドレス**。`X-Client-IP` のような別の名前のヘッダーはアプリに届きます。下の設定例のように、クライアントが何を送っても上書きする形でプロキシーが毎回設定し、サーバーにはプロキシー以外から届かないようにしてください。そのうえで、アドレスを使うものにヘッダー名を伝えます。Better Auth の場合は[リクエスト数の上限](/docs/storage/auth#what-production-turns-on)に使います。伝えなければ、すべての訪問者をまとめて数えます。
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { ipAddress: { ipAddressHeaders: ['x-client-ip'] } },
+});
+```
+
 **Server Action 自身のリクエスト**。Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
 
 ```nginx title="/etc/nginx/conf.d/app.conf"
@@ -174,6 +184,7 @@ server {
   location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
+    proxy_set_header X-Client-IP $remote_addr;
   }
 }
 ```
@@ -181,6 +192,8 @@ server {
 `next start` と同じく、サーバーは gzip 対応クライアントにはレスポンスを gzip 圧縮して返します。プロキシーに圧縮を任せる場合は `next.config` に `compress: false` を指定します。設定はビルドに記録され、既存のビルドを起動すると当時の設定が使われるため、変更後は再ビルドしてください。
 
 不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。
+
+:badge[次のリリース]{tone="next"} タイマーで発生した例外や処理されない Promise の拒否など、リクエストの外で起きたエラーはログに記録し、`next start` と同じくサーバーは動作を続けます。0.9.0 まではページまたはルートハンドラーを一度読み込んだ後に限られ、その前にこうしたエラーが起きるとプロセスが終了します。
 
 ## シャットダウン
 
@@ -257,17 +270,16 @@ Node 用の成果物は `upwind deploy` ではデプロイできず（``this is 
 
 ## トラブルシューティング
 
-| メッセージ                                                                                               | 対処法                                                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``unknown command `start`; the commands are `dev` and `build` ``                                         | インストール済みの `upwind` は `upwind start` の導入前のバージョンです。`upwind` と `@stayingupwind/adapter` を一緒に同じバージョンに更新してください。 |
-| ``no native artifact was found; run `upwind build --target=node` first``                                 | 先に Node 向けにビルドしてください。`.arkor/` に Cloudflare 用ビルドがあっても Node 用の成果物としては使えません。                                      |
-| `unsupported native artifact format`                                                                     | 別バージョンのアダプターが `.arkor/node/manifest.json` を書き出しています。再ビルドしてください。                                                       |
-| `` `--target` must be `cloudflare` or `node` ``                                                          | フラグを修正してください。                                                                                                                              |
-| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                                  | アダプターの `target` と `--target` または `UPWIND_BUILD_TARGET` が一致しません。片方を削除してください。                                               |
-| プロキシーやクライアントで `ECONNRESET`                                                                  | `--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長くしてください。                                                                           |
-| 同じビルドで 2 台目のサーバーが起動しない                                                                | 1 台目がそのビルドのキャッシュを開いています。プロセスごとに別の `--cache-dir` を指定してください。                                                     |
-| `Error: … was compiled against a different Node.js version` またはネイティブバインディングが見つからない | ネイティブアドオンを別のプラットフォームや Node.js バージョンでビルドしています。実行先でビルドしてください。                                           |
-| 画像が原寸で配信される                                                                                   | ビルド時に `next` と同じ場所に `sharp` が見つかりませんでした。プロジェクトにインストールして再ビルドしてください。                                     |
+| メッセージ                                                                                               | 対処法                                                                                                              |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| ``no native artifact was found; run `upwind build --target=node` first``                                 | 先に Node 向けにビルドしてください。`.arkor/` に Cloudflare 用ビルドがあっても Node 用の成果物としては使えません。  |
+| `unsupported native artifact format`                                                                     | 別バージョンのアダプターが `.arkor/node/manifest.json` を書き出しています。再ビルドしてください。                   |
+| `` `--target` must be `cloudflare` or `node` ``                                                          | フラグを修正してください。                                                                                          |
+| `@stayingupwind/adapter: target … conflicts with UPWIND_BUILD_TARGET=…`                                  | アダプターの `target` と `--target` または `UPWIND_BUILD_TARGET` が一致しません。片方を削除してください。           |
+| プロキシーやクライアントで `ECONNRESET`                                                                  | `--keepAliveTimeout` をプロキシーのアイドルタイムアウトより長くしてください。                                       |
+| 同じビルドで 2 台目のサーバーが起動しない                                                                | 1 台目がそのビルドのキャッシュを開いています。プロセスごとに別の `--cache-dir` を指定してください。                 |
+| `Error: … was compiled against a different Node.js version` またはネイティブバインディングが見つからない | ネイティブアドオンを別のプラットフォームや Node.js バージョンでビルドしています。実行先でビルドしてください。       |
+| 画像が原寸で配信される                                                                                   | ビルド時に `next` と同じ場所に `sharp` が見つかりませんでした。プロジェクトにインストールして再ビルドしてください。 |
 
 ## 関連ページ
 

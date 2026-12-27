@@ -110,7 +110,7 @@ describe('a command’s own help', () => {
   it('links to a page of the documentation, and to no other command’s', () => {
     for (const command of COMMANDS) {
       expect(renderHelp(command.name, PLAIN)).toContain(`Docs: ${command.docs}`);
-      expect(command.docs).toMatch(/^https:\/\/(?:www\.stayingupwind\.com|github\.com)\//u);
+      expect(command.docs).toMatch(/^https:\/\/(?:upwind\.surf|github\.com)\//u);
     }
   });
 

@@ -36,8 +36,8 @@ function subscribe(onChange: () => void): () => void {
     if (event.key !== THEME_STORAGE_KEY && event.key !== null) {
       return;
     }
+    // Which says `THEME_CHANGED`, and that is what `onChange` hears below.
     applyChoice(event.key === null ? null : asChoice(event.newValue));
-    onChange();
   }
   media.addEventListener('change', onChange);
   addEventListener('storage', onStorage);
@@ -72,7 +72,6 @@ export function ThemeSwitcher({
         const choice = toggledChoice(wasDark, systemDark());
         applyChoice(choice);
         storeChoice(choice);
-        dispatchEvent(new Event(THEME_CHANGED));
         track('docs:theme_toggle_click', { theme_name: wasDark ? 'light' : 'dark' });
       }}
       className={className}

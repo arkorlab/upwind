@@ -18,6 +18,8 @@ import {
 const SETTINGS: DeploySettings = {
   file: undefined,
   project: 'shop',
+  named: false,
+  packageName: 'shop',
   workersDev: true,
   hostnames: [],
   keep: 5,
@@ -31,6 +33,14 @@ const SETTINGS: DeploySettings = {
 };
 
 const NO_SECRETS: ReadonlyMap<string, string> = new Map();
+
+/** That many services, each under the longest name a binding may have: 64 characters. */
+function longNamedServices(count: number): DeploySettings['bindings'] {
+  return Array.from({ length: count }, (_, index) => {
+    const name = `${'SERVICE_'.repeat(8).slice(0, 62)}${String(index).padStart(2, '0')}`;
+    return { name, type: 'service', service: 'worker' };
+  });
+}
 
 describe('checking a build before a deploy', () => {
   it('refuses native Function artifacts before any Worker-only deployment preparation', async () => {
@@ -164,6 +174,18 @@ describe('checking a build before a deploy', () => {
 
     expect(secret.problems).toStrictEqual([]);
     expect(secret.warnings).toStrictEqual([]);
+
+    // Its last character is one a header drops: the route would compare another.
+    const cut = await preflight({
+      projectDir: dir,
+      settings: SETTINGS,
+      secrets: new Map([['CRON_SECRET', `${'s'.repeat(32)}\n`]]),
+    });
+
+    expect(cut.problems).toStrictEqual([]);
+    expect(cut.warnings).toStrictEqual([
+      expect.stringMatching(/CRON_SECRET holds what a header does not carry as it is written/u),
+    ]);
   });
 
   it('refuses an edge nothing would reach, and more Workers than an account holds', async () => {
@@ -213,7 +235,7 @@ describe('checking a build before a deploy', () => {
   it('warns of a project that signs users in with no secret in its environment', async () => {
     const dir = projectDir();
     mkdirSync(path.join(dir, 'app'));
-    writeFileSync(path.join(dir, 'auth.ts'), 'export default {};');
+    writeFileSync(path.join(dir, 'auth.ts'), "export { defineAuth } from '@stayingupwind/auth';");
     writeBundle(dir, bundleOf(deployableFunction(dir)));
     const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
 
@@ -255,6 +277,21 @@ describe('checking a build before a deploy', () => {
 
     expect(plan.problems).toStrictEqual([
       expect.stringMatching(/^deploy\.storage names ARKOR_CACHE, which the host binds/u),
+    ]);
+  });
+
+  it('refuses more names than the list every Function is given of them can hold', async () => {
+    const dir = projectDir();
+    writeBundle(dir, bundleOf(deployableFunction(dir)));
+    const problemsWith = async (count: number): Promise<readonly string[]> => {
+      const settings = { ...SETTINGS, bindings: longNamedServices(count) };
+      const { problems } = await preflight({ projectDir: dir, settings, secrets: NO_SECRETS });
+      return problems;
+    };
+
+    await expect(problemsWith(55)).resolves.toStrictEqual([]);
+    await expect(problemsWith(56)).resolves.toStrictEqual([
+      "the names of deploy.storage and deploy.bindings come to 5209 bytes in the list every Function is given of them, over the 5120 a Worker's variable may hold; bind fewer, or give them shorter names",
     ]);
   });
 

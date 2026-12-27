@@ -3,8 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cx } from './cx.ts';
 
 /*
- * The documentation's icons, the same outlines Arkor draws (`apps/web/src/components/ui/icon.tsx`),
- * from Lucide (lucide-static 1.48.0), whose licence travels with them:
+ * The documentation's icons, outlines from Lucide (lucide-static 1.48.0), whose licence travels with them:
  *
  * ISC License
  *
@@ -166,6 +165,13 @@ const ICONS = {
   ),
   'message-circle': (
     <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
+  ),
+  // Discord. Lucide draws no company's logo, and has none for it: these are its two sides of a talk.
+  'messages-square': (
+    <>
+      <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+      <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />
+    </>
   ),
   languages: (
     <>

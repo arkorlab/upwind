@@ -14,7 +14,7 @@ import { COMMON_OPTIONS, CREATE_OPTIONS } from './args.ts';
  * for, how it is run, the ways it is most often run, then its options in groups.
  */
 
-const DOCS = 'https://www.stayingupwind.com/docs/reference/create-upwind';
+const DOCS = 'https://upwind.surf/docs/reference/create-upwind';
 
 const END_OF_OPTIONS: HelpRow = {
   term: '    --',

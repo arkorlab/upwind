@@ -8,10 +8,10 @@ import { type FixtureBundleOptions, fixtureBundle } from './fixtures/bundle.ts';
 
 /**
  * What the rules of `next.config` with no condition set on a file the build shipped, for a build
- * with `i18n` — whose rules the edge does not judge on each request — as `next start` sets them:
- * its router matches a `public/` file with the default locale put in front of the path and a file
- * under `_next/` as it is (`resolve-routes.js`), and a rule `next build` writes itself with the
- * default locale taken out again (`handleRoute`).
+ * with `i18n` — stored for an edge that does not judge such a build's rules on each request — as
+ * `next start` sets them: its router matches a `public/` file with the default locale put in front
+ * of the path and a file under `_next/` as it is (`resolve-routes.js`), and a rule `next build`
+ * writes itself with the default locale taken out again (`handleRoute`).
  *
  * The rules are written as Next.js 16.4.6 hands them to an adapter for `i18n` with `en` and `fr`
  * (`loadCustomRoutes`, then `buildRouteFromHeader` in `build-complete.js`): a source the locale is
@@ -299,7 +299,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
     });
   });
 
-  /** A build whose rules the edge judges on each request has every file's judged there. */
+  /** Every edge judges the rules of such a build on the request. */
   it('is nothing for a build without i18n', () => {
     const headerRules = [unlocalized('/:path*', { 'X-Frame-Options': 'DENY' })];
 

@@ -1,7 +1,7 @@
 ---
 title: Database (D1)
 sidebar: Database
-description: Query the project's D1 database with `@stayingupwind/sdk/db` — prepared statements, batches, schema setup, Drizzle, cached pages that follow writes, and what changes when you deploy.
+description: Query the project's D1 database with `@stayingupwind/sdk/db` — prepared statements, batches, schema setup, Drizzle, Prisma, cached pages that follow writes, and what changes when you deploy.
 ---
 
 `@stayingupwind/sdk/db` is the project's SQL database: a Cloudflare D1 database, which speaks SQLite's SQL. Locally, `upwind dev` and `upwind build` give every project one, kept in `.upwind/`. Deployed, it is the D1 database your host attached. This page covers the whole API with examples, how to create your tables, how to use an ORM, how cached pages follow writes, and what to know before you deploy.
@@ -261,6 +261,39 @@ export function latestPosts() {
 - **For several databases**, pass `d1('NAME')` instead of `db`, after checking it is not `undefined`.
 - [`@stayingupwind/auth`](/docs/storage/auth) hands the same database to Better Auth, which reads D1 directly.
 
+### Prisma
+
+Prisma 7 runs on Workers with one more line in its schema, `runtime = "workerd"`:
+
+```prisma title="prisma/schema.prisma"
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  runtime  = "workerd"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+```
+
+Prisma's adapter for D1 takes the binding:
+
+```ts title="db/prisma.ts"
+import { PrismaD1 } from '@prisma/adapter-d1';
+import db from '@stayingupwind/sdk/db';
+
+import { PrismaClient } from '@/generated/prisma/client';
+
+export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
+```
+
+- **Without that line, a build with 0.9.0 passes and every query fails**, with `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder`. Prisma's client for Node.js compiles WebAssembly as it runs, which Workers refuse. So does the client of the older `prisma-client-js` generator: change it to `prisma-client`. :badge[Next release]{tone="next"} Both clients [work as they are](/docs/develop/runtimes#packages-with-their-own-webassembly), and you can leave the line out.
+- **D1 has no transactions for Prisma to use.** Prisma warns about it, and runs the queries of a `$transaction` or a nested write one by one. Send writes that belong together with [`db.batch()`](#batch-statements).
+- **Prisma 8** needs no such line for PostgreSQL. The client `prisma orm init` writes runs on Workers as it is.
+- **With PostgreSQL or MySQL,** see [Prisma with your own database](/docs/storage/external-databases#prisma).
+- **For [a Node.js server](/docs/deploy/node)**, leave the line out.
+
 ## Cached pages that read the database
 
 When exactly one D1 database is published, Upwind ties `"use cache"` to it with no code of yours:
@@ -321,6 +354,7 @@ export default async function Posts() {
 ## Locally
 
 - **One database, `UPWIND_D1`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Rows survive restarts. Delete `.upwind/` to start from empty.
+- **Or the databases you name.** :badge[Next release]{tone="next"} Each D1 database of `deploy.storage` and `deploy.bindings` is bound locally under its own name, in place of `UPWIND_D1`, and the first keeps the rows that one had. See [Two databases in one project](/docs/storage/overview#two-databases-in-one-project).
 - **Same engine as deployed.** The local runtime is the one Cloudflare's Workers run on, at the compatibility date the adapter builds Functions against.
 - **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage, and a page that reads the database while it prerenders fails the build. Stop the dev server before building.
 - **Prerendering reads it.** `generateStaticParams` and any statically rendered page read your local rows during `upwind build`, in one prerendering process. See [Storage during a build](/docs/storage/overview#storage-during-a-build).
@@ -350,31 +384,19 @@ A host other than `upwind deploy` attaches its own database; the SDK reads it th
 
 ## PostgreSQL
 
-An app that keeps its data in PostgreSQL uses the driver it already has. On Workers a connection belongs to the request that opened it, so a pool kept at module scope would fail the second request that reaches it. In a Function built for Cloudflare, a module-scope client of `postgres` (postgres.js 3.x) or a `Pool` of `pg` serves each request from a client of its own, made from the options your code gave. The code those drivers document needs no change:
-
-```ts title="db/postgres.ts"
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-
-export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
-```
-
-- **A request's connections are its own.** Its queries, its transactions and the work `after()` runs use them, and they close when the request is done. Where the database limits connections, reach it through a connection pooler.
-- **Left as they are:** a `pg` `Client` you connect yourself, and postgres.js 4.x. Make those inside the request.
-- **`postgres` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`: its clients are then not served per request.
-- **`next dev`, prerendering and the Node.js target** use the drivers as they are.
+An app that keeps its data in PostgreSQL, MySQL, MongoDB or Redis connects with the driver it already has. See [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) for the drivers that work and how to connect with each.
 
 ## Limits
 
 Upwind adds no limit of its own to queries: statement size, result size, database size and the number of databases are Cloudflare's D1 limits, which depend on your plan. See [Cloudflare's D1 documentation](https://developers.cloudflare.com/d1/). What Upwind does add:
 
-| Limit                             | Value                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| Local databases                   | One, `UPWIND_D1`. Additional names in `deploy.storage` are not published locally. |
-| Processes using local storage     | One per project at a time.                                                        |
-| Local storage start-up            | 20 seconds, after which the run publishes no storage and says so.                 |
-| Binding names in `deploy.storage` | `^[A-Za-z_$][\w$]{0,63}$`.                                                        |
-| D1 database name on the account   | At most 63 characters: longer names are shortened and suffixed with a hash.       |
+| Limit                             | Value                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Local databases                   | One, `UPWIND_D1`, :badge[Next release]{tone="next"} or those you name. With 0.9.0, names in `deploy.storage` are not published locally. |
+| Processes using local storage     | One per project at a time.                                                                                                              |
+| Local storage start-up            | 20 seconds, after which the run publishes no storage and says so.                                                                       |
+| Binding names in `deploy.storage` | `^[A-Za-z_$][\w$]{0,63}$`.                                                                                                              |
+| D1 database name on the account   | At most 63 characters: longer names are shortened and suffixed with a hash.                                                             |
 
 ## Troubleshooting
 

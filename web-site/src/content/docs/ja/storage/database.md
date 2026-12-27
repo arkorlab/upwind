@@ -1,7 +1,7 @@
 ---
 title: データベース（D1）
 sidebar: データベース
-description: '`@stayingupwind/sdk/db` でプロジェクトの D1 データベースにクエリーを実行します。プリペアドステートメント、バッチ、スキーマの設定、Drizzle、書き込みをキャッシュ済みページに反映する仕組み、デプロイ時の違いを説明します。'
+description: '`@stayingupwind/sdk/db` でプロジェクトの D1 データベースにクエリーを実行します。プリペアドステートメント、バッチ、スキーマの設定、Drizzle、Prisma、書き込みをキャッシュ済みページに反映する仕組み、デプロイ時の違いを説明します。'
 ---
 
 `@stayingupwind/sdk/db` はプロジェクトの SQL データベースで、SQLite の SQL を使える Cloudflare D1 データベースです。ローカルでは `upwind dev` と `upwind build` が各プロジェクトに 1 つずつ用意し、`.upwind/` に保存します。デプロイ先ではホストが割り当てた D1 データベースを使います。このページでは API 全体を例とともに紹介し、テーブルの作成方法、ORM の使い方、書き込みをキャッシュ済みページに反映する仕組み、デプロイ前の注意点を説明します。
@@ -261,6 +261,39 @@ export function latestPosts() {
 - **データベースが複数ある場合** は、`d1('NAME')` が `undefined` でないことを確認したうえで、`db` の代わりに渡してください。
 - [`@stayingupwind/auth`](/docs/storage/auth) は同じデータベースを Better Auth に渡します。Better Auth は D1 を直接読み取ります。
 
+### Prisma
+
+Prisma 7 は、スキーマに `runtime = "workerd"` の 1 行を加えると Workers で動きます。
+
+```prisma title="prisma/schema.prisma"
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+  runtime  = "workerd"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+```
+
+D1 のバインディングは、Prisma の D1 用アダプターに渡します。
+
+```ts title="db/prisma.ts"
+import { PrismaD1 } from '@prisma/adapter-d1';
+import db from '@stayingupwind/sdk/db';
+
+import { PrismaClient } from '@/generated/prisma/client';
+
+export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
+```
+
+- **この行がないと、0.9.0 ではビルドは成功しても、クエリーがすべて失敗します。** エラーは `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` です。Prisma の Node.js 用クライアントは実行中に WebAssembly をコンパイルしますが、Workers はこれを拒否します。以前からある `prisma-client-js` ジェネレーターも同じなので、`prisma-client` に変更してください。:badge[次のリリース]{tone="next"} どちらのクライアントも[そのまま動く](/docs/develop/runtimes#packages-with-their-own-webassembly)ので、この行は不要です。
+- **D1 では、Prisma のトランザクションを使えません。** Prisma は警告を出し、`$transaction` やネストした書き込みのクエリーを 1 つずつ実行します。まとめて反映したい書き込みには [`db.batch()`](#batch-statements) を使ってください。
+- **Prisma 8** を PostgreSQL で使う場合、この行は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
+- **PostgreSQL や MySQL で使う場合**は、[自分のデータベースで Prisma を使う方法](/docs/storage/external-databases#prisma)をご覧ください。
+- **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、この行を外してください。
+
 ## データベースを読み取るページのキャッシュ
 
 D1 データベースが 1 つだけ公開されている場合、Upwind は自動で `"use cache"` をそのデータベースと関連付けます。追加のコードは不要です。
@@ -321,6 +354,7 @@ export default async function Posts() {
 ## ローカルでの動作
 
 - **データベースは `UPWIND_D1` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動しても行は残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いたデータベースも使えます。** :badge[次のリリース]{tone="next"} `deploy.storage` と `deploy.bindings` の D1 データベースは、`UPWIND_D1` の代わりに、それぞれの名前でローカルにバインドされます。最初の 1 つが `UPWIND_D1` の行を引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **デプロイ先と同じエンジンを使います。** ローカルでは Cloudflare Workers と同じランタイムが、アダプターが Function のビルドに使う互換性日付で動作します。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行するとストレージを使えず、プリレンダリング中にデータベースを読み取るページがあるとビルドが失敗します。ビルド前に開発サーバーを停止してください。
 - **プリレンダリング中に読み取れます。** `generateStaticParams` と静的にレンダリングされるページは、`upwind build` の実行中に 1 つのプリレンダリング用プロセスでローカルの行を読み取ります。[ビルド時のストレージ](/docs/storage/overview#storage-during-a-build)を参照してください。
@@ -350,31 +384,19 @@ export default {
 
 ## PostgreSQL
 
-データを PostgreSQL に置くアプリでは、使っているドライバーをそのまま使えます。Workers の接続は、それを開いたリクエストだけのものです。モジュールスコープにプールを置くと、本来は 2 つ目のリクエストで失敗します。Cloudflare 向けにビルドした Function では、モジュールスコープで作った `postgres`（postgres.js 3.x）のクライアントと `pg` の `Pool` が、渡されたオプションを使ってリクエストごとに専用のクライアントを用意します。ドライバーの公式ドキュメントどおりのコードを変更する必要はありません。
-
-```ts title="db/postgres.ts"
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-
-export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
-```
-
-- **接続はリクエストごとに独立しています。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストの完了時に閉じます。接続数に上限があるデータベースには、コネクションプーラーを経由して接続してください。
-- **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。
-- **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
-- **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
+データを PostgreSQL、MySQL、MongoDB、Redis に置くアプリは、使っているドライバーのまま接続できます。動くドライバーとそれぞれの接続方法は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください。
 
 ## 制限
 
 Upwind 独自のクエリー制限はありません。ステートメント、結果、データベースのサイズやデータベース数には、プランに応じた Cloudflare D1 の制限が適用されます。[Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。Upwind が追加する制限は次のとおりです。
 
-| 制限項目                            | 値                                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------------------ |
-| ローカルデータベース                | `UPWIND_D1` の 1 つだけ。`deploy.storage` に追加した名前はローカルで公開されません。 |
-| ローカルストレージを使うプロセス数  | プロジェクトごとに同時に 1 つまで。                                                  |
-| ローカルストレージの起動時間        | 20 秒。超えると今回の実行ではストレージを公開せず、その旨を表示します。              |
-| `deploy.storage` のバインディング名 | `^[A-Za-z_$][\w$]{0,63}$`                                                            |
-| アカウント上の D1 データベース名    | 最大 63 文字。超える場合は短縮して末尾にハッシュを付けます。                         |
+| 制限項目                            | 値                                                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ローカルデータベース                | `UPWIND_D1` の 1 つ。:badge[次のリリース]{tone="next"} または設定ファイルに書いたもの。0.9.0 では、`deploy.storage` の名前はローカルで公開されません。 |
+| ローカルストレージを使うプロセス数  | プロジェクトごとに同時に 1 つまで。                                                                                                                    |
+| ローカルストレージの起動時間        | 20 秒。超えると今回の実行ではストレージを公開せず、その旨を表示します。                                                                                |
+| `deploy.storage` のバインディング名 | `^[A-Za-z_$][\w$]{0,63}$`                                                                                                                              |
+| アカウント上の D1 データベース名    | 最大 63 文字。超える場合は短縮して末尾にハッシュを付けます。                                                                                           |
 
 ## トラブルシューティング
 

@@ -38,7 +38,7 @@ type Copied =
 
 export interface ReadOptions {
   /** `GET` where this names none. */
-  readonly method?: 'GET' | 'HEAD' | undefined;
+  readonly method?: 'GET' | 'HEAD' | 'OPTIONS' | undefined;
   /**
    * The socket the request is made to, where not the one its URL names: the stack's, for a request
    * that names the site as a host's validation does (`Host`, in `headers`).
@@ -236,7 +236,7 @@ function requestTarget(url: URL, via: URL | undefined): URL {
 }
 
 /**
- * A GET of `url` (or a HEAD, `options.method`) with exactly `options.headers`, its body kept as
+ * A GET of `url` (or `options.method`) with exactly `options.headers`, its body kept as
  * `Reading` says: as it comes, with nothing decoded — which a check asks for (`accept-encoding:
  * identity`) — so as it is stored; or undone of its codings, where it is asked for in one
  * (`decode`).

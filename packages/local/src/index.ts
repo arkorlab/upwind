@@ -25,11 +25,13 @@ export {
   type FunctionBindings,
 } from './functions.ts';
 export { type LocalGate } from './gates.ts';
+export { checkOnDemand, type OnDemandResult } from './on-demand.ts';
 export {
   bundleStackScripts,
   type CspNonceSetting,
   type LocalStack,
   type LocalStorage,
+  type ServedStack,
   type StackOptions,
   type StackScripts,
   startStack,

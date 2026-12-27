@@ -15,6 +15,7 @@ import {
 import type { EventInput } from './history.ts';
 import { type InvalidationRow, toInvalidation, toTag } from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
+import { letGoOfTags, roomForTags } from './tag-room.ts';
 import {
   findTag,
   controlTagProjectionsFit,
@@ -23,7 +24,7 @@ import {
   queueControlTagProjection,
   tagKindFor,
   type TagRef,
-  tagsFit,
+  tagStanding,
   toDeltaEntry,
 } from './tags.ts';
 import { type Apply, record, type TxInput } from './tx.ts';
@@ -353,14 +354,15 @@ function applyInvalidate(input: TxInput, plan: InvalidatePlan): InvalidateRespon
   if (isRefusal(scope)) {
     return scope;
   }
-  // Public invalidation keeps every tag for good. Private fanout only keeps tags already held or
-  // referenced by a current generation; absent tags have a transient exact-mark projection.
+  // Public invalidation keeps every tag it names, in the place of others where the scope holds as
+  // many as it may (`tag-room.ts`). Private fanout only keeps tags already held, or let go of since,
+  // or referenced by a current generation; absent tags have a transient exact-mark projection.
   // Refuse the whole invalidation before any writes when the permanent rows would not fit.
   const refs = plan.targets
     .map((target) => target.ref)
     .filter(
       (ref) =>
-        !plan.control || findTag(sql, ref.tagId) !== undefined || hasCurrentTag(sql, ref.tagId),
+        !plan.control || tagStanding(sql, ref.tagId) !== undefined || hasCurrentTag(sql, ref.tagId),
     );
   const persistent = new Set(refs.map((ref) => ref.tagId));
   const absent = plan.targets
@@ -373,7 +375,8 @@ function applyInvalidate(input: TxInput, plan: InvalidatePlan): InvalidateRespon
   if (!controlFencesFit(sql, absentIds, now)) {
     return refuse('quota_exceeded', 'the scope has as many control fences as it may');
   }
-  if (!tagsFit(sql, refs, limits.tagsPerScope)) {
+  const room = roomForTags(sql, [...persistent], limits.tagsPerScope);
+  if (!room.fits) {
     return refuse('quota_exceeded', 'the scope holds as many tags as it may');
   }
   const { request } = plan;
@@ -409,6 +412,7 @@ function applyInvalidate(input: TxInput, plan: InvalidatePlan): InvalidateRespon
   const compact = affected.length > INVALIDATION_BATCH_SIZE;
   const invalidations: InvalidateResponse['invalidations'] = [];
   reclaimControlFenceCapacity(sql, absentIds, now);
+  letGoOfTags(sql, room.going);
   captureControlTags(input, plan);
   for (const target of plan.targets) {
     applyTarget(input, target, {
