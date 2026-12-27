@@ -6,6 +6,8 @@ import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from '../src/collect.ts';
 import { AuditError, auditFunctionSize } from '../src/dependencies.ts';
 import { buildFunction, type BuildFunctionInput, type BuiltFunction } from '../src/function.ts';
+import { withRoom } from '../src/package-files.ts';
+import type { TracedFile } from '../src/traced-files.ts';
 
 /**
  * The app Functions of a build that left its large page bodies to the limit, as `appFunctionsOf`
@@ -98,6 +100,8 @@ function builtFunction(
     sourceMaps: [],
     inputs: [],
     wasm: [],
+    packageFiles: [],
+    packageModules: new Set(),
   };
 }
 
@@ -672,6 +676,119 @@ async function withPackages(input: BuildFunctionInput): Promise<BuiltFunction> {
   );
   return { ...built, inputs };
 }
+
+/** What the package of each of these routes reads beside its code, in MiB. */
+const READS: ReadonlyMap<string, number> = new Map([
+  ['/browser', 62.5],
+  ['/dictionary', 40],
+  ['/words', 40],
+]);
+
+function readBy(id: string): TracedFile {
+  const name = `node_modules${id}/data.bin`;
+  return { name, filePath: `/project/${name}` };
+}
+
+/** The application of those pages, whose traces name what the package of each reads, or its code. */
+function readers(...ids: readonly string[]): FunctionsContext {
+  const routes = ids.map((id) => {
+    const file = READS.has(id) ? readBy(id).filePath : packageFile(id.slice(1));
+    return { ...page(id), assets: { file } };
+  });
+  const modules = routes.flatMap(({ module }) => (module === undefined ? [] : [module]));
+  return functionsContext({ routes, modules, shipped: [] });
+}
+
+/**
+ * Functions of 2 MiB of Next.js, of 30 for the package of `/large`, and of what those of the other
+ * routes read, without which one past the limit is made unless its size is left to the caller.
+ */
+function withPackageFiles(input: BuildFunctionInput): Promise<BuiltFunction> {
+  const ids = input.entries.map(({ id }) => id);
+  const inputs = [
+    { file: packageFile('next'), bytes: 2 * MIB },
+    ...(ids.includes('/large') ? [{ file: packageFile('large'), bytes: 30 * MIB }] : []),
+  ];
+  const code = inputs.reduce((total, { bytes }) => total + bytes, 0);
+  const reading = ids.filter((id) => READS.has(id));
+  const packageFiles = reading.map((id) => readBy(id));
+  const loaded = [
+    functionModule('app.cjs', 'commonjs', code),
+    ...reading.map((id) => functionModule(readBy(id).name, 'data', (READS.get(id) ?? 0) * MIB)),
+  ];
+  const modules =
+    input.deferSizeAudit === true ? loaded : withRoom(loaded, { packageFiles, wasm: [] }).modules;
+  const bytes = modules.reduce((total, module) => total + module.blob.byteLength, 0);
+  return Promise.resolve({
+    ...builtFunction(modules, { bytes, gzipBytes: 0 }),
+    inputs,
+    packageFiles,
+    packageModules: new Set(packageFiles.map(({ name }) => name)),
+  });
+}
+
+describe('app Functions whose packages read files of their own', () => {
+  beforeEach(() => {
+    vi.mocked(buildFunction).mockReset().mockImplementation(withPackageFiles);
+    vi.spyOn(console, 'log').mockReset().mockImplementation(vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('are split to have room for them all', async () => {
+    const functions = await appFunctionsOf(readers('/dictionary', '/words'), MANIFEST, AIMS);
+
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 42 * MIB],
+      ['app-2', 42 * MIB],
+    ]);
+    expect(weights()).toStrictEqual([
+      ['app', 82 * MIB],
+      ['app', 42 * MIB],
+      ['app-2', 42 * MIB],
+    ]);
+  });
+
+  it('are one without them where there is one route, and no room for what it reads', async () => {
+    const functions = await appFunctionsOf(readers('/browser'), MANIFEST, AIMS);
+
+    expect(sizes(functions)).toStrictEqual([['app', 2 * MIB]]);
+    expect(functions.plan).toBeUndefined();
+    expect(weights()).toStrictEqual([
+      ['app', 64.5 * MIB],
+      ['app', 2 * MIB],
+    ]);
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it('are split, and only the one with no room for them made without', async () => {
+    const context = readers('/browser', '/dictionary', '/large');
+    const functions = await appFunctionsOf(context, MANIFEST, AIMS);
+
+    // `/large`, `/browser` and `/dictionary`, of which 72 MiB would be in one without the second's.
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 32 * MIB],
+      ['app-2', 2 * MIB],
+      ['app-3', 42 * MIB],
+    ]);
+    expect(builds().map(({ name, deferred }) => [name, deferred])).toStrictEqual([
+      ['app', true],
+      ['app', true],
+      ['app-2', true],
+      ['app-2', false],
+      ['app-3', true],
+    ]);
+  });
+
+  it('are one without them where the project keeps its routes in one', async () => {
+    const functions = await appFunctionsOf(readers('/dictionary', '/words'), MANIFEST, undefined);
+
+    expect(sizes(functions)).toStrictEqual([['app', 42 * MIB]]);
+    expect(builds().map(({ deferred }) => deferred)).toStrictEqual([true, false]);
+  });
+});
 
 /** The same where no plan would do, which the error says the reason for. */
 describe('app Functions that no split brings within the limit', () => {

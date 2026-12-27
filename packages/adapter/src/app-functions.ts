@@ -12,11 +12,17 @@ import type { AdapterOutput } from 'next';
 import { appPlan } from './app-plan.ts';
 import type { BlobStore } from './blobs.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from './collect.ts';
-import { auditFunctionSize, auditModuleNames, overLimit } from './dependencies.ts';
+import {
+  auditFunctionSize,
+  auditModuleNames,
+  MAX_FUNCTION_BYTES,
+  overLimit,
+} from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
 import type { BundledCode } from './function-code.ts';
-import { withCompressedSizes } from './function-size.ts';
+import type { SplitBudget } from './function-options.ts';
+import { leastBytes, withCompressedSizes } from './function-size.ts';
 import {
   buildFunction,
   type BuildFunctionInput,
@@ -34,10 +40,10 @@ import type { NodeBuiltFunction } from './node-function.ts';
 import { type BodiesLeftOut, withinTheLimit } from './page-body-layout.ts';
 import type { PatchContext } from './patches/index.ts';
 import { appFunctionLimit, type PlannedFunction } from './plan.ts';
+import type { PrerenderedEntries } from './prerendered-entries.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { sameChunks } from './same-chunks.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import type { SplitBudget } from './split-budget.ts';
 import {
   carriesBlob,
   everyFunction,
@@ -71,7 +77,7 @@ export interface MiddlewareParts {
   readonly wasm: readonly string[];
 }
 
-/** Only the middleware graph actually carried by this Function can explain its audit refusal. */
+/** Only the middleware graph actually carried by this Function can have it load a native addon. */
 function middlewareEntryTraces(middleware: MiddlewareParts): NativeAddonEntryTrace[] {
   const { output } = middleware;
   if (output === undefined) return [];
@@ -120,6 +126,10 @@ export interface FunctionsContext {
   readonly wasm: readonly string[];
   readonly edgeEntries: readonly EdgeEntry[];
   readonly routes: readonly RouteCode[];
+  /** The routes whose every page was made as the application was built (`prerenderedEntries`). */
+  readonly prerendered?: PrerenderedEntries | undefined;
+  /** Whether the host runs Node Containers (`FunctionRoutingOptions`). */
+  readonly nodeContainers?: boolean | undefined;
   /** The prerendered bodies the Function carries, then the files it answers itself (`travelsWithFunction`). */
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -321,6 +331,8 @@ export async function appFunctionInput(
       ...middlewareEntryTraces(middleware),
       ...(await instrumentationEntryTraces(hook, ctx.distDir)),
     ],
+    prerendered: context.prerendered,
+    nodeContainers: context.nodeContainers,
     edgeEntries,
     edgeInstrumentation: context.edgeInstrumentation,
     wasm: wasm.collector,
@@ -437,15 +449,6 @@ export function runtimeManifestJson(
   return JSON.stringify({ ...manifest, prerenders: packPrerenders(manifest.prerenders) });
 }
 
-/** A Function the build will upload as it is: held to Cloudflare's limit, which nothing raises. */
-function finalSize(
-  name: string,
-  { spec: { modules }, dependencies }: BuiltFunction,
-  holds?: string,
-): void {
-  auditFunctionSize(name, { modules, size: dependencies.size, contents: dependencies, holds });
-}
-
 /**
  * The application's app Functions. Split-capable hosts isolate Go and Rust in mixed deployments. The
  * ordinary Worker routes are built together and weighed against the host's optional size budgets;
@@ -543,13 +546,13 @@ export async function layOutAppFunctions<
   const whole = runtimeManifestJson(runtimeManifest);
   const single = await buildAppFunction(context, whole, undefined, true);
   const every = everyFunction(context.ctx.config.basePath, runtimeManifest.entrypoints);
-  // Without a single prerendered page where those may still be left out: past the limit even so.
+  // Without a single file of its packages, nor a prerendered page where those may still be left out:
+  // past the limit even so.
   const lightest = context.shippedOverLimit === undefined ? context : { ...context, shipped: [] };
   const weigh = async ({ name, ids }: Pick<PlannedFunction, 'name' | 'ids'>): Promise<number> => {
     const routes = new Set(every);
     for (const id of ids) routes.add(id);
-    const built = await buildAppFunction(lightest, whole, { name, routes }, true);
-    return built.dependencies.size.bytes;
+    return leastBytes(await buildAppFunction(lightest, whole, { name, routes }, true));
   };
   const { functions: plan, holds } = await appPlan(context, {
     single,
@@ -560,18 +563,29 @@ export async function layOutAppFunctions<
     weigh: options.weighOnly && context.shippedOverLimit === undefined ? undefined : weigh,
   });
   // Held to the limit here rather than as it is made, by what knows which routes are in it and why:
-  // that is what there is to act on where no layout makes it smaller.
-  const settled = (
-    name: string,
+  // that is what there is to act on where no layout makes it smaller. One that only the files of its
+  // packages put past it is made again, without as many of those as it takes (`withRoom`).
+  const settled = async (
+    json: string,
+    held: HeldRoutes | undefined,
     built: BuiltFunction,
-  ): AppFunctions<M, BuiltFunction>['built'][number] => {
-    const past = overLimit(built.dependencies.size, context.limitBytes) !== undefined;
-    const said = past ? holds?.(name) : undefined;
-    if (!options.weighOnly) finalSize(name, built, said);
-    return { name, built, ...(said !== undefined && { holds: said }) };
+  ): Promise<AppFunctions<M, BuiltFunction>['built'][number]> => {
+    const name = held?.name ?? PRIMARY_FUNCTION;
+    const { dependencies, spec } = built;
+    const { size } = dependencies;
+    const said = overLimit(size, context.limitBytes) === undefined ? undefined : holds?.(name);
+    if (options.weighOnly || overLimit(size) === undefined) {
+      return { name, built, ...(said !== undefined && { holds: said }) };
+    }
+    if (leastBytes(built) > MAX_FUNCTION_BYTES) {
+      const contents = dependencies;
+      auditFunctionSize(name, { modules: spec.modules, size, contents, holds: said });
+    }
+    return { name, built: await buildAppFunction(context, json, held, false) };
   };
   if (budget === undefined || plan.length < 2) {
-    return { runtimeManifest, plan: undefined, built: [settled(PRIMARY_FUNCTION, single)] };
+    const built = [await settled(whole, undefined, single)];
+    return { runtimeManifest, plan: undefined, built };
   }
   const placements = placementsOf(plan);
   const split: M = {
@@ -584,7 +598,7 @@ export async function layOutAppFunctions<
   for (const planned of plan) {
     const routes = routesOf(planned, context.routes, placements, every);
     const held = { name: planned.name, routes };
-    built.push(settled(planned.name, await buildAppFunction(context, json, held, true)));
+    built.push(await settled(json, held, await buildAppFunction(context, json, held, true)));
   }
   return { runtimeManifest: split, built, plan: planRecord(plan, budget, single) };
 }

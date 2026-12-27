@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  UPWIND_BUILD_NODE_CONTAINERS_ENV,
   UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
@@ -243,8 +244,8 @@ function isOwnAdapter(projectDir: string, adapter: string): boolean {
 }
 
 /**
- * What the project's own adapter may do with the routes of a build, as this command serves it: its
- * deploy and its preview both send a request to the app Function that holds the route
+ * What the project's own adapter is told of where a build's Functions run, which is where this
+ * command deploys or previews them. Both send a request to the app Function that holds its route
  * (`UPWIND_BUILD_SPLIT_ROUTING_ENV`), so Go and Rust handlers can have Workers of their own.
  *
  * And routes may be split by size (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`) in a build that is this
@@ -252,8 +253,11 @@ function isOwnAdapter(projectDir: string, adapter: string): boolean {
  * `upwind build` that names no cache host but this command's own (`cacheHost`), which `upwind
  * preview` runs. A host that runs `upwind build` with an adapter or a cache host of its own serves
  * the bundle itself, and says in `functions.split` what it takes.
+ *
+ * Neither starts a Node Container (`UPWIND_BUILD_NODE_CONTAINERS_ENV`). Another host's build, which
+ * names its cache, or a person's who says so, may be for one that does.
  */
-function splitEnv(
+function hostEnv(
   projectDir: string,
   adapter: string,
   run: BuildRun,
@@ -266,9 +270,13 @@ function splitEnv(
       : named === undefined && (process.env[ADAPTER_PATH_ENV] ?? '') === '';
   if (!own) return {};
   const serves = run.forDeploy === true || cacheHost[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined;
+  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
+    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
+  );
   return {
     [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1',
     ...(serves && { [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '1' }),
+    ...(!elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
   };
 }
 
@@ -283,7 +291,7 @@ async function buildAdapterEnv(
   const cacheHost = await cacheHostEnv(projectDir, adapter, run);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...splitEnv(projectDir, adapter, run, cacheHost),
+    ...hostEnv(projectDir, adapter, run, cacheHost),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
     ...cacheHost,
   };

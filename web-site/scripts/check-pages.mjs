@@ -833,7 +833,7 @@ async function run(origin) {
 
     // 16: three columns beside the row's name did not fit 320px in English, and the page clips.
     for (const locale of LOCALES) {
-      await check(`${locale} 320px: the comparison's last column is on the screen`, () =>
+      await check(`${locale} 320px: the comparison fits, with no tool's name on two lines`, () =>
         on(`/${locale}`, 320, async (page) => {
           const seen = await page.evaluate(() => {
             const table = document.querySelector('#proof table');
@@ -843,6 +843,14 @@ async function run(origin) {
               last: Math.round(last.right),
               box: Math.round(box.getBoundingClientRect().right),
               scrolls: box.scrollWidth > box.clientWidth,
+              // Japanese may break anywhere on this page: a name in its column stood as "OpenNe/xt".
+              broken: [...table.querySelectorAll('thead th:not(:first-child)')]
+                .filter((name) => {
+                  const text = document.createRange();
+                  text.selectNodeContents(name);
+                  return text.getClientRects().length > 1;
+                })
+                .map((name) => name.textContent),
               note: Math.round(
                 Math.max(
                   ...[...document.querySelectorAll('#proof li')].map(
@@ -854,6 +862,7 @@ async function run(origin) {
           });
           assert.ok(seen.box <= 320 && seen.note <= 320, JSON.stringify(seen));
           assert.ok(seen.last <= seen.box || seen.scrolls, JSON.stringify(seen));
+          assert.deepEqual(seen.broken, [], JSON.stringify(seen));
 
           // A clipped header can hide the entire theme switch without widening the document.
           const session = await page.context().newCDPSession(page);

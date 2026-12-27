@@ -13,8 +13,8 @@ import {
   layOutAppFunctions,
   runtimeManifestJson,
 } from './app-functions.ts';
+import type { SplitBudget } from './function-options.ts';
 import type { BuiltFunction } from './function.ts';
-import type { SplitBudget } from './split-budget.ts';
 import { everyFunction, placedEntrypoints, routesOf } from './split.ts';
 
 interface WasmRouteGroup {

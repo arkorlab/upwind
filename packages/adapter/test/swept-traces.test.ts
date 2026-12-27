@@ -86,12 +86,14 @@ function packagesIn({ project }: Application, files: readonly string[]): string[
     .toSorted((a, b) => a.localeCompare(b, 'en'));
 }
 
+/** What an output with that trace reaches, whose chunks have a path into the packages of `named`. */
 function reached(
   { project, distDir }: Application,
   assets: Readonly<Record<string, string>>,
-  wasm: readonly string[] = [],
+  { wasm = [], named = [] }: { wasm?: readonly string[]; named?: readonly string[] } = {},
 ): Promise<readonly string[]> {
-  return reachedFiles({ assets, wasm }, { projectDir: project, distDir }, new Map());
+  const output = { assets, wasm, named: (name: string) => named.includes(name) };
+  return reachedFiles(output, { projectDir: project, distDir }, new Map());
 }
 
 /** The names of the files a Function carries for the application to read, given what that includes. */
@@ -128,6 +130,8 @@ function builtWith(app: Application, packages: readonly string[]): BuiltFunction
     sourceMaps: [],
     inputs,
     wasm: [],
+    packageFiles: [],
+    packageModules: new Set(),
   };
 }
 
@@ -187,11 +191,27 @@ describe('a trace that names all of node_modules', () => {
     const app = await application();
     const theirs = await write(app, 'node_modules/heavy/engine.wasm');
     const own = await write(app, '.next/server/chunks/add.wasm');
-    const files = await reached(app, app.trace, [theirs, own]);
+    const files = await reached(app, app.trace, { wasm: [theirs, own] });
 
     expect(files).toContain(app.trace['.next/server/chunks/route.js']);
     expect(files).toContain(own);
     expect(files).not.toContain(theirs);
+  });
+
+  it('reaches one its chunks have a path into, for what they read there', async () => {
+    const app = await application();
+    await install(app, 'node_modules/words', {}, ['words.dat']);
+    await install(app, 'node_modules/@large/words', {}, ['words.dat']);
+    await install(app, 'node_modules/heavy', {}, ['heavy.dat']);
+    const files = await reached(app, app.trace, { named: ['words', '@large/words'] });
+
+    expect(packagesIn(app, files)).toStrictEqual([
+      'node_modules/@large/words',
+      'node_modules/next',
+      'node_modules/words',
+    ]);
+    expect(files).toContain(app.trace['node_modules/words/words.dat']);
+    expect(files).not.toContain(app.trace['node_modules/heavy/heavy.dat']);
   });
 
   it('reaches them through the links of a store that keeps every package apart', async () => {
@@ -239,7 +259,7 @@ describe('a trace that names all of node_modules', () => {
     await link(repository, `apps/web/${LINK}`, 'node_modules/pg');
     const projectDir = path.join(repository.project, 'apps', 'web');
     const files = await reachedFiles(
-      { assets: repository.trace, wasm: [] },
+      { assets: repository.trace, wasm: [], named: () => false },
       { projectDir, repoRoot: repository.project, distDir: path.join(projectDir, '.next') },
       new Map(),
     );
@@ -336,6 +356,52 @@ describe('a route whose trace is that, beside one whose trace is not', () => {
     const needing = account.units.filter(({ items }) => items.includes(`c:${image}`));
 
     expect(needing.map(({ ids }) => ids)).toStrictEqual([['/icon'], ['/icon-and-wasm']]);
+  });
+
+  it('is weighed with the files of the packages its own chunks have a path into', async () => {
+    const app = await application();
+    const chunk = '.next/server/chunks/words.js';
+    await write(app, chunk, 'require("fs").readFile("/ROOT/node_modules/words/words.dat")');
+    for (const name of ['words', 'heavy']) {
+      await install(app, `node_modules/${name}`, {}, [`${name}.dat`]);
+    }
+    const { spec, ...single } = builtWith(app, []);
+    const packageFiles = ['words', 'heavy'].map((name) => {
+      const file = `node_modules/${name}/${name}.dat`;
+      return { name: file, filePath: path.join(app.project, file) };
+    });
+    const data = { sha256: 'd'.repeat(64), byteLength: 3 * MIB, contentType: 'text/plain' };
+    const modules = [
+      ...spec.modules,
+      ...packageFiles.map(({ name }) => ({ name, type: 'data' as const, blob: data })),
+    ];
+    const others = Object.entries(app.trace).filter(([name]) => name !== chunk);
+    const { account } = await planSplit({
+      routes: [
+        route('/heavy', { heavy: path.join(app.project, 'node_modules/heavy/heavy.dat') }),
+        route('/wasm', Object.fromEntries(others)),
+        route('/wasm-and-words', app.trace),
+      ],
+      shipped: [],
+      staticDigests: new Set(),
+      manifests: [],
+      single: { ...single, spec: { ...spec, modules }, packageFiles },
+      every: new Set(),
+      base: [],
+      projectDir: app.project,
+      distDir: app.distDir,
+      budget: { maxBytes: 40 * MIB, maxCodeBytes: 40 * MIB },
+    });
+    const read = account.units.map(({ ids, items }) => {
+      const files = items.filter((item) => item.startsWith('f:'));
+      return [...ids, ...files];
+    });
+
+    expect(read).toStrictEqual([
+      ['/heavy', 'f:node_modules/heavy/heavy.dat'],
+      ['/wasm'],
+      ['/wasm-and-words', 'f:node_modules/words/words.dat'],
+    ]);
   });
 
   it('has the declarations it brought into the one Function counted in every one of a plan', async () => {

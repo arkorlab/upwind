@@ -20,7 +20,7 @@ Check these first. Each one is a reason the steps below can fail.
 | **A Turbopack build**           | The adapter is built for what Turbopack writes; a webpack build of server-rendered routes is experimental. A static export (`output: 'export'`) is taken from either bundler. See [Webpack](#webpack).                               | No `--webpack` in your `build` script            |
 | **No account**                  | Installing, running and building need no account and no credentials. The commands report [anonymous usage data](/docs/resources/faq#does-upwind-collect-data-about-how-i-use-it), which one command turns off.                       | —                                                |
 
-App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve.
+App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve. Your npm packages come along as they are, and the few that need a native addon have [a replacement](/docs/develop/npm-packages#native-addons).
 
 :::note[Next.js versions with known security fixes]
 Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.9.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
@@ -370,15 +370,18 @@ If you customize webpack's server `output.chunkFilename`, keep it a relative `.j
 
 The build fails **on purpose** when the bundle would not run once deployed: the adapter audits every Function and refuses what it knows would break, before anything is uploaded. Each message starts with `upwind:` or `@stayingupwind/adapter:` and names the cause. The ones a first build meets most:
 
-| The message says                                                                 | What to do                                                                                                                                                                |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ``no `next` is installed in …``                                                  | Install `next` in the app itself, or pass the app's directory to the command.                                                                                             |
-| `@stayingupwind/adapter is not installed in …`                                   | Install the adapter as a dev dependency of the app.                                                                                                                       |
-| `… could not patch …: …; this Next.js version is not supported`                  | Your Next.js is newer than the adapter knows. Use a release in `>=16.2.0 <17`, and report it.                                                                             |
-| `the app Function would not run:` followed by a list                             | An import the runtime does not provide, a `node:vm` call, or a load the bundler could not follow.                                                                         |
-| `the app server bundle is … MiB, over the 64.0 MiB limit`                        | The Function is too large to upload. See [When an app cannot be split](/docs/develop/large-apps#when-an-app-cannot-be-split).                                             |
-| `<route> does not fit in a Worker` :badge[Next release]{tone="next"}             | One route is too large, and a route is not divided. The error names its largest files. See [the fix for each case](/docs/develop/large-apps#when-an-app-cannot-be-split). |
-| `@stayingupwind/adapter: upwind.config.ts: …` (or `vercel.json`, `upwind.json`…) | A cron schedule or config value the build cannot honour.                                                                                                                  |
+| The message says                                                                                                               | What to do                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ``no `next` is installed in …``                                                                                                | Install `next` in the app itself, or pass the app's directory to the command.                                                                                             |
+| `@stayingupwind/adapter is not installed in …`                                                                                 | Install the adapter as a dev dependency of the app.                                                                                                                       |
+| `… could not patch …: …; this Next.js version is not supported`                                                                | Your Next.js is newer than the adapter knows. Use a release in `>=16.2.0 <17`, and report it.                                                                             |
+| `the app Function would not run:` followed by a list                                                                           | See [The Function would not run](/docs/resources/troubleshooting#the-function-would-not-run).                                                                             |
+| :badge[Next release]{tone="next"} `the app Function loads native Node.js addons, which Workers cannot run:` followed by a list | Use what the message names in place of each package: [npm packages](/docs/develop/npm-packages#native-addons) says how.                                                   |
+| `the app server bundle is … MiB, over the 64.0 MiB limit`                                                                      | The Function is too large to upload. See [When an app cannot be split](/docs/develop/large-apps#when-an-app-cannot-be-split).                                             |
+| `<route> does not fit in a Worker` :badge[Next release]{tone="next"}                                                           | One route is too large, and a route is not divided. The error names its largest files. See [the fix for each case](/docs/develop/large-apps#when-an-app-cannot-be-split). |
+| `@stayingupwind/adapter: upwind.config.ts: …` (or `vercel.json`, `upwind.json`…)                                               | A cron schedule or config value the build cannot honour.                                                                                                                  |
+
+:badge[Next release]{tone="next"} A build that succeeds may end with `Workers cannot run these parts of the packages this application uses`. That needs nothing from you unless a route uses that part: see [What the build tells you](/docs/develop/npm-packages#what-the-build-tells-you).
 
 [Troubleshooting](/docs/resources/troubleshooting) has every message with its cause and fix. If yours is not there, or a page builds and is served differently from `next start`, [open an issue](https://github.com/arkorlab/upwind/issues/new) with your Next.js version, your `next.config` and the full message.
 
@@ -427,6 +430,10 @@ Everything `upwind dev` does, every flag, and what it does differently from `nex
 
 :::card{title="PostgreSQL, MySQL, MongoDB and Redis" href="/docs/storage/external-databases"}
 Connect to the database your app already has, with the driver it uses now.
+:::
+
+:::card{title="npm packages" href="/docs/develop/npm-packages"}
+The packages checked on Workers, and what to use in place of a native addon.
 :::
 
 :::card{title="Build output" href="/docs/concepts/build-output"}

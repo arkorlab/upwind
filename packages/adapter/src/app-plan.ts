@@ -2,11 +2,11 @@ import { PRIMARY_FUNCTION } from '@stayingupwind/core/bundle';
 
 import type { FunctionsContext } from './app-functions.ts';
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
+import type { SplitBudget } from './function-options.ts';
 import type { BuiltFunction } from './function.ts';
 import { fitsWithoutBodies, pastLimit } from './page-body-layout.ts';
 import { auditPlan, holdsOf } from './plan-refusal.ts';
 import type { PlannedFunction } from './plan.ts';
-import type { SplitBudget } from './split-budget.ts';
 import { overBudget, planSplit, type SplitInput } from './split.ts';
 
 /**
@@ -27,9 +27,9 @@ interface Weighed {
   readonly budget: SplitBudget | undefined;
   readonly reservedFunctions?: number | undefined;
   /**
-   * What a Function of those routes weighs, built before any of the plan's: how one that looks past
-   * the limit is refused for certain (`Refusal`). Absent where that is the caller's, who has another
-   * layout to upload.
+   * The least a Function of those routes can weigh, built before any of the plan's: how one that
+   * looks past the limit is refused for certain (`Refusal`). Absent where that is the caller's, who
+   * has another layout to upload.
    */
   readonly weigh?:
     | ((planned: Pick<PlannedFunction, 'name' | 'ids'>) => Promise<number>)
@@ -51,6 +51,9 @@ export interface AppPlan {
  * deployed: it is over the limit, and the page bodies `withinTheLimit` may still leave out of it do
  * not bring it within. Those come first: a body left out costs a read to a request for that page,
  * where a split costs every request that finds its Function not yet started.
+ *
+ * The files its packages read go last, out of a Function of the split that is still past the limit
+ * (`withRoom`): a route that reads one fails without it.
  */
 async function pastEveryLayout(
   context: FunctionsContext,

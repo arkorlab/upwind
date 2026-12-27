@@ -9,10 +9,13 @@ import {
 
 import type { RouteCode, ShippedBlob } from './collect.ts';
 import type { EdgeEntry } from './edge.ts';
+import type { SplitBudget } from './function-options.ts';
+import { moduleSizes } from './function-size.ts';
 import type { BuiltFunction } from './function.ts';
 import { linkedImportsIn, linkedModuleName } from './linked-externals.ts';
 import type { TextModule } from './manifests.ts';
 import type { RequiredPackages } from './package-closure.ts';
+import { isNamed, packagesNamed } from './package-files.ts';
 import {
   type PlanBudget,
   type PlanItem,
@@ -21,14 +24,13 @@ import {
   type PlanUnit,
 } from './plan.ts';
 import { codeModules } from './source-maps.ts';
-import type { SplitBudget } from './split-budget.ts';
 import { type Build, filesReadBy } from './stray-declarations.ts';
 import { ownFiles, reachedFiles } from './swept-traces.ts';
 import { inlineAssetFiles } from './traced-files.ts';
 
 /**
  * Splitting an application's routes across app Functions: what the Functions of a plan are weighed
- * by, and what each is given. (When a build is split, and on what budgets, is `split-budget.ts`.)
+ * by, and what each is given. (When a build is split, and on what budgets, is `function-options.ts`.)
  *
  * The application is first built as one Function, exactly as it would be otherwise, and weighed. The
  * routes of one that is too large are planned into few Functions within the budgets (`plan.ts`),
@@ -147,6 +149,14 @@ async function sizeOf(file: string): Promise<number> {
   }
 }
 
+/** What the code of a server chunk names, of the packages it does not have in it. */
+interface ChunkNames {
+  /** The linked packages it imports. */
+  readonly linked: readonly string[];
+  /** The packages it has a path into (`package-files.ts`). */
+  readonly packages: ReadonlySet<string>;
+}
+
 /**
  * What the planner weighs pieces with: the bytes each file put into the one Function's code, and
  * every piece named so far; the blobs each route's prerenders name; and the route manifests, by
@@ -163,8 +173,13 @@ interface Weights {
    * chunk imports it by.
    */
   readonly modules: ReadonlyMap<string, number>;
-  /** The linked packages each server chunk imports, as read so far. */
-  readonly linkedIn: Map<string, readonly string[]>;
+  /**
+   * The files the one Function carried for its code to read, by name and size: of a WebAssembly
+   * module, what stands in for it there.
+   */
+  readonly data: ReadonlyMap<string, number>;
+  /** What each server chunk names, as read so far. */
+  readonly chunks: Map<string, ChunkNames>;
   /** What each package requires, as read so far (`reachedFiles`). */
   readonly required: RequiredPackages;
 }
@@ -213,11 +228,8 @@ function weightsOf(input: SplitInput): Weights {
     }
   }
   // A route's own manifest at what it weighed in the one Function, where it was a text module.
-  const texts = new Map(
-    input.single.spec.modules
-      .filter((module) => module.type === 'text')
-      .map((module) => [module.name, module.blob.byteLength]),
-  );
+  const { modules: built } = input.single.spec;
+  const texts = moduleSizes(built, ['text']);
   const manifests = new Map<string, string>();
   for (const manifest of input.manifests) {
     const bytes = texts.get(manifest.name);
@@ -227,12 +239,9 @@ function weightsOf(input: SplitInput): Weights {
       manifests.set(path.resolve(manifest.routeFile), name);
     }
   }
-  const modules = new Map(
-    input.single.spec.modules
-      .filter((module) => module.type === 'esm' || module.type === 'wasm')
-      .map((module) => [module.name, module.blob.byteLength]),
-  );
-  return { code, items, blobsOf, manifests, modules, linkedIn: new Map(), required: new Map() };
+  const modules = moduleSizes(built, ['esm', 'wasm']);
+  const data = moduleSizes(built, ['data']);
+  return { code, items, blobsOf, manifests, modules, data, chunks: new Map(), required: new Map() };
 }
 
 const SERVER_CHUNKS_SEGMENT = `${path.sep}server${path.sep}chunks${path.sep}`;
@@ -246,27 +255,31 @@ async function textOf(file: string): Promise<string> {
   }
 }
 
-/**
- * The linked packages a route's code imports. Each is a module of its own, outside the code the
- * bundler reported, and goes to a Function only with the routes whose chunks import it — so it is
- * theirs to weigh, not the base's. What two of them share (`__linked/`) is left in the base.
- */
-async function linkedOf(files: readonly string[], weights: Weights): Promise<string[]> {
-  const ids = new Set<string>();
+/** What the server chunks among a route's files name between them. */
+async function namedBy(
+  files: readonly string[],
+  weights: Weights,
+): Promise<{ readonly linked: ReadonlySet<string>; readonly packages: ReadonlySet<string> }> {
+  const linked = new Set<string>();
+  const packages = new Set<string>();
   for (const file of files) {
     if (!file.endsWith('.js') || !file.includes(SERVER_CHUNKS_SEGMENT)) {
       continue;
     }
-    let imported = weights.linkedIn.get(file);
-    if (imported === undefined) {
-      imported = linkedImportsIn(await textOf(file));
-      weights.linkedIn.set(file, imported);
+    let names = weights.chunks.get(file);
+    if (names === undefined) {
+      const code = await textOf(file);
+      names = { linked: linkedImportsIn(code), packages: packagesNamed(code) };
+      weights.chunks.set(file, names);
     }
-    for (const id of imported) {
-      ids.add(id);
+    for (const id of names.linked) {
+      linked.add(id);
+    }
+    for (const name of names.packages) {
+      packages.add(name);
     }
   }
-  return [...ids];
+  return { linked, packages };
 }
 
 /**
@@ -274,18 +287,32 @@ async function linkedOf(files: readonly string[], weights: Weights): Promise<str
  * into: what the one Function's code was weighed by. A route on the edge runtime is built into
  * `edge.cjs`. A trace that names all of `node_modules` is read for what of it the route's code can
  * reach (`swept-traces.ts`).
+ *
+ * And the linked packages that code imports. Each is a module of its own, outside the code the
+ * bundler reported, and goes to a Function only with the routes whose chunks import it — so it is
+ * theirs to weigh, not the base's. What two of them share (`__linked/`) is left in the base.
  */
-async function codeFilesOf(
+async function codeOf(
   route: RouteCode,
   input: SplitInput,
   weights: Weights,
-): Promise<{ readonly app: readonly string[]; readonly edge: readonly string[] }> {
-  const app = await reachedFiles(route, input, weights.required);
+): Promise<{
+  readonly app: readonly string[];
+  readonly edge: readonly string[];
+  readonly linked: ReadonlySet<string>;
+}> {
+  const { linked, packages } = await namedBy(ownFiles(route.assets), weights);
+  const output = { ...route, named: (name: string) => isNamed(packages, name) };
+  const app = await reachedFiles(output, input, weights.required);
   const edge =
     route.edge === undefined
       ? []
       : [...route.edge.files, ...route.edge.wasm.map((asset) => asset.filePath)];
-  return { app: route.module === undefined ? app : [...app, route.module.filePath], edge };
+  return {
+    app: route.module === undefined ? app : [...app, route.module.filePath],
+    edge,
+    linked,
+  };
 }
 
 /**
@@ -296,9 +323,8 @@ async function codeFilesOf(
  */
 async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): Promise<string[]> {
   const pieces: string[] = [];
-  const files = await codeFilesOf(route, input, weights);
-  const linked = await linkedOf(files.app, weights);
-  for (const id of linked) {
+  const files = await codeOf(route, input, weights);
+  for (const id of files.linked) {
     // Weighed under the module it is carried as: a package imported whole is not its own name.
     const name = linkedModuleName(id);
     const bytes = weights.modules.get(name);
@@ -328,16 +354,21 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
       weights.items.set(`w:${module}`, { bytes, code: true });
     }
   }
-  // Without the strays: where the one Function carried them, they are in what every Function weighs
-  // (`baseWeight`), since only its code can say whether one of a plan carries them (`carriedFiles`).
+  // A package's files with it. Without the strays: where the one Function carried them, they are in
+  // what every Function weighs (`baseWeight`), since only its code can say whether one of a plan
+  // carries them (`carriedFiles`).
   const read =
     route.edge === undefined
       ? filesReadBy([route], input).files
       : inlineAssetFiles([route.edge], input.projectDir, input.distDir);
-  for (const file of read) {
+  const ofPackages = input.single.packageFiles.filter(({ filePath }) =>
+    reached.has(path.resolve(filePath)),
+  );
+  for (const file of [read, ofPackages].flat()) {
     const name = `f:${file.name}`;
     pieces.push(name);
-    weights.items.set(name, { bytes: await sizeOf(file.filePath), code: false });
+    const bytes = weights.data.get(file.name) ?? (await sizeOf(file.filePath));
+    weights.items.set(name, { bytes, code: false });
   }
   for (const file of files.app) {
     const name = weights.manifests.get(path.resolve(file));
@@ -427,7 +458,7 @@ async function planUnit(
  * error pages, and a prerendered body or a route manifest no route of the build names
  * (`carriesBlob`, `manifestsOf`).
  */
-function baseWeight(
+export function baseWeight(
   input: SplitInput,
   units: readonly PlanUnit[],
   items: ReadonlyMap<string, PlanItem>,

@@ -11,18 +11,19 @@ import { ownVersion } from '../../src/manifest.ts';
 import { projectWith } from '../deploy/project.ts';
 
 /**
- * What a build is told it may do with the application's routes: that they may be in Workers of their
- * own, and that they may be split by size, which is only for a build this command serves itself.
+ * What a build is told of where its Functions run: that the application's routes may be in Workers of
+ * their own, that they may be split by size, which is only for a build this command serves itself,
+ * and that none is started in a Node Container.
  */
 
-const BOTH = { routing: '1', bySize: '1' };
-const ROUTING = { routing: '1', bySize: '' };
+const BOTH = { routing: '1', bySize: '1', containers: '0' };
+const ROUTING = { routing: '1', bySize: '', containers: '0' };
 const NEITHER = { bySize: '' };
 /** A host with a cache of its own, which takes the bundle and serves it itself. */
 const OWN_HOST: BuildRun = { extraEnv: { [UPWIND_CACHE_HOST_MODULE_ENV]: '/its/own/host.mjs' } };
 const DEPLOY: BuildRun = { ...OWN_HOST, forDeploy: true };
 
-describe('the splitting a CLI build is told of', () => {
+describe('what a CLI build is told of where its Functions run', () => {
   let projectDir: string;
 
   /** What a build of that kind hands `next build`, which this project's writes down. */
@@ -45,8 +46,10 @@ describe('the splitting a CLI build is told of', () => {
     await writeFile(path.join(next, 'package.json'), JSON.stringify({ bin: './build.cjs' }));
     await writeFile(
       path.join(next, 'build.cjs'),
-      `require('node:fs').writeFileSync('told.json', JSON.stringify({ routing: process.env.UPWIND_BUILD_SPLIT_ROUTING,
+      `require('node:fs').writeFileSync('told.json', JSON.stringify({
+        routing: process.env.UPWIND_BUILD_SPLIT_ROUTING,
         bySize: process.env.UPWIND_BUILD_SPLIT_BY_SIZE,
+        containers: process.env.UPWIND_BUILD_NODE_CONTAINERS,
       }));`,
     );
   });
@@ -56,18 +59,26 @@ describe('the splitting a CLI build is told of', () => {
     await rm(projectDir, { recursive: true, force: true });
   });
 
-  it('is both kinds for a deploy, and for a build with no cache host but its own', async () => {
+  it('is both kinds of split for a deploy, and for a build with no cache host but its own', async () => {
     await expect(told(DEPLOY)).resolves.toStrictEqual(BOTH);
     await expect(told({})).resolves.toStrictEqual(BOTH);
   });
 
-  it('is not by size for a host that names a cache host of its own', async () => {
+  it('is neither the split by size nor the containers of a host with a cache of its own', async () => {
     await expect(told(OWN_HOST)).resolves.toStrictEqual(ROUTING);
+    // One in the environment is of another host's build, which alone knows what it runs.
     await expect(
       told({
         env: { NODE_ENV: 'production', [UPWIND_CACHE_HOST_MODULE_ENV]: '/its/own/host.mjs' },
       }),
-    ).resolves.toStrictEqual(ROUTING);
+    ).resolves.toStrictEqual({ routing: '1', bySize: '' });
+  });
+
+  it('is of the containers what the environment already says of them', async () => {
+    const env = { NODE_ENV: 'production' as const, UPWIND_BUILD_NODE_CONTAINERS: '1' };
+
+    await expect(told({ env })).resolves.toStrictEqual({ ...BOTH, containers: '1' });
+    await expect(told({ ...DEPLOY, env })).resolves.toStrictEqual({ ...BOTH, containers: '1' });
   });
 
   it('is neither for the Node.js target, nor in a build that is Vercel’s', async () => {

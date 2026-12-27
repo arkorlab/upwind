@@ -56,8 +56,11 @@ export interface TracedFile {
   readonly filePath: string;
 }
 
-/** What the bundler reads, or the Function cannot: never a file an application reads as data. */
-const NOT_DATA = new Set([
+/**
+ * What the bundler reads, or the Function cannot: never a file an application reads as data. A
+ * `.wasm` is one it may read, to have it compiled or to send it (`WasmCollector.read`).
+ */
+const NOT_DATA: ReadonlySet<string> = new Set([
   '.cjs',
   '.cts',
   '.js',
@@ -68,8 +71,13 @@ const NOT_DATA = new Set([
   '.node',
   '.ts',
   '.tsx',
-  '.wasm',
 ]);
+
+/** Whether a file is one that code reads, rather than code. */
+export function isData(file: string): boolean {
+  return !NOT_DATA.has(path.extname(file).toLowerCase());
+}
+
 const SCOPED_PACKAGE_SEGMENTS = 2;
 /** Where Turbopack writes a file a server module refers to by URL, beneath the build output. */
 const SERVER_ASSETS_DIR = path.join('server', 'assets');
@@ -92,7 +100,7 @@ function nameOf(
     return undefined;
   }
   const segments = relative.split(path.sep);
-  if (segments.includes(PACKAGES_DIR) || NOT_DATA.has(path.extname(relative).toLowerCase())) {
+  if (segments.includes(PACKAGES_DIR) || !isData(relative)) {
     return undefined;
   }
   return paths.moduleName(filePath);

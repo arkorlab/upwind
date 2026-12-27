@@ -1,15 +1,16 @@
+import type { FunctionsContext } from './app-functions.ts';
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { AdapterOptions } from './index.ts';
 import type { PlanBudget } from './plan.ts';
 import type { ProjectConfig, ProjectSplit } from './project-config.ts';
 
 /**
- * When an application's routes are split across app Functions, and on what budgets: what the host
- * offers (`AdapterOptions.functions`), what the project asks (`functions.split`), and what the two
- * come to for one build.
+ * What a host says about the app Functions it runs (`AdapterOptions.functions`), and what a build
+ * makes of it together with the project's own word (`functions.split`): when an application's routes
+ * are split across several, and on what budgets.
  *
  * A host has to be able to send each request to the Function its route is in, and to follow a
- * Function that answers that the route is another's (`MISDIRECTED_STATUS`), so nothing here happens
+ * Function that answers that the route is another's (`MISDIRECTED_STATUS`), so nothing is split
  * unless the host asks for it.
  *
  * What makes a build split and what its Functions then stay within are two questions, and a budget
@@ -50,6 +51,12 @@ export interface SplitOptions {
 export interface FunctionRoutingOptions {
   readonly splitRouting?: boolean | undefined;
   readonly split?: SplitOptions | undefined;
+  /**
+   * Whether the host runs a Function in a Node Container, where a route of it loads a native
+   * Node.js addon (`docs/native-functions.md`). `true` where left out. With `false` a build that
+   * would come to one stops instead, and names each package with what to use in its place.
+   */
+  readonly nodeContainers?: boolean | undefined;
 }
 
 export function isolateWasmRoutes(
@@ -57,6 +64,17 @@ export function isolateWasmRoutes(
   project: ProjectSplit | undefined,
 ): boolean {
   return project !== false && (host?.split !== undefined || host?.splitRouting === true);
+}
+
+/** What the build of the app Functions goes by, besides the budgets of a split. */
+export function functionsHost(
+  host: FunctionRoutingOptions | undefined,
+  project: ProjectSplit | undefined,
+): Required<Pick<FunctionsContext, 'isolateWasmRoutes' | 'nodeContainers'>> {
+  return {
+    isolateWasmRoutes: isolateWasmRoutes(host, project),
+    nodeContainers: host?.nodeContainers !== false,
+  };
 }
 
 /** Who may be split, as `SplitOptions.projects` says it. */

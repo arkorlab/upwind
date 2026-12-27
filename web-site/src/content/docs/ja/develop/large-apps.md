@@ -37,6 +37,8 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 | どのページを外しても上限を超える                                                           | ルートを分担する複数の Function になります。                             |
 | 1 つのルート、またはすべての Function に入る共通部分だけで上限を超える                     | ビルドが失敗し、[何が原因か](#when-an-app-cannot-be-split)を表示します。 |
 
+辞書など、[パッケージが読むファイル](/docs/develop/npm-packages#files-a-package-reads)もサイズに含まれます。外すのは最後で、分割しても入らない場合だけです。
+
 分割したビルドは、理由、Function の数、それぞれのサイズを表示します。
 
 ```text nocopy

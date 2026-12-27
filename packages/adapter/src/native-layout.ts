@@ -18,10 +18,10 @@ import {
 } from './app-functions.ts';
 import type { RouteCode } from './collect.ts';
 import { AuditError } from './dependencies.ts';
+import type { SplitBudget } from './function-options.ts';
 import { INSTRUMENTATION_NATIVE_OWNER } from './native-addon-entries.ts';
 import type { NativeLoad } from './native-loads.ts';
 import { buildNodeFunction, type NodeFunctionFiles } from './node-function.ts';
-import type { SplitBudget } from './split-budget.ts';
 import { everyFunction, placedEntrypoints } from './split.ts';
 
 /** Preserve the existing module and Pages Router units, including shared middleware/error hooks. */

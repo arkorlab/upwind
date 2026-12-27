@@ -73,7 +73,7 @@ Upwind sits in three places, and nowhere else. Everything between them — your 
 - writes `.arkor/bundle.json`, the manifest of the deployment: routing, prerenders, static files, cron jobs and Functions;
 - stores every static file, every prerender and every Function's code as a **blob** named by the SHA-256 of its content;
 - bundles your server code into an `app` Function, and a `middleware` Function too when the project has a `proxy.ts` or `middleware.ts`;
-- audits every Function before anything is uploaded: over the size limit, an import the deployment runtime is not known to provide, a `node:vm` call left in the bundle, a load the bundler could not follow — and fails the build saying which.
+- audits every Function before anything is uploaded, and fails the build when one could not run where it is deployed: it is over the size limit, say, or starts by importing a module the deployment runtime does not have.
 
 The adapter calls no service and needs no account or credentials. It is the same adapter whether the build was started by `upwind build`, or by a plain `next build` with `adapterPath` set in `next.config`. [How it works](/docs/concepts/how-it-works) and [Build output](/docs/concepts/build-output) go through it step by step.
 

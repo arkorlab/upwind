@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { packageOf, packageRootOf } from './dependencies.ts';
 import { type RequiredPackages, withDependencies } from './package-closure.ts';
 import { isDeclaration, PACKAGES_DIR } from './package-links.ts';
 
@@ -26,7 +27,6 @@ type Assets = Readonly<Record<string, string>>;
 /** Next.js's own command: installed with every application, and loaded by nothing it serves. */
 const NEXT_COMMAND = path.join(PACKAGES_DIR, 'next', 'dist', 'bin', 'next');
 
-const IN_PACKAGES = `${path.sep}${PACKAGES_DIR}${path.sep}`;
 /** The name of a package's file: from the repository, by the separator of the machine that built. */
 const PACKAGE_FILE = /(?:^|[/\\])node_modules[/\\]/u;
 /** A package itself, which a trace names where it is a link to one, or its manifest. */
@@ -83,16 +83,6 @@ export function dataOf(assets: Assets): Assets {
   return traceOf(assets).data;
 }
 
-/** The directory of the package a file is in: the innermost `node_modules/<name>` on its path. */
-function packageDirectory(file: string): string | undefined {
-  const at = file.lastIndexOf(IN_PACKAGES);
-  if (at === -1) return undefined;
-  const name = at + IN_PACKAGES.length;
-  const first = file.indexOf(path.sep, name);
-  const end = first !== -1 && file.charAt(name) === '@' ? file.indexOf(path.sep, first + 1) : first;
-  return end === -1 ? file : file.slice(0, end);
-}
-
 /**
  * The files an output's code reaches, its WebAssembly among them: all its trace names, unless that is
  * all of `node_modules`. Then, of the packages, only these:
@@ -106,11 +96,18 @@ function packageDirectory(file: string): string | undefined {
  *   such a trace, and it names `@vercel/og`, of 2 MiB, whether or not the output draws an image. An
  *   output weighed without what it does load would have its Function come out larger than planned,
  *   and past the limit;
+ * - one the output's chunks have a path into (`named`): they read its files from there, those of a
+ *   package that Turbopack bundled into them among them (`package-files.ts`);
  * - one whose directory begins with a dot, as that of Prisma's generated client does
  *   (`node_modules/.prisma/client`): the tracer looks into none, so one it names is read.
  */
 export async function reachedFiles(
-  output: { readonly assets: Assets; readonly wasm: readonly string[] },
+  output: {
+    readonly assets: Assets;
+    readonly wasm: readonly string[];
+    /** Whether its chunks have a path into the package by that name. */
+    readonly named: (name: string) => boolean;
+  },
   build: {
     readonly projectDir: string;
     readonly distDir: string;
@@ -130,9 +127,12 @@ export async function reachedFiles(
   );
   const reached = new Set(packages.map(({ real }) => real));
   return files.filter((file) => {
-    const directory = packageDirectory(file);
+    const root = packageRootOf(file);
     return (
-      directory === undefined || reached.has(directory) || path.basename(directory).startsWith('.')
+      root === undefined ||
+      reached.has(root) ||
+      output.named(packageOf(file) ?? root) ||
+      path.basename(root).startsWith('.')
     );
   });
 }

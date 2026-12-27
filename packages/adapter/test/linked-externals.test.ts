@@ -128,6 +128,7 @@ async function served(
     }),
   );
   runtimes.push(runtime);
+  await runtime.ready;
   const response = await runtime.dispatchFetch('https://linked.test/', {
     signal: AbortSignal.timeout(5000),
   });
@@ -152,6 +153,19 @@ async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown>
   );
 }
 
+/** What the modules of `emitted` say of themselves: where the packages are installed, in the Function. */
+function saidBy(id: string): Readonly<Record<string, unknown>> {
+  const packages = '/bundle/.next/node_modules';
+  return {
+    marker: '日本語 😀',
+    filename: `${packages}/value.cjs`,
+    dirname: packages,
+    bound: { filename: 'local-file', dirname: 'local-dir' },
+    sharedUrl: `file://${packages}/shared.mjs`,
+    url: `file://${packages}/${id}/index.js`,
+  };
+}
+
 describe('linked external module URLs', () => {
   afterEach(disposed);
 
@@ -169,29 +183,12 @@ describe('linked external module URLs', () => {
 
     await expect(inWorker(files, false)).resolves.toStrictEqual({ error: 'ERR_INVALID_ARG_VALUE' });
 
-    const sharedUrl = pathToFileURL(path.posix.join('/bundle', sharedFile.name), {
-      windows: false,
-    }).href;
-    const filename = path.posix.join('/bundle', sharedFile.name);
-    const dirname = path.posix.dirname(filename);
-
-    await expect(inWorker(files, true)).resolves.toStrictEqual(
-      IDS.map((id) => {
-        return {
-          marker: '日本語 😀',
-          filename,
-          dirname,
-          bound: { filename: 'local-file', dirname: 'local-dir' },
-          sharedUrl,
-          url: `file:///bundle/${linkedModuleName(id)}`,
-        };
-      }),
-    );
+    await expect(inWorker(files, true)).resolves.toStrictEqual(IDS.map((id) => saidBy(id)));
   }, 20_000);
 
-  it('preserves native module URLs when Node supplies them', async () => {
+  it('says the same of its modules where the registry supplies URLs of its own', async () => {
     const files = await emitted();
-    // Each module at the path its name makes, as a registry that supplies URLs holds them.
+    // Each module at the path its name makes, as such a registry holds them.
     const named = await mkdtemp(path.join(tmpdir(), 'upwind-linked-named-'));
     roots.push(named);
     await writeFile(path.join(named, 'package.json'), '{"type":"module"}');
@@ -200,21 +197,11 @@ describe('linked external module URLs', () => {
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, file.contents);
     }
-    const first = files.find((file) => file.name === linkedModuleName(String(IDS[0])));
-    const shared = files.find((file) => file.name.startsWith('__linked/'));
-    assert.ok(first !== undefined && shared !== undefined);
-    const sharedFile = path.join(named, shared.name);
-    const nativeUrl = pathToFileURL(path.join(named, first.name)).href;
-    const loaded: unknown = await import(nativeUrl);
+    const [id = ''] = IDS;
+    const first = path.join(named, linkedModuleName(id));
+    const loaded = (await import(pathToFileURL(first).href)) as Record<string, unknown>;
 
-    expect(loaded).toMatchObject({
-      marker: '日本語 😀',
-      filename: sharedFile,
-      dirname: path.dirname(sharedFile),
-      bound: { filename: 'local-file', dirname: 'local-dir' },
-      sharedUrl: pathToFileURL(sharedFile).href,
-      url: nativeUrl,
-    });
+    expect({ ...loaded }).toStrictEqual(saidBy(id));
   });
 
   it.each([

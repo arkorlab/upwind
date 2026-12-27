@@ -1,4 +1,5 @@
 import {
+  UPWIND_BUILD_NODE_CONTAINERS_ENV,
   UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
@@ -8,8 +9,8 @@ import {
 } from '@stayingupwind/core/paas';
 
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
+import type { FunctionRoutingOptions, SplitOptions } from './function-options.ts';
 import type { UnshippedPrerenderBodies } from './page-bodies.ts';
-import type { FunctionRoutingOptions } from './split-budget.ts';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -118,37 +119,40 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
 }
 
 /**
- * How a build's routes may be spread across Functions, as the CLI says of a host that routes between
- * them: Go and Rust handlers in Workers of their own (`splitRouting`), and, where it also says that
- * the build is its own to serve (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`), JavaScript routes by their size.
- *
- * What a Function aims for is never past what the host takes one at (`hostLimitBytes`), whichever
- * way page bodies are left out: a host of 32 MiB is no host to plan a Function of 40 for, and the
- * adapter refuses to (`checkSplitOptions`).
+ * How a host splits routes by their size, where it leaves what a Function aims for to the adapter:
+ * never past what it takes one at (`hostLimitBytes`), whichever way page bodies are left out. A host
+ * of 32 MiB is no host to plan a Function of 40 for, and the adapter refuses to (`checkSplitOptions`).
  */
-function functionRouting(): FunctionRoutingOptions | undefined {
-  if (process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] !== '1') {
-    return undefined;
-  }
-  if (process.env[UPWIND_BUILD_SPLIT_BY_SIZE_ENV] !== '1') {
-    return { splitRouting: true };
-  }
+function splitBySize(): SplitOptions {
   const limitBytes = hostLimitBytes();
   const { maxMiB, maxCodeMiB } = SPLIT_TARGET;
   return {
-    splitRouting: true,
-    split: {
-      // Dividing by a power of two is exact, so a limit of no whole number of MiB is kept to the byte.
-      maxMiB: Math.min(maxMiB, (limitBytes ?? MAX_FUNCTION_BYTES) / MIB),
-      maxCodeMiB,
-      projects: 'over-limit',
-      ...(limitBytes !== undefined && { limitBytes }),
-    },
+    // Dividing by a power of two is exact, so a limit of no whole number of MiB is kept to the byte.
+    maxMiB: Math.min(maxMiB, (limitBytes ?? MAX_FUNCTION_BYTES) / MIB),
+    maxCodeMiB,
+    projects: 'over-limit',
+    ...(limitBytes !== undefined && { limitBytes }),
   };
 }
 
 /**
- * The CLI declares what the adapter may do with a build's routes (`functionRouting`). Independently,
+ * What the host does with the Functions a build makes, as the CLI says of its own deploys and
+ * previews. It sends a request to the one that holds its route, so that Go and Rust handlers have
+ * Workers of their own (`splitRouting`) and, in a build that it also serves itself
+ * (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`), JavaScript routes are split by their size. And it runs none in
+ * a Node Container (`nodeContainers`).
+ */
+function functionRouting(): FunctionRoutingOptions {
+  const routed = process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1';
+  return {
+    ...(routed && { splitRouting: true }),
+    ...(routed && process.env[UPWIND_BUILD_SPLIT_BY_SIZE_ENV] === '1' && { split: splitBySize() }),
+    ...(process.env[UPWIND_BUILD_NODE_CONTAINERS_ENV] === '0' && { nodeContainers: false }),
+  };
+}
+
+/**
+ * The CLI declares what becomes of the Functions a build makes (`functionRouting`). Independently,
  * a named cache host can serve prefetch segments and completed page bodies from bundle storage. Its
  * `createBundleBlobReader` handles bodies that would put a Function over its size limit, or over the
  * host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts without a reader set
@@ -157,7 +161,7 @@ function functionRouting(): FunctionRoutingOptions | undefined {
  */
 export function environmentOptions(): EnvironmentOptions {
   const functions = functionRouting();
-  const routing: EnvironmentOptions = functions === undefined ? {} : { functions };
+  const routing: EnvironmentOptions = Object.keys(functions).length === 0 ? {} : { functions };
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {
     return routing;

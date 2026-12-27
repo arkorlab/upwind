@@ -1,8 +1,9 @@
 import type { RolldownMagicString } from 'rolldown';
 
 /**
- * What the Function's bundler changes in the files of the database drivers as it loads them
- * (`database-pools.ts`, which says what for): each by the name of its package and its own path there.
+ * What the Function's bundler changes in the files of the database drivers, and of a few packages
+ * besides, as it loads them (`database-pools.ts`, which says what for): each by the name of its
+ * package and its own path there.
  */
 
 /** A file, changed; `scope` is the runtime's module with the classes served per request, in quotes. */
@@ -67,7 +68,16 @@ function servedUndiciClient(core: string): Change {
 const servedUndiciFetch: Change = (code, scope) =>
   code.replace('new ReadableStream(', `require(${scope}).observedStream(`);
 
+/**
+ * `es6-promise` and `rsvp` keep the callbacks of all their promises in one queue, as Bluebird does
+ * (`bluebird-queue.ts` in the runtime). In Node.js `process.nextTick` empties it, in the request that
+ * is being served; but they took Workers for a browser, by its `self`, and had a timer do it.
+ */
+const nodePromises: Change = (code) => code.replace("typeof self === 'undefined' && ", '');
+
 const CHANGES: ReadonlyMap<string, Change> = new Map([
+  ['bluebird/js/release/async.js', serving(MODULE_EXPORTS, 'scopedBluebirdQueue')],
+  ['es6-promise/dist/es6-promise.js', nodePromises],
   ['ioredis/built/index.js', serving(MODULE_EXPORTS, 'scopedIoredis')],
   ['mariadb/lib/pool.js', servedMariadb],
   [
@@ -100,11 +110,13 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['nodemailer/lib/mailer/index.js', lastingMailer],
   ['nodemailer/lib/smtp-pool/index.js', servedMailPool],
   ['pg-cloudflare/dist/index.js', serving('exports.CloudflareSocket', 'scopedCloudflareSocket')],
+  ['rsvp/dist/rsvp.js', nodePromises],
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
   [
     'sequelize/lib/dialects/abstract/connection-manager.js',
     serving(MODULE_EXPORTS, 'lastingConnections'),
   ],
+  ['tarn/dist/Pool.js', serving('exports.Pool', 'scopedTarnPool')],
   // undici's client and its `fetch` have been elsewhere since release 6.
   ['undici/lib/client.js', servedUndiciClient('./core')],
   ['undici/lib/core/connect.js', serving(MODULE_EXPORTS, 'knownConnectors')],
@@ -120,6 +132,8 @@ const PRISMA_CLIENT =
 /** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
   /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
+  /[\\/]dist[\\/](?:es6-promise|Pool|rsvp)\.js$/u,
+  /[\\/]release[\\/]async\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
   /[\\/]operations[\\/]execute_operation\.js$/u,
   /[\\/]abstract[\\/]connection-manager\.js$/u,

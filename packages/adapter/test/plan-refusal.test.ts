@@ -1,12 +1,13 @@
 import type { FunctionModule } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
+import { blobModuleName } from '../src/blobs.ts';
 import type { RouteCode } from '../src/collect.ts';
 import { AuditError } from '../src/dependencies.ts';
 import type { BuiltFunction } from '../src/function.ts';
 import { auditPlan, holdsOf, type Refusal } from '../src/plan-refusal.ts';
-import type { PlannedFunction, PlanUnit } from '../src/plan.ts';
-import { functionsOf, type SplitAccount } from '../src/split.ts';
+import type { PlannedFunction } from '../src/plan.ts';
+import { baseWeight, functionsOf, type SplitAccount, type SplitInput } from '../src/split.ts';
 
 /** What the errors that refuse an application for its size say there is in it to act on. */
 
@@ -36,46 +37,63 @@ interface Application {
   readonly modules?: FunctionModule[];
   /** The digests of the static files among them. */
   readonly statics?: readonly string[];
+  /** The names of those that are there for the files of packages. */
+  readonly ofPackages?: readonly string[];
   /** What the hook, the middleware and each error page need, in that order. */
   readonly parts?: readonly (readonly [part: string, pieces: readonly string[]])[];
   readonly kind?: RouteCode['kind'];
 }
 
+/** What each kind of piece is in the one Function: its code, or a module of its own. */
+function moduleOfPiece(piece: string, mib: number): FunctionModule {
+  const name = piece.slice(piece.indexOf(':') + 1);
+  if (piece.startsWith('c:')) return { ...moduleOf('app.cjs', mib), type: 'commonjs' };
+  if (piece.startsWith('w:')) return { ...moduleOf(name, mib), type: 'wasm' };
+  return moduleOf(piece.startsWith('b:') ? blobModuleName(name) : name, mib);
+}
+
 /** The account of an application as `planSplit` makes it. */
 function accountOf(application: Application): SplitAccount {
-  const { units, weights, modules = [], statics, parts = [], kind } = application;
+  const { weights, modules = [], statics, ofPackages, parts = [], kind } = application;
+  const pieces = Object.entries(weights);
   const items = new Map(
-    Object.entries(weights).map(([name, mib]) => [name, { bytes: mib * MIB, code: true }]),
+    pieces.map(([name, mib]) => [name, { bytes: mib * MIB, code: /^[cw]:/u.test(name) }]),
   );
-  const routed = new Set(units.flatMap(([, pieces]) => pieces));
-  const code = new Map([...items].map(([name, { bytes }]) => [name, bytes]));
-  let bytes = modules.reduce((total, { blob }) => total + blob.byteLength, 0);
-  for (const [name, weight] of code) {
-    bytes += routed.has(name) ? 0 : weight;
-  }
-  const single: Pick<BuiltFunction, 'wasm'> & { spec: Pick<BuiltFunction['spec'], 'modules'> } = {
+  const units = application.units.map(([ids, own]) => ({ ids, items: own, documents: 0 }));
+  const bodies = pieces.filter(([piece]) => piece.startsWith('b:'));
+  const single: Pick<BuiltFunction, 'packageModules' | 'wasm'> & {
+    spec: Pick<BuiltFunction['spec'], 'modules'>;
+  } = {
     wasm: [{ file: '/app/lib/codec.wasm', module: 'codec-1f.wasm' }],
-    spec: { modules },
+    packageModules: new Set(ofPackages),
+    spec: { modules: [...modules, ...pieces.map(([piece, mib]) => moduleOfPiece(piece, mib))] },
+  };
+  const input: SplitInput = {
+    routes: units.flatMap(({ ids }) => ids.map((id) => route(id, kind))),
+    shipped: bodies.map(([piece]) => {
+      const owners = units.filter((unit) => unit.items.includes(piece));
+      const routes = owners.flatMap(({ ids }) => ids);
+      return { sha256: piece.slice(2), bytes: new Uint8Array(), routes };
+    }),
+    staticDigests: new Set(statics),
+    manifests: [],
+    single: single as BuiltFunction,
+    every: new Set(),
+    base: [],
+    projectDir: '/app',
+    distDir: '/app/.next',
+    budget: { maxBytes: 40 * MIB, maxCodeBytes: 20 * MIB, onlyOverLimit: true },
+    limitBytes: 64 * MIB,
   };
   return {
-    input: {
-      routes: units.flatMap(([ids]) => ids.map((id) => route(id, kind))),
-      shipped: [],
-      staticDigests: new Set(statics),
-      manifests: [],
-      single: single as BuiltFunction,
-      every: new Set(),
-      base: [],
-      projectDir: '/app',
-      distDir: '/app/.next',
-      budget: { maxBytes: 40 * MIB, maxCodeBytes: 20 * MIB, onlyOverLimit: true },
-      limitBytes: 64 * MIB,
-    },
-    units: units.map(([ids, pieces]): PlanUnit => ({ ids, items: pieces, documents: 0 })),
+    input,
+    units,
     items,
-    base: { bytes, codeBytes: bytes },
-    baseParts: new Map(parts.map(([part, pieces]) => [part, new Set(pieces)])),
-    code,
+    base: baseWeight(input, units, items),
+    baseParts: new Map(parts.map(([part, own]) => [part, new Set(own)])),
+    code: new Map(
+      [...items].filter(([, { code }]) => code).map(([name, { bytes }]) => [name, bytes]),
+    ),
   };
 }
 
@@ -258,6 +276,58 @@ describe('a plan that no Worker would take', () => {
     expect(String(refusalOf({ ...application, weights: heavier }, true))).toContain(
       'it comes to about 74.0 MiB',
     );
+  });
+
+  it('is refused by nothing of the pages that may be left out, of which it does not speak', () => {
+    const said = String(
+      refusalOf(
+        {
+          units: [[['/a'], ['c:/app/a.js', 'b:1']]],
+          weights: { ...FRAMEWORK, 'c:/app/a.js': 1, 'c:/app/lib/tracing.js': 70, 'b:1': 40 },
+        },
+        true,
+      ),
+    ).split('\n');
+
+    expect(said.slice(1, -1)).toStrictEqual([
+      `About 74.0 MiB ${IN_EVERY} The largest files:`,
+      '  lib/tracing.js: 70.0 MiB',
+      '  next/server.js: 3.0 MiB',
+      '  middleware.js: 1.0 MiB',
+    ]);
+  });
+
+  it('is not refused for the files of packages, which a Function is made without', () => {
+    const words = 'node_modules/words/words.dat';
+    const units: Units = [
+      [['/a'], ['c:/app/a.js']],
+      [['/b'], ['c:/app/b.js', `f:${words}`]],
+    ];
+    const weights = { ...FRAMEWORK, 'c:/app/a.js': 1, 'c:/app/b.js': 10, [`f:${words}`]: 60 };
+    const heavier = { ...weights, 'c:/app/b.js': 70 };
+    const ofPackages = [words];
+
+    expect(String(refusalOf({ units, weights }))).toContain('it comes to about 74.0 MiB');
+    expect(refusalOf({ units, weights, ofPackages })).toBeUndefined();
+    expect(String(refusalOf({ units, weights: heavier, ofPackages }))).toMatch(
+      /it comes to about 74\.0 MiB, .*\nIt needs about 70\.0 MiB by itself\. The largest files:\n {2}b\.js: 70\.0 MiB\nAbout/u,
+    );
+  });
+
+  it('is not refused for those every Function has, and speaks of none of them', () => {
+    const words = 'node_modules/words/words.dat';
+    const units: Units = [[['/a'], ['c:/app/a.js']]];
+    const weights = { ...FRAMEWORK, 'c:/app/a.js': 1, [`f:${words}`]: 70 };
+    const heavier = { ...weights, 'c:/app/lib/tracing.js': 70 };
+    const ofPackages = [words];
+
+    expect(String(refusalOf({ units, weights }))).toContain('About 74.0 MiB is in every Worker');
+    expect(refusalOf({ units, weights, ofPackages })).toBeUndefined();
+
+    const said = String(refusalOf({ units, weights: heavier, ofPackages }));
+
+    expect(said).toContain('About 74.0 MiB is in every Worker');
+    expect(said).not.toContain('words.dat');
   });
 });
 

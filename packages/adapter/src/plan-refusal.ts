@@ -4,7 +4,7 @@ import { blobModuleName } from './blobs.ts';
 import { AuditError, displayPath, HOW_TO_FIT, MAX_FUNCTION_BYTES, mib } from './dependencies.ts';
 import { appFunctionLimit, FILLED, type PlannedFunction, type PlanUnit } from './plan.ts';
 import { codeModules } from './source-maps.ts';
-import { functionsOf, PAGES_ROUTER, type SplitAccount } from './split.ts';
+import { baseWeight, functionsOf, PAGES_ROUTER, type SplitAccount } from './split.ts';
 
 /**
  * What keeps an application from fitting in Workers however its routes are split: said before the
@@ -149,15 +149,16 @@ function filesOf(units: readonly PlanUnit[], account: SplitAccount): string[] {
   return listed([...parts.values()], MOST.files);
 }
 
+/** The module a piece is, where it is one by itself rather than part of the code (`piecesOf`). */
+function moduleOf(piece: string): string {
+  const name = piece.slice(piece.indexOf(':') + 1);
+  return piece.startsWith('b:') ? blobModuleName(name) : name;
+}
+
 /** Everything a route is not credited with: the files in the code, then the other modules. */
 function filesOfBase({ input, units, code }: SplitAccount): string[] {
   const routed = new Set(units.flatMap((unit) => unit.items));
-  const modules = new Set(
-    [...routed].map((piece) => {
-      const name = piece.slice(piece.indexOf(':') + 1);
-      return piece.startsWith('b:') ? blobModuleName(name) : name;
-    }),
-  );
+  const modules = new Set([...routed].map((piece) => moduleOf(piece)));
   const { app, edge } = codeModules(PRIMARY_FUNCTION);
   const others = input.single.spec.modules.filter(
     ({ name }) => name !== app && name !== edge && !modules.has(name),
@@ -216,13 +217,22 @@ function sayBase(account: SplitAccount): string[] {
   return [`${all}${needed} The largest files:`, ...files];
 }
 
-/** The account of a build without its prerendered pages, which may be left out of its Functions. */
-function withoutPages(account: SplitAccount): SplitAccount {
+/**
+ * The account of a build without all that its Functions can be made without: the files of their
+ * packages (`withRoom`), and its prerendered pages where those may be left out (`pagesMayGo`).
+ */
+function lightestOf(account: SplitAccount, pagesMayGo: boolean): SplitAccount {
+  const { single, shipped, staticDigests } = account.input;
+  const pages = pagesMayGo ? shipped.filter(({ sha256 }) => !staticDigests.has(sha256)) : [];
+  const gone = new Set(single.packageModules);
+  for (const { sha256 } of pages) gone.add(blobModuleName(sha256));
+  const modules = single.spec.modules.filter(({ name }) => !gone.has(name));
+  const input = { ...account.input, single: { ...single, spec: { ...single.spec, modules } } };
   const units = account.units.map((unit) => {
-    const items = unit.items.filter((piece) => !piece.startsWith('b:'));
+    const items = unit.items.filter((piece) => !gone.has(moduleOf(piece)));
     return { ...unit, items };
   });
-  return { ...account, units };
+  return { ...account, input, units, base: baseWeight(input, units, account.items) };
 }
 
 /** Every unit with what it weighs beside what every Function carries, the heaviest first. */
@@ -303,8 +313,9 @@ function tooMany(account: SplitAccount): string[] {
  * build would replace with one that has none: before the Functions of the plan are built.
  *
  * Only where the plan is sure (`past`). A Function it expects a little past the limit is built, and
- * the audit goes by what it then weighs. And where prerendered pages may still be left out
- * (`pagesMayGo`, `withinTheLimit`), only what is past the limit without a single one of them.
+ * the audit goes by what it then weighs. And only what is past the limit without anything it could
+ * be made without (`lightestOf`): prerendered pages may still be left out (`pagesMayGo`,
+ * `withinTheLimit`), and the files its packages read are where nothing else helps.
  */
 export function auditPlan(
   functions: readonly PlannedFunction[],
@@ -314,10 +325,10 @@ export function auditPlan(
   if (functions.every((each) => !past(each.bytes))) {
     return undefined;
   }
-  const lightest = pagesMayGo ? withoutPages(account) : account;
+  const lightest = lightestOf(account, pagesMayGo);
   let reason = tooLarge(lightest);
   if (reason === undefined) {
-    const planned = pagesMayGo ? functionsOf(lightest) : functions;
+    const planned = functionsOf(lightest);
     const [least] = planned
       .filter((each) => past(each.bytes))
       .toSorted((a, b) => a.bytes - b.bytes);

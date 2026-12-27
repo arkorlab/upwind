@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { environmentOptions } from '../src/environment-options.ts';
+import { buildSplitBudget } from '../src/function-options.ts';
 import { createAdapter } from '../src/index.ts';
 import type { ProjectSplit } from '../src/project-config.ts';
-import { buildSplitBudget } from '../src/split-budget.ts';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -54,6 +54,13 @@ describe("the default export's options", () => {
     vi.stubEnv('UPWIND_BUILD_SPLIT_BY_SIZE', '');
 
     expect(environmentOptions().functions).toStrictEqual({ splitRouting: true });
+  });
+
+  it('leave no Function to a Node Container on a CLI, which deploys none', () => {
+    vi.stubEnv('UPWIND_BUILD_NODE_CONTAINERS', '0');
+    vi.stubEnv('UPWIND_CACHE_HOST_MODULE', '');
+
+    expect(environmentOptions()).toStrictEqual({ functions: { nodeContainers: false } });
   });
 
   it('are the cache host a deploy names, and what it leaves out of a Function beside it', () => {

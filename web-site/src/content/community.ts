@@ -32,7 +32,7 @@ export const PEOPLE = [
     numbers: [790],
     did: {
       en: 'Fixed the 404 on files with an @ in their name, such as `icon@2x.png`.',
-      ja: '`icon@2x.png` のように、名前に@が入ったファイルが404になる不具合を直しました。',
+      ja: '`icon@2x.png` のように、名前に @ が入ったファイルが 404 になる不具合を直しました。',
     },
   },
   {
@@ -42,7 +42,7 @@ export const PEOPLE = [
     numbers: [775],
     did: {
       en: 'Made `upwind migrate` read pnpm settings that hold comments or were saved on Windows.',
-      ja: 'コメントやWindowsの改行が入ったpnpmの設定も、読めるようにしました。',
+      ja: 'コメントや Windows の改行が入った pnpm の設定も、読めるようにしました。',
     },
   },
   {
@@ -52,7 +52,7 @@ export const PEOPLE = [
     numbers: [713, 714, 743],
     did: {
       en: 'Stopped one Japanese character from doubling the memory an app’s code takes.',
-      ja: '日本語が1文字あるだけで、コードのメモリーが2倍になる問題を直しました。',
+      ja: '日本語が 1 文字あるだけで、コードのメモリが 2 倍になる問題を直しました。',
     },
   },
   {
@@ -62,7 +62,7 @@ export const PEOPLE = [
     numbers: [753],
     did: {
       en: 'Made the dev server notice new dependencies in more pnpm workspaces.',
-      ja: 'pnpmのワークスペースで、依存関係の更新を見逃す不具合を直しました。',
+      ja: 'pnpm のワークスペースで、依存関係の更新を見逃す不具合を直しました。',
     },
   },
   {
@@ -82,7 +82,7 @@ export const PEOPLE = [
     numbers: [759],
     did: {
       en: 'Made packages that import `node:process` build with Turbopack.',
-      ja: '`node:process` を使うパッケージで、Turbopackのビルドが止まる不具合を直しました。',
+      ja: '`node:process` を使うパッケージで、Turbopack のビルドが止まる不具合を直しました。',
     },
   },
   {
@@ -92,7 +92,7 @@ export const PEOPLE = [
     numbers: [785],
     did: {
       en: 'Found why builds failed on Windows, and fixed it.',
-      ja: 'Windowsでビルドが失敗する原因を、見つけて直しました。',
+      ja: 'Windows でビルドが失敗する原因を、見つけて直しました。',
     },
   },
   {
@@ -102,7 +102,7 @@ export const PEOPLE = [
     numbers: [761, 765],
     did: {
       en: 'Fixed a test that failed by chance, 13 times in 1,000 runs.',
-      ja: '1,000回に13回だけ失敗するテストを直しました。',
+      ja: '1,000 回に 13 回だけ失敗するテストを直しました。',
     },
   },
   {
@@ -122,7 +122,7 @@ export const PEOPLE = [
     numbers: [757, 756, 758],
     did: {
       en: 'Gave 33 more kinds of file, from audio to ZIP, their right media type.',
-      ja: '音声やZIPなど33種類のファイルに、正しいメディアタイプを付けました。',
+      ja: '音声や ZIP など 33 種類のファイルに、正しいメディアタイプを付けました。',
     },
   },
   {
@@ -142,7 +142,7 @@ export const PEOPLE = [
     numbers: [687],
     did: {
       en: 'Made the build read file paths as Windows writes them.',
-      ja: 'Windowsのファイルパスで、ビルドが止まる不具合を直しました。',
+      ja: 'Windows のファイルパスで、ビルドが止まる不具合を直しました。',
     },
   },
   {
@@ -152,7 +152,7 @@ export const PEOPLE = [
     numbers: [629, 631, 778, 903],
     did: {
       en: 'Measured a production app, and found the one line that halves the memory of its code.',
-      ja: '本番のアプリを測り、コードのメモリーを半分にする1行を見つけました。',
+      ja: '本番のアプリを測り、コードのメモリを半分にする 1 行を見つけました。',
     },
   },
   {
@@ -162,7 +162,7 @@ export const PEOPLE = [
     numbers: [686],
     did: {
       en: 'Traced why builds stopped on Windows, down to the function.',
-      ja: 'Windowsでビルドが止まる原因を、関数まで突き止めて報告しました。',
+      ja: 'Windows でビルドが止まる原因を、関数まで突き止めて報告しました。',
     },
   },
 ] as const satisfies readonly Person[];
@@ -173,7 +173,7 @@ export const PEOPLE = [
  * it, and it is counted again as a whole or left as it is.
  */
 export const REVIEWS = {
-  asOf: { en: 'December 2026', ja: '2026年12月' },
+  asOf: { en: 'December 2026', ja: '2026 年 12 月' },
   merged: 25,
   withinTwoDays: 18,
   /** Lines changed in the smallest of them, #756. */
@@ -262,17 +262,17 @@ export const COMMUNITY_COPY: Readonly<Record<Locale, CommunityCopy>> = {
     meta: {
       title: 'コミュニティ · Upwind',
       description:
-        'プルリクエストや不具合の報告でUpwindをつくっている人たちを紹介します。GitHubとDiscordから、誰でも参加できます。',
-      imageAlt: 'Upwindをつくる人たちの、GitHubのアイコン',
+        'プルリクエストや不具合の報告で Upwind をつくっている人たちを紹介します。GitHub と Discord から、誰でも参加できます。',
+      imageAlt: 'Upwind をつくる人たちの、GitHub のアイコン',
     },
     label: 'コミュニティ',
-    title: ['Upwindを', 'つくる人たち'],
-    lead: '{count}人が、コードを書いたり不具合を見つけたりしてくれました。',
-    discord: 'Discordに参加する',
-    star: 'GitHubでスターを付ける',
+    title: ['Upwind を', 'つくる人たち'],
+    lead: '{count} 人が、コードを書いたり不具合を見つけたりしてくれました。',
+    discord: 'Discord に参加する',
+    star: 'GitHub でスターをつける',
     sent: {
-      pulls: { one: 'プルリクエスト #{n}', many: 'プルリクエスト {n}件' },
-      issues: { one: '不具合の報告 #{n}', many: '不具合の報告 {n}件' },
+      pulls: { one: 'プルリクエスト #{n}', many: 'プルリクエスト {n} 件' },
+      issues: { one: '不具合の報告 #{n}', many: '不具合の報告 {n} 件' },
     },
     next: {
       name: 'あなた',
@@ -282,17 +282,17 @@ export const COMMUNITY_COPY: Readonly<Record<Locale, CommunityCopy>> = {
     github: {
       body: '不具合の報告と、コードの修正を受け付けています。',
       reviews: [
-        '{asOf}までに{merged}件のプルリクエストがマージされ、そのうち{quick}件は2日以内でした。',
-        'いちばん小さい変更は{lines}行です。',
+        '{asOf}までに {merged} 件のプルリクエストがマージされ、そのうち {quick} 件は 2 日以内でした。',
+        'いちばん小さい変更は {lines} 行です。',
       ],
       report: '不具合を報告する',
       contribute: '修正の送り方を読む',
-      star: 'スターを付ける',
+      star: 'スターをつける',
     },
     chat: {
-      body: '使い方を質問したり、つくったアプリを見せたりできます。Upwindを開発しているArkorのサーバーです。',
+      body: '使い方を質問したり、つくったアプリを見せたりできます。Upwind を開発している Arkor のサーバーです。',
     },
     listed:
-      '名前とアイコンは、GitHubで公開されているものをそのまま載せています。載せてほしくない方は、{github}か{discord}で気軽に声をかけてください。',
+      '名前とアイコンは、GitHub で公開されているものをそのまま載せています。載せてほしくない方は、{github} か {discord} で気軽に声をかけてください。',
   },
 };

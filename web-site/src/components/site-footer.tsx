@@ -48,7 +48,9 @@ export async function SiteFooter({
     >
       <nav
         aria-label={copy.footer.docs}
-        className="grid grid-cols-2 gap-x-8 gap-y-10 wide:grid-cols-4"
+        // A phone's column was a letter too narrow for the longest Japanese names, which left that letter
+        // on a line of its own: each is set to its own width, and what still does not fit is halved.
+        className="grid grid-cols-2 gap-x-4 gap-y-10 text-balance [word-break:normal] sm:gap-x-8 wide:grid-cols-4 [&:lang(ja)]:[font-feature-settings:'palt']"
       >
         {groups.map(({ id, pages }) => (
           <div key={id}>

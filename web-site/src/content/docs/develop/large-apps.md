@@ -37,6 +37,8 @@ The app is always built as one Function first, exactly as it would be otherwise,
 | Over, whichever pages are left out                                                 | Several Functions, each with some of the routes.                                      |
 | Over, and one route, or what every Function carries, is over the limit by itself   | Nothing: the build fails and says [what is in the way](#when-an-app-cannot-be-split). |
 
+The [files your packages read](/docs/develop/npm-packages#files-a-package-reads), such as a dictionary, count as well. They are left out last, where a split makes no room for them.
+
 A build that splits says why, how many Functions it makes, and what each came to:
 
 ```text nocopy
