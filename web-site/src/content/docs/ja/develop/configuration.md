@@ -61,7 +61,8 @@ Node.js が組み込みの型除去機能でファイルを直接評価します
 - **デフォルトエクスポートが必要です。** ない場合は `expected a default export` でビルドが失敗します。
 - **デフォルトエクスポートには引数なしの関数も使えます。** 同期関数でも `async` 関数でも、戻り値が設定になります。例外を投げると、このファイルのエラーとしてビルドが失敗します。
 - **`package.json` に `"type": "module"` がないプロジェクト**（`create-upwind` で作ったアプリも該当）では、Node.js はファイルを読むときに `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified and it doesn't parse as CommonJS.` と表示し、ES モジュールとして読み直します。この警告は無視できます。:badge[次のリリース]{tone="next"} Upwind が最初から ES モジュールとして読むので、警告は表示されません。
-- **ビルド時に実行され**、`upwind deploy` が設定を読むときにも実行されます。デプロイ時は、[Cloudflare の認証情報を環境変数から取り除いた](/docs/deploy/cloudflare#what-happens-to-your-credentials)後に実行します。
+- **ビルド時に実行され**、`upwind deploy` が設定を読むときにも実行されます。デプロイ時は、[Cloudflare の認証情報を環境変数から取り除いた](/docs/deploy/cloudflare#what-happens-to-your-credentials)後に実行します。:badge[次のリリース]{tone="next"} `upwind dev` も、[設定ファイルに書いたストア](/docs/storage/overview#two-databases-in-one-project)をバインドするために実行します。
+- **`deploy` で使う環境変数は、シェルか CI で設定してください。** `deploy` の設定は、Next.js が `.env` ファイルを読み込む前に読まれます。
 
 ```ts title="upwind.config.ts"
 // 通常のオブジェクト。Upwind からのインポートは不要

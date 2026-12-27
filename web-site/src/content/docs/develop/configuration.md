@@ -61,7 +61,8 @@ Node.js evaluates the file itself, with its built-in type stripping. There is no
 - **A default export is required.** Without one the build fails with `expected a default export`.
 - **The default export may be a function** of no arguments, synchronous or `async`. Its return value is the configuration. Whatever it throws fails the build, named as this file's failure.
 - **In a project whose `package.json` has no `"type": "module"`** (a `create-upwind` app has none), Node.js prints `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified and it doesn't parse as CommonJS.` when it reads the file, then reads it as an ES module. The warning is harmless. :badge[Next release]{tone="next"} Upwind reads the file as an ES module from the start, and nothing is printed.
-- **It runs at build time**, and again when `upwind deploy` reads its settings, after the deploy has [taken the Cloudflare credentials out of the environment](/docs/deploy/cloudflare#what-happens-to-your-credentials).
+- **It runs at build time**, and again when `upwind deploy` reads its settings, after the deploy has [taken the Cloudflare credentials out of the environment](/docs/deploy/cloudflare#what-happens-to-your-credentials). :badge[Next release]{tone="next"} `upwind dev` runs it too, for [the stores it names](/docs/storage/overview#two-databases-in-one-project).
+- **Set the variables that `deploy` uses in your shell or CI.** Its settings are read before Next.js loads your `.env` files.
 
 ```ts title="upwind.config.ts"
 // A plain object: no import from Upwind is needed.
