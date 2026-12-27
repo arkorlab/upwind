@@ -10,7 +10,7 @@ import {
   type TagDeltaEntry,
 } from '@stayingupwind/host/cache';
 import { env } from 'cloudflare:workers';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   condemnationOf,
@@ -34,9 +34,14 @@ import { standaloneHost } from '../src/standalone/host.ts';
  *
  * Run inside workerd, since the Cache API is what is under test. Each test keeps its copies in a
  * cache of its own, and a runtime made afresh stands for another isolate of the data center.
+ *
+ * Time stands still but where a test moves it. A look waits 50 ms for the Cache API, and an isolate
+ * keeps an answer that came within a second: on a busy machine both went by before the Cache API had
+ * answered, and the isolate had learned nothing ("expected undefined to be 5").
  */
 
 const SECOND = 1000;
+const NOW = 1_790_000_000_000;
 /**
  * How many scopes, each with every tag invalidated, fill what an isolate holds of invalidations (a
  * MiB, at 64 bytes a scope): one more forgets the oldest.
@@ -96,21 +101,32 @@ function tagged(value: string, revision: number, hardExpireAt: number | null): T
 interface Authority {
   readonly source: ScopeSignalSource;
   readonly asked: () => number;
+  /**
+   * Settles once it has been asked so many times. `vi.waitFor` would move the time that stands still,
+   * by 50 ms for each time it looks.
+   */
+  readonly askedTimes: (times: number) => Promise<void>;
 }
 
 /** The authority, answering `signals` for every question, each held until `gate` resolves. */
 function authority(
   signals: () => ScopeSignals,
   gate: Promise<unknown> = Promise.resolve(),
-  onAsked?: () => void,
 ): Authority {
   let asked = 0;
+  const waiting: { readonly times: number; readonly resolve: () => void }[] = [];
   return {
     asked: () => asked,
+    askedTimes: (times) => {
+      return new Promise((resolve) => {
+        if (asked >= times) resolve();
+        else waiting.push({ times, resolve });
+      });
+    },
     source: {
       scopeSignals: async () => {
         asked += 1;
-        onAsked?.();
+        for (const { times, resolve } of waiting) if (asked >= times) resolve();
         await gate;
         return signals();
       },
@@ -176,11 +192,19 @@ function loaded(pack: DecodedGenerationPack) {
   return { kind: 'generation', pack, source: 'kv', readBytes: 1, lookupMs: 0 } as const;
 }
 
+function holdTime(): void {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+}
+
+function restore(): void {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+}
+
 describe('where a scope stands, as the edge comes to know it', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
+  beforeEach(holdTime);
+
+  afterEach(restore);
 
   it('is asked of the authority, taken in, and kept for the data center’s other isolates', async () => {
     const scopeId = scopeOfItsOwn();
@@ -217,7 +241,6 @@ describe('where a scope stands, as the edge comes to know it', () => {
     { name: 'lone high surrogate', scopeId: '\u{D800}' },
     { name: 'lone low surrogate', scopeId: '\u{DC00}' },
   ])('shares a standalone signal copy for $name', async ({ scopeId }) => {
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     const answered = authority(() => ({ ...UNMOVED, revision: 5 }));
     const site = { ...env, CACHE_SIGNALS: answered.source };
     const host = standaloneHost(site);
@@ -251,8 +274,6 @@ describe('where a scope stands, as the edge comes to know it', () => {
     { name: 'surrogate and escaped text', askingScope: '\u{D800}', keptScope: String.raw`\ud800` },
     { name: 'surrogate and tilde text', askingScope: '\u{D800}', keptScope: String.raw`~\ud800` },
   ])('keeps separate claim and copy keys for $name', async ({ askingScope, keptScope }) => {
-    // This proves key ownership, independently of a busy runner exhausting the real copy deadline.
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
     const cache = `signals-${crypto.randomUUID()}`;
     const kept = authority(() => ({ ...UNMOVED, revision: 9 }));
     const keptHost = hostOf(cache, kept.source);
@@ -261,20 +282,12 @@ describe('where a scope stands, as the edge comes to know it', () => {
     await Promise.all(seeded);
 
     const gate = Promise.withResolvers<true>();
-    const entered = Promise.withResolvers<true>();
-    const asking = authority(
-      () => ({ ...UNMOVED, revision: 5 }),
-      gate.promise,
-      () => {
-        entered.resolve(true);
-      },
-    );
+    const asking = authority(() => ({ ...UNMOVED, revision: 5 }), gate.promise);
     const askingHost = hostOf(cache, asking.source);
     const pending: Promise<unknown>[] = [];
     try {
       await look(runtimeOf(), askingHost, askingScope, pending);
-      // A source-entry handshake does not auto-advance the fake 50ms deadline as vi.waitFor does.
-      await entered.promise;
+      await asking.askedTimes(1);
 
       expect(asking.asked()).toBe(1);
 
@@ -417,9 +430,7 @@ describe('where a scope stands, as the edge comes to know it', () => {
     const host = hostOf(cache, answered.source);
     const firstBehind: Promise<unknown>[] = [];
     await look(runtimeOf(), host, scopeId, firstBehind);
-    await vi.waitFor(() => {
-      expect(answered.asked()).toBe(1);
-    });
+    await answered.askedTimes(1);
     const other = runtimeOf();
     const leftBehind: Promise<unknown>[] = [];
     await look(other, host, scopeId, leftBehind);
@@ -429,9 +440,10 @@ describe('where a scope stands, as the edge comes to know it', () => {
     const askedBehind: Promise<unknown>[] = [];
     await look(other, host, scopeId, askedBehind);
 
-    await vi.waitFor(() => {
-      expect(answered.asked()).toBe(2);
-    });
+    await answered.askedTimes(2);
+
+    expect(answered.asked()).toBe(2);
+
     never.resolve(true);
     await Promise.all(firstBehind);
     await Promise.all(askedBehind);
@@ -462,8 +474,6 @@ describe('where a scope stands, as the edge comes to know it', () => {
   });
 
   it('is asked again behind the request once a copy nothing purges is a moment old', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const answered = authority(() => {
@@ -479,7 +489,7 @@ describe('where a scope stands, as the edge comes to know it', () => {
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId, behind);
     await Promise.all(behind);
 
-    vi.setSystemTime(1_790_000_000_000 + 2 * SECOND);
+    vi.setSystemTime(NOW + 2 * SECOND);
     const later: Promise<unknown>[] = [];
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId, later);
     await Promise.all(later);
@@ -492,8 +502,6 @@ describe('where a scope stands, as the edge comes to know it', () => {
    * does, is made up for within the minute rather than the copy's hour.
    */
   it('is asked again behind the request once a copy the host purges is a minute old', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const answered = authority(() => UNMOVED);
@@ -501,12 +509,12 @@ describe('where a scope stands, as the edge comes to know it', () => {
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId, behind);
     await Promise.all(behind);
 
-    vi.setSystemTime(1_790_000_000_000 + 59 * SECOND);
+    vi.setSystemTime(NOW + 59 * SECOND);
     const early: Promise<unknown>[] = [];
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId, early);
     await Promise.all(early);
     const beforeTheMinute = answered.asked();
-    vi.setSystemTime(1_790_000_000_000 + 60 * SECOND);
+    vi.setSystemTime(NOW + 60 * SECOND);
     const late: Promise<unknown>[] = [];
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId, late);
     await Promise.all(late);
@@ -531,19 +539,19 @@ describe('where a scope stands, as the edge comes to know it', () => {
     });
     const answered = authority(() => UNMOVED, never);
     const host = hostOf(`signals-${crypto.randomUUID()}`, answered.source);
-    const looking = look(runtimeOf(), host, scopeOfItsOwn());
     const timedOut = Symbol('timed out');
 
-    const looked = await Promise.race([
-      looking,
+    const looked = Promise.race([
+      look(runtimeOf(), host, scopeOfItsOwn()),
       new Promise<typeof timedOut>((resolve) => {
         setTimeout(() => {
           resolve(timedOut);
         }, SECOND);
       }),
     ]);
+    await vi.advanceTimersByTimeAsync(SECOND);
 
-    expect(looked).toBeUndefined();
+    await expect(looked).resolves.toBeUndefined();
   });
 
   it('takes away again a copy whose write ended too late for the second purge to reach it', async () => {
@@ -567,6 +575,7 @@ describe('where a scope stands, as the edge comes to know it', () => {
     const behind: Promise<unknown>[] = [];
 
     await look(runtimeOf(), host, scopeId, behind);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
     await Promise.all(behind);
 
     expect(deleted).toStrictEqual([`https://cache.test.invalid/scope-signals/${scopeId}`]);
@@ -594,7 +603,9 @@ describe('where a scope stands, as the edge comes to know it', () => {
     const host = hostOf(`signals-${crypto.randomUUID()}`, answered.source);
     const behind: Promise<unknown>[] = [];
 
-    await look(runtimeOf(), host, scopeId, behind);
+    const looking = look(runtimeOf(), host, scopeId, behind);
+    await vi.advanceTimersByTimeAsync(2 * SECOND);
+    await looking;
     await Promise.all(behind);
 
     expect(answered.asked()).toBe(1);
@@ -602,8 +613,6 @@ describe('where a scope stands, as the edge comes to know it', () => {
   });
 
   it('is not taken back by an answer that comes back after a later one was kept', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const late = Promise.withResolvers<true>();
@@ -614,10 +623,8 @@ describe('where a scope stands, as the edge comes to know it', () => {
 
     // One isolate's question is out past its claim; another's is answered, and kept, meanwhile.
     await look(runtimeOf(), hostOf(cache, slow.source), scopeId, lateBehind);
-    await vi.waitFor(() => {
-      expect(slow.asked()).toBe(1);
-    });
-    vi.setSystemTime(1_790_000_000_000 + 2 * SECOND);
+    await slow.askedTimes(1);
+    vi.setSystemTime(NOW + 2 * SECOND);
     await look(runtimeOf(), hostOf(cache, fast.source), scopeId, fastBehind);
     await Promise.all(fastBehind);
     late.resolve(true);
@@ -635,9 +642,7 @@ describe('where a scope stands, as the edge comes to know it', () => {
     const answered = authority(() => ({ ...UNMOVED, revision: 5 }), gate.promise);
     const firstBehind: Promise<unknown>[] = [];
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId, firstBehind);
-    await vi.waitFor(() => {
-      expect(answered.asked()).toBe(1);
-    });
+    await answered.askedTimes(1);
 
     // The question is out: the data center's other isolates find no copy, and the claim.
     const othersBehind: Promise<unknown>[] = [];
@@ -673,12 +678,11 @@ describe('where a scope stands, as the edge comes to know it', () => {
       await Promise.all(
         Array.from({ length: 8 }, () => look({ ...isolate }, host, scopeId, behind)),
       );
-      await vi.waitFor(() => {
-        expect(answered.asked()).toBe(1);
-      });
+      await answered.askedTimes(1);
 
       // Every request returned while the authority still had no answer, whose I/O remains
       // owned by the request that asked and is kept alive by that request's waitUntil.
+      expect(answered.asked()).toBe(1);
       expect(isolate.memory.scopes.get(scopeId)).toBeUndefined();
       expect(behind).toHaveLength(1);
     } finally {
@@ -709,14 +713,14 @@ describe('where a scope stands, as the edge comes to know it', () => {
         look({ ...isolate }, hostOf(cache, first.source), scopeOfItsOwn(), behind),
         look({ ...isolate }, hostOf(cache, other.source), scopeId, behind),
       ]);
-      await vi.waitFor(() => {
-        expect(first.asked()).toBe(2);
-        expect(other.asked()).toBe(1);
-      });
+      await Promise.all([first.askedTimes(2), other.askedTimes(1)]);
     } finally {
       gate.resolve(true);
       await Promise.all(behind);
     }
+
+    expect(first.asked()).toBe(2);
+    expect(other.asked()).toBe(1);
   });
 
   it('retries a failed question from the next request runtime sharing its memory', async () => {
@@ -746,23 +750,18 @@ describe('where a scope stands, as the edge comes to know it', () => {
   });
 
   it('is asked again once a question claimed has gone unanswered past its claim', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const never = Promise.withResolvers<true>();
     const answered = authority(() => UNMOVED, never.promise);
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId);
-    await vi.waitFor(() => {
-      expect(answered.asked()).toBe(1);
-    });
+    await answered.askedTimes(1);
 
-    vi.setSystemTime(1_790_000_000_000 + 2 * SECOND);
+    vi.setSystemTime(NOW + 2 * SECOND);
     await look(runtimeOf(), hostOf(cache, answered.source), scopeId);
+    await answered.askedTimes(2);
 
-    await vi.waitFor(() => {
-      expect(answered.asked()).toBe(2);
-    });
+    expect(answered.asked()).toBe(2);
   });
 
   it('is asked of nobody where the host keeps no signals', async () => {
@@ -775,6 +774,10 @@ describe('where a scope stands, as the edge comes to know it', () => {
 });
 
 describe('what the authority says moved in a scope', () => {
+  beforeEach(holdTime);
+
+  afterEach(restore);
+
   it('condemns a record an invalidation reached at once, and leaves one with a window to the Function', async () => {
     const scopeId = scopeOfItsOwn();
     const answered = authority(() => {
@@ -826,8 +829,6 @@ describe('what the authority says moved in a scope', () => {
 
   /** Memory keeps a window's revision, not its end, and nothing new comes to say it ended. */
   it('condemns at once, from its end, what a window it was told of before reached', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const ends = Date.now() + 10 * SECOND;
@@ -861,8 +862,6 @@ describe('what the authority says moved in a scope', () => {
    * Still short of room, the isolate folds what it took in into a floor, which condemns it at once.
    */
   it('condemns again what a window an isolate short of room forgot reached', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const answered = authority(() => {
@@ -883,7 +882,7 @@ describe('what the authority says moved in a scope', () => {
     }
     const forgotten = runtime.memory.invalidations.of(scopeId);
 
-    vi.setSystemTime(1_790_000_000_000 + SECOND);
+    vi.setSystemTime(NOW + SECOND);
     await look(runtime, hostOf(cache, answered.source), scopeId);
 
     expect(forgotten).toBeUndefined();
@@ -1065,9 +1064,9 @@ function hold(runtime: EdgeRuntime, pack: DecodedGenerationPack): string {
  * the same word to the Functions, a look sooner.
  */
 describe('what a response says its request invalidated with a window', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  beforeEach(holdTime);
+
+  afterEach(restore);
 
   it('leaves a record from before it to the Function, as a window the authority tells of does', async () => {
     const scopeId = scopeOfItsOwn();
@@ -1237,8 +1236,6 @@ describe('what a response says its request invalidated with a window', () => {
 
   /** Memory keeps a window's revision, not its end: the authority says when it has ended. */
   it('condemns what it reached once the authority says the window has ended', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_790_000_000_000);
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
     const ends = Date.now() + 10 * SECOND;
