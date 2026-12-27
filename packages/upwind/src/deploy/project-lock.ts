@@ -85,6 +85,7 @@ function unknownOutcome(error: unknown): boolean {
   }
   return (
     !(error instanceof CloudflareApiError) ||
+    error.unsettled ||
     error.status === 0 ||
     error.status >= SERVER_ERROR ||
     error.status < CLIENT_ERROR

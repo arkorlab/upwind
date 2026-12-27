@@ -66,6 +66,7 @@ const cut = () => {
   throw new UndeliveredError('the connection broke off after 1.2 of 3.4 MB');
 };
 const taken = () => new Response(null, { status: 204 });
+const refused = () => envelope(429);
 
 /** The account, where requests to a path fail with each of `failures` in turn, then are answered. */
 function failing(path: string, failures: readonly (() => Response)[]) {
@@ -484,8 +485,46 @@ describe('uncertain writes keep project exclusion', () => {
   });
 });
 
+const FOREVER = Array.from({ length: 1000 }, () => cut);
+
+describe('a Function that is uploaded again', () => {
+  const SCRIPT = '/accounts/account-1/workers/scripts/shop-app';
+
+  const upload = (account: Parameters<typeof withProjectLock>[0]): Promise<unknown> => {
+    return withProjectLock(account, NAMES, ({ scope: locked }) =>
+      locked.client.request('PUT', SCRIPT, { body: 'code', repeatable: true, staged: true }),
+    );
+  };
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Keep the expected warnings out of the test output.
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['the answer to one was lost', lost],
+    ['one was answered a 503', () => envelope(503)],
+  ])('keeps the lock where %s, and all after it are refused', async (_, first) => {
+    const { fake, account } = failing(SCRIPT, [first, refused, refused, refused, refused]);
+
+    await expect(upload(account)).rejects.toMatchObject({ status: 429 });
+    expect(fake.buckets.has(BUCKET)).toBe(true);
+  });
+
+  it('keeps nothing locked where it was refused, and then could not be delivered', async () => {
+    const { fake, account } = failing(SCRIPT, [refused, ...FOREVER]);
+
+    await expect(upload(account)).rejects.toBeInstanceOf(UndeliveredError);
+    expect(fake.buckets.has(BUCKET)).toBe(false);
+  });
+});
+
 describe('a write its server cannot have had all of', () => {
-  const FOREVER = Array.from({ length: 1000 }, () => cut);
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {
       // Read below.

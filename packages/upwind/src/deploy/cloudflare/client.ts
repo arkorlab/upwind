@@ -52,15 +52,22 @@ export interface ApiMessage {
 export class CloudflareApiError extends Error {
   readonly status: number;
   readonly codes: readonly number[];
+  /** Whether an attempt before the last may have been made, for all that the last was refused. */
+  readonly unsettled: boolean;
 
   constructor(
     message: string,
-    options: ErrorOptions & { readonly status: number; readonly codes: readonly number[] },
+    options: ErrorOptions & {
+      readonly status: number;
+      readonly codes: readonly number[];
+      readonly unsettled?: boolean | undefined;
+    },
   ) {
     super(message, options);
     this.name = 'CloudflareApiError';
     this.status = options.status;
     this.codes = options.codes;
+    this.unsettled = options.unsettled ?? false;
   }
 
   /** Whether Cloudflare said the thing asked about is not there. */
@@ -195,11 +202,11 @@ function describe(
 
 /**
  * What a request came to that ended with no answer: not made where Cloudflare never had all of it
- * (`UndeliveredError`), unless an attempt before that one may have been.
+ * (`UndeliveredError`), unless an attempt before that one may have been (`unsettled`).
  */
-function unanswered(what: string, error: unknown, earlier: number | undefined): Error {
+function unanswered(what: string, error: unknown, unsettled: boolean): Error {
   const why = `${what} failed: ${messageOf(error)}`;
-  return earlier === undefined && error instanceof UndeliveredError
+  return !unsettled && error instanceof UndeliveredError
     ? new UndeliveredError(why, { cause: error })
     : new CloudflareApiError(why, { cause: error, status: 0, codes: [] });
 }
@@ -251,12 +258,15 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
     return Math.round(grown * (1 + (random() * 2 - 1) * JITTER));
   }
 
-  /** The request, made again as long as Cloudflare asks and it may be. */
+  /**
+   * The request, made again as long as Cloudflare asks and it may be: its last answer, and whether an
+   * attempt before that one may have been made.
+   */
   async function exchange(
     method: string,
     path: string,
     request: RequestOptions,
-  ): Promise<Response> {
+  ): Promise<{ readonly response: Response; readonly unsettled: boolean }> {
     const url = urlOf(base, path, request.query);
     const { body, type } = bodyOf(request.body);
     const reads = method === 'GET' || method === 'HEAD';
@@ -271,33 +281,34 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
       const signal = AbortSignal.timeout(timeoutMs);
       return send(url, { method, headers, body: body ?? null, signal });
     };
-    // What the attempt before this one came to: its status, or 0 where it got no answer.
-    let earlier: number | undefined;
+    // Whether an attempt may have been made for all that is known: it got no answer, or a 5xx.
+    let unsettled = false;
     for (let attempt = 1; ; attempt += 1) {
       let response: Response;
       try {
         response = await delivered(sendOnce, patience);
       } catch (error) {
-        const failure = unanswered(`${method} ${path}`, error, earlier);
+        const failure = unanswered(`${method} ${path}`, error, unsettled);
         // One that failed on the way, or passed its deadline, is made again where it may be; one that
         // was not delivered has been already, for as long as it is worth.
         if (!repeatable || attempt >= MAX_ATTEMPTS || error instanceof UndeliveredError) {
           throw failure;
         }
-        earlier = 0;
+        unsettled = true;
         patience.again(failure.message);
         await sleep(waitBefore(attempt, undefined));
         continue;
       }
-      const again = response.status === TOO_MANY_REQUESTS || response.status >= SERVER_ERROR;
+      const failed = response.status >= SERVER_ERROR;
+      const again = failed || response.status === TOO_MANY_REQUESTS;
       if (repeatable && again && attempt < MAX_ATTEMPTS) {
         // Read and dropped: an answer left unread holds its connection.
         await response.body?.cancel();
-        earlier = response.status;
+        unsettled ||= failed;
         await sleep(waitBefore(attempt, response));
         continue;
       }
-      return response;
+      return { response, unsettled };
     }
   }
 
@@ -307,13 +318,14 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
       path: string,
       request: RequestOptions = {},
     ): Promise<Answer<T>> {
-      const response = await exchange(method, path, request);
+      const { response, unsettled } = await exchange(method, path, request);
       const envelope = await envelopeOf(response);
       const errors = envelope?.errors ?? [];
       if (!response.ok || envelope?.success !== true) {
         throw new CloudflareApiError(describe(method, path, response.status, errors), {
           status: response.status,
           codes: errors.map((error) => error.code),
+          unsettled,
         });
       }
       return { result: envelope.result as T, resultInfo: envelope.result_info };
@@ -323,7 +335,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
       path: string,
       request: RequestOptions = {},
     ): Promise<Response | undefined> {
-      const response = await exchange(method, path, request);
+      const { response, unsettled } = await exchange(method, path, request);
       // Nothing to read is an answer; nothing to write to is not, and is thrown like any refusal.
       if (response.status === NOT_FOUND && (method === 'GET' || method === 'HEAD')) {
         await response.body?.cancel();
@@ -335,6 +347,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
         throw new CloudflareApiError(describe(method, path, response.status, errors), {
           status: response.status,
           codes: errors.map((error) => error.code),
+          unsettled,
         });
       }
       return response;
