@@ -237,6 +237,10 @@ export default config;
 `/__upwind` が誰に何を返すのか、なぜ 2 か所で予約するのかを説明します。
 :::
 
+:::card{title="ビルドにかかる時間とメモリ" href="/docs/develop/build-performance"}
+エージェントが繰り返すビルドが何を再利用するか、CI でどう引き継ぐかを説明します。
+:::
+
 :::card{title="リリース状況" href="/docs/resources/release-status"}
 インストールしたバージョンでエージェントが使える機能を確認できます。
 :::

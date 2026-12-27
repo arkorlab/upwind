@@ -237,6 +237,10 @@ Everything `upwind dev` does, its flags, and how it restarts.
 What `/__upwind` answers, to whom, and why it is reserved twice.
 :::
 
+:::card{title="Build performance" href="/docs/develop/build-performance"}
+What an agent's repeated builds reuse, and how CI keeps it.
+:::
+
 :::card{title="Release status" href="/docs/resources/release-status"}
 What an agent can use with the version you installed.
 :::

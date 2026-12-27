@@ -42,6 +42,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .next/cache/turbopack
+            .next/cache/upwind
+            .next/cache/.tsbuildinfo
+          key: next-${{ runner.os }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-
       - run: pnpm build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -54,6 +62,7 @@ jobs:
 
 - **アクションはすべてコミット SHA の全文で固定**し、行末のコメントにリリース番号を記載します。`v7` などのタグは、アクションの公開者やそのアカウントを乗っ取った人が別のコードに付け替えられます。コミットならその心配はありません。例では Upwind 自体のワークフローと同じコミットを使っています。Dependabot（`package-ecosystem: github-actions`）か Renovate で更新候補を受け取り、変更内容を確認してから取り込んでください。
 - **`cache: pnpm`** で、実行をまたいで pnpm のストアをキャッシュします。`actions/setup-node` が pnpm を見つけられるように、先に `pnpm/action-setup` を実行します。
+- **`actions/cache`** で前回のビルドがコンパイルした結果を復元し、変わったものだけをコンパイルします。このジョブのように、秘密の値を渡していないジョブだけで使ってください。`.next/cache` 全体ではなく、この 3 つのパスを指定します。全体には、`fetch` が以前に受け取った応答も入っています。詳しくは[ビルドにかかる時間とメモリ](/docs/develop/build-performance#keep-it-between-ci-runs)を参照してください。
 - **`NEXT_TELEMETRY_DISABLED`** で無効になるのは Next.js のテレメトリーだけです。`upwind` も独自の[匿名の利用状況データ](/docs/reference/cli#upwind-telemetry)を CI でも送ります。無効にするには、並べて `UPWIND_TELEMETRY_DISABLED: '1'` を設定してください。
 - **`include-hidden-files: true`** が必要です。`.arkor` はドットで始まり、`actions/upload-artifact` は既定で隠しファイルを除外します。blob が欠けたバンドルは配信できません。
 - **ホストに `.next/` と `node_modules/` は不要です**。`.arkor/` に、バンドル済みの Function と、そこから配信するすべてのファイルが入っています。
@@ -306,6 +315,10 @@ jobs:
 ::::cards
 :::card{title="Cloudflare にデプロイする" href="/docs/deploy/cloudflare"}
 `upwind deploy` のすべての設定とフラグを紹介します。
+:::
+
+:::card{title="ビルドにかかる時間とメモリ" href="/docs/develop/build-performance"}
+キャッシュのステップで残すもの、除くもの、その理由を説明します。
 :::
 
 :::card{title="ビルドをプレビューする" href="/docs/deploy/preview"}

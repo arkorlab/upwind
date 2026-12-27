@@ -42,6 +42,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .next/cache/turbopack
+            .next/cache/upwind
+            .next/cache/.tsbuildinfo
+          key: next-${{ runner.os }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-
       - run: pnpm build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -54,6 +62,7 @@ jobs:
 
 - **Every action is pinned to a full commit SHA**, with its release in a trailing comment. A tag such as `v7` can be moved to other code by the action's publisher, or by anyone who compromises the publisher; a commit cannot. These are the commits Upwind's own workflows use. Let Dependabot (`package-ecosystem: github-actions`) or Renovate propose newer ones, and read what changed before you take one.
 - **`cache: pnpm`** caches pnpm's store between runs. `pnpm/action-setup` must come before `actions/setup-node` for it to find pnpm.
+- **`actions/cache`** brings back what the last build compiled, so this one compiles only what has changed. Use it in a job that is given no secrets, as this one is, and name these three paths: the whole of `.next/cache` also holds old answers of `fetch`. See [Build performance](/docs/develop/build-performance#keep-it-between-ci-runs).
 - **`NEXT_TELEMETRY_DISABLED`** turns off Next.js's telemetry only. `upwind` sends [anonymous usage data](/docs/reference/cli#upwind-telemetry) of its own, in CI too. Set `UPWIND_TELEMETRY_DISABLED: '1'` beside it to turn that off.
 - **`include-hidden-files: true`** is needed because `.arkor` starts with a dot, and `actions/upload-artifact` leaves hidden files out by default. A bundle with missing blobs cannot be served.
 - **`.next/` and `node_modules/` are not needed** by a host: `.arkor/` holds the bundled Functions and every file they serve.
@@ -306,6 +315,10 @@ For a host that takes `.arkor/` — not `upwind deploy` — keep the build-only 
 ::::cards
 :::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 Every setting and flag of `upwind deploy`.
+:::
+
+:::card{title="Build performance" href="/docs/develop/build-performance"}
+What the cache step keeps, what it leaves out, and why.
 :::
 
 :::card{title="Preview a build" href="/docs/deploy/preview"}

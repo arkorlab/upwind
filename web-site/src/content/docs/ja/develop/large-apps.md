@@ -177,6 +177,10 @@ UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
 `functions.split` の設定場所を説明します。
 :::
 
+:::card{title="ビルドにかかる時間とメモリ" href="/docs/develop/build-performance"}
+ビルドが前回から引き継ぐものと、必要な時間・CPU・メモリを説明します。
+:::
+
 :::card{title="ビルド出力" href="/docs/concepts/build-output"}
 `bundle.json`、`dependencies.json`、Function について説明します。
 :::

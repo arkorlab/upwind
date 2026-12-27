@@ -65,6 +65,7 @@ const GROUPS = [
       'develop/go-proxy',
       'develop/route-gates',
       'develop/large-apps',
+      'develop/build-performance',
       'develop/static-export',
       'develop/observability',
     ],
