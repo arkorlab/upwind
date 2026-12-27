@@ -139,11 +139,11 @@ const UNSUPPORTED_SOURCE =
  * The SDK imports it for the engine it replays a workflow on by default, and runs every workflow on
  * its QuickJS engine here instead (`WORKFLOW_VM=quickjs`, which the runtime sets): what it imported
  * is never called. workerd's own module would answer a call with `ERR_METHOD_NOT_IMPLEMENTED`; this
- * one says why. Anything else that imports `node:vm` still fails the build, which is the audit's
+ * one says why. The build still tells of anything else that imports `node:vm`, which is the audit's
  * point (`FORBIDDEN_IN_APP`): the stub is given only to what the workflow Function's server chunks
  * import, never to the application's or the middleware's Function. It has no `runInNewContext`,
- * the one name the audit refuses wherever code spells it, since the SDK calls none and the audit
- * would refuse the stub itself.
+ * the one name the audit looks for wherever code spells it, since the SDK calls none and the audit
+ * would tell of the stub itself.
  */
 export const NODE_VM_MODULE = /^(?:node:)?vm$/u;
 export const NODE_VM_SOURCE = `function unavailable(name) {

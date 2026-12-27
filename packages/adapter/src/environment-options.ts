@@ -1,4 +1,5 @@
 import {
+  UPWIND_BUILD_NODE_CONTAINERS_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_FUNCTION_LIMIT_BYTES_ENV,
@@ -7,6 +8,7 @@ import {
 } from '@stayingupwind/core/paas';
 
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
+import type { FunctionRoutingOptions } from './function-options.ts';
 import type { UnshippedPrerenderBodies } from './page-bodies.ts';
 
 const KIB = 1024;
@@ -44,7 +46,7 @@ const OVER_LIMIT = { minBytes: SMALLEST_BODY_KIB * KIB, maxBytes: READER_MAX_MIB
  * outputs left out of the Functions.
  */
 interface EnvironmentOptions {
-  readonly functions?: { readonly splitRouting: true };
+  readonly functions?: Pick<FunctionRoutingOptions, 'nodeContainers' | 'splitRouting'>;
   readonly cacheHostModule?: string;
   readonly unshippedOutputs?: 'prefetch-segments';
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies;
@@ -106,19 +108,26 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
   );
 }
 
+/** What the host can do with the Functions a build makes, where the environment says. */
+function functionRouting(): NonNullable<EnvironmentOptions['functions']> {
+  return {
+    ...(process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1' && { splitRouting: true }),
+    ...(process.env[UPWIND_BUILD_NODE_CONTAINERS_ENV] === '0' && { nodeContainers: false }),
+  };
+}
+
 /**
  * The CLI declares split routing so the default adapter can give Go and Rust handlers their own Workers
- * in a mixed app. Independently, a named cache host can serve prefetch segments and completed
- * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
- * Function over its size limit, or over the host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts
- * without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what
- * is left out and the host's limit are not read at all.
+ * in a mixed app, and that it deploys no Node Container. Independently, a named cache host can serve
+ * prefetch segments and completed page bodies from bundle storage. Its `createBundleBlobReader`
+ * handles bodies that would put a Function over its size limit, or over the host's own
+ * (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts without a reader set
+ * `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what is left out and the
+ * host's limit are not read at all.
  */
 export function environmentOptions(): EnvironmentOptions {
-  const routing: EnvironmentOptions =
-    process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1'
-      ? { functions: { splitRouting: true } }
-      : {};
+  const functions = functionRouting();
+  const routing: EnvironmentOptions = Object.keys(functions).length === 0 ? {} : { functions };
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {
     return routing;

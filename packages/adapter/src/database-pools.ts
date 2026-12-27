@@ -15,22 +15,25 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  *   `mongoose` already are by Next.js's own list, so that the bundler sees the package being
  *   imported: each chunk then names it to the runtime, and the Function bundles it
  *   (`linked-externals.ts`). So is `@redis/client`, which `redis` is made on and other packages
- *   (`@keyv/redis`) import themselves; and `sequelize`, whose pool is a package of its own that it
- *   would take into the chunks with it (`sequelize-pool`).
+ *   (`@keyv/redis`) import themselves; `sequelize`, whose pool is a package of its own that it would
+ *   take into the chunks with it (`sequelize-pool`); and what else is changed by `driver-changes.ts`.
  * - Where the Function's bundler resolves `postgres` (postgres.js), `pg`, `@neondatabase/serverless`
  *   or `@redis/client` to its entry, it resolves a module of its own instead, which hands the
  *   application the driver with its clients served per request. Of the others, the file that has the
  *   class of a pool or a client is changed as it is loaded (`driver-changes.ts`), since the rest of
  *   the package takes the class from it, and so do the packages on top: Drizzle, Kysely, TypeORM,
- *   Sequelize, Mongoose, BullMQ, `@vercel/postgres`.
+ *   Sequelize, knex, Mongoose, BullMQ, `@vercel/postgres`.
  * - postgres.js is the build it publishes for Workers (its `workerd` export, on
  *   `cloudflare:sockets`), the one Cloudflare documents for postgres.js on Workers; and the
  *   `pg-cloudflare` that `pg` loads on Workers is its `workerd` export too, where the default one
- *   is an empty module and `pg` would fail to make a socket. Only these: the `workerd` condition
- *   for every package would change what everything else resolves to.
- * - That build's polyfills in release 3 are its own but for `process`, `net` and `tls`, which the
- *   runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables from, and a
- *   socket that goes on without TLS where the server declines it and the client prefers it.
+ *   is an empty module and `pg` would fail to make a socket. Turso's client is the one it publishes
+ *   for the web, as its `workerd` export is: the one for Node.js loads a native addon as it starts,
+ *   for a database in a file, whichever database it is then given. Only these: the `workerd`
+ *   condition for every package would change what everything else resolves to.
+ * - The polyfills of that build of postgres.js 3 are its own but for `process`, `net` and `tls`,
+ *   which the runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables
+ *   from, and a socket that goes on without TLS where the server declines it and the client prefers
+ *   it.
  *
  * Only for the Cloudflare target, and only in the Function's bundle: `next build` prerenders on
  * Node.js with the drivers as they are, and a Node.js server keeps its connections across requests.
@@ -43,6 +46,7 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  */
 const DRIVER_SPECIFIERS = [
   /^(?:@neondatabase\/serverless|@redis\/client|mariadb|pg|pg-cloudflare|postgres)(?:-[0-9a-f]{16})?$/u,
+  /^@libsql\/client(?:-[0-9a-f]{16})?(?:\/node)?$/u,
   /^mariadb(?:-[0-9a-f]{16})?\/callback$/u,
   /^\.\.\/(?:lib\/index|polyfills)\.js$/u,
 ];
@@ -201,6 +205,16 @@ function postgresEntry(
   return scopedId({ driver: major === '3' ? POSTGRES : POSTGRES_WITH_TYPES, kind, file });
 }
 
+/** A package's build for Workers: what its export `subpath` gives them. */
+function workersBuild(
+  { directory, exports }: OwningPackage,
+  kind: ImportKind,
+  subpath: string,
+): string | null {
+  const target = workerdTarget(exports, kind, subpath);
+  return target === undefined ? null : path.join(directory, target);
+}
+
 /** What the Function resolves `source` to, where that is not the file `resolved` it is asked by. */
 function driverEntry(
   source: string,
@@ -209,6 +223,9 @@ function driverEntry(
   kind: ImportKind,
 ): string | null {
   switch (owner.name) {
+    case '@libsql/client': {
+      return workersBuild(owner, kind, './web');
+    }
     case '@neondatabase/serverless': {
       return source.startsWith('.') ? null : scopedId({ driver: 'neon', kind, file: resolved });
     }
@@ -231,8 +248,7 @@ function driverEntry(
         : null;
     }
     case 'pg-cloudflare': {
-      const target = workerdTarget(owner.exports, kind);
-      return target === undefined ? null : path.join(owner.directory, target);
+      return workersBuild(owner, kind, '.');
     }
     case POSTGRES: {
       return postgresEntry(owner, resolved, kind);
@@ -299,6 +315,8 @@ export interface ExternalPackagesConfig {
 /** What Next.js's own list does not leave out of the server chunks. */
 const EXTERNALIZED = [
   '@neondatabase/serverless',
+  'bluebird',
+  'es6-promise',
   'ioredis',
   'mariadb',
   'mysql2',
@@ -306,6 +324,7 @@ const EXTERNALIZED = [
   'postgres',
   'redis',
   '@redis/client',
+  'rsvp',
   'sequelize',
   'undici',
 ];
