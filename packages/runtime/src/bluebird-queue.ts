@@ -10,9 +10,6 @@ const BLUEBIRD_QUEUE = [
   'settlePromises',
 ];
 
-/** Has `drain` empty the queue once the code that is running has run. */
-type Schedule = (drain: () => void) => void;
-
 /**
  * The class of the queue in which Bluebird keeps the callbacks of all its promises, served one per
  * request.
@@ -27,6 +24,8 @@ export function scopedBluebirdQueue(RealQueue: InstanceClass): InstanceClass {
     constructor(...args: unknown[]) {
       super(...args);
       const create = (): Instance => {
+        /** Has `drain` empty the queue once the code that is running has run. */
+        type Schedule = (drain: () => void) => void;
         const queue = new RealQueue(...args);
         // The application's, which `Promise.setScheduler` may change at any time.
         const schedule: Schedule = (drain) => {

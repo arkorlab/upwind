@@ -66,9 +66,10 @@ describe.each(PIPELINES)('promises a package makes, in the %s', { timeout: 60_00
   it.each(PACKAGES)(
     'run what waits for one of %s in its own request, whichever others are served',
     async (name) => {
-      const asked = Array.from({ length: AT_ONCE }, async () => {
-        return await application.get(`/asking/${name}`);
-      });
+      const asked = Array.from(
+        { length: AT_ONCE },
+        async () => await application.get(`/asking/${name}`),
+      );
 
       await expect(Promise.all(asked)).resolves.toStrictEqual(asked.map(() => ANSWER));
     },
