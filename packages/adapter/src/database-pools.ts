@@ -25,8 +25,10 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  * - postgres.js is the build it publishes for Workers (its `workerd` export, on
  *   `cloudflare:sockets`), the one Cloudflare documents for postgres.js on Workers; and the
  *   `pg-cloudflare` that `pg` loads on Workers is its `workerd` export too, where the default one
- *   is an empty module and `pg` would fail to make a socket. Only these: the `workerd` condition
- *   for every package would change what everything else resolves to.
+ *   is an empty module and `pg` would fail to make a socket. Turso's client is the one it publishes
+ *   for the web, as its `workerd` export is: the one for Node.js loads a native addon as it starts,
+ *   for a database in a file, whichever database it is then given. Only these: the `workerd`
+ *   condition for every package would change what everything else resolves to.
  * - That build's polyfills in release 3 are its own but for `process`, `net` and `tls`, which the
  *   runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables from, and a
  *   socket that goes on without TLS where the server declines it and the client prefers it.
@@ -42,6 +44,7 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  */
 const DRIVER_SPECIFIERS = [
   /^(?:@neondatabase\/serverless|@redis\/client|mariadb|pg|pg-cloudflare|postgres)(?:-[0-9a-f]{16})?$/u,
+  /^@libsql\/client(?:-[0-9a-f]{16})?(?:\/node)?$/u,
   /^mariadb(?:-[0-9a-f]{16})?\/callback$/u,
   /^\.\.\/(?:lib\/index|polyfills)\.js$/u,
 ];
@@ -200,6 +203,16 @@ function postgresEntry(
   return scopedId({ driver: major === '3' ? POSTGRES : POSTGRES_WITH_TYPES, kind, file });
 }
 
+/** A package's build for Workers: what its export `subpath` gives them. */
+function workersBuild(
+  { directory, exports }: OwningPackage,
+  kind: ImportKind,
+  subpath: string,
+): string | null {
+  const target = workerdTarget(exports, kind, subpath);
+  return target === undefined ? null : path.join(directory, target);
+}
+
 /** What the Function resolves `source` to, where that is not the file `resolved` it is asked by. */
 function driverEntry(
   source: string,
@@ -208,6 +221,9 @@ function driverEntry(
   kind: ImportKind,
 ): string | null {
   switch (owner.name) {
+    case '@libsql/client': {
+      return workersBuild(owner, kind, './web');
+    }
     case '@neondatabase/serverless': {
       return source.startsWith('.') ? null : scopedId({ driver: 'neon', kind, file: resolved });
     }
@@ -230,8 +246,7 @@ function driverEntry(
         : null;
     }
     case 'pg-cloudflare': {
-      const target = workerdTarget(owner.exports, kind);
-      return target === undefined ? null : path.join(owner.directory, target);
+      return workersBuild(owner, kind, '.');
     }
     case POSTGRES: {
       return postgresEntry(owner, resolved, kind);

@@ -889,10 +889,11 @@ from a client of its own instead:
   `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
   request, and `pg` with a `Pool` that is. Neon's driver, which makes its `Pool` on the one of `pg`,
   is handed over with a `Pool` served by the same class.
-- **Only two packages resolve through their `workerd` export:** postgres.js to the build it
-  publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
-  and whose default export is an empty module. Adding the condition for every package would change
-  what everything else resolves to.
+- **Only three packages resolve through a `workerd` export:** postgres.js to the build it publishes
+  for Workers, on `cloudflare:sockets`; `pg-cloudflare`, which `pg` loads on Workers and whose
+  default export is an empty module; and `@libsql/client` to its `./web`, whose default loads the
+  native addon of `libsql`. Adding the condition for every package would change what everything else
+  resolves to.
 - **The Workers polyfills of postgres.js 3 are its own but three** (`postgresPolyfills`): `process`,
   whose `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`,
   …) are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on,

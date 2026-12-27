@@ -517,6 +517,37 @@ describe('databasePoolsPlugin', () => {
     expect(code).toContain('the Workers build of 4.3.0');
     expect(code).not.toContain('the Node.js build');
   });
+
+  /** The build for Node.js loads a native addon as it starts, whichever database it is given. */
+  it.each([
+    ['imported', "export { createClient } from '@libsql/client';"],
+    ['required', "exports.createClient = require('@libsql/client').createClient;"],
+    ['imported for Node.js', "export { createClient } from '@libsql/client/node';"],
+  ])("takes the build for the web of Turso's client, %s", async (_title, source) => {
+    const client = (build: string): Record<string, string> => {
+      const marker = JSON.stringify(`the build for ${build}`);
+      return {
+        [`node_modules/@libsql/client/lib-esm/${build}.js`]: `export const createClient = () => ${marker};`,
+        [`node_modules/@libsql/client/lib-cjs/${build}.js`]: `exports.createClient = () => ${marker};`,
+      };
+    };
+    const code = await bundled({
+      'entry.js': source,
+      'node_modules/@libsql/client/package.json': JSON.stringify({
+        name: '@libsql/client',
+        exports: {
+          '.': { import: './lib-esm/node.js', require: './lib-cjs/node.js' },
+          './node': { import: './lib-esm/node.js', require: './lib-cjs/node.js' },
+          './web': { import: './lib-esm/web.js', require: './lib-cjs/web.js' },
+        },
+      }),
+      ...client('node'),
+      ...client('web'),
+    });
+
+    expect(code).toContain('the build for web');
+    expect(code).not.toContain('the build for node');
+  });
 });
 
 /**
