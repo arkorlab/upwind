@@ -348,19 +348,6 @@ async function dataModules(
   );
 }
 
-/**
- * The source of one bundle, as the audit reads it; `undefined` for one longer than V8 lets a string
- * be, which is eight times what a Function may weigh.
- */
-export function sourceOf(
-  blobStore: BlobStore,
-  { modules }: Pick<CodeBundle, 'modules'>,
-): string | undefined {
-  return uncompressedBytes(modules) > constants.MAX_STRING_LENGTH
-    ? undefined
-    : modules.map(({ blob }) => blobStore.text(blob)).join('\n');
-}
-
 /** Bundle a Function's code and register its modules as blobs. */
 async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<FunctionCode> {
   const { blobStore } = input;
@@ -466,4 +453,17 @@ export async function functionCode(
   const code = input.bundled.get(key) ?? bundleCode(input, workDir);
   input.bundled.set(key, code);
   return code;
+}
+
+/**
+ * The source of one bundle, as the audit reads it; `undefined` for one longer than V8 lets a string
+ * be, which is eight times what a Function may weigh.
+ */
+export function sourceOf(
+  blobStore: BlobStore,
+  { modules }: Pick<CodeBundle, 'modules'>,
+): string | undefined {
+  return uncompressedBytes(modules) > constants.MAX_STRING_LENGTH
+    ? undefined
+    : modules.map(({ blob }) => blobStore.text(blob)).join('\n');
 }
