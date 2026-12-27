@@ -41,7 +41,7 @@ upwind destroy [directory] --yes [options]
 upwind telemetry [status | enable | disable]
 ```
 
-- **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one, except `telemetry`, which takes none. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``.
+- **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one, except `telemetry`, which takes none. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``. :badge[Next release]{tone="next"} A directory that is not there is an error too, `upwind: there is no directory at <path>`: nothing is made there, and no login is looked for. Up to 0.10.0, `upwind build` creates the directory, and the other commands report what they could not find in it, such as a build.
 - **`--`** ends the options. Everything after it is the directory, even `--help`.
 - **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>`, says which command's help to read, and exits `1`. It names the option you most likely meant, if one is close: ``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``. It does not repeat a value given to an option it does not know.
 
