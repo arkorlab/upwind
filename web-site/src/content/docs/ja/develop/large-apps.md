@@ -115,7 +115,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 - **Pages Router。** `res.revalidate()` が Pages Router のどのページもレンダリングできるように、すべて同じ Function に置きます。
 - **すべての Function に入る共通部分。** Next.js 自体のサーバー、`proxy.ts` または `middleware.ts`、`instrumentation.ts`、エラーページ（アプリ全体のレイアウト `app/layout` を含む）、`public/` にある 256 KiB 以下のファイルです。
 
-このうちどれかが単独で上限を超えると、分割しても収まらず、ビルドは失敗します。次のリリースからは、分割後の Function を作る前に失敗します。エラーには、収まらないルートの数と大きい順に 20 個までのルート名、それらに必要な大きいファイル、すべての Worker に入る共通部分が表示されます :badge[次のリリース]{tone="next"}。
+このうちどれかが単独で上限を超えると、分割しても収まらず、ビルドは失敗します。次のリリースからは、収まらないことを確かめるために最小の Function を 1 つだけ作り、残りを作る前に失敗します。エラーには、収まらないルートの数と大きい順に 20 個までのルート名、それらに必要な大きいファイル、すべての Worker に入る共通部分が表示されます :badge[次のリリース]{tone="next"}。
 
 ```text nocopy
 @stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.

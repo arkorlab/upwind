@@ -33,7 +33,7 @@ import { nextClientAssetPrefix } from './node-asset-prefix.ts';
 import type { NodeBuiltFunction } from './node-function.ts';
 import { type BodiesLeftOut, withinTheLimit } from './page-body-layout.ts';
 import type { PatchContext } from './patches/index.ts';
-import { appFunctionLimit } from './plan.ts';
+import { appFunctionLimit, type PlannedFunction } from './plan.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
 import { sameChunks } from './same-chunks.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
@@ -540,20 +540,24 @@ export async function layOutAppFunctions<
   const groups = separateWasmRoutes(context, runtimeManifest.entrypoints);
   if (groups.length > 0)
     return wasmFunctionLayout(context, runtimeManifest, budget, { ...options, groups });
-  const single = await buildAppFunction(
-    context,
-    runtimeManifestJson(runtimeManifest),
-    undefined,
-    true,
-  );
+  const whole = runtimeManifestJson(runtimeManifest);
+  const single = await buildAppFunction(context, whole, undefined, true);
   const every = everyFunction(context.ctx.config.basePath, runtimeManifest.entrypoints);
+  // Without a single prerendered page where those may still be left out: past the limit even so.
+  const lightest = context.shippedOverLimit === undefined ? context : { ...context, shipped: [] };
+  const weigh = async ({ name, ids }: Pick<PlannedFunction, 'name' | 'ids'>): Promise<number> => {
+    const routes = new Set(every);
+    for (const id of ids) routes.add(id);
+    const built = await buildAppFunction(lightest, whole, { name, routes }, true);
+    return built.dependencies.size.bytes;
+  };
   const { functions: plan, holds } = await appPlan(context, {
     single,
     every,
     budget,
     reservedFunctions: options.reservedFunctions,
     // A layout weighed with no lighter one to try after it stands against one that can be uploaded.
-    refuses: !options.weighOnly || context.shippedOverLimit !== undefined,
+    weigh: options.weighOnly && context.shippedOverLimit === undefined ? undefined : weigh,
   });
   // Held to the limit here rather than as it is made, by what knows which routes are in it and why:
   // that is what there is to act on where no layout makes it smaller.

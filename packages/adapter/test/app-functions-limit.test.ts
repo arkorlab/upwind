@@ -107,6 +107,7 @@ function functionsContext(
     Pick<
       FunctionsContext,
       | 'routes'
+      | 'modules'
       | 'shipped'
       | 'requireBundleBlobReader'
       | 'shippedOverLimit'
@@ -491,12 +492,13 @@ describe('split app Functions with large page bodies left to the limit', () => {
     await expect(built).rejects.toThrow(
       /^@stayingupwind\/adapter: \/big does not fit in a Worker\. .* it comes to about 71\.0 MiB, over the 64\.0 MiB limit/u,
     );
-    // The second plan has a Function of 71 MiB, and none of it is built.
+    // The second plan has a Function of 71 MiB, and that is all of it that is built.
     expect(weights()).toStrictEqual([
       ['app', 136 * MIB],
       ['app', 41 * MIB],
       ['app-2', 96 * MIB],
       ['app', 111 * MIB],
+      ['app-2', 71 * MIB],
     ]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('1 completed page body (25.0 MiB) left in bundle storage'),
@@ -639,6 +641,38 @@ describe('app Functions split only where one would be past the limit', () => {
   });
 });
 
+/** The package each route below imports, whatever its trace names. */
+const IMPORTED: ReadonlyMap<string, string> = new Map([
+  ['/a', 'one'],
+  ['/b', 'two'],
+]);
+
+function packageFile(name: string): string {
+  return `/project/node_modules/${name}/index.js`;
+}
+
+/** A page whose trace names those packages: that of one that imports WebAssembly names them all. */
+function tracing(id: string, packages: readonly string[]): RouteCode {
+  return {
+    ...page(id),
+    assets: Object.fromEntries(packages.map((name) => [name, packageFile(name)])),
+  };
+}
+
+/** Functions of 2 MiB of Next.js, and of 35 for each package that one of their routes imports. */
+async function withPackages(input: BuildFunctionInput): Promise<BuiltFunction> {
+  const inputs = input.entries.flatMap(({ id }) => {
+    const name = IMPORTED.get(id);
+    return name === undefined ? [] : [{ file: packageFile(name), bytes: 35 * MIB }];
+  });
+  inputs.push({ file: packageFile('next'), bytes: 2 * MIB });
+  const built = await weighed(
+    input,
+    inputs.reduce((total, { bytes }) => total + bytes, 0),
+  );
+  return { ...built, inputs };
+}
+
 /** The same where no plan would do, which the error says the reason for. */
 describe('app Functions that no split brings within the limit', () => {
   beforeEach(() => {
@@ -682,13 +716,43 @@ describe('app Functions that no split brings within the limit', () => {
       ),
       said: /adapter: 2 of the 3 routes do not fit in a Worker\. .*\n {2}\/a: 70\.0 MiB\n {2}\/b: 66\.0 MiB\nThe largest files that these routes need:\n {2}the prerendered pages of \/a: 46\.0 MiB\n/u,
     },
-  ])('are refused for $as by name, none of them built', async ({ routes, shipped, said }) => {
+  ])('are refused for $as by name, once that is weighed', async ({ routes, shipped, said }) => {
     const built = appFunctionsOf(functionsContext({ routes, shipped }), MANIFEST, AIMS);
 
     await expect(built).rejects.toBeInstanceOf(AuditError);
     await expect(built).rejects.toThrow(said);
     await expect(built).rejects.toThrow('https://upwind.surf/docs/develop/large-apps');
-    expect(builds()).toHaveLength(1);
+    expect(builds()).toHaveLength(2);
+    expect(weights().at(-1)?.[1]).toBeGreaterThan(64 * MIB);
+  });
+
+  it('are built where only the trace of a route says it needs the packages of the others', async () => {
+    vi.mocked(buildFunction).mockImplementation(withPackages);
+    const routes = [
+      tracing('/a', ['one']),
+      tracing('/b', ['two']),
+      tracing('/wasm', ['one', 'two']),
+    ];
+    const modules = routes.flatMap(({ module }) => (module === undefined ? [] : [module]));
+    const functions = await appFunctionsOf(
+      functionsContext({ routes, modules, shipped: [] }),
+      MANIFEST,
+      AIMS,
+    );
+
+    expect(sizes(functions)).toStrictEqual([
+      ['app', 2 * MIB],
+      ['app-2', 37 * MIB],
+      ['app-3', 37 * MIB],
+    ]);
+    // Of 72 MiB by its trace, and weighed for that before the others are built.
+    expect(weights().slice(0, 2)).toStrictEqual([
+      ['app', 72 * MIB],
+      ['app', 2 * MIB],
+    ]);
+    expect(functions.plan).toMatchObject({
+      functions: [{ routes: ['/wasm'], expectedMiB: 72 }, { routes: ['/a'] }, { routes: ['/b'] }],
+    });
   });
 
   it('are refused for what every Function would carry', async () => {
@@ -699,7 +763,11 @@ describe('app Functions that no split brings within the limit', () => {
     await expect(built).rejects.toThrow(
       /adapter: no split of the routes brings this application within the 64\.0 MiB limit: .*\nAbout 70\.0 MiB is in every Worker of this application/u,
     );
-    expect(builds()).toHaveLength(1);
+    // The one Function, and the lighter of the routes by itself.
+    expect(weights()).toStrictEqual([
+      ['app', 146 * MIB],
+      ['app', 85 * MIB],
+    ]);
   });
 
   it('are built where the plan is not sure, and refused for what they then weigh', async () => {

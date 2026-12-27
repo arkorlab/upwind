@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { RouteCode } from '../src/collect.ts';
 import { AuditError } from '../src/dependencies.ts';
 import type { BuiltFunction } from '../src/function.ts';
-import { auditPlan, holdsOf } from '../src/plan-refusal.ts';
+import { auditPlan, holdsOf, type Refusal } from '../src/plan-refusal.ts';
 import type { PlannedFunction, PlanUnit } from '../src/plan.ts';
 import { functionsOf, type SplitAccount } from '../src/split.ts';
 
@@ -81,13 +81,12 @@ function accountOf(application: Application): SplitAccount {
 
 /** The error a plan of that application is refused with, or `undefined`. */
 function refusalOf(application: Application, pagesMayGo = false): unknown {
+  return auditOf(application, pagesMayGo)?.error;
+}
+
+function auditOf(application: Application, pagesMayGo = false): Refusal | undefined {
   const account = accountOf(application);
-  try {
-    auditPlan(functionsOf(account), account, pagesMayGo);
-  } catch (error) {
-    return error;
-  }
-  return undefined;
+  return auditPlan(functionsOf(account), account, pagesMayGo);
 }
 
 const FRAMEWORK = { 'c:/app/node_modules/next/server.js': 3, 'c:/app/middleware.js': 1 };
@@ -259,6 +258,33 @@ describe('a plan that no Worker would take', () => {
     expect(String(refusalOf({ ...application, weights: heavier }, true))).toContain(
       'it comes to about 74.0 MiB',
     );
+  });
+});
+
+describe('the Function that settles whether a plan is refused', () => {
+  const own = { 'c:/app/a.js': 1, 'c:/app/b.js': 2, 'c:/app/large.js': 70, 'c:/app/larger.js': 80 };
+  const units: Units = [
+    [['/a'], ['c:/app/a.js']],
+    [['/b'], ['c:/app/b.js']],
+    [['/large'], ['c:/app/large.js']],
+    [['/larger'], ['c:/app/larger.js']],
+  ];
+
+  it('is the smallest of the routes too large for any, under the name the plan has for it', () => {
+    const settled = auditOf({ units, weights: { ...FRAMEWORK, ...own } })?.settledBy;
+
+    expect(settled).toStrictEqual({ name: 'app-3', ids: ['/large'] });
+  });
+
+  it('is the smallest route there is where what every Worker carries is past the limit', () => {
+    const weights = { ...FRAMEWORK, ...own, 'c:/app/lib/tracing.js': 70 };
+
+    expect(auditOf({ units, weights })?.settledBy.ids).toStrictEqual(['/a']);
+  });
+
+  it('is what the plan puts together where only the number of Workers is the matter', () => {
+    // 31 Functions of a route each, and the last of the 32 with the nine left.
+    expect(auditOf(routesOf(40, 50))?.settledBy.ids).toHaveLength(9);
   });
 });
 

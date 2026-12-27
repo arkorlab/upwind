@@ -115,7 +115,7 @@ Three things are never divided:
 - **The Pages Router.** `res.revalidate()` can render any of its pages, so they all stay in one Function.
 - **What every Function carries**: Next.js's own server, `proxy.ts` or `middleware.ts`, `instrumentation.ts`, the error pages with the root layout around them, and the files of `public/` that are 256 KiB or smaller.
 
-Where one of them is over the limit by itself, no split helps, and the build fails. From the next release, it fails before it builds the Functions of the split. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries :badge[Next release]{tone="next"}:
+Where one of them is over the limit by itself, no split helps, and the build fails. From the next release, it builds only the smallest Function that shows it, to be sure, and fails before it builds the rest. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries :badge[Next release]{tone="next"}:
 
 ```text nocopy
 @stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.

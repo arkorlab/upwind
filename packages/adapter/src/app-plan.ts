@@ -14,7 +14,8 @@ import { overBudget, planSplit, type SplitInput } from './split.ts';
  * weighed: they stay in that one, or are planned into several.
  *
  * Nothing is built twice to decide it. The one Function is the build of an application that stays
- * whole, and what every route of one that does not is weighed by.
+ * whole, and what every route of one that does not is weighed by. Only to refuse a plan is one more
+ * built, of the routes it was refused for (`Refusal`).
  */
 
 /** What there is to decide from: the one Function, what every Function holds, and the budgets. */
@@ -25,8 +26,14 @@ interface Weighed {
   readonly every: ReadonlySet<string>;
   readonly budget: SplitBudget | undefined;
   readonly reservedFunctions?: number | undefined;
-  /** Whether a plan that cannot be uploaded is refused, or left to the caller, who has another. */
-  readonly refuses: boolean;
+  /**
+   * What a Function of those routes weighs, built before any of the plan's: how one that looks past
+   * the limit is refused for certain (`Refusal`). Absent where that is the caller's, who has another
+   * layout to upload.
+   */
+  readonly weigh?:
+    | ((planned: Pick<PlannedFunction, 'name' | 'ids'>) => Promise<number>)
+    | undefined;
 }
 
 export interface AppPlan {
@@ -110,8 +117,11 @@ export async function appPlan(context: FunctionsContext, weighed: Weighed): Prom
     budget,
     reservedFunctions,
   });
-  if (weighed.refuses) {
-    auditPlan(functions, account, context.shippedOverLimit !== undefined);
+  if (weighed.weigh !== undefined) {
+    const refusal = auditPlan(functions, account, context.shippedOverLimit !== undefined);
+    if (refusal !== undefined && (await weighed.weigh(refusal.settledBy)) > MAX_FUNCTION_BYTES) {
+      throw refusal.error;
+    }
   }
   if (functions.length < 2) {
     if (asked) {

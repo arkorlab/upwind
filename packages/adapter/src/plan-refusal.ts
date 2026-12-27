@@ -7,9 +7,9 @@ import { codeModules } from './source-maps.ts';
 import { functionsOf, PAGES_ROUTER, type SplitAccount } from './split.ts';
 
 /**
- * What keeps an application from fitting in Workers however its routes are split: said before any
- * Function of such a plan is built (`auditPlan`), and of a Function that came out past the limit
- * once it was (`holdsOf`).
+ * What keeps an application from fitting in Workers however its routes are split: said before the
+ * Functions of such a plan are built, but for the one that settles it (`auditPlan`), and of a
+ * Function that came out past the limit once it was (`holdsOf`).
  *
  * The audit of a built Function names its largest modules, and the largest module of an application
  * is all of its code. What makes it large is a route, or what the routes share, and the plan weighed
@@ -42,6 +42,26 @@ interface Part {
 
 function sizedAs(label: string, bytes: number): Part {
   return { label, bytes };
+}
+
+/**
+ * What a plan is refused with, and what has to be built first to know that it is right.
+ *
+ * The plan goes by what each route's trace names, and a trace may name more than the route reaches.
+ * That of a route that imports WebAssembly names every file of `node_modules`: beside four packages
+ * of 23 MiB, each of them another route's, such a route was taken for one of 94 MiB where it is one
+ * of 2, and an application that five Workers hold was refused.
+ */
+export interface Refusal {
+  readonly error: AuditError;
+  /** The smallest Function that is past the limit if the plan is right: with it, so is the plan. */
+  readonly settledBy: Pick<PlannedFunction, 'name' | 'ids'>;
+}
+
+/** Why, a line each, and the routes whose Function settles it (`Refusal.settledBy`). */
+interface Reason {
+  readonly lines: readonly string[];
+  readonly ids: readonly string[];
 }
 
 /** Whether what a plan expects to be that large is past the limit, however much it misjudged it. */
@@ -213,20 +233,25 @@ function byWeight(account: SplitAccount): { readonly unit: PlanUnit; readonly ow
 }
 
 /** Why no plan of the routes comes within the limit, where what each weighs already says so. */
-function tooLarge(account: SplitAccount): string[] | undefined {
+function tooLarge(account: SplitAccount): Reason | undefined {
   const { base, input } = account;
   const limit = `the ${mib(MAX_FUNCTION_BYTES)} limit`;
-  if (past(base.bytes)) {
-    return [
-      `no split of the routes brings this application within ${limit}: what every Worker of it carries is past that by itself.`,
-      ...sayBase(account),
-    ];
-  }
   const units = byWeight(account);
+  if (past(base.bytes)) {
+    return {
+      ids: units.at(-1)?.unit.ids ?? [],
+      lines: [
+        `no split of the routes brings this application within ${limit}: what every Worker of it carries is past that by itself.`,
+        ...sayBase(account),
+      ],
+    };
+  }
   const [largest] = units;
-  if (largest === undefined || !past(base.bytes + largest.own)) {
+  const least = units.findLast(({ own }) => past(base.bytes + own));
+  if (largest === undefined || least === undefined) {
     return undefined;
   }
+  const { ids } = least.unit;
   const large = units.filter(({ own }) => base.bytes + own > MAX_FUNCTION_BYTES);
   const files = filesOf(
     large.map(({ unit }) => unit),
@@ -235,18 +260,19 @@ function tooLarge(account: SplitAccount): string[] | undefined {
   const said = `With what every Worker of this application carries,`;
   if (large.length === 1) {
     const { name, undivided } = nameOf(largest.unit, account);
-    return [
+    const lines = [
       `${name} does not fit in a Worker. ${said} it comes to about ${mib(base.bytes + largest.own)}, over ${limit}, ${undivided}.`,
       `It needs about ${mib(largest.own)} by itself. The largest files:`,
       ...files,
       ...sayBase(account),
     ];
+    return { ids, lines };
   }
   const count = routesIn(large.flatMap(({ unit }) => unit.ids)).length;
   const all = routesIn(
     input.routes.filter((route) => !input.every.has(route.id)).map((route) => route.id),
   ).length;
-  return [
+  const lines = [
     `${String(count)} of the ${String(all)} routes do not fit in a Worker. ${said} each comes to more than ${limit}, ${UNDIVIDED}:`,
     ...listed(
       large.map(({ unit, own }) => sizedAs(nameOf(unit, account).name, base.bytes + own)),
@@ -256,6 +282,7 @@ function tooLarge(account: SplitAccount): string[] | undefined {
     ...files,
     ...sayBase(account),
   ];
+  return { ids, lines };
 }
 
 /** Why the plan is past the limit where each route is within it: there are too many Functions. */
@@ -272,8 +299,8 @@ function tooMany(account: SplitAccount): string[] {
 }
 
 /**
- * Refuses a plan that has a Function past the limit and that no other layout of the build would
- * replace with one that has none, before the first of its Functions is built.
+ * What to refuse a plan with that has a Function past the limit, and that no other layout of the
+ * build would replace with one that has none: before the Functions of the plan are built.
  *
  * Only where the plan is sure (`past`). A Function it expects a little past the limit is built, and
  * the audit goes by what it then weighs. And where prerendered pages may still be left out
@@ -283,22 +310,33 @@ export function auditPlan(
   functions: readonly PlannedFunction[],
   account: SplitAccount,
   pagesMayGo: boolean,
-): void {
+): Refusal | undefined {
   if (functions.every((each) => !past(each.bytes))) {
-    return;
+    return undefined;
   }
   const lightest = pagesMayGo ? withoutPages(account) : account;
   let reason = tooLarge(lightest);
   if (reason === undefined) {
     const planned = pagesMayGo ? functionsOf(lightest) : functions;
+    const [least] = planned
+      .filter((each) => past(each.bytes))
+      .toSorted((a, b) => a.bytes - b.bytes);
     const full = planned.length >= appFunctionLimit(account.input.reservedFunctions);
-    reason = full && planned.some((each) => past(each.bytes)) ? tooMany(lightest) : undefined;
+    if (!full || least === undefined) {
+      return undefined;
+    }
+    reason = { ids: least.ids, lines: tooMany(lightest) };
   }
-  if (reason !== undefined) {
-    throw new AuditError(
-      ['@stayingupwind/adapter: '.concat(reason.join('\n')), HOW_TO_FIT].join('\n'),
-    );
-  }
+  const { ids, lines } = reason;
+  // Under the name the plan has for them, so that a Function it holds them in alone is not bundled
+  // twice where they turn out to fit (`BundledCode`).
+  const name = functions.find((each) => ids.some((id) => each.ids.includes(id)))?.name;
+  return {
+    error: new AuditError(
+      ['@stayingupwind/adapter: '.concat(lines.join('\n')), HOW_TO_FIT].join('\n'),
+    ),
+    settledBy: { name: name ?? PRIMARY_FUNCTION, ids },
+  };
 }
 
 /** What the error says of a built Function past the limit, after its largest modules. */
