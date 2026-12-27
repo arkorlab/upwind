@@ -62,21 +62,30 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
 - `CLAIMS.md` rates what the site and the READMEs say. The wording that replaces it waits for the numbers.
 - The Node.js target's published "0 failed" (run 51972299688): 4 of the cases that `next start` passes fail.
 
-## Running, all of commit 80756ca8
+- The corrected run (52083649287, commit 80756ca8) and the second run of the reference (52083657030) are whole: 1,288 files
+  and 11,066 cases in each lane, 4,905 of which ran, no shard missing, nothing retried. 4,778 cases are comparable. Upwind
+  fails 20, OpenNext 948 and vinext 1,109. The workflow's own comparison (`comparison-52083649287-1`), written by other code,
+  gives the same result for every case.
+- Every failure of it is filed, and none is still filed as ours. Five causes were split or filed again, since the corrected
+  set-up showed what had been behind the old one: `/.well-known` and the immutable service worker for OpenNext.
+- With OpenNext's Edge routes written as Node.js ones (52083671900), 293 of the 389 cases behind a stopped build pass.
+- The site, the READMEs and the Agent Skill say the new numbers, in a commit of their own.
 
-| Run         | What                                                                    |
-| ----------- | ----------------------------------------------------------------------- |
-| 52083649287 | `compare`, every suite, `upwindRef=v0.9.0`: the corrected run           |
-| 52083657030 | `next`, every suite: the reference a second time                        |
-| 52083664485 | `compare`, 25 suites, `nextAdapter=0`: what is asked of an adapter only |
-| 52083671900 | `opennext`, 14 suites, `edgeRoutes=nodejs`: diagnosis                   |
-| 52083679298 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          |
+## Runs, all of commit 80756ca8
+
+| Run                                                         | What                                                                    | State  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------- | ------ |
+| 52083649287                                                 | `compare`, every suite, `upwindRef=v0.9.0`: the corrected run           | Read   |
+| 52083657030                                                 | `next`, every suite: the reference a second time                        | Read   |
+| 52083664485                                                 | `compare`, 25 suites, `nextAdapter=0`: what is asked of an adapter only | Read   |
+| 52083671900                                                 | `opennext`, 14 suites, `edgeRoutes=nodejs`: diagnosis                   | Read   |
+| 52083679298                                                 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          | Queued |
+| 52099145498 52099155179 52099166961 52099176363 52099185563 | `compare`, the 7 suites of the cases that moved: five repeats           | Queued |
 
 ## Next
 
-1. Fetch them, file every failure that has no cause yet or was ours, and write `results/`, FINDINGS.md and the report.
-2. Repeats of every case that moved, at least 5.
-3. A second review, of the report. The wording of the site in a commit of its own.
+1. Read the repeats and the reference of the Edge diagnosis, and put them into the report.
+2. A second review, of the report.
 
 ## Earlier runs and agents
 

@@ -84,6 +84,18 @@ stops the build of an application. 389 of its failed cases are in 14 files that 
 have an Edge route among many. A run apart writes those routes as ones of Node.js, as OpenNext's guide says
 to, for OpenNext and for the reference (`edgeRoutes=nodejs`), and says what those files come to then.
 
+## How far a difference can be trusted
+
+- **Which files the suite happens to have.** The cases of one file stand or fall together, so the number of
+  cases says little about certainty. We draw the 958 files again, with replacement, 10,000 times, count each
+  difference between two adapters every time, and give what 95 of 100 draws lie between
+  (`scripts/lib/resample.ts`). It is a rough guide: the suite is no random sample of applications.
+- **How a case ends from one run to the next.** The reference was run whole twice. The files that hold the cases
+  that moved between two runs for no change of ours were run five more times, all lanes together (all but one
+  case, which had failed because the browser on the runner did not start), and
+  [`results/repeats.csv`](results/repeats.csv) has each result. The headline is of the corrected run alone,
+  whatever the repeats say: none of them replaces a result in it.
+
 ## How a failure was given a cause
 
 Every failed case of the published runs is filed under one cause, and none was sampled or extrapolated. Most
@@ -158,5 +170,5 @@ deployment on Vercel alone are built with `VERCEL=1`.
   under `vinext start` on Node.js, with prerendering, and leaves out the cases it says no custom adapter can
   answer, and publishes the results on its own site. Our lane is its Cloudflare preview, which that run does not
   test.
-- **We maintain Upwind**, and have worked for months to pass this very suite, every night. OpenNext does not run
+- **We maintain Upwind**, and develop it to pass this very suite, which we run every night. OpenNext does not run
   it, as far as we know. A failure count says how far each is from this suite, not how good it is.
