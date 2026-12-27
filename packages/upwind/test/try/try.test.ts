@@ -140,9 +140,16 @@ if (args[0] === 'install') {
   };
 }
 
+/**
+ * What Git is told in every call. From 2.47 on, it looks after a repository in the background once a
+ * commit has returned, and the lock it holds for that was gone again as `treeOf` came to read it.
+ */
+const GIT_SETTINGS = ['user.name=t', 'user.email=t@example.com', 'maintenance.auto=false'].flatMap(
+  (setting) => ['-c', setting],
+);
+
 function git(dir: string, ...args: readonly string[]): string {
-  const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-  return execFileSync('git', [...who, ...args], { cwd: dir, encoding: 'utf8' });
+  return execFileSync('git', [...GIT_SETTINGS, ...args], { cwd: dir, encoding: 'utf8' });
 }
 
 /** The fixture as a repository with one commit of it. */
