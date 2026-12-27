@@ -173,7 +173,7 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
-      'finds its addon by the platform, and says more of its failure than the addon did', // rollup
+      'finds its addon by the platform, and says more of its failure than the addon did',
       {
         'node_modules/package/index.js': `const load = (name) => {
           try { return require(name); } catch (error) {
@@ -271,6 +271,18 @@ describe('the packages that need a native addon', () => {
           try { module.exports = require('./build/Release/a.node'); }
           catch (cause) { throw new Error('Has no addon', { cause }); }
         } catch (error) { module.exports = error.message; }`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'throws its addon’s failure on, to a `finally` that returns something else',
+      {
+        'node_modules/package/index.js': `function load() {
+          try { return require('./build/Release/a.node'); }
+          catch (error) { throw error; }
+          finally { return 1; }
+        }
+        module.exports = load();`,
         'node_modules/package/build/Release/a.node': ADDON,
       },
     ],

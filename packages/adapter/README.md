@@ -712,9 +712,9 @@ with their JavaScript, and `knex` loads the driver of the one database it is tol
 
 A package that is nothing without its addon stops the build, where some route would fail for certain
 (`certainFailures` in `native-packages.ts`): the application loads it itself, nothing around the load
-catches the failure, or a `catch` throws it on as `kerberos` and rollup do, and an entry that has it
-renders as a request comes in. The message names the package, the entries and what to use instead
-(`native-remedies.ts`, whose every remedy was run on Workers):
+catches the failure, or a `catch` throws it on as those of `kerberos` and `@parcel/watcher` do, and an
+entry that has it renders as a request comes in. The message names the package, the entries and what
+to use instead (`native-remedies.ts`, whose every remedy was run on Workers):
 
 ```txt
 @stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:

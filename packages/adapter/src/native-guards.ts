@@ -14,8 +14,8 @@ import { required, stringOf } from './native-ast.ts';
 
 /**
  * What catches the failure of an operation that a Worker does not have: a `try` around it. Not one
- * whose `catch` throws whatever comes, `kerberos` the same error again and rollup one that says more:
- * that is a failure too, for whoever loads the package.
+ * whose `catch` throws whatever comes, `kerberos` the same error again and `@parcel/watcher` one that
+ * says more: that is a failure too, for whoever loads the package.
  */
 
 type Guard = 'ambiguous' | 'plain';
@@ -53,9 +53,15 @@ function alwaysThrows(statement: Node): boolean {
   return thrown !== -1 && statement.body.slice(0, thrown).every((each) => !mayLeave(each));
 }
 
-/** Whether a failure in the block of the `try` that `node` is may end there. */
+/**
+ * Whether `node` is a `try` a failure in its block may end in: its `catch` does not throw whatever
+ * comes, or its `finally` returns, which is the end of any error.
+ */
 function mayCatch(node: Node): boolean {
-  return node.type === 'TryStatement' && node.handler !== null && !alwaysThrows(node.handler.body);
+  if (node.type !== 'TryStatement') return false;
+  const { handler, finalizer } = node;
+  const isHandled = handler !== null && !alwaysThrows(handler.body);
+  return isHandled || (finalizer !== null && mayLeave(finalizer));
 }
 
 function guardAround(visit: Visit): Guard | undefined {
