@@ -264,7 +264,7 @@ export default {
 | `maxMiB`     | number | 0 より大きい値 | Function の最大サイズ（MiB）                                             |
 | `maxCodeMiB` | number | 0 より大きい値 | Function に含めるコード（起動時にコンパイルする部分）の最大サイズ（MiB） |
 
-このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。0.9.0 の `upwind build` と `upwind deploy` はこれに当たります。
+このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。0.10.0 までの `upwind build` と `upwind deploy` はこれに当たります。
 
 ホストが `projects: 'over-limit'` を指定している場合は、どの値も表の `upwind deploy` と同じ動作になります。ただし、40 と 20 の代わりにホストのサイズを使います :badge[次のリリース]{tone="next"}。
 

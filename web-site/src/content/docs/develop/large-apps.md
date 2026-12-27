@@ -10,7 +10,7 @@ This page explains when an app is split, what a split costs, what cannot be spli
 
 ## Before you begin
 
-- **Know which version you have.** What is marked :badge[Next release]{tone="next"} is not in 0.9.0. There, `upwind deploy` always makes one `app` Function of your JavaScript routes, and a build over the limit fails.
+- **Know which version you have.** What is marked :badge[Next release]{tone="next"} is not in 0.9.0. Up to 0.10.0, `upwind deploy` always makes one `app` Function of your JavaScript routes, and a build over the limit fails.
 - **Know how big your Function is.** Run your build and read `.arkor/dependencies.json` (below). Most apps never need this page.
 - **Know who serves your build.** Upwind decides for the builds it serves itself, with `upwind deploy` and `upwind preview`. A host that builds with its own adapter configuration [decides for itself](#splitting-on-another-host).
 
@@ -37,7 +37,7 @@ The app is always built as one Function first, exactly as it would be otherwise,
 | Over, whichever pages are left out                                                 | Several Functions, each with some of the routes.                                      |
 | Over, and one route, or what every Function carries, is over the limit by itself   | Nothing: the build fails and says [what is in the way](#when-an-app-cannot-be-split). |
 
-The [files your packages read](/docs/develop/npm-packages#files-a-package-reads), such as a dictionary, count as well. They are left out last, where a split makes no room for them.
+The [files your packages read](/docs/develop/npm-packages#files-a-package-reads), such as a dictionary, count as well. They are left out last, and only where a split makes no room for them.
 
 A build that splits says why, how many Functions it makes, and what each came to:
 
@@ -87,7 +87,7 @@ A build writes `.arkor/dependencies.json`, which records each Function's size un
 
 Each number is the median of five starts, with builds made on 2026-12-27. Cloudflare's machines give other numbers, in the same direction.
 
-An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile :badge[Next release]{tone="next"}. In 0.9.0, [make the Function smaller](#making-a-function-smaller) instead.
+An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile :badge[Next release]{tone="next"}. Up to 0.10.0, [make the Function smaller](#making-a-function-smaller) instead.
 
 ## How much memory does a build take?
 
@@ -133,7 +133,7 @@ Three things are never divided:
 - **The Pages Router.** `res.revalidate()` can render any of its pages, so they all stay in one Function.
 - **What every Function carries**: Next.js's own server, `proxy.ts` or `middleware.ts`, `instrumentation.ts`, the error pages with the root layout around them, and the files of `public/` that are 256 KiB or smaller.
 
-Where one of them is over the limit by itself, no split helps, and the build fails. From the next release, it builds only the smallest Function that shows it, to be sure, and fails before it builds the rest. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries :badge[Next release]{tone="next"}:
+Where one of them is over the limit by itself, no split helps, and the build fails. After 0.10.0, it builds only the smallest Function that shows it, to be sure, and fails before it builds the rest. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries :badge[Next release]{tone="next"}:
 
 ```text nocopy
 @stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
@@ -164,15 +164,15 @@ Prerendered pages travel inside the Function that answers them, so a site with l
 - Only when an app Function would be over the limit does it lay them out again, without its largest **completed** page bodies (HTML and whole RSC payloads of App Router pages on the Node.js runtime). It leaves out **the largest first, and only as many as it takes** for every Function to fit. The build log says how many bodies and bytes were left out.
 - When a Function has to answer with a body that was left out, it reads the body from the bundle's storage, one read per answer. A `HEAD` request reads nothing.
 - Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
-- Where leaving all of those out is not enough, the app is [split](#automatic-splitting) instead, and the bodies stay in its Functions :badge[Next release]{tone="next"}. If one of those is over the limit with them, the largest are left out there in the same way. In 0.9.0, the build fails.
+- Where leaving all of those out is not enough, the app is [split](#automatic-splitting) instead, and the bodies stay in its Functions :badge[Next release]{tone="next"}. If one of those is over the limit with them, the largest are left out there in the same way. Up to 0.10.0, the build fails.
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` changes this for one build:
 
-| Value            | Effect                                                                                                     |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `auto` (default) | Leave the largest bodies out, as many as it takes, only of a build that would otherwise be over the limit. |
-| `large`          | Leave every body from 1 MiB to 32 MiB out of every build.                                                  |
-| `none`           | Ship every body. A build over the limit is split :badge[Next release]{tone="next"}; in 0.9.0 it fails.     |
+| Value            | Effect                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `auto` (default) | Leave the largest bodies out, as many as it takes, only of a build that would otherwise be over the limit.  |
+| `large`          | Leave every body from 1 MiB to 32 MiB out of every build.                                                   |
+| `none`           | Ship every body. A build over the limit is split :badge[Next release]{tone="next"}; up to 0.10.0, it fails. |
 
 ```sh
 UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build

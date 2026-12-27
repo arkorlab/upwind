@@ -264,7 +264,7 @@ Controls whether a large app is split across several app Functions, each holding
 | `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
 | `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
 
-The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. In 0.9.0, `upwind build` and `upwind deploy` are such hosts.
+The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. Up to 0.10.0, `upwind build` and `upwind deploy` are such hosts.
 
 On a host with `projects: 'over-limit'`, each value does what the table says of `upwind deploy`, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
 

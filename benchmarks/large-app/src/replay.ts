@@ -6,7 +6,7 @@
  *
  * `--split-mib` has the adapter split the routes into Functions of that size, as a host that can
  * route to several configures it to (`functions.split`). Without it, the adapter splits them where one
- * Function would be over the limit, as `upwind build` asks. 0.9.0 and before have no such answer.
+ * Function would be over the limit, as `upwind build` asks. 0.10.0 and before have no such answer.
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';

@@ -140,7 +140,7 @@ Set `deploy.images` to `true`, and `next/image` transforms images through Cloudf
 
 Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. Where a split does not help, such as when one route needs more than a Worker holds, the build fails and [says what is too large](/docs/develop/large-apps#when-an-app-cannot-be-split).
 
-In 0.9.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
+Up to 0.10.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
 
 ### Why does my build pass, but the app fail on Workers?
 

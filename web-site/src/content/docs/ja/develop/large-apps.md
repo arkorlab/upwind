@@ -10,7 +10,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 
 ## 始める前に
 
-- **使っているバージョンを確認します。** :badge[次のリリース]{tone="next"} の印が付いた内容は 0.9.0 には入っていません。0.9.0 の `upwind deploy` は JavaScript のルートを常に 1 つの `app` Function にまとめ、上限を超えるとビルドが失敗します。
+- **使っているバージョンを確認します。** :badge[次のリリース]{tone="next"} の印が付いた内容は 0.9.0 には入っていません。0.10.0 までの `upwind deploy` は JavaScript のルートを常に 1 つの `app` Function にまとめ、上限を超えるとビルドが失敗します。
 - **Function のサイズを確認します。** ビルドして `.arkor/dependencies.json` を読んでください（後述）。ほとんどのアプリでは、このページの内容は必要ありません。
 - **誰がビルドを配信するかを確認します。** `upwind deploy` と `upwind preview` で Upwind 自身が配信するビルドでは、Upwind が分割を決めます。独自のアダプター設定でビルドするホストでは、[ホストが決めます](#splitting-on-another-host)。
 
@@ -87,7 +87,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 
 数値は、2026 年 12 月 27 日のビルドをそれぞれ 5 回起動した中央値です。Cloudflare のマシンでは数値は変わりますが、傾向は同じです。
 
-64 MiB 以内のアプリでも、Cloudflare が起動に許す 1 秒を超えることがあります。その場合、Cloudflare は `Script startup exceeded CPU time limit` でデプロイを拒否します。[`functions.split` を `true`](#choosing-the-sizes-yourself) にすると、各 Worker がコンパイルするコードが減ります :badge[次のリリース]{tone="next"}。0.9.0 では、[Function を小さくしてください](#making-a-function-smaller)。
+64 MiB 以内のアプリでも、Cloudflare が起動に許す 1 秒を超えることがあります。その場合、Cloudflare は `Script startup exceeded CPU time limit` でデプロイを拒否します。[`functions.split` を `true`](#choosing-the-sizes-yourself) にすると、各 Worker がコンパイルするコードが減ります :badge[次のリリース]{tone="next"}。0.10.0 までは、[Function を小さくしてください](#making-a-function-smaller)。
 
 ## ビルドに必要なメモリ
 
@@ -133,7 +133,7 @@ description: 1 つの Cloudflare Worker に収まらないアプリは、設定�
 - **Pages Router。** `res.revalidate()` が Pages Router のどのページもレンダリングできるように、すべて同じ Function に置きます。
 - **すべての Function に入る共通部分。** Next.js 自体のサーバー、`proxy.ts` または `middleware.ts`、`instrumentation.ts`、エラーページ（アプリ全体のレイアウト `app/layout` を含む）、`public/` にある 256 KiB 以下のファイルです。
 
-このうちどれかが単独で上限を超えると、分割しても収まらず、ビルドは失敗します。次のリリースからは、収まらないことを確かめるために最小の Function を 1 つだけ作り、残りを作る前に失敗します。エラーには、収まらないルートの数と大きい順に 20 個までのルート名、それらに必要な大きいファイル、すべての Worker に入る共通部分が表示されます :badge[次のリリース]{tone="next"}。
+このうちどれかが単独で上限を超えると、分割しても収まらず、ビルドは失敗します。0.10.0 より後のリリースでは、収まらないことを確かめるために最小の Function を 1 つだけ作り、残りを作る前に失敗します。エラーには、収まらないルートの数と大きい順に 20 個までのルート名、それらに必要な大きいファイル、すべての Worker に入る共通部分が表示されます :badge[次のリリース]{tone="next"}。
 
 ```text nocopy
 @stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
@@ -164,15 +164,15 @@ Function 1 個についてのエラーには、大きいモジュールの上位
 - app Function が上限を超える場合だけ、大きな**完成済み**のページ本文（Node.js ランタイム上の App Router ページの HTML と完全な RSC ペイロード）を除外して再構成します。すべての Function が収まるまで、**大きい順に必要な分だけ**外します。除外した本文の数とバイト数はビルドログに表示されます。
 - 除外した本文を返す必要がある場合、Function は応答ごとに 1 回、バンドルのストレージからその本文を読みます。`HEAD` リクエストでは読みません。
 - 除外できる本文は **16 KiB 以上 32 MiB 以下**です。それより小さい本文、Partial Prerendering のシェル、エラーページ、Pages Router とエッジランタイムの出力は常に Function に残ります。
-- 対象の本文をすべて除外しても上限を超える場合は、代わりにアプリを[分割](#automatic-splitting)し、本文は分割後の Function に残します :badge[次のリリース]{tone="next"}。その Function が本文を含めると上限を超えるときは、同じように大きい順に除外します。0.9.0 ではビルドが失敗します。
+- 対象の本文をすべて除外しても上限を超える場合は、代わりにアプリを[分割](#automatic-splitting)し、本文は分割後の Function に残します :badge[次のリリース]{tone="next"}。その Function が本文を含めると上限を超えるときは、同じように大きい順に除外します。0.10.0 まではビルドが失敗します。
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` で 1 回のビルドに限って挙動を変更できます。
 
-| 値                   | 効果                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `auto`（デフォルト） | 上限を超えるビルドに限り、大きい本文から必要な分だけ除外します。                                                   |
-| `large`              | すべてのビルドで 1 MiB 以上 32 MiB 以下の本文をすべて除外します。                                                  |
-| `none`               | すべての本文を含めます。上限を超えるビルドは分割されます :badge[次のリリース]{tone="next"}。0.9.0 では失敗します。 |
+| 値                   | 効果                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `auto`（デフォルト） | 上限を超えるビルドに限り、大きい本文から必要な分だけ除外します。                                                      |
+| `large`              | すべてのビルドで 1 MiB 以上 32 MiB 以下の本文をすべて除外します。                                                     |
+| `none`               | すべての本文を含めます。上限を超えるビルドは分割されます :badge[次のリリース]{tone="next"}。0.10.0 までは失敗します。 |
 
 ```sh
 UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
