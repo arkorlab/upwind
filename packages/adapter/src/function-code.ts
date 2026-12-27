@@ -11,9 +11,10 @@ import { type BlobStore, contentTypeFor } from './blobs.ts';
 import { buildPaths } from './build-paths.ts';
 import { apartFrom, assembled, type CompiledFile, FilesApart } from './compiled-files.ts';
 import { composedMap } from './composed-map.ts';
-import { bundled, type BundleTrace, compiledIn } from './dependencies.ts';
+import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
+import { carried } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { uncompressedBytes } from './function-size.ts';
 import type { BuildFunctionInput } from './function.ts';
@@ -138,7 +139,7 @@ async function bundleApp(
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
-      ...compiledIn(sinks.embedded),
+      ...carried(input.wasm, sinks.embedded),
       dynamicLoads: [...apart.flatMap((file) => file.dynamicLoads), ...dynamicLoadsInChunk(chunk)],
       forbidden: [...forbidden],
     },

@@ -315,6 +315,33 @@ describe('the files of a build compiled apart from their bundle', () => {
     expect(recorded).toHaveLength(4);
   });
 
+  it('have no WebAssembly carried for them that only the file compiled by itself still had', async () => {
+    const engine = Buffer.from(memory(1)).toString('base64');
+    const names = ['importing.js', 'module.js'];
+    await written({
+      '.next/server/chunks/module.js': `export const helper = 'helped'; export const engine = '${engine}';`,
+    });
+    const { code, load } = await built(
+      {
+        'importing.js':
+          "import { helper } from './module.js'; export const twice = helper + helper;",
+      },
+      {
+        patch: {
+          projectDir,
+          distDir,
+          chunks: names.map((name) => chunk(name)),
+          instrumentation: undefined,
+          wasm: [],
+        },
+      },
+    );
+
+    expect(load('importing.js')).toMatchObject({ twice: 'helpedhelped' });
+    expect(code.wasm.map(({ name }) => name)).toStrictEqual(['wasm.mjs']);
+    expect(code.app.trace).not.toHaveProperty('compiledWasmModules');
+  });
+
   it('are not in the Function where nothing in it asks for them', async () => {
     const { text, load } = await built(
       {

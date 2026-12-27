@@ -6,9 +6,9 @@ import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'ro
 
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import { bundled, type BundleTrace, type CompiledWasmModule, compiledIn } from './dependencies.ts';
+import { bundled, type BundleTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
-import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
@@ -241,7 +241,7 @@ export async function bundleLinkedExternals(input: {
   }
   const externals = new Set<string>();
   const unresolved = new Set<string>();
-  const embedded: CompiledWasmModule[] = [];
+  const embedded: EmbeddedWasm[] = [];
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
@@ -256,7 +256,7 @@ export async function bundleLinkedExternals(input: {
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
       typescriptVfsPlugin(input),
-      embeddedWasmPlugin(input.wasm, (module) => {
+      embeddedWasmPlugin((module) => {
         embedded.push(module);
       }),
       externalsPlugin((specifier) => externals.add(specifier)),
@@ -306,7 +306,7 @@ export async function bundleLinkedExternals(input: {
       patches: [],
       stubs: [],
       wasmModules: [],
-      ...compiledIn(embedded),
+      ...carried(input.wasm, embedded),
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
