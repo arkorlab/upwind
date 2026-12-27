@@ -328,6 +328,8 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
       weights.items.set(`w:${module}`, { bytes, code: true });
     }
   }
+  // Without the strays: where the one Function carried them, they are in what every Function weighs
+  // (`baseWeight`), since only its code can say whether one of a plan carries them (`carriedFiles`).
   const read =
     route.edge === undefined
       ? filesReadBy([route], input).files

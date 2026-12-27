@@ -337,6 +337,32 @@ describe('a route whose trace is that, beside one whose trace is not', () => {
 
     expect(needing.map(({ ids }) => ids)).toStrictEqual([['/icon'], ['/icon-and-wasm']]);
   });
+
+  it('has the declarations it brought into the one Function counted in every one of a plan', async () => {
+    const app = await application();
+    await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts']);
+    const { spec, ...single } = builtWith(app, []);
+    const declarations = { sha256: 'd'.repeat(64), byteLength: 3 * MIB, contentType: 'text/plain' };
+    const modules = [
+      ...spec.modules,
+      { name: 'node_modules/ai/index.d.mts', type: 'data' as const, blob: declarations },
+    ];
+    const { account } = await planSplit({
+      routes: [route('/docs', {}), route('/wasm', app.trace)],
+      shipped: [],
+      staticDigests: new Set(),
+      manifests: [],
+      single: { ...single, spec: { ...spec, modules } },
+      every: new Set(),
+      base: [],
+      projectDir: app.project,
+      distDir: app.distDir,
+      budget: { maxBytes: 40 * MIB, maxCodeBytes: 40 * MIB },
+    });
+
+    // Whose code names a declaration, and so carries them all, is not known before it is built.
+    expect(account.base).toStrictEqual({ bytes: 3 * MIB, codeBytes: 0 });
+  });
 });
 
 describe('any other trace', () => {
