@@ -283,6 +283,20 @@ describe('what a build finds of the one before it', () => {
     assert.deepEqual(await files(app), []);
   });
 
+  it('is made without touching the results, wherever in the application they are kept', async () => {
+    const app = await built('found-by-measuring');
+    const results = path.join(app, 'restored', 'results.jsonl');
+    await mkdir(path.dirname(results));
+    await writeFile(results, 'the runs so far');
+    prepare(app, 'restore');
+    assert.equal(await readFile(results, 'utf8'), 'the runs so far');
+    const left = await readdir(app);
+    assert.deepEqual(
+      left.filter((name) => name.startsWith('restored')),
+      ['restored'],
+    );
+  });
+
   it('is the build that was kept, less what the adapter left, where the adapter runs alone', async () => {
     const app = await built('kept');
     prepare(app, 'nothing', true);

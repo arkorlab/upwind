@@ -2,7 +2,15 @@
  * What a build finds when it starts. Only a project's first build finds nothing: the others come
  * after an edit in the same directory, or in a CI job that restored what the last one saved.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import { HANDED_FILE } from './generate.ts';
@@ -29,7 +37,9 @@ function remove(appDir: string, names: readonly string[]): void {
 
 /** Leaves `appDir` as a new checkout that has only the cache. */
 function restore(appDir: string): void {
-  const saved = path.join(appDir, 'restored');
+  // Beside the build, for a rename to be enough, and by a name nothing else there can have: whoever
+  // measures chooses where the results go, in the application too.
+  const saved = mkdtempSync(path.join(appDir, 'restored-'));
   for (const name of RESTORED) {
     if (!existsSync(path.join(appDir, name))) continue;
     mkdirSync(path.dirname(path.join(saved, name)), { recursive: true });
@@ -37,7 +47,7 @@ function restore(appDir: string): void {
   }
   remove(appDir, BUILT);
   renameSync(path.join(saved, '.next'), path.join(appDir, '.next'));
-  remove(appDir, ['restored']);
+  rmSync(saved, { recursive: true });
 }
 
 /** Changes what the first route renders, to something no build before has compiled. */
