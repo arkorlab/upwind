@@ -30,7 +30,12 @@ async function askForAvatar(id: number): Promise<Response | undefined> {
   try {
     const response = await fetch(
       `https://avatars.githubusercontent.com/u/${String(id)}?s=${String(SIDE)}&v=4`,
-      { headers: { 'user-agent': 'upwind-website' }, signal: AbortSignal.timeout(PATIENCE) },
+      {
+        // Next.js keeps what one build fetched for the next, for a year: somebody's old picture too.
+        cache: 'no-store',
+        headers: { 'user-agent': 'upwind-website' },
+        signal: AbortSignal.timeout(PATIENCE),
+      },
     );
     const type = response.headers.get('content-type') ?? '';
     return response.ok && type.startsWith('image/')
