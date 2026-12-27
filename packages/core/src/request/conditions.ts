@@ -1,5 +1,6 @@
 import type { RouteHas } from '../bundle/carried.ts';
 import { ROUTER_REQUEST_HEADERS } from './constants.ts';
+import { trimOptionalWhitespace } from './cookies.ts';
 import { assertAffordable } from './pattern-budget.ts';
 
 /**
@@ -45,7 +46,18 @@ function cookieValue(header: string | null, key: string | undefined): string | u
   let found: string | undefined;
   const parts = header.split(';');
   for (const part of parts) {
-    const [name, ...value] = part.trim().split('=');
+    // Trim only SP and HTAB from the segment — the optional whitespace RFC 6265 allows around a
+    // cookie pair — not the wider set `String.prototype.trim` also strips. Folding a no-break
+    // space the way that does would read a `<NBSP>__Host-session` a sibling host set on a shared
+    // apex as `__Host-session` here, while the browser and the origin keep it distinct, so a
+    // `missing`-cookie matcher would skip middleware the request should have been held by.
+    //
+    // Do not trim the name again after the split: the installed Next.js router does not, so for
+    // `name =value` the cookie's name keeps its trailing space — present under that name, absent
+    // under `name`. `condition-parity.test.ts` holds this matcher to that router. (The access
+    // layer's own `parseCookieHeader` re-trims the name; it strips credentials, not routes, so the
+    // two need not read this edge alike.)
+    const [name, ...value] = trimOptionalWhitespace(part).split('=');
     if (name !== '' && name === key) {
       found = value.join('=');
     }
