@@ -72,24 +72,38 @@ const PIXEL = Buffer.from(
 /** `/_next/image` for it, at a width and quality Next.js allows by default. */
 const PIXEL_IMAGE = `/_next/image?url=${encodeURIComponent('/pixel.png')}&w=64&q=75`;
 
-/** The copy given a file to transform, and a deploy section that binds a database and Images. */
-async function withStorageAndImages(dir: string): Promise<void> {
-  await mkdir(path.join(dir, 'public'), { recursive: true });
-  await writeFile(path.join(dir, 'public', 'pixel.png'), PIXEL);
+/** Adds to the copy's deploy section. */
+async function configureDeploy(
+  dir: string,
+  more: Readonly<Record<string, unknown>>,
+): Promise<void> {
   const file = path.join(dir, CONFIG_FILE);
   const config = JSON.parse(await readFile(file, 'utf8')) as {
     readonly deploy?: Readonly<Record<string, unknown>>;
   };
-  const deploy = { ...config.deploy, storage: { UPWIND_D1: 'd1' }, images: true };
+  const deploy = { ...config.deploy, ...more };
   await writeFile(file, `${JSON.stringify({ ...config, deploy }, undefined, 2)}\n`);
+}
+
+/** The copy given a file to transform, and a deploy section that binds a database and Images. */
+async function withStorageAndImages(dir: string): Promise<void> {
+  await mkdir(path.join(dir, 'public'), { recursive: true });
+  await writeFile(path.join(dir, 'public', 'pixel.png'), PIXEL);
+  await configureDeploy(dir, { storage: { UPWIND_D1: 'd1' }, images: true });
 }
 
 /**
  * The copy given two routes of a megabyte and a half each. Nearly all the fixture weighs is Next.js,
  * which every Worker carries, and with nothing else to divide no limit below that whole would leave
  * room for its heaviest route.
+ *
+ * Each is a path to check, which a preview asks as a visitor would: every other Route Handler it
+ * asks for its methods, straight of the Function the build says it is in.
  */
 async function withHeavyRoutes(dir: string): Promise<void> {
+  const checks: (string | { readonly path: string; readonly expect: readonly number[] })[] = [
+    ...CHECKS,
+  ];
   for (const name of ['heavy-a', 'heavy-b']) {
     const text = name.repeat((HEAVY_KIB * KIB) / name.length);
     const file = path.join(dir, 'app', 'api', name, 'route.js');
@@ -98,7 +112,9 @@ async function withHeavyRoutes(dir: string): Promise<void> {
       file,
       `export function GET(request) {\n  return new Response(\`\${request.url} ${text}\`);\n}\n`,
     );
+    checks.push({ path: `/api/${name}`, expect: [OK] });
   }
+  await configureDeploy(dir, { checks });
 }
 
 /** Ask the build once: it has to pass, and say nothing of a missing cache host. */
