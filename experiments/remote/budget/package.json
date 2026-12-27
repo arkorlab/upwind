@@ -1,0 +1,15 @@
+{
+  "name": "remote-budget",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Prototype of a budget controller for remote sessions: spending is reserved before compute runs, so a cap holds when parts of the system fail.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "simulate": "node src/simulate.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

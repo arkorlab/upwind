@@ -1,0 +1,191 @@
+{
+  "kind": "simulation",
+  "note": "A virtual clock and a mock provider. The price is chosen for its arithmetic. Not a measurement.",
+  "ratePerHour": 0.6,
+  "graceMinutes": 1,
+  "maxDurationHours": 8,
+  "reservation": [
+    {
+      "leaseMinutes": 1,
+      "reservedPerSession": 0.02,
+      "renewalsPerHour": 241,
+      "longestOutageSeconds": 14,
+      "capOfOneDollar": [
+        {
+          "sessions": 1,
+          "charged": 0.9853,
+          "provider": 0.9853
+        },
+        {
+          "sessions": 5,
+          "charged": 0.9267,
+          "provider": 0.9267
+        }
+      ],
+      "crashWithSupervisor": {
+        "ranMinutes": 11,
+        "charged": 0.11,
+        "provider": 0.11,
+        "absorbedByOperator": 0
+      },
+      "crashWithoutSupervisor": {
+        "ranMinutes": 480.5,
+        "charged": 0.12,
+        "provider": 4.805,
+        "absorbedByOperator": 4.685
+      }
+    },
+    {
+      "leaseMinutes": 2,
+      "reservedPerSession": 0.03,
+      "renewalsPerHour": 121,
+      "longestOutageSeconds": 58,
+      "capOfOneDollar": [
+        {
+          "sessions": 1,
+          "charged": 0.9853,
+          "provider": 0.9853
+        },
+        {
+          "sessions": 5,
+          "charged": 0.9267,
+          "provider": 0.9267
+        }
+      ],
+      "crashWithSupervisor": {
+        "ranMinutes": 12,
+        "charged": 0.12,
+        "provider": 0.12,
+        "absorbedByOperator": 0
+      },
+      "crashWithoutSupervisor": {
+        "ranMinutes": 480.5,
+        "charged": 0.13,
+        "provider": 4.805,
+        "absorbedByOperator": 4.675
+      }
+    },
+    {
+      "leaseMinutes": 5,
+      "reservedPerSession": 0.06,
+      "renewalsPerHour": 61,
+      "longestOutageSeconds": 208,
+      "capOfOneDollar": [
+        {
+          "sessions": 1,
+          "charged": 0.9853,
+          "provider": 0.9853
+        },
+        {
+          "sessions": 5,
+          "charged": 0.9267,
+          "provider": 0.9267
+        }
+      ],
+      "crashWithSupervisor": {
+        "ranMinutes": 15,
+        "charged": 0.15,
+        "provider": 0.15,
+        "absorbedByOperator": 0
+      },
+      "crashWithoutSupervisor": {
+        "ranMinutes": 480.5,
+        "charged": 0.16,
+        "provider": 4.805,
+        "absorbedByOperator": 4.645
+      }
+    },
+    {
+      "leaseMinutes": 10,
+      "reservedPerSession": 0.11,
+      "renewalsPerHour": 61,
+      "longestOutageSeconds": 508,
+      "capOfOneDollar": [
+        {
+          "sessions": 1,
+          "charged": 0.9853,
+          "provider": 0.9853
+        },
+        {
+          "sessions": 5,
+          "charged": 0.9267,
+          "provider": 0.9267
+        }
+      ],
+      "crashWithSupervisor": {
+        "ranMinutes": 20,
+        "charged": 0.2,
+        "provider": 0.2,
+        "absorbedByOperator": 0
+      },
+      "crashWithoutSupervisor": {
+        "ranMinutes": 480.5,
+        "charged": 0.21,
+        "provider": 4.805,
+        "absorbedByOperator": 4.595
+      }
+    },
+    {
+      "leaseMinutes": 15,
+      "reservedPerSession": 0.16,
+      "renewalsPerHour": 61,
+      "longestOutageSeconds": 808,
+      "capOfOneDollar": [
+        {
+          "sessions": 1,
+          "charged": 0.9853,
+          "provider": 0.9853
+        },
+        {
+          "sessions": 5,
+          "charged": 0.9267,
+          "provider": 0.9267
+        }
+      ],
+      "crashWithSupervisor": {
+        "ranMinutes": 25,
+        "charged": 0.25,
+        "provider": 0.25,
+        "absorbedByOperator": 0
+      },
+      "crashWithoutSupervisor": {
+        "ranMinutes": 480.5,
+        "charged": 0.26,
+        "provider": 4.805,
+        "absorbedByOperator": 4.545
+      }
+    }
+  ],
+  "meterAndStop": [
+    {
+      "sessions": 1,
+      "meteringDelayMinutes": 0,
+      "cost": 1
+    },
+    {
+      "sessions": 1,
+      "meteringDelayMinutes": 10,
+      "cost": 1.1
+    },
+    {
+      "sessions": 1,
+      "meteringDelayMinutes": 60,
+      "cost": 1.6
+    },
+    {
+      "sessions": 5,
+      "meteringDelayMinutes": 0,
+      "cost": 1
+    },
+    {
+      "sessions": 5,
+      "meteringDelayMinutes": 10,
+      "cost": 1.5
+    },
+    {
+      "sessions": 5,
+      "meteringDelayMinutes": 60,
+      "cost": 4
+    }
+  ]
+}
