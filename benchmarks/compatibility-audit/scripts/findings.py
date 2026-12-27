@@ -25,6 +25,7 @@ ACTIONS = {
 }
 FIX = {
     'trace-empty':('Verify the header independently and provide a portable span sink.', 'Source lines 167–178 and 982–987. Reaching getTree proves status 200. Empty trace list does not establish correct middleware headers.'),
+    'ON-PORT':('Retry only confirmed pre-ready bind collisions within the original deadline.', 'Post-cohort guard tested separately. See the five targeted runs in results/port.csv.'),
     'ON-RESUME-LIMIT':('Respect the runtime output bound. Do not silently reduce the input limit.', '25mb diagnostic met 7/7 in five sweeps. See reproductions/opennext/POSTPONED.md for the differing limits.'),
     'ON-RSC':('Isolate the ImageResponse cache branch with the resolved cacheComponents flag.', 'Diagnostic define only. Bundling succeeded in the Node-only reduction. This does not establish that 21 blocked bodies would pass. See reproductions/opennext/FOLLOWUP.md.'),
     'ON-PAGES-FALLBACK':('Fix the AWS seed transformation of fallback:true Pages routes upstream.', 'Diagnostic single copied entry only. Five 500s became five 200s. No change to the comparison.'),

@@ -16,7 +16,7 @@ def compare(before,after,s):
         return 'fail' if r['verdict']=='failed' else 'set-aside'
     # Count a control only on the identical application, case ID and product.
     controls=defaultdict(list)
-    for block in ('targeted','form','nested','nx','sensitivity'):
+    for block in ('targeted','form','nested','nx','sensitivity','port'):
         for t in table(before,block+'.csv'):
             controls[t.get('adapter','opennext'),t['id']].append(
                 t['run']+'='+t.get('verdict',t.get('diagnostic')))
@@ -42,6 +42,7 @@ def compare(before,after,s):
                 elif group=='cyclic-exif-in-miniflares-images':evidence='variable timeout control'
                 elif group in ('ON-PATH','ON-TYPES','ON-ASSETS','vinext-preview-id','vinext-http-prerender'):
                     evidence='configuration control present' if check_runs else 'see independent configuration control'
+                elif group=='ON-PORT':evidence='loopback bind failure, post-cohort controls kept separate'
                 elif group=='form-prefetch':evidence='prefetch control present, original timeout location uncertain'
                 else:evidence='change observed, attribution open'
                 change_notes.append(dict(adapter=a,id=key,suite=r['suite'],name=r['full_name'],original=score(r),

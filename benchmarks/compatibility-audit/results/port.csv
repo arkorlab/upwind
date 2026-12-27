@@ -1,0 +1,11 @@
+id,adapter,suite,raw,verdict,run,commit,shard,job,artifact,log_line,invocations,passing_asserts
+71e89639e83b2a783125d1f2,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070798841,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005251476,17960123710,,1,2
+6979fb777a976ba37807b70b,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070798841,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005251476,17960123710,,1,2
+71e89639e83b2a783125d1f2,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070802787,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005292370,17960990465,,1,2
+6979fb777a976ba37807b70b,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070802787,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005292370,17960990465,,1,2
+71e89639e83b2a783125d1f2,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070805710,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005315978,17959474951,,1,2
+6979fb777a976ba37807b70b,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070805710,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005315978,17959474951,,1,2
+71e89639e83b2a783125d1f2,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070810546,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005338760,17960825807,,1,2
+6979fb777a976ba37807b70b,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070810546,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005338760,17960825807,,1,2
+71e89639e83b2a783125d1f2,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070814381,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005387005,17960468651,,1,2
+6979fb777a976ba37807b70b,opennext,test/e2e/app-dir/scss/composes-basic/composes-basic.test.ts,passed,passed,52070814381,c6d961402b4e70d2b1d0bcafd6599850af20501c,1,161005387005,17960468651,,1,2

@@ -28,6 +28,8 @@ bash scripts/fetch.sh "$D" 52057311361 52057340497
 python3 scripts/sensitivity.py "$D"
 bash scripts/fetch.sh "$D" 52058461798 52058466818 52058471816 52058475406 52058479414 52058858631 52058864417 52058870702
 python3 scripts/form.py "$D"
+bash scripts/fetch.sh "$D" $(cat scripts/port-runs.txt)
+python3 scripts/port.py "$D"
 python3 scripts/controls.py "$D"
 bash scripts/fetch.sh "$D" $(cat scripts/final-runs.txt)
 bash scripts/corrected.sh "$D" "$N"

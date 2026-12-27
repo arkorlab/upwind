@@ -11,7 +11,7 @@ results=ROOT/'results'
 base=Path(sys.argv[1])
 seen={}
 data=[]
-for control in ('targeted','sensitivity','nested','nx','form'):
+for control in ('targeted','sensitivity','nested','nx','form','port'):
     with (results/(control+'.csv')).open() as f:
         for case in csv.DictReader(f):
             rid=int(case['run'])
@@ -30,5 +30,5 @@ for control in ('targeted','sensitivity','nested','nx','form'):
             for k in ('run','commit','raw','artifact','job'):
                 require(str(r[k])==case[k],(rid,k))
             require(r['verdict']==case.get('verdict',case.get('diagnostic')),rid)
-require(len(data)==21,len(data))
+require(len(data)==26,len(data))
 write_csv(results/'controls.csv',data)

@@ -39,6 +39,8 @@ def annotate(suite, name, diagnostics, stage, block):
         if stage not in {"build", "deploy"}:
             return None
         if stage == "deploy":
+            if any(re.search(r"Address already in use \(127\.0\.0\.1:\d+\)\.", d) for d in details):
+                return "startup", "08", "ON-PORT", "Wrangler could not bind a loopback port. This application did not reach its assertion."
             return "startup", "14", "ON-START", "Deploy hook failed after build"
         text = "\n".join(details)
         try:
