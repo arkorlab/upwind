@@ -22,6 +22,7 @@ const LINK = '.next/node_modules/pg-587764f78a6c7a9c';
 const NEXT_COMMAND = 'node_modules/next/dist/bin/next';
 /** What a trace names the files of one of `turbopackAdditionalRoots` under. */
 const STORE = 'next_additional_roots/@store';
+const INSTALLED = ['@types/pg', 'ai', 'highlight.js', 'zod'];
 
 /** A project on disk, and all that was written into it as the trace of such an output lists it. */
 interface Application {
@@ -260,14 +261,16 @@ describe('a trace that names all of node_modules', () => {
   it.each([
     ['a package', './node_modules/zod/**/*.d.mts', ['zod']],
     ['one file', String.raw`node_modules\ai\index.d.mts`, ['ai']],
-    ['a scope', 'node_modules/@types/*/index.d.*', ['@types/pg', 'ai', 'zod']],
-    ['whatever is installed', './node_modules/**/*.d.{ts,mts}', ['@types/pg', 'ai', 'zod']],
-    ['the whole project', '**/*', ['@types/pg', 'ai', 'zod']],
-    ['another kind of file', './node_modules/**/*.wasm', []],
+    ['a directory, whatever its name ends in', './node_modules/highlight.js', ['highlight.js']],
+    ['a scope', 'node_modules/@types/*/index.d.*', ['@types/pg']],
+    ['whatever is installed', './node_modules/**/*.d.{ts,mts}', INSTALLED],
+    ['the whole project', '**/*', INSTALLED],
+    ['another kind', './node_modules/**/*.d.ts', []],
+    ['a package, but another kind of file', './node_modules/zod/**/*.wasm', []],
     ['the application’s own', './data/**/*', []],
   ])('has it carry the declarations of %s the project includes', async (_what, glob, packages) => {
     const app = await application();
-    for (const name of ['@types/pg', 'ai', 'zod']) {
+    for (const name of INSTALLED) {
       await install(app, `node_modules/${name}`, { name }, ['index.d.mts']);
     }
 
@@ -276,19 +279,40 @@ describe('a trace that names all of node_modules', () => {
     );
   });
 
-  it('has it carry the declarations included of a package that is a link into a store', async () => {
+  it('has it carry each `.d.ts` the trace names, which is in none the project has not put it in', async () => {
     const app = await application();
-    for (const name of ['ai', 'zod']) {
-      const stored = `node_modules/.pnpm/${name}@1.0.0/node_modules/${name}`;
-      await install(app, stored, { name }, ['index.d.mts']);
-      await link(app, `node_modules/${name}`, stored);
-    }
+    await install(app, 'node_modules/ai', { name: 'ai' }, ['index.d.mts', 'index.d.ts']);
 
-    expect(carried(app, app.trace, './node_modules/zod/**/*.d.mts')).toStrictEqual([
-      'node_modules/zod/index.d.mts',
-      'node_modules/zod/package.json',
+    expect(carried(app, app.trace, './node_modules/**/*.d.ts')).toStrictEqual([
+      'node_modules/ai/index.d.ts',
     ]);
   });
+
+  it('refuses no package by an alias of which the project includes no declaration', async () => {
+    const app = await application();
+    await install(app, 'node_modules/zod3', { name: 'zod' }, ['index.d.cts', 'engine.wasm']);
+
+    expect(carried(app, app.trace, './node_modules/zod3/**/*.wasm')).toStrictEqual([]);
+  });
+
+  it.each([
+    ['./node_modules/zod/**/*.d.mts', ['dist/index.d.mts', 'index.d.mts', 'package.json']],
+    ['./node_modules/zod/dist/**/*.d.mts', ['dist/index.d.mts', 'package.json']],
+  ])(
+    'has it carry what %s includes of a package that is a link into a store, where its name is looked for',
+    async (glob, files) => {
+      const app = await application();
+      for (const name of ['ai', 'zod']) {
+        const stored = `node_modules/.pnpm/${name}@1.0.0/node_modules/${name}`;
+        await install(app, stored, { name }, ['index.d.mts', 'dist/index.d.mts']);
+        await link(app, `node_modules/${name}`, stored);
+      }
+
+      expect(carried(app, app.trace, glob)).toStrictEqual(
+        files.map((file) => `node_modules/zod/${file}`),
+      );
+    },
+  );
 
   it('leaves each package to the route that imports it where it is what every Function has', async () => {
     const app = await application();

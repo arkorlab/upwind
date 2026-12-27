@@ -714,6 +714,12 @@ them in its in-memory file system under `/bundle`, the project's directory, wher
 and does not travel this way. Only the declarations a trace lists do, with the `package.json` of a
 package held under a link.
 
+A trace that names all of `node_modules` is not taken at its word (`src/swept-traces.ts`). Next.js
+writes one for each route that imports a `.wasm`, or whose packages do: Turbopack's loader opens a
+path it is given as it runs. Every `.d.mts` and `.d.cts` installed is in it, 29 MiB for an
+application of 1,450 packages, and no `.d.ts` but those included for that route. So the Function
+carries each `.d.ts` such a trace names, and of the others what `outputFileTracingIncludes` names.
+
 The Function's file system has no links. pnpm keeps each package in its store and links it into
 `node_modules`, so a declaration goes up under the name TypeScript finds its package by from
 `/bundle`:
@@ -781,6 +787,10 @@ them again is answered by this list.
 15. **Untraced nearer packages.** The project's view, and a held package's dependencies, look only
     at what the trace lists. A package that is on disk nearer, but untraced, does not hide a farther
     traced one, which can then be held at that name, or inside the package that depends on it.
+16. **Another route's includes.** A `.d.mts` or `.d.cts` that is included for one route goes with each
+    route whose trace names all of `node_modules`. Next.js looks for a key anywhere in the page's own
+    name (`/(docs)/guide/page`), by a glob of Turbopack's own, and the trace does not say which
+    include put a file there. One too many costs its bytes; one too few would fail a render.
 
 ## The edge runtime
 

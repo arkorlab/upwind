@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { beneath, realPath } from './build-paths.ts';
 import { type RequiredPackages, withDependencies } from './package-closure.ts';
-import { PACKAGES_DIR } from './package-links.ts';
+import { isDeclaration, PACKAGES_DIR } from './package-links.ts';
 
 /**
  * A trace that names all of `node_modules`, and what of it is its output's all the same.
@@ -84,28 +84,59 @@ export interface TracedBuild {
 
 /** What in a glob stands for more than one name. */
 const WILDCARD = /[*?[\]{}()]/u;
-/** Where packages are, all of them or a scope's: a glob that goes on from there may name any. */
+/** Where packages are, all of them or a scope's, at the end of a path. */
 const HOLDS_PACKAGES = /[/\\]node_modules(?:[/\\]@[^/\\]+)?$/u;
-/** The end of a glob that names no declaration: `**\/*.wasm`. */
-const OTHER_FILES = /\.(?![cm]?ts$)\w+$/u;
+/** The end of a glob that names no `.d.mts` and no `.d.cts`: `**\/*.wasm`, `**\/*.d.ts`. */
+const OTHER_FILES = /\.(?![cm]ts$)\w+$/u;
+/**
+ * The declarations that are in a trace for being installed. No `.d.ts` is: Next.js leaves each out,
+ * unless the project includes it for that very output.
+ */
+const SWEPT = /\.d\.[cm]ts$/iu;
+/** A package itself, which a trace names where it is a link to one, or its manifest. */
+const PACKAGE = /(?:^|[/\\])node_modules[/\\](?:@[^/\\]+[/\\])?[^/\\]+(?:[/\\]package\.json)?$/u;
 
 /**
- * Where the files are that a project has traced itself: each glob up to its first wildcard, as the
- * project names the place and as it really is, for a package may be a link into a store. A glob that
- * may name a declaration of any package there is has all of them.
+ * What the path of a package's `.d.mts` or `.d.cts` has in it where the project includes the file: a
+ * glob up to its first wildcard, as the project names the place and as it really is, for a package
+ * may be a link into a store. A store keeps each package apart, so a glob for more than one stands
+ * for all there are, or all of a scope.
+ *
+ * The globs of every route, for each: Next.js looks for a key anywhere in the page's own name
+ * (`/(docs)/guide/page`), and nothing in a trace says which include put a file there. One too many
+ * is so many bytes, and one too few a render that fails.
  */
 function placesIncluded({ projectDir, config }: TracedBuild): string[] {
   const globs = Object.values(config?.outputFileTracingIncludes ?? {}).flat();
   return globs.flatMap((glob) => {
     const names = glob.replaceAll('\\', '/').split('/');
     const wild = names.findIndex((name) => WILDCARD.test(name));
+    // With no wildcard it may be a directory, and stands for all that is in it: `highlight.js`.
+    if (wild !== -1 && OTHER_FILES.test(glob)) return [];
     const fixed = wild === -1 ? names : names.slice(0, wild);
     const place = path.resolve(projectDir, fixed.join('/'));
-    if (!HOLDS_PACKAGES.test(place) && beneath(place, projectDir) === undefined) {
-      return [place, realPath(place)];
-    }
-    return OTHER_FILES.test(glob) ? [] : [path.parse(place).root];
+    if (beneath(place, projectDir) !== undefined) return [IN_PACKAGES];
+    const packages = HOLDS_PACKAGES.exec(place)?.[0];
+    const places = packages === undefined ? [place, realPath(place)] : [packages];
+    return places.map((found) => path.join(found, path.sep));
   });
+}
+
+/**
+ * The declarations the project includes of what a trace names that has all of `node_modules`, and
+ * what each is found by: its package's manifest, and the link that leads to its package.
+ */
+function declarationsIncluded(assets: Assets, build: TracedBuild): [string, string][] {
+  const places = placesIncluded(build);
+  const entries = Object.entries(assets);
+  const included = entries.filter(([name, file]) => {
+    if (!SWEPT.test(name)) return isDeclaration(name);
+    const whole = path.join(file, path.sep);
+    return places.some((place) => whole.includes(place));
+  });
+  return included.length === 0
+    ? []
+    : [...entries.filter(([name]) => PACKAGE.test(name)), ...included];
 }
 
 /** The data of each trace that names all of `node_modules`, as it was read (`readBy`). */
@@ -114,9 +145,9 @@ const read = new WeakMap<Assets, Record<string, string>>();
 /**
  * The outputs with what of its trace each may read as data: all of it, unless that is all of
  * `node_modules`. Of what a package carries only a declaration can be data (`traced-files.ts`), and
- * Next.js leaves every `.d.ts` out of a trace, so an application that reads a package's types names
- * them in `outputFileTracingIncludes`. Of such a trace, then, it is what is no package's and what
- * the project named: not each `.d.mts` and `.d.cts` that was there to be found.
+ * an application that reads a package's types names them in `outputFileTracingIncludes`, for
+ * Next.js leaves every `.d.ts` out of a trace. Of such a trace, then, it is what is no package's and
+ * what the project named: not each `.d.mts` and `.d.cts` that was there to be found.
  */
 export function readBy(
   outputs: readonly { readonly runtime?: string; readonly assets: Record<string, string> }[],
@@ -127,14 +158,8 @@ export function readBy(
     if (next.length === 0) return output;
     let assets = read.get(output.assets);
     if (assets === undefined) {
-      const places = placesIncluded(build).map((place) => path.join(place, path.sep));
-      const named =
-        places.length === 0
-          ? []
-          : Object.entries(output.assets).filter(([, file]) =>
-              places.some((place) => path.join(file, path.sep).startsWith(place)),
-            );
-      assets = { ...Object.fromEntries(own), ...Object.fromEntries(named) };
+      const included = declarationsIncluded(output.assets, build);
+      assets = { ...Object.fromEntries(own), ...Object.fromEntries(included) };
       read.set(output.assets, assets);
     }
     return { ...output, assets };
