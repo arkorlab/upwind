@@ -16,6 +16,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildCache, COMPILED_FILES } from '../src/build-cache.ts';
 import type { BuildContext } from '../src/collect.ts';
 import { takeFilesOfAnotherCheckout } from '../src/worktree-files.ts';
 
@@ -27,6 +28,7 @@ import { takeFilesOfAnotherCheckout } from '../src/worktree-files.ts';
 
 const FILES = '.next/cache/upwind/files';
 const HOUR_MS = 3_600_000;
+const FIVE_DAYS = 120;
 const SEEDED: { readonly turbopackSeedCacheFromWorktree?: boolean } = {
   turbopackSeedCacheFromWorktree: true,
 };
@@ -157,6 +159,22 @@ describe('the server files another checkout compiled', () => {
     await expect(filesOf(second)).resolves.toStrictEqual({
       'new.json': 'new.json of first',
       'shared.json': 'shared.json of main',
+    });
+  });
+
+  it('are those of a checkout that compiled them, not of one that took them and let go of some', async () => {
+    const [first, second] = [worktree('first'), worktree('second')];
+    await compiledIn(main, ['old.json'], FIVE_DAYS);
+    await compiledIn(main, ['new.json'], 1);
+    build(first);
+    // Its Functions are built, of files that are all there: those of days before the last are dropped.
+    buildCache(path.join(first, '.next'), COMPILED_FILES);
+    build(second);
+
+    await expect(filesOf(first)).resolves.toStrictEqual({ 'new.json': 'new.json of main' });
+    await expect(filesOf(second)).resolves.toStrictEqual({
+      'new.json': 'new.json of main',
+      'old.json': 'old.json of main',
     });
   });
 

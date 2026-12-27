@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
 } from 'node:fs';
 import path from 'node:path';
 
@@ -80,8 +81,9 @@ function checkoutsOf(gitFile: string): string[] {
 }
 
 /**
- * When a build last put a file into `directory`; nothing where there is none in it. The files do not
- * say: one that two checkouts share has the time at which either of them last asked for it.
+ * When a build last put a file it compiled into `directory`; nothing where there is none in it. The
+ * files do not say: one that two checkouts share has the time at which either of them last asked for
+ * it. Taking files from elsewhere (`takeAll`) and letting go of some (`prune`) leave it as it was.
  */
 function lastWritten(directory: string): number | undefined {
   try {
@@ -89,6 +91,12 @@ function lastWritten(directory: string): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** What a checkout has compiled, and when it last compiled some of it. */
+interface Compiled {
+  readonly directory: string;
+  readonly writtenMs: number;
 }
 
 /** Puts a file at `to`, without its bytes where the two are on one disk: no build writes to it again. */
@@ -100,7 +108,7 @@ function take(from: string, to: string): void {
   }
 }
 
-function takeAll(from: string, to: string): void {
+function takeAll({ directory: from, writtenMs }: Compiled, to: string): void {
   // Beside its place and moved there whole: a build stopped here leaves a worktree that has nothing.
   const taking = `${to}.taking`;
   rmSync(taking, { recursive: true, force: true });
@@ -112,6 +120,8 @@ function takeAll(from: string, to: string): void {
       // Let go of by a build over there since: compiled here.
     }
   }
+  const written = new Date(writtenMs);
+  utimesSync(taking, written, written);
   renameSync(taking, to);
 }
 
@@ -149,7 +159,7 @@ export function takeFilesOfAnotherCheckout({
       })
       .toSorted((a, b) => b.writtenMs - a.writtenMs);
     if (latest === undefined) return;
-    takeAll(latest.directory, own);
+    takeAll(latest, own);
     console.log(
       `@stayingupwind/adapter: this worktree starts from the server files compiled in ${latest.directory}`,
     );
