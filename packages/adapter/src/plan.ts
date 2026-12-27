@@ -78,8 +78,11 @@ export interface PlanInput {
  * by that rather than by a budget. What a plan weighs is an estimate, within 2% of what was built of
  * the applications of 74 and 126 MiB it was measured on, and a Function a little past the limit is a
  * failed build where one route fewer would have been none.
+ *
+ * The other way round, what is past the limit though only this much of it is counted is certain to
+ * be past it once built (`plan-refusal.ts`).
  */
-const FILLED = 0.95;
+export const FILLED = 0.95;
 
 /** The Worker planner cannot consume slots already held by another backend. */
 export function appFunctionLimit(reservedFunctions = 0): number {
@@ -103,84 +106,31 @@ export interface PlannedFunction {
   readonly codeBytes: number;
 }
 
-/** A unit, or units merged, as the plan holds it: its pieces as sorted indices, and their weight. */
+/** A unit, or units merged, as the plan holds it: its pieces as indices, and their weight. */
 interface Cluster {
-  ids: string[];
-  /** Indices into the item table, ascending, without repeats. */
-  items: Int32Array;
-  bytes: number;
-  codeBytes: number;
-  documents: number;
-  /** The smallest id, which orders clusters and breaks ties. */
-  first: string;
+  readonly ids: readonly string[];
+  /** Indices into the item table, without repeats. */
+  readonly items: Int32Array;
+  readonly bytes: number;
+  readonly codeBytes: number;
+  readonly documents: number;
+  /** The smallest id, which orders clusters and breaks ties, and its path segments. */
+  readonly first: string;
+  readonly path: readonly string[];
 }
 
+/** Two clusters that fit in one Function, by their indices, and what merging them comes to. */
 interface Pair {
+  readonly at: number;
   readonly other: number;
   /** Code the merge adds to the larger of the two: what the plan minimizes. */
   readonly added: number;
   /** Code the two share: the more, the better a match, at the same cost. */
   readonly shared: number;
-  readonly prefix: number;
-}
-
-/** The weight of what two sorted index lists hold between them, and of what they share. */
-function overlap(
-  a: Int32Array,
-  b: Int32Array,
-  bytes: Float64Array,
-  code: Uint8Array,
-): { sharedBytes: number; sharedCode: number } {
-  let i = 0;
-  let j = 0;
-  let sharedBytes = 0;
-  let sharedCode = 0;
-  while (i < a.length && j < b.length) {
-    const x = a[i] ?? 0;
-    const y = b[j] ?? 0;
-    if (x === y) {
-      const weight = bytes[x] ?? 0;
-      sharedBytes += weight;
-      if (code[x] === 1) {
-        sharedCode += weight;
-      }
-      i += 1;
-      j += 1;
-    } else if (x < y) {
-      i += 1;
-    } else {
-      j += 1;
-    }
-  }
-  return { sharedBytes, sharedCode };
-}
-
-function union(a: Int32Array, b: Int32Array): Int32Array {
-  const out: number[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    const x = i < a.length ? (a[i] ?? 0) : Infinity;
-    const y = j < b.length ? (b[j] ?? 0) : Infinity;
-    if (x === y) {
-      out.push(x);
-      i += 1;
-      j += 1;
-    } else if (x < y) {
-      out.push(x);
-      i += 1;
-    } else {
-      out.push(y);
-      j += 1;
-    }
-  }
-  return Int32Array.from(out);
 }
 
 /** How many leading path segments two entrypoint ids share: `/a/b/c` and `/a/b/d` share two. */
-function commonPrefix(a: string, b: string): number {
-  const left = a.split('/');
-  const right = b.split('/');
+function commonPrefix(left: readonly string[], right: readonly string[]): number {
   let shared = 0;
   while (shared < left.length && shared < right.length && left[shared] === right[shared]) {
     shared += 1;
@@ -188,18 +138,10 @@ function commonPrefix(a: string, b: string): number {
   return shared;
 }
 
-/** Whether `a` is the better merge than `b`: less code added, then more shared, then closer paths. */
-function better(a: Pair, b: Pair | undefined): boolean {
-  if (b === undefined) {
-    return true;
-  }
-  if (a.added !== b.added) {
-    return a.added < b.added;
-  }
-  if (a.shared !== b.shared) {
-    return a.shared > b.shared;
-  }
-  return a.prefix > b.prefix;
+/** Where a pair of clusters is in a table that holds each pair once, whichever is named first. */
+function pairAt(i: number, j: number): number {
+  const high = Math.max(i, j);
+  return (high * (high - 1)) / 2 + Math.min(i, j);
 }
 
 class Planner {
@@ -207,6 +149,13 @@ class Planner {
   #best: (Pair | undefined)[] = [];
   readonly #bytes: Float64Array;
   readonly #code: Uint8Array;
+  /**
+   * What each two clusters share, and how much of it is code (`pairAt`). Kept, and weighed again
+   * for the merged cluster alone (`#weighShared`): every merge asks thousands of pairs again, and
+   * hundreds of routes of thousands of chunks each were minutes of comparing the same lists.
+   */
+  readonly #sharedBytes: Float64Array;
+  readonly #sharedCode: Float64Array;
   readonly #input: PlanInput;
   readonly #maxFunctions: number;
   #budget: PlanBudget;
@@ -221,18 +170,26 @@ class Planner {
     this.#clusters = input.units
       .map((unit) => this.#clusterOf(unit, index))
       .toSorted((a, b) => compareCodeUnits(a.first, b.first));
+    const pairs = pairAt(this.#clusters.length, 0);
+    this.#sharedBytes = new Float64Array(pairs);
+    this.#sharedCode = new Float64Array(pairs);
+    for (const at of this.#clusters.keys()) {
+      this.#weighShared(at, at);
+    }
     this.#budget = this.#effectiveBudget();
   }
 
   #clusterOf(unit: PlanUnit, index: ReadonlyMap<string, number>): Cluster {
-    const items = Int32Array.from(
-      new Set(
-        unit.items.flatMap((name) => {
-          const at = index.get(name);
-          return at === undefined ? [] : [at];
-        }),
-      ),
-    ).toSorted();
+    const items = unit.items.flatMap((name) => {
+      const at = index.get(name);
+      return at === undefined ? [] : [at];
+    });
+    return this.#weighed(unit.ids, new Set(items), unit.documents);
+  }
+
+  /** The cluster of those entrypoints and pieces. */
+  #weighed(ids: readonly string[], held: ReadonlySet<number>, documents: number): Cluster {
+    const items = Int32Array.from(held);
     let bytes = 0;
     let codeBytes = 0;
     for (const at of items) {
@@ -242,8 +199,40 @@ class Planner {
         codeBytes += weight;
       }
     }
-    const ids = unit.ids.toSorted(compareCodeUnits);
-    return { ids, items, bytes, codeBytes, documents: unit.documents, first: ids[0] ?? '' };
+    const sorted = ids.toSorted(compareCodeUnits);
+    const first = sorted[0] ?? '';
+    return { ids: sorted, items, bytes, codeBytes, documents, first, path: first.split('/') };
+  }
+
+  /** Weigh what the cluster at `at` shares with each of the first `count` clusters. */
+  #weighShared(at: number, count: number): void {
+    const weighed = this.#clusters[at];
+    if (weighed === undefined) {
+      return;
+    }
+    const held = new Uint8Array(this.#bytes.length);
+    for (const item of weighed.items) {
+      held[item] = 1;
+    }
+    const others = this.#clusters.slice(0, count);
+    for (const [other, cluster] of others.entries()) {
+      if (cluster === undefined || other === at) {
+        continue;
+      }
+      let bytes = 0;
+      let codeBytes = 0;
+      for (const item of cluster.items) {
+        if (held[item] === 1) {
+          const weight = this.#bytes[item] ?? 0;
+          bytes += weight;
+          if (this.#code[item] === 1) {
+            codeBytes += weight;
+          }
+        }
+      }
+      this.#sharedBytes[pairAt(at, other)] = bytes;
+      this.#sharedCode[pairAt(at, other)] = codeBytes;
+    }
   }
 
   /**
@@ -312,7 +301,8 @@ class Planner {
     if (a === undefined || b === undefined) {
       return undefined;
     }
-    const { sharedBytes, sharedCode } = overlap(a.items, b.items, this.#bytes, this.#code);
+    const sharedBytes = this.#sharedBytes[pairAt(i, j)] ?? 0;
+    const sharedCode = this.#sharedCode[pairAt(i, j)] ?? 0;
     const bytes = a.bytes + b.bytes - sharedBytes;
     const codeBytes = a.codeBytes + b.codeBytes - sharedCode;
     const added = codeBytes - Math.max(a.codeBytes, b.codeBytes);
@@ -328,7 +318,22 @@ class Planner {
     if (!absorbed && this.#pastCode({ codeBytes })) {
       return undefined;
     }
-    return { other: j, added, shared: sharedCode, prefix: commonPrefix(a.first, b.first) };
+    return { at: i, other: j, added, shared: sharedCode };
+  }
+
+  /** Whether `a` is the better merge than `b`: less code added, then more shared, then closer paths. */
+  #better(a: Pair, b: Pair | undefined): boolean {
+    if (b === undefined) {
+      return true;
+    }
+    if (a.added !== b.added) {
+      return a.added < b.added;
+    }
+    return a.shared === b.shared ? this.#prefix(a) > this.#prefix(b) : a.shared > b.shared;
+  }
+
+  #prefix({ at, other }: Pair): number {
+    return commonPrefix(this.#clusters[at]?.path ?? [], this.#clusters[other]?.path ?? []);
   }
 
   /** Whether a cluster, with what every Function carries, is past the code budget. */
@@ -344,7 +349,7 @@ class Planner {
         continue;
       }
       const pair = this.#pair(i, j);
-      if (pair !== undefined && better(pair, best)) {
+      if (pair !== undefined && this.#better(pair, best)) {
         best = pair;
       }
     }
@@ -357,35 +362,23 @@ class Planner {
     if (a === undefined || b === undefined) {
       return;
     }
-    const items = union(a.items, b.items);
-    let bytes = 0;
-    let codeBytes = 0;
-    for (const at of items) {
-      const weight = this.#bytes[at] ?? 0;
-      bytes += weight;
-      if (this.#code[at] === 1) {
-        codeBytes += weight;
-      }
+    const documents = a.documents + b.documents;
+    const items = new Set(a.items);
+    for (const item of b.items) {
+      items.add(item);
     }
-    const ids = [...a.ids, ...b.ids].toSorted(compareCodeUnits);
-    this.#clusters[i] = {
-      ids,
-      items,
-      bytes,
-      codeBytes,
-      documents: a.documents + b.documents,
-      first: ids[0] ?? '',
-    };
+    this.#clusters[i] = this.#weighed([...a.ids, ...b.ids], items, documents);
     this.#clusters[j] = undefined;
     this.#best[j] = undefined;
+    this.#weighShared(i, this.#clusters.length);
   }
 
-  /** The best merge there is, as the cluster it is the best partner of and the pair. */
-  #chosen(): { readonly at: number; readonly pair: Pair } | undefined {
-    let chosen: { at: number; pair: Pair } | undefined;
-    for (const [at, pair] of this.#best.entries()) {
-      if (pair !== undefined && better(pair, chosen?.pair)) {
-        chosen = { at, pair };
+  /** The best merge there is. */
+  #chosen(): Pair | undefined {
+    let chosen: Pair | undefined;
+    for (const pair of this.#best) {
+      if (pair !== undefined && this.#better(pair, chosen)) {
+        chosen = pair;
       }
     }
     return chosen;
@@ -394,19 +387,20 @@ class Planner {
   /**
    * After `merged` absorbed `absorbed`: a cluster's best partner may have been either of the two,
    * and the merged cluster may now be the best partner of any other, so everything whose answer
-   * could have changed is asked again.
+   * could have changed is asked again. One that had no partner may only have found it in the merged
+   * cluster, as the others are what they were.
    */
   #refresh(merged: number, absorbed: number): void {
     for (const [at, best] of this.#best.entries()) {
       if (this.#clusters[at] === undefined) {
         continue;
       }
-      if (at === merged || best === undefined || best.other === merged || best.other === absorbed) {
+      if (at === merged || best?.other === merged || best?.other === absorbed) {
         this.#best[at] = this.#bestFor(at);
         continue;
       }
       const pair = this.#pair(at, merged);
-      if (pair !== undefined && better(pair, best)) {
+      if (pair !== undefined && this.#better(pair, best)) {
         this.#best[at] = pair;
       }
     }
@@ -426,8 +420,8 @@ class Planner {
       chosen !== undefined && alive > limit;
       chosen = this.#chosen()
     ) {
-      this.#merge(chosen.at, chosen.pair.other);
-      this.#refresh(chosen.at, chosen.pair.other);
+      this.#merge(chosen.at, chosen.other);
+      this.#refresh(chosen.at, chosen.other);
       alive -= 1;
     }
   }
@@ -436,9 +430,9 @@ class Planner {
     this.#mergeWhile(1);
     // Leave reserved backend slots available: past the remaining cap, the cheapest merges go on
     // whatever the budgets say, since a plan the bundle cannot carry is no plan — within what a
-    // Function may weigh at all while that does it, and only then past that as well.
+    // Function may weigh at all while that does it, short of it first, and only then past it.
     const { limitBytes = Infinity } = this.#input;
-    for (const maxBytes of [limitBytes * FILLED, Infinity]) {
+    for (const maxBytes of [limitBytes * FILLED, limitBytes, Infinity]) {
       if (this.#left().length > this.#maxFunctions) {
         this.#budget = { maxBytes, maxCodeBytes: Infinity };
         this.#mergeWhile(this.#maxFunctions);

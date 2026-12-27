@@ -341,6 +341,31 @@ describe('what a Function may weigh at all', () => {
     // a size, which says more than one refused for their number.
     expect(planFunctions({ ...routes, limitBytes: 170 * KIB })).toHaveLength(MAX_APP_FUNCTIONS);
   });
+
+  it('is what the last merge may fill, where only that leaves few enough Functions', () => {
+    // One route too many, and beside 540 KiB in every Function no two fit within what a plan leaves
+    // of 640 but the two of 45: 630. The cheapest merge otherwise is one of those with its neighbor.
+    const own = new Map([
+      ['/a/light', code(45 * KIB)],
+      ['/a/next-to-it', code(60 * KIB)],
+      ['/b/light', code(45 * KIB)],
+      ...Array.from(
+        { length: MAX_APP_FUNCTIONS - 2 },
+        (_, at) => [`/c${String(at)}`, code(60 * KIB)] as const,
+      ),
+    ]);
+    const routes = input({
+      units: [...own.keys()].map((id) => unit([id], [id])),
+      items: own,
+      base: { bytes: 540 * KIB, codeBytes: 540 * KIB },
+      budget,
+      aims: true,
+      limitBytes: 640 * KIB,
+    });
+
+    expect(planFunctions(routes)).toHaveLength(MAX_APP_FUNCTIONS);
+    expect(heaviest(routes)).toBe(630);
+  });
 });
 
 describe('budgets that are only aims', () => {
