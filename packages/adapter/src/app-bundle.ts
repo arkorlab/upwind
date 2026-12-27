@@ -22,6 +22,7 @@ import {
   styledJsxPlugin,
   vendoredOtelPlugin,
   wasmModulePlugin,
+  workersModulesPlugin,
 } from './patches/index.ts';
 import { sourceMapsPlugin } from './source-maps.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
@@ -70,13 +71,14 @@ export interface AppBundleSinks {
  *
  * Each of these is the reason something that would otherwise fail the build or the Function does
  * not, or the reason the audit knows what it knows: a Next.js file rewritten, a module-loader
- * hook emptied, an optional package resolved to the copy Next.js ships, a PostgreSQL driver's
+ * hook emptied, an optional package resolved to the copy Next.js ships, a database driver's
  * module-scope clients served per request (`database-pools.ts`), the MCP server's validator that
- * compiles no code (`mcp-server.ts`), the WebAssembly a package embeds uploaded compiled
- * (`embedded-wasm.ts`), and the built-ins left to the Function reported as they resolve. Dropping
- * one is silent — the bundle still builds, and what it broke shows up in a customer's build or in
- * their running Function — so the set is asserted by name. (The loads the bundler could not follow
- * are read off what it rendered, not collected as it runs: see `dynamicLoadsInChunk`.)
+ * compiles no code (`mcp-server.ts`), the class `got` extends as it is loaded (`http2-wrapper.ts`),
+ * the WebAssembly a package embeds uploaded compiled (`embedded-wasm.ts`), the built-ins left to
+ * the Function reported as they resolve, and Workers' own modules answered. Dropping one is
+ * silent — the bundle still builds, and what it broke shows up in a customer's build or in their
+ * running Function — so the set is asserted by name. (The loads the bundler could not follow are
+ * read off what it rendered, not collected as it runs: see `dynamicLoadsInChunk`.)
  */
 export function appBundlePlugins(
   context: AppBundleContext,
@@ -85,7 +87,7 @@ export function appBundlePlugins(
   return [
     ...(context.nativeCapabilities === undefined ? [] : [context.nativeCapabilities]),
     globalObjectPlugin(),
-    // Before anything else resolves a PostgreSQL driver: the module it is resolved to is this one's.
+    // Before anything else resolves a database driver: the module it is resolved to is this one's.
     databasePoolsPlugin(),
     // The MCP server's JSON Schema validator, as Workers run it (`mcp-server.ts`).
     mcpServerPlugin(),
@@ -121,6 +123,7 @@ export function appBundlePlugins(
     sharedRuntimePlugin(),
     styledJsxPlugin(context.patch.projectDir),
     externalsPlugin((specifier) => sinks.externals.add(specifier)),
+    workersModulesPlugin((specifier) => sinks.externals.add(specifier)),
     linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
     // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).
     manglePackagesPlugin(context.patch.distDir),

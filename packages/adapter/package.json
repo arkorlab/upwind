@@ -59,12 +59,18 @@
     "smol-toml": "catalog:"
   },
   "devDependencies": {
+    "@neondatabase/serverless": "catalog:",
     "@oxc-project/types": "catalog:",
     "@shikijs/engine-oniguruma": "catalog:",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "drizzle-orm": "catalog:",
     "http2-wrapper": "catalog:",
+    "ioredis": "catalog:",
+    "mariadb": "catalog:",
     "miniflare": "catalog:",
+    "mongodb": "catalog:",
+    "mysql2": "catalog:",
     "next": "catalog:",
     "next-16-4-3": "npm:next@16.4.3",
     "next-16-4-4": "npm:next@16.4.4",
@@ -74,13 +80,18 @@
     "next-16-5-1": "npm:next@16.5.1",
     "next-16-5-2": "npm:next@16.5.2",
     "next-16-5-3": "npm:next@16.5.3",
+    "nodemailer": "catalog:",
+    "nodemailer-9": "npm:nodemailer@9.1.1",
     "pg": "catalog:",
     "postgres": "catalog:",
+    "postgres-4": "npm:postgres@4.3.0",
     "redis": "catalog:",
     "redis-4": "npm:redis@4.7.1",
     "redis-5": "npm:redis@5.12.5",
+    "sequelize-pool": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "ws": "catalog:"
   },
   "peerDependencies": {
     "next": ">=16.2.0 <17"

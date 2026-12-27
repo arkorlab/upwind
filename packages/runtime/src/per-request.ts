@@ -38,15 +38,14 @@ export function holdRequest(work: Promise<unknown>): void {
 }
 
 /**
- * Which client a call is served by: `template` outside a request and in the request it was created
- * in, otherwise the request's own, made by `create` the first time the request asks.
+ * Which client a call is served by: `template` outside a request, otherwise the request's own, made
+ * by `create` the first time the request asks.
  */
-export function perRequest<T>(template: T, create: () => T): () => T {
-  const createdIn = servedRequest();
+export function eachRequest<T>(template: T, create: () => T): () => T {
   const clients = new WeakMap<WeakKey, T>();
   return () => {
     const request = servedRequest();
-    if (request === undefined || request === createdIn) return template;
+    if (request === undefined) return template;
     let client = clients.get(request);
     if (client === undefined) {
       client = create();
@@ -54,4 +53,10 @@ export function perRequest<T>(template: T, create: () => T): () => T {
     }
     return client;
   };
+}
+
+/** The same, but that the request `template` was created in is served by it too. */
+export function perRequest<T>(template: T, create: () => T): () => T {
+  const createdIn = servedRequest();
+  return eachRequest(template, () => (servedRequest() === createdIn ? template : create()));
 }

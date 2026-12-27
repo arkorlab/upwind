@@ -874,28 +874,29 @@ at module scope, as both drivers document, and one isolate serves many requests,
 application would fail on its second request. A Function built for Cloudflare serves each request
 from a client of its own instead:
 
-- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project neither lists
-  it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is on Next.js's
-  own list. Each chunk then names the package to the runtime, as `pg` already is, and the Function
-  bundles what it names (`linked-externals.ts`). Turbopack links each copy it resolves under a name
-  of its own, a workspace package's copy included, so the bundler decides per copy, whatever the
-  project directory installs. webpack leaves a package out only where the project directory
-  resolves the same copy, and bundles any other copy into the chunks, where it is served as it
-  is.
+- **`modifyConfig`** adds `postgres` and `@neondatabase/serverless` to `serverExternalPackages`,
+  each where the project neither lists it already nor transpiles it (Next.js refuses a package
+  listed both ways). `pg` is on Next.js's own list. Each chunk then names the package to the
+  runtime, as `pg` already is, and the Function bundles what it names (`linked-externals.ts`).
+  Turbopack links each copy it resolves under a name of its own, a workspace package's copy
+  included, so the bundler decides per copy, whatever the project directory installs. webpack leaves
+  a package out only where the project directory resolves the same copy, and bundles any other copy
+  into the chunks, where it is served as it is.
 - **The Function's bundler** — the app bundle's and the linked modules' — resolves each driver's
   entry to a module of its own (`database-pools.ts`), whatever names it: `require`, `import()`, or
   Turbopack's `<name>-<hash>` link. It hands the application the driver from
   `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
-  request, and `pg` with a `Pool` that is.
-- **Only these two packages resolve through their `workerd` export:** postgres.js to the build it
+  request, and `pg` with a `Pool` that is. Neon's driver, which makes its `Pool` on the one of `pg`,
+  is handed over with a `Pool` served by the same class.
+- **Only two packages resolve through their `workerd` export:** postgres.js to the build it
   publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
   and whose default export is an empty module. Adding the condition for every package would change
   what everything else resolves to.
-- **postgres.js's Workers polyfills are its own but three** (`postgresPolyfills`): `process`, whose
-  `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`, …)
-  are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on, which
-  postgres.js then uses without it under `sslmode=prefer`, and which the build's own socket would
-  leave unread until the connection timed out.
+- **The Workers polyfills of postgres.js 3 are its own but three** (`postgresPolyfills`): `process`,
+  whose `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`,
+  …) are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on,
+  which postgres.js then uses without it under `sslmode=prefer`, and which the build's own socket
+  would leave unread until the connection timed out.
 
 What the runtime does with them is in `packages/runtime/src/database-pools.ts`: a client keeps the
 one the application made as a template, and a request is served by a client made from its options
@@ -904,26 +905,29 @@ the first time the request uses one, kept by the request's context
 request that made it, the template is used. A request's client is never ended: work `after()` runs
 may still be using it, and workerd closes what the request opened. A `pg` pool's options are copied
 when the application constructs it, as `pg` copies them, so a request's pool connects where the
-application's would even if the object it passed changes later. postgres.js shares the template's
-parsed options, so what an ORM changed on it holds, and the array types its first connection
-fetched are not fetched again, except in a request that calls `reserve()`: from then on, each
-connection that request opens, the reservation's and any ordinary one after it, fetches them
-again, one more round trip each. postgres.js hands a reservation a connection only once that
-connection has fetched them, and the connection opened for one can still be starting when another
-frees up and takes the reservation. A method read off the client is a function that asks for the
-request's client when it is called, since postgres.js makes its methods as closures over the client
-they belong to, and constructs what that client's is, so a class hung on it (`sql.PostgresError`)
-is still one to `new` and to extend.
+application's would even if the object it passed changes later. What a package on top puts on a pool
+it has made, as `@vercel/postgres` does with a `Client` of its own, a request's pool has as well.
+postgres.js 3 shares the template's parsed options, so what an ORM changed on it holds, and the
+array types its first connection fetched are not fetched again, except in a request that calls
+`reserve()`: from then on, each connection that request opens, the reservation's and any ordinary
+one after it, fetches them again, one more round trip each. postgres.js hands a reservation a
+connection only once that connection has fetched them, and the connection opened for one can still
+be starting when another frees up and takes the reservation. A method read off the client is a
+function that asks for the request's client when it is called, since postgres.js makes its methods
+as closures over the client they belong to, and constructs what that client's is, so a class hung on
+it (`sql.PostgresError`) is still one to `new` and to extend.
 
-Only postgres.js 3.x is served so. 4.x keeps what it learns of the database's types in each client,
-so a client made per request would not see the parsers an ORM set on the application's; it
-resolves as it would without the adapter.
+postgres.js 4 keeps what it learns of the database's types in each client. The requests' clients
+share one set of them, made with the `Types` of the module next to its Workers build: it takes over
+the parsers an ORM sets on the application's client, and the first request that needs the database's
+own types completes it for the others.
 
 `next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
-drivers as they are. A project that uses neither driver gets the same bundle as before.
-`test/database-pools.test.ts` runs both drivers, with Drizzle over each, in workerd against a
-PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
-app bundle, and as the linked ES modules a Turbopack chunk imports.
+drivers as they are. A project that uses none of them gets the same bundle as before.
+`test/database-pools.test.ts`, `test/database-postgres-4.test.ts` and `test/database-neon.test.ts` run
+the drivers, with Drizzle over them, in workerd against a PostgreSQL wire server in the test process,
+bundled both ways a build carries them: into the app bundle, and as the linked ES modules a Turbopack
+chunk imports.
 
 ## Redis clients
 
@@ -969,6 +973,44 @@ This holds from `redis` 4.1, the first release made on `@redis/client`. `createC
 directory does not resolve into the chunks, where it is served as it is: the one `@keyv/redis`
 brings, under pnpm, unless the project depends on `@redis/client` as well. The same suite runs 4.7,
 5.12 and 6.4 in workerd against a Redis wire server in the test process.
+
+## Clients of MySQL, MongoDB, `ioredis` and mail servers
+
+The other clients an application makes once are served one per request too. The class a package
+makes them of is in one of its files, which the bundler changes as it loads it (`driver-changes.ts`),
+so whatever is made on the package takes the class that is served: Drizzle, Kysely, TypeORM,
+Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
+
+| Package          | What is served per request                                                   | In the runtime       |
+| ---------------- | ---------------------------------------------------------------------------- | -------------------- |
+| `mysql2`         | `Pool`                                                                       | `mysql-pools.ts`     |
+| `mariadb`        | The pool that its promise API, its callback API and its clusters are made on | `mariadb-pools.ts`   |
+| `mongodb`        | `MongoClient`, which has a topology of its own in each request               | `mongo-clients.ts`   |
+| `ioredis`        | `Redis` and `Cluster`                                                        | `ioredis-clients.ts` |
+| `sequelize-pool` | `Pool`, where Sequelize keeps its connections to any database                | `sequelize-pools.ts` |
+| `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
+
+`modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
+does `postgres`; the rest are on Next.js's own list. `mysql2` has its `disableEval` option on as
+well: it reads rows with code it makes from strings otherwise, which Workers refuse.
+
+What these packages find different on Workers, the runtime answers:
+
+- **Encrypted connections** (`tls-connections.ts`). workerd checks a server's certificate itself, for
+  the host the connection was made to, and refuses a client that asks for a weaker check, or names the
+  server once more as it turns a connection to TLS. Such a client is given the connection with
+  workerd's check left in. It connects to a server whose certificate workerd takes, and to no other.
+- **Hosts a client has looked up itself** (`named-hosts.ts`), as `nodemailer` does since release 10. The
+  connection is made by the name, so that the certificate is checked for it.
+- **`Buffer`'s writes for one encoding** (`buffer-writes.ts`), which go to the end of the buffer where no
+  length is given, as on Node.js. `mariadb` signs in with one.
+
+A module of Workers, such as `cloudflare:sockets`, is `undefined` to a `require` at the compatibility
+date a Function is built for, and `app.cjs` is CommonJS. There `workersModulesPlugin` asks `process`
+for it instead, which postgres.js 4 makes its sockets with.
+
+`test/database-clients.test.ts` and `test/mail-pools.test.ts` run each package in workerd against a
+server of its protocol in the test process, for requests in turn and at once.
 
 ## MCP route handlers
 

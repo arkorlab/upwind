@@ -249,7 +249,7 @@ export async function bundleLinkedExternals(input: {
     platform: 'node',
     plugins: [
       globalObjectPlugin(),
-      // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
+      // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),

@@ -31,6 +31,7 @@ export {
   styledJsxPlugin,
   vendoredOtelPlugin,
   wasmModulePlugin,
+  workersModulesPlugin,
 } from './rolldown.ts';
 export type { Copy, Patch, PatchContext } from './types.ts';
 

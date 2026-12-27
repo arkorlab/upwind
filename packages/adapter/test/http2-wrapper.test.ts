@@ -4,14 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
-import { rolldown } from 'rolldown';
 import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 
-import { appBundleOptions } from '../src/app-bundle.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import { bundleLinkedExternals, linkedModuleName } from '../src/linked-externals.ts';
-import { FUNCTION_BANNER } from '../src/patches/index.ts';
 import { WasmCollector } from '../src/wasm.ts';
+import { bundledApp } from './bundled-app.ts';
 
 const PACKAGE = 'http2-wrapper';
 /** Where the package itself is installed, beside this suite. */
@@ -19,33 +17,12 @@ const INSTALLED = fileURLToPath(new URL(`../node_modules/${PACKAGE}`, import.met
 /** The name Turbopack links it under, where a project keeps it out of its chunks. */
 const LINKED = `${PACKAGE}-0123456789abcdef`;
 
-/** The package bundled as a server chunk that holds it is, with the app bundle's own options. */
+/** The package, bundled as a server chunk that holds it is. */
 async function inAppBundle(root: string): Promise<string> {
   const entry = path.join(root, 'chunk.cjs');
   await writeFile(entry, `module.exports = require(${JSON.stringify(INSTALLED)});`);
-  await using bundle = await rolldown(
-    appBundleOptions(
-      root,
-      entry,
-      {
-        patch: {
-          projectDir: root,
-          distDir: path.join(root, '.next'),
-          chunks: [],
-          instrumentation: undefined,
-          wasm: [],
-        },
-        wasm: new WasmCollector(),
-      },
-      { patches: [], stubs: [], externals: new Set(), wasm: [], embedded: [], linked: new Set() },
-    ),
-  );
-  const { output } = await bundle.generate({
-    format: 'cjs',
-    codeSplitting: false,
-    banner: FUNCTION_BANNER,
-  });
-  return output[0].code;
+  const { code } = await bundledApp(root, entry);
+  return code;
 }
 
 /** The modules the Function carries for the package, where the project names it as an external. */
