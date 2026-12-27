@@ -184,6 +184,7 @@ function placeOf({ up, key }: Visit): string {
  * what `load` throws.
  */
 const VALUES: ReadonlySet<string> = new Set([
+  'AssignmentExpression.right',
   'CallExpression.callee',
   'ConditionalExpression.alternate',
   'ConditionalExpression.consequent',
@@ -205,17 +206,17 @@ function holderOf(visit: Visit): Visit | undefined {
 }
 
 /**
- * The last to hold the promise at `visit` in its statement. `undefined` where a handler has taken
- * its rejection by then.
+ * What holds the promise at `visit` in its statement, one after the other from there on. Nothing
+ * where a handler has taken its rejection by the end.
  */
-function lastHolderOf(visit: Visit): Visit | undefined {
-  let last = visit;
-  for (let at = holderOf(last); at !== undefined; at = holderOf(last)) {
+function holdersOf(visit: Visit): Visit[] {
+  const holders = [visit];
+  for (let at = holderOf(visit); at !== undefined; at = holderOf(at)) {
     const handler = rejectionHandlerOf(at.node);
-    if (handler !== undefined && !rejects(handler)) return undefined;
-    last = at;
+    if (handler !== undefined && !rejects(handler)) return [];
+    holders.push(at);
   }
-  return last;
+  return holders;
 }
 
 /** What becomes of a promise in the places that tell. Nobody can tell in any other. */
@@ -224,6 +225,8 @@ const FATES: ReadonlyMap<string, 'awaited' | 'dropped' | 'returned'> = new Map([
   ['AwaitExpression.argument', 'awaited'],
   ['ExpressionStatement.expression', 'dropped'],
   ['ReturnStatement.argument', 'returned'],
+  // One ahead of the last, which is the value of them all.
+  ['SequenceExpression.expressions', 'dropped'],
   ['UnaryExpression.argument', 'dropped'],
   // What TypeScript writes for an `await`, in the function that it hands to `__awaiter`.
   ['YieldExpression.argument', 'awaited'],
@@ -267,13 +270,14 @@ function escapes(visit: Visit, failure: Failure): boolean {
  * and what `once` makes fails for whoever calls it.
  */
 function isUncaught(visit: Visit, mayThrow: boolean): boolean {
-  const last = lastHolderOf(visit);
+  const holders = holdersOf(visit);
+  const last = holders.at(-1);
   if (last === undefined) return false;
   const fate = FATES.get(placeOf(last));
   if (fate === 'returned') return escapes(last, mayThrow ? 'either' : 'rejection');
+  if (mayThrow || fate === 'awaited') return last.key !== 'arguments' && escapes(last, 'error');
   // Nobody can tell what becomes of a promise that is kept, or handed to a function.
-  if (!mayThrow && fate !== 'awaited') return fate === 'dropped';
-  return last.key !== 'arguments' && escapes(last, 'error');
+  return fate === 'dropped' && holders.every(({ node }) => node.type !== 'AssignmentExpression');
 }
 
 /** Whether nothing catches the failure of the load at `visit`: an `import()` makes a promise. */

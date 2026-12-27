@@ -202,6 +202,22 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'keeps the promise of an `import()` for the next time, and returns it', // @smithy/node-http-handler
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `let loading;
+        export const load = () => (loading ??= import('./addon.js'));`,
+      },
+    ],
+    [
+      'starts an `import()`, and goes on to something else',
+      {
+        ...BOUND,
+        'node_modules/package/index.js':
+          "export const warm = (start) => (import('./addon.js'), start());",
+      },
+    ],
+    [
       'loads each of its addons in a list, and goes on with those that have something',
       {
         'node_modules/package/index.js': `const names = ['Release', 'Debug'];
@@ -532,8 +548,19 @@ describe('the packages that need a native addon', () => {
       'keeps the promise of an `import()`, and awaits it where its failure is caught',
       {
         ...BOUND,
-        'node_modules/package/index.js': `const loading = Promise.resolve(import('./addon.js'));
+        'node_modules/package/index.js': `export async function hash() {
+          const loading = Promise.resolve(import('./addon.js'));
+          try { return (await loading).hash(); } catch { return 1; }
+        }`,
+      },
+    ],
+    [
+      'keeps the promise of an `import()` for the next time, and awaits it in a `try`',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `let loading;
         export async function hash() {
+          loading ??= import('./addon.js');
           try { return (await loading).hash(); } catch { return 1; }
         }`,
       },
