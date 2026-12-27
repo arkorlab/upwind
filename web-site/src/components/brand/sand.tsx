@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useRef } from 'react';
 
-import { CARD_FIELD, CREST_FIELD, HERO_FIELD } from '@/brand/upwind/boundary.ts';
+import { BESIDE_FIELD, CARD_FIELD, CREST_FIELD, HERO_FIELD } from '@/brand/upwind/boundary.ts';
 import { pageStrips, type Piece } from '@/brand/upwind/pieces.ts';
 import type { SandReply, SandRequest } from '@/brand/upwind/sand.worker.ts';
 import { cx } from '@/components/docs/cx.ts';
@@ -145,9 +145,18 @@ function Canvas({
 /** On plain dark paper the sand is light, and there is less of it, because light spreads. */
 const LIGHT_IN_DARK = 'dark:text-fg dark:[--sand:0.62]';
 
-/** Wind ripples, thinning to nothing over the lower half. */
-export function Ripples({ className }: { readonly className?: string }): ReactNode {
-  return <Canvas piece={{ kind: 'ripples' }} className={cx('text-fg', className)} />;
+/**
+ * Wind ripples, thinning to nothing over the lower half. A picture whose sides are not the page's, nor
+ * a panel's, has a `margin` too: the share of each side over which it thins out.
+ */
+export function Ripples({
+  className,
+  margin,
+}: {
+  readonly className?: string;
+  readonly margin?: number;
+}): ReactNode {
+  return <Canvas piece={{ kind: 'ripples', margin }} className={cx('text-fg', className)} />;
 }
 
 /**
@@ -229,6 +238,32 @@ export function HeroField({ className }: { readonly className?: string | undefin
         <path d={HERO_FIELD.path} />
       </svg>
       <Canvas piece={{ kind: 'hero' }} className="absolute inset-0 size-full text-field" />
+    </div>
+  );
+}
+
+/**
+ * The field above going on down the left side, with the paper on its right. It fills its box, and a
+ * pixel over and under it: between two fields of one colour a fraction of a pixel is a white line. The
+ * sand is cut to the same box, or there would be such a line between it and its own field.
+ */
+export function BesideField({ className }: { readonly className?: string | undefined }): ReactNode {
+  return (
+    <div
+      aria-hidden="true"
+      className={cx('pointer-events-none absolute inset-x-0 -inset-y-px', className)}
+    >
+      <svg
+        viewBox={`0 0 ${BESIDE_FIELD.width} ${BESIDE_FIELD.height}`}
+        preserveAspectRatio="none"
+        className="absolute inset-0 size-full fill-field"
+      >
+        <path d={BESIDE_FIELD.path} />
+      </svg>
+      <Canvas
+        piece={{ kind: 'beside' }}
+        className={cx('absolute inset-0 size-full text-field', LIGHT_IN_DARK)}
+      />
     </div>
   );
 }

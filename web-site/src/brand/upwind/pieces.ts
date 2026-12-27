@@ -1,4 +1,12 @@
-import { CARD_FIELD, CREST_FIELD, HERO_FIELD, PAGE_INSET, pageField, reachOf } from './boundary.ts';
+import {
+  BESIDE_FIELD,
+  CARD_FIELD,
+  CREST_FIELD,
+  HERO_FIELD,
+  PAGE_INSET,
+  pageField,
+  reachOf,
+} from './boundary.ts';
 import {
   type Colour,
   drift,
@@ -14,14 +22,16 @@ import {
  * `components/brand/sand.tsx` puts the canvases on the page, `sand.worker.ts` paints them.
  */
 export type Piece =
-  /** Wind ripples, thinning to nothing over the lower half. */
-  | { readonly kind: 'ripples' }
+  /** Wind ripples, thinning to nothing over the lower half, and over `margin` at the other sides. */
+  | { readonly kind: 'ripples'; readonly margin?: number | undefined }
   /** One strip of the sand off the landing page's field. */
   | { readonly kind: 'page'; readonly turns: number; readonly strip: number }
   /** The sand under a stacked field. */
   | { readonly kind: 'crest'; readonly seed: number }
   /** The sand off the first screen's field on a phone. */
   | { readonly kind: 'hero' }
+  /** The sand off a field that goes on beside the paper. */
+  | { readonly kind: 'beside' }
   /** The sand off a card's field. */
   | { readonly kind: 'card' };
 
@@ -41,6 +51,7 @@ export function paintPiece(piece: Piece, surface: Surface): void {
       colour,
       grain: grainSize(scale),
       fadeBelow: 0.5,
+      margin: piece.margin ?? 0,
     });
   } else if (piece.kind === 'page') {
     paintPageStrip(piece.turns, piece.strip, surface);
@@ -48,6 +59,8 @@ export function paintPiece(piece: Piece, surface: Surface): void {
     paintCrest(piece.seed, surface);
   } else if (piece.kind === 'hero') {
     paintHero(surface);
+  } else if (piece.kind === 'beside') {
+    paintBeside(surface);
   } else {
     paintCard(surface);
   }
@@ -236,6 +249,29 @@ function paintHero({ pixels, colour, scale }: Surface): void {
       // The edge ends in the corner, and its grains end with it: a last line of them is a cut.
       return across * spread * Math.min(1, (HERO_FIELD.height - down) / 14);
     },
+  });
+}
+
+const besideReach = reachOf(BESIDE_FIELD.path, 'x', 0, BESIDE_FIELD.height);
+
+function paintBeside({ pixels, colour, scale, amount }: Surface): void {
+  // The box is taller than the shape where the words in it are: the shape is stretched to it.
+  const across = pixels.width / BESIDE_FIELD.width;
+  const at = (line: number): number => (line / pixels.height) * BESIDE_FIELD.height;
+  paintDust(pixels, {
+    colour,
+    grain: grainSize(scale),
+    seed: 41,
+    edge: (line) => besideReach(at(line)) * across,
+    // Most of it blows off the arc. Down the flat stretch, beside the text, there is hardly any, and
+    // the edge ends in a corner on the footer, where its grains have to end before the line does.
+    length: (line) => {
+      const down = at(line);
+      const out = down < 34 ? Math.max(0, (besideReach(down) - 52) / 48) : 0;
+      const foot = Math.min(1, (BESIDE_FIELD.height - down) / 7);
+      return across * (0.9 + out * (3 + 5 * drift(down * 0.09 + 5))) * foot;
+    },
+    amount: () => amount,
   });
 }
 

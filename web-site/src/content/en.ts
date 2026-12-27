@@ -39,6 +39,7 @@ export const en = {
   nav: {
     skipToContent: 'Skip to content',
     docs: 'Docs',
+    community: 'Community',
     repository: 'GitHub',
     stars: '{count} stars',
     npm: 'npm',
