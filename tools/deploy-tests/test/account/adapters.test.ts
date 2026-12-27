@@ -41,7 +41,10 @@ describe('preparing an OpenNext application', () => {
         path.join(dir, 'vercel.json'),
         JSON.stringify({ outputDirectory: `${output}/.next` }),
       );
-      prepareOpenNextBuild(dir, true);
+      const command = prepareOpenNextBuild(dir, true);
+
+      expect(command.includes('--skipNextBuild')).toBe(output === 'dist/projects/site');
+
       const paths = { appPath: source, buildOutputPath: output, packageJsonPath: 'package.json' };
 
       expect(readFileSync(path.join(dir, 'open-next.config.mjs'), 'utf8')).toContain(

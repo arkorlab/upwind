@@ -179,6 +179,7 @@ export function prepareOpenNextBuild(appDir: string, localPreview: boolean): str
     'opennextjs-cloudflare',
     'build',
     ...(localPreview ? ['--openNextConfigPath', config] : []),
+    ...(output.endsWith(`/${source}`) ? ['--skipNextBuild'] : []),
   ];
 }
 
@@ -210,8 +211,17 @@ async function build(
   const command = prepareOpenNextBuild(appDir, images);
   const options = { cwd: appDir, env: applicationEnv(), deadline };
   await install(options);
-  // It runs `pnpm build`: the script the harness wrote, and the application's own `prebuild` before
-  // it, which `applicationEnv` sees to.
+  // A separate distribution tree can be cleaned by the app build. OpenNext normally prepares
+  // .open-next/.build inside that tree *before* invoking the app, so a clean build can delete
+  // the adapter's own config. Run the same root command exactly once with the two variables
+  // from @opennextjs/aws 4.3.1 setStandaloneBuildMode, then package its standalone output.
+  if (command.includes('--skipNextBuild')) {
+    const env = applicationEnv({
+      NEXT_PRIVATE_STANDALONE: 'true',
+      NEXT_PRIVATE_OUTPUT_TRACE_ROOT: appDir,
+    });
+    await run('pnpm', ['build'], { ...options, env });
+  }
   await run('pnpm', command, options);
   // Where Next.js wrote it, which is where OpenNext reads it as well. Its own copy, among the assets,
   // is below the application's base path.
