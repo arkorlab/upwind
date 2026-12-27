@@ -97,7 +97,7 @@ catalog:
   # lint rules they are held to beside the rest.
   # Keep the runner used to qualify the workerd suites; runner upgrades need full pool coverage.
   vitest: 5.0.5
-  '@vitest/eslint-plugin': 1.6.28
+  '@vitest/eslint-plugin': 1.6.29
   # What `@stayingupwind/host` writes the cache's control contract in, and turns core's schemas into
   # where something takes zod's alone (`./zod`). What the runtime and the edge read — the gateway's
   # contract, the cache's records — is written with core's own validator instead, which is cheap to
