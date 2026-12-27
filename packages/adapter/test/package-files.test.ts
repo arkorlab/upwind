@@ -73,8 +73,9 @@ describe('the files that go with a package', () => {
         'node_modules/fonts/index.d.ts': '',
         'node_modules/fonts/index.js.map': '{}',
         'node_modules/fonts/package.json': '{}',
-        'node_modules/fonts/README.md': '',
+        'node_modules/fonts/README.zh-CN.md': '',
         'node_modules/fonts/LICENSE': '',
+        'node_modules/fonts/history.json': '[]',
         'node_modules/fonts/files/sans.ttf': 'font',
         'node_modules/fonts/files/shape.wasm': 'module',
         'node_modules/fonts/bin/convert': new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2, 1]),
@@ -89,6 +90,7 @@ describe('the files that go with a package', () => {
     expect(names).toStrictEqual([
       'node_modules/fonts/files/sans.ttf',
       'node_modules/fonts/files/shape.wasm',
+      'node_modules/fonts/history.json',
       'node_modules/fonts/package.json',
     ]);
     expect(tooLarge).toStrictEqual([]);

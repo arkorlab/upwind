@@ -52,6 +52,13 @@ export function packagesNamed(code: string): ReadonlySet<string> {
 
 /** What a package is published with for people, which its code never reads. */
 const FOR_PEOPLE = /^(?:authors|change(?:log|s)|contributing|history|licen[cs]e|notice|readme)\b/iu;
+/** Text, as those are: a `history.json` is data. */
+const TEXT = /^[^.]+$|\.(?:markdown|md|rst|txt)$/iu;
+
+function isForPeople(file: string): boolean {
+  const name = path.basename(file);
+  return FOR_PEOPLE.test(name) && TEXT.test(name);
+}
 
 /** How a program or a native library begins: ELF, and the two of Mach-O. No Worker runs either. */
 const PROGRAMS: ReadonlySet<string> = new Set(['7f454c46', 'cafebabe', 'cffaedfe']);
@@ -132,7 +139,7 @@ function filesByPackage(
     const name = packageOf(filePath);
     const root = packageRootOf(filePath);
     if (name === undefined || root === undefined || !isNamed(name)) continue;
-    if (!isData(filePath) || FOR_PEOPLE.test(path.basename(filePath))) continue;
+    if (!isData(filePath) || isForPeople(filePath)) continue;
     const bytes = weightOf(filePath);
     if (bytes === undefined) continue;
     const known = packages.get(root) ?? { name, bytes: 0, files: [] };
