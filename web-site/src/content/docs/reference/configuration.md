@@ -78,14 +78,14 @@ For example:
 
 ## Top-level keys
 
-| Key                    | Type                                                  | Default       | Constraints                                                                                        |
-| ---------------------- | ----------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
-| `crons`                | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)                                                            |
-| `deploy`               | object                                                | none          | See [`deploy`](#deploy)                                                                            |
-| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)                                                           |
-| `rootRewriteHint`      | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)                                                          |
-| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint)                                                  |
-| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none          | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
+| Key                    | Type                                                  | Default   | Constraints                                                                                        |
+| ---------------------- | ----------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- |
+| `crons`                | `{ path: string; schedule: string }[]`                | `[]`      | At most 100 jobs; see [`crons`](#crons)                                                            |
+| `deploy`               | object                                                | none      | See [`deploy`](#deploy)                                                                            |
+| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | automatic | See [`functions.split`](#functionssplit)                                                           |
+| `rootRewriteHint`      | `string`                                              | none      | See [`rootRewriteHint`](#rootrewritehint)                                                          |
+| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none      | See [`documentRewriteHint`](#documentrewritehint)                                                  |
+| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none      | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
 
 Only `crons` is read from `vercel.json`.
 
@@ -238,21 +238,21 @@ export default {
 
 ## functions.split
 
-Controls whether a large app is split across several app Functions, each holding some of the routes. **A split happens only when the host asks for it** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
+Controls whether a large app is split across several app Functions, each holding some of the routes, and into what sizes. See [Large apps](/docs/develop/large-apps).
 
-| Value                      | Effect                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project. |
-| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.         |
-| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
-| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                  |
+| Value                      | With `upwind deploy` and `upwind build` :badge[Next release]{tone="next"}                                        | On a host with its own `createAdapter({ functions: { split } })`                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| absent                     | Split only an app over the 64 MiB limit that leaving its largest prerendered pages out does not bring within it. | The host decides. A host with `projects: 'opted-in'` does not split this project. |
+| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.                                        | The same.                                                                         |
+| `true`                     | Split past 40 MiB, or past 20 MiB of code.                                                                       | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
+| `{ maxMiB?, maxCodeMiB? }` | Split past sizes of your own. A field left out is 40 or 20, and `maxMiB` is never more than the limit.           | Split with budgets that are the smaller of yours and the host's.                  |
 
 | Field        | Type   | Constraints    | Description                                                              |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
 | `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
 | `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
 
-The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
+The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. In 0.9.0, `upwind build` and `upwind deploy` are such hosts.
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }

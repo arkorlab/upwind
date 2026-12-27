@@ -40,6 +40,7 @@
 
 - **ビルドするのは、いつもの `next build` です。** Next.js が、そのために用意したインターフェースを通じて、ビルド結果をアダプターに渡します。`upwind dev` で動くのも、プロジェクトの Next.js の開発サーバーです。ページのコードは Upwind を読み込みません。
 - **Cache Components と Partial Prerendering が Workers で動きます。** エッジがプリレンダリング済みのシェルをストレージからすぐに送り、残りを Function がストリーミングします。`"use cache"` の内容は保持され、`revalidateTag` で新しくなります。[サンプルを試す](https://upwind.surf/ja/docs/deploy/cache-components)
+- **Worker のサイズ上限は Upwind が引き受けます。** 1 つの Cloudflare Worker に収まらないアプリは、デプロイ時に自動で複数の Worker に分割します。設定もコードの変更も要りません。各リクエストは、担当のルートを持つ Worker に届きます。（次のリリースから。0.9.0 では、そのようなアプリのビルドは失敗します。）[大規模アプリケーション](https://upwind.surf/ja/docs/develop/large-apps)
 - **Vercel Pro より安く始められ、ネットワークも大きくなります。** Cloudflare の Workers Paid はアカウント全体で月 5 ドルから使え、データ転送に料金がかかりません。Vercel Pro は月 20 ドルからです。Cloudflare のネットワークは 330 を超える都市に、Vercel の CDN は 94 の都市にあります。[Vercel から Cloudflare へ](https://upwind.surf/ja/docs/resources/comparison#from-vercel-to-cloudflare)
 - **公開する前に、ビルドが動くと確かめられます。** `upwind preview --check` は、デプロイ先と同じ形でビルドを手元で配信し、ルート、ファイル、Function にリクエストを送ります。`upwind deploy` は新しいバージョンが応答してから切り替え、`upwind rollback` で前に戻せます。
 - **ストレージに設定は要りません。** D1 データベース、KV 名前空間、R2 バケットが、デプロイ先と同じランタイムで手元でも動きます。コードからは `import db from '@stayingupwind/sdk/db'` で使えます。[ストレージ](https://upwind.surf/ja/docs/storage/overview)

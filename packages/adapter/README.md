@@ -278,14 +278,14 @@ the project's own (`src/project-config.ts`). Four names are looked for directly 
 **the first that exists is the whole of the configuration**; they are not merged, because merging
 means deciding which file wins a key neither meant to share.
 
-| Read                   | Bundle field             | Held to                                                                                                                                                                           |
-| ---------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crons[]`              | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
-| `functions.split`      | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
-| `rootRewriteHint`      | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
-| `documentRewriteHint`  | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
-| `documentRewriteHints` | `documentRewriteHints`   | Up to 16 literal document rewrite prefix pairs                                                                                                                                    |
-| anything else          | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+| Read                   | Bundle field             | Held to                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crons[]`              | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                                                                                    |
+| `functions.split`      | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets, except on one that splits only what is over the limit (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
+| `rootRewriteHint`      | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                                                                               |
+| `documentRewriteHint`  | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                                                                                   |
+| `documentRewriteHints` | `documentRewriteHints`   | Up to 16 literal document rewrite prefix pairs                                                                                                                                                                                           |
+| anything else          | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                                                                                 |
 
 When middleware commonly rewrites `/` to a partially prerendered page, set
 `"rootRewriteHint": "/welcome"` in `upwind.json` to let the edge prepare that page while
@@ -353,6 +353,26 @@ build says so. A host can split every application that is past the budgets
 (`projects: 'opted-in'`); a project can turn the split off with `functions.split: false`, or tighten
 the budgets, never loosen them.
 
+`projects: 'over-limit'` takes what makes a build split apart from what its Functions then weigh. An
+application whose configuration says nothing stays one Function, past the budgets or not, as long as
+that Function can be uploaded: it is within the limit — 64 MiB, or the host's own `limitBytes` — or
+the page bodies a host lets a build leave out (`unshippedPrerenderBodies`, below) bring it within.
+They come first, since a body left out costs a read to a request for that page, where a split costs
+every request that finds its Function not yet started. Only an application that is over the limit
+whichever of them go is split. The build log says so, with what the one Function would have weighed
+and how many it builds instead, and nothing is bundled twice to find out: the one Function is what
+every route is weighed by. The budgets are then what the Functions of the split aim for. Where most
+routes share so much code that less than half of a budget is left beside it, the budget is raised,
+to 95% of the limit at most: that code is in every Function whatever the plan is, and a Function for
+every route or two would carry it as often. On such a host a project's own `functions.split` is taken
+as it is written, up to the limit: `true` splits past the budgets, an object past its own, and
+`false` never.
+
+That is how `upwind deploy` and `upwind build` split what they serve themselves, at 40 MiB in all
+and 20 MiB of code, or the host's `UPWIND_FUNCTION_LIMIT_BYTES` where that is less than 40. The
+default export takes it from `UPWIND_BUILD_SPLIT_BY_SIZE=1` beside `UPWIND_BUILD_SPLIT_ROUTING=1`,
+which those commands set for a build of theirs and no other.
+
 **How the routes are placed** (`plan.ts`). The unit is a module — entrypoints that share a built
 file go together — except the Pages Router, which goes whole, since `res.revalidate()` renders any
 of its pages in the Function that calls it. (An App Router page it asks for may be in another
@@ -380,10 +400,11 @@ routes reach it too.
 
 Three rules keep a plan from being worse than not splitting. A budget the base and the smallest unit
 already pass is one no Function could meet, and is dropped rather than leave every route in a
-Function of its own. A unit past a budget the others meet stands alone, as small as it can be —
-but takes in a unit whose code it mostly has, one that adds no more code than the two share, since
-leaving them apart would carry that code twice. And a plan is never more than `MAX_APP_FUNCTIONS`
-Functions: past that, the cheapest merges go on whatever the budgets say.
+Function of its own; what a Function may weigh at all still holds. A unit past a budget the others
+meet stands alone, as small as it can be — but takes in a unit whose code it mostly has, one that
+adds no more code than the two share, since leaving them apart would carry that code twice. And a
+plan is never more than `MAX_APP_FUNCTIONS` Functions: past that, the cheapest merges go on whatever
+the budgets say.
 
 **What is built.** Each Function of the plan with its own routes' chunks, WebAssembly, files,
 manifests and prerendered bodies, and the base. The first — the one holding the most documents — is
@@ -392,8 +413,14 @@ in its Function on its entrypoint (`function`), and the bundle is version 2
 (`SPLIT_BUNDLE_VERSION`), which a reader of version 1 refuses rather than taking `app` for the whole
 application. A Function's code modules are named after it — `app-2.cjs`, `edge-2.cjs` — and so are
 its source maps (`app-2/app-2.cjs`), so a stack frame says which Function it came from.
-`dependencies.json` records each Function and the `plan`: its routes and what each Function was
-expected to weigh.
+`dependencies.json` records each Function and the `plan`: what the one Function weighed (`asOne`),
+its routes and what each Function was expected to weigh.
+
+**What cannot be split.** A route is not divided, nor the Pages Router, nor the base. A Function
+that is over the limit for one of them fails the build, and the size audit's error says which it is:
+the routes that Function holds, why no plan gives it fewer, and what weighs the most of what they
+need and of what every Function carries (`function-holds.ts`). Where a project's own
+`functions.split: false` is what keeps the routes together, it says that instead.
 
 **What a host does with it.** It sends each request to the Function its route is in. The manifest
 says which, as far as a table can: `functionFor` reads the request the way Next.js routes — a
@@ -585,31 +612,33 @@ stay shipped. The bundle still records and uploads every immutable blob, and a b
 an output that needs it stays in that output's Function.
 
 `when: 'over-limit'` in the same option leaves bodies out only of a build that could not be uploaded
-with them, and no more than it takes:
-`unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit' }`. The build lays its app
-Functions out with every body in them first, as if the option were unset, and a build within the
-64 MiB limit is then exactly that build — the same modules, the same runtime, and no body left to
-the host's reader. Only when an app Function of that layout is over the limit does the build lay them
-out again, from the same `next build` output, without the largest bodies in the range: as many as
-bring every Function within the limit, worked out from what the first layout weighed. A body is taken
-only if a Function still too large would be lighter without it, so the rest of the range is shipped
-as before. The second layout is audited again, and a build that the whole range does not bring within
-the limit fails as it would have without the option. Where the first layout already shows that, it
-fails without a second one. A split build is laid out again all the same, without any of the range,
-since its routes are divided anew once its bodies are out; so is one split into as many Functions as
-a bundle may have. The build log says when this happened, and how many bodies and bytes were left
-out. A split (`functions.split`) that brings every Function within the limit leaves the bodies where
-they are. The host module requirement below applies to either setting, since which builds will need
-the reader is only known once each has been weighed.
+with them, and no more than it takes: `unshippedPrerenderBodies: { minBytes, maxBytes, when:
+'over-limit' }`. The build lays its app Functions out with every body in them first, as if the
+option were unset, and a build within the 64 MiB limit is then exactly that build — the same
+modules, the same runtime, and no body left to the host's reader. Only when an app Function of that
+layout is over the limit does the build lay them out again, from the same `next build` output,
+without the largest bodies in the range: as many as bring every Function within the limit, worked
+out from what the first layout weighed. A body is taken only if a Function still too large would be
+lighter without it, so the rest of the range is shipped as before. The second layout is audited
+again, and a build that the whole range does not bring within the limit fails as it would have
+without the option — or is split instead, where the host splits what is over the limit (above).
+Where the first layout already shows that, there is no second one. A split build is laid out again
+all the same, without any of the range, since its routes are divided anew once its bodies are out;
+so is one split into as many Functions as a bundle may have. The build log says when this happened,
+and how many bodies and bytes were left out. A split (`functions.split`) that brings every Function
+within the limit leaves the bodies where they are. The host module requirement below applies to
+either setting, since which builds will need the reader is only known once each has been weighed.
 
 A host that takes a Function only at less than 64 MiB names its own limit beside it, in bytes:
-`unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit', limitBytes: 60 * 1024 * 1024 }`.
-Which builds are past the limit, and how far bodies are left out of them, is then decided by that
-size, and the build log names it. It is a positive integer of at most 64 MiB, the limit where it is
-absent, and is refused without `when: 'over-limit'`, whose question it answers. A split's budget
-(`functions.split.maxMiB`) may not be past it either. The size audit stays at 64 MiB, so the host's
-limit fails no build of its own: an app Function that is past it even with the range left out is
-built without the bodies that help, with a warning, for the host to take or refuse.
+`unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit', limitBytes: 60 * 1024 * 1024
+}`. Which builds are past the limit, and how far bodies are left out of them, is then decided by
+that size, and the build log names it. It is a positive integer of at most 64 MiB, the limit where
+it is absent, and is refused without `when: 'over-limit'`, whose question it answers. A split's
+budget (`functions.split.maxMiB`) may not be past it either. A host that leaves no body out names
+the same limit for its split alone, in `functions.split.limitBytes`; where both are named, the
+lesser is the limit. The size audit stays at 64 MiB, so the host's limit fails no build of its own:
+an app Function that is past it even with the range left out is built without the bodies that help,
+with a warning, for the host to take or refuse.
 
 This option requires a nonempty `cacheHostModule` path whose module exports
 `createBundleBlobReader`. A missing or blank module path is rejected when the adapter is created,
@@ -641,7 +670,8 @@ its limit in `UPWIND_FUNCTION_LIMIT_BYTES`, in bytes: with `auto`, it is the ran
 not a whole number of bytes from 1 to 64 MiB (67108864) fails the build:
 `@stayingupwind/adapter: UPWIND_FUNCTION_LIMIT_BYTES must be a whole number of bytes from 1 to 67108864, not "<value>"`.
 Like `UPWIND_UNSHIPPED_PRERENDER_BODIES`, it is read only where `UPWIND_CACHE_HOST_MODULE` names a
-cache host. `large` and `none` leave no body to a limit, and go without it rather than fail: the
+cache host, or where the build splits by size (`UPWIND_BUILD_SPLIT_BY_SIZE`), whose limit it is as
+well. `large` and `none` leave no body to a limit, and go without it rather than fail: the
 limit is the host's, the same for every build it makes, where either of those may be one build's
 choice. A bad value fails those builds all the same. Unset or empty, the limit is 64 MiB, and the build is what it was. `upwind build` and
 `upwind deploy` do not set it.

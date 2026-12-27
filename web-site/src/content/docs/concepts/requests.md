@@ -226,7 +226,7 @@ These are in the bundle's `config` and routing, and both halves read them:
 
 ## Splitting across Functions
 
-When a host allows it and an app is past the host's size budget, the build splits the app's routes across several app Functions (`app`, `app-2`, …). Every one of them carries the whole route table. A Function handed a request for a route it does not hold answers `421 Misdirected Request` with `x-arkor-function` naming the Function that does, the request's own body unread, and `x-arkor-routed` with the routing it already did. The edge sends the request on once. A second `421` is not followed. See [Large apps](/docs/develop/large-apps).
+When an app is too large for one Function, or past a size the project or the host set, the build splits its routes across several app Functions (`app`, `app-2`, …). Every one of them carries the whole route table. A Function handed a request for a route it does not hold answers `421 Misdirected Request` with `x-arkor-function` naming the Function that does, the request's own body unread, and `x-arkor-routed` with the routing it already did. The edge sends the request on once. A second `421` is not followed. See [Large apps](/docs/develop/large-apps).
 
 ## The `x-arkor-*` headers
 

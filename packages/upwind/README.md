@@ -224,6 +224,11 @@ way. A build whose environment names an adapter (`NEXT_ADAPTER_PATH`) or a host
 another version than `upwind` is built without the host, and says so: the host is `upwind`'s own,
 made for the runtime of its version.
 
+A build with this command's host in it is one this command serves, and is split across Functions
+where a deploy's would be ([below](#upwind-deploy)), so that `upwind preview` runs what
+`upwind deploy` makes. One that names an adapter or a host of its own is served by whoever named it,
+and is split only as that adapter's `functions.split` says.
+
 ### Experimental Bun builds
 
 Run `bun --bun upwind build` for the default Cloudflare target. The adapter uses Next.js
@@ -453,11 +458,14 @@ proposal and remain untouched.
   storage published while pages prerender: a deployment's pages are never rendered from a
   development database. `--build-only` builds and stops, for a job that holds no credentials;
   `--prebuilt` deploys what that build left, in a job that does.
-- **Large apps can split by route.** Enable `functions.split` in the project's Upwind configuration
-  (for example, `{ "functions": { "split": true } }` in `upwind.json`).
-  If the app Function exceeds 40 MiB in total or 20 MiB of code, the build groups routes that
-  share code into separate Workers where possible. To lower either threshold, use an object such
-  as `"split": { "maxMiB": 30, "maxCodeMiB": 15 }`. See [how the adapter groups routes](../adapter/README.md#a-large-application-split-across-functions).
+- **An app too large for one Worker becomes several.** The project says nothing for it: an app that
+  is over the limit in one Function, its largest prerendered pages left out of it, is built as
+  several, each with routes that share their code. The build says why and how many, and the plan
+  names each Worker and its size. `functions.split` in the project's configuration says otherwise:
+  `true` splits past 40 MiB in all or 20 MiB of code, for Functions that start faster;
+  `{ "maxMiB": 30, "maxCodeMiB": 15 }` past sizes of the project's own; and `false` never does. An
+  app no split brings within the limit fails its build, which says which routes are in the way and
+  what they need. See [how the adapter groups routes](../adapter/README.md#a-large-application-split-across-functions).
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
   environment before the project's configuration or its build runs, so neither is handed them.

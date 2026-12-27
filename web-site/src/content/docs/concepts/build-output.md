@@ -306,7 +306,7 @@ The modules of an app Function:
 
 The `middleware` Function has the same entry and runtime, carries your middleware, and carries no manifests and only the head of the runtime manifest. Each `durableObjects` Function is your class, built from your source, with `durable-object.mjs` as its `mainModule`.
 
-A Function may weigh at most **64 MiB uncompressed**; past that, the build fails and names the five largest modules:
+A Function may weigh at most **64 MiB uncompressed**. An app past that is [split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. A Function that is still past it fails the build, which names its five largest modules:
 
 ```txt
 @stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
@@ -329,7 +329,7 @@ A bundle with native Functions cannot also carry Durable Objects, Cloudflare Wor
 
 ## `dependencies.json`
 
-What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and what each was expected to weigh.
+What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function, what each was expected to weigh, the sizes the plan stayed within, and in `asOne` what one Function with every route weighed :badge[Next release]{tone="next"}.
 
 | Field                                | What it is                                                                                                                                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -229,10 +229,10 @@ After `next build`, the adapter bundles each Function and audits it. Anything th
 
 ### Size limit
 
-| Limit                    | Value                                                                                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan.                                                           |
-| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04. |
+| Limit                    | Value                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan. An app past it [is split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. |
+| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04.                                             |
 
 Over the limit, the build fails and names the five largest modules:
 

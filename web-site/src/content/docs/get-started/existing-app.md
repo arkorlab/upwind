@@ -370,14 +370,14 @@ If you customize webpack's server `output.chunkFilename`, keep it a relative `.j
 
 The build fails **on purpose** when the bundle would not run once deployed: the adapter audits every Function and refuses what it knows would break, before anything is uploaded. Each message starts with `upwind:` or `@stayingupwind/adapter:` and names the cause. The ones a first build meets most:
 
-| The message says                                                                 | What to do                                                                                        |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| ``no `next` is installed in …``                                                  | Install `next` in the app itself, or pass the app's directory to the command.                     |
-| `@stayingupwind/adapter is not installed in …`                                   | Install the adapter as a dev dependency of the app.                                               |
-| `… could not patch …: …; this Next.js version is not supported`                  | Your Next.js is newer than the adapter knows. Use a release in `>=16.2.0 <17`, and report it.     |
-| `the app Function would not run:` followed by a list                             | An import the runtime does not provide, a `node:vm` call, or a load the bundler could not follow. |
-| `the app server bundle is … MiB, over the 64.0 MiB limit`                        | The Function is too large to upload.                                                              |
-| `@stayingupwind/adapter: upwind.config.ts: …` (or `vercel.json`, `upwind.json`…) | A cron schedule or config value the build cannot honour.                                          |
+| The message says                                                                 | What to do                                                                                                                    |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| ``no `next` is installed in …``                                                  | Install `next` in the app itself, or pass the app's directory to the command.                                                 |
+| `@stayingupwind/adapter is not installed in …`                                   | Install the adapter as a dev dependency of the app.                                                                           |
+| `… could not patch …: …; this Next.js version is not supported`                  | Your Next.js is newer than the adapter knows. Use a release in `>=16.2.0 <17`, and report it.                                 |
+| `the app Function would not run:` followed by a list                             | An import the runtime does not provide, a `node:vm` call, or a load the bundler could not follow.                             |
+| `the app server bundle is … MiB, over the 64.0 MiB limit`                        | The Function is too large to upload. See [When an app cannot be split](/docs/develop/large-apps#when-an-app-cannot-be-split). |
+| `@stayingupwind/adapter: upwind.config.ts: …` (or `vercel.json`, `upwind.json`…) | A cron schedule or config value the build cannot honour.                                                                      |
 
 [Troubleshooting](/docs/resources/troubleshooting) has every message with its cause and fix. If yours is not there, or a page builds and is served differently from `next start`, [open an issue](https://github.com/arkorlab/upwind/issues/new) with your Next.js version, your `next.config` and the full message.
 

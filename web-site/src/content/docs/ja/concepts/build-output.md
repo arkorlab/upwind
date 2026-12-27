@@ -306,7 +306,7 @@ app Function に含まれるモジュールは次のとおりです。
 
 `middleware` Function は同じエントリーとランタイムを使い、アプリのミドルウェアを含みます。各種マニフェストは持たず、ランタイムマニフェストの先頭部分だけを保持します。各 `durableObjects` Function はアプリのソースからビルドしたクラスで、`durable-object.mjs` を `mainModule` とします。
 
-Function の上限は**非圧縮で 64 MiB** です。超過するとビルドが失敗し、サイズの大きい順に上位 5 つのモジュールが表示されます。
+Function の上限は**非圧縮で 64 MiB** です。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"}。それでも超える Function があるとビルドが失敗し、サイズの大きい順に上位 5 つのモジュールが表示されます。
 
 ```txt
 @stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
@@ -329,7 +329,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 
 ## `dependencies.json`
 
-各 Function の構成をレビューするための情報です。キーは `app`、`app-2` など、`middleware`、そのほかビルドで作った各 Function の名前です。分割ビルドでは `plan` も加わり、各 Function に含まれるルートと予想サイズが記録されます。
+各 Function の構成をレビューするための情報です。キーは `app`、`app-2` など、`middleware`、そのほかビルドで作った各 Function の名前です。分割ビルドでは `plan` も加わり、各 Function に含まれるルートと予想サイズ、分割後のサイズの上限、すべてのルートを 1 つの Function にまとめた場合のサイズ（`asOne`）が記録されます :badge[次のリリース]{tone="next"}。
 
 | フィールド                           | 内容                                                                                                                                                                                      |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
