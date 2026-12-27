@@ -23,7 +23,8 @@
     "remediation": "Leave the 50 cases out for every adapter by the test's source, or run them for all with that assertion dropped.",
     "result_after_remediation": "Local run of main (613f720) with only the x-vercel-cache assertions dropped: 60 of 60 cases of the suite pass, the 50 included. The control (`next build && next start` through the same hooks) fails the same 50 on the header.",
     "confidence": "high",
-    "uncertainty": "The runs with the assertion dropped are of main (613f720), not of 0.9.0, and local."
+    "uncertainty": "The runs with the assertion dropped are of main (613f720), not of 0.9.0, and local.",
+    "cause": "shown"
   },
   {
     "id": "UPW-02-x-vercel-cache-shell-upgrade",
@@ -47,7 +48,8 @@
     "remediation": "As UPW-01.",
     "result_after_remediation": "Local run of main (613f720) with only the x-vercel-cache assertions dropped: the suite passes, the 3 cases included. The control (`next start`) fails the same 3 on the header.",
     "confidence": "high",
-    "uncertainty": "As UPW-01."
+    "uncertainty": "As UPW-01.",
+    "cause": "shown"
   },
   {
     "id": "UPW-03-vercel-logs-otel-middleware",
@@ -73,7 +75,8 @@
     "remediation": "Give getRuntimeLogs the local server's log for every adapter, and count the outcome.",
     "result_after_remediation": "Local run of main (613f720) with getRuntimeLogs reading the server's log: 25 of the 30 pass. 2 fail for a host this machine may not reach (example.vercel.sh, 502); 3 differ from the Vercel snapshot in where instrumentation is first loaded, which depends on which Function is cold.",
     "confidence": "high",
-    "uncertainty": "The snapshots the suite compares with in deploy mode were taken on Vercel with its adapter, so a difference there is not a defect by itself."
+    "uncertainty": "The snapshots the suite compares with in deploy mode were taken on Vercel with its adapter, so a difference there is not a defect by itself.",
+    "cause": "shown"
   },
   {
     "id": "UPW-04-vercel-logs-spans-and-errors",
@@ -98,7 +101,8 @@
     "remediation": "As UPW-03.",
     "result_after_remediation": "Local run of main (613f720) with getRuntimeLogs reading the server's log: all 10 pass (otel-span-end 8 of 8, on-request-error-render-scope 4 of 4). Without it the control (`next start`) fails the same 10.",
     "confidence": "high",
-    "uncertainty": "Local runs of main (613f720)."
+    "uncertainty": "Local runs of main (613f720).",
+    "cause": "shown"
   },
   {
     "id": "UPW-05-exif-local-images",
@@ -125,7 +129,8 @@
     "remediation": "Leave the whole suite (10 cases) out for every adapter, or run it against Cloudflare Images.",
     "result_after_remediation": "The control (`next start`, sharp) passes 9 of the suite's 10 cases here and fails `optimizes avif with cyclic EXIF` on the content type.",
     "confidence": "medium",
-    "uncertainty": "Not measured with the real Images service: the account run binds none."
+    "uncertainty": "Not measured with the real Images service: the account run binds none.",
+    "cause": "inferred"
   },
   {
     "id": "UPW-06-edge-compression",
@@ -150,7 +155,8 @@
     "reproduction": "the account run",
     "remediation": "Leave the 5 cases out for every adapter whatever the header says. Today OpenNext's 5 are published as failures because its preview answers `identity` where the symptom wants `null`.",
     "result_after_remediation": "Passes deployed (Upwind 5/5, OpenNext 5/5, vinext 4/5).",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "UPW-07-native-addons",
@@ -179,7 +185,9 @@
     "reproduction": "run both suites with ADAPTER_TEST_TARGET=cloudflare and =opennext",
     "remediation": "Count the 4 as failures of Upwind. The record's reading \"environment\" is wrong: the limit is Upwind's.",
     "result_after_remediation": "still fails",
-    "confidence": "high"
+    "confidence": "high",
+    "uncertainty": "OpenNext passes two of the four (ee27cb9638fb, bb39738543b8), so not all of this is the runtime.",
+    "cause": "shown"
   },
   {
     "id": "UPW-08-edge-instrumentation-twice",
@@ -205,7 +213,8 @@
     "remediation": "Count the 3 as failures of Upwind and of OpenNext, as they already are of vinext. The reading \"vercel\" is wrong.",
     "result_after_remediation": "still fails",
     "confidence": "high",
-    "uncertainty": "Whether an application notices depends on whether its register() tolerates a second call."
+    "uncertainty": "Whether an application notices depends on whether its register() tolerates a second call.",
+    "cause": "shown"
   },
   {
     "id": "UPW-09-html-404-subresource",
@@ -228,7 +237,8 @@
     "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/reference/",
     "remediation": "Leave the 2 cases out for every adapter. vinext passes them, for answering HTML everywhere.",
     "result_after_remediation": "not applicable",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "UPW-10-svg-disguised-as-image",
@@ -251,7 +261,8 @@
     "reproduction": "benchmarks/compatibility-audit/reproductions/upwind/reference/",
     "remediation": "Leave the 2 cases out for every adapter. OpenNext's 2 (404) and one of vinext's are published as failures for answering otherwise than Upwind.",
     "result_after_remediation": "not applicable",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "UPW-11-wildcard-bot-prefetch",
@@ -278,7 +289,8 @@
     "remediation": "Count it as a failure of Upwind and take the \"upstream\" reading out.",
     "result_after_remediation": "still fails",
     "confidence": "high",
-    "uncertainty": "Where in Upwind's edge the answer goes wrong was not traced."
+    "uncertainty": "Where in Upwind's edge the answer goes wrong was not traced.",
+    "cause": "shown"
   },
   {
     "id": "UPW-12-pages-error-route",
@@ -305,6 +317,7 @@
     "remediation": "Leave every gate out for everyone, or judge all 11 by the body. By the body this case is 1 failure for Upwind and a pass for OpenNext and vinext.",
     "result_after_remediation": "not fixed",
     "confidence": "high",
-    "uncertainty": "Vercel with the adapter answers 200 as well, by a comment upstream; Next.js documents 404"
+    "uncertainty": "Vercel with the adapter answers 200 as well, by a comment upstream; Next.js documents 404",
+    "cause": "shown"
   }
 ]

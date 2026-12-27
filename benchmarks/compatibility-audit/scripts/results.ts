@@ -10,19 +10,25 @@ import { type Case, casesOf, readRun, type Run } from './lib/run.ts';
  * case, and counts them in the ways the report gives.
  *
  *   node results.ts --original upwind=<dir> --original opennext=<dir> --original vinext=<dir> \
- *     --reference <dir> [--reference <dir>]... --corrected <dir> --classification ../classification \
- *     --output ../results
+ *     --reference <dir> [--reference <dir>]... --corrected <dir> --without-adapter <dir> \
+ *     --classification ../classification --output ../results
  *
  * `--corrected` holds the artifacts of one `compare` run, every target of it. The two sets of runs are
  * columns of one table and are never added up. `--classification` holds, for each adapter,
  * `<adapter>-groups.json` (what each cause is) and `<adapter>-cases.json` (which one each failed case
- * is of). A failure with no cause there stops this: it is to be looked into, and not to be filed.
+ * is of). A failure with no cause there stops this: it is to be looked into, and not to be filed. So
+ * does one filed as ours, which the corrected run was to have no more of.
+ *
+ * `--without-adapter` holds a run of the reference whose suites were told that no adapter of Next.js made
+ * the deployment (`nextAdapter=0`). A case that runs only when they are told one did is marked, and the
+ * comparable cases are counted without those as well.
  */
 const { values } = parseArgs({
   options: {
     original: { type: 'string', multiple: true },
     reference: { type: 'string', multiple: true },
     corrected: { type: 'string' },
+    'without-adapter': { type: 'string' },
     classification: { type: 'string' },
     output: { type: 'string' },
     unclassified: { type: 'string', default: 'stop' },
@@ -31,12 +37,13 @@ const { values } = parseArgs({
 const { corrected, classification, output } = values;
 if (
   corrected === undefined ||
+  values['without-adapter'] === undefined ||
   classification === undefined ||
   output === undefined ||
   values.reference === undefined
 ) {
   throw new Error(
-    'results: --original, --reference, --corrected, --classification and --output are required',
+    'results: --original, --reference, --corrected, --without-adapter, --classification and --output are required',
   );
 }
 
@@ -110,6 +117,16 @@ if (first === undefined) {
 }
 const ran = [...first.values()].filter(({ raw }) => raw !== 'not-run');
 
+const withoutAdapter = readRun('next, without an adapter', values['without-adapter']);
+const ranWithoutAdapter = new Set(
+  casesOf(withoutAdapter)
+    .filter(({ raw }) => raw !== 'not-run')
+    .map(({ id }) => id),
+);
+/** Whether upstream runs the case only against a deployment that an adapter of Next.js made. */
+const askedOfAnAdapterOnly = ({ id, suite }: Case): boolean =>
+  withoutAdapter.suites.has(suite) && !ranWithoutAdapter.has(id);
+
 type Standing = 'comparable' | 'beyond-nextjs' | 'unsteady';
 const passes = (id: string): number =>
   reference.filter((run) => run.get(id)?.raw === 'passed').length;
@@ -124,6 +141,7 @@ function standingOf(id: string): Standing {
 interface Row {
   readonly entry: Case;
   readonly standing: Standing;
+  readonly ofAnAdapterOnly: boolean;
   readonly adapters: Readonly<
     Record<
       Adapter,
@@ -139,6 +157,12 @@ interface Row {
   >;
 }
 
+/** What the corrected run was to have none of: failures that our own set-up caused. */
+const OURS = new Set([
+  'BENCHMARK_CONFIGURATION_ERROR',
+  'MISSING_REQUIRED_SETUP',
+  'TEST_HARNESS_BUG',
+]);
 const missing: string[] = [];
 const before = new Map(ADAPTERS.map((a) => [a, byId(originals.get(a) as Run)]));
 const after = new Map(ADAPTERS.map((a) => [a, byId(correctedRuns.get(TARGETS[a]) as Run)]));
@@ -158,8 +182,13 @@ const rows = ran.map((entry): Row => {
       throw new Error(`results: ${adapter} files ${entry.id} under ${cause}, which is no group`);
     }
     // Refused by Jest because the body did what upstream marks a deployment as failing to: no failure.
-    if (again.raw === 'failed' && !again.refused && group === undefined) {
-      missing.push([adapter, standing, entry.id, entry.suite, entry.name].join('\t'));
+    if (
+      again.raw === 'failed' &&
+      !again.refused &&
+      (group === undefined || OURS.has(group.classification))
+    ) {
+      const filed = group?.id ?? 'no cause';
+      missing.push([adapter, standing, filed, entry.id, entry.suite, entry.name].join('\t'));
     }
     return {
       published: original.verdict,
@@ -172,11 +201,14 @@ const rows = ran.map((entry): Row => {
   return {
     entry,
     standing,
+    ofAnAdapterOnly: askedOfAnAdapterOnly(entry),
     adapters: { upwind: of('upwind'), opennext: of('opennext'), vinext: of('vinext') },
   };
 });
 if (missing.length > 0) {
-  console.error(`${String(missing.length)} failures of the corrected runs have no cause:`);
+  console.error(
+    `${String(missing.length)} failures of the corrected runs have no cause, or one that was corrected:`,
+  );
   console.error(missing.join('\n'));
   if (values.unclassified === 'stop') {
     process.exit(1);
@@ -209,24 +241,22 @@ function tally(names: Iterable<string>): Record<string, number> {
 }
 
 const comparable = rows.filter(({ standing }) => standing === 'comparable');
-/** Failed for a reason that is not the adapter's, whichever adapter's it is, and then for none. */
+/** Failed for a reason that is not the adapter's. */
 const NOT_THE_ADAPTERS = new Set([
   'nextjsImplementationSpecific',
   'vercelInfrastructure',
   'upstreamTestBug',
   'localPreviewLimitation',
   'environment',
+  'flaky',
 ]);
 const place = (row: Row, adapter: Adapter): string => {
   const { group } = row.adapters[adapter];
   return group === undefined ? 'unclassified' : (PLACES[group.classification] ?? 'unclassified');
 };
-const deployable = comparable.filter((row) =>
-  ADAPTERS.every(
-    (adapter) =>
-      row.adapters[adapter].after === 'passed' || !NOT_THE_ADAPTERS.has(place(row, adapter)),
-  ),
-);
+
+/** The comparable cases that upstream asks of any deployment, whatever made it. */
+const ofAny = comparable.filter(({ ofAnAdapterOnly }) => !ofAnAdapterOnly);
 
 function count(of: readonly Row[], adapter: Adapter): { passed: number; failed: number } {
   const passed = of.filter((row) => row.adapters[adapter].after === 'passed').length;
@@ -248,6 +278,7 @@ function suitesOf(of: readonly Row[], adapter: Adapter): Record<string, number> 
 
 function summaryOf(adapter: Adapter): unknown {
   const failures = comparable.filter((row) => row.adapters[adapter].after !== 'passed');
+  const own = failures.filter((row) => !NOT_THE_ADAPTERS.has(place(row, adapter)));
   const phase = (row: Row): string => {
     const at = row.adapters[adapter].stoppedAfter;
     if (at === 'build') {
@@ -263,7 +294,12 @@ function summaryOf(adapter: Adapter): unknown {
     run: correctedRuns.get(TARGETS[adapter])?.identity,
     A_rawUpstream: { cases: rows.length, ...count(rows, adapter) },
     B_comparable: { cases: comparable.length, ...count(comparable, adapter) },
-    C_withoutWhatNoAdapterDecides: { cases: deployable.length, ...count(deployable, adapter) },
+    B_withoutWhatIsAskedOfAnAdapterOnly: { cases: ofAny.length, ...count(ofAny, adapter) },
+    C_failuresOfBThatAreItsOwn: {
+      unsupportedAsDocumented: own.filter((row) => place(row, adapter) === 'documentedUnsupported')
+        .length,
+      other: own.filter((row) => place(row, adapter) !== 'documentedUnsupported').length,
+    },
     suitesOfB: suitesOf(comparable, adapter),
     everyCaseOnce: {
       notApplicable: rows.length - comparable.length,
@@ -293,7 +329,12 @@ function summaryOf(adapter: Adapter): unknown {
 
 writeJson(path.join(output, 'corrected-summary.json'), {
   references: references.map(({ identity }) => identity),
-  cases: { ran: rows.length, ...tally(rows.map(({ standing }) => standing)) },
+  withoutAdapter: withoutAdapter.identity,
+  cases: {
+    ran: rows.length,
+    ...tally(rows.map(({ standing }) => standing)),
+    comparableAndAskedOfAnAdapterOnly: comparable.length - ofAny.length,
+  },
   adapters: Object.fromEntries(ADAPTERS.map((adapter) => [adapter, summaryOf(adapter)])),
 });
 
@@ -307,6 +348,7 @@ writeCsv(
     'nth',
     'standing',
     'passed by next start',
+    'asked of an adapter only',
     ...each((a) => [
       `${a} published`,
       `${a} jest then`,
@@ -315,13 +357,14 @@ writeCsv(
       `${a} classification`,
     ]),
   ],
-  rows.map(({ entry, standing, adapters }) => [
+  rows.map(({ entry, standing, ofAnAdapterOnly, adapters }) => [
     entry.id,
     entry.suite,
     entry.name,
     entry.nth,
     standing,
     `${String(passes(entry.id))} of ${String(reference.length)}`,
+    ofAnAdapterOnly ? 'yes' : 'no',
     ...each((a) => [
       adapters[a].published,
       adapters[a].before,

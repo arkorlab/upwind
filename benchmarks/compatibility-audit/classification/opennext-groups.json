@@ -21,7 +21,8 @@
     "remediation": "Report as \"blocked by an Edge route in the same fixture\"; a diagnostic lane that removes the Edge declarations shows what the other cases do",
     "result_after_remediation": "not run: the lane without Edge declarations was queued and then left out",
     "confidence": "high",
-    "uncertainty": "high for the cause of the failure; how the behaviour under test would do is not known"
+    "uncertainty": "high for the cause of the failure; how the behaviour under test would do is not known",
+    "cause": "shown"
   },
   {
     "id": "ON-CC-HANG",
@@ -48,7 +49,8 @@
     "remediation": "None by configuration. A scheduler in the adapter",
     "result_after_remediation": "DIAGNOSIS ONLY, the built Worker patched with the task scheduler of Upwind, with maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0: 140 of the 144 pass, and no log has the hang any more. With NEXT_ENABLE_ADAPTER=0 and 25mb and no patch, the 85 of them that were tried all fail",
     "confidence": "high",
-    "uncertainty": "4 cases (non-ascii-cache-tags) are here by the error in their log alone: their application reads a host at build that the diagnosis could not reach. Each case was run once with the patch"
+    "uncertainty": "4 cases (non-ascii-cache-tags) are here by the error in their log alone: their application reads a host at build that the diagnosis could not reach. Each case was run once with the patch",
+    "cause": "shown"
   },
   {
     "id": "ON-CC-AFTER-HANG",
@@ -75,7 +77,8 @@
     "remediation": "None known",
     "result_after_remediation": "With 25mb and the patch (diagnosis only) all 16 still fail, and no log has the hang",
     "confidence": "medium",
-    "uncertainty": "The second cause"
+    "uncertainty": "The second cause",
+    "cause": "several, not told apart"
   },
   {
     "id": "ON-EDGE-BUILD",
@@ -98,7 +101,8 @@
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/edge-route",
     "remediation": "None inside a fair lane: count as unsupported by design and show it apart from defects",
     "result_after_remediation": "edge-runtime-pages-api-route with webpack: 2 of 2 still fail; the minimal application with webpack: build stops",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-EDGE-SERVE",
@@ -120,7 +124,8 @@
     "remediation": "As ON-EDGE-BUILD. An adapter that refused at build time would be clearer.",
     "result_after_remediation": "with webpack the build stops instead: app-simple-routes went from 1 failed of 2 to 2 of 2, so the 281 cases that pass beside the 72 in these 31 suites would be lost",
     "confidence": "high",
-    "uncertainty": "assigned by the error in the log of the suite together with an Edge file in its fixture, not case by case"
+    "uncertainty": "assigned by the error in the log of the suite together with an Edge file in its fixture, not case by case",
+    "cause": "shown"
   },
   {
     "id": "ON-STUB-ADAPTER",
@@ -143,7 +148,8 @@
     "remediation": "NEXT_ENABLE_ADAPTER=0 for OpenNext and vinext",
     "result_after_remediation": "measured by agent C: the 66 fail with 1 and pass with 0; one more case of the fixture fails with both (ON-CC-SET-IMMEDIATE)",
     "confidence": "high",
-    "uncertainty": "measured by agent C, not repeated by me: the fixture needs a host this sandbox did not reach for me"
+    "uncertainty": "measured by agent C, not repeated by me: the fixture needs a host this sandbox did not reach for me",
+    "cause": "shown"
   },
   {
     "id": "ON-CC-POSTPONED",
@@ -168,7 +174,8 @@
     "remediation": "experimental.maxPostponedStateSize: \"25mb\", one line of public Next.js configuration, stated as an addition to the documented setup",
     "result_after_remediation": "With maxPostponedStateSize 25mb and NEXT_ENABLE_ADAPTER=0: 21 of the 31 pass. The other 10 (resume-data-cache) could not be built where this was tried",
     "confidence": "high",
-    "uncertainty": "resume-data-cache (10 cases) is here by the error in its log alone: it reads a host at build that the diagnosis could not reach"
+    "uncertainty": "resume-data-cache (10 cases) is here by the error in its log alone: it reads a host at build that the diagnosis could not reach",
+    "cause": "shown"
   },
   {
     "id": "ON-READ-X-VERCEL-CACHE",
@@ -186,7 +193,8 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
     "remediation": "Right to leave out; 19 more cases of this kind were counted as failed for OpenNext (ON-REFERENCE-FAILS)",
     "result_after_remediation": "not counted",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-READ-RUNTIME-LOGS",
@@ -204,7 +212,8 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
     "remediation": "Right to leave out",
     "result_after_remediation": "not counted",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-REFERENCE-FAILS",
@@ -222,7 +231,8 @@
     "source_refs": ["results/excluded-cases.csv"],
     "remediation": "Decide by the reference for all three",
     "result_after_remediation": "not counted",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-PAGES-FALLBACK",
@@ -244,7 +254,8 @@
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/pages-router (GET /post/new)",
     "remediation": "A fix in the adapter",
     "result_after_remediation": "none by configuration; minimal application fails the same way with Turbopack and webpack, next start passes",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-ASSETS-FIRST",
@@ -266,7 +277,8 @@
     "remediation": "`run_worker_first: true` for all fixtures or for those that need it",
     "result_after_remediation": "run_worker_first true with html_handling and not_found_handling none: in the 10 suites tried (this group, service-worker-register, rewrites, invalid-static-asset-404-pages) 33 cases failed before and 5 after, and no case that passed failed",
     "confidence": "high",
-    "uncertainty": "default of the templates, so a user meets this behaviour too: a choice to state. The documentation names a higher cost, as every asset request runs the Worker"
+    "uncertainty": "default of the templates, so a user meets this behaviour too: a choice to state. The documentation names a higher cost, as every asset request runs the Worker",
+    "cause": "shown"
   },
   {
     "id": "ON-CC-OTHER",
@@ -285,12 +297,13 @@
     "source_refs": ["opennextjs-cloudflare@1.21.2 packages/cloudflare/src/cli/build/build.ts:101"],
     "result_after_remediation": "With 25mb and the patch (diagnosis only) all 5 still fail",
     "confidence": "low",
-    "uncertainty": "3 suites, so up to 3 causes. Something after a revalidation is a candidate for 4 of the 5"
+    "uncertainty": "3 suites, so up to 3 causes. Something after a revalidation is a candidate for 4 of the 5",
+    "cause": "several, not told apart"
   },
   {
     "id": "ON-OG-CACHE",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "build",
     "title": "metadata-dynamic-routes: \"Could not resolve react-server-dom-webpack/client\"",
     "expected": "The application is built",
@@ -304,7 +317,8 @@
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
     "confidence": "medium",
-    "uncertainty": "what makes the file reachable in this fixture was not reduced; the fixture has an Edge twitter-image as well"
+    "uncertainty": "what makes the file reachable in this fixture was not reduced; the fixture has an Edge twitter-image as well",
+    "cause": "inferred"
   },
   {
     "id": "ON-RENDER-TO-STRING",
@@ -326,7 +340,8 @@
     "remediation": "`cloudflare.useWorkerdCondition: false` in open-next.config.ts gives it back",
     "result_after_remediation": "minimal application: GET /render 500 before, 200 after useWorkerdCondition: false; app-tree with the same: 3 failed before, 3 passed after",
     "confidence": "high",
-    "uncertainty": "not the compatibility date: 2026-11-10 gives the identical 14 failures in getserversideprops"
+    "uncertainty": "not the compatibility date: 2026-11-10 gives the identical 14 failures in getserversideprops The change was tried on a minimal application and on app-tree (3 of the cases). The 10 of getserversideprops answer 500 for the same reason in their log, and were not run with it.",
+    "cause": "shown"
   },
   {
     "id": "ON-ASSET-PREFIX-404",
@@ -347,7 +362,8 @@
     "remediation": "A CDN or rule for the prefix is what Next.js documents for a relative or absolute assetPrefix; the plain-text 404 needs the adapter",
     "result_after_remediation": "invalid-static-asset-404-pages with run_worker_first: 1 of 1 still fails",
     "confidence": "medium",
-    "uncertainty": "two behaviours in one group: assetPrefix (5 cases or more) and the body of the 404"
+    "uncertainty": "two behaviours in one group: assetPrefix (5 cases or more) and the body of the 404",
+    "cause": "several, not told apart"
   },
   {
     "id": "ON-SERVICE-WORKER",
@@ -369,7 +385,8 @@
     "remediation": "run_worker_first: true",
     "result_after_remediation": "service-worker-register: 8 failed before, 1 after",
     "confidence": "high",
-    "uncertainty": "what is left is \"serves the worker chunk as a revalidated, mutable asset\": the _headers rule for /_next/static/* that OpenNext documents and the harness writes marks it immutable; with a basePath the rule does not match and the case passes. service-worker-pages and service-worker-scopes (4 cases) were not repeated"
+    "uncertainty": "what is left is \"serves the worker chunk as a revalidated, mutable asset\": the _headers rule for /_next/static/* that OpenNext documents and the harness writes marks it immutable; with a basePath the rule does not match and the case passes. service-worker-pages and service-worker-scopes (4 cases) were not repeated",
+    "cause": "shown"
   },
   {
     "id": "ON-LOCALE-FALSE",
@@ -391,7 +408,8 @@
     "remediation": "A fix in the adapter",
     "result_after_remediation": "minimal application: /old answers 404 with OpenNext, 307 with next start",
     "confidence": "high",
-    "uncertainty": "6 cases about public files under a locale are in ON-ASSETS-FIRST: run_worker_first fixed the 3 that were repeated; the ones of the default locale still fail with it"
+    "uncertainty": "6 cases about public files under a locale are in ON-ASSETS-FIRST: run_worker_first fixed the 3 that were repeated; the ones of the default locale still fail with it",
+    "cause": "shown"
   },
   {
     "id": "ON-MIDDLEWARE-HAS",
@@ -410,7 +428,8 @@
     "reproduction": "benchmarks/compatibility-audit/reproductions/opennext/pages-router (GET / without the header)",
     "remediation": "A fix in the adapter",
     "result_after_remediation": "minimal application: the middleware answers GET / without the header with OpenNext, not with next start",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-NEXT-ERROR",
@@ -433,7 +452,8 @@
     "remediation": "webpack for such an application (not for the lane: it loses more than it gains); a fix in the adapter",
     "result_after_remediation": "with webpack: 404-page-custom-error 3 failed to 3 passed, typescript 7 failed to 8 passed; minimal application the same",
     "confidence": "high",
-    "uncertainty": "which import of next/error leads there was not traced"
+    "uncertainty": "which import of next/error leads there was not traced",
+    "cause": "shown"
   },
   {
     "id": "ON-ESM-EXTERNALS",
@@ -452,12 +472,13 @@
     "remediation": "Mark an unresolved import inside node_modules as external",
     "result_after_remediation": "not run",
     "confidence": "medium",
-    "uncertainty": "a real package with an optional dependency would fail the same way, so an adapter can be blamed for it"
+    "uncertainty": "a real package with an optional dependency would fail the same way, so an adapter can be blamed for it",
+    "cause": "inferred"
   },
   {
     "id": "ON-ESM-JS",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "build",
     "title": "app-esm-js: the same unresolved files, and the ones of the development server",
     "expected": "The application is built",
@@ -468,7 +489,8 @@
     "source_refs": ["next/dist/server/next.js:220"],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-READ-EXIF",
@@ -487,7 +509,8 @@
     "remediation": "Right to leave out of a local lane",
     "result_after_remediation": "not counted",
     "confidence": "medium",
-    "uncertainty": "next start passes 7 of the 8, so by the reference they are not excused; that the real binding accepts it was not checked"
+    "uncertainty": "next start passes 7 of the 8, so by the reference they are not excused; that the real binding accepts it was not checked",
+    "cause": "inferred"
   },
   {
     "id": "ON-EVAL",
@@ -505,12 +528,13 @@
     "source_refs": ["developers.cloudflare.com/workers/runtime-apis/web-standards/"],
     "remediation": "None in an adapter (a platform limit)",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-HASHED-EXTERNALS",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "build",
     "title": "Externals that Turbopack names with a hash are not resolved",
     "expected": "The application is built",
@@ -523,7 +547,8 @@
     "source_refs": ["test/e2e/twoslash", "test/e2e/turbopack-additional-roots"],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "twoslash with webpack: 2 of 2 still fail",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-APP-PATH",
@@ -545,7 +570,8 @@
     "remediation": "Run OpenNext in the directory of the application, or write appPath/buildOutputPath into open-next.config.ts",
     "result_after_remediation": "non-root-project-monorepo with appPath/buildOutputPath apps/web: 4 failed before, 4 passed after",
     "confidence": "high",
-    "uncertainty": "relay-graphql-swc-multi-project (2) and import-meta-glob-monorepo (1) are the same by their vercel.json, not repeated"
+    "uncertainty": "relay-graphql-swc-multi-project (2) and import-meta-glob-monorepo (1) are the same by their vercel.json, not repeated",
+    "cause": "shown"
   },
   {
     "id": "ON-TYPES",
@@ -561,7 +587,8 @@
     "source_refs": ["tools/deploy-tests/src/account/opennext.ts"],
     "remediation": "Exclude open-next.config.ts from the tsconfig of a fixture (`wrangler types`, the documented way, does not help: 7 of 7 still fail, its declarations conflict with lib dom)",
     "result_after_remediation": "with open-next.config.ts excluded: 7 failed before, 7 passed after",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-CC-HANG-AND-POSTPONED",
@@ -582,7 +609,8 @@
     "remediation": "maxPostponedStateSize for the one, none for the other",
     "result_after_remediation": "With 25mb and the patch (diagnosis only) all 21 pass. With 25mb alone, 15 of them were tried and fail; the other 6 were not tried with 25mb alone",
     "confidence": "high",
-    "uncertainty": "Whether the task order alone would be enough was not tried"
+    "uncertainty": "Whether the task order alone would be enough was not tried",
+    "cause": "shown"
   },
   {
     "id": "ON-TRAILING-SLASH",
@@ -600,7 +628,8 @@
     "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts:627-633"],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-DIST-DIR",
@@ -622,7 +651,8 @@
     "remediation": "None found",
     "result_after_remediation": "nx-handling with buildOutputPath: 4 of 4 still fail",
     "confidence": "medium",
-    "uncertainty": "upward-distdir (1) was not repeated"
+    "uncertainty": "upward-distdir (1) was not repeated",
+    "cause": "inferred"
   },
   {
     "id": "ON-OUTPUT-EXPORT",
@@ -641,7 +671,8 @@
     "remediation": "An export needs no adapter: it can be served as static assets. An early message would help",
     "result_after_remediation": "not run",
     "confidence": "high",
-    "uncertainty": "next start fails the 5 as well (it does not serve an export), so none counts; 4 of the 5 cases read only the text \"Statically exporting\" of next build"
+    "uncertainty": "next start fails the 5 as well (it does not serve an export), so none counts; 4 of the 5 cases read only the text \"Statically exporting\" of next build",
+    "cause": "shown"
   },
   {
     "id": "ON-COMPRESSION",
@@ -657,12 +688,13 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts", "tools/deploy-tests/src/judge.ts"],
     "remediation": "Judge the three by the cause; report as not counted",
     "result_after_remediation": "the three products fail the same 5 cases for the same reason; whatever is decided has to hold for all",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-TREE-SHAKING",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "build",
     "title": "turbopackModuleFragments: esbuild \"Cannot assign to b because it is a constant\"",
     "expected": "The application is built",
@@ -679,7 +711,8 @@
     "remediation": "A fix in the adapter (or in Turbopack)",
     "result_after_remediation": "treeshake-mw with webpack: 1 failed to 1 passed, but the option is one of Turbopack, so that run does not test the same thing",
     "confidence": "medium",
-    "uncertainty": "an experimental flag of Turbopack: few applications set it"
+    "uncertainty": "an experimental flag of Turbopack: few applications set it",
+    "cause": "inferred"
   },
   {
     "id": "ON-GATE-BODY-FAILED",
@@ -696,7 +729,8 @@
     "source_refs": ["tools/deploy-tests/src/judge.ts"],
     "remediation": "Take all gate cases out of the count for everybody, or accept the result of Jest",
     "result_after_remediation": "next start fails the 4 as well: not counted for anybody",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-READ-ONE-GLOBAL",
@@ -714,7 +748,8 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
     "remediation": "Count them for all three",
     "result_after_remediation": "3 cases more against OpenNext if counted",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-UNDICI",
@@ -730,7 +765,8 @@
     "source_refs": ["test/e2e/undici-fetch"],
     "remediation": "None",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-IMAGES",
@@ -751,7 +787,8 @@
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
     "confidence": "medium",
-    "uncertainty": "next start fails both cases too, with other values (400), so neither counts; for the plain SVG case Upwind is excused as read:vercel:svg-rejection-by-the-image-optimizer"
+    "uncertainty": "next start fails both cases too, with other values (400), so neither counts; for the plain SVG case Upwind is excused as read:vercel:svg-rejection-by-the-image-optimizer",
+    "cause": "inferred"
   },
   {
     "id": "ON-READ-HTML-404",
@@ -769,7 +806,8 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
     "remediation": "Same reading for all three",
     "result_after_remediation": "not counted",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-ORIGIN-ENV",
@@ -791,7 +829,8 @@
     ],
     "remediation": "Give every adapter PORT in the preview",
     "result_after_remediation": "with PORT: these 2 pass; the 2 of ON-ORIGIN-THEN-OTHER go on to fail",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-ORIGIN-THEN-OTHER",
@@ -810,7 +849,8 @@
       "test/e2e/app-dir/on-demand-prerender-error-boundary/on-demand-prerender-error-boundary.test.ts:347,384"
     ],
     "result_after_remediation": "fail with PORT as well",
-    "confidence": "low"
+    "confidence": "low",
+    "cause": "not found"
   },
   {
     "id": "ON-RUNTIME-LOGS",
@@ -828,7 +868,8 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
     "remediation": "Judge by the cause",
     "result_after_remediation": "next start fails both as well: not counted",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-NATIVE-ADDON",
@@ -844,14 +885,15 @@
     "source_refs": ["tools/deploy-tests/src/reviewed-16-5.ts"],
     "remediation": "Judge by the cause",
     "result_after_remediation": "next start passes both, so by the reference they count for all three, Upwind included",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-NEXT-DATA-QUERY",
     "adapter": "opennext",
     "classification": "CONFIRMED_ADAPTER_BUG",
     "execution_phase": "assertion",
-    "title": "adapter-route-i18n: __nextDataReq is seen in the query of a data request",
+    "title": "__nextDataReq is seen in the query of a data request (adapter-route-i18n, getserversideprops)",
     "expected": "The query as sent",
     "actual": "query has __nextDataReq: \"1\"",
     "original_error": "Error: expect(received).toEqual(expected) // deep equality | - Expected  - 0 | + Received  + 1 | Object {",
@@ -859,10 +901,14 @@
     "evidence": [
       "1 case(s): {'failed': 1}; 1 suite(s): adapter-route-i18n/adapter-route-i18n.test.ts (1)"
     ],
-    "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts:772"],
+    "source_refs": [
+      "@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts:772",
+      "opennextjs/opennextjs-aws packages/open-next/src/core/routing/matcher.ts:772"
+    ],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-CC-SET-IMMEDIATE",
@@ -883,7 +929,8 @@
     "reproduction": "reproductions/opennext/task-order/worker.mjs on workerd: {\"type\":\"function\",\"custom\":\"undefined\"}",
     "remediation": "An adapter shim",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-DRAFT-UNLISTED",
@@ -899,7 +946,8 @@
       "1 case(s): {'failed': 1}; 1 suite(s): app-dir/dynamic-params-request-modes/dynamic-params-request-modes.test.ts (1)"
     ],
     "result_after_remediation": "not run",
-    "confidence": "low"
+    "confidence": "low",
+    "cause": "not found"
   },
   {
     "id": "ON-INTERCEPTION-REWRITE",
@@ -916,7 +964,8 @@
     ],
     "result_after_remediation": "not run",
     "confidence": "low",
-    "uncertainty": "cause not reduced"
+    "uncertainty": "cause not reduced",
+    "cause": "not found"
   },
   {
     "id": "ON-BASEPATH-EXTERNAL",
@@ -931,7 +980,8 @@
     "evidence": ["1 case(s): {'failed': 1}; 1 suite(s): basepath/redirect-and-rewrite.test.ts (1)"],
     "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routing/matcher.ts"],
     "result_after_remediation": "not run",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "not found"
   },
   {
     "id": "ON-VERCEL-PARAMS",
@@ -949,12 +999,13 @@
     "source_refs": ["scripts/e2e-deploy.sh", "test/e2e/**/incremental-cache-path-traversal"],
     "remediation": "Set NEXT_ENABLE_ADAPTER=1 only for an adapter that uses the adapter API",
     "result_after_remediation": "next start gives the same answer as OpenNext and fails: not counted",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-DECODE-ERROR",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
     "title": "middleware-trailing-slash: a path that cannot be decoded answers 500",
     "expected": "400",
@@ -967,7 +1018,8 @@
     "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/requestHandler.ts:344"],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-REVALIDATE-REASON",
@@ -987,7 +1039,8 @@
     ],
     "remediation": "By design of the queue",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-BROWSER-CONNECT",
@@ -1004,7 +1057,8 @@
     ],
     "remediation": "Repeat the case",
     "result_after_remediation": "not run",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-FAILING-TEST-PASSED",
@@ -1022,7 +1076,8 @@
     "source_refs": ["tools/deploy-tests/src/reviewed.ts", "test/e2e/**/docs-route-selection"],
     "remediation": "Treat as the other gates: not counted, for all three",
     "result_after_remediation": "the reference gives \"Failing test passed\" too: OpenNext behaves as next start; not counted for anybody, and the pass of Upwind goes as well",
-    "confidence": "high"
+    "confidence": "high",
+    "cause": "shown"
   },
   {
     "id": "ON-PROXY-RESPONSE-HEADERS",
@@ -1040,12 +1095,13 @@
     "source_refs": ["@opennextjs/aws@4.3.1 packages/open-next/src/core/routingHandler.ts"],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "fails with run_worker_first as well",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-SERVER-ASSETS",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "assertion",
     "title": "new URL(\"./file\", import.meta.url) in an API route: the file is not in the Worker",
     "expected": "The API route reads the file",
@@ -1058,12 +1114,13 @@
     "source_refs": ["test/e2e/server-asset-modules"],
     "remediation": "A fix in the adapter",
     "result_after_remediation": "not run",
-    "confidence": "medium"
+    "confidence": "medium",
+    "cause": "inferred"
   },
   {
     "id": "ON-STYLED-JSX",
     "adapter": "opennext",
-    "classification": "CONFIRMED_ADAPTER_BUG",
+    "classification": "CONFIRMED_BEHAVIORAL_INCOMPATIBILITY",
     "execution_phase": "build",
     "title": "styled-jsx-dynamic: \"Could not resolve styled-jsx/style.js\"",
     "expected": "The application is built and shows its dynamic styles",
@@ -1075,6 +1132,7 @@
     "remediation": "A fix in the adapter, or styled-jsx as a dependency of the application",
     "result_after_remediation": "with webpack: 1 of 1 still fails",
     "confidence": "medium",
-    "uncertainty": "an application installed with npm, whose node_modules are flat, probably does not meet it: not tried"
+    "uncertainty": "an application installed with npm, whose node_modules are flat, probably does not meet it: not tried",
+    "cause": "inferred"
   }
 ]

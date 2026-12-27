@@ -19,7 +19,8 @@ interface Cause {
   readonly classification: string;
   readonly execution_phase: string;
   readonly title: string;
-  readonly confidence: string;
+  /** `shown`, `inferred`, `not found`, or `several, not told apart` (METHODOLOGY.md). */
+  readonly cause: string;
   readonly expected?: string;
   readonly actual?: string;
   readonly original_error?: string;
@@ -88,7 +89,7 @@ function section(cause: Cause): string {
     '',
     `**${oneLine(cause.title)}**`,
     '',
-    `${cause.classification} · fails at: ${cause.execution_phase} · confidence: ${cause.confidence} · ` +
+    `${cause.classification} · fails at: ${cause.execution_phase} · cause: ${cause.cause} · ` +
       `failed cases: ${String(cause.failed_in_the_original_run)} published, ` +
       `${String(cause.failed_in_the_corrected_run)} corrected, ` +
       `${String(cause.failed_in_the_corrected_run_and_comparable)} of them comparable`,
@@ -121,13 +122,13 @@ for (const adapter of ['opennext', 'vinext', 'upwind']) {
     '',
     `## ${NAMES[adapter] ?? adapter}`,
     '',
-    '| Cause | Classification | Published | Corrected | Comparable | Confidence | What |',
+    '| Cause | Classification | Published | Corrected | Comparable | Cause is | What |',
     '| --- | --- | --: | --: | --: | --- | --- |',
     ...own.map(
       (cause) =>
         `| [${cause.id}](#${cause.id.toLowerCase()}) | ${cause.classification} | ` +
         `${String(cause.failed_in_the_original_run)} | ${String(cause.failed_in_the_corrected_run)} | ` +
-        `${String(cause.failed_in_the_corrected_run_and_comparable)} | ${cause.confidence} | ` +
+        `${String(cause.failed_in_the_corrected_run_and_comparable)} | ${cause.cause} | ` +
         `${cell(cause.title)} |`,
     ),
     '',
