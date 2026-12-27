@@ -24,7 +24,7 @@ export interface SessionOptions {
 
 export interface BatchTrace {
   seq: number;
-  paths: number;
+  paths: string[];
   bytes: number;
   /** All on this machine's clock. `ackedAt - sentAt - applyMs` is what the network took. */
   seenAt: number;
@@ -243,7 +243,7 @@ export class RemoteSession extends EventEmitter {
     const { batch, sentAt, bytes, done } = sent;
     done();
     this.emit('batch', {
-      seq, bytes, sentAt, paths: batch.changes.length, seenAt: batch.seenAt, readAt: batch.readAt,
+      seq, bytes, sentAt, paths: batch.changes.map(({ path }) => path), seenAt: batch.seenAt, readAt: batch.readAt,
       ackedAt: performance.now(), applyMs: answer.applyMs,
     } satisfies BatchTrace);
   }
@@ -267,13 +267,14 @@ export class RemoteSession extends EventEmitter {
     return { files: Object.keys(manifest).length, sent: need.length, deleted, bytes, ms: performance.now() - started };
   }
 
-  install() {
-    const { install: command, installKey: key } = this.options.project;
+  install(project = this.options.project) {
+    const { install: command, installKey: key } = project;
     return this.request<{ skipped: boolean; ms: number }>('install', { command, cwd: '.', key });
   }
 
-  startDev(port: number) {
-    const { dev: command, app: cwd } = this.options.project;
+  async startDev(port: number) {
+    const { dev: command, app: cwd, git, repository } = this.options.project;
+    if (git) await this.request('worktree', { repository, root: '.' });
     return this.request<{ port: number; reused: boolean; ms: number }>('dev', {
       command, cwd, port, env: this.options.env ?? {},
     });

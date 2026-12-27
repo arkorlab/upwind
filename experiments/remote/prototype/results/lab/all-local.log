@@ -1,0 +1,10 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+page.textContent: Target page, context or browser has been closed
+    at /tmp/snap/experiments/remote/prototype/bench/hmr.ts:158:46 {
+  log: []
+}
+
+Node.js v24.24.0

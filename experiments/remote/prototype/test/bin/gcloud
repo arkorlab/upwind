@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// Stands in for gcloud: keeps what exists in a file, and writes down what it was asked.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+const directory = process.env.FAKE_GCLOUD;
+const args = process.argv.slice(2);
+appendFileSync(`${directory}/calls`, `${args.join(' ')}\n`);
+const path = `${directory}/state.json`;
+const state = existsSync(path) ? JSON.parse(readFileSync(path)) : { instances: [], networks: [], subnets: [], 'firewall-rules': [], disks: [] };
+const words = args.filter((arg) => !arg.startsWith('-'));
+const verb = words.findIndex((word) => ['list', 'create', 'delete', 'update'].includes(word));
+const kind = words[verb - 1];
+const name = words[verb + 1];
+const flag = (key) => args.find((arg) => arg.startsWith(`--${key}=`))?.slice(key.length + 3);
+if (kind === 'machine-types') console.log(JSON.stringify([{ zone: 'projects/p/zones/asia-northeast1-b' }]));
+else if (words[verb] === 'list') console.log(JSON.stringify(state[kind]));
+else if (words[verb] === 'delete' && !state[kind].some((each) => each.name === name)) {
+  console.error(`The resource ${name} was not found`);
+  process.exit(1);
+} else {
+  if (words[verb] === 'delete') state[kind] = state[kind].filter((each) => each.name !== name);
+  if (words[verb] === 'create') {
+    if (kind === 'instances' && process.env.FAKE_GCLOUD_QUOTA) {
+      console.error('Quota exceeded');
+      process.exit(1);
+    }
+    const made = { name, zone: flag('zone') ?? '', status: 'RUNNING', networkInterfaces: [{ accessConfigs: [{ natIP: '192.0.2.1' }] }] };
+    state[kind].push(made);
+    console.log(JSON.stringify([made]));
+  }
+  writeFileSync(path, JSON.stringify(state));
+}

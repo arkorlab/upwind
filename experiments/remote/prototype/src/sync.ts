@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { readFileSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import { Ignore } from './ignore.ts';
-import type { Change } from './protocol.ts';
+import { type Change, hashOf, statOf } from './protocol.ts';
 import { walk, Watcher } from './watcher.ts';
 
 export interface SyncOptions {
@@ -21,14 +20,13 @@ export const DEFAULT_SYNC: SyncOptions = { include: [], settleMs: 2, burstMs: 40
 interface Known {
   hash: string;
   size: number;
-  mtimeMs: number;
+  /** Not the time of modification, which a change of mode leaves as it was. */
+  ctimeMs: number;
   /** Kept for files a patch could be worth it for. */
   content?: Buffer;
 }
 
 type ReadFile = Known & { body: Buffer; mode: number; target?: string };
-
-const hashOf = (body: Uint8Array) => createHash('sha1').update(body).digest('base64url');
 
 export interface Batch {
   changes: Change[];
@@ -92,14 +90,21 @@ export class SourceTree {
     // One after the other: a later batch must never overtake an earlier one.
     this.#flushing = this.#flushing.then(async () => {
       const batch: Batch = { changes: [], bodies: [], seenAt, readAt: 0 };
-      for (const path of paths) await this.#collect(path, batch);
+      for (const path of paths) {
+        try {
+          await this.#collect(path, batch);
+        } catch {
+          // It changed again under the reading of it, and that change is a path of the next batch.
+          // Nothing thrown here may break the chain: every later save waits on it.
+        }
+      }
       batch.readAt = performance.now();
       if (batch.changes.length > 0) this.#emit(batch);
     });
   }
 
   async #collect(path: string, batch: Batch): Promise<void> {
-    const stat = lstatSync(join(this.root, path), { throwIfNoEntry: false });
+    const stat = statOf(join(this.root, path));
     if (!stat) {
       this.#watcher.forget(path);
       for (const known of this.#known.has(path) ? [path] : [...this.#known.keys()]) {
@@ -111,6 +116,7 @@ export class SourceTree {
     }
     if (!this.#known.has(path) && (await this.ignore.ignored(path))) return;
     if (stat.isDirectory()) {
+      if (this.#known.delete(path)) batch.changes.push({ op: 'delete', path });
       this.#watcher.add(path);
       const inside = walk(this.root, (at) => this.ignore.never(at), join(this.root, path));
       for (const child of inside) await this.#collect(child, batch);
@@ -131,18 +137,19 @@ export class SourceTree {
   #read(path: string): ReadFile | undefined {
     try {
       const full = join(this.root, path);
-      const stat = lstatSync(full);
+      const stat = statOf(full);
+      if (!stat) return undefined;
       if (stat.isSymbolicLink()) {
         const target = readlinkSync(full);
         // A link out of the tree would point at nothing there, or at something it should not.
         if (!resolve(dirname(full), target).startsWith(this.root + sep)) return undefined;
-        const known = { hash: `link:${target}`, size: 0, mtimeMs: stat.mtimeMs };
+        const known = { hash: `link:${target}`, size: 0, ctimeMs: stat.ctimeMs };
         this.#known.set(path, known);
         return { ...known, body: Buffer.alloc(0), mode: 0, target };
       }
       if (!stat.isFile()) return undefined;
       const body = readFileSync(full);
-      const known: Known = { hash: hashOf(body), size: body.length, mtimeMs: stat.mtimeMs };
+      const known: Known = { hash: hashOf(body, stat.mode), size: body.length, ctimeMs: stat.ctimeMs };
       if (body.length > this.#options.patchAbove && body.length < 8 << 20) known.content = body;
       this.#known.set(path, known);
       return { ...known, body, mode: stat.mode & 0o777 };
@@ -195,10 +202,10 @@ export class SourceTree {
     const paths = new Set(this.ignore.list(() => walk(this.root, (at) => this.ignore.never(at))));
     for (const path of this.#known.keys()) if (!paths.has(path)) this.#known.delete(path);
     for (const path of paths) {
-      const stat = lstatSync(join(this.root, path), { throwIfNoEntry: false });
+      const stat = statOf(join(this.root, path));
       const known = this.#known.get(path);
       if (!stat) this.#known.delete(path);
-      else if (known?.size !== stat.size || known.mtimeMs !== stat.mtimeMs) this.#read(path);
+      else if (known?.size !== stat.size || known.ctimeMs !== stat.ctimeMs) this.#read(path);
     }
   }
 

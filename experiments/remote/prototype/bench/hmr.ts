@@ -8,6 +8,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -64,6 +65,12 @@ execFileSync('git', ['add', '-A'], { cwd: root });
 const target = values.target as TargetName;
 if (target === 'local') execFileSync('bash', ['-c', process.env.UR_LOCAL_INSTALL ?? 'pnpm install --frozen-lockfile --prefer-offline'], { cwd: root, stdio: 'ignore' });
 
+// What an earlier run left behind would answer in place of this one's server.
+await new Promise<void>((free, taken) => {
+  const socket = connect(Number(values.port), 'localhost');
+  socket.on('connect', () => taken(new Error(`something listens on ${values.port} already`)));
+  socket.on('error', () => free());
+});
 const started = now();
 const running = await TARGETS[target]({
   root, port: Number(values.port), host: values.host, mutagen: values.mutagen,

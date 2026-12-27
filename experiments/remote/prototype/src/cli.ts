@@ -19,6 +19,8 @@ const HELP = `upwind-remote <command> [directory] --host <ssh destination>
   --include <path>         send a file that is held back because it looks like a secret
   --dev-command <command>  instead of the project's own; $PORT is the port to listen on
   --usd-per-hour <rate>    price of the machine, for the estimate printed when you leave
+  --idle-minutes <n>       stop the remote dev server this long after you leave, 30 unless set, 0 for never
+  --stop-on-exit           stop it when you leave
   --verbose                say what each save cost`;
 
 const { values, positionals } = parseArgs({
@@ -31,6 +33,8 @@ const { values, positionals } = parseArgs({
     include: { type: 'string', multiple: true, default: [] },
     'dev-command': { type: 'string' },
     'usd-per-hour': { type: 'string' },
+    'idle-minutes': { type: 'string', default: '30' },
+    'stop-on-exit': { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
@@ -74,7 +78,7 @@ try {
     session.on('dev-exit', ({ code, signal }) => say(`the dev server ended (${signal ?? code}). Save a file or run this again to restart it.`));
     if (values.verbose) {
       session.on('batch', (t: BatchTrace) =>
-        say(`${t.paths} file(s), ${t.bytes} bytes: read ${(t.readAt - t.seenAt).toFixed(1)} ms, there and back ${(t.ackedAt - t.sentAt).toFixed(1)} ms`));
+        say(`${t.paths.length} file(s), ${t.bytes} bytes: read ${(t.readAt - t.seenAt).toFixed(1)} ms, there and back ${(t.ackedAt - t.sentAt).toFixed(1)} ms`));
     }
     const sync = await session.sync();
     say(`${sync.sent} of ${sync.files} files sent (${(sync.bytes / 1024).toFixed(0)} KiB), ${sync.deleted} removed, ${seconds(sync.ms)}`);
@@ -82,29 +86,49 @@ try {
     if (withheld.length > 0) say(`not sent, because they may hold secrets: ${withheld.join(', ')}`);
     const install = await session.install();
     if (!install.skipped) say(`dependencies installed in ${seconds(install.ms)}`);
-    const port = await session.forward(Number(values.port));
-    const dev = await session.startDev(port);
+    await session.request('idle', { minutes: Number(values['idle-minutes']) });
+    const wanted = Number(values.port);
+    const dev = await session.startDev(wanted);
+    // Only now, so that whatever waits for the port finds a server behind it.
+    const port = await session.forward(wanted);
     say(`${dev.reused ? 'the dev server was still running' : `dev server up in ${seconds(dev.ms)}`}: http://localhost:${port} (${seconds(performance.now() - began)} in all)`);
 
-    // A crashed dev server is started again by the next save, when what crashed it may be fixed.
     let down = false;
+    let working = false;
     session.on('dev-exit', () => (down = true));
-    session.on('batch', () => {
-      if (!down) return;
-      down = false;
+    session.on('batch', ({ paths }: BatchTrace) => {
+      // Dependencies changed here have to change there too. A crashed dev server is started again by
+      // the next save, which may be what fixes it.
+      const dependencies = paths.some((path) => /(^|\/)(package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/.test(path));
+      if (working || !(down || dependencies)) return;
+      working = true;
       void (async () => {
-        const next = readProject(resolve(directory), values['dev-command']);
-        await session.request('install', { command: next.install, cwd: '.', key: next.installKey });
-        await session.startDev(port);
-      })().catch((error: Error) => say(error.message));
+        try {
+          // A package manager writes its files one after the other. The key is read once they are quiet.
+          await new Promise((r) => setTimeout(r, dependencies ? 1000 : 0));
+          const again = await session.install(readProject(resolve(directory), values['dev-command']));
+          if (again.skipped && !down) return;
+          if (!again.skipped) say(`dependencies installed again in ${seconds(again.ms)}, restarting the dev server`);
+          await session.request('stop-dev');
+          await session.startDev(wanted);
+          down = false;
+        } catch (error) {
+          say((error as Error).message);
+        } finally {
+          working = false;
+        }
+      })();
     });
     const leave = async () => {
       const hours = (performance.now() - began) / 3_600_000;
       const { in: received, out } = session.transferred;
       say(`${(received / 1048576).toFixed(1)} MiB received, ${(out / 1048576).toFixed(1)} MiB sent`);
       if (values['usd-per-hour']) say(`about $${(hours * Number(values['usd-per-hour'])).toFixed(3)} of machine time (estimate, compute only)`);
-      say('the remote session keeps running: `upwind-remote stop` ends it');
-      await session.close();
+      if (values['stop-on-exit']) await session.stop();
+      else {
+        say('the remote session keeps running: `upwind-remote stop` ends it');
+        await session.close();
+      }
       process.exit(0);
     };
     process.on('SIGINT', leave);

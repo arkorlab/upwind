@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { lstatSync, type Stats } from 'node:fs';
 import type { Duplex } from 'node:stream';
 
 /**
@@ -187,4 +189,17 @@ export function decodeFiles(payload: Buffer): { change: Change; body: Buffer }[]
     at += size;
     return { change, body };
   });
+}
+
+/** What a file is known by on both sides. Whether it can be executed is part of it, as it is in git. */
+export const hashOf = (body: Uint8Array, mode: number) =>
+  createHash('sha1').update(body).digest('base64url') + (mode & 0o100 ? '+x' : '');
+
+/** `lstat`, or undefined where there is nothing: also where a parent is a file, which `lstatSync` throws for. */
+export function statOf(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch {
+    return undefined;
+  }
 }

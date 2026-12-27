@@ -20,11 +20,11 @@ for rtt in 0 10 20 30 50 80 100 150 200; do
   one "rtt-prototype-$rtt" "$rtt 0 0 0" --target prototype --scenarios $sweep --samples 50
 done
 for target in mutagen remote-first; do
-  for rtt in 0 10 20 50 100 200; do
+  for rtt in 0 10 50 100 200; do
     one "rtt-$target-$rtt" "$rtt 0 0 0" --target $target --scenarios $sweep --samples 50
   done
 done
-for mbps in 10 50 100; do
+for mbps in 10 50; do
   one "bandwidth-prototype-$mbps" "20 $mbps 0 0" --target prototype --scenarios $sweep --samples 50
 done
 one loss-prototype-0.1 "20 100 0.1 0" --target prototype --scenarios $sweep --samples 100

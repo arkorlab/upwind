@@ -7,16 +7,15 @@
  * and the next connection finds them.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync,
   renameSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { cpus, totalmem } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { type Change, Connection, decodeFiles, Frame, Streams } from './protocol.ts';
+import { type Change, Connection, decodeFiles, Frame, hashOf, statOf, Streams } from './protocol.ts';
 
 const [sessionDirectory, socketPath] = process.argv.slice(2) as [string, string];
 const source = join(sessionDirectory, 'src');
@@ -29,7 +28,7 @@ mkdirSync(staging, { recursive: true });
 interface Entry {
   hash: string;
   size: number;
-  mtimeMs: number;
+  ctimeMs: number;
 }
 interface State {
   files: Record<string, Entry>;
@@ -51,8 +50,6 @@ function save() {
   writeFileSync(`${statePath}.tmp`, JSON.stringify(state));
   renameSync(`${statePath}.tmp`, statePath);
 }
-
-const hashOf = (body: Uint8Array) => createHash('sha1').update(body).digest('base64url');
 
 /** Refuses a path that would leave the session, itself or through a symlink already in the tree. */
 function inside(path: string): string {
@@ -76,8 +73,8 @@ function currentHash(path: string): string | undefined {
     const stat = lstatSync(full);
     if (stat.isSymbolicLink()) return `link:${readlinkSync(full)}`;
     if (!stat.isFile()) return undefined;
-    if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return known.hash;
-    return hashOf(readFileSync(full));
+    if (known && known.size === stat.size && known.ctimeMs === stat.ctimeMs) return known.hash;
+    return hashOf(readFileSync(full), stat.mode);
   } catch {
     return undefined;
   }
@@ -85,7 +82,7 @@ function currentHash(path: string): string | undefined {
 
 function record(path: string, hash: string) {
   const stat = lstatSync(join(source, path));
-  files.set(path, { hash, size: stat.size, mtimeMs: stat.mtimeMs });
+  files.set(path, { hash, size: stat.size, ctimeMs: stat.ctimeMs });
 }
 
 let staged = 0;
@@ -111,8 +108,9 @@ function apply(payload: Buffer): { stale: string[]; errors: string[] } {
       } else {
         let content: Uint8Array = body;
         if (change.op === 'patch') {
-          const old = existsSync(full) ? readFileSync(full) : Buffer.alloc(0);
-          if (hashOf(old) !== change.base) {
+          const stat = statOf(full);
+          const old = stat?.isFile() ? readFileSync(full) : Buffer.alloc(0);
+          if (hashOf(old, stat?.mode ?? 0) !== change.base) {
             stale.push(change.path);
             continue;
           }
@@ -151,16 +149,25 @@ function makeRoom(full: string) {
   const parent = dirname(full);
   if (!existsSync(parent)) {
     let blocker = parent;
-    while (!lstatSync(blocker, { throwIfNoEntry: false })) blocker = dirname(blocker);
-    if (!lstatSync(blocker).isDirectory()) unlinkSync(blocker);
+    while (!statOf(blocker)) blocker = dirname(blocker);
+    if (!lstatSync(blocker).isDirectory()) {
+      unlinkSync(blocker);
+      files.delete(relative(source, blocker));
+    }
     mkdirSync(parent, { recursive: true });
   }
-  if (lstatSync(full, { throwIfNoEntry: false })?.isDirectory()) rmSync(full, { recursive: true });
+  if (statOf(full)?.isDirectory()) {
+    rmSync(full, { recursive: true });
+    const under = `${relative(source, full)}/`;
+    for (const path of files.keys()) if (path.startsWith(under)) files.delete(path);
+  }
 }
 
 function remove(path: string, full: string) {
-  rmSync(full, { force: true });
   files.delete(path);
+  // A directory by now, whose own files are named one by one.
+  if (statOf(full)?.isDirectory()) return;
+  rmSync(full, { force: true });
   // Git has no empty directories, and an empty one left here would still be a route segment.
   for (let parent = dirname(full); parent !== source; parent = dirname(parent)) {
     try {
@@ -251,6 +258,29 @@ async function startDev(options: { command: string; cwd: string; port: number; e
   return { port, reused: false, ms: performance.now() - started };
 }
 
+/**
+ * Lays the sessions of one repository out as Git lays out its worktrees, with the two small files that
+ * Next.js reads to find them. A project that turned `turbopackSeedCacheFromWorktree` on then gets the
+ * cache of another session from Next.js itself, with its own checks of what may be reused.
+ */
+function linkWorktree({ repository, root }: { repository: string; root: string }) {
+  const administration = join(sessionDirectory, '..', '..', 'repositories', repository, '.git', 'worktrees', basename(sessionDirectory));
+  mkdirSync(administration, { recursive: true });
+  const dotGit = join(source, root, '.git');
+  writeFileSync(join(administration, 'gitdir'), `${dotGit}\n`);
+  writeFileSync(dotGit, `gitdir: ${realpathSync(administration)}\n`);
+}
+
+/** A dev server nobody is connected to costs memory. Its cache is on the disk, so it starts again fast. */
+let idleMinutes = 0;
+let leftAt = Date.now();
+setInterval(() => {
+  if (dev && !client && idleMinutes > 0 && Date.now() - leftAt > idleMinutes * 60_000) {
+    log(`stopped the dev server after ${idleMinutes} minutes without a connection\n`);
+    void stopDev();
+  }
+}, 5000).unref();
+
 async function stopDev() {
   const stopping = dev;
   dev = undefined;
@@ -314,6 +344,8 @@ function usage() {
 const operations: Record<string, (options: any) => unknown> = {
   reconcile: ({ manifest }) => reconcile(manifest),
   install,
+  worktree: linkWorktree,
+  idle: ({ minutes }) => void (idleMinutes = minutes),
   dev: startDev,
   'stop-dev': stopDev,
   usage,
@@ -362,7 +394,9 @@ const server = createServer({ allowHalfOpen: true }, (socket) => {
   connection.json(Frame.EVENT, 0, { event: 'hello', dev: dev && { port: dev.port }, log: recentLog.slice(-20) });
   const gone = () => {
     streams.closeAll();
-    if (client === mine) client = undefined;
+    if (client !== mine) return;
+    client = undefined;
+    leftAt = Date.now();
   };
   socket.on('error', gone);
   socket.on('end', () => socket.end());
