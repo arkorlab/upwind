@@ -72,6 +72,7 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['nodemailer/dist/cjs/smtp-pool/index.js', servedMailPool],
   ['nodemailer/dist/esm/smtp-pool/index.js', servingDefault('SMTPPool', 'scopedMailPool')],
   ['nodemailer/lib/smtp-pool/index.js', servedMailPool],
+  ['pg-cloudflare/dist/index.js', serving('exports.CloudflareSocket', 'scopedCloudflareSocket')],
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
 ]);
 
@@ -81,7 +82,7 @@ const PRISMA_CLIENT =
 
 /** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
-  /[\\/](?:built|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:built|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
   PRISMA_CLIENT,
 ] as const;

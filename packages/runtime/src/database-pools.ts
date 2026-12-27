@@ -8,6 +8,7 @@ export { scopedMariadbPool } from './mariadb-pools.ts';
 export { bulkTopology, scopedMongoClient } from './mongo-clients.ts';
 export { scopedMysqlPool } from './mysql-pools.ts';
 export { scopedRedis } from './redis-clients.ts';
+export { scopedCloudflareSocket } from './pg-sockets.ts';
 export { scopedSequelizePool } from './sequelize-pools.ts';
 
 /**

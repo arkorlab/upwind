@@ -65,6 +65,7 @@ export interface RunningApplication {
 const INSTALLED: ReadonlyMap<string, string> = new Map([
   ['builtin-arguments', 'installBuiltinArguments'],
   ['client-requests', 'installClientRequests'],
+  ['connecting-sockets', 'installConnectingSockets'],
   ['debug-lines', 'installDebugLines'],
   ['named-hosts', 'installNamedHosts'],
   ['request-context', 'installRequestContext'],

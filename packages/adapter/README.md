@@ -1011,13 +1011,18 @@ What these packages find different on Workers, the runtime answers:
   connection is made by the name, so that the certificate is checked for it.
 - **Arguments a call leaves out** (`builtin-arguments.ts`), as Node.js lets it. `mariadb` signs in with a
   `buffer.utf8Write()` that names no length, and code that encrypts a text often names no encoding.
+- **A server that does not answer** (`connecting-sockets.ts`, and `pg-sockets.ts` for the socket `pg` has
+  for Workers). A client gives up a connection that takes longer to be made than its `connectTimeout`, and
+  waits to hear that it is closed. workerd says so once the attempt has ended, which with such a server is
+  never. It is said at once, with the error the connection was given up for, as on Node.js.
 
 A module of Workers, such as `cloudflare:sockets`, is `undefined` to a `require` at the compatibility
 date a Function is built for, and `app.cjs` is CommonJS. There `workersModulesPlugin` asks `process`
 for it instead, which postgres.js 4 makes its sockets with.
 
 `test/database-clients.test.ts` and `test/mail-pools.test.ts` run each package in workerd against a
-server of its protocol in the test process, for requests in turn and at once.
+server of its protocol in the test process, for requests in turn and at once, and
+`test/silent-servers.test.ts` against one that says nothing.
 
 ## MCP route handlers
 
