@@ -21,7 +21,7 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  *   application the driver with its clients served per request. Of the others, the file that has the
  *   class of a pool or a client is changed as it is loaded (`driver-changes.ts`), since the rest of
  *   the package takes the class from it, and so do the packages on top: Drizzle, Kysely, TypeORM,
- *   Sequelize, Mongoose, BullMQ, `@vercel/postgres`.
+ *   Sequelize, knex, Mongoose, BullMQ, `@vercel/postgres`.
  * - postgres.js is the build it publishes for Workers (its `workerd` export, on
  *   `cloudflare:sockets`), the one Cloudflare documents for postgres.js on Workers; and the
  *   `pg-cloudflare` that `pg` loads on Workers is its `workerd` export too, where the default one

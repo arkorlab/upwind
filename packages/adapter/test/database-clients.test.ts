@@ -29,6 +29,7 @@ import mongodb from 'mongodb';
 import mysql from 'mysql2';
 import mysqlPromise from 'mysql2/promise';
 import sequelize from 'sequelize-pool';
+import tarn from 'tarn';
 import { afterResponse } from ${JSON.stringify(REQUEST_CONTEXT)};
 
 function mysqlClients() {
@@ -58,6 +59,22 @@ function sequelizePool() {
     max: 1,
     min: 0,
   });
+}
+
+/** What knex keeps the connections of any database in: of a class of its own. */
+function knexPool() {
+  let opened = 0;
+  class KnexPool extends tarn.Pool {}
+  const pool = new KnexPool({
+    create: async () => ({ id: (opened += 1) }),
+    destroy: async () => {},
+    validate: () => true,
+    max: 1,
+    min: 0,
+  });
+  const heard = [];
+  pool.on('createSuccess', () => heard.push('opened'));
+  return { pool, heard };
 }
 
 function mongodbClients() {
@@ -94,6 +111,7 @@ function clients() {
     mysql: mysqlClients(),
     mariadb: mariadbClients(),
     sequelize: sequelizePool(),
+    knex: knexPool(),
     mongodb: mongodbClients(),
     redis: redisClients(),
   };
@@ -154,6 +172,19 @@ async function sequelizeRoute(pool) {
   return { id: second.id, kept: first === second, size, using };
 }
 
+async function knexRoute(pathname, { heard, pool }) {
+  const first = await pool.acquire().promise;
+  const used = pool.numUsed();
+  pool.release(first);
+  if (pathname === '/knex-destroy') {
+    const free = pool.numFree();
+    await pool.destroy();
+    return { used, free, left: pool.numFree() };
+  }
+  const second = await pool.acquire().promise;
+  return { id: second.id, kept: first === second, used, opened: heard.length };
+}
+
 async function mongodbRoute(pathname, { client, heard, items }) {
   const _id = crypto.randomUUID();
   switch (pathname) {
@@ -210,11 +241,13 @@ async function redisRoute(pathname, clients) {
 }
 
 export async function route(pathname) {
-  const { mariadb, mongodb, mysql, redis, sequelize } = clients();
+  const { knex, mariadb, mongodb, mysql, redis, sequelize } = clients();
   const [, database] = pathname.split(/[/-]/u);
   switch (database) {
     case 'ioredis':
       return await redisRoute(pathname, redis);
+    case 'knex':
+      return await knexRoute(pathname, knex);
     case 'mariadb':
       return await mariadbRoute(pathname, mariadb);
     case 'mongodb':
@@ -233,6 +266,7 @@ const DRIVERS = {
   mongodb: 'mongodb',
   mysql2: 'mysql2',
   'sequelize-pool': 'sequelize-pool',
+  tarn: 'tarn',
 };
 
 const IN_TURN = 3;
@@ -366,6 +400,25 @@ describe(
       expect(answers.map(({ body }) => body)).toStrictEqual([
         { id: 1, kept: true, size: 1, using: 1 },
         { id: 2, kept: true, size: 1, using: 1 },
+      ]);
+    });
+
+    it('serves the pool knex keeps its connections in', async () => {
+      const answers = [
+        await get('/knex'),
+        await get('/knex'),
+        await get('/knex-destroy'),
+        await get('/knex-destroy'),
+      ];
+
+      expect(answers.map(({ body }) => body)).toStrictEqual([
+        // One connection, of which there may be one at a time, in each request; and each is told to
+        // the application's own pool, where its listener is.
+        { id: 1, kept: true, used: 1, opened: 1 },
+        { id: 2, kept: true, used: 1, opened: 2 },
+        // A request that ends the pool ends its own.
+        { used: 1, free: 1, left: 0 },
+        { used: 1, free: 1, left: 0 },
       ]);
     });
 

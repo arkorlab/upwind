@@ -989,6 +989,7 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `mongodb`        | `MongoClient`, which has a topology of its own in each request               | `mongo-clients.ts`   |
 | `ioredis`        | `Redis` and `Cluster`                                                        | `ioredis-clients.ts` |
 | `sequelize-pool` | `Pool`, where Sequelize keeps its connections to any database                | `sequelize-pools.ts` |
+| `tarn`           | `Pool`, where knex keeps its connections to any database                     | `tarn-pools.ts`      |
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it

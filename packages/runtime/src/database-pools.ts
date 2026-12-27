@@ -9,6 +9,7 @@ export { bulkTopology, scopedMongoClient } from './mongo-clients.ts';
 export { scopedMysqlPool } from './mysql-pools.ts';
 export { scopedRedis } from './redis-clients.ts';
 export { scopedSequelizePool } from './sequelize-pools.ts';
+export { scopedTarnPool } from './tarn-pools.ts';
 
 /**
  * The database clients an application creates once, at module scope, served one per request: those

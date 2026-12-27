@@ -314,6 +314,9 @@ catalogs:
     socket.io:
       specifier: 4.8.4
       version: 4.8.4
+    tarn:
+      specifier: 3.1.2
+      version: 3.1.2
     tldts:
       specifier: 7.5.2
       version: 7.5.2
@@ -542,6 +545,9 @@ importers:
       sequelize-pool:
         specifier: 'catalog:'
         version: 7.1.0
+      tarn:
+        specifier: 'catalog:'
+        version: 3.1.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -5155,6 +5161,10 @@ packages:
     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
     engines: {node: '>=6'}
 
+  tarn@3.1.2:
+    resolution: {integrity: sha512-3RTvqKZcK/17jnJ8rMKFXbyNogywTs1z0gVPPwFsJGX46rkmUHOdIaSQ/aVO1rS7nH+soiXiWk7rvUXxndm8Dg==}
+    engines: {node: '>=8.0.0'}
+
   tinybench@6.2.2:
     resolution: {integrity: sha512-nIZ2N2dFpjBsg2hgitKu7mA+FvsIJuGJOwysRngmVRRmWgR/UyPjwJj8c/fT/dhm8EkHnF5EOogRf+0Z2qrimA==}
     engines: {node: '>=20.0.0'}
@@ -8826,6 +8836,8 @@ snapshots:
       '@pkgr/core': 0.3.6
 
   tapable@2.3.3: {}
+
+  tarn@3.1.2: {}
 
   tinybench@6.2.2: {}
 
