@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -32,7 +43,11 @@ const put = (path: string, content: string) => {
   writeFileSync(join(root, path), content);
 };
 const git = (...args: string[]) =>
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: root, stdio: 'pipe' });
+  execFileSync(
+    'git',
+    ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: root, stdio: 'pipe' },
+  );
 
 let session: RemoteSession;
 let remote: string;
@@ -45,13 +60,22 @@ async function until(check: () => boolean, what: string) {
   }
   assert.fail(`never: ${what}`);
 }
-const there = (path: string) => (existsSync(join(remote, path)) ? readFileSync(join(remote, path), 'utf8') : undefined);
+const there = (path: string) =>
+  existsSync(join(remote, path)) ? readFileSync(join(remote, path), 'utf8') : undefined;
 /** Every file git has here is there with the same content, and nothing else is. */
 function assertSame() {
-  const list = (cwd: string) => execFileSync('find', ['.', '-type', 'f', '-not', '-path', './.git*', '-not', '-path', './node_modules/*'], { cwd, encoding: 'utf8' }).split('\n').sort();
+  const list = (cwd: string) =>
+    execFileSync(
+      'find',
+      ['.', '-type', 'f', '-not', '-path', './.git*', '-not', '-path', './node_modules/*'],
+      { cwd, encoding: 'utf8' },
+    )
+      .split('\n')
+      .sort();
   const mine = list(root).filter((path) => !/secret|\.env|\.log$/.test(path));
   assert.deepEqual(list(remote), mine);
-  for (const path of mine.filter(Boolean)) assert.equal(there(path), readFileSync(join(root, path), 'utf8'), path);
+  for (const path of mine.filter(Boolean))
+    assert.equal(there(path), readFileSync(join(root, path), 'utf8'), path);
 }
 
 before(async () => {
@@ -97,9 +121,15 @@ test('a change, a new directory, a rename and a removal arrive', async () => {
   put('src/new/very/c.txt', 'c');
   await until(() => there('a.txt') === 'two' && there('src/new/very/c.txt') === 'c', 'written');
   put('src/new/very/d.txt', 'd');
-  await until(() => there('src/new/very/d.txt') === 'd', 'written into a directory made after the start');
+  await until(
+    () => there('src/new/very/d.txt') === 'd',
+    'written into a directory made after the start',
+  );
   renameSync(join(root, 'src/new'), join(root, 'src/renamed'));
-  await until(() => there('src/renamed/very/d.txt') === 'd' && !existsSync(join(remote, 'src/new')), 'renamed');
+  await until(
+    () => there('src/renamed/very/d.txt') === 'd' && !existsSync(join(remote, 'src/new')),
+    'renamed',
+  );
   rmSync(join(root, 'src/renamed'), { recursive: true });
   await until(() => !existsSync(join(remote, 'src/renamed')), 'removed');
   assertSame();
@@ -154,7 +184,10 @@ test('switching branches converges', async () => {
   git('commit', '-qm', 'other');
   await until(() => there('many/5/299.txt') === '299', 'the other branch');
   for (const branch of ['-', '-', '-']) git('checkout', '-q', branch);
-  await until(() => there('src/deep/b.txt') === 'b' && !existsSync(join(remote, 'many')), 'the first branch');
+  await until(
+    () => there('src/deep/b.txt') === 'b' && !existsSync(join(remote, 'many')),
+    'the first branch',
+  );
   await new Promise((r) => setTimeout(r, 300));
   assertSame();
 });
@@ -172,7 +205,10 @@ test('many writes and removals end the same on both sides', async () => {
 });
 
 test('requests with a body, and a response larger than the window', async () => {
-  const answer = await fetch(`http://localhost:${port}/`, { method: 'POST', body: 'x'.repeat(300_000) });
+  const answer = await fetch(`http://localhost:${port}/`, {
+    method: 'POST',
+    body: 'x'.repeat(300_000),
+  });
   assert.equal((await answer.text()).length, readFileSync(join(root, 'a.txt')).length + 300_000);
   const large = await (await fetch(`http://localhost:${port}/large`)).arrayBuffer();
   assert.equal(large.byteLength, 20 << 20);
@@ -191,7 +227,10 @@ test('a lost connection comes back, with what changed meanwhile, to the same dev
   const back = new Promise((r) => session.once('state', r));
   rmSync(join(home, 'offline'));
   assert.equal(await back, 'connected');
-  await until(() => there('a.txt') === 'changed while away' && there('marker.txt') === undefined, 'caught up');
+  await until(
+    () => there('a.txt') === 'changed while away' && there('marker.txt') === undefined,
+    'caught up',
+  );
   assert.deepEqual((await session.request<{ pids: number[] }>('usage')).pids, pids);
   assert.equal(await (await fetch(`http://localhost:${port}/`)).text(), 'changed while away');
 });

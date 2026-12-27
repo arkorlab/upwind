@@ -2,7 +2,10 @@
  * USD per hour on demand in asia-northeast1, read from cloud.google.com/products/compute/pricing on
  * 2026-12-27. A machine that is not here cannot be created: its cost could not be reserved.
  */
-export const MACHINES: Record<string, { hour: number; disk: 'pd-balanced' | 'hyperdisk-balanced'; vcpu: number; gib: number }> = {
+export const MACHINES: Record<
+  string,
+  { hour: number; disk: 'pd-balanced' | 'hyperdisk-balanced'; vcpu: number; gib: number }
+> = {
   'e2-standard-2': { hour: 0.08596572, disk: 'pd-balanced', vcpu: 2, gib: 8 },
   'e2-standard-4': { hour: 0.17193144, disk: 'pd-balanced', vcpu: 4, gib: 16 },
   'e2-highmem-4': { hour: 0.2317572, disk: 'pd-balanced', vcpu: 4, gib: 32 },
@@ -22,6 +25,9 @@ export const DISK_GIB = 30;
 /** The most a machine can cost if it runs to its limit and sends `egressGib` out. */
 export function cost(machine: string, hours: number, egressGib: number): number {
   const known = MACHINES[machine];
-  if (!known) throw new Error(`no price for ${machine}; known: ${Object.keys(MACHINES).join(', ')}`);
-  return hours * (known.hour + ADDRESS_HOUR + (DISK_GIB * DISK_GIB_MONTH) / 730) + egressGib * EGRESS_GIB;
+  if (!known)
+    throw new Error(`no price for ${machine}; known: ${Object.keys(MACHINES).join(', ')}`);
+  return (
+    hours * (known.hour + ADDRESS_HOUR + (DISK_GIB * DISK_GIB_MONTH) / 730) + egressGib * EGRESS_GIB
+  );
 }

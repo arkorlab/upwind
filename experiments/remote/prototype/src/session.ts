@@ -81,7 +81,9 @@ export class RemoteSession extends EventEmitter {
 
   /** Connects, starting the agent if it is not running. */
   async connect(): Promise<{ dev?: { port: number } }> {
-    const sources = AGENT_FILES.map((name) => readFileSync(join(import.meta.dirname, name), 'utf8'));
+    const sources = AGENT_FILES.map((name) =>
+      readFileSync(join(import.meta.dirname, name), 'utf8'),
+    );
     const version = createHash('sha256').update(sources.join('\0')).digest('hex').slice(0, 12);
     const { id } = this.options.project;
     const socketDirectory = `/tmp/upwind-remote-${id}`;
@@ -108,10 +110,24 @@ export class RemoteSession extends EventEmitter {
     const ssh = spawn(
       'ssh',
       [
-        '-T', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=5',
-        '-o', 'ServerAliveCountMax=3', '-o', 'Compression=no', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
+        '-T',
+        '-o',
+        'BatchMode=yes',
+        '-o',
+        'ExitOnForwardFailure=yes',
+        '-o',
+        'ServerAliveInterval=5',
+        '-o',
+        'ServerAliveCountMax=3',
+        '-o',
+        'Compression=no',
+        '-o',
+        'ControlMaster=no',
+        '-o',
+        'ControlPath=none',
         ...(this.options.sshArgs ?? []),
-        '-L', `${localSocket}:${remoteSocket}`,
+        '-L',
+        `${localSocket}:${remoteSocket}`,
         this.options.host,
         `bash -c ${quote(bootstrap)}`,
       ],
@@ -124,7 +140,9 @@ export class RemoteSession extends EventEmitter {
     let output = '';
     await new Promise<void>((ready, failed) => {
       ssh.on('error', failed);
-      ssh.on('exit', (code) => failed(new Error(`ssh exited with ${code}: ${errors.trim()} ${output.trim()}`)));
+      ssh.on('exit', (code) =>
+        failed(new Error(`ssh exited with ${code}: ${errors.trim()} ${output.trim()}`)),
+      );
       ssh.stdout.setEncoding('utf8').on('data', (text: string) => {
         output += text;
         if (output.includes('NEED\n')) {
@@ -166,12 +184,17 @@ export class RemoteSession extends EventEmitter {
     ssh.removeAllListeners('exit').on('exit', lost);
     const greeting = await Promise.race([
       greeted,
-      once(socket, 'close').then(() => Promise.reject(new Error('the connection closed before the agent answered'))),
+      once(socket, 'close').then(() =>
+        Promise.reject(new Error('the connection closed before the agent answered')),
+      ),
     ]);
     // SSH notices a dead network after 15 seconds. A frame that is not answered in 4 says so sooner.
     this.#heartbeat = setInterval(() => {
       const timer = setTimeout(lost, 4000);
-      this.request('ping').then(() => clearTimeout(timer), () => clearTimeout(timer));
+      this.request('ping').then(
+        () => clearTimeout(timer),
+        () => clearTimeout(timer),
+      );
     }, 2000);
     this.emit('state', 'connected');
     return greeting;
@@ -239,12 +262,19 @@ export class RemoteSession extends EventEmitter {
     if (!sent) return;
     this.#batches.delete(seq);
     for (const error of answer.errors) this.emit('warning', `not written on the remote: ${error}`);
-    if (answer.stale.length > 0) for (const again of this.tree.whole(answer.stale)) void this.#send(again);
+    if (answer.stale.length > 0)
+      for (const again of this.tree.whole(answer.stale)) void this.#send(again);
     const { batch, sentAt, bytes, done } = sent;
     done();
     this.emit('batch', {
-      seq, bytes, sentAt, paths: batch.changes.map(({ path }) => path), seenAt: batch.seenAt, readAt: batch.readAt,
-      ackedAt: performance.now(), applyMs: answer.applyMs,
+      seq,
+      bytes,
+      sentAt,
+      paths: batch.changes.map(({ path }) => path),
+      seenAt: batch.seenAt,
+      readAt: batch.readAt,
+      ackedAt: performance.now(),
+      applyMs: answer.applyMs,
     } satisfies BatchTrace);
   }
 
@@ -256,7 +286,9 @@ export class RemoteSession extends EventEmitter {
     // From here every change is sent as it happens. One that the comparison also names is sent twice,
     // in order, which is harmless.
     this.#synced = true;
-    const { need, deleted } = await this.request<{ need: string[]; deleted: number }>('reconcile', { manifest });
+    const { need, deleted } = await this.request<{ need: string[]; deleted: number }>('reconcile', {
+      manifest,
+    });
     let bytes = 0;
     const sending: Promise<void>[] = [];
     for (const batch of this.tree.whole(need)) {
@@ -264,7 +296,13 @@ export class RemoteSession extends EventEmitter {
       sending.push(this.#send(batch));
     }
     await Promise.all(sending);
-    return { files: Object.keys(manifest).length, sent: need.length, deleted, bytes, ms: performance.now() - started };
+    return {
+      files: Object.keys(manifest).length,
+      sent: need.length,
+      deleted,
+      bytes,
+      ms: performance.now() - started,
+    };
   }
 
   install(project = this.options.project) {
@@ -276,7 +314,10 @@ export class RemoteSession extends EventEmitter {
     const { dev: command, app: cwd, git, repository } = this.options.project;
     if (git) await this.request('worktree', { repository, root: '.' });
     return this.request<{ port: number; reused: boolean; ms: number }>('dev', {
-      command, cwd, port, env: this.options.env ?? {},
+      command,
+      cwd,
+      port,
+      env: this.options.env ?? {},
     });
   }
 

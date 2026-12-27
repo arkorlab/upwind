@@ -12,6 +12,7 @@ import { connect } from 'node:net';
 import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+
 import { chromium } from 'playwright';
 
 import { now, Probe } from './probe.ts';
@@ -52,18 +53,35 @@ export interface Sample {
   /** Other values shown on the way: an older revision, or one that never existed. */
   others: string[];
   /** Relative to the save. Stages of the prototype's own are only there for the prototype. */
-  stages: { seen?: number; sent?: number; acked?: number; apply?: number; bytes?: number; firstMessage?: number; lastMessage?: number; requests: { path: string; from: number; to?: number; bytes?: number }[] };
+  stages: {
+    seen?: number;
+    sent?: number;
+    acked?: number;
+    apply?: number;
+    bytes?: number;
+    firstMessage?: number;
+    lastMessage?: number;
+    requests: { path: string; from: number; to?: number; bytes?: number }[];
+  };
 }
 
 // A copy, so that a run never edits the application it was given, and each starts from the same source.
 const given = resolve(values.app);
 const workspace = mkdtempSync(join(tmpdir(), 'ur-bench-'));
 const root = join(workspace, 'app');
-cpSync(given, root, { recursive: true, filter: (from) => !/^(node_modules|\.next|\.git)(\/|$)/.test(relative(given, from)) });
+cpSync(given, root, {
+  recursive: true,
+  filter: (from) => !/^(node_modules|\.next|\.git)(\/|$)/.test(relative(given, from)),
+});
 execFileSync('git', ['init', '-q'], { cwd: root });
 execFileSync('git', ['add', '-A'], { cwd: root });
 const target = values.target as TargetName;
-if (target === 'local') execFileSync('bash', ['-c', process.env.UR_LOCAL_INSTALL ?? 'pnpm install --frozen-lockfile --prefer-offline'], { cwd: root, stdio: 'ignore' });
+if (target === 'local')
+  execFileSync(
+    'bash',
+    ['-c', process.env.UR_LOCAL_INSTALL ?? 'pnpm install --frozen-lockfile --prefer-offline'],
+    { cwd: root, stdio: 'ignore' },
+  );
 
 // What an earlier run left behind would answer in place of this one's server.
 await new Promise<void>((free, taken) => {
@@ -73,7 +91,10 @@ await new Promise<void>((free, taken) => {
 });
 const started = now();
 const running = await TARGETS[target]({
-  root, port: Number(values.port), host: values.host, mutagen: values.mutagen,
+  root,
+  port: Number(values.port),
+  host: values.host,
+  mutagen: values.mutagen,
   localPrefix: values['local-prefix'].split(' ').filter(Boolean),
   ...(values['ssh-config'] && { sshConfig: resolve(values['ssh-config']) }),
   ...(values.settle && { sync: { settleMs: Number(values.settle) } }),
@@ -110,7 +131,8 @@ const wanted = values.scenarios.split(',');
 const scenarios = all.filter(({ name }) => values.scenarios === 'all' || wanted.includes(name));
 const samples: Sample[] = [];
 let revision = 100;
-const pause = () => new Promise((r) => setTimeout(r, Number(values.pause) * (0.6 + Math.random() * 0.8)));
+const pause = () =>
+  new Promise((r) => setTimeout(r, Number(values.pause) * (0.6 + Math.random() * 0.8)));
 
 /** Asks from the page until the answer is the expected one. Returns when that answer had arrived. */
 async function ask(scenario: Scenario, name: string, save: () => void) {
@@ -127,19 +149,26 @@ async function ask(scenario: Scenario, name: string, save: () => void) {
           if (wantedRequest) {
             const response = await fetch(wantedRequest.path, { cache: 'no-store' });
             const body = await response.text();
-            return { ok: wantedRequest.status ? response.status === wantedRequest.status : body.includes(wantedRequest.text!), value: String(response.status) };
+            return {
+              ok: wantedRequest.status
+                ? response.status === wantedRequest.status
+                : body.includes(wantedRequest.text!),
+              value: String(response.status),
+            };
           }
           const button = document.querySelector<HTMLElement>(wantedAction!.selector)!;
           const before = button.dataset.runs;
           button.click();
           const until = performance.now() + 5000;
-          while (button.dataset.runs === before && performance.now() < until) await new Promise((r) => setTimeout(r, 1));
+          while (button.dataset.runs === before && performance.now() < until)
+            await new Promise((r) => setTimeout(r, 1));
           return { ok: button.textContent === wantedAction!.text, value: button.textContent ?? '' };
         },
         [action, request] as const,
       )
       .catch((error: Error) => ({ ok: false, value: error.message.slice(0, 80) }));
-    if (answer.ok) return { savedAt, reloaded: false, seen: { domAt: now(), paintedAt: now(), others } };
+    if (answer.ok)
+      return { savedAt, reloaded: false, seen: { domAt: now(), paintedAt: now(), others } };
     if (others.at(-1) !== answer.value) others.push(answer.value);
   }
   return { savedAt, reloaded: false, seen: undefined };
@@ -164,7 +193,9 @@ for (const scenario of scenarios) {
     const save = () => apply(running.root, edits);
     const countBefore = clicked ? await page.textContent('#count') : undefined;
     const batchesBefore = running.batches.length;
-    const result = scenario.expect ? await probe.measure(scenario.expect(name), save) : await ask(scenario, name, save);
+    const result = scenario.expect
+      ? await probe.measure(scenario.expect(name), save)
+      : await ask(scenario, name, save);
     await pause();
     const { savedAt, seen, reloaded } = result;
     const batch = running.batches[batchesBefore];
@@ -172,16 +203,36 @@ for (const scenario of scenarios) {
     const shift = now() - performance.now() - savedAt;
     const messages = probe.events.filter(({ kind }) => kind === 'ws').map(({ at }) => at - savedAt);
     const sample: Sample = {
-      scenario: scenario.name, revision: name, ok: seen !== undefined, reloaded, others: seen?.others ?? [],
+      scenario: scenario.name,
+      revision: name,
+      ok: seen !== undefined,
+      reloaded,
+      others: seen?.others ?? [],
       ...(seen && { visibleMs: seen.paintedAt - savedAt, domMs: seen.domAt - savedAt }),
-      ...(clicked && { stateKept: (await page.textContent('#count').catch(() => '')) === countBefore }),
+      ...(clicked && {
+        stateKept: (await page.textContent('#count').catch(() => '')) === countBefore,
+      }),
       stages: {
-        ...(batch && { seen: batch.seenAt + shift, sent: batch.sentAt + shift, acked: batch.ackedAt + shift, apply: batch.applyMs, bytes: batch.bytes }),
-        ...(messages.length > 0 && { firstMessage: messages[0]!, lastMessage: messages.at(-1)! }),
-        requests: probe.events.filter(({ kind }) => kind === 'request').map(({ at, detail }) => {
-          const answered = probe.events.find((e) => e.kind === 'response' && e.at >= at && e.detail === detail.replace(' rsc', ''));
-          return { path: detail, from: at - savedAt, ...(answered && { to: answered.at - savedAt, bytes: answered.bytes }) };
+        ...(batch && {
+          seen: batch.seenAt + shift,
+          sent: batch.sentAt + shift,
+          acked: batch.ackedAt + shift,
+          apply: batch.applyMs,
+          bytes: batch.bytes,
         }),
+        ...(messages.length > 0 && { firstMessage: messages[0]!, lastMessage: messages.at(-1)! }),
+        requests: probe.events
+          .filter(({ kind }) => kind === 'request')
+          .map(({ at, detail }) => {
+            const answered = probe.events.find(
+              (e) => e.kind === 'response' && e.at >= at && e.detail === detail.replace(' rsc', ''),
+            );
+            return {
+              path: detail,
+              from: at - savedAt,
+              ...(answered && { to: answered.at - savedAt, bytes: answered.bytes }),
+            };
+          }),
       },
     };
     if (i >= warmup) samples.push(sample);
@@ -206,25 +257,54 @@ const result = {
   target,
   app: relative(join(import.meta.dirname, '..'), given),
   link: values.link,
-  client: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, cpus: cpus().length, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.version },
+  client: {
+    platform: platform(),
+    release: release(),
+    arch: arch(),
+    cpu: cpus()[0]?.model,
+    cpus: cpus().length,
+    memoryGiB: Math.round(totalmem() / 2 ** 30),
+    node: process.version,
+  },
   browser: `chromium ${browser.version()} headless`,
   next,
-  options: { samples: Number(values.samples), warmup: Number(values.warmup), pauseMs: Number(values.pause), settle: values.settle, localPrefix: values['local-prefix'] },
-  devReadyMs, firstPageMs, calibrationErrorMs, clockCheckMs, roundTripMs, transferred, pageErrors,
-  summary: Object.fromEntries(scenarios.map(({ name, kind }) => {
-    const mine = samples.filter(({ scenario }) => scenario === name);
-    return [name, {
-      kind, ...summary(mine.flatMap(({ visibleMs }) => visibleMs ?? [])),
-      failed: mine.filter(({ ok }) => !ok).length,
-      reloads: mine.filter(({ reloaded }) => reloaded).length,
-      stale: mine.filter(({ others }) => others.length > 0).length,
-      stateLost: mine.filter(({ stateKept }) => stateKept === false).length,
-    }];
-  })),
+  options: {
+    samples: Number(values.samples),
+    warmup: Number(values.warmup),
+    pauseMs: Number(values.pause),
+    settle: values.settle,
+    localPrefix: values['local-prefix'],
+  },
+  devReadyMs,
+  firstPageMs,
+  calibrationErrorMs,
+  clockCheckMs,
+  roundTripMs,
+  transferred,
+  pageErrors,
+  summary: Object.fromEntries(
+    scenarios.map(({ name, kind }) => {
+      const mine = samples.filter(({ scenario }) => scenario === name);
+      return [
+        name,
+        {
+          kind,
+          ...summary(mine.flatMap(({ visibleMs }) => visibleMs ?? [])),
+          failed: mine.filter(({ ok }) => !ok).length,
+          reloads: mine.filter(({ reloaded }) => reloaded).length,
+          stale: mine.filter(({ others }) => others.length > 0).length,
+          stateLost: mine.filter(({ stateKept }) => stateKept === false).length,
+        },
+      ];
+    }),
+  ),
   samples,
 };
 if (values.out) {
   mkdirSync(dirname(resolve(values.out)), { recursive: true });
-  writeFileSync(values.out, `${JSON.stringify(result, (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))}\n`);
+  writeFileSync(
+    values.out,
+    `${JSON.stringify(result, (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))}\n`,
+  );
 }
 process.exit(0);

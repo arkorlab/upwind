@@ -44,7 +44,11 @@ const digest = (...parts: (string | Buffer)[]) => {
 
 const git = (cwd: string, ...args: string[]) => {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
   } catch {
     return undefined;
   }
@@ -57,15 +61,19 @@ export function readProject(directory: string, devCommand?: string): Project {
   let root = appDirectory;
   let lockfile: keyof typeof LOCKFILES | undefined;
   for (let at = appDirectory; ; at = dirname(at)) {
-    lockfile = (Object.keys(LOCKFILES) as (keyof typeof LOCKFILES)[]).find((name) => existsSync(join(at, name)));
+    lockfile = (Object.keys(LOCKFILES) as (keyof typeof LOCKFILES)[]).find((name) =>
+      existsSync(join(at, name)),
+    );
     if (lockfile) root = at;
     if (lockfile || !top || at === realpathSync(top) || at === dirname(at)) break;
   }
   const manifest = JSON.parse(readFileSync(join(appDirectory, 'package.json'), 'utf8'));
   const declared = /^(pnpm|npm|yarn|bun)@/.exec(manifest.packageManager ?? '')?.[1];
-  const packageManager = (declared ?? (lockfile ? LOCKFILES[lockfile] : 'npm')) as Project['packageManager'];
+  const packageManager = (declared ??
+    (lockfile ? LOCKFILES[lockfile] : 'npm')) as Project['packageManager'];
   const script: string = manifest.scripts?.dev ?? 'next dev';
-  const execute = packageManager === 'npm' ? 'npx' : packageManager === 'bun' ? 'bunx' : `${packageManager} exec`;
+  const execute =
+    packageManager === 'npm' ? 'npx' : packageManager === 'bun' ? 'bunx' : `${packageManager} exec`;
   // `next dev` listens on every interface unless told otherwise, and this one must be reached through
   // the tunnel only. Any other script is run as it is, with the port in PORT.
   const dev =
@@ -76,8 +84,12 @@ export function readProject(directory: string, devCommand?: string): Project {
   return {
     root,
     app: relative(root, appDirectory),
-    id: `${basename(root).replace(/[^\w-]/g, '-').slice(0, 24)}-${digest(hostname(), appDirectory)}`,
-    repository: digest(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir') ?? root),
+    id: `${basename(root)
+      .replace(/[^\w-]/g, '-')
+      .slice(0, 24)}-${digest(hostname(), appDirectory)}`,
+    repository: digest(
+      git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir') ?? root,
+    ),
     git: top !== undefined,
     packageManager,
     install: lockfile ? INSTALL[packageManager] : `${packageManager} install`,

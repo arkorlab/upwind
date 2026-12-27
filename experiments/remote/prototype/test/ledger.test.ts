@@ -9,7 +9,12 @@ const { BUDGET, MARGIN, reserve, settle, spent } = await import('../gcp/ledger.t
 const { cost } = await import('../gcp/prices.ts');
 
 const entry = (name: string, reserved: number) => ({
-  name, reserved, project: 'p', machine: 'e2-standard-4', zone: 'z', createdAt: new Date().toISOString(),
+  name,
+  reserved,
+  project: 'p',
+  machine: 'e2-standard-4',
+  zone: 'z',
+  createdAt: new Date().toISOString(),
 });
 
 test('a machine is refused when it could pass the budget, and what was not used comes back', () => {

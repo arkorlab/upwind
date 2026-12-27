@@ -26,7 +26,11 @@ const { values, positionals } = parseArgs({
     minutes: { type: 'string', default: '75' },
     samples: { type: 'string', default: '50' },
     app: { type: 'string', default: 'fixtures/small' },
-    scenarios: { type: 'string', default: 'css,tailwind,client-text,client-logic,server-text,layout,shared-utility,multi-file,server-action,route-handler' },
+    scenarios: {
+      type: 'string',
+      default:
+        'css,tailwind,client-text,client-logic,server-text,layout,shared-utility,multi-file,server-action,route-handler',
+    },
     'skip-local': { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
   },
@@ -38,15 +42,21 @@ const minutes = Number(values.minutes);
 const say = (text: string) => console.log(text);
 
 function plan(): number {
-  say(`Region ${values.region}. One machine at a time, each deleted by Compute Engine after ${minutes} minutes whatever happens here:`);
+  say(
+    `Region ${values.region}. One machine at a time, each deleted by Compute Engine after ${minutes} minutes whatever happens here:`,
+  );
   let total = 0;
   for (const machine of machines) {
     const most = cost(machine, minutes / 60, 5);
     total += most;
     const { vcpu, gib } = MACHINES[machine]!;
-    say(`  ${machine} (${vcpu} vCPU, ${gib} GiB): at most $${most.toFixed(2)} with its disk, address and 5 GiB out`);
+    say(
+      `  ${machine} (${vcpu} vCPU, ${gib} GiB): at most $${most.toFixed(2)} with its disk, address and 5 GiB out`,
+    );
   }
-  say(`At most $${total.toFixed(2)} at list prices. Spent or reserved so far: $${spent().toFixed(2)} of $${BUDGET}, $${MARGIN} of it never used.`);
+  say(
+    `At most $${total.toFixed(2)} at list prices. Spent or reserved so far: $${spent().toFixed(2)} of $${BUDGET}, $${MARGIN} of it never used.`,
+  );
   return total;
 }
 
@@ -57,7 +67,18 @@ function bench(name: string, args: string[]): Promise<void> {
     say(`\n== ${name}`);
     const child = spawn(
       process.execPath,
-      ['bench/hmr.ts', '--app', values.app, '--samples', values.samples, '--scenarios', values.scenarios, '--out', out, ...args],
+      [
+        'bench/hmr.ts',
+        '--app',
+        values.app,
+        '--samples',
+        values.samples,
+        '--scenarios',
+        values.scenarios,
+        '--out',
+        out,
+        ...args,
+      ],
       { cwd: here, stdio: 'inherit' },
     );
     child.on('exit', (code) => {
@@ -68,12 +89,40 @@ function bench(name: string, args: string[]): Promise<void> {
 }
 
 async function measure(machine: Machine) {
-  const common = ['--ssh-config', machine.sshConfig, '--label', machine.machine, '--link', `real ${values.region}`];
-  await bench(`${machine.machine}-prototype-direct`, ['--target', 'prototype', '--host', 'direct', ...common]);
-  await bench(`${machine.machine}-prototype-iap`, ['--target', 'prototype', '--host', 'iap', ...common]);
+  const common = [
+    '--ssh-config',
+    machine.sshConfig,
+    '--label',
+    machine.machine,
+    '--link',
+    `real ${values.region}`,
+  ];
+  await bench(`${machine.machine}-prototype-direct`, [
+    '--target',
+    'prototype',
+    '--host',
+    'direct',
+    ...common,
+  ]);
+  await bench(`${machine.machine}-prototype-iap`, [
+    '--target',
+    'prototype',
+    '--host',
+    'iap',
+    ...common,
+  ]);
   if (spawnSync('mutagen', ['version']).status === 0) {
-    await bench(`${machine.machine}-mutagen-direct`, ['--target', 'mutagen', '--host', 'direct', ...common]);
-  } else say('Mutagen is not installed, so that baseline is left out (brew install mutagen-io/mutagen/mutagen).');
+    await bench(`${machine.machine}-mutagen-direct`, [
+      '--target',
+      'mutagen',
+      '--host',
+      'direct',
+      ...common,
+    ]);
+  } else
+    say(
+      'Mutagen is not installed, so that baseline is left out (brew install mutagen-io/mutagen/mutagen).',
+    );
 }
 
 if (command === 'plan') {
@@ -81,10 +130,13 @@ if (command === 'plan') {
   process.exit(0);
 }
 if (!['run', 'status', 'down'].includes(command ?? '') || !values.project) {
-  say('node gcp/experiment.ts run|plan|status|down --project <id> [--machines a,b] [--minutes 75] [--samples 50]');
+  say(
+    'node gcp/experiment.ts run|plan|status|down --project <id> [--machines a,b] [--minutes 75] [--samples 50]',
+  );
   process.exit(1);
 }
-if (!hasGcloud()) throw new Error('gcloud is not installed: https://cloud.google.com/sdk/docs/install');
+if (!hasGcloud())
+  throw new Error('gcloud is not installed: https://cloud.google.com/sdk/docs/install');
 const cloud = new Cloud(values.project, values.region);
 
 if (command === 'status') {
@@ -92,14 +144,19 @@ if (command === 'status') {
   for (const { name, status } of instances) say(`machine ${name}: ${status}`);
   for (const { name } of disks) say(`disk ${name}`);
   if (instances.length + disks.length === 0) say('nothing left');
-  for (const { name, machine, reserved, settled } of read()) say(`${name} ${machine}: ${settled === undefined ? `up to $${reserved.toFixed(2)} (still reserved)` : `$${settled.toFixed(2)}`}`);
+  for (const { name, machine, reserved, settled } of read())
+    say(
+      `${name} ${machine}: ${settled === undefined ? `up to $${reserved.toFixed(2)} (still reserved)` : `$${settled.toFixed(2)}`}`,
+    );
   say(`$${spent().toFixed(2)} of $${BUDGET}`);
 } else if (command === 'down') {
   await cloud.down();
   say('deleted');
 } else {
-  if (Number(process.versions.node.split('.')[0]) < 24) throw new Error(`Node.js 24 or later is needed, and this is ${process.version}`);
-  if (spent() + plan() > BUDGET - MARGIN) throw new Error('that does not fit in what is left of the budget');
+  if (Number(process.versions.node.split('.')[0]) < 24)
+    throw new Error(`Node.js 24 or later is needed, and this is ${process.version}`);
+  if (spent() + plan() > BUDGET - MARGIN)
+    throw new Error('that does not fit in what is left of the budget');
   if (!values.yes) {
     const ask = createInterface({ input: process.stdin, output: process.stdout });
     const answer = await ask.question(`Create these in the project "${values.project}"? [y/N] `);
@@ -113,9 +170,14 @@ if (command === 'status') {
     say('\ndeleting everything the experiment made');
     await cloud.down();
     const { instances, disks } = await cloud.remaining();
-    say(instances.length + disks.length === 0 ? 'nothing is left in the project' : 'SOMETHING IS LEFT: run `down` again');
+    say(
+      instances.length + disks.length === 0
+        ? 'nothing is left in the project'
+        : 'SOMETHING IS LEFT: run `down` again',
+    );
   };
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void clean().finally(() => process.exit(1)));
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    process.on(signal, () => void clean().finally(() => process.exit(1)));
   try {
     if (!values['skip-local']) await bench('local', ['--target', 'local', '--link', 'none']);
     for (const type of machines) {

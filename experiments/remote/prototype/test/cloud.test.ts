@@ -17,13 +17,25 @@ const calls = () => readFileSync(join(scratch, 'calls'), 'utf8');
 test('a machine ends by itself, is reached over SSH only, and leaves nothing behind', async () => {
   const cloud = new Cloud('p', 'asia-northeast1');
   const machine = await cloud.create('e2-standard-4', 75);
-  const create = calls().split('\n').find((line) => line.includes('instances create'))!;
+  const create = calls()
+    .split('\n')
+    .find((line) => line.includes('instances create'))!;
   for (const flag of [
-    '--max-run-duration=75m', '--instance-termination-action=DELETE', '--labels=experiment=upwind-remote',
-    '--boot-disk-auto-delete', '--no-service-account', '--no-scopes',
-  ]) assert.ok(create.includes(flag), flag);
-  const rule = calls().split('\n').find((line) => line.includes('firewall-rules create'))!;
-  assert.match(rule, /--allow=tcp:22,icmp .*--source-ranges=198\.51\.100\.7\/32,35\.235\.240\.0\/20/);
+    '--max-run-duration=75m',
+    '--instance-termination-action=DELETE',
+    '--labels=experiment=upwind-remote',
+    '--boot-disk-auto-delete',
+    '--no-service-account',
+    '--no-scopes',
+  ])
+    assert.ok(create.includes(flag), flag);
+  const rule = calls()
+    .split('\n')
+    .find((line) => line.includes('firewall-rules create'))!;
+  assert.match(
+    rule,
+    /--allow=tcp:22,icmp .*--source-ranges=198\.51\.100\.7\/32,35\.235\.240\.0\/20/,
+  );
   assert.match(readFileSync(machine.sshConfig, 'utf8'), /HostName 192\.0\.2\.1/);
   assert.ok(spent() > 0.8, 'its whole time is reserved');
 

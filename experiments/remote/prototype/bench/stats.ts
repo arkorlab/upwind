@@ -2,7 +2,8 @@
 export function summary(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
   const n = sorted.length;
-  const round = (value: number | undefined) => (value === undefined ? undefined : Math.round(value * 10) / 10);
+  const round = (value: number | undefined) =>
+    value === undefined ? undefined : Math.round(value * 10) / 10;
   const rank = (p: number) => round(sorted[Math.max(0, Math.ceil(p * n) - 1)]);
   const mean = sorted.reduce((a, b) => a + b, 0) / (n || 1);
   return {

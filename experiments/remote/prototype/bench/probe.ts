@@ -22,7 +22,9 @@ function install() {
   const read = ({ selector, property }: Expectation) => {
     const element = document.querySelector(selector);
     if (!element) return undefined;
-    return property ? getComputedStyle(element).getPropertyValue(property) : (element.textContent ?? '');
+    return property
+      ? getComputedStyle(element).getPropertyValue(property)
+      : (element.textContent ?? '');
   };
   const page = window as any;
   page.__boot = Math.random();
@@ -35,7 +37,8 @@ function install() {
         if (done) return;
         const value = read(expected);
         if (value !== expected.value) {
-          if (value !== undefined && value !== before && others.at(-1) !== value) others.push(value);
+          if (value !== undefined && value !== before && others.at(-1) !== value)
+            others.push(value);
           return;
         }
         done = true;
@@ -51,7 +54,12 @@ function install() {
         });
       };
       const observer = new MutationObserver(check);
-      observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+      observer.observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+      });
       const frame = () => {
         check();
         if (!done) requestAnimationFrame(frame);
@@ -95,17 +103,30 @@ export class Probe {
     const urls = new Map<string, string>();
     session.on('Network.webSocketFrameReceived', ({ timestamp, response }) => {
       const type = /"type":"?([\w-]+)/.exec(response.payloadData)?.[1] ?? '';
-      this.events.push({ at: timestamp * 1000, kind: 'ws', detail: type, bytes: response.payloadData.length });
+      this.events.push({
+        at: timestamp * 1000,
+        kind: 'ws',
+        detail: type,
+        bytes: response.payloadData.length,
+      });
     });
     session.on('Network.requestWillBeSent', ({ timestamp, request, requestId }) => {
       const url = new URL(request.url);
       urls.set(requestId, url.pathname);
       const rsc = url.searchParams.has('_rsc') ? ' rsc' : '';
-      this.events.push({ at: timestamp * 1000, kind: 'request', detail: `${url.pathname}${rsc}`, bytes: 0 });
+      this.events.push({
+        at: timestamp * 1000,
+        kind: 'request',
+        detail: `${url.pathname}${rsc}`,
+        bytes: 0,
+      });
     });
     session.on('Network.loadingFinished', ({ timestamp, requestId, encodedDataLength }) => {
       this.events.push({
-        at: timestamp * 1000, kind: 'response', detail: urls.get(requestId) ?? '', bytes: encodedDataLength,
+        at: timestamp * 1000,
+        kind: 'response',
+        detail: urls.get(requestId) ?? '',
+        bytes: encodedDataLength,
       });
     });
   }
@@ -118,7 +139,10 @@ export class Probe {
     let best = Infinity;
     for (let i = 0; i < 40; i += 1) {
       const from = now();
-      const [at, boot] = await this.page.evaluate(() => [performance.now(), (window as any).__boot]);
+      const [at, boot] = await this.page.evaluate(() => [
+        performance.now(),
+        (window as any).__boot,
+      ]);
       const to = now();
       if (to - from < best) {
         best = to - from;
@@ -134,7 +158,8 @@ export class Probe {
    * undefined after `timeout`.
    */
   async measure(expected: Expectation, save: () => void, timeout = 15_000) {
-    const watch = () => this.page.evaluate((e) => (window as any).__watch(e) as Promise<Seen>, expected);
+    const watch = () =>
+      this.page.evaluate((e) => (window as any).__watch(e) as Promise<Seen>, expected);
     let pending = watch();
     pending.catch(() => {});
     // An exchange with the page after the watch was sent: it is in place once this returns.
@@ -162,7 +187,11 @@ export class Probe {
         return {
           savedAt,
           reloaded,
-          seen: { domAt: seen.domAt + this.#offset, paintedAt: seen.paintedAt + this.#offset, others: seen.others },
+          seen: {
+            domAt: seen.domAt + this.#offset,
+            paintedAt: seen.paintedAt + this.#offset,
+            others: seen.others,
+          },
         };
       } catch {
         // The document was replaced under the watch: a full reload. Watch the new one.

@@ -10,7 +10,9 @@ export default async function Page() {
       <p id="server-data">{await readData()}</p>
       <p id="shared">{sharedRevision}</p>
       <p id="config">{process.env.CONFIG_REVISION}</p>
-      <p id="css" className="css-probe">css</p>
+      <p id="css" className="css-probe">
+        css
+      </p>
       <Counter />
       <Action />
     </main>

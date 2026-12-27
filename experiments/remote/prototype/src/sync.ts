@@ -15,7 +15,12 @@ export interface SyncOptions {
   patchAbove: number;
 }
 
-export const DEFAULT_SYNC: SyncOptions = { include: [], settleMs: 2, burstMs: 40, patchAbove: 64 * 1024 };
+export const DEFAULT_SYNC: SyncOptions = {
+  include: [],
+  settleMs: 2,
+  burstMs: 40,
+  patchAbove: 64 * 1024,
+};
 
 interface Known {
   hash: string;
@@ -55,8 +60,13 @@ export class SourceTree {
     this.#emit = emit;
     this.ignore = new Ignore(root, git, options.include);
     // Watch first and read after, so that nothing falls between the two.
-    this.#watcher = new Watcher(root, (path) => this.ignore.never(path), (path) => this.#touch(path));
-    for (const path of this.ignore.list(() => walk(root, (at) => this.ignore.never(at)))) this.#read(path);
+    this.#watcher = new Watcher(
+      root,
+      (path) => this.ignore.never(path),
+      (path) => this.#touch(path),
+    );
+    for (const path of this.ignore.list(() => walk(root, (at) => this.ignore.never(at))))
+      this.#read(path);
   }
 
   get watches() {
@@ -80,7 +90,10 @@ export class SourceTree {
     this.#dirty.add(path);
     clearTimeout(this.#timer);
     const left = this.#options.burstMs - (now - this.#firstAt);
-    this.#timer = setTimeout(() => this.#flush(), Math.max(0, Math.min(this.#options.settleMs, left)));
+    this.#timer = setTimeout(
+      () => this.#flush(),
+      Math.max(0, Math.min(this.#options.settleMs, left)),
+    );
   }
 
   #flush() {
@@ -149,7 +162,11 @@ export class SourceTree {
       }
       if (!stat.isFile()) return undefined;
       const body = readFileSync(full);
-      const known: Known = { hash: hashOf(body, stat.mode), size: body.length, ctimeMs: stat.ctimeMs };
+      const known: Known = {
+        hash: hashOf(body, stat.mode),
+        size: body.length,
+        ctimeMs: stat.ctimeMs,
+      };
       if (body.length > this.#options.patchAbove && body.length < 8 << 20) known.content = body;
       this.#known.set(path, known);
       return { ...known, body, mode: stat.mode & 0o777 };
@@ -170,9 +187,19 @@ export class SourceTree {
       let head = 0;
       while (head < shortest && old[head] === body[head]) head += 1;
       let tail = 0;
-      while (tail < shortest - head && old[old.length - 1 - tail] === body[body.length - 1 - tail]) tail += 1;
+      while (tail < shortest - head && old[old.length - 1 - tail] === body[body.length - 1 - tail])
+        tail += 1;
       const middle = body.subarray(head, body.length - tail);
-      batch.changes.push({ op: 'patch', path, mode, hash, size: middle.length, base: before.hash, head, tail });
+      batch.changes.push({
+        op: 'patch',
+        path,
+        mode,
+        hash,
+        size: middle.length,
+        base: before.hash,
+        head,
+        tail,
+      });
       batch.bodies.push(middle);
       return;
     }

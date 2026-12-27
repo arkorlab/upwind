@@ -46,7 +46,10 @@ if (values.help || !command || !values.host) {
 }
 
 const project = readProject(resolve(directory), values['dev-command']);
-const env = Object.assign({}, ...values['env-file'].map((file) => parseEnv(readFileSync(file, 'utf8'))));
+const env = Object.assign(
+  {},
+  ...values['env-file'].map((file) => parseEnv(readFileSync(file, 'utf8'))),
+);
 const session = new RemoteSession({
   host: values.host,
   sshArgs: values['ssh-config'] ? ['-F', values['ssh-config']] : [],
@@ -63,8 +66,12 @@ try {
   await session.connect();
   if (command === 'status') {
     const usage = await session.request<any>('usage');
-    say(`dev server: ${Math.round(usage.pssMiB)} MiB, ${usage.cpuSeconds.toFixed(1)} CPU s, up ${Math.round(usage.devUptimeSeconds)}s`);
-    say(`machine: ${usage.machine.cpus} × ${usage.machine.model}, ${Math.round(usage.machine.memoryMiB / 1024)} GiB`);
+    say(
+      `dev server: ${Math.round(usage.pssMiB)} MiB, ${usage.cpuSeconds.toFixed(1)} CPU s, up ${Math.round(usage.devUptimeSeconds)}s`,
+    );
+    say(
+      `machine: ${usage.machine.cpus} × ${usage.machine.model}, ${Math.round(usage.machine.memoryMiB / 1024)} GiB`,
+    );
     const changed = await session.request<string[]>('changed-here');
     if (changed.length > 0) say(`changed on the remote and not here: ${changed.join(', ')}`);
     await session.close();
@@ -74,14 +81,23 @@ try {
   } else if (command === 'dev') {
     say(`connected to ${values.host} in ${seconds(performance.now() - began)}`);
     session.on('log', (text: string) => process.stdout.write(text));
-    session.on('state', (state: string) => say(state === 'connected' ? 'connected again' : 'connection lost, reconnecting'));
-    session.on('dev-exit', ({ code, signal }) => say(`the dev server ended (${signal ?? code}). Save a file or run this again to restart it.`));
+    session.on('state', (state: string) =>
+      say(state === 'connected' ? 'connected again' : 'connection lost, reconnecting'),
+    );
+    session.on('dev-exit', ({ code, signal }) =>
+      say(`the dev server ended (${signal ?? code}). Save a file or run this again to restart it.`),
+    );
     if (values.verbose) {
       session.on('batch', (t: BatchTrace) =>
-        say(`${t.paths.length} file(s), ${t.bytes} bytes: read ${(t.readAt - t.seenAt).toFixed(1)} ms, there and back ${(t.ackedAt - t.sentAt).toFixed(1)} ms`));
+        say(
+          `${t.paths.length} file(s), ${t.bytes} bytes: read ${(t.readAt - t.seenAt).toFixed(1)} ms, there and back ${(t.ackedAt - t.sentAt).toFixed(1)} ms`,
+        ),
+      );
     }
     const sync = await session.sync();
-    say(`${sync.sent} of ${sync.files} files sent (${(sync.bytes / 1024).toFixed(0)} KiB), ${sync.deleted} removed, ${seconds(sync.ms)}`);
+    say(
+      `${sync.sent} of ${sync.files} files sent (${(sync.bytes / 1024).toFixed(0)} KiB), ${sync.deleted} removed, ${seconds(sync.ms)}`,
+    );
     const withheld = [...session.tree.ignore.withheld];
     if (withheld.length > 0) say(`not sent, because they may hold secrets: ${withheld.join(', ')}`);
     const install = await session.install();
@@ -91,7 +107,9 @@ try {
     const dev = await session.startDev(wanted);
     // Only now, so that whatever waits for the port finds a server behind it.
     const port = await session.forward(wanted);
-    say(`${dev.reused ? 'the dev server was still running' : `dev server up in ${seconds(dev.ms)}`}: http://localhost:${port} (${seconds(performance.now() - began)} in all)`);
+    say(
+      `${dev.reused ? 'the dev server was still running' : `dev server up in ${seconds(dev.ms)}`}: http://localhost:${port} (${seconds(performance.now() - began)} in all)`,
+    );
 
     let down = false;
     let working = false;
@@ -99,16 +117,23 @@ try {
     session.on('batch', ({ paths }: BatchTrace) => {
       // Dependencies changed here have to change there too. A crashed dev server is started again by
       // the next save, which may be what fixes it.
-      const dependencies = paths.some((path) => /(^|\/)(package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/.test(path));
+      const dependencies = paths.some((path) =>
+        /(^|\/)(package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?)$/.test(
+          path,
+        ),
+      );
       if (working || !(down || dependencies)) return;
       working = true;
       void (async () => {
         try {
           // A package manager writes its files one after the other. The key is read once they are quiet.
           await new Promise((r) => setTimeout(r, dependencies ? 1000 : 0));
-          const again = await session.install(readProject(resolve(directory), values['dev-command']));
+          const again = await session.install(
+            readProject(resolve(directory), values['dev-command']),
+          );
           if (again.skipped && !down) return;
-          if (!again.skipped) say(`dependencies installed again in ${seconds(again.ms)}, restarting the dev server`);
+          if (!again.skipped)
+            say(`dependencies installed again in ${seconds(again.ms)}, restarting the dev server`);
           await session.request('stop-dev');
           await session.startDev(wanted);
           down = false;
@@ -122,8 +147,13 @@ try {
     const leave = async () => {
       const hours = (performance.now() - began) / 3_600_000;
       const { in: received, out } = session.transferred;
-      say(`${(received / 1048576).toFixed(1)} MiB received, ${(out / 1048576).toFixed(1)} MiB sent`);
-      if (values['usd-per-hour']) say(`about $${(hours * Number(values['usd-per-hour'])).toFixed(3)} of machine time (estimate, compute only)`);
+      say(
+        `${(received / 1048576).toFixed(1)} MiB received, ${(out / 1048576).toFixed(1)} MiB sent`,
+      );
+      if (values['usd-per-hour'])
+        say(
+          `about $${(hours * Number(values['usd-per-hour'])).toFixed(3)} of machine time (estimate, compute only)`,
+        );
       if (values['stop-on-exit']) await session.stop();
       else {
         say('the remote session keeps running: `upwind-remote stop` ends it');

@@ -1,4 +1,12 @@
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -51,7 +59,8 @@ function change(update: (entries: Entry[]) => void) {
   }
 }
 
-export const spent = () => read().reduce((sum, { reserved, settled }) => sum + (settled ?? reserved), 0);
+export const spent = () =>
+  read().reduce((sum, { reserved, settled }) => sum + (settled ?? reserved), 0);
 
 /** Sets the money aside before the machine exists, or refuses. */
 export function reserve(entry: Entry) {

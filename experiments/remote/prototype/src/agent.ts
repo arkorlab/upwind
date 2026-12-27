@@ -8,14 +8,34 @@
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync,
-  renameSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync,
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { cpus, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { type Change, Connection, decodeFiles, Frame, hashOf, statOf, Streams } from './protocol.ts';
+import {
+  type Change,
+  Connection,
+  decodeFiles,
+  Frame,
+  hashOf,
+  statOf,
+  Streams,
+} from './protocol.ts';
 
 const [sessionDirectory, socketPath] = process.argv.slice(2) as [string, string];
 const source = join(sessionDirectory, 'src');
@@ -197,7 +217,8 @@ function reconcile(manifest: Record<string, string>) {
 }
 
 /** Files the client sent that something on this machine has changed since: a codegen, or Next.js itself. */
-const changedHere = () => [...files].filter(([path, { hash }]) => currentHash(path) !== hash).map(([path]) => path);
+const changedHere = () =>
+  [...files].filter(([path, { hash }]) => currentHash(path) !== hash).map(([path]) => path);
 
 // ---- processes ----------------------------------------------------------------------------------
 
@@ -230,7 +251,12 @@ const listening = (port: number) =>
     socket.on('error', () => done(false));
   });
 
-async function startDev(options: { command: string; cwd: string; port: number; env: Record<string, string> }) {
+async function startDev(options: {
+  command: string;
+  cwd: string;
+  port: number;
+  env: Record<string, string>;
+}) {
   const key = JSON.stringify([options.command, options.cwd, options.env]);
   if (dev && dev.key === key && dev.child.exitCode === null) {
     return { port: dev.port, reused: true, ms: 0 };
@@ -264,7 +290,16 @@ async function startDev(options: { command: string; cwd: string; port: number; e
  * cache of another session from Next.js itself, with its own checks of what may be reused.
  */
 function linkWorktree({ repository, root }: { repository: string; root: string }) {
-  const administration = join(sessionDirectory, '..', '..', 'repositories', repository, '.git', 'worktrees', basename(sessionDirectory));
+  const administration = join(
+    sessionDirectory,
+    '..',
+    '..',
+    'repositories',
+    repository,
+    '.git',
+    'worktrees',
+    basename(sessionDirectory),
+  );
   mkdirSync(administration, { recursive: true });
   const dotGit = join(source, root, '.git');
   writeFileSync(join(administration, 'gitdir'), `${dotGit}\n`);
@@ -334,7 +369,10 @@ function usage() {
     }
   }
   return {
-    pids, rssMiB: rss / 1024, pssMiB: pss / 1024, cpuSeconds: ticks / 100,
+    pids,
+    rssMiB: rss / 1024,
+    pssMiB: pss / 1024,
+    cpuSeconds: ticks / 100,
     agentRssMiB: process.memoryUsage().rss / 1048576,
     machine: { cpus: cpus().length, model: cpus()[0]?.model, memoryMiB: totalmem() / 1048576 },
     devUptimeSeconds: dev ? (Date.now() - dev.startedAt) / 1000 : 0,
@@ -376,7 +414,12 @@ const server = createServer({ allowHalfOpen: true }, (socket) => {
       connection.json(Frame.FILES_ACK, id, { stale, errors, applyMs: performance.now() - started });
     } else if (type === Frame.OPEN) {
       if (!dev) return connection.send(Frame.RESET, id);
-      const upstream = connect({ port: dev.port, host: 'localhost', noDelay: true, allowHalfOpen: true });
+      const upstream = connect({
+        port: dev.port,
+        host: 'localhost',
+        noDelay: true,
+        allowHalfOpen: true,
+      });
       streams.add(id, upstream);
     } else if (type === Frame.REQUEST) {
       const { op, ...options } = JSON.parse(payload.toString());
@@ -391,7 +434,11 @@ const server = createServer({ allowHalfOpen: true }, (socket) => {
   const streams = new Streams(connection);
   const mine = { connection, streams };
   client = mine;
-  connection.json(Frame.EVENT, 0, { event: 'hello', dev: dev && { port: dev.port }, log: recentLog.slice(-20) });
+  connection.json(Frame.EVENT, 0, {
+    event: 'hello',
+    dev: dev && { port: dev.port },
+    log: recentLog.slice(-20),
+  });
   const gone = () => {
     streams.closeAll();
     if (client !== mine) return;

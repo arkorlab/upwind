@@ -41,6 +41,8 @@
     // Written by the build comparison's `bench.ts` and `report.ts`; kept as they were written, so
     // that running the report again over the same results changes nothing.
     "benchmarks/build-comparison/results/**",
+    // Written by the remote prototype's benchmark, one line a run; kept as it was written.
+    "experiments/remote/prototype/results/**",
     // The bundled collector, one minified string; written by `generate`.
     "packages/vitals-script/generated/**",
     // Written by `pnpm third-party-licenses:generate`; `third-party-licenses:check` compares bytes.

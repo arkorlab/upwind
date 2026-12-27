@@ -1,12 +1,25 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 
 /** Never sent, whatever `.gitignore` says. Dependencies and builds are made where they are used. */
-const NEVER = new Set(['node_modules', '.next', '.git', '.turbo', '.vercel', '.upwind', '.DS_Store']);
+const NEVER = new Set([
+  'node_modules',
+  '.next',
+  '.git',
+  '.turbo',
+  '.vercel',
+  '.upwind',
+  '.DS_Store',
+]);
 
 /** Looks like a secret. These are left out even when they are committed; `--include` sends one anyway. */
 const SECRET = [
-  /^\.env(\..+)?$/, /\.(pem|key|p12|pfx|jks|keystore)$/, /^id_(rsa|dsa|ecdsa|ed25519)/, /^\.netrc$/, /^\.npmrc$/,
-  /^credentials(\.json)?$/, /^service-account.*\.json$/,
+  /^\.env(\..+)?$/,
+  /\.(pem|key|p12|pfx|jks|keystore)$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)/,
+  /^\.netrc$/,
+  /^\.npmrc$/,
+  /^credentials(\.json)?$/,
+  /^service-account.*\.json$/,
 ];
 const NOT_SECRET = /^\.env\.(example|sample|template)$/;
 
@@ -48,7 +61,9 @@ export class Ignore {
           encoding: 'utf8',
         }).split('\0')
       : walk();
-    return [...new Set([...paths, ...this.#include])].filter((path) => path !== '' && !this.never(path));
+    return [...new Set([...paths, ...this.#include])].filter(
+      (path) => path !== '' && !this.never(path),
+    );
   }
 
   /**
