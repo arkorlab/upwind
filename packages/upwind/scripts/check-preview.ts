@@ -27,6 +27,10 @@ import {
  *   paths and an image the edge has to transform, then stopped with SIGINT: it has to end on its
  *   own, and its port with it.
  *
+ * Then the same project is built where a Worker may hold less than it weighs, as an application past
+ * the platform's limit is built, and `upwind preview --check` asks all of it again: the split nobody
+ * configured, from `upwind build` to an answer from each of its Functions.
+ *
  * The copy asks a preview for what a deploy gives beside the build: a database bound by name, and
  * images transformed (`deploy.storage`, `deploy.images`) — the latter by Miniflare's binding, whose
  * encoder an installed project has to be able to load.
@@ -53,6 +57,10 @@ const SERVING = /^upwind: serving \S+ at (\S+)/mu;
 const NO_CACHE_HOST = "built without the runtime cache's host";
 const OK = 200;
 const SERVER_ERROR = 500;
+/** How much of what the project weighs in one Function a Worker may hold when it has to be split. */
+const TIGHT = 0.9;
+/** The Functions the routes are in, among all of a build's. */
+const APP_FUNCTION = /^app(?:-\d+)?$/u;
 /** A PNG of one red pixel, which the edge is asked for as WebP. */
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -268,6 +276,36 @@ async function within<T>(promise: Promise<T>, ms: number, what: string): Promise
   }
 }
 
+/** What each Function that holds routes weighs, as the build recorded it. */
+async function appFunctions(dir: string): Promise<{ name: string; bytes: number }[]> {
+  const file = path.join(dir, '.arkor', 'dependencies.json');
+  const record = JSON.parse(await readFile(file, 'utf8')) as Readonly<
+    Record<string, { readonly size: { readonly bytes: number } }>
+  >;
+  return Object.entries(record)
+    .filter(([name]) => APP_FUNCTION.test(name))
+    .map(([name, { size }]) => ({ name, bytes: size.bytes }));
+}
+
+/**
+ * The project built again where a Worker may hold a tenth less than it weighs, and asked again. That
+ * is an application past the platform's limit without the minutes one takes to build. Nothing in the
+ * project says that it may be split, so what splits it is the command's own default.
+ */
+async function splitOnceTooLarge(dir: string): Promise<void> {
+  const [one, ...others] = await appFunctions(dir);
+  assert.ok(one !== undefined && others.length === 0, 'the project fits in one Function');
+  const limit = Math.floor(one.bytes * TIGHT);
+  process.env['UPWIND_FUNCTION_LIMIT_BYTES'] = String(limit);
+  succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
+  const split = await appFunctions(dir);
+  assert.ok(split.length > 1, 'an application over the limit was left in one Function');
+  for (const { name, bytes } of split) {
+    assert.ok(bytes <= limit, `${name} is ${String(bytes)} bytes, over the ${String(limit)} given`);
+  }
+  checkOnce(dir);
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { out: { type: 'string' } }, strict: true });
   if (values.out === undefined) {
@@ -292,6 +330,8 @@ async function main(): Promise<void> {
   refuseOldNode(dir);
   say('serving it');
   await serveAndStop(dir);
+  say('building it where a Worker may hold less, and checking that build');
+  await splitOnceTooLarge(dir);
 }
 
 await main();
