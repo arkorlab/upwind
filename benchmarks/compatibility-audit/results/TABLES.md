@@ -42,7 +42,9 @@ The 25 cases are a subset of 69. The separate source screen selects candidates m
 | Blocked by build, cases | 0 | 557 | 171 |
 | Blocked by startup, cases | 4 | 0 | 4 |
 | Failure with explicit expect(received) matcher | 65 | 374 | 788 |
-| All failed assertions | unknown | unknown | unknown |
+| Explicit matcher located in source | 65 | 374 | 788 |
+| Of those, expected 200 and received 500 | 0 | 57 | 29 |
+| All failed assertions including non-Jest checks | unknown | unknown | unknown |
 | Jest pass with inverted failed body | 4 | 7 | 5 |
 
 Rows above overlap. A matched Jest assertion is a signal and may itself concern setup or a compiler diagnostic. A missing match does not exclude an assertion failure.

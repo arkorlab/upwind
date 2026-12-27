@@ -50,7 +50,14 @@ def compare(folder,label):
     counter('Blocked by build, cases','phase','build')
     counter('Blocked by startup, cases','phase','startup')
     count('Failure with explicit expect(received) matcher',lambda r:r['signature'].startswith('expect(received)'))
-    add('All failed assertions',['unknown']*3)
+    locations=BASE.parent/'reproductions'/'assertions' if label=='original' else folder
+    if (locations/'locations.csv').is_file():
+        traces=table(locations,'locations.csv')
+        def evidence(name,predicate):
+            add(name,[sum(bool(predicate(r)) for r in traces if r['adapter']==a) for a in ADAPTERS])
+        evidence('Explicit matcher located in source',lambda r:r['matcher_statement']=='1')
+        evidence('Of those, expected 200 and received 500',lambda r:r['expected_status']=='200' and r['received_status']=='500')
+    add('All failed assertions including non-Jest checks',['unknown']*3)
     count('Jest pass with inverted failed body',lambda r:r['body']=='failed-body')
     if label!='original':
         count('Jest pass with zero passing assertions',lambda r:r['raw']=='passed' and r['passing_asserts']=='0')

@@ -46,6 +46,12 @@ def check(folder,prefix):
         assert Counter(r['code'] or 'unclassified-pass' for r in items.values())==Counter(metrics[p]['codes'])
         assert Counter(r['body'] for r in items.values() if r['observable']=='True')==Counter(metrics[p]['observable'])
         assert all(t['phase'] in {'build','startup'} for t in items.values() if t['execution']=='13')
+    location_dir=folder if prefix=='corrected' else BASE.parent/'reproductions'/'assertions'
+    located=table(location_dir,'locations.csv')
+    assert Counter((t['id'],t['adapter']) for t in located)==Counter((t['id'],t['adapter']) for t in cases if t['raw']=='failed')
+    for t in located:
+        r=records[t['adapter']][t['id']]
+        assert (r['run'],r['job'])==(t['run'],t['job'])
     groups=json.loads((folder/'root-causes.json').read_text())
     assert Counter((t['adapter'],t['group'],t['code']) for t in cases if t['code'])==Counter({(g['adapter'],g['id'],g['code']):g['affected_cases'] for g in groups})
     assert sum(t['code']=='14' for t in cases)==len(table(folder,'unresolved-cases.csv'))
