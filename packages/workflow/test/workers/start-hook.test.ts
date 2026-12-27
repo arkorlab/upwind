@@ -193,15 +193,17 @@ describe('a start that asks for a hook with its run', () => {
 
       await expect(rowsOf(runId)).resolves.toContain(SECRET);
     }
-    const reader = (await world.streams.get(cancelled, 'early', 1)).getReader();
-    const next = reader.read();
+    const waiting = [
+      await world.streams.get(cancelled, 'early', 1),
+      await world.streams.get(refused, 'never written'),
+    ].map((stream) => stream.getReader().read());
 
     await expect(write(cancelled, { eventType: 'run_cancelled' })).rejects.toThrow('cancelled');
 
     await start(eventData);
 
     await expect(write(refused, runCreated(eventData))).rejects.toThrow('already in use');
-    await expect(next).resolves.toMatchObject({ done: true });
+    await expect(Promise.all(waiting)).resolves.toMatchObject([{ done: true }, { done: true }]);
 
     for (const runId of [cancelled, refused]) {
       await world.streams.write(runId, 'late', SECRET);

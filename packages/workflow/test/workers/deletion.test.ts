@@ -153,14 +153,18 @@ describe('deleting the data of a run that has ended', () => {
     await expect(new Response(await world.streams.get(runId, 'out')).text()).resolves.toBe('');
   });
 
-  it('lets go of whoever waits for more of a stream', async () => {
+  it('lets go of whoever waits for more of a stream, or for the first of one', async () => {
     const { runId } = await runWithData();
     await completed(runId);
-    const reader = (await world.streams.get(runId, 'out', 1)).getReader();
-    const next = reader.read();
+    const waiting = [
+      await world.streams.get(runId, 'out', 1),
+      await world.streams.get(runId, 'never written'),
+    ].map((stream) => stream.getReader().read());
     await deleteData(runId);
 
-    await expect(next).resolves.toMatchObject({ done: true });
+    await expect(Promise.all(waiting)).resolves.toMatchObject([{ done: true }, { done: true }]);
+    // Nor is one that nobody wrote to there for having been read.
+    await expect(world.streams.list(runId)).resolves.toStrictEqual(['out']);
   });
 
   it('does it once, and says so of a run that was started to keep none as well', async () => {
@@ -225,13 +229,13 @@ describe('what comes of a run whose data was deleted', () => {
     const { runId } = await runWithData();
     await completed(runId);
     await deleteData(runId);
-    const reader = (await world.streams.get(runId, 'late')).getReader();
-    const next = reader.read();
+
+    // Told at once that nothing comes, though nobody has written to it yet.
+    await expect(new Response(await world.streams.get(runId, 'late')).text()).resolves.toBe('');
+
     await world.streams.write(runId, 'late', SECRET);
     await world.streams.write(runId, 'out', SECRET);
 
-    // Read by somebody before anything was written to it: told that nothing more comes.
-    await expect(next).resolves.toMatchObject({ done: true });
     await expect(world.streams.list(runId)).resolves.toStrictEqual(['late', 'out']);
     await expect(world.streams.getInfo(runId, 'late')).resolves.toStrictEqual({
       tailIndex: -1,
@@ -263,13 +267,15 @@ describe('a run started to keep none of its data', () => {
       expect(deployment.deliveries).toHaveLength(1);
     });
     await world.streams.write(runId, 'out', SECRET);
-    const reader = (await world.streams.get(runId, 'out', 1)).getReader();
-    const next = reader.read();
+    const waiting = [
+      await world.streams.get(runId, 'out', 1),
+      await world.streams.get(runId, 'never written'),
+    ].map((stream) => stream.getReader().read());
     await write(runId, { eventType: 'run_started' });
     await completed(runId);
 
     await expect(rowsOf(runId)).resolves.not.toContain(SECRET);
-    await expect(next).resolves.toMatchObject({ done: true });
+    await expect(Promise.all(waiting)).resolves.toMatchObject([{ done: true }, { done: true }]);
 
     // The delivery comes back to a message that is gone, and nothing is delivered after it.
     resolve(undefined);

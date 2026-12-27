@@ -177,8 +177,10 @@ export class Streams {
     }
   }
 
+  /** How far a stream is written. All of a run's end with its data, one nobody wrote to as well. */
   info(name: string): StreamInfo {
-    return { tailIndex: this.#tail(name), done: this.#tables.streamEnded(name) };
+    const done = this.#tables.streamEnded(name) || this.#tables.erased();
+    return { tailIndex: this.#tail(name), done };
   }
 
   /**
