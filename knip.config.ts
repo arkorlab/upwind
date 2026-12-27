@@ -130,6 +130,7 @@ const config: KnipConfig = {
     // The build comparison's fixtures and scripts: run by path, outside this workspace, against
     // installs it makes for itself in a directory outside this repository.
     'benchmarks/**',
+    'experiments/**',
     // Pinned public compiler inputs are copied into an isolated CI project with its own install.
     'tools/native-pages-handler-profile/fixture/**',
     // Applications a coding agent is asked to try upwind on, each installed where it is copied to.

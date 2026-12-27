@@ -1,0 +1,92 @@
+{
+  "status": "ASSUMPTIONS, NOT MEASUREMENTS. Replace them with the prototype's results and run report.mts again.",
+  "workdaysPerMonth": 21,
+  "hoursPerMonth": 730,
+  "osGib": 2,
+  "memoryHeadroom": 1.15,
+  "vcpuPerBusyWorktree": 2,
+  "minimumVcpu": 4,
+  "diskGib": 50,
+  "egressGibPerHour": 0.1,
+  "idleTimeoutHours": 0.25,
+  "breaksPerConnectedHour": 0.375,
+  "startupHours": 0.025,
+  "orchestrationPerHour": 0.002,
+  "spareCapacity": 0.1,
+  "hybridRemoteShare": 0.3,
+  "editsPerBusyWorktreeHour": 60,
+  "activeCpuShareWhenBusy": 0.3,
+  "laptopMonths": 36,
+  "personas": [
+    {
+      "id": "A",
+      "name": "Individual, 1 h a day",
+      "developers": 1,
+      "hoursPerDay": 1,
+      "worktrees": 1,
+      "gibPerWorktree": 8,
+      "busyShare": 0.5
+    },
+    {
+      "id": "B",
+      "name": "Individual, 8 h a day",
+      "developers": 1,
+      "hoursPerDay": 8,
+      "worktrees": 1,
+      "gibPerWorktree": 8,
+      "busyShare": 0.5
+    },
+    {
+      "id": "C",
+      "name": "5 agents, intermittent",
+      "developers": 1,
+      "hoursPerDay": 6,
+      "worktrees": 5,
+      "gibPerWorktree": 4,
+      "busyShare": 0.4
+    },
+    {
+      "id": "D",
+      "name": "10 agents, concurrent",
+      "developers": 1,
+      "hoursPerDay": 8,
+      "worktrees": 10,
+      "gibPerWorktree": 4,
+      "busyShare": 0.5
+    },
+    {
+      "id": "E",
+      "name": "Startup, 5 developers",
+      "developers": 5,
+      "hoursPerDay": 6,
+      "worktrees": 2,
+      "gibPerWorktree": 4,
+      "busyShare": 0.5
+    },
+    {
+      "id": "F",
+      "name": "Large app, 32 GB machine",
+      "developers": 1,
+      "hoursPerDay": 8,
+      "worktrees": 1,
+      "gibPerWorktree": 24,
+      "busyShare": 0.5
+    },
+    {
+      "id": "F64",
+      "name": "Large app, 64 GB machine",
+      "developers": 1,
+      "hoursPerDay": 8,
+      "worktrees": 1,
+      "gibPerWorktree": 48,
+      "busyShare": 0.5
+    }
+  ],
+  "budgets": [5, 10, 20, 50, 100],
+  "margins": [0, 0.3, 0.5],
+  "priceMultiples": [1.5, 2, 3],
+  "builds": [
+    { "name": "8 GiB build, 5 min", "minutes": 5, "gib": 8 },
+    { "name": "30 GiB build, 15 min", "minutes": 15, "gib": 48 }
+  ]
+}

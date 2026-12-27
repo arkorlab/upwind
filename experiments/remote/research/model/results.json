@@ -1,0 +1,1778 @@
+{
+  "generatedFrom": {
+    "prices": "2026-12-27",
+    "assumptions": "ASSUMPTIONS, NOT MEASUREMENTS. Replace them with the prototype's results and run report.mts again."
+  },
+  "kind": "model",
+  "monthly": [
+    {
+      "persona": "A",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-standard-4",
+      "runHours": 730,
+      "compute": 129.1599512,
+      "spare": 12.91599512,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 158.79594631999998
+    },
+    {
+      "persona": "A",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-standard-4",
+      "runHours": 28.940625,
+      "compute": 5.12050645575,
+      "spare": 0.512050645575,
+      "disk": 6.5,
+      "suspended": 2.122387151875,
+      "network": 0.3472875,
+      "orchestration": 0.05788125,
+      "total": 14.6601130032
+    },
+    {
+      "persona": "A",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-standard-4",
+      "runHours": 11.221875,
+      "compute": 1.98550250325,
+      "spare": 0.198550250325,
+      "disk": 6.5,
+      "suspended": 2.176028895625,
+      "network": 0.13466250000000002,
+      "orchestration": 0.022443750000000002,
+      "total": 11.0171878992
+    },
+    {
+      "persona": "A",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-standard-4",
+      "runHours": 8.6821875,
+      "compute": 1.5361519367249998,
+      "spare": 0.15361519367249998,
+      "disk": 6.5,
+      "suspended": 2.1837175455624998,
+      "network": 0.10418625,
+      "orchestration": 0.017364374999999998,
+      "total": 10.495035300959998
+    },
+    {
+      "persona": "A",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-standard-4",
+      "runHours": 730,
+      "compute": 179.06311912,
+      "spare": 17.906311912000003,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 213.68943103200002
+    },
+    {
+      "persona": "A",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-standard-4",
+      "runHours": 28.940625,
+      "compute": 7.098902166825001,
+      "spare": 0.7098902166825001,
+      "disk": 6.5,
+      "suspended": 2.122387151875,
+      "network": 0.3472875,
+      "orchestration": 0.05788125,
+      "total": 16.836348285382503
+    },
+    {
+      "persona": "A",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-standard-4",
+      "runHours": 11.221875,
+      "compute": 2.7526355340750004,
+      "spare": 0.27526355340750003,
+      "disk": 6.5,
+      "suspended": 2.176028895625,
+      "network": 0.13466250000000002,
+      "orchestration": 0.022443750000000002,
+      "total": 11.861034233107501
+    },
+    {
+      "persona": "A",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-standard-4",
+      "runHours": 8.6821875,
+      "compute": 2.1296706500475,
+      "spare": 0.21296706500475,
+      "disk": 6.5,
+      "suspended": 2.1837175455624998,
+      "network": 0.10418625,
+      "orchestration": 0.017364374999999998,
+      "total": 11.14790588561475
+    },
+    {
+      "persona": "B",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-standard-4",
+      "runHours": 730,
+      "compute": 129.1599512,
+      "spare": 12.91599512,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 158.79594631999998
+    },
+    {
+      "persona": "B",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-standard-4",
+      "runHours": 191.1,
+      "compute": 33.811598184,
+      "spare": 3.3811598184,
+      "disk": 6.5,
+      "suspended": 1.63146586,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 47.99962386239999
+    },
+    {
+      "persona": "B",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-standard-4",
+      "runHours": 86.1,
+      "compute": 15.233796983999998,
+      "spare": 1.5233796983999999,
+      "disk": 6.5,
+      "suspended": 1.94934286,
+      "network": 1.0332,
+      "orchestration": 0.1722,
+      "total": 26.4119195424
+    },
+    {
+      "persona": "B",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-standard-4",
+      "runHours": 57.33,
+      "compute": 10.1434794552,
+      "spare": 1.01434794552,
+      "disk": 6.5,
+      "suspended": 2.036441158,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 20.49688855872
+    },
+    {
+      "persona": "B",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-standard-4",
+      "runHours": 730,
+      "compute": 179.06311912,
+      "spare": 17.906311912000003,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 213.68943103200002
+    },
+    {
+      "persona": "B",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-standard-4",
+      "runHours": 191.1,
+      "compute": 46.8752904984,
+      "spare": 4.68752904984,
+      "disk": 6.5,
+      "suspended": 1.63146586,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 62.369685408239995
+    },
+    {
+      "persona": "B",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-standard-4",
+      "runHours": 86.1,
+      "compute": 21.1196363784,
+      "spare": 2.11196363784,
+      "disk": 6.5,
+      "suspended": 1.94934286,
+      "network": 1.0332,
+      "orchestration": 0.1722,
+      "total": 32.88634287623999
+    },
+    {
+      "persona": "B",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-standard-4",
+      "runHours": 57.33,
+      "compute": 14.06258714952,
+      "spare": 1.406258714952,
+      "disk": 6.5,
+      "suspended": 2.036441158,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 24.807907022472
+    },
+    {
+      "persona": "C",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-highmem-4",
+      "runHours": 730,
+      "compute": 172.832756,
+      "spare": 17.2832756,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 206.83603159999998
+    },
+    {
+      "persona": "C",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-highmem-4",
+      "runHours": 144.76875,
+      "compute": 34.275043897500005,
+      "spare": 3.4275043897500006,
+      "disk": 6.5,
+      "suspended": 3.8978039897500008,
+      "network": 1.737225,
+      "orchestration": 0.2895375,
+      "total": 50.12711477700001
+    },
+    {
+      "persona": "C",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-highmem-4",
+      "runHours": 117.90849,
+      "compute": 27.915683948628,
+      "spare": 2.7915683948628,
+      "disk": 6.5,
+      "suspended": 4.0767008422228,
+      "network": 1.4149018800000002,
+      "orchestration": 0.23581698,
+      "total": 42.934672045713604
+    },
+    {
+      "persona": "C",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-highmem-4",
+      "runHours": 43.430625,
+      "compute": 10.28251316925,
+      "spare": 1.028251316925,
+      "disk": 6.5,
+      "suspended": 4.572744276925,
+      "network": 0.5211675,
+      "orchestration": 0.08686125,
+      "total": 22.9915375131
+    },
+    {
+      "persona": "C",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-highmem-4",
+      "runHours": 730,
+      "compute": 235.36129801,
+      "spare": 23.536129801,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 275.61742781099997
+    },
+    {
+      "persona": "C",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-highmem-4",
+      "runHours": 144.76875,
+      "compute": 46.67528891956876,
+      "spare": 4.667528891956876,
+      "disk": 6.5,
+      "suspended": 3.8978039897500008,
+      "network": 1.737225,
+      "orchestration": 0.2895375,
+      "total": 63.76738430127564
+    },
+    {
+      "persona": "C",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-highmem-4",
+      "runHours": 117.90849,
+      "compute": 38.015198976437134,
+      "spare": 3.8015198976437135,
+      "disk": 6.5,
+      "suspended": 4.0767008422228,
+      "network": 1.4149018800000002,
+      "orchestration": 0.23581698,
+      "total": 54.04413857630365
+    },
+    {
+      "persona": "C",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-highmem-4",
+      "runHours": 43.430625,
+      "compute": 14.002586675870624,
+      "spare": 1.4002586675870625,
+      "disk": 6.5,
+      "suspended": 4.572744276925,
+      "network": 0.5211675,
+      "orchestration": 0.08686125,
+      "total": 27.083618370382684
+    },
+    {
+      "persona": "D",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-standard-16",
+      "runHours": 730,
+      "compute": 505.6898048,
+      "spare": 50.56898048,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 572.97878528
+    },
+    {
+      "persona": "D",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-standard-16",
+      "runHours": 191.1,
+      "compute": 132.379892736,
+      "spare": 13.2379892736,
+      "disk": 6.5,
+      "suspended": 6.852156612,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 161.6454386216
+    },
+    {
+      "persona": "D",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-standard-16",
+      "runHours": 169.9359375,
+      "compute": 117.71900145599999,
+      "spare": 11.7719001456,
+      "disk": 6.5,
+      "suspended": 7.1212593598125,
+      "network": 2.03923125,
+      "orchestration": 0.339871875,
+      "total": 145.4912640864125
+    },
+    {
+      "persona": "D",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-standard-16",
+      "runHours": 57.33,
+      "compute": 39.71396782079999,
+      "spare": 3.9713967820799994,
+      "disk": 6.5,
+      "suspended": 8.5530528636,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 59.54103746647999
+    },
+    {
+      "persona": "D",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-standard-16",
+      "runHours": 730,
+      "compute": 712.33974875,
+      "spare": 71.233974875,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 800.293723625
+    },
+    {
+      "persona": "D",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-standard-16",
+      "runHours": 191.1,
+      "compute": 186.4768849125,
+      "spare": 18.64768849125,
+      "disk": 6.5,
+      "suspended": 6.852156612,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 221.15213001575
+    },
+    {
+      "persona": "D",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-standard-16",
+      "runHours": 169.9359375,
+      "compute": 165.8248260580078,
+      "spare": 16.58248260580078,
+      "disk": 6.5,
+      "suspended": 7.1212593598125,
+      "network": 2.03923125,
+      "orchestration": 0.339871875,
+      "total": 198.4076711486211
+    },
+    {
+      "persona": "D",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-standard-16",
+      "runHours": 57.33,
+      "compute": 55.943065473749996,
+      "spare": 5.594306547375,
+      "disk": 6.5,
+      "suspended": 8.5530528636,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 77.393044884725
+    },
+    {
+      "persona": "E",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-standard-4",
+      "runHours": 3650,
+      "compute": 645.799756,
+      "spare": 64.5799756,
+      "disk": 32.5,
+      "suspended": 0,
+      "network": 43.8,
+      "orchestration": 7.3,
+      "total": 793.9797315999999
+    },
+    {
+      "persona": "E",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-standard-4",
+      "runHours": 723.84375,
+      "compute": 128.0707170225,
+      "spare": 12.80707170225,
+      "disk": 32.5,
+      "suspended": 8.85864543125,
+      "network": 8.686125,
+      "orchestration": 1.4476875,
+      "total": 192.370246656
+    },
+    {
+      "persona": "E",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-standard-4",
+      "runHours": 481.03125,
+      "compute": 85.10955174749999,
+      "spare": 8.51095517475,
+      "disk": 32.5,
+      "suspended": 9.59373599375,
+      "network": 5.772375,
+      "orchestration": 0.9620625,
+      "total": 142.448680416
+    },
+    {
+      "persona": "E",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-standard-4",
+      "runHours": 217.153125,
+      "compute": 38.42121510675,
+      "spare": 3.8421215106749997,
+      "disk": 32.5,
+      "suspended": 10.392600629375,
+      "network": 2.6058375,
+      "orchestration": 0.43430625,
+      "total": 88.1960809968
+    },
+    {
+      "persona": "E",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-standard-4",
+      "runHours": 3650,
+      "compute": 895.3155956,
+      "spare": 89.53155956,
+      "disk": 32.5,
+      "suspended": 0,
+      "network": 43.8,
+      "orchestration": 7.3,
+      "total": 1068.44715516
+    },
+    {
+      "persona": "E",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-standard-4",
+      "runHours": 723.84375,
+      "compute": 177.55304058975,
+      "spare": 17.755304058975,
+      "disk": 32.5,
+      "suspended": 8.85864543125,
+      "network": 8.686125,
+      "orchestration": 1.4476875,
+      "total": 246.800802579975
+    },
+    {
+      "persona": "E",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-standard-4",
+      "runHours": 481.03125,
+      "compute": 117.99309043725,
+      "spare": 11.799309043725001,
+      "disk": 32.5,
+      "suspended": 9.59373599375,
+      "network": 5.772375,
+      "orchestration": 0.9620625,
+      "total": 178.620572974725
+    },
+    {
+      "persona": "E",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-standard-4",
+      "runHours": 217.153125,
+      "compute": 53.265912176925,
+      "spare": 5.3265912176925,
+      "disk": 32.5,
+      "suspended": 10.392600629375,
+      "network": 2.6058375,
+      "orchestration": 0.43430625,
+      "total": 104.52524777399249
+    },
+    {
+      "persona": "F",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-highmem-4",
+      "runHours": 730,
+      "compute": 172.832756,
+      "spare": 17.2832756,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 206.83603159999998
+    },
+    {
+      "persona": "F",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-highmem-4",
+      "runHours": 191.1,
+      "compute": 45.24430092,
+      "spare": 4.524430092,
+      "disk": 6.5,
+      "suspended": 4.241811236,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 63.185942248
+    },
+    {
+      "persona": "F",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-highmem-4",
+      "runHours": 86.1,
+      "compute": 20.384794919999997,
+      "spare": 2.038479492,
+      "disk": 6.5,
+      "suspended": 5.068291436,
+      "network": 1.0332,
+      "orchestration": 0.1722,
+      "total": 35.196965848
+    },
+    {
+      "persona": "F",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-highmem-4",
+      "runHours": 57.33,
+      "compute": 13.573290276,
+      "spare": 1.3573290276,
+      "disk": 6.5,
+      "suspended": 5.2947470108,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 27.5279863144
+    },
+    {
+      "persona": "F",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-highmem-4",
+      "runHours": 730,
+      "compute": 235.36129801,
+      "spare": 23.536129801,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 275.61742781099997
+    },
+    {
+      "persona": "F",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-highmem-4",
+      "runHours": 191.1,
+      "compute": 61.6130740407,
+      "spare": 6.16130740407,
+      "disk": 6.5,
+      "suspended": 4.241811236,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 81.19159268077
+    },
+    {
+      "persona": "F",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-highmem-4",
+      "runHours": 86.1,
+      "compute": 27.7597366557,
+      "spare": 2.77597366557,
+      "disk": 6.5,
+      "suspended": 5.068291436,
+      "network": 1.0332,
+      "orchestration": 0.1722,
+      "total": 43.30940175727
+    },
+    {
+      "persona": "F",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-highmem-4",
+      "runHours": 57.33,
+      "compute": 18.48392221221,
+      "spare": 1.8483922212210002,
+      "disk": 6.5,
+      "suspended": 5.2947470108,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 32.929681444231
+    },
+    {
+      "persona": "F64",
+      "family": "e2",
+      "policy": "always-on",
+      "machine": "e2-highmem-8",
+      "runHours": 730,
+      "compute": 342.015512,
+      "spare": 34.201551200000004,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 392.93706319999995
+    },
+    {
+      "persona": "F64",
+      "family": "e2",
+      "policy": "auto-suspend",
+      "machine": "e2-highmem-8",
+      "runHours": 191.1,
+      "compute": 89.53310184,
+      "spare": 8.953310184000001,
+      "disk": 6.5,
+      "suspended": 8.1573293,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 115.819141324
+    },
+    {
+      "persona": "F64",
+      "family": "e2",
+      "policy": "on-demand",
+      "machine": "e2-highmem-8",
+      "runHours": 86.1,
+      "compute": 40.33908984,
+      "spare": 4.033908984,
+      "disk": 6.5,
+      "suspended": 9.7467143,
+      "network": 1.0332,
+      "orchestration": 0.1722,
+      "total": 61.825113124
+    },
+    {
+      "persona": "F64",
+      "family": "e2",
+      "policy": "hybrid",
+      "machine": "e2-highmem-8",
+      "runHours": 57.33,
+      "compute": 26.859930551999998,
+      "spare": 2.6859930552,
+      "disk": 6.5,
+      "suspended": 10.182205790000001,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 47.03074939719999
+    },
+    {
+      "persona": "F64",
+      "family": "c4d",
+      "policy": "always-on",
+      "machine": "c4d-highmem-8",
+      "runHours": 730,
+      "compute": 470.59123325,
+      "spare": 47.059123325,
+      "disk": 6.5,
+      "suspended": 0,
+      "network": 8.76,
+      "orchestration": 1.46,
+      "total": 534.3703565750001
+    },
+    {
+      "persona": "F64",
+      "family": "c4d",
+      "policy": "auto-suspend",
+      "machine": "c4d-highmem-8",
+      "runHours": 191.1,
+      "compute": 123.19175982750001,
+      "spare": 12.319175982750002,
+      "disk": 6.5,
+      "suspended": 8.1573293,
+      "network": 2.2931999999999997,
+      "orchestration": 0.3822,
+      "total": 152.84366511025002
+    },
+    {
+      "persona": "F64",
+      "family": "c4d",
+      "policy": "on-demand",
+      "machine": "c4d-highmem-8",
+      "runHours": 86.1,
+      "compute": 55.503979702500004,
+      "spare": 5.550397970250001,
+      "disk": 6.5,
+      "suspended": 9.7467143,
+      "network": 1.0332,
+      "orchestration": 0.1722,
+      "total": 78.50649197275001
+    },
+    {
+      "persona": "F64",
+      "family": "c4d",
+      "policy": "hybrid",
+      "machine": "c4d-highmem-8",
+      "runHours": 57.33,
+      "compute": 36.957527948250004,
+      "spare": 3.6957527948250006,
+      "disk": 6.5,
+      "suspended": 10.182205790000001,
+      "network": 0.68796,
+      "orchestration": 0.11466,
+      "total": 58.138106533074996
+    }
+  ],
+  "units": [
+    {
+      "persona": "A",
+      "machine": "e2-standard-4",
+      "runningHour": 0.20862458400000003,
+      "perConnectedHour": 0.6981006192,
+      "perWorktreeMonth": 14.6601130032,
+      "per1000Edits": 23.27002064,
+      "idleHourSuspended": 0.011931509589041097,
+      "perSession": 0.2090987307818182,
+      "perStart": 0.005215614600000001
+    },
+    {
+      "persona": "B",
+      "machine": "e2-standard-4",
+      "runningHour": 0.20862458400000003,
+      "perConnectedHour": 0.28571204679999995,
+      "perWorktreeMonth": 47.99962386239999,
+      "per1000Edits": 9.523734893333332,
+      "idleHourSuspended": 0.011931509589041097,
+      "perSession": 0.47462092860000005,
+      "perStart": 0.005215614600000001
+    },
+    {
+      "persona": "C",
+      "machine": "e2-highmem-4",
+      "runningHour": 0.27443292,
+      "perConnectedHour": 0.39783424426190483,
+      "perWorktreeMonth": 10.025422955400002,
+      "per1000Edits": 3.315285368849207,
+      "idleHourSuspended": 0.015564389589041095,
+      "perSession": 0.5821144437692308,
+      "perStart": 0.006860823000000001
+    },
+    {
+      "persona": "D",
+      "machine": "e2-standard-16",
+      "runningHour": 0.775998336,
+      "perConnectedHour": 0.9621752298904761,
+      "perWorktreeMonth": 16.16454386216,
+      "per1000Edits": 3.2072507663015872,
+      "idleHourSuspended": 0.021619189589041098,
+      "perSession": 1.7653962144,
+      "perStart": 0.0193999584
+    },
+    {
+      "persona": "E",
+      "machine": "e2-standard-4",
+      "runningHour": 0.20862458400000003,
+      "perConnectedHour": 0.30534959786666666,
+      "perWorktreeMonth": 19.2370246656,
+      "per1000Edits": 5.089159964444445,
+      "idleHourSuspended": 0.011931509589041097,
+      "perSession": 0.44252483875384624,
+      "perStart": 0.005215614600000001
+    },
+    {
+      "persona": "F",
+      "machine": "e2-highmem-4",
+      "runningHour": 0.27443292,
+      "perConnectedHour": 0.37610679909523814,
+      "perWorktreeMonth": 63.185942248,
+      "per1000Edits": 12.536893303174605,
+      "idleHourSuspended": 0.016775349589041096,
+      "perSession": 0.624334893,
+      "perStart": 0.006860823000000001
+    },
+    {
+      "persona": "F64",
+      "machine": "e2-highmem-8",
+      "runningHour": 0.5293658400000001,
+      "perConnectedHour": 0.6893996507380953,
+      "perWorktreeMonth": 115.819141324,
+      "per1000Edits": 22.979988357936506,
+      "idleHourSuspended": 0.0240411095890411,
+      "perSession": 1.2043072860000001,
+      "perStart": 0.013234146000000002
+    }
+  ],
+  "margins": [
+    {
+      "persona": "A",
+      "cost": 14.6601130032,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 7.463704996124999,
+          "margin": -1.0001870908364179
+        },
+        {
+          "multiple": 2,
+          "revenue": 9.9516066615,
+          "margin": -0.5091403181273132
+        },
+        {
+          "multiple": 3,
+          "revenue": 14.927409992249999,
+          "margin": -0.018093545418208935
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -1.96802260064
+        },
+        {
+          "price": 10,
+          "margin": -0.5020113003199999
+        },
+        {
+          "price": 20,
+          "margin": 0.23099434984000008
+        },
+        {
+          "price": 50,
+          "margin": 0.6707977399359999
+        },
+        {
+          "price": 100,
+          "margin": 0.8173988699679999
+        }
+      ]
+    },
+    {
+      "persona": "B",
+      "cost": 47.99962386239999,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 49.284147276,
+          "margin": -0.009936377423627872
+        },
+        {
+          "multiple": 2,
+          "revenue": 65.712196368,
+          "margin": 0.23354771693227902
+        },
+        {
+          "multiple": 3,
+          "revenue": 98.568294552,
+          "margin": 0.477031811288186
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -8.63592477248
+        },
+        {
+          "price": 10,
+          "margin": -3.8359623862399994
+        },
+        {
+          "price": 20,
+          "margin": -1.4359811931199995
+        },
+        {
+          "price": 50,
+          "margin": 0.004007522752000056
+        },
+        {
+          "price": 100,
+          "margin": 0.484003761376
+        }
+      ]
+    },
+    {
+      "persona": "C",
+      "cost": 50.12711477700001,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 50.32680022125001,
+          "margin": -0.032032224513139605
+        },
+        {
+          "multiple": 2,
+          "revenue": 67.10240029500001,
+          "margin": 0.21697583161514536
+        },
+        {
+          "multiple": 3,
+          "revenue": 100.65360044250002,
+          "margin": 0.46598388774343014
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -9.061422955400001
+        },
+        {
+          "price": 10,
+          "margin": -4.048711477700001
+        },
+        {
+          "price": 20,
+          "margin": -1.5423557388500004
+        },
+        {
+          "price": 50,
+          "margin": -0.038542295540000285
+        },
+        {
+          "price": 100,
+          "margin": 0.4627288522299998
+        }
+      ]
+    },
+    {
+      "persona": "D",
+      "cost": 161.6454386216,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 197.136589104,
+          "margin": 0.1440332989614451
+        },
+        {
+          "multiple": 2,
+          "revenue": 262.848785472,
+          "margin": 0.34902497422108375
+        },
+        {
+          "multiple": 3,
+          "revenue": 394.273178208,
+          "margin": 0.5540166494807225
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -31.36508772432
+        },
+        {
+          "price": 10,
+          "margin": -15.200543862159998
+        },
+        {
+          "price": 20,
+          "margin": -7.11827193108
+        },
+        {
+          "price": 50,
+          "margin": -2.2689087724320003
+        },
+        {
+          "price": 100,
+          "margin": -0.652454386216
+        }
+      ]
+    },
+    {
+      "persona": "E",
+      "cost": 192.370246656,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 186.67724740875,
+          "margin": -0.06649648163487533
+        },
+        {
+          "multiple": 2,
+          "revenue": 248.90299654499998,
+          "margin": 0.19112763877384345
+        },
+        {
+          "multiple": 3,
+          "revenue": 373.3544948175,
+          "margin": 0.4487517591825623
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -6.73080986624
+        },
+        {
+          "price": 10,
+          "margin": -2.8834049331200005
+        },
+        {
+          "price": 20,
+          "margin": -0.9597024665600001
+        },
+        {
+          "price": 50,
+          "margin": 0.19451901337599997
+        },
+        {
+          "price": 100,
+          "margin": 0.579259506688
+        }
+      ]
+    },
+    {
+      "persona": "F",
+      "cost": 63.185942248,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 66.43320138,
+          "margin": 0.012880063952142895
+        },
+        {
+          "multiple": 2,
+          "revenue": 88.57760184,
+          "margin": 0.25066004796410724
+        },
+        {
+          "multiple": 3,
+          "revenue": 132.86640276,
+          "margin": 0.4884400319760714
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -11.673188449600001
+        },
+        {
+          "price": 10,
+          "margin": -5.3545942248000005
+        },
+        {
+          "price": 20,
+          "margin": -2.1952971124
+        },
+        {
+          "price": 50,
+          "margin": -0.2997188449600002
+        },
+        {
+          "price": 100,
+          "margin": 0.33214057751999987
+        }
+      ]
+    },
+    {
+      "persona": "F64",
+      "cost": 115.819141324,
+      "byMultiple": [
+        {
+          "multiple": 1.5,
+          "revenue": 132.86640276,
+          "margin": 0.09230377794447321
+        },
+        {
+          "multiple": 2,
+          "revenue": 177.15520368,
+          "margin": 0.310227833458355
+        },
+        {
+          "multiple": 3,
+          "revenue": 265.73280552,
+          "margin": 0.5281518889722366
+        }
+      ],
+      "byFlatPrice": [
+        {
+          "price": 5,
+          "margin": -22.199828264799997
+        },
+        {
+          "price": 10,
+          "margin": -10.6179141324
+        },
+        {
+          "price": 20,
+          "margin": -4.8269570662
+        },
+        {
+          "price": 50,
+          "margin": -1.35238282648
+        },
+        {
+          "price": 100,
+          "margin": -0.19419141324000008
+        }
+      ]
+    }
+  ],
+  "budgets": [
+    {
+      "machine": "e2-standard-4",
+      "gib": 16,
+      "hours": [
+        {
+          "budget": 5,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 0
+            },
+            {
+              "margin": 0.3,
+              "hours": 0
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 10,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 15.050958711558174
+            },
+            {
+              "margin": 0.3,
+              "hours": 0.6710618533815688
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 20,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 61.25836061583231
+            },
+            {
+              "margin": 0.3,
+              "hours": 32.4985668994791
+            },
+            {
+              "margin": 0.5,
+              "hours": 13.325371088576977
+            }
+          ]
+        },
+        {
+          "budget": 50,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 199.88056632865468
+            },
+            {
+              "margin": 0.3,
+              "hours": 127.9810820377717
+            },
+            {
+              "margin": 0.5,
+              "hours": 80.04809251051638
+            }
+          ]
+        },
+        {
+          "budget": 100,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 430.91757585002534
+            },
+            {
+              "margin": 0.3,
+              "hours": 287.1186072682593
+            },
+            {
+              "margin": 0.5,
+              "hours": 191.25262821374872
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "machine": "e2-highmem-4",
+      "gib": 32,
+      "hours": [
+        {
+          "budget": 5,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 0
+            },
+            {
+              "margin": 0.3,
+              "hours": 0
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 10,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 11.441776008505103
+            },
+            {
+              "margin": 0.3,
+              "hours": 0.5101428793600956
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 20,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 46.56875713015771
+            },
+            {
+              "margin": 0.3,
+              "hours": 24.705490871867692
+            },
+            {
+              "margin": 0.5,
+              "hours": 10.1299800330077
+            }
+          ]
+        },
+        {
+          "budget": 50,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 151.9497004951155
+            },
+            {
+              "margin": 0.3,
+              "hours": 97.29153484939049
+            },
+            {
+              "margin": 0.5,
+              "hours": 60.8527577522405
+            }
+          ]
+        },
+        {
+          "budget": 100,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 327.5846061033785
+            },
+            {
+              "margin": 0.3,
+              "hours": 218.26827481192848
+            },
+            {
+              "margin": 0.5,
+              "hours": 145.39072061762852
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "machine": "e2-highmem-8",
+      "gib": 64,
+      "hours": [
+        {
+          "budget": 5,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 0
+            },
+            {
+              "margin": 0.3,
+              "hours": 0
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 10,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 5.931625659865019
+            },
+            {
+              "margin": 0.3,
+              "hours": 0.2644673861086291
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 20,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 24.14209424620221
+            },
+            {
+              "margin": 0.3,
+              "hours": 12.80777769868943
+            },
+            {
+              "margin": 0.5,
+              "hours": 5.2515666670142505
+            }
+          ]
+        },
+        {
+          "budget": 50,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 78.77350000521376
+            },
+            {
+              "margin": 0.3,
+              "hours": 50.43770863643183
+            },
+            {
+              "margin": 0.5,
+              "hours": 31.547181057243883
+            }
+          ]
+        },
+        {
+          "budget": 100,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 169.8258429368997
+            },
+            {
+              "margin": 0.3,
+              "hours": 113.15426019933584
+            },
+            {
+              "margin": 0.5,
+              "hours": 75.37320504095993
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "machine": "c4d-standard-8",
+      "gib": 31,
+      "hours": [
+        {
+          "budget": 5,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 0
+            },
+            {
+              "margin": 0.3,
+              "hours": 0
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 10,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 5.67356069223531
+            },
+            {
+              "margin": 0.3,
+              "hours": 0.2529613047493428
+            },
+            {
+              "margin": 0.5,
+              "hours": 0
+            }
+          ]
+        },
+        {
+          "budget": 20,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 23.09175339069021
+            },
+            {
+              "margin": 0.3,
+              "hours": 12.250554615718276
+            },
+            {
+              "margin": 0.5,
+              "hours": 5.0230887657369925
+            }
+          ]
+        },
+        {
+          "budget": 50,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 75.3463314860549
+            },
+            {
+              "margin": 0.3,
+              "hours": 48.24333454862507
+            },
+            {
+              "margin": 0.5,
+              "hours": 30.174669923671868
+            }
+          ]
+        },
+        {
+          "budget": 100,
+          "byMargin": [
+            {
+              "margin": 0,
+              "hours": 162.4372949783294
+            },
+            {
+              "margin": 0.3,
+              "hours": 108.23130110346973
+            },
+            {
+              "margin": 0.5,
+              "hours": 72.09397185356332
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "competitors": [
+    {
+      "persona": "A",
+      "upwindCost": 14.6601130032,
+      "elsewhere": {
+        "codespaces": 13.918625,
+        "dockerCloud": 16.206750000000003,
+        "cloudWorkstations": 17.263928330749998,
+        "daytona": 11.2260684375,
+        "e2b": 11.2260684375,
+        "vercelSandboxTokyo": 14.6236978125,
+        "cloudflareContainers": 4.2455896875,
+        "hetznerSingapore": 127.99
+      }
+    },
+    {
+      "persona": "B",
+      "upwindCost": 47.99962386239999,
+      "elsewhere": {
+        "codespaces": 72.29599999999999,
+        "dockerCloud": 107.016,
+        "cloudWorkstations": 77.576098184,
+        "daytona": 74.12769,
+        "e2b": 74.12769,
+        "vercelSandboxTokyo": 96.56282999999999,
+        "cloudflareContainers": 28.03437,
+        "hetznerSingapore": 127.99
+      }
+    },
+    {
+      "persona": "C",
+      "upwindCost": 50.12711477700001,
+      "elsewhere": {
+        "codespaces": 107.7335,
+        "dockerCloud": 162.14100000000002,
+        "cloudWorkstations": 114.18809930900001,
+        "daytona": 88.52029987499999,
+        "e2b": 88.52029987499999,
+        "vercelSandboxTokyo": null,
+        "cloudflareContainers": null,
+        "hetznerSingapore": 205.99
+      }
+    },
+    {
+      "persona": "D",
+      "upwindCost": 161.6454386216,
+      "elsewhere": {
+        "codespaces": 278.68399999999997,
+        "dockerCloud": null,
+        "cloudWorkstations": 290.804392736,
+        "daytona": 245.842506,
+        "e2b": null,
+        "vercelSandboxTokyo": null,
+        "cloudflareContainers": null,
+        "hetznerSingapore": 401.99
+      }
+    },
+    {
+      "persona": "E",
+      "upwindCost": 192.370246656,
+      "elsewhere": {
+        "codespaces": 278.08375,
+        "dockerCloud": 405.3525000000001,
+        "cloudWorkstations": 301.72024827250004,
+        "daytona": 280.778990625,
+        "e2b": 280.778990625,
+        "vercelSandboxTokyo": 365.758246875,
+        "cloudflareContainers": 106.187878125,
+        "hetznerSingapore": 639.9499999999999
+      }
+    },
+    {
+      "persona": "F",
+      "upwindCost": 63.185942248,
+      "elsewhere": {
+        "codespaces": 141.09199999999998,
+        "dockerCloud": 214.032,
+        "cloudWorkstations": 148.652196368,
+        "daytona": 131.090778,
+        "e2b": 131.090778,
+        "vercelSandboxTokyo": null,
+        "cloudflareContainers": null,
+        "hetznerSingapore": 205.99
+      }
+    },
+    {
+      "persona": "F64",
+      "upwindCost": 115.819141324,
+      "elsewhere": {
+        "codespaces": 278.68399999999997,
+        "dockerCloud": null,
+        "cloudWorkstations": 290.804392736,
+        "daytona": 216.53540999999996,
+        "e2b": null,
+        "vercelSandboxTokyo": null,
+        "cloudflareContainers": null,
+        "hetznerSingapore": 401.99
+      }
+    }
+  ],
+  "atCodespacesPrice": [
+    {
+      "persona": "A",
+      "revenue": 13.918625,
+      "marginE2": -0.08927307856918336,
+      "marginC4d": -0.2456272645740871
+    },
+    {
+      "persona": "B",
+      "revenue": 72.29599999999999,
+      "marginE2": 0.3000680554608831,
+      "marginC4d": 0.1013010206893881
+    },
+    {
+      "persona": "C",
+      "revenue": 107.7335,
+      "marginE2": 0.4987119069091786,
+      "marginC4d": 0.37210069011704217
+    },
+    {
+      "persona": "D",
+      "revenue": 278.68399999999997,
+      "marginE2": 0.38396871502633806,
+      "marginC4d": 0.17044123804829114
+    },
+    {
+      "persona": "E",
+      "revenue": 278.08375,
+      "marginE2": 0.27222909768729747,
+      "marginC4d": 0.07649469780246067
+    },
+    {
+      "persona": "F",
+      "revenue": 141.09199999999998,
+      "marginE2": 0.5161649544410737,
+      "marginC4d": 0.38854857340763455
+    },
+    {
+      "persona": "F64",
+      "revenue": 278.68399999999997,
+      "marginE2": 0.5484069220909704,
+      "marginC4d": 0.4155520621555237
+    }
+  ],
+  "memorySensitivity": [
+    {
+      "gibPerWorktree": 2,
+      "devServersGib": 10,
+      "machine": "e2-standard-4",
+      "runHours": 144.76875,
+      "compute": 25.614143404500002,
+      "spare": 2.5614143404500003,
+      "disk": 6.5,
+      "suspended": 2.1260749035,
+      "network": 1.737225,
+      "orchestration": 0.2895375,
+      "total": 38.82839514845
+    },
+    {
+      "gibPerWorktree": 4,
+      "devServersGib": 20,
+      "machine": "e2-highmem-4",
+      "runHours": 144.76875,
+      "compute": 34.275043897500005,
+      "spare": 3.4275043897500006,
+      "disk": 6.5,
+      "suspended": 3.8978039897500008,
+      "network": 1.737225,
+      "orchestration": 0.2895375,
+      "total": 50.12711477700001
+    },
+    {
+      "gibPerWorktree": 8,
+      "devServersGib": 40,
+      "machine": "e2-highmem-8",
+      "runHours": 144.76875,
+      "compute": 67.82624404500001,
+      "spare": 6.782624404500002,
+      "disk": 6.5,
+      "suspended": 7.441262162250001,
+      "network": 1.737225,
+      "orchestration": 0.2895375,
+      "total": 90.57689311175
+    },
+    {
+      "gibPerWorktree": 16,
+      "devServersGib": 80,
+      "machine": "e2-highmem-16",
+      "runHours": 144.76875,
+      "compute": 134.92864434,
+      "spare": 13.492864434000001,
+      "disk": 6.5,
+      "suspended": 14.52817850725,
+      "network": 1.737225,
+      "orchestration": 0.2895375,
+      "total": 171.47644978125
+    }
+  ],
+  "laptops": [
+    {
+      "laptop": "MacBook Air 13-inch M5, 32 GB",
+      "perMonth": 47.19444444444444,
+      "machine": "e2-highmem-4",
+      "breakEvenAtCost": 171.97078413349405,
+      "breakEvenAtTwiceCost": 85.98539206674702
+    },
+    {
+      "laptop": "MacBook Pro 14-inch M5 Pro, 48 GB",
+      "perMonth": 86.08333333333333,
+      "machine": "e2-highmem-8",
+      "breakEvenAtCost": 162.6159582441763,
+      "breakEvenAtTwiceCost": 81.30797912208816
+    },
+    {
+      "laptop": "MacBook Pro 16-inch M5 Pro, 64 GB",
+      "perMonth": 108.30555555555556,
+      "machine": "e2-highmem-8",
+      "breakEvenAtCost": 204.59490842014955,
+      "breakEvenAtTwiceCost": 102.29745421007478
+    }
+  ],
+  "builds": [
+    {
+      "build": "8 GiB build, 5 min",
+      "machine": "e2-standard-8",
+      "onDemand": 0.04308949320000001,
+      "spotN4dHighmem8": 0.015405866666666667,
+      "githubActions16Core": 0.21000000000000002
+    },
+    {
+      "build": "30 GiB build, 15 min",
+      "machine": "e2-highmem-8",
+      "onDemand": 0.14557560600000002,
+      "spotN4dHighmem8": 0.0391072,
+      "githubActions16Core": 0.63
+    }
+  ]
+}

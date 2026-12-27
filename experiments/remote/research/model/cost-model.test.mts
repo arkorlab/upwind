@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  assumptions,
+  competitorCosts,
+  grossMargin,
+  hoursForBudget,
+  machineFor,
+  monthlyCost,
+  POLICIES,
+  prices,
+  runHours,
+  runningHour,
+} from './cost-model.mts';
+
+const byId = (id: string) => {
+  const found = assumptions.personas.find((one) => one.id === id);
+  assert.ok(found);
+  return found;
+};
+
+test('a machine has room for every worktree', () => {
+  for (const persona of assumptions.personas) {
+    for (const family of ['e2', 'c4d']) {
+      const machine = machineFor(persona, family);
+      assert.ok(machine.gib >= persona.worktrees * persona.gibPerWorktree + assumptions.osGib);
+    }
+  }
+});
+
+test('a need no machine meets is an error, not a smaller machine', () => {
+  assert.throws(() => machineFor({ ...byId('A'), gibPerWorktree: 500 }, 'e2'), /no e2 machine/);
+});
+
+test('the parts add up to the total', () => {
+  for (const persona of assumptions.personas) {
+    for (const policy of POLICIES) {
+      const cost = monthlyCost(persona, policy);
+      const { compute, spare, disk, suspended, network, orchestration } = cost;
+      const sum = compute + spare + disk + suspended + network + orchestration;
+      assert.ok(Math.abs(sum - cost.total) < 1e-9);
+    }
+  }
+});
+
+test('one hour a day by hand', () => {
+  const a = byId('A');
+  // 21 days × (1 h + 1.375 stops × (0.25 + 0.025) h)
+  assert.ok(Math.abs(runHours(a, 'auto-suspend') - 28.940625) < 1e-9);
+  const cost = monthlyCost(a, 'auto-suspend');
+  assert.equal(cost.machine, 'e2-standard-4');
+  assert.ok(Math.abs(cost.compute - 28.940625 * (0.17193144 + 0.005)) < 1e-9);
+  assert.ok(Math.abs(cost.disk - 6.5) < 1e-9);
+});
+
+test('no policy runs for more hours than the month has', () => {
+  for (const persona of assumptions.personas) {
+    for (const policy of POLICIES) {
+      assert.ok(runHours(persona, policy) <= assumptions.hoursPerMonth);
+    }
+  }
+});
+
+test('a budget spent on the hours it buys leaves the margin it was given', () => {
+  const machine = machineFor(byId('B'), 'e2');
+  const hours = hoursForBudget(50, machine, 0.3);
+  const disk = assumptions.diskGib * prices.gcp.balancedDiskGibMonth;
+  assert.ok(Math.abs(grossMargin(50, hours * runningHour(machine) + disk) - 0.3) < 1e-9);
+});
+
+test('a budget below the price of the disk buys nothing', () => {
+  assert.equal(hoursForBudget(5, machineFor(byId('A'), 'e2'), 0), 0);
+});
+
+test('an offer that is too small has no price', () => {
+  assert.equal(competitorCosts(byId('F64'))['cloudflareContainers'], null);
+  assert.equal(competitorCosts(byId('F64'))['dockerCloud'], null);
+});

@@ -1,0 +1,138 @@
+{
+  "retrieved": "2026-12-27",
+  "currency": "USD, before tax, credits and discounts",
+  "gcp": {
+    "region": "asia-northeast1 (Tokyo)",
+    "sources": [
+      "https://cloud.google.com/products/compute/pricing/general-purpose",
+      "https://cloud.google.com/compute/disks-image-pricing",
+      "https://cloud.google.com/vpc/network-pricing",
+      "https://cloud.google.com/spot-vms/pricing"
+    ],
+    "machines": [
+      { "name": "e2-standard-2", "family": "e2", "vcpu": 2, "gib": 8, "hour": 0.08596572 },
+      { "name": "e2-standard-4", "family": "e2", "vcpu": 4, "gib": 16, "hour": 0.17193144 },
+      { "name": "e2-highmem-4", "family": "e2", "vcpu": 4, "gib": 32, "hour": 0.2317572 },
+      { "name": "e2-standard-8", "family": "e2", "vcpu": 8, "gib": 32, "hour": 0.34386288 },
+      { "name": "e2-highmem-8", "family": "e2", "vcpu": 8, "gib": 64, "hour": 0.4635144 },
+      { "name": "e2-standard-16", "family": "e2", "vcpu": 16, "gib": 64, "hour": 0.68772576 },
+      { "name": "e2-highmem-16", "family": "e2", "vcpu": 16, "gib": 128, "hour": 0.9270288 },
+      { "name": "c4d-standard-2", "family": "c4d", "vcpu": 2, "gib": 7, "hour": 0.117735947 },
+      { "name": "c4d-standard-4", "family": "c4d", "vcpu": 4, "gib": 15, "hour": 0.240291944 },
+      { "name": "c4d-highmem-4", "family": "c4d", "vcpu": 4, "gib": 31, "hour": 0.317412737 },
+      { "name": "c4d-standard-8", "family": "c4d", "vcpu": 8, "gib": 31, "hour": 0.485403937 },
+      { "name": "c4d-highmem-8", "family": "c4d", "vcpu": 8, "gib": 63, "hour": 0.639645525 },
+      { "name": "c4d-standard-16", "family": "c4d", "vcpu": 16, "gib": 62, "hour": 0.970807875 },
+      { "name": "c4d-highmem-16", "family": "c4d", "vcpu": 16, "gib": 126, "hour": 1.279291049 }
+    ],
+    "spotHour": {
+      "e2-highmem-8": 0.278112,
+      "n4d-highmem-8": 0.142208,
+      "c4d-highmem-8": 0.275706851
+    },
+    "flexCommitOneYearFactor": 0.72,
+    "balancedDiskGibMonth": 0.13,
+    "snapshotGibMonth": 0.064,
+    "suspendedMemoryGibHour": 0.00030274,
+    "externalIpv4Hour": 0.005,
+    "egressGib": 0.12
+  },
+  "competitors": {
+    "codespaces": {
+      "source": "https://docs.github.com/en/billing/concepts/product-billing/github-codespaces",
+      "retrieved": "2026-11-10",
+      "note": "4-core has 16 GB and 8-core has 32 GB in the REST examples; 16-core at 64 GB is an extrapolation",
+      "sizes": [
+        { "name": "4-core", "vcpu": 4, "gib": 16, "hour": 0.36 },
+        { "name": "8-core", "vcpu": 8, "gib": 32, "hour": 0.72 },
+        { "name": "16-core", "vcpu": 16, "gib": 64, "hour": 1.44 }
+      ],
+      "storageGibMonth": 0.07
+    },
+    "dockerCloud": {
+      "source": "https://www.docker.com/pricing/",
+      "retrieved": "2026-12-27",
+      "note": "Published for Docker cloud sandboxes. Assumed to apply to Offload, whose price is only shown in its console",
+      "sizes": [
+        { "name": "Medium", "vcpu": 4, "gib": 8, "hour": 0.28 },
+        { "name": "Large", "vcpu": 8, "gib": 16, "hour": 0.56 },
+        { "name": "XL", "vcpu": 16, "gib": 32, "hour": 1.12 }
+      ],
+      "storageGibMonth": 0
+    },
+    "cloudWorkstations": {
+      "source": "https://cloud.google.com/workstations/pricing",
+      "retrieved": "2026-12-27",
+      "note": "Tokyo, E2. The control-plane charge for a workstation cluster is not included",
+      "sizes": [
+        { "name": "e2-standard-4", "vcpu": 4, "gib": 16, "hour": 0.37193144 },
+        { "name": "e2-standard-8", "vcpu": 8, "gib": 32, "hour": 0.74386288 },
+        { "name": "e2-standard-16", "vcpu": 16, "gib": 64, "hour": 1.48772576 }
+      ],
+      "storageGibMonth": 0.13
+    }
+  },
+  "metered": {
+    "daytona": {
+      "source": "https://www.daytona.io/pricing",
+      "retrieved": "2026-12-26",
+      "vcpuHour": 0.0504,
+      "gibHour": 0.0162,
+      "activeCpuOnly": false,
+      "maxGib": null
+    },
+    "e2b": {
+      "source": "https://e2b.dev/pricing",
+      "retrieved": "2026-12-26",
+      "note": "More than 8 GiB is on request, on the USD 150 per month plan, which is not included here",
+      "vcpuHour": 0.0504,
+      "gibHour": 0.0162,
+      "activeCpuOnly": false,
+      "maxGib": 32
+    },
+    "vercelSandboxTokyo": {
+      "source": "https://vercel.com/docs/sandbox/pricing",
+      "retrieved": "2026-12-26",
+      "note": "Pro stops at 8 vCPU and 16 GB; Enterprise at 64 GB",
+      "vcpuHour": 0.202,
+      "gibHour": 0.0334,
+      "activeCpuOnly": true,
+      "maxGib": 16
+    },
+    "cloudflareContainers": {
+      "source": "https://developers.cloudflare.com/containers/pricing/",
+      "retrieved": "2026-12-27",
+      "note": "Default maximum per instance is 8 vCPU and 24 GiB",
+      "vcpuHour": 0.072,
+      "gibHour": 0.009,
+      "activeCpuOnly": true,
+      "maxGib": 24
+    }
+  },
+  "hetznerSingapore": {
+    "source": "https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/",
+    "effective": "2026-06-15",
+    "note": "Billed until deleted, up to the monthly cap. RAM sizes are Hetzner's CCX line as generally known; the price page does not state them",
+    "machines": [
+      { "name": "CCX23", "vcpu": 4, "gib": 16, "hour": 0.2051, "monthCap": 127.99 },
+      { "name": "CCX33", "vcpu": 8, "gib": 32, "hour": 0.3301, "monthCap": 205.99 },
+      { "name": "CCX43", "vcpu": 16, "gib": 64, "hour": 0.6442, "monthCap": 401.99 }
+    ]
+  },
+  "githubActionsLinuxMinute": {
+    "source": "https://docs.github.com/en/billing/reference/actions-runner-pricing",
+    "retrieved": "2026-12-25",
+    "8-core": 0.022,
+    "16-core": 0.042
+  },
+  "laptops": {
+    "source": "https://basicappleguy.com/basicappleblog/rammaggedon",
+    "note": "Secondary source, US prices as of July 2026; a whole machine, not the price of its memory",
+    "machines": [
+      { "name": "MacBook Air 13-inch M5, 32 GB", "gib": 32, "price": 1699 },
+      { "name": "MacBook Pro 14-inch M5 Pro, 48 GB", "gib": 48, "price": 3099 },
+      { "name": "MacBook Pro 16-inch M5 Pro, 64 GB", "gib": 64, "price": 3899 }
+    ]
+  },
+  "paymentFee": { "source": "https://stripe.com/en-jp/pricing", "rate": 0.036 }
+}
