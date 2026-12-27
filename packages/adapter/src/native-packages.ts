@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { Node } from '@oxc-project/types';
-import type { OutputAsset, OutputChunk, Plugin, PluginContext } from 'rolldown';
+import type { OutputChunk, Plugin, PluginContext } from 'rolldown';
 
 import { parseChunk } from './chunk-ast.ts';
+import { type CompiledFile, syntaxOf } from './compiled-files.ts';
 import { packageOf, packageRootOf } from './dependencies.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { required, stringOf, walk } from './native-ast.ts';
@@ -83,14 +84,9 @@ interface BundledModules {
 const APPLICATION = '';
 
 function bundledModules(
-  output: Readonly<Record<string, OutputAsset | OutputChunk>>,
+  rendered: ReadonlyMap<string, string>,
   context: Pick<PluginContext, 'getModuleInfo'>,
 ): BundledModules {
-  const rendered = new Map<string, string>();
-  for (const item of Object.values(output)) {
-    if (item.type !== 'chunk') continue;
-    for (const [file, { code }] of Object.entries(item.modules)) rendered.set(file, code ?? '');
-  }
   return {
     rendered,
     codeOf: (file) => context.getModuleInfo(file)?.code ?? '',
@@ -466,37 +462,59 @@ export function nativeRefusal(kind: string, packages: readonly NativePackage[]):
   ].join('\n');
 }
 
-/** Finds the addons in a Worker's bundle: `plugins` go into it first, and `use` says what is in it. */
+/** What finds the addons in a Worker's bundle. */
+export interface NativeAddons {
+  /**
+   * What goes first into the bundle, to find the loads in each module and stand in for them, and as
+   * much into each that compiles files of it apart (`compiled-files.ts`).
+   */
+  readonly plugins: readonly Plugin[];
+  /**
+   * What goes into the bundle itself, to read it once it is made. A chunk lists a file compiled apart
+   * by what stands in for it: `apart` answers those a chunk has, as they were compiled.
+   */
+  reading(apart?: (chunk: OutputChunk) => readonly CompiledFile[]): Plugin;
+  /** What the bundle has, once it is made; the last one, where it is made more than once. */
+  use(): NativeUse;
+}
+
 export function nativeAddons(
   traces: readonly NativeAddonEntryTrace[],
   projectDir: string,
-): {
-  readonly plugins: readonly Plugin[];
-  /** What the bundle has, once it is made; the last one, where it is made more than once. */
-  use(): NativeUse;
-} {
+): NativeAddons {
   const analysis = nativeLoadsPlugin(traces, { projectDir });
   let found: NativeUse = { packages: [], sites: new Map() };
   return {
-    plugins: [
-      analysis.plugin,
-      nativeStubsPlugin(),
-      {
+    plugins: [analysis.plugin, nativeStubsPlugin()],
+    reading: (apart = () => []) => {
+      return {
         name: 'upwind-native-packages',
         async generateBundle(_options, output) {
-          // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
-          const modules = bundledModules(output, this);
+          const rendered = new Map<string, string>();
           const sites = new Map<string, readonly NativeSite[]>();
-          for (const item of Object.values(output)) {
-            if (item.type === 'chunk') sites.set(item.fileName, await analysis.sites(item));
+          for (const chunk of Object.values(output)) {
+            if (chunk.type !== 'chunk') continue;
+            for (const [file, { code }] of Object.entries(chunk.modules)) {
+              rendered.set(file, code ?? '');
+            }
+            const kept = [...(await analysis.sites(chunk.code))];
+            // One at a time, each to be let go: there may be thousands, and their syntax trees
+            // together are more than Node.js's heap holds.
+            for (const compiled of apart(chunk)) {
+              rendered.set(compiled.file, compiled.code);
+              kept.push(...(await analysis.sites(compiled.code, () => syntaxOf(compiled))));
+            }
+            sites.set(chunk.fileName, kept);
           }
+          // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
+          const modules = bundledModules(rendered, this);
           // Of the loads the chunks kept, not of all that were found: one behind a condition the
           // build decides is gone from them, and with it any reason to say that its module fails.
           const kept = [...sites.values()].flat();
           found = { packages: nativePackagesIn({ modules, sites: kept, traces }), sites };
         },
-      },
-    ],
+      };
+    },
     use: () => found,
   };
 }

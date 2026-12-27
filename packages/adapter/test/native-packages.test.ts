@@ -66,7 +66,7 @@ async function nativeUseOf(
   );
   const traces: NativeAddonEntryTrace[] = routes.map((id) => ({ id, assets }));
   const addons = nativeAddons(traces, project.root);
-  const { chunk, file } = await project.chunk(APPLICATION, addons.plugins);
+  const { chunk, file } = await project.chunk(APPLICATION, [...addons.plugins, addons.reading()]);
   const use = addons.use();
   await appendFile(path.join(project.root, file), nativeStandIns(use, chunk.fileName));
   return { use, answer: answerOf(project.load(file)) };

@@ -7,16 +7,9 @@ import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'ro
 import { buildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import {
-  bundled,
-  type BundleTrace,
-  type CompiledWasmModule,
-  compiledIn,
-  type Importers,
-  noteImporter,
-} from './dependencies.ts';
+import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
-import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
@@ -26,6 +19,7 @@ import { packagesNamed } from './package-files.ts';
 import { packagePathsPlugin, packagePlaces } from './package-paths.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { pdfjsPlugin } from './pdfjs.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
 import type { WasmCollector } from './wasm.ts';
@@ -225,6 +219,8 @@ export interface LinkedExternals {
   readonly trace: BundleTrace;
   /** The packages its code has a path into (`package-files.ts`). */
   readonly named: ReadonlySet<string>;
+  /** Whether one of them names a declaration file (`namesDeclaration`). */
+  readonly namesDeclarations: boolean;
   /** The native addons the packages need. */
   readonly native: NativeUse;
 }
@@ -258,7 +254,7 @@ export async function bundleLinkedExternals(input: {
   const externals: Importers = new Map();
   const unresolved: Importers = new Map();
   const paths = buildPaths(input.projectDir, input.distDir);
-  const embedded: CompiledWasmModule[] = [];
+  const embedded: EmbeddedWasm[] = [];
   const addons = nativeAddons(input.traces ?? [], input.projectDir);
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
@@ -269,6 +265,7 @@ export async function bundleLinkedExternals(input: {
     platform: 'node',
     plugins: [
       ...addons.plugins,
+      addons.reading(),
       globalObjectPlugin(),
       // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
@@ -276,7 +273,7 @@ export async function bundleLinkedExternals(input: {
       mcpServerPlugin(),
       // What `got` 12 to 15 loads (`http2-wrapper.ts`).
       http2WrapperPlugin(),
-      embeddedWasmPlugin(input.wasm, (module) => {
+      embeddedWasmPlugin((module) => {
         embedded.push(module);
       }),
       packagePathsPlugin(packagePlaces(paths, input.files)),
@@ -343,9 +340,10 @@ export async function bundleLinkedExternals(input: {
       patches: [],
       stubs: [],
       wasmModules: [],
-      ...compiledIn(embedded),
+      ...carried(input.wasm, embedded),
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
+    namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
   };
 }

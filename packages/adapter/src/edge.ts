@@ -7,23 +7,17 @@ import { type InputOptions, type OutputChunk, type Plugin, rolldown } from 'roll
 import { buildPaths, type BuildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
-import {
-  bundled,
-  type BundleTrace,
-  type CompiledWasmModule,
-  compiledIn,
-  type Importers,
-  noteImporter,
-} from './dependencies.ts';
+import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { EDGE_LOADER_GLOBALS } from './edge-loaders.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
-import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { strictModulesPlugin } from './strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { WasmCollector } from './wasm.ts';
@@ -345,7 +339,7 @@ export function assertEdgeHostOutput(output: readonly EdgeHostOutput[], sourceMa
 
 export async function bundleEdge(
   input: BundleEdgeInput,
-): Promise<{ outFile: string; trace: BundleTrace }> {
+): Promise<{ outFile: string; trace: BundleTrace; namesDeclarations: boolean }> {
   const entryFile = path.join(input.workDir, `${input.kind}-edge-entry.cjs`);
   const outFile = path.join(input.workDir, `${input.kind}-${EDGE_MODULE}`);
   await writeFile(
@@ -356,7 +350,7 @@ export async function bundleEdge(
     }),
   );
   const externals: Importers = new Map();
-  const embedded: CompiledWasmModule[] = [];
+  const embedded: EmbeddedWasm[] = [];
   await using bundle = await rolldown(
     edgeBundleOptions(
       input.projectDir,
@@ -366,7 +360,7 @@ export async function bundleEdge(
       },
       {
         ...(input.wasm !== undefined && {
-          embeddedWasm: embeddedWasmPlugin(input.wasm, (module) => {
+          embeddedWasm: embeddedWasmPlugin((module) => {
             embedded.push(module);
           }),
         }),
@@ -417,9 +411,10 @@ export async function bundleEdge(
       wasmModules: input.entries.flatMap((entry) =>
         entry.wasm.map((asset) => `${asset.filePath} -> ${asset.global}`),
       ),
-      ...compiledIn(embedded),
+      ...(input.wasm !== undefined && carried(input.wasm, embedded)),
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
+    namesDeclarations: namesDeclaration(chunk.code),
   };
 }

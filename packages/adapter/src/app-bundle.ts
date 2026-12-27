@@ -3,8 +3,8 @@ import type { InputOptions, Plugin as RolldownPlugin } from 'rolldown';
 import { buildPaths } from './build-paths.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import { type CompiledWasmModule, type Importers, noteImporter } from './dependencies.ts';
-import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { type Importers, noteImporter } from './dependencies.ts';
+import { type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { http2WrapperPlugin } from './http2-wrapper.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { linkedImportsPlugin } from './linked-externals.ts';
@@ -73,7 +73,7 @@ export interface AppBundleSinks {
   /** `.wasm` files the bundler resolved itself, as `<file> -> <global>`. */
   readonly wasm: string[];
   /** The WebAssembly taken out of the code (`embedded-wasm.ts`). */
-  readonly embedded: CompiledWasmModule[];
+  readonly embedded: EmbeddedWasm[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
   readonly linked: Set<string>;
 }
@@ -116,8 +116,8 @@ export function appBundlePlugins(
     // the tail of every file the bundle loads for a comment nothing would use.
     ...(context.sourceMaps === true ? [sourceMapsPlugin(context.keptMaps)] : []),
     // Before the plugins that read a module's code, none of which has a use for megabytes of base64.
-    embeddedWasmPlugin(context.wasm, (module) => {
-      sinks.embedded.push(module);
+    embeddedWasmPlugin((embedded) => {
+      sinks.embedded.push(embedded);
     }),
     packagePathsPlugin(packagePlaces(paths, context.files ?? [])),
     bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir),

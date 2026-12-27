@@ -257,14 +257,20 @@ interface Finding {
 
 const LOADED_BY_NAME = 'modules loaded by a name worked out at run time';
 
+/** Whether a bundle's source still matches; one too long to be read is taken at its record's word. */
+function survives(pattern: RegExp, source: string | undefined): boolean {
+  return source === undefined || pattern.test(source);
+}
+
 /** The code of `FORBIDDEN_IN_APP` that a bundle has. */
-function forbiddenCodeIn(source: string, bundle: BundleDependencies): Finding[] {
+function forbiddenCodeIn(source: () => string | undefined, bundle: BundleDependencies): Finding[] {
   return FORBIDDEN_IN_APP.flatMap(({ pattern, what, runsWithout }) => {
     // The require of a module left to the Function's own resolver may be written outside every module.
     const asked = bundle.externals.filter((specifier) => pattern.test(`require("${specifier}")`));
     const files = bundle.forbidden?.[String(pattern)] ?? [];
     // What else matches is text: a page that says `runInNewContext`, in prose or in an example.
-    if (!pattern.test(source) || (files.length === 0 && asked.length === 0)) return [];
+    if (files.length === 0 && asked.length === 0) return [];
+    if (!survives(pattern, source())) return [];
     const at = [...files, ...asked.flatMap((specifier) => bundle.importedBy?.[specifier] ?? [])];
     return [
       {
@@ -322,9 +328,13 @@ function loadsIn(bundle: BundleDependencies, mode: AuditMode, output: string): F
   });
 }
 
-/** What would fail in one of a Function's bundles: the source as rendered, and its record. */
+/**
+ * What would fail in one of a Function's bundles: the source as rendered, and its record. The source
+ * is asked for only where the record has something to look for in it, which most have not: it is as
+ * long as the application, and is not what the bundle is weighed or uploaded by.
+ */
 export function findingsIn(
-  source: string,
+  source: () => string | undefined,
   bundle: BundleDependencies,
   target: { readonly output: string; readonly mode: AuditMode; readonly linked?: boolean },
 ): Finding[] {

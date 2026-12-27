@@ -24,7 +24,9 @@ import {
   bundleDependencies,
   type FunctionDependencies,
   functionDependencies,
+  type FunctionSources,
   type FunctionWeight,
+  MAX_FUNCTION_BYTES,
   outputNameOf,
   type CompiledWasmModule,
 } from './dependencies.ts';
@@ -427,9 +429,12 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   ];
   await addFunctionData(input, loaded, code);
   const { modules, leftOut } = await modulesWithRoom(input, loaded, code);
+  const bytes = uncompressedBytes(modules);
+  // One past the limit is refused below for what it weighs uncompressed, and compressing it is the
+  // longest thing left to do.
   const size: FunctionWeight =
-    input.deferSizeAudit === true
-      ? { bytes: uncompressedBytes(modules) }
+    input.deferSizeAudit === true || bytes > MAX_FUNCTION_BYTES
+      ? { bytes }
       : await functionSize(input.outDir, modules);
   const recorded: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
@@ -441,10 +446,16 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     }),
   };
   auditWasmLoader(name, input.patch, app.trace.patches);
-  const sources = {
-    app: sourceOf(input.blobStore, app),
-    ...(edge !== undefined && { edge: sourceOf(input.blobStore, edge) }),
-    ...(linked !== undefined && { linked: sourceOf(input.blobStore, linked) }),
+  const sources: FunctionSources = {
+    get app() {
+      return sourceOf(input.blobStore, app);
+    },
+    get edge() {
+      return edge && sourceOf(input.blobStore, edge);
+    },
+    get linked() {
+      return linked && sourceOf(input.blobStore, linked);
+    },
   };
   auditNativeAddons(input, code.native, { sources, dependencies: recorded });
   const warnings = functionWarnings({
@@ -454,7 +465,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     prerendered: input.prerendered,
     tooLarge: [...code.tooLarge, ...leftOut],
   });
-  auditFunctionSize(name, { modules, size }, input.deferSizeAudit === true);
+  auditFunctionSize(name, { modules, size, contents: recorded }, input.deferSizeAudit === true);
   auditModuleNames(name, modules, input.deferSizeAudit === true);
   return {
     spec: {

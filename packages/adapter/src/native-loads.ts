@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { Node } from '@oxc-project/types';
+import type { Node, Program } from '@oxc-project/types';
 import type { OutputChunk, Plugin } from 'rolldown';
 
 import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
+import { isStandIn } from './compiled-files.ts';
 import { AuditError } from './dependencies.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { identifier, nativeBindings, stringOf, walk } from './native-ast.ts';
@@ -190,8 +191,8 @@ export function nativeLoadsPlugin(
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
-  /** The loads a chunk kept. */
-  sites(chunk: OutputChunk): Promise<readonly NativeSite[]>;
+  /** The loads that `code` kept: a chunk's, or a file's compiled apart from one, by its own syntax. */
+  sites(code: string, syntax?: () => Program): Promise<readonly NativeSite[]>;
   /** The same for a Node.js target, which is refused where one of them cannot be told. */
   retained(chunk: OutputChunk): Promise<readonly NativeLoad[]>;
 } {
@@ -272,6 +273,8 @@ export function nativeLoadsPlugin(
       name: 'upwind-native-capabilities',
       async transform(source, importer) {
         if (!candidates || !/\.[cm]?[jt]sx?$/u.test(importer)) return null;
+        // What a file compiled apart still asks the bundle for was judged where the file asks for it.
+        if (isStandIn(source)) return null;
         // Asked of every module, one that is not analysed included: a marker it spelled itself
         // would stand in the chunk for a load of another's.
         if (holdsMarker(source)) throw new AuditError(RESERVED_MARKER);
@@ -320,11 +323,12 @@ export function nativeLoadsPlugin(
       },
     },
     // Markers are written by the transform above, which runs only when some trace offers a
-    // binary. Where none does, a marker in the chunk is one the application spelled itself, and
-    // the chunk says so in as many letters: Rolldown writes an identifier out decoded, however
-    // its source escaped it. A chunk without those letters has no marker to find, and is not
+    // binary. Where none does, a marker in the code is one the application spelled itself, and
+    // the code says so in as many letters: Rolldown writes an identifier out decoded, however
+    // its source escaped it. Code without those letters has no marker to find, and is not
     // parsed to learn it.
-    sites: async (chunk) => (holdsMarker(chunk.code) ? sitesIn(walk(parseChunk(chunk.code))) : []),
+    sites: async (code, syntax = () => parseChunk(code)) =>
+      holdsMarker(code) ? sitesIn(walk(syntax())) : [],
     async retained(chunk) {
       const marked = holdsMarker(chunk.code);
       if (!candidates && !marked) return [];

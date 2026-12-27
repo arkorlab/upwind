@@ -429,7 +429,7 @@ export async function buildWorkerClassFunctions(
       object.trace,
       upload,
     );
-    auditFunctionSize(kind, upload);
+    auditFunctionSize(kind, { ...upload, contents: record });
     const warnings = auditFunction(kind, { app: object.source }, record);
     dependencies[kind] = { ...record, ...(warnings.length > 0 && { warnings }) };
     if (object.map !== undefined) {
