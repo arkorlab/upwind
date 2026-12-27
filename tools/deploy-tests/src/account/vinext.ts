@@ -122,7 +122,7 @@ async function build(
       'vinext',
       'init',
       '--platform=cloudflare',
-      '--cdn-cache=data-cache',
+      '--cdn-cache=static-assets',
       '--data-cache=kv',
       // The Images binding reaches every image an account keeps, so no application is given it there.
       `--image-optimization=${images ? 'cloudflare-images' : 'none'}`,
