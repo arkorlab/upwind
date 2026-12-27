@@ -7,7 +7,7 @@
  * which CI runs, nothing is written; it fails where
  *
  * - a copy is not what the Skill is now;
- * - the Skill links to a documentation page that does not exist;
+ * - the Skill links to a documentation page that does not exist, or to none at this site's address;
  * - the Skill names a command or an option that the **published** `upwind`, the one installed here,
  *   does not take. What an agent reads at `/SKILL.md` has to work with the release npm gives it, so
  *   an instruction for a new command lands once a release has the command, not before.
@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const NAME = 'upwind';
 const SOURCE = path.join(ROOT, `../skills/${NAME}/SKILL.md`);
-const SITE_URL = 'https://www.stayingupwind.com';
+const SITE_URL = 'https://upwind.surf';
 
 /** The index of the Agent Skills discovery draft, v0.2.0: one entry a Skill, pinned by its digest. */
 function indexOf(skill) {
@@ -47,7 +47,7 @@ function indexOf(skill) {
   return `${JSON.stringify(index, null, 2)}\n`;
 }
 
-/** Every `upwind <command>` the Skill has as code, in a block or a line, with its options. */
+/** Every `upwind <command>` the Skill has as code, by its name or its path in `.bin`, with its options. */
 function commandsIn(skill) {
   const pieces = skill.split('```');
   const blocks = pieces.filter((_, index) => index % 2 === 1);
@@ -58,7 +58,7 @@ function commandsIn(skill) {
     .flatMap((text) => text.split('\n'))
     .flatMap((line) => {
       const words = line.trim().split(' ');
-      const at = words.findLastIndex((word) => word === NAME || word.startsWith(`${NAME}@`));
+      const at = words.findLastIndex((word) => /^(?:\S*\/\.bin\/)?upwind(?:@|$)/u.test(word));
       const command = words[at + 1] ?? '';
       // The name alone, `<command>` and `--help` name no command. Anything else is held to be one, so
       // that a misspelt command is reported and not passed over.
@@ -100,7 +100,13 @@ function publishedProblems(skill) {
 }
 
 function linkProblems(skill) {
-  return [...skill.matchAll(/https:\/\/www\.stayingupwind\.com\/docs\/([\w/-]+)\.md/gu)]
+  const links = [...skill.matchAll(/https:\/\/upwind\.surf\/docs\/([\w/-]+)\.md/gu)];
+  // The pattern names the site's host, as `SITE_URL` does. A Skill whose links name another one —
+  // the host the site had before, say — matches nowhere, and a check of no links would pass.
+  if (links.length === 0) {
+    return [`no link to ${SITE_URL}/docs/….md was found in the Skill, so no link was checked`];
+  }
+  return links
     .filter((match) => !existsSync(path.join(ROOT, `src/content/docs/${match[1]}.md`)))
     .map((match) => `${SITE_URL}/docs/${match[1]}.md is no page of the documentation`);
 }

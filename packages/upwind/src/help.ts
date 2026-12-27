@@ -31,7 +31,7 @@ import {
 const SHORTEST_MATCHED = 3;
 /** Up to this long, a word is one edit from the one meant; longer, two. */
 const SHORT_WORD = 4;
-const CLI_DOCS = 'https://www.stayingupwind.com/docs/reference/cli';
+const CLI_DOCS = 'https://upwind.surf/docs/reference/cli';
 const OTHER = 'Other options';
 
 /** What ends the options, which `--help-all` lists with the options every command takes. */

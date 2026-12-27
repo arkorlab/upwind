@@ -4,7 +4,7 @@ description: '`upwind deploy` で作成したデプロイを `upwind deployments
 sidebar: デプロイの管理とロールバック
 ---
 
-`upwind deploy` を実行するたびに、新しい**デプロイ**が作成されます。そのデプロイへの参照を固定したプロジェクトのエッジ Worker のバージョンと、デプロイ専用の Function が 1 組になります。古いデプロイは、以降のデプロイで整理されるまで、再びトラフィックを受け取れる状態で自分の Cloudflare アカウントに残ります。ここでは管理用の 3 コマンド（`upwind deployments`、`upwind rollback`、`upwind destroy`）と、どこまで戻れるかを決める `keep` の設定を説明します。
+**`upwind rollback` を使えば、ビルドし直さずに以前のデプロイへ戻せます。** `upwind deploy` を実行するたびに、新しい**デプロイ**が作成されます。プロジェクトのエッジ Worker のバージョンと、そのデプロイ専用の Function が 1 組になったものです。古いデプロイは、以降のデプロイで整理されるまで、再びトラフィックを受け取れる状態で自分の Cloudflare アカウントに残ります。ここでは管理用の 3 コマンド（`upwind deployments`、`upwind rollback`、`upwind destroy`）と、どこまで戻れるかを決める `keep` の設定を説明します。
 
 :badge[次のリリース]{tone="next"} `upwind deploy --static-assets` で作ったサイトには、この意味でのデプロイがなく、対象になるのは `upwind destroy` だけです。バージョンは Cloudflare のダッシュボードで管理します。[静的サイトを前のバージョンに戻す、削除する](/docs/deploy/cloudflare#roll-back-or-remove-a-static-site)を参照してください。
 

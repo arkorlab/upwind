@@ -2,7 +2,7 @@
 
 The code a deployment's Function is: it answers a request out of what `next build` produced, through
 the routing tables, the middleware and the prerenders the bundle carries. It holds the parts of serving a Next.js
-application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included. The opt-in [native Node target](../../README.md#run-on-native-nodejs) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
+application that are the same whoever hosts it. On Workers the deployment runtime requires `nodejs_compat`, and the adapter builds every Function — the application's and its middleware's — to run with `global_fetch_strictly_public` as well, so that a `fetch()` to a hostname of the zone it is served from goes out the front door and reaches whatever answers there, the application itself included. The opt-in [native Node.js target](https://upwind.surf/docs/deploy/node) selects its transport and bootstrap at build time and needs no Cloudflare runtime.
 
 You do not install this to use it. `@stayingupwind/adapter` resolves it to a path and bundles it into
 each Function it builds, which is why it is published as TypeScript sources with no build step of its
@@ -12,7 +12,7 @@ own, and why it must stay a package on disk rather than be inlined into the adap
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                           |
 | `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
-| `./database-pools`                                         | What the adapter hands an application in place of `postgres` and `pg`: their module-scope clients, served one per request                       |
+| `./database-pools`                                         | What the adapter hands an application in place of `postgres`, `pg` and `@redis/client`: their module-scope clients, served one per request      |
 | `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)        |
 | `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                      |
 | `./node-{bindings,container}`                              | What an app Function built to run in a container starts from: its configuration and capabilities, and the server it runs                        |
@@ -27,7 +27,7 @@ constant the adapter defines:
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `arkor:app`               | The application's bundle: a table of thunks, one per entrypoint, evaluated on the first request for it                                                                                                                                          |
 | `arkor:edge`              | The same for entrypoints on the deprecated edge runtime; an empty table where a build produced none                                                                                                                                             |
-| `arkor:wasm`              | Publishes each compiled WebAssembly module under the global its code reads it from; empty where a build reached none                                                                                                                            |
+| `arkor:wasm`              | Publishes each compiled WebAssembly module under the global its code reads it from, and one that a package carries in its own code by its sha256; empty where a build reached none                                                              |
 | `arkor:cache-host`        | `createCacheHost(env)` — the one of the four that comes from outside the build, and the whole of how a host gives its cache to a deployment. A build that names none resolves to a stub returning nothing, and the Function then caches nothing |
 | `__ARKOR_FUNCTION_KIND__` | `'app'` or `'middleware'` — which of a deployment's two Functions this bundle became. The middleware one runs the middleware and answers everything else `404`                                                                                  |
 | `__ARKOR_FUNCTION_NAME__` | The Function's own name: `app`, or `app-2`, `app-3`… in a deployment whose routes the build split across app Functions, and `middleware` for the middleware one; what a request for another Function's route is told apart by                   |
@@ -142,6 +142,15 @@ nothing of the visitor's — but the Function answers with what the render made,
 it: no lease, no upload, no record, no value of the data cache, no invalidation. The render runs
 within the request, so what the application reads of the request for itself — its headers, through
 the request context below — is that request's own.
+
+## Functions bound to an async context
+
+workerd ties a function bound with `AsyncResource`, or with `bind` and `snapshot` of
+`AsyncLocalStorage`, to the request that bound it, and refuses it in any other. A library that binds
+one as it loads, as `redis` 6.4 does for its command timeouts, loads within a request here, and
+would answer that request alone. The runtime wraps what binds a function (`bound-functions.ts`): one
+that workerd refuses runs in the request that calls it instead, outside the stores of the
+application, and never in those of the request that bound it.
 
 ## What libraries find on the global
 

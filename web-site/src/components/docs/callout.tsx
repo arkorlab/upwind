@@ -17,9 +17,8 @@ function isTone(value: string): value is CalloutTone {
 }
 
 /**
- * `:::note`, `:::tip`, `:::caution` and `:::danger`, drawn as Arkor's Alert
- * (`apps/web/src/components/ui/alert.tsx`): a neutral surface with a 1px border all round, the tone
- * said by the icon's shape and the title's word, and colour only where it means a state — amber for
+ * `:::note`, `:::tip`, `:::caution` and `:::danger`, ruled off from the
+ * text above and below: the tone is said by the icon's shape and the title's word, and colour only where it means a state — amber for
  * something to be careful of, red for something that breaks. No stripe down the left edge.
  */
 export function Callout({
@@ -39,14 +38,14 @@ export function Callout({
   return (
     <aside
       data-callout={tone}
-      className="my-6 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-ui-related rounded-ui border-ui border-line bg-bg p-ui-stack text-reading-small"
+      className="my-6 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-ui-related border-y-ui border-frame py-5 text-reading-small"
     >
       <Icon name={icon} className={cx('mt-1 size-4', titleClass)} />
       <div className="min-w-0 wrap-anywhere">
-        <p className={cx('text-ui-label font-medium', titleClass)}>
+        <p className={cx('text-ui-title font-semibold', titleClass)}>
           {title === undefined || title === null || title === '' ? labels[tone] : title}
         </p>
-        <div className="mt-1 text-muted [&_a]:text-fg [&_code]:text-fg [&_strong]:text-fg [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+        <div className="mt-1.5 text-muted [&_a]:text-fg [&_code]:text-fg [&_strong]:text-fg [&>:first-child]:mt-0 [&>:last-child]:mb-0">
           {children}
         </div>
       </div>

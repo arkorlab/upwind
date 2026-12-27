@@ -50,7 +50,7 @@ const cliWithStorage =
 const DOCS_LOADER = {
   loader: fileURLToPath(new URL('scripts/docs/loader.cjs', import.meta.url)),
   options: {
-    siteUrl: 'https://www.stayingupwind.com',
+    siteUrl: 'https://upwind.surf',
     contentDir: fileURLToPath(new URL('src/content/docs', import.meta.url)),
     repositoryPath: 'web-site/src/content/docs',
   },
@@ -81,6 +81,20 @@ const config: NextConfig = {
    * (`middleware.ts`, `withoutTrailingSlash`).
    */
   skipTrailingSlashRedirect: true,
+  /*
+   * A page that moved, in both languages and as Markdown. `resources/common-questions` was a second
+   * page of questions beside the FAQ, and is part of it now under the same headings: a browser keeps
+   * a link's fragment across the redirect, so a link to one of its answers still opens that answer.
+   */
+  redirects() {
+    return Promise.resolve(
+      ['/docs/<page>', '/ja/docs/<page>', '/docs/<page>.md', '/docs/<page>.ja.md'].map((path) => ({
+        source: path.replace('<page>', 'resources/common-questions'),
+        destination: path.replace('<page>', 'resources/faq'),
+        permanent: true,
+      })),
+    );
+  },
   /*
    * The Agent Skill (`public/SKILL.md`, written by `scripts/skill.mjs`), as text: a file whose type
    * is not said is a download, which an agent's fetch tool may refuse to read.

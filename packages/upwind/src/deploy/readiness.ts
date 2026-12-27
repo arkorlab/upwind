@@ -21,8 +21,7 @@ import { isHostBound } from './env.ts';
 export const TOKEN_GUIDE =
   'https://developers.cloudflare.com/fundamentals/api/get-started/create-token/';
 /** The permissions a deploy's token needs, as Upwind's documentation lists them. */
-export const PERMISSIONS_DOC =
-  'https://www.stayingupwind.com/docs/deploy/cloudflare#create-an-api-token';
+export const PERMISSIONS_DOC = 'https://upwind.surf/docs/deploy/cloudflare#create-an-api-token';
 
 /** The stage a refusal of the project's own settings is reported at. */
 const REFUSED = 'refused-before-build';

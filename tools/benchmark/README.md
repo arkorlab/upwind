@@ -1,7 +1,7 @@
 # GitHub Actions benchmark
 
 The same public application, [`web-site`](../../web-site), measured at
-<https://stayingupwind.vercel.app/> and <https://www.stayingupwind.com/>. GitHub hosts the
+<https://stayingupwind.vercel.app/> and <https://upwind.surf/>. GitHub hosts the
 Ubuntu runner on Azure, separately from the two platforms. This is another network vantage, not
 a guarantee that its results represent every visitor. Its geographic region is not guaranteed.
 
@@ -93,6 +93,10 @@ times; per-request durations use the monotonic performance clock.
 Readers should validate the schema, exact targets and protocol; retain their previous valid
 snapshot on a read failure; and use publication sequence rather than runner clocks to import new
 observations. The source is public, and raw samples permit independent analysis.
+
+The second target was `https://www.stayingupwind.com/` until the site moved to `upwind.surf`.
+Attempts and results published before the move keep the address they measured, and none is
+rewritten: a change of target starts a new series in the same feed, under the same protocol.
 
 ## Validation and primary sources
 

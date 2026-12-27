@@ -19,7 +19,14 @@ import {
 import type { ProjectNames } from './names.ts';
 import type { WorkerScript } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { COMPATIBILITY_DATE, ensureWorker, holdReach, shippedForm } from './uploads.ts';
+import {
+  COMPATIBILITY_DATE,
+  deploymentAfterUpload,
+  ensureWorker,
+  holdReach,
+  type ListedWait,
+  shippedForm,
+} from './uploads.ts';
 import { type DESTROY_MODE } from './workers/protocol.ts';
 
 /**
@@ -145,8 +152,9 @@ async function deploymentOf(
   scope: AccountScope,
   name: string,
   tag: string,
+  wait: ListedWait,
 ): Promise<string | undefined> {
-  const [live] = (await listDeployments(scope, name)) ?? [];
+  const live = await deploymentAfterUpload(scope, name, wait);
   const [only, ...more] = live?.versions ?? [];
   if (
     live === undefined ||
@@ -182,7 +190,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     }),
   );
   await holdReach(scope, names.agent, AGENT_REACH);
-  const made = await deploymentOf(scope, names.agent, tag);
+  const made = await deploymentOf(scope, names.agent, tag, input);
   const sleep = input.sleep ?? waitFor;
   const now = input.now ?? Date.now;
   let closed = false;

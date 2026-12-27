@@ -53,7 +53,7 @@ describe('mixed native and Worker placement audit', () => {
   });
 
   it('admits genuine Node builtins during placement without extending Worker support', () => {
-    const input = dependencies(['node:v8']);
+    const input = dependencies(['node:repl']);
 
     expect(() => {
       auditNativePlacement('app', { app: '' }, input);

@@ -115,9 +115,9 @@ function givenAt({ node, up }: Visit): Node | null | undefined {
 }
 
 /**
- * Whether `value` is a loader of the module's making: `createRequire` is in it by its name, or
- * under another an import gave it, handed what it is made for, `import.meta.url`. Not where only a
- * function in it would make one.
+ * Whether `value` is a loader of the module's making: `createRequire` is in it, which Rolldown
+ * writes by its own name whatever an import calls it, or a function is handed `import.meta.url`, as
+ * one kept under another name is. Not where only a function in it would make one.
  */
 function makesLoader(value: Node): boolean {
   const pending: Visit[] = [{ node: value, up: undefined, key: undefined, statement: value }];

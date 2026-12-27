@@ -25,11 +25,13 @@
  *   PostHog's own, for the toolbar and links to a recording.
  * - **One identity, never split** (`/docs/product-analytics/identity-resolution`): this site has no
  *   sign-in, so a visitor stays the anonymous ID the SDK gave them, kept in the first-party cookie
- *   that `www.stayingupwind.com` and its sibling hosts share (`localStorage+cookie`,
+ *   that `upwind.surf` and its subdomains share (`localStorage+cookie`,
  *   `cross_subdomain_cookie`). Nothing here calls `identify`, `alias` or `reset`, and no event names
  *   a `distinct_id` of its own — the three ways an integration splits one visitor in two, or
  *   pools many into one. Person profiles stay `identified_only`: anonymous events, which are the
- *   cheaper kind and are what web analytics, funnels and paths run on.
+ *   cheaper kind and are what web analytics, funnels and paths run on. The one split left is the
+ *   site's own move from `stayingupwind.com`: a cookie stays with its domain, and carrying the ID
+ *   across would put an identifier in an address, so a visitor known there starts again here.
  * - **Events captured before the SDK is ready are not lost**, and do not overtake its first
  *   pageview: `track()` queues them, with the page each happened on, and the queue is sent once
  *   the pageview has been.

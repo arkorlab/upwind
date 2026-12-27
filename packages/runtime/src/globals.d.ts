@@ -45,7 +45,8 @@ declare module 'arkor:edge' {
 
 /**
  * `wasm.mjs`, which imports every WebAssembly module the Function carries and publishes each under
- * the names that read it. It exports nothing: importing it is the whole of what it does.
+ * the names that read it. It exports nothing: importing it is the whole of what it does, and it does
+ * nothing where a build reached no WebAssembly.
  */
 declare module 'arkor:wasm' {}
 

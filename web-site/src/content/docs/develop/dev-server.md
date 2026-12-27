@@ -35,7 +35,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -136,7 +136,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.8.0 dev
+  upwind 0.9.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -165,7 +165,7 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.8.0",
+  "upwind": "0.9.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -303,7 +303,7 @@ A call then fails with `Workers AI is disabled locally; declare UPWIND_AI_BINDIN
 CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm dev --remote-ai
 ```
 
-The credentials are taken out of the environment your app sees. That is a reduction, not a boundary: code running as the same user can still read a process's original environment from the operating system. Use a token limited to what Workers AI needs, and pass it only to an app whose code and dependencies you trust. Without the credentials, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails, or does not start within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
+The credentials are taken out of the environment your app sees. Use a token limited to what Workers AI needs. Without the credentials, the server warns `upwind: remote AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN; local storage remains available`. If the connection fails, or does not start within 15 seconds, it warns `upwind: could not connect remote AI; check Cloudflare credentials and permissions; local storage remains available`. [Workers AI](/docs/storage/ai) has the details.
 
 ## WebSockets
 
@@ -337,7 +337,7 @@ Set these in the shell or the script, not in `.env`: storage and the AI bindings
 
 - **`upwind` declares Node.js `>=24.10`.**
 - **Node.js 26 works.** Upwind's own development and CI run on Node.js 26.15.1, and its build tests run on both 24.24.0 and 26.15.1. Generated apps keep Node.js 24 support and its type definitions.
-- **Bun, experimentally.** `bun --bun upwind dev` runs the server on Bun instead, with Fast Refresh and WebSocket routes. See [Does it work with Bun?](/docs/resources/common-questions#does-it-work-with-bun)
+- **Bun, experimentally.** `bun --bun upwind dev` runs the server on Bun instead, with Fast Refresh and WebSocket routes. See [Does it work with Bun?](/docs/resources/faq#does-it-work-with-bun)
 - `upwind.config.ts` is loaded with Node.js's built-in type stripping, so it needs no loader on either version. See [Project configuration](/docs/develop/configuration#upwindconfigts).
 
 ## Troubleshooting

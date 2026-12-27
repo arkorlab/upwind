@@ -7,12 +7,15 @@ import type { Plugin } from 'rolldown';
 import { jsLiteral } from './codegen.ts';
 
 /**
- * The PostgreSQL drivers whose module-scope clients a Function serves one per request
- * (`@stayingupwind/runtime/database-pools`, which says why), and what the build does for them.
+ * The PostgreSQL drivers and the Redis client whose module-scope clients a Function serves one per
+ * request (`@stayingupwind/runtime/database-pools`, which says why), and what the build does for
+ * them.
  *
- * - `postgres` (postgres.js) is left out of the server chunks (`serverExternalPackages`), as `pg`
- *   already is by Next.js's own list, so that the bundler sees the package being imported: each
- *   chunk then names it to the runtime, and the Function bundles it (`linked-externals.ts`).
+ * - `postgres` (postgres.js) and `redis` are left out of the server chunks
+ *   (`serverExternalPackages`), as `pg` already is by Next.js's own list, so that the bundler sees
+ *   the package being imported: each chunk then names it to the runtime, and the Function bundles
+ *   it (`linked-externals.ts`). So is `@redis/client`, which `redis` is made on and other packages
+ *   (`@keyv/redis`) import themselves.
  * - Where the Function's bundler resolves either to its entry, it resolves a module of its own
  *   instead, which hands the application the driver with its clients served per request.
  * - postgres.js is the build it publishes for Workers (its `workerd` export, on
@@ -35,7 +38,7 @@ import { jsLiteral } from './codegen.ts';
  * resolves.
  */
 const DRIVER_SPECIFIER =
-  /^(?:pg|postgres|pg-cloudflare)(?:-[0-9a-f]{16})?$|^\.\.\/(?:lib\/index|polyfills)\.js$/u;
+  /^(?:pg|postgres|pg-cloudflare|@redis\/client)(?:-[0-9a-f]{16})?$|^\.\.\/(?:lib\/index|polyfills)\.js$/u;
 
 /** The id of a module this plugin writes: the driver, its entry file and how it was asked for. */
 const SCOPED_PREFIX = '\0upwind-database-pool:';
@@ -57,7 +60,7 @@ function servedPostgres(version: string | undefined): boolean {
 const POSTGRES_POLYFILLS = 'postgres-polyfills';
 
 interface ScopedModule {
-  readonly driver: 'pg' | 'postgres' | typeof POSTGRES_POLYFILLS;
+  readonly driver: 'pg' | 'postgres' | 'redis' | typeof POSTGRES_POLYFILLS;
   readonly kind: ImportKind;
   readonly file: string;
 }
@@ -143,7 +146,10 @@ function scopedOf(id: string): ScopedModule | undefined {
   if (!id.startsWith(SCOPED_PREFIX)) return undefined;
   const [driver, kind, ...file] = id.slice(SCOPED_PREFIX.length).split(':');
   if (
-    (driver !== 'pg' && driver !== 'postgres' && driver !== POSTGRES_POLYFILLS) ||
+    (driver !== 'pg' &&
+      driver !== 'postgres' &&
+      driver !== 'redis' &&
+      driver !== POSTGRES_POLYFILLS) ||
     (kind !== 'import' && kind !== 'require')
   )
     return undefined;
@@ -161,6 +167,9 @@ function scopedSource(module: ScopedModule, scope: string): string {
   if (module.driver === 'pg') {
     // In place of `pg/lib/index.js`, which is CommonJS: its ES module entry imports it too.
     return `"use strict";const scope=require(${runtime});module.exports=scope.scopedPg(require(${driver}));`;
+  }
+  if (module.driver === 'redis') {
+    return `"use strict";const scope=require(${runtime});module.exports=scope.scopedRedis(require(${driver}));`;
   }
   return module.kind === 'import'
     ? `import Postgres from ${driver};import*as scope from ${runtime};export default scope.scopedPostgres(Postgres);`
@@ -213,6 +222,11 @@ export function databasePoolsPlugin(): Plugin {
         if (relative === 'lib/index.js' && owner.name === 'pg') {
           return scopedId({ driver: 'pg', kind: 'require', file: resolved.id });
         }
+        // By the name it was asked for by, not by `relative`: the package is published with a second
+        // manifest in its `dist/`, next to its entry.
+        if (owner.name === '@redis/client' && !source.startsWith('.')) {
+          return scopedId({ driver: 'redis', kind: 'require', file: resolved.id });
+        }
         return owner.name === 'postgres' ? postgresEntry(owner, resolved.id, kind) : null;
       },
     },
@@ -232,16 +246,21 @@ export interface ExternalPackagesConfig {
   transpilePackages?: string[] | undefined;
 }
 
+/** What Next.js's own list does not leave out of the server chunks. */
+const EXTERNALIZED = ['postgres', 'redis', '@redis/client'];
+
 /**
- * Leave postgres.js out of the server chunks, for the Function's bundler to resolve as above:
+ * Leave the drivers out of the server chunks, for the Function's bundler to resolve as above:
  * whatever release the project directory resolves, if any, since a workspace package's own copy
  * is linked under a name of its own (`postgres-<hash>`) and resolved as each copy it is
  * (`servedPostgres`), and a project that imports none links none. Not where the project transpiles
- * it: Next.js refuses a package listed both ways, and a transpiled package is bundled into the
+ * one: Next.js refuses a package listed both ways, and a transpiled package is bundled into the
  * chunks whatever is said here.
  */
 export function externalizeDatabaseDrivers(config: ExternalPackagesConfig): void {
   const own = config.serverExternalPackages ?? [];
-  if (own.includes('postgres') || config.transpilePackages?.includes('postgres') === true) return;
-  config.serverExternalPackages = [...own, 'postgres'];
+  const drivers = EXTERNALIZED.filter(
+    (name) => !own.includes(name) && config.transpilePackages?.includes(name) !== true,
+  );
+  if (drivers.length > 0) config.serverExternalPackages = [...own, ...drivers];
 }

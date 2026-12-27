@@ -95,7 +95,7 @@ Upwind's storage SDK reaches whatever storage the host binds and lists for the d
 
 ## What a host implements
 
-This section is for platform builders. The contract is specified in [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core); the bundle fields, the manifest and the `x-arkor-*` protocol are contracts, and changes to them are discussed in an issue first (see [Contributing](/docs/resources/contributing)). The [protocol reference](/docs/reference/protocol) lists the headers.
+This section is for platform builders. To see what the work comes to first, start with [Offer Next.js on your hosting platform](/docs/deploy/hosting-providers). The contract is specified in [`@stayingupwind/core`](https://github.com/arkorlab/upwind/tree/main/packages/core); the bundle fields, the manifest and the `x-arkor-*` protocol are contracts, and changes to them are discussed in an issue first (see [Contributing](/docs/resources/contributing)). The [protocol reference](/docs/reference/protocol) lists the headers.
 
 ### Read the bundle
 

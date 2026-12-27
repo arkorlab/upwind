@@ -6,7 +6,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from '
 import type { Locale } from '@/i18n/locales.ts';
 import { track } from '@/lib/analytics/client.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
-import { search, type SearchIndex, searchTerms } from '@/lib/docs/search.ts';
+import { FALLBACK_SLUGS, search, type SearchIndex, searchTerms } from '@/lib/docs/search.ts';
 
 import { cx } from './cx.ts';
 import { Icon } from './icon.tsx';
@@ -221,7 +221,7 @@ export function DocsSearch({
         }}
         aria-label={labels.label}
         aria-haspopup="dialog"
-        className="inline-flex size-9 items-center justify-center gap-ui-inline rounded-ui text-muted transition-colors hover:bg-subtle md:h-9 md:w-full md:max-w-72 md:min-w-56 md:justify-start md:border-ui md:border-control-border md:bg-bg md:px-3 md:text-ui-body"
+        className="inline-flex size-11 items-center justify-center gap-ui-inline rounded-ui transition-colors md:h-10 md:w-full md:max-w-72 md:min-w-56 md:justify-start md:border-ui md:border-control-border md:bg-bg md:px-3 md:text-ui-body md:text-muted md:hover:bg-subtle"
       >
         <Icon name="search" className="size-4.5 md:size-4" />
         <span className="hidden flex-1 truncate text-left md:inline">{labels.placeholder}</span>
@@ -249,7 +249,7 @@ export function DocsSearch({
             event.currentTarget.close();
           }
         }}
-        className="mx-auto mt-[10vh] w-[min(40rem,calc(100vw-2rem))] max-w-none rounded-ui border-ui border-line bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/40"
+        className="mx-auto mt-[10vh] w-[min(40rem,calc(100vw-2rem))] max-w-none rounded-ui border-ui border-frame bg-bg p-0 text-fg backdrop:bg-backdrop"
       >
         <div className="flex items-center gap-ui-inline border-b-ui border-line px-ui-stack">
           <Icon name="search" className="size-4 text-muted" />
@@ -312,9 +312,24 @@ export function DocsSearch({
             <p className="p-ui-stack text-ui-body text-danger">{labels.failed}</p>
           ) : null}
           {state.status === 'ready' && terms.length > 0 && results.length === 0 ? (
-            <p className="p-ui-stack text-ui-body text-muted">
-              {labels.noResults.replace('{query}', query.trim())}
-            </p>
+            <div className="p-ui-stack text-ui-body">
+              <p className="text-muted">{labels.noResults.replace('{query}', query.trim())}</p>
+              {/* Where the answer most often is, so that nothing found is not the end of the search. */}
+              <ul className="mt-3 space-y-2 font-medium">
+                {state.index.pages
+                  .filter((page) => FALLBACK_SLUGS.includes(page.slug))
+                  .map((page) => (
+                    <li key={page.slug}>
+                      <a
+                        href={docsHref(locale, page.slug)}
+                        className="underline underline-offset-4 hover:no-underline"
+                      >
+                        {page.title}
+                      </a>
+                    </li>
+                  ))}
+              </ul>
+            </div>
           ) : null}
           {terms.length === 0 ? (
             <p className="p-ui-stack text-ui-caption text-muted">{labels.hint}</p>

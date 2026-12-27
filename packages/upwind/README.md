@@ -1,37 +1,51 @@
 # upwind
 
-Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/). Your app keeps
-its own Next.js and its own `next build`; the build also writes one deployment, `.arkor/`, which runs
-on Cloudflare Workers in your own account or on a Node.js server. This package is its command line.
+**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
+
+Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/), and this package
+is its command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
+deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
+
+- **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
+  fails none of them, OpenNext 1,109 and vinext 1,147.
+  [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
+- **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
+  from storage at once, and a Function streams the rest.
+  [Run the example](https://upwind.surf/docs/deploy/cache-components)
+- **It costs less than Vercel Pro, on a larger network.** Workers Paid starts at $5 a month for the whole
+  account, with no charge for data transfer. Vercel Pro starts at $20.
+- **Your code stays as it is.** Nothing in your pages imports Upwind, and leaving takes one diff.
+
+## Start
 
 **On an app you already have**, in its directory, with Node.js 24.10 or later:
 
 ```bash
-npx upwind@latest migrate --dry-run   # says whether it fits and what would change; writes nothing
+npx upwind@latest try                 # builds and checks a temporary copy, and says whether it works
+npx upwind@latest migrate --dry-run   # says what would change in the app itself; writes nothing
 npx upwind@latest migrate             # shows the changes, and asks before it writes them
 ```
 
-npx downloads from the registry that the directory's `.npmrc` names. For a checkout you do not trust yet,
-run it from an empty directory outside it and pass the app's path:
-`npx upwind@latest migrate /path/to/app --dry-run`.
+To look at a checkout you do not trust yet, run `npx upwind@latest migrate /path/to/app --dry-run` from
+an empty directory outside it. It reads the app and runs none of its code.
 
-Then install, and run `upwind build` and `upwind preview --check`, which checks the build in the local
-Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
+After `migrate`, install, and run `upwind build` and `upwind preview --check`, which checks the build in
+the local Workers runtime. None of this needs a Cloudflare account. **For a new app**, `pnpm create upwind`.
 
 **With a coding agent**, tell it:
 
 ```text
-Set up https://www.stayingupwind.com/SKILL.md and try Upwind on this project.
+Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://www.stayingupwind.com/SKILL.md) before the first command. Until the user
-agrees to more, try it in a disposable copy, ask which app when there are several, do not upgrade
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
+agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
 Next.js, and run nothing with `deploy` in it, `--dry-run` included.
 
-[Documentation](https://www.stayingupwind.com/docs) ·
-[Add Upwind to an existing app](https://www.stayingupwind.com/docs/get-started/existing-app) ·
-[Commands](https://www.stayingupwind.com/docs/reference/cli) ·
-[Release status](https://www.stayingupwind.com/docs/resources/release-status)
+[Documentation](https://upwind.surf/docs) ·
+[Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
+[Commands](https://upwind.surf/docs/reference/cli) ·
+[Release status](https://upwind.surf/docs/resources/release-status)
 
 ## `upwind dev`
 
@@ -674,7 +688,7 @@ Options
   -v, --version  Show upwind's version
 
 Run `upwind <command> --help` for a command's options.
-Docs: https://www.stayingupwind.com/docs/reference/cli
+Docs: https://upwind.surf/docs/reference/cli
 All options: upwind <command> --help-all
 ```
 
@@ -761,17 +775,6 @@ Import and lookup never start a run. Keep run creation in explicit actions or AP
 should not execute during prerendering. The standalone `upwind deploy` command rejects these bundles
 until its host provisions Workflow execution; it does not silently omit their classes.
 
-### 日本語
-
-`UPWIND_CLOUDFLARE_WORKFLOWS` にホストから取得した登録情報を渡すと、Cloudflare の
-`WorkflowEntrypoint` クラスを Miniflare で実行できます。ステップの実行、スリープ、イベントの待機、
-インスタンスの操作、ローカルストレージの利用に、リモートリソースの作成や認証情報の設定は不要です。
-クラスはページ配信用のコードとは別にビルドされます。SDK をインポートしたり、名前でワークフローを取得したりするだけでは、実行は始まりません。
-
-`upwind build` 後に `upwind preview` を実行すると、ビルド済みのクラスをローカルで動かせます。
-`deploy.storage` に宣言した KV・R2・D1 も利用できます。プレビューを終了すると、ストレージのデータと
-ワークフローインスタンスの状態は破棄されます。コードの変更を反映するには再ビルドしてください。
-
 ## Workers AI
 
 AI bindings are explicit capabilities. Declare their names as a JSON array:
@@ -797,19 +800,6 @@ service binding under the declared name in `this.env`, rather than the account-w
 
 `@stayingupwind/sdk/ai` selects the sole binding lazily. `ai(name)` supports named access. See the
 [SDK documentation](../sdk/README.md#workers-ai-inference) for an explicit POST Route Handler example.
-
-### 日本語
-
-`UPWIND_AI_BINDINGS='["INFERENCE"]'` で AI バインディング名を指定してください。通常の設定では、
-開発時もビルド時も推論を実行できません。Workers AI で実際に推論を行う場合は、自分の Cloudflare アカウントの
-`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を設定し、`upwind dev --remote-ai` を実行します。
-推論にかかる料金は、そのアカウントに請求されます。起動時にモデルを呼び出したり、自動でログインしたりすることはありません。
-接続や認証に失敗しても、ローカルの D1・KV・R2・Durable Objects は利用できます。
-
-SDK が提供するのは `run(model, inputs)` のみです。第 3 引数、AI Gateway、外部プロバイダー、非公開の LoRA、
-Batch、WebSocket には対応していません。AI バインディングが 1 つなら既定のアクセサーで取得できます。
-複数ある場合は `ai(name)` で名前を指定してください。ビルドやプリフェッチの際に有料の推論が実行されないよう、
-推論は POST Route Handler から明示的に呼び出してください。
 
 ## Local Durable Objects
 

@@ -1,7 +1,8 @@
+import { INSPECT_PROMPT, TRY_PROMPT } from './check.ts';
 import type { Copy } from './copy.ts';
 
-const DOCS = 'https://www.stayingupwind.com/docs';
-const SKILL = 'https://www.stayingupwind.com/SKILL.md';
+const DOCS = 'https://upwind.surf/docs';
+const SKILL = 'https://upwind.surf/SKILL.md';
 
 /* コーディングエージェントに渡すプロンプト。構成は `en.ts` と同じ。 */
 const CHECK = `Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。このワークスペースに Next.js アプリが複数ある場合は、どれを対象にするか私に確認してください。
@@ -9,7 +10,7 @@ const CHECK = `Upwind のリポジトリーのクローンではなく、私の�
 1. ${SKILL}（英語）を読み、その手順 1 の読み取り専用の診断（\`upwind migrate --dry-run --json\`）を、そこに書かれたコマンドでアプリに対して実行してください。コマンドはアプリのディレクトリーではなく、空のディレクトリーから始めます。アプリには何も書き込まず、何もインストールせず、アプリのコードも実行しません。
 2. 記憶ではなくその出力をもとに、検出された Next.js と Node.js のバージョンと Upwind の対応状況、各ファイルの変更内容、私に残される手順をすべて報告してください。`;
 
-const LIMITS = `ファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。確認できなかったことも伝えてください。コマンドが 1 つ成功しただけで、アプリが動くと判断しないでください。
+const LIMITS = `ファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。SKILL.md の一覧から、このアプリにとっての利点を伝え、確認できなかったことも伝えてください。
 
 報告のあと、SKILL.md の手順 2 から 4 に沿って、アプリの使い捨てのコピーで試すことを提案してください。始める前に私の返事を待ってください。`;
 
@@ -22,47 +23,89 @@ const LIMITS = `ファイルの編集、Next.js のアップグレード、サ�
  */
 export const ja = {
   meta: {
-    title: 'Upwind — Next.js を Cloudflare Workers にデプロイするアダプター',
+    title: 'Upwind — The open-source Next.js adapter',
     description:
-      'Upwind は、Arkor が開発するオープンソースの Next.js デプロイアダプターです。プロジェクトの next build を Next.js の Adapter API を通じて実行し、その成果物を Cloudflare Workers または Node.js で動かします。Next.js 16.2 以降の 16 系に対応しています。',
+      'Upwind は、オープンソースの Next.js アダプターです。既存の Next.js アプリを Cloudflare Workers や自分の Node.js サーバーにデプロイでき、next build、Cache Components、Partial Prerendering をそのまま使えます。',
     siteName: 'Upwind',
     ogImageAlt:
-      'Upwind — Cloudflare Workers と Node.js 向けの、オープンソースの Next.js デプロイアダプター',
+      'Upwind — Next.js のデプロイ用バンドルを生成するアダプターと、アプリを配信するランタイム',
   },
   nav: {
     skipToContent: '本文へ',
-    docs: 'ドキュメント',
+    docs: 'Docs',
     repository: 'GitHub',
+    stars: 'スター {count} 件',
     npm: 'npm',
   },
   hero: {
-    tagline: 'Cloudflare Workers と Node.js 向けの、オープンソースの Next.js デプロイアダプター。',
-    body: 'Upwind は Next.js の Adapter API を通じてプロジェクトの `next build` の中で動作し、すべてのルート情報、プリレンダー済みの出力と静的ファイル、アプリのコードを実行する Function をデプロイ用のバンドルにまとめます。プリレンダー済みの出力と静的ファイルは、内容のハッシュで識別します。バンドルの生成に外部サービスとの通信や認証情報は不要です。成果物は 1 つのディレクトリーにまとまります。`upwind deploy` で自分の Cloudflare アカウントにデプロイすることも、ほかのホストに渡すこともできます。',
-    commandCaption: 'アプリを作る',
-    commandNote:
-      'Tailwind 4 と Upwind を設定済みの Next.js 16 アプリを作成し、依存パッケージをインストールします。',
-    primary: 'GitHub で読む',
-    secondary: 'npm のパッケージ',
+    title: ['オープンソースの', 'Next.jsアダプター。'],
+    body: [
+      '既存のNext.jsアプリを、Cloudflare WorkersやNode.jsにデプロイできます。',
+      '`next build`、Cache Components、ストリーミングはそのまま使えます。',
+    ],
+    builtOn: 'Next.js公式のAdapter APIで動きます。',
+    badge: 'Next.js自身のデプロイテストに、1件も失敗していません',
+  },
+  why: {
+    title: 'なぜ Upwind か',
+    items: {
+      build: {
+        term: 'いつもの `next build`',
+        description:
+          'ビルド結果を、公式の Adapter API で Next.js から受け取ります。フォークも再実装もなく、コードの書き換えは要りません。',
+      },
+      cache: {
+        term: 'Cache Components と PPR',
+        description: '`"use cache"`、ストリーミング、タグによる再検証が Workers で動きます。',
+      },
+      price: {
+        term: 'Vercel Pro より安く始められる',
+        description:
+          'Cloudflare の Workers Paid は月 5 ドルから、Vercel Pro は月 20 ドルからです。Cloudflare はデータ転送に課金せず、ネットワークは 330 を超える都市にあります。',
+      },
+      leave: {
+        term: 'ベンダーロックインなし',
+        description:
+          'Upwind を削除するときの差分はわずかです。`upwind build --target=node` を使えば、同じアプリを Node.js サーバー向けにもビルドできます。',
+      },
+    },
+    compare: '3 つを表で比べる',
+    fromOpennext: 'OpenNext から移行する',
+  },
+  proof: {
+    title: 'Next.jsのとおりに動きます。',
+    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786\u00a0件に合格し、1\u00a0件も失敗しません。',
+    measure: '測ったもの',
+    rows: {
+      tests: 'Next.js 自身のテスト（失敗）',
+      cache: 'Cache Components の確認（合格）',
+      build: '同じアプリのビルド時間',
+    },
+    seconds: '{n} 秒',
+    report: '測り方と結果を見る',
+    daily: {
+      title: '毎晩テストしています。',
+      body: 'Next.js 自身のデプロイテストを、Cloudflare のランタイムと Node.js の両方で毎晩実行しています。対応範囲の Next.js は、すべてのリリースを毎日確認しています。',
+      runs: '実行結果を見る',
+    },
   },
   agent: {
-    title: 'あなたの Next.js アプリは Cloudflare Workers で動きますか？',
-    body: 'アプリも `next build` もそのまま使えます。何が変わるのかをコーディングエージェントに調べさせ、使い捨てのコピーで試せます。その間、あなたのファイルは変更されません。',
-    goalsLabel: '何をしますか？',
     goals: {
       try_app: {
-        label: '既存のアプリで試す',
-        prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を私の既存の Next.js アプリで試し、Cloudflare Workers で動かせるかを報告してください。
-
-${SKILL}（英語）の手順 1 から 4 に従ってください。Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。このワークスペースに Next.js アプリが複数ある場合は、どれを対象にするか私に確認してください。
-
-1. 最初に、そこに書かれたコマンドでアプリを診断してください。コマンドは空のディレクトリーから始めます。診断（\`upwind migrate --dry-run --json\`）はアプリに何も書き込みません。アプリが対応していない場合は、作業を止めて理由を伝えてください。
-2. 対応している場合は、使い捨てのコピーでビルドと確認を行い、実際のページを開いてください。
-3. 応答したページとその内容、失敗したこと、私に残される手順、試していないことを報告してください。コマンドが 1 つ成功しただけで、アプリが動くと判断しないでください。
-
-私のプロジェクトのファイルの編集、Next.js のアップグレード、サインイン、デプロイはしないでください。`,
+        label: '今のアプリで試す',
+        summary:
+          'アプリの一時的なコピーで、インストール、ビルド、動作確認を行います。動いたこと、失敗したこと、未確認のことが返ります。元のプロジェクトは変わりません。',
+        prompt: TRY_PROMPT.ja,
+      },
+      check_app: {
+        label: 'ビルドせずに確認する',
+        summary: 'アプリを読むだけで止まります。変更候補、移行を妨げる条件、未検証の点が返ります。',
+        prompt: INSPECT_PROMPT.ja,
       },
       keep_vercel: {
         label: 'Vercel を残したまま試す',
+        summary:
+          'Vercel へのデプロイを残したまま、Workers 向けにビルドするには何が必要かを調べます。変更の前に報告が返ります。',
         prompt: `私の Next.js アプリは Vercel にデプロイしており、今後も Vercel へのデプロイを続けます。Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って、Cloudflare Workers 向けにもビルドするには何が必要か確認してください。
 
 ${CHECK}
@@ -73,6 +116,8 @@ ${CHECK}
       },
       opennext: {
         label: 'OpenNext から移行する',
+        summary:
+          'OpenNext から移せるかを調べます。`getCloudflareContext` の呼び出しとバインディングごとに、置き換え先が返ります。今のデプロイはそのままです。',
         prompt: `私の Next.js アプリは OpenNext を使って Cloudflare で動いています。Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）に移行できるか確認してください。
 
 ${CHECK}
@@ -83,6 +128,8 @@ ${CHECK}
       },
       cache_components: {
         label: 'Cache Components を使う',
+        summary:
+          'アプリが Cache Components を使っている場所を読みます。各エントリーを無効化するものと、無効化の試し方が返ります。',
         prompt: `私のアプリで Next.js の Cache Components を使い、Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って Cloudflare Workers で動かしたいと考えています。
 
 ${CHECK}
@@ -93,6 +140,7 @@ ${LIMITS}`,
       },
       debug: {
         label: 'エラーを調べる',
+        summary: '失敗を一度再現して調べます。原因、その根拠、最小の修正が返ります。',
         prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使っている私の Next.js アプリで問題が起きています。原因を調べてください。どのコマンドまたはページが、どのように失敗するのかを私が伝えていない場合は、先に確認してください。
 
 1. Upwind のリポジトリーのクローンではなく、私のアプリで作業してください。問題を一度再現し、出力をすべて残してください。
@@ -104,6 +152,7 @@ ${LIMITS}`,
       },
       new_app: {
         label: '新しいアプリを作る',
+        summary: '名前を尋ねてから、Upwind を使う新しい Next.js アプリを作ります。',
         prompt: `Next.js のデプロイ用アダプター Upwind（https://github.com/arkorlab/upwind）を使って、新しい Next.js アプリを作成してください。先にアプリの名前を私に確認してください。
 
 1. ${DOCS}/get-started/quick-start.ja.md を読んでください。Node.js は 24.10 以降が必要です。満たしていない場合は、作業を止めて伝えてください。
@@ -115,156 +164,84 @@ ${LIMITS}`,
 サインインやデプロイはしないでください。`,
       },
     },
-    repositoryLabel: 'あなたのアプリの GitHub リポジトリー（任意）',
-    repositoryHint:
-      'Upwind のリポジトリーではありません。下のプロンプトと、エージェントを開くリンクに追加されます。このページがリポジトリーの内容を取得することも、入力をほかに送ることもありません。',
-    repositoryInvalid:
-      '`owner/name` の形で入力するか、GitHub のアドレスを貼り付けてください。それまではプロンプトに追加されません。',
-    repositoryUpwind:
-      'これは Upwind 自身のリポジトリーです。あなたのアプリのリポジトリーを入力するか、空欄にしてください。プロンプトには追加されません。',
-    repositoryLine:
-      '私のアプリは GitHub リポジトリー {repository} です。このワークスペースのコードがそのリポジトリーでない場合は、何かを始める前に伝えてください。',
-    promptLabel: 'プロンプト',
+    title: 'エージェントに任せる。',
+    choose: 'エージェントに頼む作業',
     copyPrompt: 'プロンプトをコピー',
-    copied: 'コピーしました',
-    copyFailed: 'コピーできません。選択された文をコピーしてください',
-    openIn: 'アプリで開く',
-    openInNote:
-      'リンクを開くと、エージェントのサイトまたはアプリにこのプロンプトが入力されます。送信するまで何も実行されません。Codex で開くにはデスクトップアプリが必要です。何も開かないときは、プロンプトをコピーしてください。',
-    commandLabel: '自分で実行する',
-    commandNote:
-      'アプリのディレクトリーで、Node.js 24.10 以降を使って実行してください。何が変わるかを表示するだけで、何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
-    newAppCommandNote:
-      'Node.js 24.10 以降で実行してください。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
-    copyCommand: 'コマンドをコピー',
-    skill: 'エージェントが従う手順: SKILL.md（英語）',
-    more: 'コーディングエージェントで Upwind を使う',
+    promptCopied: 'コピーしました',
+    copied: 'アプリを開いた状態で使ってください。',
+    copyFailed: 'コピーできませんでした。プロンプトを選択してコピーしてください。',
+    showPrompt: 'プロンプトを表示',
+    guide: 'ガイドを読む',
+    allAgents: 'コーディングエージェントでの使い方を読む',
+    copyCommand: 'コピー',
+    commandFailed: 'コピーできませんでした。選択されたコマンドをコピーしてください。',
+    commandCopied: 'コピーしました',
   },
-  bundle: {
-    title: 'ビルドが書き出すもの',
-    body: 'Next.js は Adapter API を通じて、ビルド前に `modifyConfig`、ビルド後に `onBuildComplete` を呼び出します。デプロイに必要な成果物はすべて `.arkor/` ディレクトリーに書き出されます。',
-    items: [
-      {
-        term: '`bundle.json`',
-        description:
-          'エントリーポイント、プリレンダー済みの出力、ルーティングテーブル、ヘッダーのルール、キャッシュの有効期間に関する設定を記録します。配信する内容や、Function を経由せずにストレージから配信できるものが分かります。',
-      },
-      {
-        term: '内容のハッシュで識別する blob',
-        description:
-          'プリレンダー済みのシェルと静的ファイルは、内容のハッシュで識別します。変更が 1 ページだけなら、デプロイ時に転送するのはその blob だけです。',
-      },
-      {
-        term: '`app` Function',
-        description:
-          'アプリのコードを、ページ、Route Handler、キャッシュとともにバンドルした Function です。',
-      },
-      {
-        term: '`middleware` Function',
-        description:
-          'プロジェクトの `proxy.ts` は独立した Function としてビルドされます。rewrite だけで処理できるリクエストでは、アプリを起動しません。',
-      },
-    ],
-    note: 'アダプターは外部サービスと通信しないため、バンドルの生成にアカウントは不要です。',
-  },
-  dev: {
-    title: 'ローカル開発時のリクエスト処理',
-    body: '本番環境では、プラットフォーム用のパスへのリクエストはエッジが処理します。`next dev` ではエッジを使わないため、ローカルでは `upwind dev` がこの役割を担います。ポートでリクエストを受け付け、Upwind 用のパスには直接応答し、それ以外はプロジェクトの Next.js に渡します。開発用バンドラー、HMR、エラーオーバーレイは Next.js のものをそのまま使います。',
-    endpoints: [
-      {
-        term: '`/__upwind`',
-        description:
-          '実行中の各バージョン、待ち受けアドレス、プロジェクトのディレクトリー、使用するアダプターを確認できます。',
-      },
-      {
-        term: '`/__upwind/health`',
-        description: 'Next.js の準備ができると `200`、起動中は `503` を返します。',
-      },
-    ],
-    note: 'これらのパスにはアプリではなく Upwind が直接応答するため、アプリのコンパイル中やコンパイルに失敗した場合でも応答します。',
-  },
-  serves: {
-    title: '配信できるもの',
-    body: 'アプリで使っている機能にかかわらず、1 回のビルドで 1 つのバンドルを生成します。',
-    items: [
-      {
-        term: 'App Router',
-        description:
-          'Server Components とストリーミングに対応しています。プリレンダー済みのシェルをストレージから配信し、Function が残りのレンダリングを引き継ぎます。',
-      },
-      {
-        term: 'Pages Router',
-        description:
-          'クライアント側のルーターが要求する `_next/data` の出力も、ビルド ID を含むパスから配信します。',
-      },
-      {
-        term: '画像',
-        description:
-          '`/_next/image` では、アプリで設定した形式とサイズに合わせてエッジで画像を最適化します。',
-      },
-      {
-        term: '`proxy.ts`',
-        description:
-          'プロジェクトの proxy は独立した Function として、リクエストがアプリに届く前に実行されます。',
-      },
-      {
-        term: '定期実行',
-        description:
-          '`next.config` と同じディレクトリーで宣言した cron ジョブをビルド時に検証し、検証に通ったものをバンドルに含めます。',
-      },
-      {
-        term: '静的エクスポート',
-        description:
-          '`output: export` でも同じ形式のバンドルを生成します。サーバー側の成果物は含まれず、すべてのページをストレージから配信します。',
-      },
-      {
-        term: 'WebAssembly',
-        description:
-          'コンパイル済みのモジュールは、それを読み込むコードを含む Function と一緒にデプロイされます。',
-      },
-      {
-        term: '`next/og`',
-        description:
-          'Open Graph 画像は、静的ルートではビルド時に、動的ルートでは Function で生成します。このページを共有したときに表示されるカードもその一例です。',
-      },
-    ],
-    rangeLabel: 'Next.js',
-    rangeNote:
-      'アダプターが Next.js の出力を正しく書き換えられるか、対応範囲のすべてのリリースと canary 版で検証しています。',
-  },
-  packages: {
-    title: '全パッケージを同じバージョンで公開',
-    body: 'すべてのパッケージを 1 つの署名付きタグから、同じバージョンで公開します。プロジェクトの作成に使うツールと、作成したプロジェクトを動かすツールは、同じリリースを基準に揃います。',
-    summaries: {
-      upwind:
-        'Upwind の CLI です。`upwind dev` はリクエストを受け付け、Upwind 用のパス以外はプロジェクトの Next.js に渡します。`upwind build` はアダプターを明示してプロジェクトの `next build` を実行します。',
-      adapter:
-        '`next build` で動作し、バンドルを生成して、アプリの配信に使う Function を組み立てます。',
-      runtime:
-        'デプロイ先の Function に組み込まれるランタイムです。アプリの配信に必要なルーティングテーブル、middleware、プリレンダー済みの出力、キャッシュを扱います。',
-      core: '各パッケージが共有する仕様です。バンドルの形式、キャッシュに関する用語、エッジと Function 間のプロトコルを定義します。',
-      sdk: 'アプリに割り当てられた D1、KV、R2 に、ローカルでもデプロイ先でも追加設定なしで同じコードからアクセスできます。',
-      auth: 'Better Auth を追加設定なしで利用できます。アプリと同じ場所に置いた設定を読み込み、プロジェクトのデータベースを渡します。開発時に OAuth の認証情報も署名鍵も設定していない場合は、Upwind がプロバイダーとして応答するため、リクエストがローカル環境の外に出ることはありません。',
-      create: '`pnpm create upwind` コマンドと、アプリのひな形を提供します。',
+  supported: {
+    title: '手元のアプリに Upwind が対応しているか確かめる',
+    note: 'アプリのディレクトリーで、Node.js 24.10 以降を使って実行します。必要な変更を差分で表示するだけで、アプリには何も書き込みません。`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り、匿名の利用データを送信します。',
+    groups: { next: 'Next.js', platform: 'ストレージとサービス', languages: 'ほかの言語' },
+    items: {
+      app_router: 'App Router',
+      pages_router: 'Pages Router',
+      cache_components: 'Cache Components',
+      images: '`next/image`',
+      proxy: '`proxy.ts`',
+      og: '`next/og`',
+      static_export: '静的エクスポート',
+      websockets: 'WebSocket',
+      scheduled: '定期実行',
+      database: 'D1',
+      postgres: 'PostgreSQL',
+      kv: 'KV',
+      blob: 'R2',
+      auth: 'Better Auth',
+      rust: 'Rust',
+      go: 'Go',
     },
-    npmLabel: 'npm',
-    readmeLabel: 'Readme',
+    conditions: {
+      images: '画像の変換も設定 1 行',
+    },
+    clients: '受託開発でUpwindを検討していますか？',
+    more: '対応していることをすべて見る',
   },
-  status: {
-    title: '1.0 リリース前',
-    body: 'Upwind は開発の初期段階にあります。利用前に以下の点をご確認ください。',
-    points: [
-      'デプロイ用バンドルには独自のバージョンがあり、形式が安定するまでは変更されることがあります。',
-      'どのリリースにも、直前のマイナーバージョンとの互換レイヤーは含まれません。',
-      '開発チームが把握していないビルドの事例が、特に参考になります。アプリで使っている機能のうち、Upwind ではまだ配信できないものがあれば教えてください。',
-    ],
-    licence: { label: 'ライセンス', conjunction: 'または', note: '（利用者が選べます）' },
-    contributing: 'コントリビューションガイド',
+  commands: {
+    title: '自分の手でも進められます。',
+    items: {
+      dev: 'あなたの Next.js の開発サーバーが動き、手元で D1、KV、R2 が使えます。',
+      build: 'いつもの `next build` にアダプターを差し込みます。アカウントも認証情報も要りません。',
+      preview: 'できたビルドを、デプロイと同じ形で手元で配信します。',
+      deploy:
+        '自分の Cloudflare アカウントにデプロイします。新しいデプロイが応答してから切り替わり、`upwind rollback` で前に戻せます。',
+    },
+    reference: 'CLI リファレンス',
+    hosts: 'ホスティング基盤を開発していますか？',
+  },
+  open: {
+    title: '完全オープンソース',
+    body: '他の開発者が Upwind を見つけやすくするため、気に入ったら是非スターで応援してください。',
+    star: 'GitHub でスターを付ける',
+    contributing: 'コントリビュートする',
     issues: '不具合を報告する',
+    releases: 'リリース状況',
+    packages: 'パッケージ',
+    licence: { label: 'ライセンス', conjunction: 'または' },
+  },
+  start: {
+    title: 'さっそくデプロイを始めましょう',
+    newApp: '新しい Next.js アプリを作り、Upwind で Cloudflare Workers にデプロイします。',
+    print: '葛飾北斎「冨嶽三十六景 神奈川沖浪裏」1830–32年頃。The Met, Open Access。',
+    mascot: 'Upwind を作っている Arkor のマスコット、Oddphin',
   },
   footer: {
     builtWith:
-      'Upwind は Arkor が開発しています。このサイトは Next.js アプリです。`upwind build` でビルドし、Arkor でホストしています。',
+      'このサイトは Next.js アプリです。`upwind build` でビルドし、Arkor でホストしています。',
+    groups: {
+      start: '始める',
+      deploy: 'デプロイ',
+      reference: 'リファレンス',
+      project: 'プロジェクト',
+    },
     docs: 'ドキュメント',
     repository: 'GitHub',
     npm: 'npm',
@@ -274,5 +251,8 @@ ${LIMITS}`,
     title: 'ページが見つかりません',
     body: '指定されたアドレスにはページがありません。',
     home: 'トップへ戻る',
+    docs: 'ドキュメント',
+    existingApp: '今のアプリで試す',
+    troubleshooting: 'トラブルシューティング',
   },
 } satisfies Copy;

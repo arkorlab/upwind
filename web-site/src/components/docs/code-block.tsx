@@ -35,12 +35,12 @@ export function CodeBlock({
     <figure
       data-code-block
       data-lang={lang}
-      className="my-6 min-w-0 overflow-hidden rounded-ui border-ui border-line bg-bg"
+      className="my-6 min-w-0 overflow-hidden rounded-ui border-ui border-frame bg-bg"
     >
       {title === '' ? null : (
         <figcaption
           data-code-bar
-          className="flex items-center gap-ui-inline border-b-ui border-line bg-surface px-ui-stack py-2 font-mono text-ui-caption text-muted"
+          className="flex items-center gap-ui-inline border-b-ui border-frame bg-surface px-ui-stack py-2 font-mono text-ui-caption text-muted"
         >
           <Icon name={terminal ? 'terminal' : 'file-text'} className="size-3.5" />
           <span className="truncate">{title}</span>
@@ -49,7 +49,7 @@ export function CodeBlock({
       <div className="relative">
         <pre
           tabIndex={0}
-          className="overflow-x-auto py-ui-stack font-mono text-[0.8125rem]/6 [&:has(+button)]:pr-12"
+          className="overflow-x-auto py-ui-stack font-mono text-[0.875rem]/[1.7] tracking-normal [&:has(+button)]:pr-12"
         >
           {/* eslint-disable-next-line react/no-danger -- highlighted by the build from the page's own source */}
           <code className="docs-code" dangerouslySetInnerHTML={{ __html: html }} />

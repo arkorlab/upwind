@@ -226,7 +226,7 @@ The adapter takes the content type from the file name. A metadata file the build
 | `.pdf`, `.mp4`, `.webm`, `.mp3`                   | `application/pdf`, `video/mp4`, `video/webm`, `audio/mpeg`         |
 | anything else                                     | `application/octet-stream`                                         |
 
-These extensions are known from 0.8.0. Up to 0.7.0 they are `application/octet-stream`:
+Documents, archives, models and media have their own types too:
 
 | Extension                        | `contentType`                                                |
 | -------------------------------- | ------------------------------------------------------------ |
@@ -344,7 +344,7 @@ What each Function is made of, for review. It is keyed by Function: `app`, `app-
 | `patches`                            | `{ patch, file, edits, notes }` for each rewrite of Next.js's code                                                                                                                   |
 | `dynamicRequires`                    | `require` or `import()` calls the bundler could not follow. An unguarded one fails the build, except the few the adapter knows to be safe, such as the Turbopack runtime's own loads |
 | `guardedRequires`                    | Of those, the loads inside a `try` whose `catch` handles the failure. Recorded, not refused                                                                                          |
-| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under                                                                                                 |
+| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under. :badge[Next release]{tone="next"} Also what packages carry in their code                       |
 | `unresolved`                         | Specifiers no module was found for, among packages the runtime imports lazily. Recorded, not refused                                                                                 |
 | `edge`                               | The same record for the Function's edge bundle                                                                                                                                       |
 | `linked`                             | The same record for the packages linked as ES modules                                                                                                                                |

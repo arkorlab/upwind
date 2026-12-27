@@ -68,7 +68,7 @@ In `phase-production-build`, the adapter changes only what it has to. These are 
 
 - **Content-addressed assets.** It sets `supportsImmutableAssets`, so Next.js writes `/_next/static/immutable/*` files that are safe to cache forever. Next.js 16.2 ignores this setting; see [Next.js support](/docs/concepts/nextjs-support#what-a-build-before-163-does-not-carry).
 - **One render process when storage is bound.** When `upwind build` has bound your project's local storage (it sets `UPWIND_LOCAL_RESOURCES=1`) and you have not set `experimental.cpus`, it sets `experimental.cpus` to `1` and says so. A directory of local storage belongs to one runtime at a time, so a page that reads storage while it prerenders would fail in every process but one. Set `experimental.cpus` yourself to decide otherwise. On Bun it is always one process, whatever you set.
-- **Packages left out of the server chunks.** For the Cloudflare target, it adds `postgres` and `@modelcontextprotocol/server` to `serverExternalPackages`, unless you list them there or in `transpilePackages`. The Function's bundler then sees each import, and gives you a [PostgreSQL client that works per request](/docs/storage/database#postgresql) and an MCP server that checks schemas without generating code.
+- **Packages left out of the server chunks.** For the Cloudflare target, it adds `postgres` and `@modelcontextprotocol/server` to `serverExternalPackages`, unless you list them there or in `transpilePackages`. The Function's bundler then sees each import, and gives you a [PostgreSQL client that works per request](/docs/storage/database#postgresql) and an MCP server that checks schemas without generating code. :badge[Next release]{tone="next"} It adds `redis` and `@redis/client` too, for a [Redis client that works per request](/docs/storage/database#redis).
 - **Source maps**, when the host asked for them: `productionBrowserSourceMaps` and `experimental.serverSourceMaps` are turned on, and every `.map` is later moved out of the static files so the deployment does not publish your source.
 - **Client instrumentation** from the host, when the host passed one: written into the build and named in Next.js's `instrumentationClientInject` (Next.js 16.3 or later).
 - **The Workflow SDK's World**, when the app uses the SDK: its built-in Worlds are aliased away, because a Function has neither a file system nor Vercel's queue.
@@ -203,23 +203,7 @@ export default createAdapter({
 
 and naming that file in `NEXT_ADAPTER_PATH` when it runs the app's `next build`.
 
-| `createAdapter` option                              | What the host gives                                                                                                          |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `cacheHostModule`                                   | The module the runtime reads and writes the cache through                                                                    |
-| `workflowWorldModule`                               | The World the Workflow SDK keeps its runs in                                                                                 |
-| `durableObjects`                                    | Durable Object classes the host registers, each built as a Function                                                          |
-| `functions.split`                                   | Permission, and budgets, to split a large app across Functions                                                               |
-| `instrumentationModules`                            | Modules of the host's own whose `register` and `onRequestError` run first, beside the app's `instrumentation.ts`             |
-| `clientInstrumentationSource`                       | Source run in the browser before React hydrates                                                                              |
-| `hostConfigFiles`                                   | Further file names a project's configuration is read from, after `upwind.*` and before `vercel.json`                         |
-| `sourceMaps`                                        | Carry source maps as blobs nothing serves (`true` or `'project'`)                                                            |
-| `unshippedOutputs`                                  | Ship no bytes of prefetch segments in the Function (`'prefetch-segments'`), for a host that serves them from its own storage |
-| `unshippedPrerenderBodies`                          | Leave large prerendered bodies out of the Function                                                                           |
-| `target`                                            | Build for Workers (default) or a native Node.js server                                                                       |
-| `cloudflareWorkflows`, `edgeInstrumentationModules` | Cloudflare Workflows classes; instrumentation for the edge runtime                                                           |
-| `classInstrumentationModules`                       | Modules of the host's own whose `register` runs in every Durable Object and Workflow Worker, before the class                |
-
-The [adapter reference](/docs/reference/adapter) documents each option. The [protocol reference](/docs/reference/protocol) lists every header between an edge and a Function. [Other hosts](/docs/deploy/other-hosts) is the guide for building a host.
+[Other hosts](/docs/deploy/other-hosts) is the guide for building a host. The [adapter reference](/docs/reference/adapter) has every option of `createAdapter`, and the [protocol reference](/docs/reference/protocol) every header between an edge and a Function.
 
 ## How the commands map onto this
 

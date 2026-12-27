@@ -6,7 +6,7 @@
  * make every project that installs this package compile core's sources. What is here is the shape
  * of each export and nothing it is built from; `test/published-types.ts` and
  * `test/published-types-names.test.ts` hold it to the sources, so the two cannot drift apart.
- * `https://www.stayingupwind.com/docs/reference/adapter` describes every option.
+ * `https://upwind.surf/docs/reference/adapter` describes every option.
  */
 
 import type { NextAdapter } from 'next';
