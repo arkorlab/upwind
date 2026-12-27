@@ -164,11 +164,14 @@ const INTENTS: readonly {
   {
     phrases: [
       'from vinext',
-      'move from vinext',
-      'migrate from vinext',
+      'vinext migration',
+      'migrate vinext',
       'vinext から',
       'vinextから',
       'vinext 移行',
+      'ヴィネクスト から',
+      'ヴィネクストから',
+      'ヴィネクスト 移行',
     ],
     slug: 'get-started/from-vinext',
   },

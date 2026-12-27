@@ -109,7 +109,9 @@ test('a way in from another host finds its guide, in either language', () => {
   ]);
   finds('get-started/from-vinext', [
     ['en', 'migrate from vinext'],
+    ['en', 'vinext migration'],
     ['ja', 'vinextから移行'],
+    ['ja', 'ヴィネクストから移行'],
   ]);
   finds('deploy/cache-components', [
     ['en', 'Cache Components'],
