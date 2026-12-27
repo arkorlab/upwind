@@ -72,9 +72,9 @@ interface Listing {
   readonly directories: readonly string[];
   readonly files: readonly string[];
   /** The logs passed over as a command's own. */
-  readonly logs?: readonly string[];
+  readonly logs: readonly string[];
   /** Whether a link is among the entries, where the directory is one the application serves. */
-  readonly linked?: boolean;
+  readonly linked: boolean;
 }
 
 function skipped(entry: Dirent, top: boolean): boolean {
@@ -254,8 +254,8 @@ export async function changedSinceBuild(
     if (next === '') {
       ({ directory: served, linked } = await servedAmong(projectDir, listed.directories));
     }
-    linked ||= listed.linked ?? false;
-    logs.push(...(listed.logs ?? []));
+    linked ||= listed.linked;
+    logs.push(...listed.logs);
     entries += listed.entries;
     queue.push(...listed.directories);
     changed.push(...(await newer(projectDir, listed.files, builtAtMs)));
