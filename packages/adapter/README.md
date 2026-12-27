@@ -516,6 +516,13 @@ cannot be read, or written, costs a compilation and nothing else. The first Func
 writes one drops the entries no build has asked for in the three days before the last one, and the
 oldest past 1 GiB.
 
+A new Git worktree has none of them, and may take another checkout's (`worktree-files.ts`): once,
+before the first Function is built, where `next.config` has Next.js do so with Turbopack's cache
+(`experimental.turbopackSeedCacheFromWorktree`). The files are linked, not copied, from the checkout
+whose own a build asked for last, and each is judged as above. It is no default. What a worktree
+takes is code that goes into its Function as it is, and a checkout may hold the branch of somebody
+whose code is not trusted with what another deploys.
+
 The runtime module (`index.mjs`) is Rolldown's as well, for the `workerd` and
 `worker` conditions, and so is the edge bundle (`edge.cjs`), where a build produced one. An import
 that Rolldown cannot resolve, in the runtime or in the cache host it bundles, fails the build: the
