@@ -8,9 +8,11 @@ import { type AgentInput, type AgentSession, openAgent } from '../../src/deploy/
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
 import type { DeploySettings } from '../../src/deploy/config.ts';
+import { UndeliveredError } from '../../src/deploy/deploy-fetch.ts';
 import { type DeployOutcome, deployToAccount } from '../../src/deploy/deploy-run.ts';
 import { functionScriptName, projectNames } from '../../src/deploy/names.ts';
 import { preflight } from '../../src/deploy/preflight.ts';
+import { projectLockBucket } from '../../src/deploy/project-lock.ts';
 import { shippedWorkers } from '../../src/deploy/shipped.ts';
 import { remoteTarget } from '../../src/deploy/target.ts';
 import {
@@ -133,6 +135,32 @@ function lagBehind(account: LiveAccount, count: number): readonly string[] {
     return answer;
   });
   return refused;
+}
+
+/**
+ * The account's requests, where the first of each write breaks off on its way, and the answer to the
+ * next is lost where it is one of `staged`. Which those were, by the path each is under.
+ */
+function breaking(send: typeof fetch, staged: readonly string[]) {
+  const asked = new Map<string, number>();
+  const lost = new Set<string>();
+  const breakingOff: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const write = `${request.method} ${request.url}`;
+    const count = (asked.get(write) ?? 0) + 1;
+    asked.set(write, count);
+    if (count === 1 && request.method !== 'GET') {
+      throw new UndeliveredError('the connection broke off after 1.2 of 3.4 MB');
+    }
+    const response = await send(request);
+    const under = staged.find((path) => new URL(request.url).pathname.includes(path));
+    if (count === 2 && under !== undefined) {
+      lost.add(under);
+      throw new Error('read ECONNRESET');
+    }
+    return response;
+  };
+  return { send: breakingOff, lost };
 }
 
 describe('`upwind deploy` to an account', () => {
@@ -1009,6 +1037,38 @@ describe('`upwind deploy` stopped part way, and run again', () => {
     expect({ versions: edge.versions.length, deployments: edge.deployments.length }).toStrictEqual(
       before,
     );
+  });
+});
+
+describe('`upwind deploy` over a connection that breaks off', () => {
+  const { account, errors, setUp, tearDown } = liveSuite();
+
+  beforeEach(setUp, 60_000);
+
+  afterEach(tearDown);
+
+  it('sends again what was cut off, and leaves the project live and unlocked', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Read below.
+    });
+    const dir = await deployableProject(PROJECT);
+    const { deploymentId } = buildIn(dir);
+    const { blob, kv, seedScope } = AGENT_PATHS;
+    const staged = [blob, kv, seedScope, functionScriptName(PROJECT, deploymentId, 'app')];
+    const { io, credentials, fake } = account();
+    const { send, lost } = breaking(io.fetch, staged);
+
+    await expect(runDeploy(deployOptions(dir), credentials, { ...io, fetch: send })).resolves.toBe(
+      0,
+    );
+    expect(errors()).toStrictEqual([]);
+    expect(servedBy(account(), NAMES.edge)).toBe(deploymentId);
+    expect(sorted(lost)).toStrictEqual(sorted(staged));
+    expect(fake.buckets.has(projectLockBucket(NAMES))).toBe(false);
+
+    const said = new Set(warned.mock.calls.map(([text]) => String(text).split('; ').at(-1)));
+
+    expect([...said]).toStrictEqual(['trying again']);
   });
 });
 
