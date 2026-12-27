@@ -1,17 +1,9 @@
 import type { WorkflowEnv } from '../env.ts';
 import type { EventData } from '../events.ts';
 import { deploymentUnavailable } from '../failures.ts';
+import { requireFreshLeave } from '../grants.ts';
 import { projectStub } from '../stubs.ts';
-import { SECOND_MS } from '../time.ts';
 import type { RunTables } from './tables.ts';
-
-/**
- * How long the project's word that a run may start is acted on. A deployment being taken down asks a
- * run that was let in more than a minute ago whether it came to be (`WorkflowProject.retire`), and
- * takes its absence for good: one made after that would have no Function to run on.
- */
-const ADMITTED_FOR_SECONDS = 30;
-const ADMITTED_FOR_MS = ADMITTED_FOR_SECONDS * SECOND_MS;
 
 /** The start a `run_created`, or a first turn's copy of one, is of. */
 export interface Start {
@@ -74,9 +66,7 @@ export class Admission {
       if (!admitted) {
         throw deploymentUnavailable(start.deploymentId);
       }
-      if (Date.now() - asked.at > ADMITTED_FOR_MS) {
-        throw new Error('the project took too long to let the run start');
-      }
+      requireFreshLeave(asked.at);
     } finally {
       if (this.#asked === asked) {
         this.#asked = undefined;

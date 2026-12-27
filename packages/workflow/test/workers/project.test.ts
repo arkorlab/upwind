@@ -2,6 +2,7 @@ import { abortAllDurableObjects, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RUN_RETENTION_MS, START_GRACE_MS } from '../../src/limits.ts';
+import { WorkflowProject } from '../../src/project/project-object.ts';
 import type { DeploymentStanding } from '../../src/protocol.ts';
 import { HOUR_MS, MINUTE_MS } from '../../src/time.ts';
 import {
@@ -94,6 +95,23 @@ describe('a start', () => {
     });
 
     await expect(listed(runId)).resolves.toMatchObject({ active: 1, status: 'pending' });
+  });
+
+  it('is asked about again where the answer was late, by when the run may be taken for lost', async () => {
+    stopClock();
+    const deployment = await deployed();
+    const asked = vi
+      .spyOn(WorkflowProject.prototype, 'admit')
+      .mockImplementationOnce(async function admitLate(this: WorkflowProject, start) {
+        const admitted = await this.admit(start);
+        passTime(MINUTE_MS);
+        return admitted;
+      });
+    const runId = await createRun(deployment);
+
+    // By the run's object twice, and in between by the late answer itself.
+    expect(asked).toHaveBeenCalledTimes(3);
+    await expect(world.runs.get(runId)).resolves.toMatchObject({ status: 'pending' });
   });
 
   it('fails an hour on where nothing was ever queued for its run', async () => {

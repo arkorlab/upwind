@@ -1,9 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import type { HookTokenObject, TokenClaim, WorkflowEnv } from '../env.ts';
+import { COMING_MS } from '../grants.ts';
 import type { TokenOwner } from '../protocol.ts';
 import { SchemaOnDemand } from '../schema-on-demand.ts';
-import { MINUTE_MS } from '../time.ts';
 
 /**
  * Who holds a hook token: one object for each token of the project's, named by it.
@@ -18,12 +18,6 @@ import { MINUTE_MS } from '../time.ts';
  * the hook, and takes the token over where it does not. Nothing is done about a claim nobody asks
  * about: it holds one row, and wakes nobody.
  */
-
-/**
- * How long a claim with no hook behind it is taken for one still being written, rather than for one
- * left behind: many times what the call after it takes. Taken over sooner, two hooks would hold it.
- */
-const BEING_WRITTEN_MS = MINUTE_MS;
 
 const STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS owner (
@@ -100,7 +94,7 @@ export class WorkflowHookToken extends DurableObject<WorkflowEnv> implements Hoo
     if (owner === undefined || !isSame(owner, stale)) {
       return this.claim(claimant);
     }
-    const left = gone || Date.now() - owner.claimedAt >= BEING_WRITTEN_MS;
+    const left = gone || Date.now() - owner.claimedAt >= COMING_MS;
     return Promise.resolve(left ? this.#give(claimant) : { kind: 'held', owner: stale });
   }
 

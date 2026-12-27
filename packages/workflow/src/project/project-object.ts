@@ -3,11 +3,11 @@ import { DurableObject } from 'cloudflare:workers';
 import type { ProjectObject, RunReport, RunStart, WorkflowEnv } from '../env.ts';
 import { hasEnded, type RunStatus } from '../events.ts';
 import { outcomeOf } from '../failures.ts';
+import { COMING_MS } from '../grants.ts';
 import type { DeploymentStanding, RunListPage, RunListQuery, WorldOutcome } from '../protocol.ts';
 import { limitOf } from '../run/pages.ts';
 import { SchemaOnDemand } from '../schema-on-demand.ts';
 import { runStub } from '../stubs.ts';
-import { MINUTE_MS } from '../time.ts';
 
 /**
  * What the World knows of the project as a whole, in the one object there is of this class: the
@@ -51,12 +51,7 @@ const ACTIVE = 'active';
 /** It is being taken down: a run of its own may start others on it, and nothing else may. */
 const DRAINING = 'draining';
 
-/**
- * How long a run that was let start is waited for before its object is asked whether it came to be:
- * longer than a start may take from being let in to being written (`ADMITTED_FOR_MS`).
- */
-const COMING_MS = MINUTE_MS;
-/** The most of them asked about at a time, for one deployment. */
+/** The most silent runs asked at a time whether they came to be, for one deployment. */
 const ASKED_AT_ONCE = 25;
 
 export class WorkflowProject extends DurableObject<WorkflowEnv> implements ProjectObject {

@@ -1,5 +1,6 @@
-import type { WorkflowEnv } from '../env.ts';
+import type { TokenClaim, WorkflowEnv } from '../env.ts';
 import { hasEnded } from '../events.ts';
+import { requireFreshLeave } from '../grants.ts';
 import type { TokenOwner } from '../protocol.ts';
 import { runStub, tokenStub } from '../stubs.ts';
 import type { RunTables } from './tables.ts';
@@ -10,6 +11,16 @@ export interface Claimed {
   readonly taken: boolean;
   /** The run whose hook holds it, which the write of the new one puts in the log as a conflict. */
   readonly holder?: string;
+}
+
+/** What the token's object answered, and a token it gave only where that was not too long in coming. */
+async function asked(ask: () => Promise<TokenClaim>): Promise<TokenClaim> {
+  const at = Date.now();
+  const claim = await ask();
+  if (claim.kind === 'claimed') {
+    requireFreshLeave(at);
+  }
+  return claim;
 }
 
 /**
@@ -27,7 +38,7 @@ export async function claimToken(
     return { taken: false };
   }
   const stub = tokenStub(env, token);
-  const first = await stub.claim({ runId, hookId });
+  const first = await asked(() => stub.claim({ runId, hookId }));
   if (first.kind === 'claimed') {
     return { taken: true };
   }
@@ -39,6 +50,6 @@ export async function claimToken(
   if (state === 'held') {
     return { taken: false, holder: owner.runId };
   }
-  const claim = await stub.takeOver({ runId, hookId }, owner, state === 'gone');
+  const claim = await asked(() => stub.takeOver({ runId, hookId }, owner, state === 'gone'));
   return claim.kind === 'claimed' ? { taken: true } : { taken: false, holder: claim.owner.runId };
 }

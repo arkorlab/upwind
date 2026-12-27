@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { WorkflowHookToken } from '../../src/hooks/token-object.ts';
 import { MINUTE_MS } from '../../src/time.ts';
 import {
   bytes,
@@ -178,6 +179,29 @@ describe('a hook’s token', () => {
     const late = await write(runId, hookCreated('hook_2', token));
 
     expect(late.hook).toMatchObject({ hookId: 'hook_2', runId });
+  });
+
+  it('is not held twice, where the word that it was given is so late that another has it', async () => {
+    stopClock();
+    const late = await startedRun();
+    const other = await startedRun();
+    const token = unique('order');
+    vi.spyOn(WorkflowHookToken.prototype, 'claim').mockImplementationOnce(async function claimLate(
+      this: WorkflowHookToken,
+      claimant,
+    ) {
+      const claimed = await this.claim(claimant);
+      passTime(MINUTE_MS);
+      await write(other, hookCreated('hook_1', token));
+      return claimed;
+    });
+    const { event } = await write(late, hookCreated('hook_1', token));
+
+    expect(event).toMatchObject({
+      eventType: 'hook_conflict',
+      eventData: { conflictingRunId: other },
+    });
+    await expect(world.hooks.getByToken(token)).resolves.toMatchObject({ runId: other });
   });
 });
 
