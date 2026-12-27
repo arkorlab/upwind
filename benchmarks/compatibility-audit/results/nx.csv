@@ -1,0 +1,5 @@
+id,suite,raw,verdict,commit,run,shard,job,artifact,log_line,invocations,passing_asserts
+7def11dafefe2db54056e456,test/e2e/app-dir/nx-handling/nx-handling.test.ts,passed,passed,17267acfeb73877ad9fbe8416f14d63c8ca59eaa,52062085872,1,160977296790,17956128854,,1,2
+b9f6aba4d704ce5439d79309,test/e2e/app-dir/nx-handling/nx-handling.test.ts,passed,passed,17267acfeb73877ad9fbe8416f14d63c8ca59eaa,52062085872,1,160977296790,17956128854,,1,2
+b0df41182f5df15fa174cde6,test/e2e/app-dir/nx-handling/nx-handling.test.ts,passed,passed,17267acfeb73877ad9fbe8416f14d63c8ca59eaa,52062085872,1,160977296790,17956128854,,1,2
+cb77d97dcab7e976f845289e,test/e2e/app-dir/nx-handling/nx-handling.test.ts,passed,passed,17267acfeb73877ad9fbe8416f14d63c8ca59eaa,52062085872,1,160977296790,17956128854,,1,2
