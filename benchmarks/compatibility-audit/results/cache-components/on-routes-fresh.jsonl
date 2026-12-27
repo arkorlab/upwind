@@ -1,0 +1,14 @@
+{"label":"fresh on-routes /no-hole","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":45,"elapsedMs":12274,"stays":false,"otherKept":true,"how":"complete","cache":"STALE","freshAfterRevalidation":null}
+{"label":"fresh on-routes /no-hole","read":"full","entry":"shell","summary":"0/1"}
+{"label":"fresh on-routes /hole-headers","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":43,"elapsedMs":12179,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"fresh on-routes /hole-headers","read":"full","entry":"shell","summary":"0/1"}
+{"label":"fresh on-routes /hole-headers-default-life","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":43,"elapsedMs":12087,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"fresh on-routes /hole-headers-default-life","read":"full","entry":"shell","summary":"0/1"}
+{"label":"fresh on-routes /hole-connection","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":42,"elapsedMs":12014,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"fresh on-routes /hole-connection","read":"full","entry":"shell","summary":"0/1"}
+{"label":"fresh on-routes /hole-timer","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":18,"elapsedMs":12354,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"fresh on-routes /hole-timer","read":"full","entry":"shell","summary":"0/1"}
+{"label":"fresh on-routes /hole-runtime","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":43,"elapsedMs":12103,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"fresh on-routes /hole-runtime","read":"full","entry":"shell","summary":"0/1"}
+{"label":"fresh on-routes /","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":7,"elapsedMs":13198,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"fresh on-routes /","read":"full","entry":"shell","summary":"0/1"}

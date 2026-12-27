@@ -48,12 +48,12 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     '再検証を行うサイト向けに、パッケージのドキュメントが示している構成です。`revalidateTag` にはタグキャッシュが必要です。',
   "`experimental.maxPostponedStateSize: '25mb'` in `next.config.mjs`. Not part of OpenNext’s documented setup.":
     "`next.config.mjs` に `experimental.maxPostponedStateSize: '25mb'` を追加しました。OpenNext のドキュメントにある設定ではありません。",
-  'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: all four features fail. With it, three pass.':
-    'この設定がないと、Next.js 16.5.3 はページの再開用データを 500 MiB の上限で展開するよう `node:zlib` に求めますが、`workerd` は 128 MiB を超える上限を受け付けません。Next.js はデータのみの再開にフォールバックし、動的な部分がドキュメントに届かなくなるため、4 つの機能がすべて不合格になります。設定すると 3 つが合格します。',
-  'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.':
-    'プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。リクエスト時に作られるエントリーのタグは機能します。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。',
-  'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.':
-    '上記の、ドキュメントにない `maxPostponedStateSize` の設定がある場合に限り合格します。ドキュメントどおりの設定だけでは、シェルは配信されますが、動的な部分が続きません。ストリーミングと Cache Components も同じです。',
+  'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: every check that reads them there fails.':
+    'この設定がないと、Next.js 16.5.3 はページの再開用データを 500 MiB の上限で展開するよう `node:zlib` に求めますが、`workerd` は 128 MiB を超える上限を受け付けません。Next.js はデータのみの再開にフォールバックし、動的な部分がドキュメントに届かなくなるため、それをドキュメントから読むチェックがすべて不合格になります。',
+  'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. A build of OpenNext’s open pull request 1318 does replace it. The build itself warns that Cache Components are not fully supported on Cloudflare yet.':
+    'プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。公開中のプルリクエスト 1318 をビルドした OpenNext では置き換わります。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。',
+  'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it in the document. A browser then renders the dynamic parts itself, after a hydration error. The same holds for streaming and for the entry that is reused.':
+    '上記の、ドキュメントにない `maxPostponedStateSize` の設定がある場合に限り合格します。ドキュメントどおりの設定だけでは、シェルは配信されますが、ドキュメントには動的な部分が続きません。その場合ブラウザーは、ハイドレーションエラーのあとで動的な部分を自分でレンダリングします。ストリーミングとエントリーの再利用も同じです。',
   'A Vite plugin that implements the Next.js API surface, with `@vinext/cloudflare` and `@cloudflare/vite-plugin` writing a Workers build. Next.js itself is not installed.':
     'Next.js の API を実装する Vite プラグインです。`@vinext/cloudflare` と `@cloudflare/vite-plugin` が Workers 向けのビルドを書き出します。Next.js 自体はインストールしません。',
   'Vite 8 (Rolldown)': 'Vite 8（Rolldown）',
@@ -79,8 +79,8 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     '`cloudflare()` プラグインのオプションに `inspectorPort: false` を指定しました。',
   'Keeps `vite preview` from also listening on an inspector port. It changes nothing in the build output.':
     '`vite preview` がインスペクター用のポートも開くのを防ぎます。ビルドの出力は変わりません。',
-  'vinext 1.4.9 has no partial prerendering. A page with a request-time hole is rendered whole for each request: the shell does reach the client before the delayed parts, but it is rendered on demand, and its `"use cache"` entry is made by the running Worker rather than by the build. With `prerender` on, the build records `/` as skipped ("dynamic"). The package’s README lists Cache Components and partial shells as a known gap.':
-    'vinext 1.4.9 には Partial Prerendering がありません。リクエスト時に決まる部分を含むページは、リクエストごとに全体がレンダリングされます。シェルは遅延させた部分より先にクライアントへ届きますが、リクエスト時にレンダリングされたもので、その `"use cache"` エントリーはビルドではなく稼働中の Worker が作ります。`prerender` を有効にすると、ビルドは `/` をスキップ（"dynamic"）と記録します。パッケージの README も、Cache Components と部分的なシェルを既知の未対応点に挙げています。',
+  'vinext 1.4.9 has no partial prerendering, and its README lists partial shells as a known gap. The running Worker renders the shell, whose `"use cache"` entry is made by the first request and reused by those after it. The shell still reaches the client before the delayed parts. No setting changes this: with `prerender` on, the build records `/` as skipped ("dynamic") with each of the four caches.':
+    'vinext 1.4.9 には Partial Prerendering がなく、README も部分的なシェルを既知の未対応点に挙げています。シェルは稼働中の Worker がレンダリングし、その `"use cache"` エントリーは最初のリクエストが作って、以降のリクエストが再利用します。シェルは遅延させた部分より先にクライアントへ届きます。設定では変えられません。`prerender` を有効にしても、4 種類のキャッシュのどれでも、ビルドは `/` をスキップ（"dynamic"）と記録します。',
   'Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only.':
     'Worker はビルドしません。`.next/server` は Node.js 上の `next start` が読み込むもので、参考として載せています。',
   '.next/server (Node.js server output, not a Worker)':
@@ -107,4 +107,14 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     'フレームワークのビルドは、`opennextjs-cloudflare build` が実行する `next build` が書き出す `.next/trace-build` の `next-build` スパンです。アダプターの処理は、このコマンドの残りすべて（前段の設定の読み込み、後段のパッチとバンドル、そのあいだの `pnpm` と Next.js の CLI の起動。これらは切り分けられません）に、デプロイがアップロードするバンドルを作る `wrangler deploy --dry-run` の全体を加えたものです。',
   'One `vite build`, which bundles, prerenders and writes the Workers output; it prints no timestamps and has no adapter step, so the whole command is the framework build.':
     '`vite build` 1 回で、バンドル、プリレンダー、Workers 向け出力の書き出しまでを行います。タイムスタンプを出力せず、アダプターの段階もないため、コマンド全体をフレームワークのビルドとしています。',
+
+  // As runs until 2026-12-26 recorded them.
+  'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: all four features fail. With it, three pass.':
+    'この設定がないと、Next.js 16.5.3 はページの再開用データを 500 MiB の上限で展開するよう `node:zlib` に求めますが、`workerd` は 128 MiB を超える上限を受け付けません。Next.js はデータのみの再開にフォールバックし、動的な部分がドキュメントに届かなくなるため、4 つの機能がすべて不合格になります。設定すると 3 つが合格します。',
+  'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.':
+    'プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。リクエスト時に作られるエントリーのタグは機能します。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。',
+  'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.':
+    '上記の、ドキュメントにない `maxPostponedStateSize` の設定がある場合に限り合格します。ドキュメントどおりの設定だけでは、シェルは配信されますが、動的な部分が続きません。ストリーミングと Cache Components も同じです。',
+  'vinext 1.4.9 has no partial prerendering. A page with a request-time hole is rendered whole for each request: the shell does reach the client before the delayed parts, but it is rendered on demand, and its `"use cache"` entry is made by the running Worker rather than by the build. With `prerender` on, the build records `/` as skipped ("dynamic"). The package’s README lists Cache Components and partial shells as a known gap.':
+    'vinext 1.4.9 には Partial Prerendering がありません。リクエスト時に決まる部分を含むページは、リクエストごとに全体がレンダリングされます。シェルは遅延させた部分より先にクライアントへ届きますが、リクエスト時にレンダリングされたもので、その `"use cache"` エントリーはビルドではなく稼働中の Worker が作ります。`prerender` を有効にすると、ビルドは `/` をスキップ（"dynamic"）と記録します。パッケージの README も、Cache Components と部分的なシェルを既知の未対応点に挙げています。',
 };

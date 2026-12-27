@@ -1,0 +1,3 @@
+{"label":"on-nomax","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":4,"elapsedMs":7583,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-nomax","read":"full","entry":"shell","trial":2,"post":200,"changed":false,"requests":4,"elapsedMs":7511,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-nomax","read":"full","entry":"shell","summary":"0/2"}

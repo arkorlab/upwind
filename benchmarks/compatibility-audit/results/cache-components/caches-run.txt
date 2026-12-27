@@ -1,0 +1,6 @@
+response-store {"route":"/","status":"skipped","reason":"dynamic"}
+{"label":"response-store","path":"/","cold":{"firstByte":45.3,"shell":45.3,"fast":423.5,"slow":1630.6,"end":1638.5,"madeByBuild":false,"status":200},"warm":{"firstByte":{"median":37.2,"min":30.3,"max":42.9},"shell":{"median":37.2,"min":30.4,"max":43},"fast":{"median":415.8,"min":412.4,"max":421.6},"slow":{"median":1615.7,"min":1614.2,"max":1622.1},"madeByBuild":false},"oneShellForAll":true,"chunks":[4,4,7,5,4,6]}
+{"label":"response-store","read":"full","entry":"shell","summary":"5/5"}
+static-assets {"route":"/","status":"skipped","reason":"dynamic"}
+{"label":"static-assets","path":"/","cold":{"firstByte":47.7,"shell":47.7,"fast":423.6,"slow":1625.2,"end":1636.2,"madeByBuild":false,"status":200},"warm":{"firstByte":{"median":19,"min":15.8,"max":24.5},"shell":{"median":19,"min":15.8,"max":24.5},"fast":{"median":411.5,"min":410.6,"max":418.5},"slow":{"median":1611.2,"min":1610.2,"max":1619},"madeByBuild":false},"oneShellForAll":true,"chunks":[5,6,5,5,5,5]}
+{"label":"static-assets","read":"full","entry":"shell","summary":"5/5"}

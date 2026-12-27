@@ -37,18 +37,18 @@
 
 | 機能 | Next.js | Upwind | OpenNext | vinext |
 | --- | --- | --- | --- | --- |
-| 静的シェルの先着 | 合格 | 合格 | 合格 | **不合格** |
+| 静的シェルをビルドが作り、かつ先に届く | 合格 | 合格 | 合格 | **不合格** |
 | 動的コンテンツのストリーミング | 合格 | 合格 | 合格 | 合格 |
-| Cache Components（`"use cache"`） | 合格 | 合格 | 合格 | 合格 |
-| タグによる再検証 | 合格 | 合格 | **不合格** | 合格 |
+| `"use cache"` のエントリーの再利用 | 合格 | 合格 | 合格 | 合格 |
+| タグの再検証：リクエスト時のデータと静的シェル内のデータの両方 | 合格 | 合格 | **不合格** | 合格 |
 | クライアントアセットの読み込み（ハーネスの確認） | 合格 | 合格 | 合格 | 合格 |
 | ビルドへのソースの反映（ハーネスの確認） | 合格 | 合格 | 合格 | 合格 |
 | Chromium でのハイドレーション（ハーネスの確認） | 合格 | 合格 | 合格 | 合格 |
 
 不合格それぞれについて、最初に失敗したチェック（記録された原文）：
 
-- **OpenNext**、タグによる再検証 — the shell entry was replaced after its tag was revalidated: still 05df4f37-aed4-4bbd-b20f-f400af45aa7c after 75 requests over 20120 ms
-- **vinext**、静的シェルの先着 — the shell is the one the build prerendered (its cache entry predates the server): shell entry created at 2026-12-26T15:01:35.136Z, server started at 2026-12-26T15:01:34.190Z
+- **OpenNext**、タグの再検証：リクエスト時のデータと静的シェル内のデータの両方 — the shell entry was replaced after its tag was revalidated: still 05df4f37-aed4-4bbd-b20f-f400af45aa7c after 75 requests over 20120 ms
+- **vinext**、静的シェルをビルドが作り、かつ先に届く — the shell is the one the build prerendered (its cache entry predates the server): shell entry created at 2026-12-26T15:01:35.136Z, server started at 2026-12-26T15:01:34.190Z
 
 ## 各ターゲットに必要だった変更
 
@@ -87,8 +87,8 @@ fixture 自身の `next build` に、Adapter API 上の `@stayingupwind/adapter`
 
 対応していないもの：
 
-- `cache-components` — タグによる再検証: プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。リクエスト時に作られるエントリーのタグは機能します。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。
-- `cache-components` — 静的シェルの先着: 上記の、ドキュメントにない `maxPostponedStateSize` の設定がある場合に限り合格します。ドキュメントどおりの設定だけでは、シェルは配信されますが、動的な部分が続きません。ストリーミングと Cache Components も同じです。
+- `cache-components` — タグの再検証：リクエスト時のデータと静的シェル内のデータの両方: プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。リクエスト時に作られるエントリーのタグは機能します。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。
+- `cache-components` — 静的シェルをビルドが作り、かつ先に届く: 上記の、ドキュメントにない `maxPostponedStateSize` の設定がある場合に限り合格します。ドキュメントどおりの設定だけでは、シェルは配信されますが、動的な部分が続きません。ストリーミングと Cache Components も同じです。
 
 ### vinext
 
@@ -107,7 +107,7 @@ Next.js の API を実装する Vite プラグインです。`@vinext/cloudflare
 
 対応していないもの：
 
-- `cache-components` — 静的シェルの先着: vinext 1.4.9 には Partial Prerendering がありません。リクエスト時に決まる部分を含むページは、リクエストごとに全体がレンダリングされます。シェルは遅延させた部分より先にクライアントへ届きますが、リクエスト時にレンダリングされたもので、その `"use cache"` エントリーはビルドではなく稼働中の Worker が作ります。`prerender` を有効にすると、ビルドは `/` をスキップ（"dynamic"）と記録します。パッケージの README も、Cache Components と部分的なシェルを既知の未対応点に挙げています。
+- `cache-components` — 静的シェルをビルドが作り、かつ先に届く: vinext 1.4.9 には Partial Prerendering がありません。リクエスト時に決まる部分を含むページは、リクエストごとに全体がレンダリングされます。シェルは遅延させた部分より先にクライアントへ届きますが、リクエスト時にレンダリングされたもので、その `"use cache"` エントリーはビルドではなく稼働中の Worker が作ります。`prerender` を有効にすると、ビルドは `/` をスキップ（"dynamic"）と記録します。パッケージの README も、Cache Components と部分的なシェルを既知の未対応点に挙げています。
 
 ## ビルド時間とメモリー
 

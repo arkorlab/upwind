@@ -101,7 +101,18 @@ function featureSection(
   fixture: FixtureName,
   text: ReportText,
 ): string {
-  const names = [...FEATURES[fixture], 'assets', 'source-edit', 'hydration'];
+  // What the run recorded, where that is not what the probes report today: an old run's summary
+  // keeps the features it was measured by.
+  const recorded = new Set(
+    summary.features
+      .filter((entry) => entry.fixture === fixture)
+      .flatMap((entry) => Object.keys(entry.features)),
+  );
+  const harness = ['assets', 'source-edit', 'hydration'];
+  const compared = FEATURES[fixture].every((name) => recorded.has(name))
+    ? FEATURES[fixture]
+    : [...recorded].filter((name) => !harness.includes(name));
+  const names = [...(recorded.size === 0 ? FEATURES[fixture] : compared), ...harness];
   const of = (target: TargetName) =>
     summary.features.find((entry) => entry.fixture === fixture && entry.target === target);
   const rows = names.map((feature) => [

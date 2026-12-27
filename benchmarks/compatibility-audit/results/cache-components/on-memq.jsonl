@@ -1,0 +1,6 @@
+{"label":"on-memq","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":8,"elapsedMs":15114,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-memq","read":"full","entry":"shell","trial":2,"post":200,"changed":false,"requests":8,"elapsedMs":15037,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-memq","read":"full","entry":"shell","trial":3,"post":200,"changed":false,"requests":8,"elapsedMs":15041,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-memq","read":"full","entry":"shell","trial":4,"post":200,"changed":false,"requests":8,"elapsedMs":15015,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-memq","read":"full","entry":"shell","trial":5,"post":200,"changed":false,"requests":8,"elapsedMs":15049,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-memq","read":"full","entry":"shell","summary":"0/5"}

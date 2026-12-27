@@ -1,0 +1,4 @@
+{"label":"on-webpack","read":"full","entry":"shell","trial":1,"post":200,"changed":false,"requests":14,"elapsedMs":26348,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-webpack","read":"full","entry":"shell","trial":2,"post":200,"changed":false,"requests":14,"elapsedMs":26225,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-webpack","read":"full","entry":"shell","trial":3,"post":200,"changed":false,"requests":14,"elapsedMs":26335,"stays":false,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":null}
+{"label":"on-webpack","read":"full","entry":"shell","summary":"0/3"}

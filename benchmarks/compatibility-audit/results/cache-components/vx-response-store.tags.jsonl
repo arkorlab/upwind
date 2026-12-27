@@ -1,0 +1,11 @@
+{"label":"vx-response-store","read":"full","entry":"shell","trial":1,"post":200,"changed":true,"requests":2,"elapsedMs":3548,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"shell","trial":2,"post":200,"changed":true,"requests":2,"elapsedMs":3537,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"shell","trial":3,"post":200,"changed":true,"requests":2,"elapsedMs":3514,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"shell","trial":4,"post":200,"changed":true,"requests":2,"elapsedMs":3506,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"shell","trial":5,"post":200,"changed":true,"requests":2,"elapsedMs":3594,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"shell","summary":"5/5"}
+{"label":"vx-response-store","read":"drop","entry":"shell","trial":1,"post":200,"changed":true,"requests":2,"elapsedMs":330,"stays":true,"otherKept":true,"how":"dropped","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"drop","entry":"shell","summary":"1/1"}
+{"label":"vx-response-store","read":"full","entry":"runtime","trial":1,"post":200,"changed":true,"requests":2,"elapsedMs":3507,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"runtime","trial":2,"post":200,"changed":true,"requests":2,"elapsedMs":3508,"stays":true,"otherKept":true,"how":"complete","cache":"MISS","freshAfterRevalidation":true}
+{"label":"vx-response-store","read":"full","entry":"runtime","summary":"2/2"}

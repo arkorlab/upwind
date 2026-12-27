@@ -54,26 +54,36 @@ const CORE_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   ['asset-answered-with-a-page', ['assets']],
 ];
 
+const TAGS = ['tag-revalidation-runtime', 'tag-revalidation-shell'];
+
 const CACHE_COMPONENTS_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   [
     'http-500',
     [
       'assets',
       'cache-components',
+      'shell-first',
+      'shell-prerendered',
       'source-edit',
-      'static-shell-first',
       'streaming',
-      'tag-revalidation',
+      ...TAGS,
     ],
   ],
-  ['truncated-document', ['assets', 'source-edit', 'static-shell-first', 'streaming']],
-  ['document-as-text', ['cache-components', 'static-shell-first', 'streaming', 'tag-revalidation']],
-  ['buffered-document', ['static-shell-first', 'streaming']],
-  ['shell-rendered-on-demand', ['static-shell-first']],
+  [
+    'truncated-document',
+    ['assets', 'shell-first', 'shell-prerendered', 'source-edit', 'streaming'],
+  ],
+  [
+    'document-as-text',
+    ['cache-components', 'shell-first', 'shell-prerendered', 'streaming', ...TAGS],
+  ],
+  ['buffered-document', ['shell-first', 'streaming']],
+  ['shell-rendered-on-demand', ['shell-prerendered']],
   ['dynamic-parts-prerendered', ['streaming']],
-  ['entries-not-cached', ['cache-components', 'tag-revalidation']],
-  ['revalidation-ignored', ['tag-revalidation']],
-  ['revalidation-clears-everything', ['tag-revalidation']],
+  ['entries-not-cached', ['cache-components', ...TAGS]],
+  ['revalidation-ignored', TAGS],
+  ['shell-revalidation-ignored', ['tag-revalidation-shell']],
+  ['revalidation-clears-everything', TAGS],
   ['stale-prerendered-shell', ['source-edit']],
   ['stale-edit-token', ['source-edit']],
   ['missing-asset', ['assets']],

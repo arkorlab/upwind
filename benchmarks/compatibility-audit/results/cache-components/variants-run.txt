@@ -1,0 +1,20 @@
+diff -r -x node_modules -x .next -x .open-next -x .wrangler -x .build-comparison-upload -x next-env.d.ts -x cache cache-components/opennext/package.json variants-run/webpack/package.json
+6c6
+<     "build": "next build",
+---
+>     "build": "next build --webpack",
+{"label":"webpack 1","read":"full","entry":"shell","summary":"0/1"}
+{"label":"webpack 2","read":"full","entry":"shell","summary":"0/1"}
+{"label":"webpack 3","read":"full","entry":"shell","summary":"0/1"}
+{"label":"webpack 4","read":"full","entry":"shell","summary":"0/1"}
+{"label":"webpack 5","read":"full","entry":"shell","summary":"0/1"}
+diff -r -x node_modules -x .next -x .open-next -x .wrangler -x .build-comparison-upload -x next-env.d.ts -x cache cache-components/opennext/wrangler.jsonc variants-run/compat-date/wrangler.jsonc
+5c5
+<   "compatibility_date": "2026-12-17",
+---
+>   "compatibility_date": "2026-11-10",
+{"label":"compat-date 1","read":"full","entry":"shell","summary":"0/1"}
+{"label":"compat-date 2","read":"full","entry":"shell","summary":"0/1"}
+{"label":"compat-date 3","read":"full","entry":"shell","summary":"0/1"}
+{"label":"compat-date 4","read":"full","entry":"shell","summary":"0/1"}
+{"label":"compat-date 5","read":"full","entry":"shell","summary":"0/1"}

@@ -37,18 +37,18 @@ One clean build of each fixture on each target, served locally and probed, befor
 
 | Feature | Next.js | Upwind | OpenNext | vinext |
 | --- | --- | --- | --- | --- |
-| Static shell arrives first | pass | pass | pass | **FAIL** |
+| Static shell is made by the build, and is sent first | pass | pass | pass | **FAIL** |
 | Dynamic content streams | pass | pass | pass | pass |
-| Cache Components (`"use cache"`) | pass | pass | pass | pass |
-| Revalidation by tag | pass | pass | **FAIL** | pass |
+| A `"use cache"` entry is reused | pass | pass | pass | pass |
+| Revalidating a tag: at request time, and in the static shell | pass | pass | **FAIL** | pass |
 | Client assets load (harness check) | pass | pass | pass | pass |
 | Build reflects the source (harness check) | pass | pass | pass | pass |
 | Page hydrates in Chromium (harness check) | pass | pass | pass | pass |
 
 First failing check of each failure:
 
-- **OpenNext**, Revalidation by tag — the shell entry was replaced after its tag was revalidated: still 05df4f37-aed4-4bbd-b20f-f400af45aa7c after 75 requests over 20120 ms
-- **vinext**, Static shell arrives first — the shell is the one the build prerendered (its cache entry predates the server): shell entry created at 2026-12-26T15:01:35.136Z, server started at 2026-12-26T15:01:34.190Z
+- **OpenNext**, Revalidating a tag: at request time, and in the static shell — the shell entry was replaced after its tag was revalidated: still 05df4f37-aed4-4bbd-b20f-f400af45aa7c after 75 requests over 20120 ms
+- **vinext**, Static shell is made by the build, and is sent first — the shell is the one the build prerendered (its cache entry predates the server): shell entry created at 2026-12-26T15:01:35.136Z, server started at 2026-12-26T15:01:34.190Z
 
 ## What each target needed
 
@@ -87,8 +87,8 @@ The fixture’s own `next build`, with `@stayingupwind/adapter` on the Adapter A
 
 Not supported:
 
-- `cache-components` — Revalidation by tag: Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.
-- `cache-components` — Static shell arrives first: Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.
+- `cache-components` — Revalidating a tag: at request time, and in the static shell: Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.
+- `cache-components` — Static shell is made by the build, and is sent first: Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.
 
 ### vinext
 
@@ -107,7 +107,7 @@ A Vite plugin that implements the Next.js API surface, with `@vinext/cloudflare`
 
 Not supported:
 
-- `cache-components` — Static shell arrives first: vinext 1.4.9 has no partial prerendering. A page with a request-time hole is rendered whole for each request: the shell does reach the client before the delayed parts, but it is rendered on demand, and its `"use cache"` entry is made by the running Worker rather than by the build. With `prerender` on, the build records `/` as skipped ("dynamic"). The package’s README lists Cache Components and partial shells as a known gap.
+- `cache-components` — Static shell is made by the build, and is sent first: vinext 1.4.9 has no partial prerendering. A page with a request-time hole is rendered whole for each request: the shell does reach the client before the delayed parts, but it is rendered on demand, and its `"use cache"` entry is made by the running Worker rather than by the build. With `prerender` on, the build records `/` as skipped ("dynamic"). The package’s README lists Cache Components and partial shells as a known gap.
 
 ## Build time and memory
 

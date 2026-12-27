@@ -104,19 +104,19 @@ export const opennext: Target = {
       fixture: 'cache-components',
       kind: 'configuration',
       what: "`experimental.maxPostponedStateSize: '25mb'` in `next.config.mjs`. Not part of OpenNext’s documented setup.",
-      why: 'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: all four features fail. With it, three pass.',
+      why: 'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: every check that reads them there fails.',
     },
   ],
   gaps: [
     {
       fixture: 'cache-components',
-      feature: 'tag-revalidation',
-      why: 'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The runtime entry’s tag does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.',
+      feature: 'tag-revalidation-shell',
+      why: 'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. A build of OpenNext’s open pull request 1318 does replace it. The build itself warns that Cache Components are not fully supported on Cloudflare yet.',
     },
     {
       fixture: 'cache-components',
-      feature: 'static-shell-first',
-      why: 'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it. The same holds for streaming and for Cache Components.',
+      feature: 'shell-first',
+      why: 'Passes only with the undocumented `maxPostponedStateSize` setting above; with the documented setup alone the shell is served and nothing dynamic follows it in the document. A browser then renders the dynamic parts itself, after a hydration error. The same holds for streaming and for the entry that is reused.',
     },
   ],
 };

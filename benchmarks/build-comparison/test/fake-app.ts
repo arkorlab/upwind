@@ -33,6 +33,7 @@ export type Fault =
   | 'dynamic-parts-prerendered'
   | 'entries-not-cached'
   | 'revalidation-ignored'
+  | 'shell-revalidation-ignored'
   | 'revalidation-clears-everything';
 
 export interface FakeApp {
@@ -223,7 +224,7 @@ export function startFakeApp(
     }
     const everything = faults.has('revalidation-clears-everything');
     if (!faults.has('revalidation-ignored')) {
-      if (tag === 'bench-shell' || everything) {
+      if ((tag === 'bench-shell' && !faults.has('shell-revalidation-ignored')) || everything) {
         shell = entry(Date.now());
         shellToken = editToken;
       }

@@ -1,0 +1,11 @@
+{"label":"vx-data-cache-prerender","read":"full","entry":"shell","trial":1,"post":200,"changed":true,"requests":2,"elapsedMs":3511,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"shell","trial":2,"post":200,"changed":true,"requests":2,"elapsedMs":3510,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"shell","trial":3,"post":200,"changed":true,"requests":2,"elapsedMs":3487,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"shell","trial":4,"post":200,"changed":true,"requests":2,"elapsedMs":3490,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"shell","trial":5,"post":200,"changed":true,"requests":2,"elapsedMs":3490,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"shell","summary":"5/5"}
+{"label":"vx-data-cache-prerender","read":"drop","entry":"shell","trial":1,"post":200,"changed":true,"requests":2,"elapsedMs":307,"stays":true,"otherKept":true,"how":"dropped","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"drop","entry":"shell","summary":"1/1"}
+{"label":"vx-data-cache-prerender","read":"full","entry":"runtime","trial":1,"post":200,"changed":true,"requests":2,"elapsedMs":3489,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"runtime","trial":2,"post":200,"changed":true,"requests":2,"elapsedMs":3487,"stays":true,"otherKept":true,"how":"complete","cache":null,"freshAfterRevalidation":true}
+{"label":"vx-data-cache-prerender","read":"full","entry":"runtime","summary":"2/2"}

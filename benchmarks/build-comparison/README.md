@@ -148,15 +148,26 @@ read back over HTTP as it arrives. A page is asked for the way a browser asks wh
 it — the `Accept` and `Sec-Fetch-*` headers of a navigation — because a host may answer that
 differently from a bare request, and it is the request a visitor makes.
 
-| Feature                    | What has to be true                                                                                                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Static page                | `/` answers 200 with a whole document; three requests get the same render; the time written into it predates the server's start, so the build made it.                                                                                                                               |
-| Cookie-dependent page      | No cookie, visitor A, visitor B, no cookie again: each gets its own greeting, rendered after the server started, and none may be stored by a shared cache.                                                                                                                           |
-| Dynamic OG image           | A whole PNG — every chunk's checksum, through `IEND`, pixels that inflate — of 1200×630, with more than one colour in it, and different pixels for a different title.                                                                                                                |
-| Static shell arrives first | The shell and both fallbacks are on the wire at least half of each delay before the delayed parts (200 ms and 800 ms), and the shell's cache entry predates the server's start: it is the build's prerender, not a render on demand.                                                 |
-| Dynamic content streams    | The fast part arrives at least 600 ms before the slow one, the slow one really waited, both were rendered after the server started, and no two requests get the same parts.                                                                                                          |
-| Cache Components           | Three requests see the same shell entry and the same runtime entry, and the runtime entry was made by the running server.                                                                                                                                                            |
-| Revalidation by tag        | Revalidating an unrelated tag changes neither entry. Revalidating `bench-runtime` replaces the runtime entry and leaves the shell's; revalidating `bench-shell` does the reverse. Each new entry postdates its revalidation and then stays. A stale answer or two first is accepted. |
+| Feature                                       | What has to be true                                                                                                                                                                                                                    |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static page                                   | `/` answers 200 with a whole document; three requests get the same render; the time written into it predates the server's start, so the build made it.                                                                                 |
+| Cookie-dependent page                         | No cookie, visitor A, visitor B, no cookie again: each gets its own greeting, rendered after the server started, and none may be stored by a shared cache.                                                                             |
+| Dynamic OG image                              | A whole PNG — every chunk's checksum, through `IEND`, pixels that inflate — of 1200×630, with more than one colour in it, and different pixels for a different title.                                                                  |
+| Static shell is sent before dynamic content   | The shell and both fallbacks are on the wire at least half of each delay before the delayed parts: 200 ms and 800 ms.                                                                                                                  |
+| Static shell is made by the build             | The shell's cache entry predates the server's start: it is the build's prerender, not a render for the first request.                                                                                                                  |
+| Dynamic content streams                       | The fast part arrives at least 600 ms before the slow one, the slow one really waited, both were rendered after the server started, and no two requests get the same parts.                                                            |
+| A `"use cache"` entry is reused               | Three requests see the same shell entry and the same runtime entry, and the runtime entry was made by the running server.                                                                                                              |
+| Revalidating a tag: data read at request time | Revalidating an unrelated tag changes neither entry. Revalidating `bench-runtime` replaces the runtime entry and leaves the shell's. The new entry postdates its revalidation and then stays. A stale answer or two first is accepted. |
+| Revalidating a tag: data in the static shell  | The same of `bench-shell` and the shell's entry, which takes rendering the shell again.                                                                                                                                                |
+
+Until 2026-12-26 the first two rows were one, "Static shell arrives first", and the last two were one,
+"Revalidation by tag". A target failed the whole for one half: vinext's shell does arrive first, and
+OpenNext does revalidate data read at request time. The summaries of those runs say so in the row's
+name; what was recorded has not changed.
+
+These rows are not a score of Cache Components, and "n of 6" says nothing about compatibility. They
+are six facts about one page, over HTTP, on one local server, within seconds. They do not cover other
+isolates or regions, expiry, `cacheLife`, private caches, navigation in a browser, or a real deployment.
 
 Three more checks guard the harness rather than compare the targets. **Client assets**: every
 script and stylesheet the page names answers, whole. **Source edit**: the page carries the token the

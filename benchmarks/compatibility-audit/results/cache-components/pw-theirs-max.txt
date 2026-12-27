@@ -1,0 +1,20 @@
+
+Running 5 tests using 1 worker
+
+(node:9783) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 e2e/prerendered-revalidation.test.ts:37:6 › Prerendered PPR page revalidation › revalidateTag with the max profile regenerates the page (5.6s)
+(node:10194) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  2 e2e/prerendered-revalidation.test.ts:37:6 › Prerendered PPR page revalidation › revalidateTag with the max profile regenerates the page (5.4s)
+(node:10554) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  3 e2e/prerendered-revalidation.test.ts:37:6 › Prerendered PPR page revalidation › revalidateTag with the max profile regenerates the page (5.4s)
+(node:10952) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  4 e2e/prerendered-revalidation.test.ts:37:6 › Prerendered PPR page revalidation › revalidateTag with the max profile regenerates the page (5.4s)
+(node:11292) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  5 e2e/prerendered-revalidation.test.ts:37:6 › Prerendered PPR page revalidation › revalidateTag with the max profile regenerates the page (5.3s)
+
+  5 passed (30.8s)
