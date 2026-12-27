@@ -19,8 +19,8 @@ import { type Case, casesOf, readRun, type Run } from './lib/run.ts';
  * is of). A failure with no cause there stops this: it is to be looked into, and not to be filed. So
  * does one filed as ours, which the corrected run was to have no more of.
  *
- * `--without-adapter` holds a run of the reference whose suites were told that no adapter of Next.js made
- * the deployment (`nextAdapter=0`). A case that runs only when they are told one did is marked, and the
+ * `--without-adapter` holds a run whose suites were told that no adapter of Next.js made the deployment
+ * (`nextAdapter=0`); its reference is read, and its other targets are not. A case that runs only when they are told one did is marked, and the
  * comparable cases are counted without those as well.
  */
 const { values } = parseArgs({
@@ -117,7 +117,11 @@ if (first === undefined) {
 }
 const ran = [...first.values()].filter(({ raw }) => raw !== 'not-run');
 
-const withoutAdapter = readRun('next, without an adapter', values['without-adapter']);
+const withoutAdapter = readRun(
+  'next, without an adapter',
+  values['without-adapter'],
+  targetOf(values['without-adapter'], 'next'),
+);
 const ranWithoutAdapter = new Set(
   casesOf(withoutAdapter)
     .filter(({ raw }) => raw !== 'not-run')

@@ -54,13 +54,29 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
 - Cache Components checks and build times audited. "Static shell arrives first" failed vinext for something else than its name.
   The probes are split (`benchmarks/build-comparison`), and the benchmark is being run again with 10 rounds.
 - The `/_error` case: Upwind answers 200 where Next.js answers 404, and the published table counts it as a pass.
-- An independent rebuttal reviewer reads the method, the setup and the classification before the full run is dispatched.
+- An independent rebuttal reviewer read the method, the setup and the classification. What it found was acted on: Upwind is
+  measured as released (`upwindRef`), `next start` gets `VERCEL` as the adapters do, some 30 causes were filed again, and
+  `results.ts` stops on a corrected failure that is still filed as ours.
+- The build benchmark ran 10 rounds (`../build-comparison/results/2026-12-27-linux-x64-node24-0.9.0`), and its report is
+  written again in both languages.
+- `CLAIMS.md` rates what the site and the READMEs say. The wording that replaces it waits for the numbers.
+- The Node.js target's published "0 failed" (run 51972299688): 4 of the cases that `next start` passes fail.
+
+## Running, all of commit 80756ca8
+
+| Run         | What                                                                    |
+| ----------- | ----------------------------------------------------------------------- |
+| 52083649287 | `compare`, every suite, `upwindRef=v0.9.0`: the corrected run           |
+| 52083657030 | `next`, every suite: the reference a second time                        |
+| 52083664485 | `compare`, 25 suites, `nextAdapter=0`: what is asked of an adapter only |
+| 52083671900 | `opennext`, 14 suites, `edgeRoutes=nodejs`: diagnosis                   |
+| 52083679298 | `next`, the same 14 suites, `edgeRoutes=nodejs`: its reference          |
 
 ## Next
 
-1. The rebuttal's findings; then the full `compare` run from one commit.
+1. Fetch them, file every failure that has no cause yet or was ours, and write `results/`, FINDINGS.md and the report.
 2. Repeats of every case that moved, at least 5.
-3. Report, claims, and the wording of the site in a commit of its own.
+3. A second review, of the report. The wording of the site in a commit of its own.
 
 ## Earlier runs and agents
 
