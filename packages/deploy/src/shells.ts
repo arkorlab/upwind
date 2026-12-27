@@ -1,5 +1,7 @@
 import type { ArtifactKind } from '@stayingupwind/core/artifact';
 import {
+  BuildPatternBudget,
+  type BuildPatternMatcher,
   type DeploymentBundle,
   edgeServablePrerenders,
   prefetchSegments,
@@ -59,10 +61,15 @@ export interface ShellToEncode {
  * Which pages the edge serves is `servable`'s to say, as the manifest says it (`routedPages`,
  * `./manifest`): every page it serves documents for, by default, as a deployment with a runtime
  * cache does; without one, only the pages it resumes, and so only their artifacts are stored.
+ *
+ * The build's routing patterns are run within one budget, `patterns`, as the assembly runs them to
+ * judge the same pages: one that runs out here (`BuildPatternBudgetExceededError`) is one the
+ * assembly refuses.
  */
 export function shellsOf(
   bundle: DeploymentBundle,
   servable: ServableOptions = EVERY_SERVED_PAGE,
+  patterns: BuildPatternMatcher = new BuildPatternBudget(),
 ): ShellToEncode[] {
   const shells = new Map<string, ShellToEncode>();
   const add = (prerender: Prerender, kind: StoredArtifactKind): void => {
@@ -79,24 +86,24 @@ export function shellsOf(
     });
   };
   const members: ReadonlyMap<Prerender, { readonly dataPathname: string }> =
-    servable.complete === true ? staticPagesMembersOf(bundle) : new Map();
-  const documents = new Set(edgeServablePrerenders(bundle, servable));
+    servable.complete === true ? staticPagesMembersOf(bundle, patterns) : new Map();
+  const documents = new Set(edgeServablePrerenders(bundle, servable, patterns));
   for (const page of members.keys()) documents.add(page);
   if (servable.complete === true) {
-    for (const page of staticFallbackPagesOf(bundle)) documents.add(page);
+    for (const page of staticFallbackPagesOf(bundle, patterns)) documents.add(page);
   }
   for (const prerender of documents) {
     add(prerender, DOCUMENT_KIND);
   }
-  const segments = prefetchSegments(bundle, servable);
+  const segments = prefetchSegments(bundle, servable, patterns);
   for (const segment of segments) {
     add(segment.prerender, 'static-rsc');
   }
-  const payloads = routePayloads(bundle, servable);
+  const payloads = routePayloads(bundle, servable, patterns);
   for (const payload of payloads) {
     add(payload.prerender, 'static-rsc');
   }
-  const props = routePagesData(bundle, servable);
+  const props = routePagesData(bundle, servable, patterns);
   for (const data of props) {
     add(data.prerender, 'static-data');
   }

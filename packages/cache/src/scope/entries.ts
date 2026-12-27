@@ -1,5 +1,7 @@
 import {
   type CacheEntryKind,
+  type CachePolicy,
+  deadlineAfter,
   deriveEntry,
   type EntryDescriptor,
   isRouteDescriptor,
@@ -67,7 +69,8 @@ export function requireEntry(sql: SqlStorage, entryId: string): EntryRow {
 
 export interface EntryInsert {
   readonly identity: EntryIdentity;
-  readonly groupInstanceId: string | null;
+  /** What the seed says of the prerender the entry is of; null of one the runtime makes. */
+  readonly seed: { readonly groupInstanceId: string | null } | null;
   readonly revision: number;
   readonly now: number;
 }
@@ -80,16 +83,16 @@ export function insertEntry(sql: SqlStorage, insert: EntryInsert): EntryRow {
        entry_id, kind, route, pathname, cache_key_digest, group_instance_id, key_descriptor, handler,
        created_at, created_revision, revision, record_revision, kv_revision, current_generation_id,
        publication, regeneration, regeneration_attempt_id, failed_count, next_retry_at,
-       tombstone_revision, committed_at, updated_at, fencing_max, seq_max
+       tombstone_revision, committed_at, updated_at, fencing_max, seq_max, seeded
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 'none', 'idle', NULL, 0, NULL, NULL, NULL, ?,
        (SELECT COALESCE(MAX(fencing_token), 0) FROM attempts WHERE entry_id = ?),
-       (SELECT COALESCE(MAX(seq), 0) FROM generations WHERE entry_id = ?))`,
+       (SELECT COALESCE(MAX(seq), 0) FROM generations WHERE entry_id = ?), ?)`,
     identity.entryId,
     identity.kind,
     identity.route,
     identity.pathname,
     identity.cacheKeyDigest,
-    insert.groupInstanceId,
+    insert.seed?.groupInstanceId ?? null,
     JSON.stringify(identity.keyDescriptor),
     identity.handler,
     now,
@@ -98,9 +101,23 @@ export function insertEntry(sql: SqlStorage, insert: EntryInsert): EntryRow {
     now,
     identity.entryId,
     identity.entryId,
+    insert.seed === null ? 0 : 1,
   );
   sql.exec(`UPDATE scope SET entry_count = entry_count + 1`);
   return requireEntry(sql, identity.entryId);
+}
+
+/**
+ * Whether the scope has an entry a seed comes to, which says from here on that the build has a
+ * generation of it: a render may have made the entry first, or an older version have written it
+ * without a word of who had.
+ */
+export function markSeeded(sql: SqlStorage, entryId: string): boolean {
+  const entry = findEntry(sql, entryId);
+  if (entry !== undefined && entry.seeded !== 1) {
+    sql.exec(`UPDATE entries SET seeded = 1 WHERE entry_id = ?`, entryId);
+  }
+  return entry !== undefined;
 }
 
 /** Whether any entry's delivery record is behind: one look at the partial index, not a count. */
@@ -237,6 +254,22 @@ export interface PublishedState {
   readonly seq: number;
   readonly revision: number;
   readonly now: number;
+  /** When the generation is past its `expire` (`expiresAtOf`); said of the runtime's own alone. */
+  readonly expiresAt?: number | null;
+  /** The bytes its outputs name, whoever else names them too; likewise. */
+  readonly heldBytes?: number;
+}
+
+/**
+ * When a generation is past its `expire`, as whoever serves it judges that (`evaluateFreshness`);
+ * `null` for one that never is, or of which it is not known.
+ */
+export function expiresAtOf(generation: {
+  readonly cacheTimestamp: number | null;
+  readonly policy: CachePolicy;
+}): number | null {
+  const deadline = deadlineAfter(generation.cacheTimestamp, generation.policy.expireAfter);
+  return deadline.kind === 'at' ? deadline.unixMs : null;
 }
 
 /** A new current generation: publication, regeneration and the delivery record all move. */
@@ -245,7 +278,8 @@ export function publishEntry(sql: SqlStorage, state: PublishedState): void {
     `UPDATE entries SET
        revision = ?, record_revision = ?, current_generation_id = ?, publication = 'published',
        regeneration = 'idle', regeneration_attempt_id = NULL, failed_count = 0, next_retry_at = NULL,
-       tombstone_revision = NULL, committed_at = ?, updated_at = ?, seq_max = ?
+       tombstone_revision = NULL, committed_at = ?, updated_at = ?, seq_max = ?,
+       expires_at = ?, held_bytes = ?
      WHERE entry_id = ?`,
     state.revision,
     state.revision,
@@ -253,6 +287,8 @@ export function publishEntry(sql: SqlStorage, state: PublishedState): void {
     state.now,
     state.now,
     state.seq,
+    state.expiresAt ?? null,
+    state.heldBytes ?? null,
     state.entryId,
   );
 }

@@ -80,6 +80,11 @@ export function initUrlOf(request: Request): string {
   return original === null ? request.url : new URL(original, url.origin).href;
 }
 
+/** The URL the client asked for, where a middleware the edge ran rewrote it to the request's own. */
+export function rewrittenFromOf(request: Request): URL | undefined {
+  return request.headers.has(ORIGINAL_URL_HEADER) ? new URL(initUrlOf(request)) : undefined;
+}
+
 /**
  * Where a key of a query may begin with one of `BYPASS_QUERY_PREFIXES`, read off a URL or its query
  * as text: after a `?` or a `&`, each letter spelled as it is or escaped, which the query's parser

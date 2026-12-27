@@ -205,7 +205,8 @@ async function scopeOf(
   if (credentials === undefined) {
     return undefined;
   }
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
+  const { fetch, now, sleep } = io;
+  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch, now, sleep });
   return {
     client,
     accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
@@ -417,7 +418,7 @@ export async function runDeploy(
     from: AccountScope,
   ): Promise<number | undefined> => inspect(account, await ownStoresBound(from, settings, account));
   if (options.dryRun) {
-    return (await inspectAccount(await readAccount(scope, names), scope)) ?? 0;
+    return (await inspectAccount(await readAccount(scope, names, settings), scope)) ?? 0;
   }
   if ((bound?.problems.length ?? 0) > 0) {
     // Refused before the lock, which is the first thing a deploy writes.

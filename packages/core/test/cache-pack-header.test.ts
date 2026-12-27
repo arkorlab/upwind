@@ -325,6 +325,20 @@ describe('the header of a delivery record, checked by hand', () => {
     expect(packHeaderOf(asRead(tooMany))).toBeUndefined();
   });
 
+  /** An emoji is two UTF-16 units, as a string's own `length` counts it, and one code point. */
+  it('takes a tag of as many UTF-16 units as a tag may have, and of no more', () => {
+    const longest = '😀'.repeat(MAX_TAG_LENGTH / '😀'.length);
+    const [most, tooMany] = [longest, `${longest}😀`].map((value) =>
+      asRead({ ...FULL, tags: [{ kind: 'next-explicit', value }] }),
+    );
+
+    expectAgreement(most);
+    expectAgreement(tooMany);
+
+    expect(packHeaderOf(most)).toBeDefined();
+    expect(packHeaderOf(tooMany)).toBeUndefined();
+  });
+
   /**
    * A field the schema gains has to be read here too, or a record that carries it is read one way
    * by a host and another by the runtime: the full header names every field, the optional ones

@@ -31,6 +31,7 @@ export {
   type CspNonceSetting,
   type LocalStack,
   type LocalStorage,
+  type ServedStack,
   type StackOptions,
   type StackScripts,
   startStack,

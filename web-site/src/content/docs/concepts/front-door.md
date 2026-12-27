@@ -227,7 +227,7 @@ A deployed app has no front door, but the prefix is still the platform's. The ed
 }
 ```
 
-It is answered with `cache-control: no-store`. Every other request goes on to the edge as usual.
+It is answered with `cache-control: no-store`. Anyone who can reach the site can ask for it, as the deploy does: it gives three ids and says whether the manifest is in place, and none of that is a secret. :badge[Next release]{tone="next"} Only `GET` and `HEAD` are answered. Any other method gets a `405` with `allow: GET, HEAD`, and storage is not read for it. Every other request goes on to the edge as usual.
 
 ## WebSocket upgrades
 

@@ -2,6 +2,7 @@ import type { Prerender } from '@stayingupwind/core/bundle';
 import {
   appPathFor,
   deriveEntry,
+  hostTagOf,
   implicitTagsFor,
   sharedShellTagOf,
 } from '@stayingupwind/core/cache';
@@ -122,13 +123,16 @@ describe('seeding the shared identity of a reusable terminal shell', () => {
     },
   );
 
-  it('leaves overlong build membership unknown without truncating the seed', async () => {
+  it('names an overlong tag by its digest in the seed, and in the build membership', async () => {
     const value = 't'.repeat(257);
     const prerender = { ...SHARED_SHELL, initialHeaders: { 'x-next-cache-tags': value } };
     const seeded = await seedRouteFor(shellBundle(prerender), prerender, CONTEXT);
 
-    expect(seeded?.input.generation.tags).toContainEqual({ kind: 'next-explicit', value });
-    expect(seeded?.cache).not.toHaveProperty('buildTags');
+    expect(seeded?.input.generation.tags).toContainEqual({
+      kind: 'next-explicit',
+      value: await hostTagOf(value),
+    });
+    expect(seeded?.cache?.buildTags).toStrictEqual(seeded?.input.generation.tags);
   });
 });
 
