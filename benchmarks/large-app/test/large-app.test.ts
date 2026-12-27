@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
 
 import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
+import { beforeOf, prepare } from '../src/before.ts';
 import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
 import { outcomeOf } from '../src/measure.ts';
 import { appOptions, serverModules } from '../src/options.ts';
@@ -145,6 +146,20 @@ describe('a build watched to its end', () => {
     assert.equal(outcomeOf(run, log), 'refused: over the size limit');
   });
 
+  it('has the processor time of every process it waited for, and of each phase', async () => {
+    const spin = 'const until = Date.now() + 400; while (Date.now() < until);';
+    const run = await watch(`
+      console.log('  Running onBuildComplete from upwind');
+      setTimeout(() => {
+        require('node:child_process').execFileSync(process.execPath, ['-e', '${spin}']);
+        ${spin}
+      }, 200);
+    `);
+    assert.ok(run.cpuMs >= 700, `${String(run.cpuMs)} ms of two processes that spun for 400 each`);
+    assert.ok((run.phaseCpuMs.adapter ?? 0) >= 700);
+    assert.ok((run.phaseCpuMs.compile ?? 0) < 400);
+  });
+
   it('is ended where it holds more than it may, which is no result of the build', async () => {
     const run = await watch(
       `const held = Buffer.alloc(${300 * MIB}, 1); setTimeout(() => held.length, 20_000);`,
@@ -210,6 +225,89 @@ describe('a measurement', () => {
   });
 });
 
+describe('what a build finds of the one before it', () => {
+  /** A generated application that was built, with what each builder left. */
+  async function built(name: string): Promise<string> {
+    const app = path.join(directory, name);
+    await writeApp(app, { ...SMALL, routes: 1, handlers: 0, pages: 0 });
+    const left = [
+      '.next/server/app/page.js',
+      '.next/cache/turbopack/v16.5.3/CURRENT',
+      '.next/cache/upwind/files/entry',
+      '.next/cache/.tsbuildinfo',
+      '.next/cache/.rscinfo',
+      '.next/cache/fetch-cache/answer',
+      '.arkor/output.json',
+    ];
+    for (const file of left) {
+      await mkdir(path.dirname(path.join(app, file)), { recursive: true });
+      await writeFile(path.join(app, file), file);
+    }
+    return app;
+  }
+  const files = async (app: string): Promise<string[]> => {
+    const all = await readdir(app, { recursive: true, withFileTypes: true });
+    return all
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.relative(app, path.join(entry.parentPath, entry.name)))
+      .filter((file) => file.startsWith('.'))
+      .toSorted();
+  };
+  const page = (app: string): Promise<string> =>
+    readFile(path.join(app, 'app', 'r0000', 'page.js'), 'utf8');
+
+  it('is nothing, or all of it, or what a CI job restores', async () => {
+    const app = await built('found');
+    const all = await files(app);
+    const asWritten = await page(app);
+    prepare(app, 'build');
+    assert.deepEqual(await files(app), all);
+    assert.equal(await page(app), asWritten);
+
+    prepare(app, 'edit');
+    assert.deepEqual(await files(app), all);
+    const edited = await page(app);
+    assert.match(edited, /<main data-edited="\d+" data-route="r0000"/u);
+
+    await setTimeout(2);
+    prepare(app, 'restore');
+    assert.deepEqual(await files(app), [
+      '.next/cache/.tsbuildinfo',
+      '.next/cache/turbopack/v16.5.3/CURRENT',
+      '.next/cache/upwind/files/entry',
+    ]);
+    assert.notEqual(await page(app), edited);
+    assert.equal((await page(app)).match(/data-edited/gu)?.length, 1);
+
+    prepare(app, 'nothing');
+    assert.deepEqual(await files(app), []);
+  });
+
+  it('is the build that was kept, less what the adapter left, where the adapter runs alone', async () => {
+    const app = await built('kept');
+    prepare(app, 'nothing', true);
+    assert.deepEqual(await files(app), [
+      '.next/cache/.rscinfo',
+      '.next/cache/.tsbuildinfo',
+      '.next/cache/fetch-cache/answer',
+      '.next/cache/turbopack/v16.5.3/CURRENT',
+      '.next/server/app/page.js',
+    ]);
+    assert.throws(() => {
+      prepare(app, 'edit', true);
+    }, /--saved runs the adapter alone/u);
+  });
+
+  it('is refused where no build came before', async () => {
+    const app = path.join(directory, 'new');
+    await writeApp(app, SMALL);
+    assert.throws(() => {
+      prepare(app, 'edit');
+    }, /has no build to come after/u);
+    assert.throws(() => beforeOf('lunch'), /--after takes nothing, build, edit, restore/u);
+  });
+});
+
 describe('the table of what was measured', () => {
   const run = (label: string, mib: number, outcome = 'built'): Measured => ({
     label,
@@ -223,12 +321,21 @@ describe('the table of what was measured', () => {
     phasePeak: { adapter: { rssBytes: (mib - 100) * MIB, anonBytes: 0, processRssBytes: 0 } },
     phaseMs: { adapter: 4100 },
     wallMs: 14_400,
+    phaseCpuMs: { adapter: 6200 },
+    cpuMs: 40_200,
   });
 
   it('has a row for each version of each application, and how far apart its runs were', () => {
-    const stopped = { ...run('0.7.0', 900, 'stopped by this harness'), phasePeak: {}, phaseMs: {} };
+    const stopped = {
+      ...run('0.7.0', 900, 'stopped by this harness'),
+      phasePeak: {},
+      phaseMs: {},
+      phaseCpuMs: {},
+    };
     const alone = { ...run('main', 700), saved: true };
-    const split = { ...alone, splitMib: '40' };
+    const split = { ...alone, splitMib: '40', after: 'build' as const };
+    const edited = { ...run('main', 500), after: 'restore' as const };
+    const uncounted = { ...run('0.8.0', 1800), cpuMs: undefined, phaseCpuMs: undefined };
     const measured = [
       run('0.9.0', 1800),
       run('main', 1000),
@@ -236,6 +343,8 @@ describe('the table of what was measured', () => {
       stopped,
       alone,
       split,
+      edited,
+      uncounted,
     ];
     assert.deepEqual(rows(measured), [
       [
@@ -248,9 +357,24 @@ describe('the table of what was measured', () => {
         '1750 (1700–1800)',
         '4.1 (4.1–4.1)',
         '14.4 (14.4–14.4)',
+        '6.2 (6.2–6.2)',
+        '40.2 (40.2–40.2)',
         'built (2)',
       ],
-      ['main', 'turbopack', '42', '20', '13', '1000', '900', '4.1', '14.4', 'built (1)'],
+      [
+        'main',
+        'turbopack',
+        '42',
+        '20',
+        '13',
+        '1000',
+        '900',
+        '4.1',
+        '14.4',
+        '6.2',
+        '40.2',
+        'built (1)',
+      ],
       [
         '0.7.0',
         'turbopack',
@@ -261,6 +385,8 @@ describe('the table of what was measured', () => {
         '-',
         '-',
         '14.4',
+        '-',
+        '40.2',
         'stopped by this harness (1)',
       ],
       [
@@ -273,11 +399,13 @@ describe('the table of what was measured', () => {
         '600',
         '4.1',
         '14.4',
+        '6.2',
+        '40.2',
         'built (1)',
       ],
       [
         'main',
-        'turbopack (adapter alone, split at 40 MiB)',
+        'turbopack (adapter alone, split at 40 MiB, nothing changed)',
         '42',
         '20',
         '13',
@@ -285,6 +413,36 @@ describe('the table of what was measured', () => {
         '600',
         '4.1',
         '14.4',
+        '6.2',
+        '40.2',
+        'built (1)',
+      ],
+      [
+        'main',
+        'turbopack (a page edited, CI cache)',
+        '42',
+        '20',
+        '13',
+        '500',
+        '400',
+        '4.1',
+        '14.4',
+        '6.2',
+        '40.2',
+        'built (1)',
+      ],
+      [
+        '0.8.0',
+        'turbopack',
+        '42',
+        '20',
+        '13',
+        '1800',
+        '1700',
+        '4.1',
+        '14.4',
+        '-',
+        '-',
         'built (1)',
       ],
     ]);

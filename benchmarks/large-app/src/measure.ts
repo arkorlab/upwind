@@ -2,13 +2,15 @@
  * Builds a generated application and measures the build: how long each of its phases took, how much
  * memory its processes held in each, and how much JavaScript the adapter made of it.
  *
- *   node src/measure.ts <app> --out <dir> [--bundler turbopack|webpack] [--runs 3] [--label name]
+ *   node src/measure.ts <app> --out <dir> [--after nothing|build|edit|restore]
+ *                       [--bundler turbopack|webpack] [--runs 3] [--label name]
  *                       [--stop-above-mib 12000] [--timeout-minutes 30] [--wrap 'command before it']
  *                       [--node-options='--max-old-space-size=8192'] [--saved [--split-mib 40]]
  *
  * The application is one `generate.ts` wrote, built with what is in its `node_modules`, by the command
- * a project runs. Each run starts from nothing: no `.next`, no `.arkor`. With `--saved`, the adapter
- * alone runs, on the build that `saved.ts` kept. A line of `<out>/results.jsonl` is one run, and
+ * a project runs. Each run starts from nothing, with no `.next` and no `.arkor`, or from what
+ * `--after` says (`before.ts`). With `--saved`, the adapter alone runs, on the build that `saved.ts`
+ * kept. A line of `<out>/results.jsonl` is one run, and
  * beside it are the build's output and every sample, written while the build runs.
  */
 import { createHash } from 'node:crypto';
@@ -19,7 +21,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   statSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -28,7 +29,8 @@ import { parseArgs } from 'node:util';
 
 import { stopOnSignals } from '../../build-comparison/src/lib/process.ts';
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
-import { HANDED_FILE, readOptions } from './generate.ts';
+import { beforeOf, prepare } from './before.ts';
+import { readOptions } from './generate.ts';
 import { runWatched, type WatchedRun } from './watched.ts';
 
 const MIB = 1024 ** 2;
@@ -154,6 +156,7 @@ function seconds(ms: number | undefined): string {
 
 const OPTIONS = {
   out: { type: 'string' },
+  after: { type: 'string', default: 'nothing' },
   bundler: { type: 'string', default: 'turbopack' },
   runs: { type: 'string', default: '1' },
   label: { type: 'string', default: '' },
@@ -177,6 +180,7 @@ async function main(): Promise<void> {
   // Before anything is taken away: a directory without this file is somebody's project, whose
   // `.upwind` holds the data of its local database.
   const asked = await readOptions(appDir);
+  const after = beforeOf(values.after);
   const packages = {
     next: installed(appDir, 'next'),
     upwind: installed(appDir, 'upwind'),
@@ -191,9 +195,7 @@ async function main(): Promise<void> {
     : buildCommand(appDir, values.bundler);
   const wrapped = [...values.wrap.split(' ').filter((word) => word !== ''), ...command];
   for (let run = 1; run <= Number(values.runs); run += 1) {
-    for (const name of ['.arkor', '.upwind', ...(values.saved ? [] : ['.next', HANDED_FILE])]) {
-      rmSync(path.join(appDir, name), { recursive: true, force: true });
-    }
+    prepare(appDir, after, values.saved);
     const startedAt = new Date().toISOString();
     const name = `${startedAt.replaceAll(/[:.]/gu, '-')}-${label}`;
     // The build's own and no others: a shell that raises Node.js's heap limit would raise it for the
@@ -220,6 +222,7 @@ async function main(): Promise<void> {
       label,
       startedAt,
       outcome,
+      after,
       bundler: values.bundler,
       saved: values.saved,
       splitMib: values['split-mib'],
@@ -239,7 +242,8 @@ async function main(): Promise<void> {
         `server JS ${mib(result.server.bytes)} MiB, bundled ${mib(bundled)} MiB; ` +
         `peak RSS ${mib(watched.peak.rssBytes)} MiB (compile ${mib(watched.phasePeak.compile?.rssBytes)}, ` +
         `pages ${mib(watched.phasePeak.pages?.rssBytes)}, adapter ${mib(watched.phasePeak.adapter?.rssBytes)}); ` +
-        `adapter ${seconds(watched.phaseMs.adapter)} s of ${seconds(watched.wallMs)} s\n`,
+        `adapter ${seconds(watched.phaseMs.adapter)} s of ${seconds(watched.wallMs)} s; ` +
+        `CPU ${seconds(watched.phaseCpuMs.adapter)} s of ${seconds(watched.cpuMs)} s\n`,
     );
   }
 }
