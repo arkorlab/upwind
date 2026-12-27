@@ -30,7 +30,7 @@ Then offer to try it in a disposable copy of the app, as steps 2 to 4 of SKILL.m
  */
 export const en = {
   meta: {
-    title: 'Upwind — The open-source Next.js adapter',
+    title: 'Upwind — The open-source Next.js adapter for Cloudflare',
     description:
       'Upwind is the open-source Next.js adapter. Deploy your existing Next.js app to Cloudflare Workers or your own Node.js server, and keep your next build, Cache Components and Partial Prerendering.',
     siteName: 'Upwind',
