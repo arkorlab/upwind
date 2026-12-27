@@ -311,14 +311,20 @@ export class Ledger {
     });
   }
 
-  /** No more renewals. The reservation stays until the provider says the machine has stopped. */
-  beginStop(id: string, reason: string): void {
-    this.#run(
-      `UPDATE sessions SET state = 'stopping', end_reason = coalesce(end_reason, ?)
-       WHERE id = ? AND state = 'open'`,
-      reason,
-      id,
-    );
+  /**
+   * Ends a session whose lease is over, and answers whether its machine is to be stopped. There are
+   * no renewals after it. The reservation stays until the provider says the machine has stopped.
+   */
+  stopIfExpired(id: string, now: number): boolean {
+    return this.#transaction(() => {
+      this.#run(
+        `UPDATE sessions SET state = 'stopping', end_reason = coalesce(end_reason, 'lease expired')
+         WHERE id = ? AND state = 'open' AND lease_ends_at <= ?`,
+        id,
+        now,
+      );
+      return this.#session(id)?.state === 'stopping';
+    });
   }
 
   /** The provider says the machine has stopped, or that there never was one (`ran: false`). */

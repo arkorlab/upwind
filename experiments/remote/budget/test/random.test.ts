@@ -33,13 +33,19 @@ describe('everything at once', () => {
         rig.provider.faults.create = chance(0.2) ? 'lost' : 'ok';
         rig.provider.faults.stop = chance(0.5) ? 'ok' : chance(0.5) ? 'fails' : 'lost';
         rig.provider.faults.powerOffFails = chance(0.2);
+        rig.provider.faults.meteringFails = chance(0.2);
         await rig.clock.advance(random() * 5 * MINUTE);
         const { charged, held } = rig.bill();
         assert.ok(charged + held <= cap, `seed ${String(seed)}: ${String(charged + held)}`);
       }
       // Once everything works again, everything is stopped and nothing stays reserved.
       Object.assign(rig, { online: true, supervised: true, workers: true });
-      Object.assign(rig.provider.faults, { create: 'ok', stop: 'ok', powerOffFails: false });
+      Object.assign(rig.provider.faults, {
+        create: 'ok',
+        stop: 'ok',
+        powerOffFails: false,
+        meteringFails: false,
+      });
       await rig.clock.advance(3 * HOUR);
       assert.deepEqual(await rig.provider.listRunning(), [], `seed ${String(seed)}`);
       assert.equal(rig.bill().held, 0, `seed ${String(seed)}`);

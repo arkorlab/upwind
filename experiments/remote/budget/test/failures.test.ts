@@ -199,6 +199,42 @@ describe('machines that do not stop', () => {
     assert.equal(rig.ledger.session('a')?.checkpoint, null);
   });
 
+  it('stops it when the meter cannot be read, and keeps the reservation until it can', async () => {
+    const rig = new Rig({ credit: 10 * USD, faults: { meteringFails: true } });
+    await rig.start('a');
+    rig.workers = false;
+    await rig.clock.advance(HOUR);
+    assert.ok(minutes(rig) <= 5.5, `it ran ${String(minutes(rig))} minutes`);
+    assert.ok(rig.bill().held > 0);
+    rig.provider.faults.meteringFails = false;
+    await rig.clock.advance(MINUTE);
+    assert.equal(rig.bill().held, 0);
+  });
+
+  it('leaves a session alone that renewed while the provider was answering', async () => {
+    const rig = new Rig({ credit: 10 * USD });
+    rig.workers = false;
+    rig.supervised = false;
+    await rig.start('a');
+    await rig.clock.advance(4 * MINUTE);
+    const describeNow = rig.provider.describe.bind(rig.provider);
+    const usageNow = rig.provider.usage.bind(rig.provider);
+    rig.provider.describe = async (name) => {
+      await rig.clock.sleep(90 * SECOND);
+      return describeNow(name);
+    };
+    rig.provider.usage = async (name) => {
+      await rig.clock.sleep(90 * SECOND);
+      return usageNow(name);
+    };
+    const sweep = rig.supervisor.sweep();
+    assert.equal(rig.ledger.renew('a', 0, rig.clock.now()).granted, true);
+    await rig.clock.advance(4 * MINUTE);
+    assert.deepEqual(await sweep, []);
+    assert.equal(rig.ledger.session('a')?.state, 'open');
+    assert.deepEqual(await rig.provider.listRunning(), ['a']);
+  });
+
   it('charges no more than the lease when stopping fails for an hour, and loses the rest itself', async () => {
     const rig = new Rig({ credit: 10 * USD, faults: { stop: 'fails', powerOffFails: true } });
     await rig.start('a');

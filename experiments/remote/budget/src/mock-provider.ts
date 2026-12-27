@@ -12,6 +12,8 @@ export interface Faults {
   stop: 'ok' | 'fails' | 'lost';
   /** The machine cannot turn itself off. */
   powerOffFails: boolean;
+  /** The meter cannot be read. */
+  meteringFails: boolean;
   /** How long usage takes to appear after it happens. */
   meteringDelayMs: number;
   /** Usage is told several times, last first. */
@@ -30,6 +32,7 @@ const NO_FAULTS: Faults = {
   create: 'ok',
   stop: 'ok',
   powerOffFails: false,
+  meteringFails: false,
   meteringDelayMs: 0,
   meteringRepeats: false,
 };
@@ -94,6 +97,9 @@ export class MockProvider implements Provider {
 
   /** A stretch for each minute, and one for the whole run once the machine has stopped. */
   async usage(name: string): Promise<(Interval & { final: boolean })[]> {
+    if (this.faults.meteringFails) {
+      throw new Error('usage: the meter is unavailable');
+    }
     const machine = this.#machines.get(name);
     if (machine === undefined) {
       return [];

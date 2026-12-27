@@ -39,6 +39,7 @@ export class Rig {
   supervised = true;
   /** Whether machines start a worker, and whether the ones that run are alive. */
   workers = true;
+  readonly #granted = new Map<string, number>();
   renewals = 0;
   idleMs = 0;
   workerClock: Clock;
@@ -88,6 +89,7 @@ export class Rig {
   async start(id: string, more: Partial<SessionRequest> = {}): Promise<Decision> {
     const decision = this.ledger.open(this.request(id, more), this.clock.now());
     if (decision.granted) {
+      this.#granted.set(id, decision.leaseMs);
       await this.supervisor.launch(id).catch(() => {});
     }
     return decision;
@@ -104,7 +106,7 @@ export class Rig {
     // A hung machine's worker ends in an error, and the machine goes on.
     await runWorker({
       clock: this.workerClock,
-      firstLeaseMs: policy.minLeaseMs,
+      firstLeaseMs: Math.min(policy.minLeaseMs, this.#granted.get(name) ?? 0),
       drainMs: 30 * SECOND,
       renewEveryMs: Math.min(MINUTE, policy.leaseMs / 4),
       requestTimeoutMs: 5 * SECOND,
