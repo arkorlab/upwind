@@ -165,7 +165,7 @@ export class Approval extends WorkflowEntrypoint<Env, Params> {
 - **`step.sleep(name, duration)`** and **`step.sleepUntil(name, date)`** pause the run without holding anything.
 - **`step.waitForEvent(name, { type, timeout? })`** pauses until your app sends an event of that type to the instance.
 - **`event.payload`** is the `params` the run was created with; `event.instanceId` is its id.
-- **`this.env`** has what the host binds. Locally it is the project's storage — `UPWIND_D1`, `UPWIND_KV`, `UPWIND_R2` — its Durable Objects, its declared AI bindings and the other registered Workflows.
+- **`this.env`** has what the host binds. Locally it is the project's storage — `UPWIND_D1`, `UPWIND_KV`, `UPWIND_R2` — its Durable Objects, its declared AI bindings and the other registered Workflows. :badge[Next release]{tone="next"} Stores your configuration file names are there [under those names](/docs/storage/overview#two-databases-in-one-project).
 - **The class is bundled on its own**, as a Durable Object's is, and never imported by your app. Import it, if at all, with `import type`.
 
 ### Register it
@@ -268,7 +268,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
 ### In `upwind preview`
 
-`upwind preview` runs the built classes in its local stack, with native steps, event waits and instance controls. They are bound to the D1, KV and R2 stores `deploy.storage` declares, which the preview makes fresh; those stores and every instance's state last until the preview stops. Rebuild to preview changed Workflow code. See [Preview a build](/docs/deploy/preview).
+`upwind preview` runs the built classes in its local stack, with native steps, event waits and instance controls. They are bound to the D1, KV and R2 stores your configuration names, which the preview makes fresh; those stores and every instance's state last until the preview stops. Rebuild to preview changed Workflow code. See [Preview a build](/docs/deploy/preview).
 
 ### What a host provides
 

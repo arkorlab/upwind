@@ -364,3 +364,17 @@ export async function ownerMarkOf(account: LiveAccount): Promise<
         readonly pending: string[];
       });
 }
+
+/** Change what the owner mark says of the stores, as a run stopped part way would leave it. */
+export async function rewriteOwnerMark(
+  account: LiveAccount,
+  edit: (mark: { made: Record<string, string>; pending: string[] }) => void,
+): Promise<void> {
+  const mark = await ownerMarkOf(account);
+  if (mark === undefined) {
+    throw new Error('the project has no owner mark to rewrite');
+  }
+  const next = { ...mark, made: { ...mark.made }, pending: [...mark.pending] };
+  edit(next);
+  await writeOwnerMarkOf(account, next);
+}

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { authConfigPaths } from '../auth/layout.ts';
+import { UPWIND_CONFIG_FILES } from '../config-files.ts';
 import { resolveFromProject } from '../resolve-from-project.ts';
 import { restart } from './restart.ts';
 
@@ -338,9 +339,12 @@ export async function watchConfigFiles(projectDir: string): Promise<StopWatching
   // (`auth/prepare.ts`). A config that appears is one whose route nothing would write, and a config
   // that goes leaves a route importing it — both of which a restart settles, because startup is
   // where the route is decided.
+  // And the file that names the project's stores, which are bound once, as the runtime starts
+  // (`named-stores.ts`): a store named while this server runs is bound by the next one.
   const files = [
     ...names.map((name) => path.join(projectDir, name)),
     ...authConfigPaths(projectDir),
+    ...UPWIND_CONFIG_FILES.map((name) => path.join(projectDir, name)),
   ];
   // A watch this cannot have is not worth the server, whether it is refused at the start — a machine
   // out of inotify watches refuses with `ENOSPC` — or lost later: a dev server that stops restarting

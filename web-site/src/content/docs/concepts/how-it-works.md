@@ -171,13 +171,13 @@ There are two kinds of storage, and they are not the same thing:
 
 Where that data lives depends on where the app runs:
 
-| Where                              | Storage                                                                                                                            |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev`                       | Local, under `.upwind/`, through Miniflare                                                                                         |
-| `upwind build`                     | The same `.upwind/` storage, so a page can read it while it prerenders (for example, `generateStaticParams` reading slugs from D1) |
-| `upwind preview`                   | Fresh, empty stores of the preview's own, named by `deploy.storage`; gone when it stops                                            |
-| `upwind deploy`                    | The D1 databases, KV namespaces and R2 buckets `deploy.storage` names on your Cloudflare account                                   |
-| A plain `next dev` or `next build` | None is bound; the SDK throws when used                                                                                            |
+| Where                              | Storage                                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upwind dev`                       | Local, under `.upwind/`, through Miniflare                                                                                                                   |
+| `upwind build`                     | The same `.upwind/` storage, so a page can read it while it prerenders (for example, `generateStaticParams` reading slugs from D1)                           |
+| `upwind preview`                   | Fresh, empty stores of the preview's own, under the names your configuration gives; gone when it stops                                                       |
+| `upwind deploy`                    | The D1 databases, KV namespaces and R2 buckets on your Cloudflare account that `deploy.storage` :badge[Next release]{tone="next"} or `deploy.bindings` names |
+| A plain `next dev` or `next build` | None is bound; the SDK throws when used                                                                                                                      |
 
 ## The runtime cache
 
