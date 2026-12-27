@@ -1120,7 +1120,7 @@ async function run(origin) {
             size: [1200, 630],
             bare: [],
           });
-          // WhatsApp asks for less than 600 KB, the least of the apps a link is posted in.
+          // WhatsApp asks for less than 600 KB of the picture beside a link.
           assert.ok(bytes < 600_000, `the card weighs ${bytes} bytes`);
         }),
       );
