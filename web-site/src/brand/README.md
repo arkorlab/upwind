@@ -10,7 +10,7 @@ What to read before you draw, write or build anything a reader sees: the site, t
 A black field that breaks into sand. The rest is quiet, so that one thing is seen.
 
 1. **The mark** is one sheet bent into a U, next to the word Upwind in Geist. `components/brand/mark.tsx` draws it.
-2. **The boundary** is a straight 45° run and then the arc of the mark. `upwind/boundary.ts` holds its three proportions: a page, stacked fields, a card.
+2. **The boundary** is a straight 45° run and then the arc of the mark. `upwind/boundary.ts` holds its proportions: a page, stacked fields, a field with the paper beside it, a card.
 3. **The sand** is single grains of one colour. A field ends by thinning into it, and wind ripples are drawn with it. `upwind/sand.ts` draws the grains, and `upwind/pieces.ts` says what each canvas on a page shows.
 4. **The vertical label** is the title slip of a woodblock print. It names something real, a part of the documentation or a version, in the page's own language and no other. A section that a heading already names gets none. `components/brand/label.tsx`.
 
@@ -18,7 +18,7 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 
 - The name is Upwind in every language. It is never translated or written in kanji.
 - Latin and code are Geist and Geist Mono. Japanese is Noto Sans JP.
-- Black, white and grey. Green, amber and red only say what a state means, beside a word and an icon that say it too.
+- Black, white and grey. Green, amber and red only say what a state means, beside a word and an icon that say it too. The one exception is a person's own picture, on the community page, in the colours its owner gave it: people are known by it, and drawn in sand or in grey the photographs could not be told apart (decided 2026-12-27).
 - Corners are square. A circle is a step's number.
 - Pictures are still. Nothing drawn in sand moves.
 - The everyday picture is wind ripples. A print from Hokusai's _Thirty-six Views of Mount Fuji_ is for a release that should stop somebody scrolling, and not for every one. The landing page carries one, at its foot, drawn as sand on the field (`components/brand/print.tsx`); no other page does. The mascot is cut by the edge of the field under it, large, and never set down on a picture.
@@ -59,6 +59,7 @@ Most readers hand the work to a coding agent, and read as little as they can. A 
 
 - **Landing page.** The route is a list, `STEPS` in `app/[locale]/page.tsx`. Its field, its sand and where each step stands follow from the list. Below it, `Ledger` sections stand on plain paper: a heading and what a reader looks up under it.
 - **The first screen of a phone.** The sand is one rock that comes in from the lower right, higher than the last lines, which stand on the black beside it, and it runs out into the paper below. Two others were drawn: type alone at twice the size, which left no picture on the screen, and the button's promise as the headline, which no longer said what Upwind is. The rock was chosen, with that promise over the button (decided 2026-12-26). It is drawn once and does not move.
+- **The community page.** The people come first and largest: each by their own picture, their name as they spell it, and one thing they did, with a link to it. The wall is a checkerboard (_ichimatsu_, a pattern of Hokusai's time): two pictures meet only at a corner, so each stands on the black however loud its neighbour is, and together they run at 45° like every edge here. What is said of somebody stands in the tile beside their picture, half way down it. Under the picture, it was read as the words of whoever stood beside it. The last place is empty, drawn in sand, and says how it is taken. A note under the wall, where a print has its credit, says that the names and pictures are public on GitHub and shown as they are there, and invites whoever would rather not be listed to reach out (decided 2026-12-27). GitHub and Discord stand under it side by side and equal, one on the field and one on the paper. Lucide has no logo of Discord, so its two speech bubbles stand for it, always beside the name.
 - **A sheet.** What opens over the page is a `<dialog>`: the field with the one large fact, the paper with the details. A phone gets the whole screen, with the way on held at the foot; a wide window lays the two side by side. Opened in place instead, the results pushed the page's own steps two screens down.
 - **Behind the page.** A page that opens on the field has the field behind it, so the strip behind a phone's clock and what shows when the page is pulled past its end are black too (`data-opens-on-field`, decided 2026-12-26). Its paper is laid by the page itself.
 - **The bar.** The repository is GitHub's mark and how many have starred it, with no frame (`lib/github-stars.ts` asks GitHub while the site is built; with no answer the mark stands alone). The bar says “Docs” in both languages, so that the count fits on a Japanese phone too; below 360px it gives way before the bar breaks into two lines.
