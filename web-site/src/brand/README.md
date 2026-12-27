@@ -105,7 +105,7 @@ Add `--print great-wave` or `--print ejiri` for a release that should carry a pr
 
 ## Checking
 
-1. `node scripts/brand/check.mjs` finds what a machine can: a colour that is not a token, a rounded corner, a shadow, too little contrast, the name in kanji, a character a card has no font for, and the wording above where a pattern can tell.
+1. `node scripts/brand/check.mjs` finds what a machine can: a colour that is not a token, a rounded corner, a shadow, too little contrast, the name in kanji, a character a card has no font for, and the wording above where a pattern can tell, in the READMEs too.
 2. `node scripts/brand/render.mjs --check` finds a picture that is not what the template draws.
 3. Look. Wide and narrow, English and Japanese, light and dark. At arm's length on a phone, does the sand sit still? Is any word touching a grain? Passing the first two is not done.
 
