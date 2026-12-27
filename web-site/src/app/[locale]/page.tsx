@@ -652,7 +652,8 @@ export default async function Home(props: {
       <JsonLd
         data={landingStructuredData({
           name: copy.meta.siteName,
-          description: copy.meta.description,
+          // The first screen's own words: the page does not show the description a search result does.
+          description: copy.hero.body.join(locale === 'en' ? ' ' : '').replaceAll('`', ''),
         })}
       />
       <div className={cx(styles['header'], 'bg-field wide:bg-transparent')}>
