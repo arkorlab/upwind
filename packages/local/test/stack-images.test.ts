@@ -8,7 +8,8 @@ import type { ImagesConfig } from '@stayingupwind/core/images';
 import { createId } from '@stayingupwind/core/util';
 import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 
-import { bundleStackScripts, type ServedStack, startStack } from '../src/stack.ts';
+import { bundleStackScripts } from '../src/stack-scripts.ts';
+import { type ServedStack, startStack } from '../src/stack.ts';
 
 /**
  * A stack's edge with its Images binding and without: what `/_next/image` answers for a PNG the

@@ -7,7 +7,8 @@ import type { BlobRef, DeploymentBundle } from '@stayingupwind/core/bundle';
 import { createId } from '@stayingupwind/core/util';
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { bundleStackScripts, type ServedStack, startStack } from '../src/stack.ts';
+import { bundleStackScripts } from '../src/stack-scripts.ts';
+import { type ServedStack, startStack } from '../src/stack.ts';
 
 /**
  * A stack given its Workers bundled ahead of time, as a command that ships them bundled gives them:

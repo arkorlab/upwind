@@ -736,6 +736,9 @@ importers:
       '@stayingupwind/host':
         specifier: workspace:*
         version: link:../host
+      '@stayingupwind/workflow':
+        specifier: workspace:*
+        version: link:../workflow
       miniflare:
         specifier: 'catalog:'
         version: 5.20261208.1(@types/node@24.19.2)
@@ -902,6 +905,9 @@ importers:
       '@stayingupwind/telemetry':
         specifier: workspace:*
         version: link:../telemetry
+      '@stayingupwind/workflow':
+        specifier: workspace:*
+        version: link:../workflow
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
