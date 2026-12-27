@@ -147,19 +147,22 @@ describe('what a build keeps for the next', () => {
     await expect(readdir(missing)).rejects.toThrow('ENOENT');
   });
 
-  it('answers afresh once the code of the adapter changed, below its directory too', async () => {
-    buildCache(distDir).remember('question', ['input'], () => 'of the code before');
+  it.each([
     // As it runs from its sources, which keep the patches in a directory of their own.
-    const edited = path.join(import.meta.dirname, '..', 'src', 'patches', 'index.ts');
+    ['the code of the adapter', path.join('src', 'patches', 'index.ts')],
+    ['the version of a package it depends on', 'package.json'],
+  ])('answers afresh once %s changed', async (_what, file) => {
+    buildCache(distDir).remember('question', ['input'], () => 'of the adapter before');
+    const edited = path.join(import.meta.dirname, '..', file);
     vi.resetModules();
     vi.doMock(import('node:fs'), async (original) => {
       const actual = await original();
       return {
         ...actual,
-        readFileSync: ((file: string) => {
-          return file === edited
-            ? `${actual.readFileSync(file, 'utf8')}// edited`
-            : actual.readFileSync(file);
+        readFileSync: ((read: string) => {
+          return read === edited
+            ? `${actual.readFileSync(read, 'utf8')}// edited`
+            : actual.readFileSync(read);
         }) as unknown as typeof actual.readFileSync,
       };
     });

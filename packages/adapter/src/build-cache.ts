@@ -125,10 +125,14 @@ function isEntry(value: unknown): value is Entry {
   return typeof value === 'object' && value !== null && 'key' in value;
 }
 
+/** Seen from the directory of the code, whether that is `dist/` or `src/`. */
+const PACKAGE_JSON = path.join('..', 'package.json');
+
 /**
- * The adapter as it runs: the bytes of every file beside this one and below. A release changes them,
- * and so does a rebuild of a checkout, or an edit of the sources one runs from, with the patches in
- * a directory of their own: none of which a version number tells apart.
+ * The adapter as it runs: the bytes of every file beside this one and below, and of its
+ * `package.json`, which pins the packages it parses with and writes source maps with. A release
+ * changes them, and so does a rebuild of a checkout, or an edit of the sources one runs from, with
+ * the patches in a directory of their own: none of which a version number tells apart.
  */
 function adapterCode(): string {
   const directory = import.meta.dirname;
@@ -137,7 +141,7 @@ function adapterCode(): string {
     .map((each) => path.relative(directory, path.join(each.parentPath, each.name)))
     .toSorted((first, second) => first.localeCompare(second, 'en'));
   const hash = createHash('sha256');
-  for (const file of files) {
+  for (const file of [...files, PACKAGE_JSON]) {
     hash
       .update(`${file}\0`)
       .update(readFileSync(path.join(directory, file)))
