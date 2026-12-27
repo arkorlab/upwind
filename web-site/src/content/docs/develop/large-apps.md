@@ -43,6 +43,20 @@ A build that fits writes `.arkor/dependencies.json`, which records each Function
 
 Size matters below the limit too. Every byte of code is compiled when an isolate starts, so a smaller Function answers its first request sooner.
 
+## How much memory does a build take?
+
+`next build` compiles your app, and Upwind then bundles the server code it wrote. The two follow each other, so a build needs as much memory as the larger of them takes:
+
+| Server code | `next build` | Upwind 0.9.0 | Upwind :badge[Next release]{tone="next"} |
+| ----------- | ------------ | ------------ | ---------------------------------------- |
+| 33 MiB      | 1.9 GiB      | 3.4 GiB      | 1.6 GiB                                  |
+| 64 MiB      | 3.4 GiB      | 6.0 GiB      | 1.6 GiB                                  |
+| 126 MiB     | 6.1 GiB      | 10.5 GiB     | 1.7 GiB                                  |
+
+In 0.9.0, a large app can run out of memory in Upwind's part, before the build knows what its Functions weigh. The next release compiles the code a few megabytes at a time, and most of what a large build takes is then `next build`'s own. A single file is still compiled whole, so one very large file, such as code that every route shares, takes more.
+
+These were measured with generated apps, built with Next.js 16.5 and Turbopack, whose code is nearly all functions and expressions. Code with many long strings takes less. [The report](https://github.com/arkorlab/upwind/blob/main/benchmarks/large-app/REPORT.md) has the machine, how far apart the runs were, and how to repeat them.
+
 ## What decides whether routes are split
 
 Two parties have a say. The **host** offers the split and sets the budgets. The **project** can turn it off or tighten it.
