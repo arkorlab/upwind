@@ -519,6 +519,42 @@ describe('databasePoolsPlugin', () => {
   });
 });
 
+/**
+ * As the clients for Workers of `@prisma/client` have it, minified, in place of `process.nextTick`:
+ * what sends the queries of a transaction, and those asked for at the same time.
+ */
+const PRISMA_TICK = 'export var b={nextTick:(t,...e)=>{setTimeout(()=>{t(...e)},0)},env:{}};\n';
+
+describe('the client Prisma has for Workers', () => {
+  it.each(['wasm-compiler-edge.mjs', 'wasm-engine-edge.mjs', 'edge-esm.js'])(
+    'sends the queries of a request before those of another are asked for: %s',
+    async (file) => {
+      const code = await bundled({
+        [`node_modules/@prisma/client/runtime/${file}`]: PRISMA_TICK,
+        'node_modules/@prisma/client/package.json': '{"name":"@prisma/client","type":"module"}',
+        'entry.js': `export { b as client } from '@prisma/client/runtime/${file}';`,
+      });
+      const { client } = (await import(`data:text/javascript,${encodeURIComponent(code)}`)) as {
+        readonly client: { nextTick(send: (what: string) => void, what: string): void };
+      };
+      const sent: string[] = [];
+      const send = (what: string): void => {
+        sent.push(what);
+      };
+      const next = new Promise((resolve) => {
+        setTimeout(() => {
+          send('what the next request asked for');
+          resolve(undefined);
+        }, 0);
+      });
+      client.nextTick(send, 'what this one asked for');
+      await next;
+
+      expect(sent).toStrictEqual(['what this one asked for', 'what the next request asked for']);
+    },
+  );
+});
+
 describe.each(PIPELINES)(
   'module-scope database clients in workerd, through the %s',
   { timeout: 60_000 },

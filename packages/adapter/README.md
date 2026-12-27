@@ -991,8 +991,14 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
-does `postgres`; the rest are on Next.js's own list. `mysql2` has its `disableEval` option on as
-well: it reads rows with code it makes from strings otherwise, which Workers refuse.
+does `postgres`; the rest are on Next.js's own list. Two more things are changed as they are loaded:
+
+- **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
+  otherwise, which Workers refuse.
+- **Prisma's client for Workers sends the queries it has gathered from a microtask.** It did from a
+  timer, which belongs to the request that set it: the queries of other requests went out from there,
+  and their transactions waited for them without end. That client is what a schema with
+  `runtime = "workerd"` generates.
 
 What these packages find different on Workers, the runtime answers:
 

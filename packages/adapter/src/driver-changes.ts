@@ -34,6 +34,19 @@ const servedMariadb: Change = (code, scope) => {
 
 const servedMailPool = serving(MODULE_EXPORTS, 'scopedMailPool');
 
+/**
+ * Prisma's client for Workers (`runtime = "workerd"`) gathers the queries of a transaction, and
+ * lookups by a unique field, and sends them from a timer, which the first request to ask has set. A
+ * client made at module scope sent those of other requests from that one as well: an interactive
+ * transaction, whose connection is its own request's, never ended, or failed with "Cannot perform
+ * I/O on behalf of a different request". They go out as soon as the code that asks has run, as they
+ * do in Node.js, where Prisma has `process.nextTick` for the timer.
+ */
+const promptPrisma: Change = (code) => {
+  const timer = /setTimeout\((\(\)=>\{\w+\(\.\.\.\w+\)\}),0\)/u.exec(code.original);
+  return timer === null ? code : code.replace(timer[0], `queueMicrotask(${String(timer[1])})`);
+};
+
 const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['ioredis/built/index.js', serving(MODULE_EXPORTS, 'scopedIoredis')],
   ['mariadb/lib/pool.js', servedMariadb],
@@ -62,13 +75,19 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
 ]);
 
-/** What the files of `CHANGES` end in: every other file is left out by its name. */
+/** Prisma's client for Workers, as each release from 5 has it: one of these, or several. */
+const PRISMA_CLIENT =
+  /[\\/]runtime[\\/](?:edge(?:-esm)?|wasm(?:-(?:compiler|engine)-edge)?)\.m?js$/u;
+
+/** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
   /[\\/](?:built|smtp-pool)[\\/]index\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
+  PRISMA_CLIENT,
 ] as const;
 
 /** What is changed in `file` of the package `name`, if anything is. */
 export function changeOf(name: string, file: string): Change | undefined {
+  if (name === '@prisma/client' && PRISMA_CLIENT.test(`/${file}`)) return promptPrisma;
   return CHANGES.get(`${name}/${file}`);
 }
