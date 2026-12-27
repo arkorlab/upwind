@@ -187,6 +187,10 @@ async function writeAppBundle(
     linked: new Set(),
   };
   const pageRuntime: PageRuntimeRequire[] = [];
+  const serverFiles = apartFrom(
+    patch,
+    input.entries.map(({ filePath }) => filePath),
+  );
   const bundleOptions = appBundleOptions(
     input.projectDir,
     entryFile,
@@ -196,6 +200,9 @@ async function writeAppBundle(
       wasm: input.wasm,
       ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
       ...(input.kind === 'workflow' && { workflowFunction: true }),
+      // With webpack, the project's own hook is a file with code in it as well.
+      serverFiles:
+        patch.instrumentation === undefined ? serverFiles : [...serverFiles, patch.instrumentation],
       ...(input.previewData === false && { previewData: false }),
       ...(reactOnly && { pageRuntime }),
     },
@@ -211,19 +218,14 @@ async function writeAppBundle(
     comments: { legal: false },
     ...sourcemapOutput(carriesMaps(input.sourceMaps)),
   } as const satisfies OutputOptions;
-  const entries = input.entries.map(({ filePath }) => filePath);
-  const files = await FilesApart.of(
-    input.kind === 'middleware' ? [] : apartFrom(patch, entries),
-    patch.distDir,
-    {
-      input: bundleOptions,
-      output: { ...written, dir: path.dirname(outFile) },
-      forget(file) {
-        forgetIn(sinks.patches, file);
-        forgetIn(sinks.embedded, file);
-      },
+  const files = await FilesApart.of(input.kind === 'middleware' ? [] : serverFiles, patch.distDir, {
+    input: bundleOptions,
+    output: { ...written, dir: path.dirname(outFile) },
+    forget(file) {
+      forgetIn(sinks.patches, file);
+      forgetIn(sinks.embedded, file);
     },
-  );
+  });
   await using bundle = await rolldown({
     ...bundleOptions,
     plugins: [files.plugin, bundleOptions.plugins],

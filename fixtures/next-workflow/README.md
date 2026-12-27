@@ -6,8 +6,12 @@ started from a route handler, and `withWorkflow` around an otherwise empty confi
 What it is here to show: that the SDK's flow route comes out of the application's Function and into
 one of its own (`functions.workflow`, with `workflow.route` naming it), which answers that route
 alone and routes a delivery through none of the application's rules; and that the WebAssembly the
-SDK's QuickJS engine has in its own code is taken out of it and carried compiled, by that Function
-and by no other, since nothing else of the application runs a workflow.
+SDK's QuickJS engine has in its own code is taken out of it and carried compiled.
+
+`app/api/runs` lists the runs through the SDK's runtime (`workflow/runtime`), which nothing else of
+the application asks for. That an application which does ask still builds is what it shows: the
+runtime imports `node:vm`, and in a release that has the engine in its own code, as this one, it
+brings the engine along.
 
 The build needs no World: the adapter warns that the host named none (`workflowWorldModule`), which
 is what a build without a host's World is told, and the bundle is what it would otherwise be.

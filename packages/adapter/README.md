@@ -1362,8 +1362,10 @@ The webhook route the SDK generates stays an application route.
   SDK start out with their modules, as its `setPrecompiledQuickJSModules()` would leave it. A build
   that finds no engine for the workflow Function fails, saying so: no workflow would run there. In
   that Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a
-  module that throws if it ever is; the application's and the middleware's Functions still refuse it
-  at build time.
+  module that throws if it ever is. So it does in the application's and the middleware's Functions
+  where the SDK alone imports it, which is what an application that calls `getWorld()`, from
+  `workflow/runtime`, has it do (`workflow-vm.ts`). Any other import of it there still fails the
+  build.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`, and `resolve.alias` where the build is
