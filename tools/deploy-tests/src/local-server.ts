@@ -104,8 +104,8 @@ async function commandOf(
   envFile: string,
 ): Promise<Command> {
   if (isCompared(target)) {
-    const ports = { server: await freePort(), inspector: await freePort() };
-    return previewCommand(target, projectDir, ports);
+    const [server, inspector] = await Promise.all([freePort(), freePort()]);
+    return previewCommand(target, projectDir, { server, inspector });
   }
   const file = process.execPath;
   if (target === 'cloudflare') {
@@ -296,6 +296,27 @@ export async function servedBeside(bound: string): Promise<boolean> {
   return hostname === '127.0.0.1' && (await accepts(new URL(`http://[::1]:${port}`)));
 }
 
+class PreviewPortCollisionError extends Error {
+  constructor(message: string, options: ErrorOptions) {
+    super(message, options);
+    this.name = 'PreviewPortCollisionError';
+  }
+}
+
+/** A reported bind conflict on a port we picked. Never retry a failure after readiness. */
+export function previewPortCollision(output: string, args: readonly string[]): boolean {
+  const message = stripVTControlCharacters(output);
+  return args.some((arg, index) => {
+    if (arg !== '--port' && arg !== '--inspector-port') return false;
+    const port = args[index + 1];
+    if (port === undefined || !/^[1-9]\d*$/u.test(port)) return false;
+    return (
+      message.includes(`Address already in use (127.0.0.1:${port}).`) ||
+      message.includes(`Port ${port} is already in use`)
+    );
+  });
+}
+
 /** Serve the fixture here; its URL, once it answers. */
 export async function serveLocally(input: LocalServeInput): Promise<string> {
   const { appDir, target } = input;
@@ -312,7 +333,22 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
   );
   const end = withinHook(Date.now() + START_MS, input.deadline);
   for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
-    const bound = await startServer(input, projectDir, application, end);
+    let bound: string;
+    try {
+      bound = await startServer(input, projectDir, application, end);
+    } catch (error) {
+      if (
+        !(error instanceof PreviewPortCollisionError) ||
+        attempt + 1 >= START_ATTEMPTS ||
+        Date.now() >= end
+      ) {
+        throw error;
+      }
+      // startServer has already stopped the whole process group. Retain the failed
+      // attempt in the hook log before the next launch replaces the runtime log.
+      input.log(`preview port collision on attempt ${String(attempt + 1)}: ${error.message}`);
+      continue;
+    }
     if (!(await servedBeside(bound))) {
       const url = handedOut(bound);
       input.log(`served at ${url}`);
@@ -363,7 +399,16 @@ async function startServer(
     await accepting(bound, end);
     return bound;
   } catch (error) {
+    const outputText = printedIn(logFile);
+    const collision =
+      isCompared(target) &&
+      child.exitCode !== null &&
+      addressIn(outputText, ready) === undefined &&
+      previewPortCollision(outputText, args);
     await stopLocally(appDir);
+    if (collision && error instanceof Error) {
+      throw new PreviewPortCollisionError(error.message, { cause: error });
+    }
     throw error;
   }
 }
