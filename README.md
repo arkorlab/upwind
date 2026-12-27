@@ -116,7 +116,7 @@ npm create upwind@latest <name>
 npx upwind@latest migrate
 ```
 
-It shows the change to each file and asks before it writes. Then it lists what to run: the install, the build, and `upwind preview --check`, which serves the build on your machine and exits 1 if anything fails. [The whole guide](https://upwind.surf/docs/get-started/existing-app) · [Moving from OpenNext](https://upwind.surf/docs/get-started/from-opennext)
+It shows the change to each file and asks before it writes. Then it lists what to run: the install, the build, and `upwind preview --check`, which serves the build on your machine and exits 1 if anything fails. [The whole guide](https://upwind.surf/docs/get-started/existing-app) · [Moving from OpenNext](https://upwind.surf/docs/get-started/from-opennext) · [Moving from vinext](https://upwind.surf/docs/get-started/from-vinext)
 
 From then on:
 

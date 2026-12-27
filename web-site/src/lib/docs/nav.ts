@@ -33,6 +33,7 @@ const GROUPS = [
       'get-started/quick-start',
       'get-started/existing-app',
       'get-started/from-opennext',
+      'get-started/from-vinext',
       'get-started/agents',
       'get-started/client-projects',
     ],
