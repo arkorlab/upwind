@@ -1,0 +1,244 @@
+{
+  "next": {
+    "taskTiming": [
+      {
+        "layout": 37,
+        "content": 1059
+      },
+      {
+        "layout": 56,
+        "content": 1081
+      },
+      {
+        "layout": 54,
+        "content": 1099
+      },
+      {
+        "layout": 48,
+        "content": 1109
+      },
+      {
+        "layout": 83,
+        "content": 1102
+      }
+    ],
+    "browser": [
+      {
+        "mode": "next",
+        "round": 1,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at buildtime"
+      },
+      {
+        "mode": "next",
+        "round": 2,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at buildtime"
+      },
+      {
+        "mode": "next",
+        "round": 3,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at buildtime"
+      },
+      {
+        "mode": "next",
+        "round": 4,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at buildtime"
+      },
+      {
+        "mode": "next",
+        "round": 5,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at buildtime"
+      }
+    ],
+    "markers": {
+      "B": 40
+    },
+    "pilotTaskTiming": [
+      {
+        "layout": 44,
+        "content": 1069
+      },
+      {
+        "layout": 181,
+        "content": 1165
+      },
+      {
+        "layout": 99,
+        "content": 1112
+      },
+      {
+        "layout": 49,
+        "content": 1069
+      },
+      {
+        "layout": 43,
+        "content": 1137
+      }
+    ],
+    "pilotMatchedFields": [
+      "path",
+      "status",
+      "phase",
+      "page",
+      "inner",
+      "fallback",
+      "firstDistinct",
+      "secondDistinct",
+      "queryMatch",
+      "clock"
+    ]
+  },
+  "data-cache": {
+    "taskTiming": [
+      {
+        "layout": 82,
+        "content": 1063
+      },
+      {
+        "layout": 81,
+        "content": 1067
+      },
+      {
+        "layout": 164,
+        "content": 1125
+      },
+      {
+        "layout": 103,
+        "content": 1205
+      },
+      {
+        "layout": 85,
+        "content": 1073
+      }
+    ],
+    "browser": [
+      {
+        "mode": "data-cache",
+        "round": 1,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "data-cache",
+        "round": 2,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "data-cache",
+        "round": 3,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "data-cache",
+        "round": 4,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "data-cache",
+        "round": 5,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      }
+    ],
+    "markers": {
+      "R": 40
+    }
+  },
+  "static-assets": {
+    "taskTiming": [
+      {
+        "layout": 38,
+        "content": 38
+      },
+      {
+        "layout": 43,
+        "content": 43
+      },
+      {
+        "layout": 313,
+        "content": 313
+      },
+      {
+        "layout": 39,
+        "content": 39
+      },
+      {
+        "layout": 77,
+        "content": 77
+      }
+    ],
+    "browser": [
+      {
+        "mode": "static-assets",
+        "round": 1,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "static-assets",
+        "round": 2,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "static-assets",
+        "round": 3,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "static-assets",
+        "round": 4,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      },
+      {
+        "mode": "static-assets",
+        "round": 5,
+        "version": "151.0.7922.34",
+        "status": 200,
+        "matched": true,
+        "layout": "at runtime"
+      }
+    ],
+    "markers": {
+      "R": 13,
+      "B": 27
+    }
+  }
+}

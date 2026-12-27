@@ -118,7 +118,8 @@ No production Worker was used.
 - In 60 cases the first reported difference was the literal `at buildtime` versus `at runtime`
   measured by a [NEXT_PHASE sentinel](https://github.com/vercel/next.js/blob/975316f40fa35190800c810527eeeeba42f09310/test/e2e/app-dir/cache-components/app/getSentinelValue.tsx).
   It measures what an API reported while rendering. It does not measure first-byte delivery.
-  Keep these unresolved until paired with an independent check of output and requests.
+  [Independent output and request probes](PHASE.md) separate phase labels from served
+  snapshots, streaming and repeated cache use. They do not change the scored verdicts.
 - The eight `app-dir/worker` failures survived the partial rerun. The shared
   [request listener](https://github.com/vercel/next.js/blob/975316f40fa35190800c810527eeeeba42f09310/test/e2e/app-dir/worker/worker.test.ts#L26-L37)
   asserts a deployment token on every URL containing `/_next/` under the Turbopack flag.
