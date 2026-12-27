@@ -46,6 +46,8 @@ export function GoalPicker({
   /** The page about working with a coding agent. */
   readonly allAgents: string;
   readonly labels: AgentButtonLabels & {
+    /** Said after a copy of the prompt that makes an app: there is none to have open yet. */
+    readonly copiedNewApp: string;
     readonly choose: string;
     readonly show: string;
     readonly guide: string;
@@ -97,8 +99,7 @@ export function GoalPicker({
           prompt={goals[goal].prompt}
           textId={textId}
           tone="paper"
-          labels={labels}
-          needsApp={goal !== 'new_app'}
+          labels={goal === 'new_app' ? { ...labels, copied: labels.copiedNewApp } : labels}
           onRefused={() => {
             setOpen(true);
           }}

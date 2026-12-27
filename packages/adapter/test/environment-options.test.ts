@@ -34,6 +34,13 @@ describe("the default export's options", () => {
     expect(environmentOptions()).toStrictEqual({ functions: { splitRouting: true } });
   });
 
+  it('leave no Function to a Node Container on a CLI, which deploys none', () => {
+    vi.stubEnv('UPWIND_BUILD_NODE_CONTAINERS', '0');
+    vi.stubEnv('UPWIND_CACHE_HOST_MODULE', '');
+
+    expect(environmentOptions()).toStrictEqual({ functions: { nodeContainers: false } });
+  });
+
   it('are the cache host a deploy names, and what it leaves out of a Function beside it', () => {
     vi.stubEnv('UPWIND_CACHE_HOST_MODULE', HOST);
 

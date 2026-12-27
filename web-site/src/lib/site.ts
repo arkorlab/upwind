@@ -5,7 +5,7 @@
  * The origin is written out rather than read from the environment. There is one deployment of this
  * site and one name for it, and a canonical URL assembled from a variable is a canonical URL that
  * can be wrong in an environment nobody checked. The bare domain is the name, without `www`: every
- * absolute URL this site emits — canonical, hreflang, the sitemap, the Open Graph card — names it,
+ * absolute URL this site emits — canonical, hreflang, the sitemap, the Open Graph cards — names it,
  * whichever of the site's other names a request came in by: `www.upwind.surf`, or
  * `stayingupwind.com`, where the site was before.
  */

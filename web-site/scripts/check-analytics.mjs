@@ -26,6 +26,8 @@ import { gunzipSync } from 'node:zlib';
 
 import { chromium } from 'playwright-core';
 
+import { CHECK_COPY } from '../src/content/check.ts';
+
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SDK = path.join(SITE, 'node_modules/posthog-js/dist');
 const SECRET = 'zqsecret';
@@ -171,7 +173,7 @@ async function handOff(page, origin) {
   const first = await copied();
   // What is copied is what the panel shows, to the character.
   assert.equal(await hero.locator('#check [data-check-text]').textContent(), first);
-  await hero.getByText('Copied. Paste it into your coding agent.').waitFor();
+  await hero.getByText(CHECK_COPY.en.copied).waitFor();
   await arrived('landing:agent_prompt_copy');
   await hero.locator('#check [data-check-prompt] summary').click();
   await arrived('landing:prompt_view');
@@ -244,7 +246,7 @@ async function handOff(page, origin) {
     ),
   );
   await hero.locator('#check [data-check-copy]').click();
-  await hero.getByText('Copy failed. Copy the selected prompt manually.').waitFor();
+  await hero.getByText(CHECK_COPY.en.refused).waitFor();
 
   // The command that does the first goal's work without an agent.
   await page

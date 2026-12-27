@@ -23,7 +23,7 @@ export async function bundledApp(
   entry: string,
   define: Readonly<Record<string, string>> = {},
 ): Promise<BundledApp> {
-  const externals = new Set<string>();
+  const externals = new Map<string, Set<string>>();
   const options = appBundleOptions(
     root,
     entry,
@@ -37,7 +37,15 @@ export async function bundledApp(
       },
       wasm: new WasmCollector(),
     },
-    { patches: [], stubs: [], externals, wasm: [], embedded: [], linked: new Set() },
+    {
+      patches: [],
+      stubs: [],
+      externals,
+      unresolved: new Map(),
+      wasm: [],
+      embedded: [],
+      linked: new Set(),
+    },
   );
   await using bundle = await rolldown({
     ...options,
@@ -51,5 +59,5 @@ export async function bundledApp(
     codeSplitting: false,
     banner: FUNCTION_BANNER,
   });
-  return { code: output[0].code, externals };
+  return { code: output[0].code, externals: new Set(externals.keys()) };
 }

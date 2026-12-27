@@ -83,6 +83,13 @@ function tracerOf(own: number): string {
   return `module.exports=[9,(a,b,c)=>{let d;try{d=a.r(${String(own)})}catch(b){d=a.r(96756)}let{context:l,propagation:m,trace:n,SpanStatusCode:o,SpanKind:p,ROOT_CONTEXT:q}=d;c.all=[l,m,n,o,p,q]}];`;
 }
 
+/** A package as Turbopack bundles it, that loads a file from beside itself through a loader it made. */
+const BUNDLED_LOADER = `module.exports = [1, (e, t, r) => {
+  const i = { get url() { return e.F("node_modules/bundled/lib/index.mjs"); } };
+  const load = (0, e.i(2).createRequire)(i.url);
+  e.s(["data", 0, () => load("../data.json")]);
+}];`;
+
 /** A map that says a file came from `source`. */
 function mapTo(source: string): string {
   return JSON.stringify({ version: 3, sources: [source], names: [], mappings: 'AAAA' });
@@ -174,9 +181,11 @@ describe('the server files an earlier build compiled', () => {
       text,
       record: bundleDependencies(project, distDir, code.app.trace),
       /** The WebAssembly it carries, by name. */
-      wasm: code.wasm.map(({ name }) => name),
+      wasm: code.wasm.map(({ module }) => module.name),
       /** Whether it carries the declarations a trace lists (`stray-declarations.ts`). */
       namesDeclarations: code.app.namesDeclarations,
+      /** The files it carries of the packages it has a path into (`package-files.ts`). */
+      packageFiles: code.packageFiles.map(({ name }) => name),
       async load(name: string): Promise<unknown> {
         // Under a name of its own: the next build writes over this one, and Node.js reads a file once.
         const file = path.join(root, `${randomUUID()}.cjs`);
@@ -198,8 +207,8 @@ describe('the server files an earlier build compiled', () => {
 
   /** What two builds of one application may not differ in. */
   function functionOf(built: Awaited<ReturnType<typeof build>>) {
-    const { text, record, wasm, namesDeclarations } = built;
-    return { text, record, wasm, namesDeclarations };
+    const { text, record, wasm, namesDeclarations, packageFiles } = built;
+    return { text, record, wasm, namesDeclarations, packageFiles };
   }
 
   /** What the package `asks.js` asks for counts to, the first time it is asked. */
@@ -267,7 +276,7 @@ describe('the server files an earlier build compiled', () => {
 
     expect(second.compiled).toStrictEqual([]);
     expect(second.text).not.toContain(ENGINE.toString('base64'));
-    expect(second.wasm).toStrictEqual(['wasm.mjs', name]);
+    expect(second.wasm).toStrictEqual([name]);
     expect(second.record.compiledWasmModules).toStrictEqual([
       { file: '.next/server/chunks/engine.js', module: name },
     ]);
@@ -275,7 +284,7 @@ describe('the server files an earlier build compiled', () => {
 
     const without = await build({ ...chunks, 'engine.js': 'exports.engine = undefined;' });
 
-    expect(without.wasm).toStrictEqual(['wasm.mjs']);
+    expect(without.wasm).toStrictEqual([]);
     expect(without.record.compiledWasmModules).toBeUndefined();
   });
 
@@ -294,6 +303,46 @@ describe('the server files an earlier build compiled', () => {
     const without = await build({ 'plain.js': chunks['plain.js'] });
 
     expect(without.namesDeclarations).toBe(false);
+  });
+
+  it('have the code no Worker runs that is in them told of in every build', async () => {
+    const chunks = {
+      'runs.js': 'exports.run = (vm, code) => vm.runInNewContext(code);',
+      'plain.js': 'exports.plain = 1;',
+    };
+    const first = await build(chunks);
+    const second = await build(chunks);
+
+    expect(second.compiled).toStrictEqual([]);
+    expect(second.record.forbidden).toStrictEqual({
+      '/runInNewContext/u': ['.next/server/chunks/runs.js'],
+    });
+    expect(functionOf(second)).toStrictEqual(functionOf(first));
+  });
+
+  it('have the files of the packages they name carried as well', async () => {
+    const words = path.join(projectDir, 'node_modules/words/words.txt');
+    await written({
+      'node_modules/words/package.json': '{"name":"words"}',
+      'node_modules/words/words.txt': 'one two',
+    });
+    const chunks = {
+      'reads.js': "exports.at = require('node:path').resolve('node_modules/words/words.txt');",
+      'plain.js': 'exports.plain = 1;',
+    };
+    const entryTraces: NativeAddonEntryTrace[] = [
+      { id: '/route', assets: { 'node_modules/words/words.txt': words }, importers: [] },
+    ];
+    const first = await build(chunks, { entryTraces });
+    const second = await build(chunks, { entryTraces });
+
+    expect(second.compiled).toStrictEqual([]);
+    expect(second.packageFiles).toStrictEqual(['node_modules/words/words.txt']);
+    expect(functionOf(second)).toStrictEqual(functionOf(first));
+
+    const without = await build({ 'plain.js': chunks['plain.js'] }, { entryTraces });
+
+    expect(without.packageFiles).toStrictEqual([]);
   });
 
   it('are gone from the Function with the route that had them', async () => {
@@ -336,9 +385,9 @@ describe('the server files an earlier build compiled', () => {
       const built = await build(asking);
       const fromNothing = await buildFromNothing(asking);
 
-      expect(before.record.externals).toStrictEqual(['added']);
+      expect(before.record.unresolved).toStrictEqual(['added']);
       expect(built.compiled).toStrictEqual(['asks.js', 'tries.js']);
-      expect(built.record.externals).toStrictEqual([]);
+      expect(built.record.unresolved).toStrictEqual([]);
       await expect(built.load('tries.js')).resolves.toStrictEqual({ added: 'added' });
       expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
     });
@@ -351,8 +400,8 @@ describe('the server files an earlier build compiled', () => {
       const fromNothing = await buildFromNothing(asking);
 
       expect(built.compiled).toStrictEqual(['asks.js', 'tries.js']);
-      // Asked for where nothing catches its absence, which the audit then refuses the Function for.
-      expect(built.record.externals).toStrictEqual(['added']);
+      // Asked for where nothing catches its absence, which the build then tells of.
+      expect(built.record.unresolved).toStrictEqual(['added']);
       await expect(built.load('tries.js')).resolves.toStrictEqual({ added: undefined });
       expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
     });
@@ -373,7 +422,10 @@ describe('the server files an earlier build compiled', () => {
       const second = await build(asking);
 
       expect(second.compiled).toStrictEqual([]);
-      expect(second.record.externals).toStrictEqual(['added']);
+      expect(second.record.unresolved).toStrictEqual(['added']);
+      expect(second.record.importedBy).toStrictEqual({
+        added: ['.next/server/chunks/asks.js'],
+      });
       expect(functionOf(second)).toStrictEqual(functionOf(first));
     });
   });
@@ -536,6 +588,20 @@ describe('the server files an earlier build compiled', () => {
     const second = await build(chunks, { entryTraces });
 
     expect(second.compiled).toStrictEqual(['loads.js']);
+  });
+
+  it('are compiled in every build where a package in them loads what is beside it', async () => {
+    const chunks = { 'bundled.js': BUNDLED_LOADER, 'plain.js': 'exports.plain = 1;' };
+    const before = await build(chunks);
+    await written({ 'node_modules/bundled/data.json': '{"found":"beside it"}' });
+    const built = await build(chunks);
+    await rm(path.join(projectDir, 'node_modules/bundled'), { recursive: true });
+    const after = await build(chunks);
+
+    expect(built.compiled).toStrictEqual(['bundled.js']);
+    expect(built.text).toContain('beside it');
+    expect(after.compiled).toStrictEqual(['bundled.js']);
+    expect(functionOf(after)).toStrictEqual(functionOf(before));
   });
 
   it('keep their maps, and are compiled again where the map beside them is another', async () => {

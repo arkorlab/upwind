@@ -32,8 +32,9 @@ import { holdsOtelApi } from './otel-chunks.ts';
  *
  * Whatever is on neither list may not decide what a file compiles to. The patches read the build
  * through a context that says which parts of it they read (`patchesPlugin`), and a file whose
- * patch read a part that is not in the key is not kept. Nor is one that was analysed for the native
- * addons it loads, which are found by what is on disk beside it (`nativeLoadsPlugin`).
+ * patch read a part that is not in the key is not kept. Nor is one that the disk was asked about: for
+ * the native addons it loads (`nativeLoadsPlugin`), or for what a package bundled in it loads from
+ * beside itself (`bundledLoadsPlugin`).
  */
 
 /** What became of a module a file asked for: the bundle holds it, or it was found nowhere, or it is left to the runtime by this name. */
@@ -70,6 +71,8 @@ export interface KeptFile {
   readonly dynamicLoads: readonly Omit<DynamicLoad, 'file'>[];
   readonly forbidden: readonly string[];
   readonly namesDeclarations: boolean;
+  /** The packages it has a path into (`packagesNamed`). */
+  readonly named: readonly string[];
   readonly asked: readonly Asked[];
   readonly reported: Reported;
 }
