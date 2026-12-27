@@ -15,6 +15,15 @@
   --u: 1cqw;
 }
 
+/* Every text here is a few short lines: a word broken over two of them is a stumble in each, and a
+   bracket that opens one stands half a letter in from the line above it. A phrase with no line long
+   enough for it is still broken: with the text doubled on a small phone, it ran out of its button. */
+.page:lang(ja) {
+  overflow-wrap: anywhere;
+  word-break: auto-phrase;
+  text-spacing-trim: trim-start;
+}
+
 .route {
   position: relative;
   background-color: var(--color-bg);
@@ -55,6 +64,14 @@
   margin-top: 1.375rem;
 }
 
+/* What was run on one line and the count on the other. Where a phone is narrower than this, the
+   second of the two would reach the rock. */
+@media (min-width: 21.5rem) {
+  .evidence:where(:lang(ja)) {
+    max-width: 13.5rem;
+  }
+}
+
 .headline {
   margin-left: -0.04em;
   /* By the line's own room and not the window's: the gutters do not shrink with a phone, and the
@@ -85,7 +102,6 @@
 .body:lang(ja) {
   font-size: 1rem;
   line-height: 1.75;
-  word-break: auto-phrase;
 }
 
 .art {
@@ -155,6 +171,9 @@
   font-size: 1.0625rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
+  /* A column is never narrower than its tool's name: one that may break anywhere is, and "OpenNext"
+     stood on two lines. */
+  overflow-wrap: normal;
 }
 
 .results th,
@@ -202,9 +221,9 @@
   overflow-x: auto;
 }
 
-/* On the narrowest phones the three columns did not fit beside the row's name in English, and the
-   last, vinext, was cut off at the page's edge: there the columns stand closer. */
-@container (max-width: 24rem) {
+/* On a phone the three columns did not fit beside the row's name, and the last, vinext, was cut off
+   at the page's edge: there the columns stand closer. */
+@container (max-width: 30rem) {
   .results {
     font-size: 1rem;
   }
@@ -394,7 +413,8 @@
     top: calc(var(--u) * 25.2);
     left: var(--gutter);
     z-index: 3;
-    width: calc(var(--u) * 33);
+    /* Each of the two sentences ends on its second line, in both languages. */
+    width: calc(var(--u) * 36);
   }
 
   .body {

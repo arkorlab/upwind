@@ -18,13 +18,13 @@ import { exampleReportContent } from '@/components/landing/example-report-conten
 import { GoalPicker } from '@/components/landing/goal-picker.tsx';
 import { isMarkedLanguage, LanguageMark } from '@/components/landing/language-mark.tsx';
 import oddphin from '@/components/landing/oddphin.webp';
-import { Prose } from '@/components/prose.tsx';
+import { Phrases, Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
 import { CHECK_COPY, INSPECT_COMMAND } from '@/content/check.ts';
 import type { Copy } from '@/content/copy.ts';
 import { dictionary } from '@/content/dictionary.ts';
-import { ANSWERS, FAQ_COPY, LANDING_ANSWERS } from '@/content/faq.ts';
+import { type Answer, ANSWERS, FAQ_COPY, LANDING_ANSWERS } from '@/content/faq.ts';
 import type { Locale } from '@/i18n/locales.ts';
 import { frameLocale, resolveLocale } from '@/i18n/resolve-locale.ts';
 import { AGENT_GOALS, type AgentGoal, type LandingSection } from '@/lib/analytics/events.ts';
@@ -32,6 +32,7 @@ import { docsHref } from '@/lib/docs/paths.ts';
 import {
   COMMANDS,
   GOAL_GUIDES,
+  PROOF_PASSED,
   PROOF_REPORT,
   PROOF_ROWS,
   PROOF_SUBJECT,
@@ -94,10 +95,7 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
       <div className={cx(styles['intro'], 'on-field max-wide:mt-5')}>
         <p className={styles['body']}>
           {copy.hero.body.map((line, index) => (
-            <span
-              key={line}
-              className="block text-pretty [word-break:auto-phrase] [&_code]:whitespace-nowrap"
-            >
+            <span key={line} className="block text-balance [&_code]:whitespace-nowrap">
               {index === 0 ? '' : ' '}
               <Prose>{line}</Prose>
             </span>
@@ -116,12 +114,12 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
         />
         {/* What stands behind the page's claims, away from the controls. It is Upwind that is tested. */}
         <div className={cx(styles['evidence'], 'on-field text-ui-body')}>
-          <p className="text-on-field-muted">{copy.hero.builtOn}</p>
           <Link
             href={`${docsHref(locale, PROOF_REPORT)}#nextjss-own-tests`}
-            className="mt-1.5 inline-block font-medium text-pretty [word-break:auto-phrase] underline-offset-4 hover:underline"
+            className="inline-block font-medium text-balance underline-offset-4 hover:underline"
           >
-            {copy.hero.badge} <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
+            <Phrases>{copy.hero.badge.replace('{passed}', PROOF_PASSED)}</Phrases>{' '}
+            <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
           </Link>
         </div>
       </div>
@@ -151,7 +149,7 @@ function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy })
                 href={`${docsHref(locale, reason.slug)}${'hash' in reason ? `#${reason.hash}` : ''}`}
                 className="underline-offset-4 hover:underline"
               >
-                <Prose>{copy.why.items[reason.id].term}</Prose>
+                <Phrases>{copy.why.items[reason.id].term}</Phrases>
               </Link>
             </dt>
             <dd className={cx(styles['body'], 'mt-1 text-muted [&_code]:whitespace-nowrap')}>
@@ -179,7 +177,9 @@ function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
   const report = docsHref(locale, PROOF_REPORT);
   return (
     <>
-      <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>{proof.body}</p>
+      <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>
+        <Prose>{proof.body}</Prose>
+      </p>
       <div className={styles['resultsBox']}>
         <table className={styles['results']}>
           <thead>
@@ -202,7 +202,7 @@ function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
                     href={`${report}#${row.hash}`}
                     className="underline-offset-4 hover:underline"
                   >
-                    {proof.rows[row.id]}
+                    <Phrases>{proof.rows[row.id]}</Phrases>
                   </Link>
                 </th>
                 {row.figures.map((figure, index) => (
@@ -226,8 +226,12 @@ function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
         </Link>
       </p>
       {/* What is run every day, beside what was measured once: the dated table alone would age. */}
-      <h3 className={cx(styles['term'], 'mt-10 wide:mt-[3cqw]')}>{proof.daily.title}</h3>
-      <p className={cx(styles['body'], 'mt-1 text-on-field-muted')}>{proof.daily.body}</p>
+      <h3 className={cx(styles['term'], 'mt-10 wide:mt-[3cqw]')}>
+        <Phrases>{proof.daily.title}</Phrases>
+      </h3>
+      <p className={cx(styles['body'], 'mt-1 text-on-field-muted')}>
+        <Prose>{proof.daily.body}</Prose>
+      </p>
       <p className="mt-4 text-ui-title">
         <a href={DAILY_RUNS_URL} className={LINK}>
           {proof.daily.runs}
@@ -252,7 +256,9 @@ function Agents({ locale, copy }: { readonly locale: Locale; readonly copy: Copy
         copy: copy.agent.copyPrompt,
         done: copy.agent.promptCopied,
         copied: copy.agent.copied,
+        copiedNewApp: copy.agent.copiedNewApp,
         failed: copy.agent.copyFailed,
+        note: CHECK_COPY[locale].note,
         show: copy.agent.showPrompt,
         guide: copy.agent.guide,
         allAgents: copy.agent.allAgents,
@@ -262,7 +268,11 @@ function Agents({ locale, copy }: { readonly locale: Locale; readonly copy: Copy
 }
 
 function stepTitle(name: StepName, copy: Copy): string {
-  return { why: copy.why.title, proof: copy.proof.title, agents: copy.agent.title }[name];
+  return {
+    why: copy.why.title,
+    proof: copy.proof.title.replace('{passed}', PROOF_PASSED),
+    agents: copy.agent.title,
+  }[name];
 }
 
 function RouteStep({
@@ -295,7 +305,7 @@ function RouteStep({
         style={{ '--at': stepCentre(index) } as CSSProperties}
       >
         <h2 id={`${name}-title`} className={cx(styles['title'], 'mb-6 wide:mb-[2.2cqw]')}>
-          {stepTitle(name, copy)}
+          <Phrases>{stepTitle(name, copy)}</Phrases>
         </h2>
         {
           {
@@ -352,7 +362,7 @@ function Ledger({
       className="scroll-mt-4 px-(--gutter) pt-24 wide:pt-40"
     >
       <h2 id={`${name}-title`} className={cx(styles['heading'], 'mb-8 wide:mb-12')}>
-        {title}
+        <Phrases>{title}</Phrases>
       </h2>
       {children}
     </section>
@@ -374,6 +384,9 @@ function Supported({ locale, copy }: { readonly locale: Locale; readonly copy: C
       />
       <p className={styles['note']}>
         <Prose>{supported.note}</Prose>
+        <span className="mt-1 block">
+          <Prose>{supported.telemetry}</Prose>
+        </span>
       </p>
       {/* Three lists on the page's columns, each under a rule: names in rows, to be run down. */}
       <div className={cx(styles['columns'], 'mt-12 wide:mt-16')}>
@@ -437,7 +450,7 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
               >
                 upwind {command}
               </code>
-              <span className="mt-2 block text-reading-small text-muted">
+              <span className="mt-2 block text-reading-small text-pretty text-muted [&_code]:whitespace-nowrap">
                 <Prose>{copy.commands.items[command]}</Prose>
               </span>
             </Link>
@@ -462,19 +475,22 @@ function Commands({ locale, copy }: { readonly locale: Locale; readonly copy: Co
  * The questions a reader has before trying it, each answered in a few lines and linked to the page
  * with the whole answer. Which questions, and in what order, is `LANDING_ANSWERS`.
  */
-function Questions({ locale }: { readonly locale: Locale }): ReactNode {
+function Questions({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   const words = FAQ_COPY[locale];
   return (
     <Ledger name="faq" title={words.title}>
       <FaqToggles ids={LANDING_ANSWERS} />
       <div className="max-w-[52rem] border-b border-frame">
         {LANDING_ANSWERS.map((id) => {
-          const { guide, text } = ANSWERS[id];
-          const href = `${docsHref(locale, guide.slug)}${'hash' in guide ? `#${guide.hash}` : ''}`;
+          const { guide, text }: Answer = ANSWERS[id];
+          const { question, answer, wait } = text[locale];
+          const hash = guide.hash === undefined ? '' : `#${guide.hash}`;
           return (
             <details key={id} id={`faq-${id}`} className="group scroll-mt-20 border-t border-frame">
               <summary className="flex cursor-pointer list-none items-start justify-between gap-6 py-5 text-[1.125rem]/[1.4] font-semibold [&::-webkit-details-marker]:hidden">
-                <h3>{text[locale].question}</h3>
+                <h3 className="text-balance">
+                  <Phrases>{question}</Phrases>
+                </h3>
                 <Icon
                   name="chevron-down"
                   className="mt-1 size-5 shrink-0 transition-transform group-open:rotate-180"
@@ -482,13 +498,24 @@ function Questions({ locale }: { readonly locale: Locale }): ReactNode {
               </summary>
               <div className="pb-6 text-reading text-pretty">
                 <p>
-                  <Prose>{text[locale].answer}</Prose>
+                  <Prose>{answer}</Prose>
                 </p>
+                {wait === undefined ? null : (
+                  <p className="mt-3">
+                    <Prose>{wait}</Prose>
+                  </p>
+                )}
                 <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-ui-title">
-                  <Link href={href} className={LINK}>
+                  <Link href={`${docsHref(locale, guide.slug)}${hash}`} className={LINK}>
                     {words.detail}
                     <Arrow />
                   </Link>
+                  {wait === undefined ? null : (
+                    <a href={REPOSITORY_URL} className={LINK}>
+                      {copy.open.star}
+                      <Arrow />
+                    </a>
+                  )}
                 </p>
               </div>
             </details>
@@ -519,12 +546,14 @@ function Open({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
     <div className="relative overflow-hidden pb-[58cqw] sm:pb-24 wide:pb-32">
       <Ledger name="open" title={copy.open.title}>
         <div className="relative z-1 sm:max-w-[calc(50%-1.25rem)]">
-          <p className="-mt-3 mb-8 text-reading text-pretty">{copy.open.body}</p>
+          <p className="-mt-3 mb-8 max-w-[38rem] text-reading text-balance">
+            <Prose>{copy.open.body}</Prose>
+          </p>
           {/* The star and what else a visitor can do there, as one block with one left and right edge. */}
           <div className="@container w-full max-w-[38rem]">
             <a
               href={REPOSITORY_URL}
-              className="flex min-h-16 items-center justify-center gap-2 border border-inverse-bg bg-inverse-bg px-2 text-center text-[1.25rem] font-semibold text-balance [word-break:auto-phrase] text-inverse-fg transition-colors hover:bg-bg hover:text-fg @min-[21rem]:gap-4 @min-[21rem]:px-6"
+              className="flex min-h-16 items-center justify-center gap-2 border border-inverse-bg bg-inverse-bg px-2 text-center text-[1.25rem] font-semibold text-balance text-inverse-fg transition-colors hover:bg-bg hover:text-fg @min-[21rem]:gap-4 @min-[21rem]:px-6"
             >
               <GitHubMark className="size-7 shrink-0" />
               {copy.open.star}
@@ -583,8 +612,9 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
       className="on-field relative -mb-px overflow-hidden bg-field text-on-field"
     >
       <div className="relative z-1 px-(--gutter) pt-20 pb-10 wide:w-[52%] wide:pt-32 wide:pb-28">
-        <h2 id="start-title" className={cx(styles['title'], 'mb-8')}>
-          {copy.start.title}
+        {/* Kept to two lines wide: on one it ran on into the sand of the print. */}
+        <h2 id="start-title" className={cx(styles['title'], 'mb-8 wide:max-w-[9em]')}>
+          <Phrases>{copy.start.title}</Phrases>
         </h2>
         <div>
           <Command
@@ -598,7 +628,7 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
             }}
           />
           <h3 className="mt-4 max-w-[30em] text-ui-body font-normal text-balance text-on-field-muted">
-            {copy.start.newApp}
+            <Prose>{copy.start.newApp}</Prose>
           </h3>
         </div>
         <a
@@ -669,7 +699,7 @@ export default async function Home(props: {
         <Route locale={locale} copy={copy} />
         <Supported locale={locale} copy={copy} />
         <Commands locale={locale} copy={copy} />
-        <Questions locale={locale} />
+        <Questions locale={locale} copy={copy} />
         <Open locale={locale} copy={copy} />
         <Start locale={locale} copy={copy} />
       </main>

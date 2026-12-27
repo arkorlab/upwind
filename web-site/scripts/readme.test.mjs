@@ -5,7 +5,7 @@ import test from 'node:test';
 import { paintDune } from '../src/brand/upwind/sand.ts';
 import { en } from '../src/content/en.ts';
 import { ja } from '../src/content/ja.ts';
-import { PROOF_ROWS, PROOF_SUBJECT, PROOF_TOOLS } from '../src/lib/landing.ts';
+import { PROOF_PASSED, PROOF_ROWS, PROOF_SUBJECT, PROOF_TOOLS } from '../src/lib/landing.ts';
 
 const figures = (row) => PROOF_ROWS.find(({ id }) => id === row).figures;
 
@@ -17,7 +17,7 @@ for (const [file, words] of [
   test(`${file} gives the figures the landing page shows`, async () => {
     const readme = await readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
     const stated = [
-      words.proof.body.replaceAll('\u00A0', ' '),
+      PROOF_PASSED,
       ...PROOF_TOOLS.map((tool, index) => `${tool} ${figures('tests')[index]}`),
       ...figures('build').map((seconds) => words.proof.seconds.replace('{n}', seconds)),
       ...PROOF_SUBJECT.versions.split(', '),
