@@ -63,6 +63,7 @@
     "@shikijs/engine-oniguruma": "catalog:",
     "@types/node": "catalog:",
     "drizzle-orm": "catalog:",
+    "http2-wrapper": "catalog:",
     "miniflare": "catalog:",
     "next": "catalog:",
     "next-16-4-3": "npm:next@16.4.3",

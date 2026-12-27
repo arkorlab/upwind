@@ -10,6 +10,7 @@ import { bundled, type BundleTrace, type CompiledWasmModule, compiledIn } from '
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
@@ -252,6 +253,8 @@ export async function bundleLinkedExternals(input: {
       databasePoolsPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
+      // What `got` 12 to 15 loads (`http2-wrapper.ts`).
+      http2WrapperPlugin(),
       typescriptVfsPlugin(input),
       embeddedWasmPlugin(input.wasm, (module) => {
         embedded.push(module);

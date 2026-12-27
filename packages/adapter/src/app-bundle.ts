@@ -4,6 +4,7 @@ import { constExportSettersPlugin } from './const-export-setters.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
 import type { CompiledWasmModule } from './dependencies.ts';
 import { embeddedWasmPlugin } from './embedded-wasm.ts';
+import { http2WrapperPlugin } from './http2-wrapper.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { linkedImportsPlugin } from './linked-externals.ts';
 import { manglePackagesPlugin } from './mangle-packages.ts';
@@ -88,6 +89,8 @@ export function appBundlePlugins(
     databasePoolsPlugin(),
     // The MCP server's JSON Schema validator, as Workers run it (`mcp-server.ts`).
     mcpServerPlugin(),
+    // What `got` 12 to 15 loads (`http2-wrapper.ts`).
+    http2WrapperPlugin(),
     ...(context.pageRuntime === undefined ? [] : [pageRuntimeReactPlugin(context.pageRuntime)]),
     patchesPlugin(PATCHES, context.patch, (applied) => {
       sinks.patches.push(applied);

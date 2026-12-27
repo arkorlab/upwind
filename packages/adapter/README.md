@@ -995,6 +995,15 @@ package as it is. With `next build --webpack`, Next.js leaves a package out only
 directory resolves the same copy, so where only `@next/mcp` resolves the server package (as pnpm
 installs it), the package is bundled into the chunks with Ajv.
 
+## Versions 14 and 15 of `got`
+
+`got` 14 and 15 ask through `http2-wrapper` 2, which reaches, as it is loaded, for a class Node.js keeps
+to itself: `new TLSSocket(…)._handle._parentWrap.constructor`. workerd's handle has no `_parentWrap`,
+so every route that imported `got` answered 500: "Cannot read properties of undefined (reading
+'constructor')". The Function's bundler, the app bundle's and the linked modules', has the package
+read the class only where it is (`http2-wrapper.ts`). A request through an HTTP/2 proxy is all that
+uses it. The adapter's suite loads the published package in workerd.
+
 ## Python Functions
 
 A build finds the project's Python Functions as Vercel finds them in a Next.js project

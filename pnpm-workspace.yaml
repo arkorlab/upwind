@@ -48,6 +48,9 @@ catalog:
   pg: 8.23.1
   postgres: 3.4.9
   redis: 6.4.0
+  # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
+  # (`http2-wrapper.ts`). Tests only.
+  http2-wrapper: 2.2.1
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
   ws: 8.23.4
