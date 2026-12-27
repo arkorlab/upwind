@@ -269,7 +269,7 @@ describe('what a build finds of the one before it', () => {
     prepare(app, 'edit');
     assert.deepEqual(await files(app), all);
     const edited = await page(app);
-    assert.match(edited, /<main data-edited="\d+" data-route="r0000"/u);
+    assert.match(edited, /<main data-edited="\d+-0" data-route="r0000"/u);
 
     await setTimeout(2);
     prepare(app, 'restore');
@@ -406,6 +406,14 @@ setTimeout(() => {
     assert.ok((await readFile(page, 'utf8')).includes(`data-edited="${String(own?.edited)}"`));
   });
 
+  it('are edited each in a way of its own, however close together', async (test) => {
+    const app = path.join(directory, 'close-together');
+    await writeApp(app, { ...SMALL, routes: 2 });
+    test.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+    const edits = [edit(app, 0), edit(app, 1), edit(app, 0), edit(app, 1)];
+    assert.equal(new Set(edits).size, edits.length);
+  });
+
   it('are at fault where a build failed, is missing, or is not of its own source', async () => {
     const work = await changes('at-fault', 2);
     const [first = '', second = ''] = work.checkouts;
@@ -418,12 +426,12 @@ setTimeout(() => {
     assert.deepEqual(faultsOf(alone, ended), []);
     // In the first build, which the second has written over since: an edit that was made elsewhere.
     const page = path.join(outputOf(alone, first, 0), 'blobs', 'r0000', 'page.js');
-    await writeFile(page, `${await readFile(page, 'utf8')}<main data-edited="1700000000000">`);
-    const stray = 'change-0 #0 is not what its source said (1700000000000)';
+    await writeFile(page, `${await readFile(page, 'utf8')}<main data-edited="1700000000000-7">`);
+    const stray = 'change-0 #0 is not what its source said (1700000000000-7)';
     assert.deepEqual(faultsOf(alone, ended), [stray]);
     const other = edit(first, 1);
     assert.deepEqual(faultsOf(alone, ended), [
-      `change-0 #0 is not what its source said (${other}, 1700000000000)`,
+      `change-0 #0 is not what its source said (${other}, 1700000000000-7)`,
       `change-0 #1 is not what its source said (${other})`,
     ]);
   });

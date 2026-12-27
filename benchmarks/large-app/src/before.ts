@@ -21,7 +21,7 @@ export type Before = (typeof BEFORE)[number];
 const CACHE = path.join('.next', 'cache');
 /** What the documentation has a CI job keep (`develop/build-performance`), and nothing beside it. */
 const RESTORED = ['turbopack', 'upwind', '.tsbuildinfo'].map((name) => path.join(CACHE, name));
-const EDITED = /<main(?: data-edited="(?<at>\d+)")?/u;
+const EDITED = /<main(?: data-edited="(?<at>\d+)-\d+")?/u;
 const BUILT = ['.arkor', '.upwind', '.next', HANDED_FILE];
 
 export function beforeOf(value: string): Before {
@@ -65,7 +65,8 @@ export function edit(appDir: string, place = 0): string {
   const page = existsSync(route) ? route : path.join(appDir, 'app', 'page.js');
   const text = readFileSync(page, 'utf8');
   const before = Number(EDITED.exec(text)?.groups?.['at'] ?? 0);
-  const at = String(Math.max(Date.now(), before + 1));
+  // With the place in it: checkouts that build at once are edited within the same millisecond.
+  const at = `${String(Math.max(Date.now(), before + 1))}-${String(place)}`;
   writeFileSync(page, text.replace(EDITED, `<main data-edited="${at}"`));
   return at;
 }
