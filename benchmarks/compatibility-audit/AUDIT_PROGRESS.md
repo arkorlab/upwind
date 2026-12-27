@@ -22,15 +22,31 @@ A new run's artifacts may be on another `productionresultssaN` host, which has t
 - Harness fixes, on the branch: PORT for every preview; OpenNext and vinext set up in a workspace's application; OpenNext's
   Worker ahead of its assets; its config out of a fixture's type check; the neutral comparison (`src/comparison.ts`).
 
+- Run 52068652261 (87 suites, before the adapter-flag fix): the setup fixes turned 40 OpenNext and 13 vinext failures into
+  passes. 5 OpenNext passes failed: 2 EXIF images (simulator timeouts) and one case each of prerender, docs-http-contract
+  and docs-url-policy (`run_worker_first`, or flaky: to be repeated). Upwind and the reference: 1 case of 1,912 moved (EXIF).
+- `NEXT_ENABLE_ADAPTER=1` reached OpenNext's and vinext's builds, and four fixtures then install a stub of a Next.js adapter.
+  66 of the 1,109 OpenNext failures are that alone (measured case by case). Fixed: the builds are told 0, as upstream does.
+- An application that is no package of its own (nx) is built before OpenNext, as its Nx guide says (`buildCommand: exit 0`).
+- vinext can be set up with Workers Response Store, which its documentation recommends (`vinextCache`).
+- Agents finished: statistics, vinext, Upwind and harness. Still running: OpenNext, Cache Components and build.
+- The full suite HAS been run on a real account: 51728524661 (Upwind 0.8.1), Upwind 307 failed, OpenNext 1,338, vinext 1,307.
+  Not mentioned on the site. No account run of 0.9.0 exists, and this audit may not make one.
+- npm on 2026-12-27: `latest` of @opennextjs/cloudflare is 1.21.2 and of vinext 1.4.9, the versions measured.
+
 ## Decisions
 
 - `experimental.maxPostponedStateSize` is NOT set for OpenNext in the suites: its documentation does not say to. Without it
   a resumed page fails on workerd's 128 MiB zlib limit. Reported as a bug with a one-line workaround, and measured apart.
+- vinext's primary cache is the one its documentation recommends, Response Store, if the local preview can serve it at all;
+  decided before its result was seen. The other is reported beside it.
 - `comparable` = passes on the reference, for every adapter or none. No symptom written from an adapter's failure is used.
 
 ## Running (2026-12-27)
 
-- 52068652261: `compare` over 87 suites touched by the setup fixes, commit 4920254c.
+- 52073617895: OpenNext, 23 suites of the adapter flag and the workspaces. 52073615630 (kv) and 52073613650
+  (response-store): vinext, the 226 suites that name or failed on caching. All of commit 0b0d4b96.
+- Which of the last two is which is in each artifact's `metadata.json` (`vinextCache`).
 
 - Five agents: OpenNext, vinext, Upwind and harness, statistics, Cache Components and build. Their working data is in the
   scratchpad (`shared/`), their reproductions in `reproductions/`.

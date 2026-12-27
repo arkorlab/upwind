@@ -391,8 +391,8 @@ export function countOf(cases: readonly Case[]): Counts {
   };
 }
 
-/** Reads the run whose artifacts are under `dir`, a directory each. */
-export function readRun(name: string, dir: string): Run {
+/** Reads the run whose artifacts are under `dir`, a directory each: all of them, or the ones named. */
+export function readRun(name: string, dir: string, only?: readonly string[]): Run {
   const problems: Problem[] = [];
   const add = (problem: Problem): void => {
     problems.push(problem);
@@ -401,7 +401,9 @@ export function readRun(name: string, dir: string): Run {
   // of its own.
   const artifacts = existsSync(path.join(dir, 'metadata.json'))
     ? ['.']
-    : readdirSync(dir).filter((entry) => existsSync(path.join(dir, entry, 'metadata.json')));
+    : (only ?? readdirSync(dir)).filter((entry) =>
+        existsSync(path.join(dir, entry, 'metadata.json')),
+      );
   if (artifacts.length === 0) {
     throw new Error(`${dir} holds no artifact with a metadata.json`);
   }
