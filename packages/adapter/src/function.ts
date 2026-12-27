@@ -130,6 +130,8 @@ export interface BuildFunctionInput {
    * need as a request comes in, but for one that asks for a page anew (`native-packages.ts`).
    */
   readonly prerendered?: PrerenderedEntries | undefined;
+  /** Whether the host runs a Function that loads native addons in a Node Container; `true` where left out. */
+  readonly nodeContainers?: boolean | undefined;
   /** The entrypoints `next build` put on the edge runtime; they go into a bundle of their own. */
   readonly edgeEntries: readonly EdgeEntry[];
   readonly edgeInstrumentation?: EdgeInstrumentation | undefined;
@@ -327,9 +329,21 @@ async function addFunctionData(
   modules.push(...code.files);
 }
 
+/** Why a Function would not run in a Node Container, for more than its addons; nothing where it would. */
+function placementFailure(...audited: Parameters<typeof auditNativePlacement>): unknown {
+  try {
+    auditNativePlacement(...audited);
+    return undefined;
+  } catch (error) {
+    if (error instanceof AuditError) return error;
+    throw error;
+  }
+}
+
 /**
- * Stops a build whose routes would fail on a native addon. Where the analysis knows every load and
- * the rest of the Function runs in Node.js, a host with Containers takes it on instead.
+ * Stops a build whose routes would fail on a native addon. A host with Containers takes the Function
+ * on instead, where the analysis knows every load and the rest of it runs in Node.js: with the routes
+ * whose pages were all made as well, which draft mode and a revalidation render again.
  */
 function auditNativeAddons(
   input: BuildFunctionInput,
@@ -340,18 +354,18 @@ function auditNativeAddons(
   },
 ): void {
   const name = nameOf(input);
+  const inContainers = input.kind === 'app' && input.nodeContainers !== false;
+  const loads = inContainers ? placeableLoads(native, certainFailures(native)) : [];
+  const output = outputNameOf(input.projectDir, input.patch.distDir);
+  const cause =
+    loads.length === 0
+      ? undefined
+      : placementFailure(name, audited.sources, audited.dependencies, output);
+  if (cause === undefined && loads.length > 0) throw new NativeFunctionRequiredError(loads);
   const refused = certainFailures(native, input.prerendered);
-  if (refused.length === 0) return;
-  const loads = input.kind === 'app' ? placeableLoads(native, refused) : [];
-  const message = nativeRefusal(name, refused);
-  if (loads.length === 0) throw new AuditError(message);
-  try {
-    const output = outputNameOf(input.projectDir, input.patch.distDir);
-    auditNativePlacement(name, audited.sources, audited.dependencies, output);
-  } catch (error) {
-    throw error instanceof AuditError ? new AuditError(message, { cause: error }) : error;
+  if (refused.length > 0) {
+    throw new AuditError(nativeRefusal(name, refused), cause === undefined ? {} : { cause });
   }
-  throw new NativeFunctionRequiredError(loads);
 }
 
 /**

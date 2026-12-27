@@ -6,6 +6,13 @@ in a Node Container instead. Build tooling merely appearing in an output trace d
 that backend. Static files, prerendered responses and current cache generations retain their
 existing edge delivery paths; only work that needs the Function reaches its compute backend.
 
+A host that runs no Node Containers says so to the adapter, with `functions.nodeContainers: false`
+or with `UPWIND_BUILD_NODE_CONTAINERS=0` in the build's environment. `upwind build` and `upwind
+deploy` do, unless the variable is set already. The build then stops where a route cannot do without
+an addon, and says what to use in place of each package ([Native Node.js
+addons](../packages/adapter/README.md#native-nodejs-addons)). A Function that cannot be placed in a
+Container stops the build in the same way.
+
 Classification requires both a retained load and its owned binary. Direct CommonJS `.node` loads,
 default `process.dlopen` calls with a statically known file, and reviewed `bindings` and
 `node-gyp-build` loader shapes are recognized. An unknown dynamic load anywhere in a Function keeps

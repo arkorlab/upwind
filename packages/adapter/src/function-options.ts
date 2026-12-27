@@ -1,3 +1,4 @@
+import type { FunctionsContext } from './app-functions.ts';
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
 import type { AdapterOptions } from './index.ts';
 import type { PlanBudget } from './plan.ts';
@@ -28,6 +29,12 @@ export interface SplitOptions {
 export interface FunctionRoutingOptions {
   readonly splitRouting?: boolean | undefined;
   readonly split?: SplitOptions | undefined;
+  /**
+   * Whether the host runs a Function in a Node Container, where a route of it loads a native
+   * Node.js addon (`docs/native-functions.md`). `true` where left out. With `false` a build that
+   * would come to one stops instead, and names each package with what to use in its place.
+   */
+  readonly nodeContainers?: boolean | undefined;
 }
 
 export function isolateWasmRoutes(
@@ -35,6 +42,17 @@ export function isolateWasmRoutes(
   project: ProjectSplit | undefined,
 ): boolean {
   return project !== false && (host?.split !== undefined || host?.splitRouting === true);
+}
+
+/** What the build of the app Functions goes by, besides the budgets of a split. */
+export function functionsHost(
+  host: FunctionRoutingOptions | undefined,
+  project: ProjectSplit | undefined,
+): Required<Pick<FunctionsContext, 'isolateWasmRoutes' | 'nodeContainers'>> {
+  return {
+    isolateWasmRoutes: isolateWasmRoutes(host, project),
+    nodeContainers: host?.nodeContainers !== false,
+  };
 }
 
 /**

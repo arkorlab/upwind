@@ -146,6 +146,8 @@ export interface AdapterOptions {
     | {
         readonly splitRouting?: boolean | undefined;
         readonly split?: SplitOptions | undefined;
+        /** Whether the host runs a Function that loads a native addon in a Node Container; it does unless this is `false`. */
+        readonly nodeContainers?: boolean | undefined;
       }
     | undefined;
 }

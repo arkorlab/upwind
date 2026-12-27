@@ -57,7 +57,7 @@ import {
   buildSplitBudget,
   checkSplitOptions,
   type FunctionRoutingOptions,
-  isolateWasmRoutes,
+  functionsHost,
 } from './function-options.ts';
 import { dependencyRecord } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
@@ -325,7 +325,7 @@ async function onBuildComplete(
     pythonRoutes: python !== undefined,
     ...collected,
     prerendered: await prerenderedEntries(collected.routes, prerenders, ctx.distDir),
-    isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
+    ...functionsHost(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,

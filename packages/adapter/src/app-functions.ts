@@ -123,6 +123,8 @@ export interface FunctionsContext {
   readonly routes: readonly RouteCode[];
   /** The routes whose every page was made as the application was built (`prerenderedEntries`). */
   readonly prerendered?: PrerenderedEntries | undefined;
+  /** Whether the host runs Node Containers (`FunctionRoutingOptions`). */
+  readonly nodeContainers?: boolean | undefined;
   /** The prerendered bodies the Function carries, then the files it answers itself (`travelsWithFunction`). */
   readonly shipped: readonly ShippedBlob[];
   /**
@@ -325,6 +327,7 @@ export async function appFunctionInput(
       ...(await instrumentationEntryTraces(hook, ctx.distDir)),
     ],
     prerendered: context.prerendered,
+    nodeContainers: context.nodeContainers,
     edgeEntries,
     edgeInstrumentation: context.edgeInstrumentation,
     wasm: wasm.collector,

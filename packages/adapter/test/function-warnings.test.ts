@@ -1,4 +1,4 @@
-import { mkdir, truncate, writeFile } from 'node:fs/promises';
+import { truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -129,17 +129,32 @@ describe('a Function with a package that needs a native addon', () => {
     'node_modules/bcrypt/build/Release/bcrypt.node': 'addon',
   };
 
-  it('is not built where a route loads it as it is asked for', async () => {
+  it('is one for a Node Container, on a host that runs them', async () => {
     await using project = await projectWith(FILES);
-    await mkdir(path.join(project.root, '.arkor'), { recursive: true });
 
-    // Not an `AuditError`: a host with Containers takes such a Function on.
     await expect(functionOf(project, FILES)).rejects.toThrow('requires a native Node.js runtime');
+    // Draft mode renders a page again, though all were made as the application was built.
+    await expect(
+      functionOf(project, FILES, { prerendered: { whole: new Set(['/route']), open: new Set() } }),
+    ).rejects.toThrow('requires a native Node.js runtime');
+  });
+
+  it('is not built for a host that runs none, which is told what to use', async () => {
+    await using project = await projectWith(FILES);
+
+    await expect(functionOf(project, FILES, { nodeContainers: false })).rejects.toThrow(
+      [
+        '@stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:',
+        '  - bcrypt (/route): `npm install bcrypt@npm:bcryptjs` puts bcryptjs in its place, with the same functions and hashes',
+        'A Node.js server runs them: `upwind build --target=node` builds for one.',
+      ].join('\n'),
+    );
   });
 
   it('is built without a word where the route was made as the application was built', async () => {
     await using project = await projectWith(FILES);
     const built = await functionOf(project, FILES, {
+      nodeContainers: false,
       prerendered: { whole: new Set(['/route']), open: new Set() },
     });
 
@@ -149,6 +164,7 @@ describe('a Function with a package that needs a native addon', () => {
   it('is built, and says so, where the route may have a page left to make', async () => {
     await using project = await projectWith(FILES);
     const built = await functionOf(project, FILES, {
+      nodeContainers: false,
       prerendered: { whole: new Set(), open: new Set(['/route']) },
     });
 

@@ -704,7 +704,9 @@ so an entry counts only where every page of it was made for good and it has no S
 warns. Draft Mode, which renders any page again, is not counted.
 
 A host that runs Node.js Containers takes such a Function on instead, as
-[native Functions](../../docs/native-functions.md) sets out.
+[native Functions](../../docs/native-functions.md) sets out, and that is the default. One that runs
+none says so with `functions.nodeContainers: false`, or with `UPWIND_BUILD_NODE_CONTAINERS=0` in the
+build's environment, which `upwind build` and `upwind deploy` set for themselves.
 
 ## Packages as they are installed
 
