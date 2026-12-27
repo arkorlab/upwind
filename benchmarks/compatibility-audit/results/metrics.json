@@ -1,0 +1,174 @@
+{
+  "upwind": {
+    "exclusive_body": {
+      "reported-pass": 4693,
+      "empty": 50,
+      "pass": 10,
+      "failed-result": 115,
+      "forced": 28,
+      "blocked": 4,
+      "constant": 1,
+      "failed-body": 4
+    },
+    "common_panel": {
+      "reported-pass": 65,
+      "failed-result": 3,
+      "failed-body": 1
+    },
+    "without_private_marker": {
+      "reported-pass": 62,
+      "failed-result": 3,
+      "failed-body": 1
+    },
+    "direct_candidates": {
+      "reported-pass": 729,
+      "blocked": 2
+    },
+    "observable": {
+      "reported-pass": 21,
+      "failed-result": 3,
+      "failed-body": 1
+    },
+    "codes": {
+      "unclassified-pass": 4701,
+      "04": 81,
+      "05": 97,
+      "07": 18,
+      "11": 3,
+      "14": 4,
+      "02": 1
+    },
+    "failed_verdicts": {},
+    "blocked": {
+      "startup": 4
+    },
+    "zero_asserts": null,
+    "repeated": []
+  },
+  "opennext": {
+    "exclusive_body": {
+      "reported-pass": 3627,
+      "empty": 50,
+      "blocked": 557,
+      "pass": 7,
+      "failed-result": 628,
+      "forced": 28,
+      "failed-body": 7,
+      "constant": 1
+    },
+    "common_panel": {
+      "reported-pass": 46,
+      "blocked": 7,
+      "failed-result": 15,
+      "pass": 1
+    },
+    "without_private_marker": {
+      "reported-pass": 46,
+      "blocked": 7,
+      "failed-result": 12,
+      "pass": 1
+    },
+    "direct_candidates": {
+      "blocked": 113,
+      "reported-pass": 594,
+      "failed-result": 24
+    },
+    "observable": {
+      "blocked": 7,
+      "reported-pass": 13,
+      "failed-result": 4,
+      "pass": 1
+    },
+    "codes": {
+      "unclassified-pass": 3631,
+      "04": 81,
+      "10": 538,
+      "14": 497,
+      "12": 35,
+      "05": 72,
+      "01": 28,
+      "07": 13,
+      "11": 3,
+      "08": 6,
+      "02": 1
+    },
+    "failed_verdicts": {
+      "build": 557,
+      "assertion": 433,
+      "timeout": 81,
+      "runtime": 14,
+      "unknown": 18,
+      "gate": 5,
+      "mixed": 1
+    },
+    "blocked": {
+      "build": 557
+    },
+    "zero_asserts": null,
+    "repeated": []
+  },
+  "vinext": {
+    "exclusive_body": {
+      "reported-pass": 3588,
+      "empty": 48,
+      "failed-result": 1052,
+      "failed-body": 5,
+      "blocked": 175,
+      "forced": 28,
+      "pass": 8,
+      "constant": 1
+    },
+    "common_panel": {
+      "reported-pass": 59,
+      "failed-result": 8,
+      "blocked": 1,
+      "pass": 1
+    },
+    "without_private_marker": {
+      "reported-pass": 59,
+      "failed-result": 5,
+      "blocked": 1,
+      "pass": 1
+    },
+    "direct_candidates": {
+      "failed-result": 76,
+      "reported-pass": 636,
+      "blocked": 19
+    },
+    "observable": {
+      "reported-pass": 18,
+      "failed-result": 5,
+      "blocked": 1,
+      "pass": 1
+    },
+    "codes": {
+      "unclassified-pass": 3595,
+      "04": 111,
+      "14": 900,
+      "11": 128,
+      "10": 41,
+      "01": 38,
+      "05": 70,
+      "07": 15,
+      "02": 3,
+      "03": 4
+    },
+    "failed_verdicts": {
+      "assertion": 742,
+      "gate": 4,
+      "build": 171,
+      "startup": 4,
+      "timeout": 99,
+      "runtime": 85,
+      "unknown": 34,
+      "expected": 7,
+      "mixed": 1
+    },
+    "blocked": {
+      "build": 171,
+      "startup": 4
+    },
+    "zero_asserts": null,
+    "repeated": []
+  }
+}

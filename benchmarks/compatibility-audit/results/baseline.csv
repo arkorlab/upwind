@@ -1,0 +1,2 @@
+id,suite,name,run,verdict,compared_run,compared_verdict
+205953bcb31b61f6f2a007a8,test/e2e/app-dir/image-optimizer-sanitize-exif/image-optimizer-sanitize-exif.test.ts,image-optimizer-sanitize-exif does not invent orientation from a truncated value array,51758240320,environment,51968340983,passed

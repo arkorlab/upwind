@@ -1,0 +1,427 @@
+{
+  "nx": [
+    {
+      "version": "19.0.0",
+      "api": 1,
+      "build": 1,
+      "error": "SyntaxError: The requested module 'react-dom/server' does not provide an export named 'renderToReadableStream'"
+    },
+    {
+      "version": "19.3.1",
+      "api": 0,
+      "build": 0
+    }
+  ],
+  "workers": [
+    {
+      "caseId": "relay",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [
+          "ERR_RUNTIME_FAILURE",
+          "Minified exception occurred",
+          "in graphql"
+        ],
+        "rows": [
+          {
+            "path": "/",
+            "status": 500,
+            "type": "text/html; charset=utf-8",
+            "greeting": false
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "relay-generated",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [],
+        "rows": [
+          {
+            "path": "/",
+            "status": 200,
+            "type": "text/html; charset=utf-8",
+            "greeting": true
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "middleware",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [
+          "ERR_RUNTIME_FAILURE",
+          "Disallowed operation called within global scope"
+        ],
+        "rows": [
+          {
+            "path": "/redirect-to-somewhere",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/ssr-page",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/test-node-fs",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "middleware-request",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [
+          "no such file or directory"
+        ],
+        "rows": [
+          {
+            "path": "/redirect-to-somewhere",
+            "status": 307,
+            "type": null,
+            "to": "/somewhere"
+          },
+          {
+            "path": "/ssr-page",
+            "status": 200,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/test-node-fs",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          }
+        ]
+      },
+      "manifest": {
+        "signals": [],
+        "rows": [
+          {
+            "path": "/redirect-to-somewhere",
+            "status": 307,
+            "type": null,
+            "to": "/somewhere"
+          },
+          {
+            "path": "/ssr-page",
+            "status": 200,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/test-node-fs",
+            "status": 200,
+            "type": "application/json"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "og",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [
+          "ERR_RUNTIME_FAILURE",
+          "Disallowed operation called within global scope"
+        ],
+        "rows": [
+          {
+            "path": "/first-post",
+            "status": 500,
+            "type": "text/html; charset=utf-8",
+            "firstPost": false
+          },
+          {
+            "path": "/first-post/opengraph-image",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "og-request",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [
+          "no such file or directory"
+        ],
+        "rows": [
+          {
+            "path": "/first-post",
+            "status": 500,
+            "type": "text/html; charset=utf-8",
+            "firstPost": false
+          },
+          {
+            "path": "/first-post/opengraph-image",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          }
+        ]
+      },
+      "posts": {
+        "signals": [],
+        "rows": [
+          {
+            "path": "/first-post",
+            "status": 200,
+            "type": "text/html; charset=utf-8",
+            "firstPost": true
+          },
+          {
+            "path": "/first-post/opengraph-image",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "metadata",
+      "server": "vite",
+      "build": 0,
+      "served": {
+        "signals": [
+          "ERR_RUNTIME_FAILURE",
+          "readAll '/bundle/assets/typewr__.ttf'",
+          "no such file or directory"
+        ],
+        "rows": [
+          {
+            "path": "/opengraph-image",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/custom-font/opengraph-image",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/first-post",
+            "status": 500,
+            "type": "text/html; charset=utf-8",
+            "firstPost": false
+          },
+          {
+            "path": "/first-post/opengraph-image",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/icon",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/apple-icon",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/twitter-image",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/deferred/icon",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/variants",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/sitemap.xml",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/products/sitemap/1.xml",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/robots.txt",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          },
+          {
+            "path": "/manifest.webmanifest",
+            "status": 500,
+            "type": "text/html; charset=utf-8"
+          }
+        ]
+      },
+      "font": {
+        "signals": [
+          "no such file or directory"
+        ],
+        "rows": [
+          {
+            "path": "/opengraph-image",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/custom-font/opengraph-image",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/first-post",
+            "status": 500,
+            "type": "text/html; charset=utf-8",
+            "firstPost": false
+          },
+          {
+            "path": "/first-post/opengraph-image",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          },
+          {
+            "path": "/icon",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/apple-icon",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          },
+          {
+            "path": "/twitter-image",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          },
+          {
+            "path": "/deferred/icon",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/variants",
+            "status": 200,
+            "type": "application/json"
+          },
+          {
+            "path": "/sitemap.xml",
+            "status": 200,
+            "type": "application/xml"
+          },
+          {
+            "path": "/products/sitemap/1.xml",
+            "status": 200,
+            "type": "application/xml"
+          },
+          {
+            "path": "/robots.txt",
+            "status": 200,
+            "type": "text/plain"
+          },
+          {
+            "path": "/manifest.webmanifest",
+            "status": 200,
+            "type": "application/manifest+json"
+          }
+        ]
+      },
+      "posts": {
+        "signals": [],
+        "rows": [
+          {
+            "path": "/opengraph-image",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/custom-font/opengraph-image",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/first-post",
+            "status": 200,
+            "type": "text/html; charset=utf-8",
+            "firstPost": true
+          },
+          {
+            "path": "/first-post/opengraph-image",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/icon",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/apple-icon",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          },
+          {
+            "path": "/twitter-image",
+            "status": 500,
+            "type": "text/plain;charset=UTF-8"
+          },
+          {
+            "path": "/deferred/icon",
+            "status": 200,
+            "type": "image/png",
+            "png": true
+          },
+          {
+            "path": "/variants",
+            "status": 200,
+            "type": "application/json"
+          },
+          {
+            "path": "/sitemap.xml",
+            "status": 200,
+            "type": "application/xml"
+          },
+          {
+            "path": "/products/sitemap/1.xml",
+            "status": 200,
+            "type": "application/xml"
+          },
+          {
+            "path": "/robots.txt",
+            "status": 200,
+            "type": "text/plain"
+          },
+          {
+            "path": "/manifest.webmanifest",
+            "status": 200,
+            "type": "application/manifest+json"
+          }
+        ]
+      }
+    }
+  ]
+}

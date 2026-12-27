@@ -81,6 +81,9 @@ def classify(row):
         phase = 'startup' if record=='native-addons-on-cloudflare' else 'assertion'
         return phase,code,record,reason
     if verdict == 'failed':
+        if ('/otel-middleware-trace/' in suite and name.endswith('traces a middleware rewrite to an external origin')
+                and msg.startswith('The spans of trace(s)  were captured, but no later poll confirmed')):
+            return 'timeout','05','trace-empty','Vercel CLI polls unavailable. No x-mw-trace-id value in this 200 response. Header difference remains unexplained.'
         if suite=='test/e2e/compression/compression.test.ts' and re.search(r'Expected: "gzip" Received: ("identity"|null)', msg):
             return 'assertion','07','compression-at-cloudflares-edge',REVIEW['compression-at-cloudflares-edge'][1]
         if '/avif-svg-signature-confusion/' in suite and 'Expected substring: "INVALID_IMAGE_OPTIMIZE_REQUEST"' in msg:
@@ -167,6 +170,8 @@ def process(data, out, original):
         if excluded:
             record = excluded[0]['record']
             exclusions.append(dict(id=cid,record=record,**{p:r['verdict'] for p,r in cases.items()},
+                                   **{p+'_group':r['group'] for p,r in cases.items()},
+                                   **{p+'_phase':r['phase'] for p,r in cases.items()},
                                    reassessment=REVIEW.get(record,('14','Review needed'))[1]))
     write_csv(out/'excluded-cases.csv',exclusions)
     findings = []
@@ -177,7 +182,7 @@ def process(data, out, original):
             affected_suites=sorted({r['suite'] for r in members}),
             evidence=sorted({r['detail'] for r in members}),
             references='case-matrix.csv (adapter + group, job and log_line), reproductions/'+p,
-            independent_defects=None))
+            independent_defects=1 if code=='12' and group in {'ON-PAGES-FALLBACK','ON-RSC'} else None))
     (out/'root-causes.json').write_text(json.dumps(findings,ensure_ascii=False,indent=2)+'\n')
     metrics={}
     for p in ORIGINAL:
@@ -204,7 +209,7 @@ def process(data, out, original):
             before=oldmap.pop(k)
             if any(row[c]!=before[c] for c in ('verdict','raw','record','body')):
                 delta.append(dict(id=k[0],adapter=k[1],before=before['verdict'],after=row['verdict'],
-                                  raw_before=before['raw'],raw_after=row['raw'],old_group=before['group'],
+                                  raw_before=before['raw'],raw_after=row['raw'],old_group=before['group'],body_before=before['body'],body_after=row['body'],old_record=before['record'],new_record=row['record'],
                                   new_group=row['group'],old_job=before['job'],new_job=row['job']))
         require(not oldmap,'missing IDs')
         write_csv(out/'changes.csv',delta)

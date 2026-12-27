@@ -1,0 +1,191 @@
+[
+  {
+    "probe": "assets-before-missing-config",
+    "buildExit": 1,
+    "firstDiagnostic": null
+  },
+  {
+    "probe": "assets-worker-first-missing-config",
+    "buildExit": 1,
+    "firstDiagnostic": null
+  },
+  {
+    "probe": "assets-before",
+    "buildExit": null,
+    "http": [
+      {
+        "path": "/file.svg",
+        "status": 200,
+        "sample": "<svg fill=\"none\" viewBox=\"0 0 16 16\" xmlns=\"http:/",
+        "dynamic_params": false
+      },
+      {
+        "path": "/vercel%20copy.svg",
+        "status": 200,
+        "sample": "<svg fill=\"none\" xmlns=\"http://www.w3.org/2000/svg",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another%2ffile.svg",
+        "status": 307,
+        "sample": "",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another/file.svg",
+        "status": 200,
+        "sample": "<svg fill=\"none\" viewBox=\"0 0 16 16\" xmlns=\"http:/",
+        "dynamic_params": false
+      },
+      {
+        "path": "/glob%2ffile.svg",
+        "status": 307,
+        "sample": "",
+        "dynamic_params": false
+      },
+      {
+        "path": "/glob/file.svg",
+        "status": 200,
+        "sample": "<svg fill=\"none\" viewBox=\"0 0 16 16\" xmlns=\"http:/",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another/hello",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      }
+    ]
+  },
+  {
+    "probe": "assets-worker-first",
+    "buildExit": 0,
+    "http": [
+      {
+        "path": "/file.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/vercel%20copy.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another%2ffile.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another/file.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/glob%2ffile.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/glob/file.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another/hello",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      }
+    ]
+  },
+  {
+    "probe": "assets-next",
+    "buildExit": null,
+    "http": [
+      {
+        "path": "/file.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/vercel%20copy.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another%2ffile.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another/file.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/glob%2ffile.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/glob/file.svg",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      },
+      {
+        "path": "/another/hello",
+        "status": 200,
+        "sample": "{\"middleware\":true}",
+        "dynamic_params": false
+      }
+    ]
+  },
+  {
+    "probe": "params-mjs",
+    "buildExit": null,
+    "http": [
+      {
+        "path": "/a/b",
+        "status": 200,
+        "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+        "dynamic_params": true
+      }
+    ]
+  },
+  {
+    "probe": "edge-before",
+    "buildExit": 1,
+    "firstDiagnostic": "Could not resolve .../.next/server/edge/chunks/0z5d_next_dist_esm_build_templates_edge-wrapper_151x974ywc-8l.js"
+  },
+  {
+    "probe": "edge-next",
+    "buildExit": 0,
+    "http": [
+      {
+        "path": "/",
+        "status": 200,
+        "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\" d",
+        "dynamic_params": false
+      },
+      {
+        "path": "/api/demo",
+        "status": 200,
+        "sample": "{\"edge\":true}",
+        "dynamic_params": false
+      }
+    ]
+  }
+]

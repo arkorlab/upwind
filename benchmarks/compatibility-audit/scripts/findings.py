@@ -24,6 +24,9 @@ ACTIONS = {
     '14':'Inspect the linked diagnostic and isolate it before assigning a cause.',
 }
 FIX = {
+    'trace-empty':('Verify the header independently and provide a portable span sink.', 'Source lines 167–178 and 982–987. Reaching getTree proves status 200. Empty trace list does not establish correct middleware headers.'),
+    'ON-RSC':('Isolate the ImageResponse cache branch with the resolved cacheComponents flag.', 'Diagnostic define only. Bundling succeeded in the Node-only reduction. This does not establish that 21 blocked bodies would pass. See reproductions/opennext/FOLLOWUP.md.'),
+    'ON-PAGES-FALLBACK':('Fix the AWS seed transformation of fallback:true Pages routes upstream.', 'Diagnostic single copied entry only. Five 500s became five 200s. No change to the comparison.'),
     'ON-PATH':('Resolve the declared nested app and output directories at build and preview.', 'Independent HTTP and targeted 52060014227 in results/nested.csv.'),
     'ON-TYPES':('Use explicit .mjs config outside TypeScript inputs.', '7/7 passed in 52055572662.'),
     'ON-ASSETS':('Route static requests through the Worker first.', '9/9 passed in 52055572662.'),
@@ -42,7 +45,7 @@ def explain(adapter,group,code,members,original):
     fix,result=FIX.get(group,(ACTIONS.get(code,'See the relevant specialist notes.'),'No verified remediation for this group.'))
     # A symptom may be well supported even when its origin is unknown.
     confidence='low' if code=='14' else 'medium'
-    if group in {'ON-TYPES','ON-ASSETS','vinext-preview-id','reserved-error','reserved-response',
+    if group in {'ON-RSC','ON-PAGES-FALLBACK','ON-TYPES','ON-ASSETS','vinext-preview-id','reserved-error','reserved-response',
                  'empty-body','constant','metadata-bundle','vinext-cache-stages'}:
         confidence='high'
     target='cloudflare' if adapter=='upwind' else adapter

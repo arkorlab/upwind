@@ -23,3 +23,9 @@ _,nested,suites,_=recount(data,'opennext',52060014227,True)
 expected=(ROOT/'reproductions'/'nested-suites.txt').read_text().splitlines()
 if sorted(suites)!=expected: raise ValueError('nested suite selection changed')
 write_csv(ROOT/'results'/'nested.csv',[{k:t[k] for k in ['id','suite','raw','verdict','commit','run','shard','job','artifact','log_line','invocations','passing_asserts']} for t in nested.values()])
+
+# The Nx clean build originally removed OpenNext's pre-staged config.
+_,split,_,_=recount(data,'opennext',52062085872,True)
+if set(split)!={k for k,t in nested.items() if '/nx-handling/' in t['suite']}:
+    raise ValueError('Nx controls changed')
+write_csv(ROOT/'results'/'nx.csv',[{k:t[k] for k in ['id','suite','raw','verdict','commit','run','shard','job','artifact','log_line','invocations','passing_asserts']} for t in split.values()])

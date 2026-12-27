@@ -1,0 +1,657 @@
+{
+  "versions": {
+    "node": "24.24.0",
+    "pnpm": "12.9.1",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@opennextjs/cloudflare": "1.21.2",
+    "@opennextjs/aws": "4.3.1",
+    "wrangler": "4.177.0",
+    "workerd": "1.20261217.1"
+  },
+  "workspace": [
+    {
+      "fixture": "non-root-project-monorepo",
+      "variant": "root",
+      "outputDirectory": "apps/web/.next",
+      "exit": 1,
+      "rootManifest": false,
+      "outputManifest": true,
+      "outputId": true,
+      "outputWorker": false,
+      "firstError": "Error: ENOENT: no such file or directory, open '<root>/.next/server/middleware-manifest.json'"
+    },
+    {
+      "fixture": "non-root-project-monorepo",
+      "variant": "nested",
+      "outputDirectory": "apps/web/.next",
+      "exit": 0,
+      "rootManifest": false,
+      "outputManifest": true,
+      "outputId": true,
+      "outputWorker": true,
+      "responses": [
+        {
+          "path": "/server-relative-import",
+          "status": 200,
+          "htmlText": {
+            "FROM-PROJECT-DIR": true
+          }
+        },
+        {
+          "path": "/monorepo-package-rsc",
+          "status": 200,
+          "htmlText": {
+            "Hello Typescript": true
+          }
+        },
+        {
+          "path": "/monorepo-package-ssr",
+          "status": 200,
+          "htmlText": {
+            "Hello Typescript": true
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "non-root-project-monorepo",
+      "variant": "native",
+      "outputDirectory": "apps/web/.next",
+      "exit": 0,
+      "rootManifest": false,
+      "outputManifest": true,
+      "outputId": true,
+      "outputWorker": false,
+      "responses": [
+        {
+          "path": "/server-relative-import",
+          "status": 200,
+          "htmlText": {
+            "FROM-PROJECT-DIR": true
+          }
+        },
+        {
+          "path": "/monorepo-package-rsc",
+          "status": 200,
+          "htmlText": {
+            "Hello Typescript": true
+          }
+        },
+        {
+          "path": "/monorepo-package-ssr",
+          "status": 200,
+          "htmlText": {
+            "Hello Typescript": true
+          }
+        }
+      ]
+    },
+    {
+      "fixture": "non-root-project-monorepo",
+      "variant": "output",
+      "outputDirectory": "apps/web/.next",
+      "exit": 0,
+      "rootManifest": false,
+      "outputManifest": true,
+      "outputId": true,
+      "outputWorker": true,
+      "previewError": "Could not resolve \"./server-functions/default/handler.mjs\""
+    }
+  ],
+  "edge": [
+    {
+      "probe": "edge-app-before",
+      "buildExit": 0,
+      "http": [
+        {
+          "path": "/nodejs",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        },
+        {
+          "path": "/edge",
+          "status": 500,
+          "sample": "Internal Server Error",
+          "runtimeMarker": false,
+          "dynamic_params": false
+        },
+        {
+          "path": "/nodejs",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        }
+      ]
+    },
+    {
+      "probe": "edge-app-next",
+      "buildExit": 0,
+      "http": [
+        {
+          "path": "/nodejs",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        },
+        {
+          "path": "/edge",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        },
+        {
+          "path": "/nodejs",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        }
+      ]
+    },
+    {
+      "probe": "edge-app-before",
+      "buildExit": null,
+      "http": [
+        {
+          "path": "/nodejs",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        },
+        {
+          "path": "/edge",
+          "status": 500,
+          "sample": "Internal Server Error",
+          "runtimeMarker": false,
+          "dynamic_params": false
+        },
+        {
+          "path": "/nodejs",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "runtimeMarker": true,
+          "dynamic_params": false
+        }
+      ],
+      "workerError": "TypeError: Cannot read properties of undefined (reading 'default')",
+      "stack": [
+        "interopDefault",
+        "loadComponentsImpl",
+        "NextNodeServer.findPageComponentsImpl"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "probe": "fallback-before",
+      "buildExit": 0,
+      "http": [
+        {
+          "path": "/blog/first",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-1",
+          "status": 500,
+          "fallback": false,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-1",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-2",
+          "status": 500,
+          "fallback": false,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-2",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-3",
+          "status": 500,
+          "fallback": false,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-3",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-4",
+          "status": 500,
+          "fallback": false,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-4",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-5",
+          "status": 500,
+          "fallback": false,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-5",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        }
+      ],
+      "workerError": "Invariant: received non-pages cache entry in pages handler"
+    },
+    {
+      "probe": "fallback-next",
+      "buildExit": 0,
+      "http": [
+        {
+          "path": "/blog/first",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-1",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-1",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-2",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-2",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-3",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-3",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-4",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-4",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-5",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-5",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        }
+      ]
+    },
+    {
+      "probe": "fallback-diagnostic-only",
+      "buildExit": null,
+      "http": [
+        {
+          "path": "/blog/first",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-1",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-1",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-2",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-2",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-3",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-3",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-4",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-4",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        },
+        {
+          "path": "/blog/test-5",
+          "status": 200,
+          "fallback": true,
+          "slugPage": false,
+          "slug": false
+        },
+        {
+          "path": "/blog/bot-5",
+          "status": 200,
+          "fallback": false,
+          "slugPage": true,
+          "slug": true
+        }
+      ],
+      "sourceRoute": {
+        "kind": "PAGES",
+        "sourceRoute": "/blog/[slug]"
+      },
+      "isFallback": true,
+      "originalType": "app",
+      "changedFields": {
+        "type": "page",
+        "json": {}
+      }
+    }
+  ],
+  "metadataInitialWithoutLocalDev": [
+    {
+      "probe": "metadata-before",
+      "buildExit": 1,
+      "firstDiagnostic": "index.test.ts(2,31): error TS2307: Cannot find module 'e2e-utils' or its corresponding type declarations."
+    },
+    {
+      "probe": "metadata-next",
+      "buildExit": 1,
+      "firstDiagnostic": "index.test.ts(2,31): error TS2307: Cannot find module 'e2e-utils' or its corresponding type declarations."
+    }
+  ],
+  "metadataLocalDev": [
+    {
+      "probe": "metadata-next",
+      "buildExit": 0,
+      "http": [
+        {
+          "path": "/robots.txt",
+          "status": 200,
+          "sample": "User-Agent: Googlebot\nAllow: /\n\nUser-Agent: Appleb",
+          "dynamic_params": false
+        },
+        {
+          "path": "/sitemap.xml",
+          "status": 200,
+          "sample": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xml",
+          "dynamic_params": false
+        },
+        {
+          "path": "/opengraph-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 16992,
+          "png": true
+        },
+        {
+          "path": "/twitter-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 20845,
+          "png": true
+        },
+        {
+          "path": "/twitter-image2",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 20845,
+          "png": true
+        }
+      ]
+    },
+    {
+      "probe": "metadata-before",
+      "buildExit": 1,
+      "rscErrors": [
+        "client",
+        "server.node"
+      ]
+    }
+  ],
+  "metadataDiagnostic": [
+    {
+      "probe": "metadata-baseline",
+      "diagnostic": true,
+      "buildExit": 1,
+      "definesCacheComponents": false,
+      "rscErrors": [
+        "client",
+        "server.node"
+      ]
+    },
+    {
+      "probe": "metadata-define",
+      "diagnostic": true,
+      "buildExit": 1,
+      "definesCacheComponents": false,
+      "rscErrors": [
+        "client",
+        "server.node"
+      ],
+      "invalidSetup": "URL encoding prevented hook activation"
+    },
+    {
+      "probe": "metadata-define",
+      "diagnostic": true,
+      "buildExit": 0,
+      "definesCacheComponents": true,
+      "rscErrors": [],
+      "http": [
+        {
+          "path": "/robots.txt",
+          "status": 200,
+          "sample": "User-Agent: Googlebot\nAllow: /\n\nUser-Agent: Appleb",
+          "dynamic_params": false
+        },
+        {
+          "path": "/sitemap.xml",
+          "status": 200,
+          "sample": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xml",
+          "dynamic_params": false
+        },
+        {
+          "path": "/opengraph-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 16992,
+          "png": true
+        },
+        {
+          "path": "/twitter-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 20845,
+          "png": true
+        },
+        {
+          "path": "/twitter-image2",
+          "status": 500,
+          "sample": "Internal Server Error",
+          "dynamic_params": false
+        }
+      ]
+    }
+  ],
+  "metadataNodeOnly": [
+    {
+      "probe": "metadata-node-before",
+      "buildExit": 1,
+      "firstDiagnostic": "✘ [ERROR] Could not resolve \"react-server-dom-webpack/client\"",
+      "rscErrors": [
+        "client",
+        "server.node"
+      ]
+    },
+    {
+      "probe": "metadata-node-next",
+      "buildExit": 0,
+      "http": [
+        {
+          "path": "/",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "dynamic_params": false
+        },
+        {
+          "path": "/opengraph-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 16992,
+          "png": true
+        },
+        {
+          "path": "/twitter-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 20845,
+          "png": true
+        }
+      ]
+    }
+  ],
+  "metadataNodeOnlyDiagnostic": [
+    {
+      "probe": "metadata-node-baseline",
+      "diagnostic": true,
+      "buildExit": 1,
+      "definesCacheComponents": false,
+      "rscErrors": [
+        "client",
+        "server.node"
+      ]
+    },
+    {
+      "probe": "metadata-node-define",
+      "diagnostic": true,
+      "buildExit": 0,
+      "definesCacheComponents": true,
+      "rscErrors": [],
+      "http": [
+        {
+          "path": "/",
+          "status": 200,
+          "sample": "<!DOCTYPE html><html><head><meta charSet=\"utf-8\"/>",
+          "dynamic_params": false
+        },
+        {
+          "path": "/opengraph-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 16992,
+          "png": true
+        },
+        {
+          "path": "/twitter-image",
+          "status": 200,
+          "type": "image/png",
+          "bytes": 20845,
+          "png": true
+        }
+      ]
+    }
+  ]
+}

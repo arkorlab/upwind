@@ -55,7 +55,7 @@ def messages(path):
     return found
 
 
-def recount(base, product, run, partial=False):
+def recount(base, product, run, partial=False, *, keep_identity=False):
     d = base / str(run)
     info = json.loads((d / 'run.json').read_text())
     commit = info['head_sha']
@@ -155,6 +155,10 @@ def recount(base, product, run, partial=False):
                                       artifact=artifact, job=job['id'], log_line=line,
                                       stopped_attempt=stopped.get(suite,''), invocations=t.get('invocations',''),
                                       passing_asserts=t.get('numPassingAsserts',''), message=msg)
+                    # Store the full expanded identity only once in the repository. Preserve the
+                    # actual titles in private memory for diagnosis of a mixed registration set.
+                    if keep_identity:
+                        cases[cid]['identity']=identity
                 suites[suite] = dict(run=run, suite=suite, shard=index, status=data['status'],
                                      runtime_error=data['runtimeError'], stopped=stopped.get(suite,''),
                                      attempts=json.dumps(v.get('attempts',{}).get(suite),sort_keys=True),
@@ -189,7 +193,7 @@ def main():
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
     runs = dict(zip(ORIGINAL,args.runs)) if args.runs else ORIGINAL
-    results = {p:recount(args.data,p,r) for p,r in runs.items()}
+    results = {p:recount(args.data,p,r,keep_identity=p=='upwind') for p,r in runs.items()}
     if args.runs:
         require(len({v[0]['commit'] for v in results.values()})==1,'mixed commits')
     first = results['upwind']
@@ -198,6 +202,18 @@ def main():
         require(rows.keys() == first[1].keys(), 'different IDs '+p)
         require(all((rows[k]['verdict']=='skipped') == (r['verdict']=='skipped')
                     for k,r in first[1].items()), 'different pending '+p)
+    registered=[]
+    for cid,r in sorted(first[1].items()):
+        suite,ancestors,title,name,occurrence=r.pop('identity')
+        registered.append(dict(id=cid,suite=suite,ancestors=json.dumps(ancestors,ensure_ascii=False),
+                         title=json.dumps(title,ensure_ascii=False),full_name=json.dumps(name,ensure_ascii=False),
+                         occurrence=occurrence,selection=r['raw'] if r['raw'] in SKIPS else 'active'))
+    if args.runs:
+        with (ROOT/'results'/'registrations.csv').open() as f:
+            prior=list(csv.DictReader(f))
+        require([{k:str(v) for k,v in r.items()} for r in registered]==prior,'registered identities differ from original')
+    else:
+        write_csv(out/'registrations.csv',registered)
     if not args.runs:
         for p, run in [('baseline',51758240320),('partial',51758237948)]:
             adapter = 'upwind' if p=='baseline' else 'vinext'

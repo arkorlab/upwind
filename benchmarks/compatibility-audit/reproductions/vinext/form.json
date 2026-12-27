@@ -1,0 +1,435 @@
+{
+  "caseId": "form",
+  "server": "vite",
+  "build": 0,
+  "served": {
+    "chromium": "151.0.7922.34",
+    "rows": [
+      {
+        "repeat": 1,
+        "wait": "none",
+        "responses": [
+          {
+            "ms": 2848,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 4662,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 3741,
+        "click": 3741,
+        "loading": 4719,
+        "result": 5996,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 1,
+        "wait": "both",
+        "responses": [
+          {
+            "ms": 3463,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 4587,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 3592,
+        "ok": true,
+        "finished": true,
+        "click": 4002,
+        "loading": 4599,
+        "result": 6031,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 1,
+        "wait": "historical",
+        "responses": [
+          {
+            "ms": 2216,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          }
+        ],
+        "hydrated": "callback",
+        "inputReady": 2513,
+        "outcome": "waitForResponse-TimeoutError",
+        "ended": 60074
+      },
+      {
+        "repeat": 2,
+        "wait": "both",
+        "responses": [
+          {
+            "ms": 4841,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 6968,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 5233,
+        "ok": true,
+        "finished": true,
+        "click": 5238,
+        "loading": 6565,
+        "result": 8003,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 2,
+        "wait": "historical",
+        "responses": [
+          {
+            "ms": 3080,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 3284,
+        "outcome": "waitForResponse-TimeoutError",
+        "ended": 60111
+      },
+      {
+        "repeat": 2,
+        "wait": "none",
+        "responses": [
+          {
+            "ms": 3763,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 5918,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "callback",
+        "inputReady": 4076,
+        "click": 4076,
+        "loading": 5512,
+        "result": 7856,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 3,
+        "wait": "historical",
+        "responses": [
+          {
+            "ms": 5361,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 5872,
+        "outcome": "waitForResponse-TimeoutError",
+        "ended": 60162
+      },
+      {
+        "repeat": 3,
+        "wait": "none",
+        "responses": [
+          {
+            "ms": 4948,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 7240,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "callback",
+        "inputReady": 6217,
+        "click": 6217,
+        "loading": 7015,
+        "result": 8279,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 3,
+        "wait": "both",
+        "responses": [
+          {
+            "ms": 6998,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 8165,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "callback",
+        "inputReady": 7244,
+        "ok": true,
+        "finished": true,
+        "click": 7245,
+        "loading": 7871,
+        "result": 9424,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 4,
+        "wait": "none",
+        "responses": [
+          {
+            "ms": 4957,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 6401,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 5283,
+        "click": 5283,
+        "loading": 6351,
+        "result": 7686,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 4,
+        "wait": "both",
+        "responses": [
+          {
+            "ms": 3074,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 4532,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 3703,
+        "ok": true,
+        "finished": true,
+        "click": 3714,
+        "loading": 4377,
+        "result": 5765,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 4,
+        "wait": "historical",
+        "responses": [
+          {
+            "ms": 3463,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 4552,
+        "outcome": "waitForResponse-TimeoutError",
+        "ended": 60114
+      },
+      {
+        "repeat": 5,
+        "wait": "both",
+        "responses": [
+          {
+            "ms": 3411,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 4389,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "callback",
+        "inputReady": 3716,
+        "ok": true,
+        "finished": true,
+        "click": 3717,
+        "loading": 4223,
+        "result": 5630,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      },
+      {
+        "repeat": 5,
+        "wait": "historical",
+        "responses": [
+          {
+            "ms": 3188,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          }
+        ],
+        "hydrated": "ready",
+        "inputReady": 3782,
+        "outcome": "waitForResponse-TimeoutError",
+        "ended": 60098
+      },
+      {
+        "repeat": 5,
+        "wait": "none",
+        "responses": [
+          {
+            "ms": 8319,
+            "path": "/search",
+            "query": null,
+            "rsc": "1",
+            "next": null,
+            "mode": "prefetch-loading-shell",
+            "status": 200
+          },
+          {
+            "ms": 11915,
+            "path": "/search",
+            "query": "my search",
+            "rsc": "1",
+            "next": null,
+            "mode": null,
+            "status": 200
+          }
+        ],
+        "hydrated": "callback",
+        "inputReady": 10223,
+        "click": 10223,
+        "loading": 13218,
+        "result": 13446,
+        "query": "query: \"my search\"",
+        "soft": true,
+        "outcome": "observed"
+      }
+    ]
+  }
+}

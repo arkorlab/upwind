@@ -65,8 +65,11 @@ def compare(folder,label):
     counter('14. Unresolved','code','14')
     counter('Pass without assigned category','code','')
     count('Not applicable to a portable score, 04 or 05 only',lambda r:r['code'] in {'04','05'})
-    add('Independent root causes',['unknown']*3)
-    lines.extend(['','Codes above, excluding the last two rows, partition all active cases. 13 is a separate execution flag. '
+    add('All independent root causes',['unknown']*3)
+    groups=json.loads((folder/'root-causes.json').read_text())
+    add('Isolated implementation defects, confirmed minimum',
+        [sum(g['independent_defects'] or 0 for g in groups if g['adapter']==a) for a in ADAPTERS])
+    lines.extend(['','Codes above, excluding the last three rows, partition all active cases. 13 is a separate execution flag. '
         'A recorded behavior does not identify the responsible package. A zero indicates no separate attribution at the stated threshold. '
         'EXIF variability is shown separately in targeted.csv. The scope row is an observed minimum, never a product-specific score adjustment.',''])
     heading('Mutually exclusive execution outcomes')

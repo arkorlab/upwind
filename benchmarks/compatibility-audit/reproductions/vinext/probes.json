@@ -1,0 +1,110 @@
+[
+  {
+    "caseId": "cache",
+    "server": "next",
+    "build": 0,
+    "served": {
+      "/": {
+        "status": 200,
+        "marker": true
+      }
+    }
+  },
+  {
+    "caseId": "cache",
+    "server": "vite",
+    "build": 1,
+    "failure": [
+      "[MISSING_EXPORT] \"navigation\" is not exported",
+      "[MISSING_EXPORT] \"prefetch\" is not exported"
+    ]
+  },
+  {
+    "caseId": "font",
+    "server": "next",
+    "build": 0,
+    "served": {
+      "/": {
+        "status": 200,
+        "marker": true
+      }
+    }
+  },
+  {
+    "caseId": "font",
+    "server": "vite",
+    "build": 1,
+    "failure": [
+      "Error: [vite]: Rolldown failed to resolve import \"font2_roboto-mono-regular.woff2\""
+    ]
+  },
+  {
+    "caseId": "font-relative",
+    "server": "vite",
+    "build": 0,
+    "served": "timeout"
+  },
+  {
+    "caseId": "skew",
+    "server": "next",
+    "build": 0,
+    "served": {
+      "/dynamic-page": {
+        "status": 200,
+        "flight": 200,
+        "type": "text/x-component",
+        "deployment": "independent-audit"
+      },
+      "/static-page": {
+        "status": 200,
+        "flight": 200,
+        "type": "text/x-component",
+        "deployment": "independent-audit"
+      }
+    }
+  },
+  {
+    "caseId": "skew",
+    "server": "vite",
+    "build": 0,
+    "original": "missing-id",
+    "served": "timeout"
+  },
+  {
+    "caseId": "font-relative",
+    "server": "vite",
+    "phase": "preview",
+    "served": "server-exit"
+  },
+  {
+    "caseId": "font-relative",
+    "server": "vite",
+    "phase": "preview",
+    "served": {
+      "/": {
+        "status": 200,
+        "marker": true
+      }
+    }
+  },
+  {
+    "caseId": "skew",
+    "server": "vite",
+    "phase": "preview",
+    "original": "missing-id",
+    "served": {
+      "/dynamic-page": {
+        "status": 200,
+        "flight": 200,
+        "type": "text/x-component",
+        "deployment": "independent-audit"
+      },
+      "/static-page": {
+        "status": 200,
+        "flight": 200,
+        "type": "text/x-component",
+        "deployment": "independent-audit"
+      }
+    }
+  }
+]

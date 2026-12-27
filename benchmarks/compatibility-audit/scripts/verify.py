@@ -56,6 +56,13 @@ def check(folder,prefix):
 if __name__=='__main__':
     if not __debug__: raise RuntimeError('Run without -O')
     orig=check(BASE,'original')
+    registered=table(BASE,'registrations.csv')
+    assert Counter(r['selection'] for r in registered)==Counter(active=4905,pending=6161)
+    assert {r['id'] for r in registered if r['selection']=='active'}==set(orig['upwind'])
+    assert len(set(r['id'] for r in registered))==len(registered)
+    for r in registered:
+        identity=[r['suite'],json.loads(r['ancestors']),json.loads(r['title']),json.loads(r['full_name']),int(r['occurrence'])]
+        assert sha256(json.dumps(identity,ensure_ascii=False).encode()).hexdigest()[:24]==r['id']
     if (BASE/'corrected'/'case-matrix.csv').exists():
         after=check(BASE/'corrected','corrected')
         assert {p:set(rows) for p,rows in orig.items()}=={p:set(rows) for p,rows in after.items()}

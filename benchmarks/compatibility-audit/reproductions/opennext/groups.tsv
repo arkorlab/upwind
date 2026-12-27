@@ -1,0 +1,109 @@
+suite	phase	code	group	error	name
+test/e2e/app-dir/ppr-missing-root-params/ppr-missing-root-params.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/rsc-basic/rsc-basic-external-browser-runtime.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/use-cache-without-experimental-flag/use-cache-without-experimental-flag.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/webpack-loader-parse-error/webpack-loader-parse-error.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/404-page-custom-error/404-page-custom-error.test.ts	build	14	ON-DEV	Could not resolve ./dev/next-dev-server	.*
+test/e2e/app-dir/loader-file-named-export-custom-loader-error/loader-file-named-export-custom-loader-error.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/rsc-basic/rsc-basic-react-experimental.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/conflicting-public-file-page/conflicting-public-file-page.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/app-invalid-revalidate/app-invalid-revalidate.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/script-loader/partytown-missing.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/use-params/use-params.test.ts	build	01	ON-TYPES	cloudflare-context.d.ts TS2304 Cannot find name 'Fetcher'	.*
+test/e2e/app-dir/app-middleware-proxy/app-middleware-proxy.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/instrumentation-hook/instrumentation-hook.test.ts	build	10	ON-EDGE	cannot use the edge runtime	with-(async-)?edge-(api|page)
+test/e2e/app-dir/metadata-dynamic-routes/index.test.ts	build	12	ON-RSC	Could not resolve react-server-dom-webpack/client	.*
+test/e2e/app-dir/next-after-app-static/build-time-error/build-time-error.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/app-middleware/app-middleware.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/next-after-app-static/generate-static-params-error/index.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/cache-components-request-apis/cache-components-request-apis.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/treeshake-client/treeshake-client.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/persistent-caching-migration/persistent-caching-migration.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/cache-components-route-handler-errors/cache-components-route-handler-errors.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/next-config-ts/type-error/next-config-ts-type-error-cjs.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/treeshake-mw/mw.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/app-dir/cache-components-segment-configs/cache-components-edge-deduplication.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/metadata-invalid-image-file/metadata-invalid-image-file.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/next-config-ts/type-error/next-config-ts-type-error-esm.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/turbopack-additional-roots/turbopack-additional-roots.test.ts	build	14	ON-SIBLING	Could not resolve sibling-	.*
+test/e2e/next-image-legacy-src-with-query-without-local-patterns/next-image-legacy-src-with-query-without-local-patterns.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/streaming-ssr-edge/streaming-ssr-edge.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/cache-components-segment-configs/cache-components-segment-configs.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/streaming-ssr/index.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/styled-jsx-dynamic/index.test.ts	build	14	ON-STYLED	Could not resolve styled-jsx/style.js	.*
+test/e2e/app-dir/app-root-params-getters/generate-static-params-error.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/import-meta-glob-monorepo/import-meta-glob-monorepo.test.ts	build	01	ON-PATH	ENOENT .next/server/middleware-manifest.json	.*
+test/e2e/app-dir/proxy-and-middleware-conflict/proxy-and-middleware-conflict.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/scss/invalid-global-with-app/invalid-global-with-app.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/incompatible-parallel-route-slots/incompatible-parallel-route-slots.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/proxy-missing-export/proxy-missing-export.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/scss/invalid-global/invalid-global.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/turbopack-tree-shaking-chunkgroup/turbopack-tree-shaking-chunkgroup.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/switchable-runtime/index.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/next-image-legacy-src-with-query-without-local-patterns/next-image-legacy-src-with-query-without-local-patterns.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/next-image-src-with-query-without-local-patterns/next-image-src-with-query-without-local-patterns.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/react-current-version/react-current-version.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/edge-runtime-node-compatibility/edge-runtime-node-compatibility.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/react-version/react-version.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/app-static/app-static.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/edge-x-middleware-set-cookie/edge-x-middleware-set-cookie.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/relay-graphql-swc-multi-project/relay-graphql-swc-multi-project.test.ts	build	01	ON-PATH	ENOENT .next/server/middleware-manifest.json	.*
+test/e2e/app-dir/parallel-routes-leaf-segments/parallel-routes-leaf-segments.build-error.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/proxy-with-middleware/proxy-with-middleware.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/app/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/instant-validation-client/instant-validation-client.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/scss/npm-import-bad/npm-import-bad.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/dynamic-optional-routing/dynamic-optional-routing.test.ts	mixed	14	ON-FALLBACK	should fallback correctly when fallback enabled	.*
+test/e2e/app-dir/canonical-interception-routes/canonical-interception-routes.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/undefined-default-export/undefined-default-export.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/app/useReportWebVitals.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/next-config-ts-native-mts/type-error/next-config-ts-type-error-cjs.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/next-config-ts-native-mts/type-error/next-config-ts-type-error-esm.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/unmatched-app-pages/unmatched-app-pages.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/edge-api-endpoints-can-receive-body/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/instant-validation-static-shells/instant-validation-static-shells.partial-prefetching.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/edge-async-local-storage/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/error-on-next-codemod-comment/error-on-next-codemod-comment.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/instant-validation-static-shells/instant-validation-static-shells.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/upward-distdir/upward-distdir.test.ts	build	01	ON-PATH	ENOENT .next/server/middleware-manifest.json	.*
+test/e2e/app-dir/non-root-project-monorepo/non-root-project-monorepo.test.ts	build	01	ON-PATH	ENOENT .next/server/middleware-manifest.json	.*
+test/e2e/edge-can-use-wasm-files/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/next-image-new/loader-config-edge-runtime/loader-config-edge-runtime.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/edge-compiler-can-import-blob-assets/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/use-cache-close-over-function/use-cache-close-over-function.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/use-cache-configured-timeout/use-cache-configured-timeout.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/edge-pages-support/edge-document.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/middleware-general/test/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/edge-pages-support/index.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/middleware-general/test/node-runtime.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/scss/valid-and-invalid-global/valid-and-invalid-global.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/next-image-src-with-query-without-local-patterns/next-image-src-with-query-without-local-patterns.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/turbopack-tree-shaking-pages/turbopack-tree-shaking-pages.test.ts	build	14	ON-CONST	Cannot assign to a constant	.*
+test/e2e/app-dir/conflicting-page-segments/conflicting-page-segments.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/scss/webpack-error/webpack-error.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/middleware-request-header-overrides/test/index.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/twoslash/index.test.ts	build	14	ON-TWOSLASH	Could not resolve typescript-	.*
+test/e2e/app-dir/use-cache-hanging-inputs/use-cache-hanging-inputs.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/edge-runtime-pages-api-route/edge-runtime-pages-api-route.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/app-dir/missing-suspense-with-csr-bailout/missing-suspense-with-browser-bailout.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/use-cache-hanging/use-cache-hanging.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/catches-missing-getStaticProps/catches-missing-getStaticProps.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/missing-suspense-with-csr-bailout/missing-suspense-with-csr-bailout.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/middleware-src-node/middleware-src-node.test.ts	build	14	ON-STANDALONE	ENOENT .next/standalone/.next	.*
+test/e2e/middleware-src/middleware-src.test.ts	build	14	ON-STANDALONE	ENOENT .next/standalone/.next	.*
+test/e2e/edge-runtime-uses-edge-light-import-specifier-for-packages/edge-runtime-uses-edge-light-import-specifier-for-packages.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/nx-handling/nx-handling.test.ts	build	01	ON-PATH	ENOENT .next/server/middleware-manifest.json	.*
+test/e2e/app-dir/use-cache-output-export/use-cache-output-export.test.ts	build	14	ON-STANDALONE	ENOENT .next/standalone/.next	.*
+test/e2e/typescript-version-warning/typescript-version-warning.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection tolerated to inspect warning	.*
+test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-cjs.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/next-config-ts-native-ts/type-error/next-config-ts-type-error-esm.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/module-layer/module-layer.test.ts	build	10	ON-EDGE	Could not resolve .next/server/edge/chunks/	.*
+test/e2e/typescript/typescript.test.ts	build	14	ON-DEV	Could not resolve ./dev/next-dev-server	.*
+test/e2e/esm-externals/esm-externals.test.ts	build	14	ON-EXTERNALS	Could not resolve fail	.*
+test/e2e/og-api/index.test.ts	build	14	ON-OG	ENOENT copying .next/server/edge/assets/Geist-Regular	.*
+test/e2e/app-dir/interception-routes-output-export/interception-routes-output-export.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/app-edge/app-edge-invalid-reexport.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/app-dir/app-esm-js/index.test.ts	build	14	ON-DEV	Could not resolve ./dev/next-dev-server	.*
+test/e2e/app-dir/use-cache-unknown-cache-kind/use-cache-unknown-cache-kind.test.ts	expected	04	ON-DIAGNOSTIC	Build rejection asserted	.*
+test/e2e/import-conditions/import-conditions.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*
+test/e2e/app-dir/rsc-basic/rsc-basic-blocking-ssr.test.ts	build	10	ON-EDGE	cannot use the edge runtime	.*

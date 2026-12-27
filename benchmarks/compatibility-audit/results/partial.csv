@@ -1,0 +1,10 @@
+id,suite,name,run,verdict,compared_run,compared_verdict
+604ee25f81641f8113d96b04,test/e2e/app-dir/segment-cache/deployment-skew/deployment-skew.test.ts,segment cache (deployment skew) header with deployment id header is set on RSC responses,51758237948,passed,51748103096,failed
+224ff691518d2af49b8ac80e,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should support web workers with dynamic imports,51758237948,failed,51748103096,failed
+9ce5370b58c177a83c6928a4,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should support module web workers with dynamic imports,51758237948,failed,51748103096,failed
+f588a626d682a4b493a6e849,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should not bundle web workers with string specifiers,51758237948,failed,51748103096,failed
+0f49dadfadb949c5d25ce553,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should have access to NEXT_DEPLOYMENT_ID in web worker,51758237948,failed,51748103096,failed
+dccc0828ec5bbe6e3bfff07f,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should support loading WASM files in workers,51758237948,failed,51748103096,failed
+1841c9900f6498425023f23b,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should support rendering an SVG with a WASM package in a worker,51758237948,failed,51748103096,failed
+3f0dbb9c16fcdd7c041b1291,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should support shared workers,51758237948,failed,51748103096,failed
+3e64932cf579219bdacb87c2,test/e2e/app-dir/worker/worker.test.ts,app dir - workers should support loading PNG files in web workers,51758237948,failed,51748103096,failed

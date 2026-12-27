@@ -1,0 +1,151 @@
+run	suite	fullName	rawStatus	source
+51734164043	test/e2e/app-dir-export/test/config.test.ts	app dir - with output export skipped in dev	passed	test/e2e/app-dir-export/test/config.test.ts:94
+51734164043	test/e2e/app-dir-export/test/dev-custom-dist-dir.test.ts	app dir - with output export and custom distDir in dev skipped in prod	passed	test/e2e/app-dir-export/test/dev-custom-dist-dir.test.ts:23
+51734164043	test/e2e/app-dir-export/test/start.test.ts	app dir - with output export (next start) skipped in dev	passed	test/e2e/app-dir-export/test/start.test.ts:49
+51734164043	test/e2e/app-dir/app-esm-js/standalone.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app-esm-js/standalone.test.ts:13
+51734164043	test/e2e/app-dir/app-fetch-deduping/app-fetch-deduping.test.ts	app-fetch-deduping should skip other scenarios	passed	test/e2e/app-dir/app-fetch-deduping/app-fetch-deduping.test.ts:160
+51734164043	test/e2e/app-dir/app/experimental-compile.test.ts	should skip	passed	test/e2e/app-dir/app/experimental-compile.test.ts:8
+51734164043	test/e2e/app-dir/app/standalone-gsp.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app/standalone-gsp.test.ts:13
+51734164043	test/e2e/app-dir/app/standalone.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app/standalone.test.ts:13
+51734164043	test/e2e/app-dir/custom-cache-control/custom-cache-control.test.ts	custom-cache-control should skip for deploy	passed	test/e2e/app-dir/custom-cache-control/custom-cache-control.test.ts:13
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching cache components requirement should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching development shell validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching dynamic validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching fallback validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching generic shell validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching ordering validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching static export validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching type validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching without a config opt-in should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/headers-static-bailout/headers-static-bailout.test.ts	headers-static-bailout should skip	passed	test/e2e/app-dir/headers-static-bailout/headers-static-bailout.test.ts:13
+51734164043	test/e2e/app-dir/i18n-app-pages-domain-routing/i18n-app-pages-domain-routing.test.ts	i18n-app-pages-domain-routing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts	instant-navigation-testing-api - blocking routes (dev only) skips blocking route tests outside dev (route cannot be production-built)	passed	test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts:1332
+51734164043	test/e2e/app-dir/layout-segment-chunk-sharing/layout-segment-chunk-sharing.test.ts	layout-segment-chunk-sharing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native route diagnostics should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native-route-go in src/app should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native-route-go should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/app-dir/ppr-navigations/avoid-popstate-flash/avoid-popstate-flash.test.ts	avoid-popstate-flash should skip dev & deploy	passed	test/e2e/app-dir/ppr-navigations/avoid-popstate-flash/avoid-popstate-flash.test.ts:11
+51734164043	test/e2e/app-dir/ppr-navigations/stale-prefetch-entry/stale-prefetch-entry.test.ts	stale-prefetch-entry should skip dev & deploy	passed	test/e2e/app-dir/ppr-navigations/stale-prefetch-entry/stale-prefetch-entry.test.ts:11
+51734164043	test/e2e/app-dir/rewrites-redirects/rewrites-redirects.test.ts	redirects and rewrites should skip for deploy	passed	test/e2e/app-dir/rewrites-redirects/rewrites-redirects.test.ts:13
+51734164043	test/e2e/app-dir/segment-cache/prefetch-fallback-retry/prefetch-fallback-retry.test.ts	segment cache prefetch fallback retry disabled in development / deployment	passed	test/e2e/app-dir/segment-cache/prefetch-fallback-retry/prefetch-fallback-retry.test.ts:16
+51734164043	test/e2e/app-dir/segment-cache/revalidation/segment-cache-revalidation.test.ts	segment cache (revalidation) disabled in development / deployment	passed	test/e2e/app-dir/segment-cache/revalidation/segment-cache-revalidation.test.ts:12
+51734164043	test/e2e/app-dir/static-export-skew-trailing-slash/static-export-skew-trailing-slash.test.ts	static-export-skew-trailing-slash build test should not run during dev test run	passed	test/e2e/app-dir/static-export-skew-trailing-slash/static-export-skew-trailing-slash.test.ts:10
+51734164043	test/e2e/cache-life-typecheck/cache-life-typecheck.test.ts	cache-life-typecheck should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/cpu-profiling/cpu-profiling-dev.test.ts	CPU Profiling - next dev skip for production mode	passed	test/e2e/cpu-profiling/cpu-profiling-dev.test.ts:14
+51734164043	test/e2e/edge-runtime-dynamic-code/edge-runtime-dynamic-code.test.ts	Page using eval in development mode only runs in dev mode	passed	test/e2e/edge-runtime-dynamic-code/edge-runtime-dynamic-code.test.ts:18
+51734164043	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts	externals-pages-bundle bundle pages externals with config.bundlePagesRouterDependencies skip for non-production mode	passed	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts:13
+51734164043	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts	externals-pages-bundle default externals (dev mode) skip for non-dev mode	passed	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts:64
+51734164043	test/e2e/image-optimizer-internal-redirect/image-optimizer-internal-redirect.test.ts	image-optimizer internal redirect should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/module-ids/module-ids.test.ts	minified module ids development mode skipped for non-dev mode	passed	test/e2e/module-ids/module-ids.test.ts:70
+51734164043	test/e2e/module-ids/module-ids.test.ts	minified module ids production mode skipped for non-start mode	passed	test/e2e/module-ids/module-ids.test.ts:14
+51734164043	test/e2e/next-dynamic-lazy-compilation/next-dynamic-lazy-compilation.test.ts	next/dynamic lazy compilation skips in Turbopack tests	passed	test/e2e/next-dynamic-lazy-compilation/next-dynamic-lazy-compilation.test.ts:7
+51734164043	test/e2e/next-image-new/typescript/typescript.test.ts	TypeScript Image Component Dev no-op in prod	passed	test/e2e/next-image-new/typescript/typescript.test.ts:46
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - middleware default edge runtime should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - middleware default nodejs runtime should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry App Route module loading - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry NEXT_OTEL_VERBOSE=1 should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry instrumentation startup - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry with disabled fetch tracing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51734164043	test/e2e/turbopack-trace-server-query/turbopack-trace-server.test.ts	turbopack-trace-server skipped for deploy mode	passed	test/e2e/turbopack-trace-server-query/turbopack-trace-server.test.ts:116
+51734164043	test/e2e/twoslash/standalone.test.ts	should skip for non-next start	passed	test/e2e/twoslash/standalone.test.ts:13
+51748103096	test/e2e/app-dir-export/test/config.test.ts	app dir - with output export skipped in dev	passed	test/e2e/app-dir-export/test/config.test.ts:94
+51748103096	test/e2e/app-dir-export/test/dev-custom-dist-dir.test.ts	app dir - with output export and custom distDir in dev skipped in prod	passed	test/e2e/app-dir-export/test/dev-custom-dist-dir.test.ts:23
+51748103096	test/e2e/app-dir-export/test/start.test.ts	app dir - with output export (next start) skipped in dev	passed	test/e2e/app-dir-export/test/start.test.ts:49
+51748103096	test/e2e/app-dir/app-esm-js/standalone.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app-esm-js/standalone.test.ts:13
+51748103096	test/e2e/app-dir/app-fetch-deduping/app-fetch-deduping.test.ts	app-fetch-deduping should skip other scenarios	passed	test/e2e/app-dir/app-fetch-deduping/app-fetch-deduping.test.ts:160
+51748103096	test/e2e/app-dir/app/experimental-compile.test.ts	should skip	passed	test/e2e/app-dir/app/experimental-compile.test.ts:8
+51748103096	test/e2e/app-dir/app/standalone-gsp.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app/standalone-gsp.test.ts:13
+51748103096	test/e2e/app-dir/app/standalone.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app/standalone.test.ts:13
+51748103096	test/e2e/app-dir/custom-cache-control/custom-cache-control.test.ts	custom-cache-control should skip for deploy	passed	test/e2e/app-dir/custom-cache-control/custom-cache-control.test.ts:13
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching cache components requirement should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching development shell validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching dynamic validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching fallback validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching generic shell validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching ordering validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching static export validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching type validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching without a config opt-in should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/headers-static-bailout/headers-static-bailout.test.ts	headers-static-bailout should skip	passed	test/e2e/app-dir/headers-static-bailout/headers-static-bailout.test.ts:13
+51748103096	test/e2e/app-dir/i18n-app-pages-domain-routing/i18n-app-pages-domain-routing.test.ts	i18n-app-pages-domain-routing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts	instant-navigation-testing-api - blocking routes (dev only) skips blocking route tests outside dev (route cannot be production-built)	passed	test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts:1332
+51748103096	test/e2e/app-dir/layout-segment-chunk-sharing/layout-segment-chunk-sharing.test.ts	layout-segment-chunk-sharing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native route diagnostics should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native-route-go in src/app should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native-route-go should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/app-dir/ppr-navigations/avoid-popstate-flash/avoid-popstate-flash.test.ts	avoid-popstate-flash should skip dev & deploy	passed	test/e2e/app-dir/ppr-navigations/avoid-popstate-flash/avoid-popstate-flash.test.ts:11
+51748103096	test/e2e/app-dir/ppr-navigations/stale-prefetch-entry/stale-prefetch-entry.test.ts	stale-prefetch-entry should skip dev & deploy	passed	test/e2e/app-dir/ppr-navigations/stale-prefetch-entry/stale-prefetch-entry.test.ts:11
+51748103096	test/e2e/app-dir/rewrites-redirects/rewrites-redirects.test.ts	redirects and rewrites should skip for deploy	passed	test/e2e/app-dir/rewrites-redirects/rewrites-redirects.test.ts:13
+51748103096	test/e2e/app-dir/segment-cache/prefetch-fallback-retry/prefetch-fallback-retry.test.ts	segment cache prefetch fallback retry disabled in development / deployment	passed	test/e2e/app-dir/segment-cache/prefetch-fallback-retry/prefetch-fallback-retry.test.ts:16
+51748103096	test/e2e/app-dir/segment-cache/revalidation/segment-cache-revalidation.test.ts	segment cache (revalidation) disabled in development / deployment	passed	test/e2e/app-dir/segment-cache/revalidation/segment-cache-revalidation.test.ts:12
+51748103096	test/e2e/app-dir/static-export-skew-trailing-slash/static-export-skew-trailing-slash.test.ts	static-export-skew-trailing-slash build test should not run during dev test run	passed	test/e2e/app-dir/static-export-skew-trailing-slash/static-export-skew-trailing-slash.test.ts:10
+51748103096	test/e2e/cache-life-typecheck/cache-life-typecheck.test.ts	cache-life-typecheck should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/cpu-profiling/cpu-profiling-dev.test.ts	CPU Profiling - next dev skip for production mode	passed	test/e2e/cpu-profiling/cpu-profiling-dev.test.ts:14
+51748103096	test/e2e/edge-runtime-dynamic-code/edge-runtime-dynamic-code.test.ts	Page using eval in development mode only runs in dev mode	passed	test/e2e/edge-runtime-dynamic-code/edge-runtime-dynamic-code.test.ts:18
+51748103096	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts	externals-pages-bundle bundle pages externals with config.bundlePagesRouterDependencies skip for non-production mode	passed	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts:13
+51748103096	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts	externals-pages-bundle default externals (dev mode) skip for non-dev mode	passed	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts:64
+51748103096	test/e2e/image-optimizer-internal-redirect/image-optimizer-internal-redirect.test.ts	image-optimizer internal redirect should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/module-ids/module-ids.test.ts	minified module ids development mode skipped for non-dev mode	failed	test/e2e/module-ids/module-ids.test.ts:70
+51748103096	test/e2e/module-ids/module-ids.test.ts	minified module ids production mode skipped for non-start mode	failed	test/e2e/module-ids/module-ids.test.ts:14
+51748103096	test/e2e/next-dynamic-lazy-compilation/next-dynamic-lazy-compilation.test.ts	next/dynamic lazy compilation skips in Turbopack tests	passed	test/e2e/next-dynamic-lazy-compilation/next-dynamic-lazy-compilation.test.ts:7
+51748103096	test/e2e/next-image-new/typescript/typescript.test.ts	TypeScript Image Component Dev no-op in prod	passed	test/e2e/next-image-new/typescript/typescript.test.ts:46
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - middleware default edge runtime should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - middleware default nodejs runtime should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry App Route module loading - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry NEXT_OTEL_VERBOSE=1 should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry instrumentation startup - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry with disabled fetch tracing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51748103096	test/e2e/turbopack-trace-server-query/turbopack-trace-server.test.ts	turbopack-trace-server skipped for deploy mode	passed	test/e2e/turbopack-trace-server-query/turbopack-trace-server.test.ts:116
+51748103096	test/e2e/twoslash/standalone.test.ts	should skip for non-next start	passed	test/e2e/twoslash/standalone.test.ts:13
+51968340983	test/e2e/app-dir-export/test/config.test.ts	app dir - with output export skipped in dev	passed	test/e2e/app-dir-export/test/config.test.ts:94
+51968340983	test/e2e/app-dir-export/test/dev-custom-dist-dir.test.ts	app dir - with output export and custom distDir in dev skipped in prod	passed	test/e2e/app-dir-export/test/dev-custom-dist-dir.test.ts:23
+51968340983	test/e2e/app-dir-export/test/start.test.ts	app dir - with output export (next start) skipped in dev	passed	test/e2e/app-dir-export/test/start.test.ts:49
+51968340983	test/e2e/app-dir/app-esm-js/standalone.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app-esm-js/standalone.test.ts:13
+51968340983	test/e2e/app-dir/app-fetch-deduping/app-fetch-deduping.test.ts	app-fetch-deduping should skip other scenarios	passed	test/e2e/app-dir/app-fetch-deduping/app-fetch-deduping.test.ts:160
+51968340983	test/e2e/app-dir/app/experimental-compile.test.ts	should skip	passed	test/e2e/app-dir/app/experimental-compile.test.ts:8
+51968340983	test/e2e/app-dir/app/standalone-gsp.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app/standalone-gsp.test.ts:13
+51968340983	test/e2e/app-dir/app/standalone.test.ts	should skip for non-next start	passed	test/e2e/app-dir/app/standalone.test.ts:13
+51968340983	test/e2e/app-dir/custom-cache-control/custom-cache-control.test.ts	custom-cache-control should skip for deploy	passed	test/e2e/app-dir/custom-cache-control/custom-cache-control.test.ts:13
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching cache components requirement should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching development shell validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching dynamic validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching fallback validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching generic shell validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching ordering validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching static export validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching type validation should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/generate-prerender-matching/generate-prerender-matching.test.ts	parameter matching without a config opt-in should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/headers-static-bailout/headers-static-bailout.test.ts	headers-static-bailout should skip	passed	test/e2e/app-dir/headers-static-bailout/headers-static-bailout.test.ts:13
+51968340983	test/e2e/app-dir/i18n-app-pages-domain-routing/i18n-app-pages-domain-routing.test.ts	i18n-app-pages-domain-routing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts	instant-navigation-testing-api - blocking routes (dev only) skips blocking route tests outside dev (route cannot be production-built)	passed	test/e2e/app-dir/instant-navigation-testing-api/instant-navigation-testing-api.test.ts:1332
+51968340983	test/e2e/app-dir/layout-segment-chunk-sharing/layout-segment-chunk-sharing.test.ts	layout-segment-chunk-sharing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native route diagnostics should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native-route-go in src/app should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/native-route-go/native-route-go.test.ts	native-route-go should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/app-dir/ppr-navigations/avoid-popstate-flash/avoid-popstate-flash.test.ts	avoid-popstate-flash should skip dev & deploy	passed	test/e2e/app-dir/ppr-navigations/avoid-popstate-flash/avoid-popstate-flash.test.ts:11
+51968340983	test/e2e/app-dir/ppr-navigations/stale-prefetch-entry/stale-prefetch-entry.test.ts	stale-prefetch-entry should skip dev & deploy	passed	test/e2e/app-dir/ppr-navigations/stale-prefetch-entry/stale-prefetch-entry.test.ts:11
+51968340983	test/e2e/app-dir/rewrites-redirects/rewrites-redirects.test.ts	redirects and rewrites should skip for deploy	passed	test/e2e/app-dir/rewrites-redirects/rewrites-redirects.test.ts:13
+51968340983	test/e2e/app-dir/segment-cache/prefetch-fallback-retry/prefetch-fallback-retry.test.ts	segment cache prefetch fallback retry disabled in development / deployment	passed	test/e2e/app-dir/segment-cache/prefetch-fallback-retry/prefetch-fallback-retry.test.ts:16
+51968340983	test/e2e/app-dir/segment-cache/revalidation/segment-cache-revalidation.test.ts	segment cache (revalidation) disabled in development / deployment	passed	test/e2e/app-dir/segment-cache/revalidation/segment-cache-revalidation.test.ts:12
+51968340983	test/e2e/app-dir/static-export-skew-trailing-slash/static-export-skew-trailing-slash.test.ts	static-export-skew-trailing-slash build test should not run during dev test run	passed	test/e2e/app-dir/static-export-skew-trailing-slash/static-export-skew-trailing-slash.test.ts:10
+51968340983	test/e2e/cache-life-typecheck/cache-life-typecheck.test.ts	cache-life-typecheck should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/cpu-profiling/cpu-profiling-dev.test.ts	CPU Profiling - next dev skip for production mode	passed	test/e2e/cpu-profiling/cpu-profiling-dev.test.ts:14
+51968340983	test/e2e/edge-runtime-dynamic-code/edge-runtime-dynamic-code.test.ts	Page using eval in development mode only runs in dev mode	passed	test/e2e/edge-runtime-dynamic-code/edge-runtime-dynamic-code.test.ts:18
+51968340983	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts	externals-pages-bundle bundle pages externals with config.bundlePagesRouterDependencies skip for non-production mode	passed	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts:13
+51968340983	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts	externals-pages-bundle default externals (dev mode) skip for non-dev mode	passed	test/e2e/externals-pages-bundle/externals-pages-bundle.test.ts:64
+51968340983	test/e2e/image-optimizer-internal-redirect/image-optimizer-internal-redirect.test.ts	image-optimizer internal redirect should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/module-ids/module-ids.test.ts	minified module ids development mode skipped for non-dev mode	passed	test/e2e/module-ids/module-ids.test.ts:70
+51968340983	test/e2e/module-ids/module-ids.test.ts	minified module ids production mode skipped for non-start mode	passed	test/e2e/module-ids/module-ids.test.ts:14
+51968340983	test/e2e/next-dynamic-lazy-compilation/next-dynamic-lazy-compilation.test.ts	next/dynamic lazy compilation skips in Turbopack tests	passed	test/e2e/next-dynamic-lazy-compilation/next-dynamic-lazy-compilation.test.ts:7
+51968340983	test/e2e/next-image-new/typescript/typescript.test.ts	TypeScript Image Component Dev no-op in prod	passed	test/e2e/next-image-new/typescript/typescript.test.ts:46
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - middleware default edge runtime should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry - middleware default nodejs runtime should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry App Route module loading - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry NEXT_OTEL_VERBOSE=1 should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry instrumentation startup - default should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/opentelemetry/instrumentation/opentelemetry.test.ts	opentelemetry with disabled fetch tracing should skip next deploy	passed	test/lib/e2e-utils/index.ts:386
+51968340983	test/e2e/turbopack-trace-server-query/turbopack-trace-server.test.ts	turbopack-trace-server skipped for deploy mode	passed	test/e2e/turbopack-trace-server-query/turbopack-trace-server.test.ts:116
+51968340983	test/e2e/twoslash/standalone.test.ts	should skip for non-next start	passed	test/e2e/twoslash/standalone.test.ts:13
