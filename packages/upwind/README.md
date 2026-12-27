@@ -305,6 +305,9 @@ A page can read the project's own storage while it prerenders — `generateStati
 slugs out of D1 is the case this is for — and `upwind build` is what makes that possible: it hands
 the process that renders a runtime bound to `.upwind/`, the same one `upwind dev` uses, and tells the
 adapter to render in one process because a directory of storage belongs to one runtime at a time.
+Either binds a store under each name the project's `deploy.storage` and `deploy.bindings` give one, so
+`kv('SESSIONS')` finds here what it finds deployed; a kind the project names no store of has one all
+the same, `UPWIND_D1`, `UPWIND_KV` or `UPWIND_R2`.
 
 Two consequences worth knowing before you meet them.
 
@@ -474,8 +477,7 @@ proposal and remain untouched.
   the stores, the Workers and the Durable Objects by the names given here. Each is checked before
   anything changes where the token can read it — one it cannot is said to be unchecked, and
   Cloudflare checks it at upload — and none is made, changed or deleted by a deploy, a rollback or a
-  destroy. A preview binds an empty store of its own in place of each store, and nothing in place of
-  the others.
+  destroy. On this machine each store has a local one in its place, and the others have nothing.
 - **What would be wrong is refused before the account is changed**: a Function built without the
   runtime cache, more Workers than the account can hold beside the ones it has, an account with no
   `workers.dev` subdomain to reach. Each is said, and the run ends. A project that signs users in

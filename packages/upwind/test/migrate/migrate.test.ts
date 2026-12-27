@@ -352,6 +352,11 @@ describe('`upwind migrate`', () => {
 
     expect(out).toContain('the dev script passes `--turbopack` to `next dev`');
     expect(out).toContain('getCloudflareContext() in app/api/repos/route.ts');
+    // What `upwind dev` and `upwind build` bind, as they bind it: not the three defaults alone.
+    expect(out).toContain(
+      'bind a local store under each name deploy.storage and deploy.bindings give',
+    );
+    expect(out).not.toContain('have only UPWIND_KV');
     expect(out).toContain('bunx upwind deploy --dry-run');
     expect(snapshot(dir, OPEN_NEXT)).toStrictEqual(OPEN_NEXT);
   });
@@ -450,7 +455,8 @@ describe('`upwind migrate`', () => {
     const out = said.join('\n');
 
     expect(out).toContain("the default import of '@stayingupwind/sdk/kv', '/blob' or '/db'");
-    expect(out).toContain('only UPWIND_KV, UPWIND_R2 and UPWIND_D1');
+    // What it finds locally: the stores the configuration names, and no other.
+    expect(out).toContain('a name neither gives is undefined there');
     expect(out).toMatch(/`bun add @stayingupwind\/sdk@\d[^`]*`, in the app's directory/u);
   });
 

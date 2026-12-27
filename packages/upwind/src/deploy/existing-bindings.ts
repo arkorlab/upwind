@@ -32,9 +32,10 @@ import { isStorageKind, STORE_TYPES } from './store-kinds.ts';
  * that name, and nothing is read out of a store.
  *
  * Nothing that runs on this machine reaches the account. In place of each KV namespace, R2 bucket and
- * D1 database `upwind preview` binds an empty store of its own under the same name, as for
- * `deploy.storage` (`storesIn`), and in place of the rest nothing: a binding that only a deployment
- * can have is not given a stand-in that would answer otherwise.
+ * D1 database a store of this machine is bound under the same name, as for `deploy.storage`:
+ * `upwind preview`'s own, empty as it starts (`storesIn`), or the one `upwind dev` and `upwind build`
+ * keep (`resources/named-stores.ts`). In place of the rest nothing is: a binding that only a
+ * deployment can have is not given a stand-in that would answer otherwise.
  */
 
 /** The kinds `deploy.bindings` takes — and the kinds `upwind migrate` says it can bind. */

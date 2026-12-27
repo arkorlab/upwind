@@ -90,7 +90,7 @@ function contextStep(facts: ProjectFacts, version: string): string {
     ...(installed.sdk === undefined
       ? [`the SDK is not in this app yet: \`${add}\`, in the app's directory, adds it;`]
       : []),
-    "several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` have only UPWIND_KV, UPWIND_R2 and UPWIND_D1, and any other name is undefined there;",
+    "several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` bind a local store under each name deploy.storage and deploy.bindings give, and a name neither gives is undefined there;",
     "any other binding of deploy.bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler, which works once deployed, not in `upwind dev` or a preview;",
     'a variable with process.env',
   ].join('\n     ');
