@@ -18,7 +18,7 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 
 - The name is Upwind in every language. It is never translated or written in kanji.
 - Latin and code are Geist and Geist Mono. Japanese is Noto Sans JP.
-- Black, white and grey. Green, amber and red only say what a state means, beside a word and an icon that say it too. The one exception is a person's own picture, on the community page, in the colours its owner gave it: people are known by it, and drawn in sand or in grey the photographs could not be told apart (decided 2026-12-27).
+- Black, white and grey. Green, amber and red only say what a state means, beside a word and an icon that say it too. The one exception is a person's own picture, on the community page and on its card, in the colours its owner gave it: people are known by it, and drawn in sand or in grey the photographs could not be told apart (decided 2026-12-27).
 - Corners are square. A circle is a step's number.
 - Pictures are still. Nothing drawn in sand moves.
 - The everyday picture is wind ripples. A print from Hokusai's _Thirty-six Views of Mount Fuji_ is for a release that should stop somebody scrolling, and not for every one. The landing page carries one, at its foot, drawn as sand on the field (`components/brand/print.tsx`); no other page does. The mascot is cut by the edge of the field under it, large, and never set down on a picture.
@@ -40,7 +40,7 @@ A black field that breaks into sand. The rest is quiet, so that one thing is see
 
 Most readers hand the work to a coding agent, and read as little as they can. A page is built for that, and is still a page a person can judge at a glance.
 
-- **The first screen has five parts, in this order.** What Upwind is: "The open-source Next.js adapter.", the same line in both languages and on every banner, card and release picture. Where it runs and what the reader keeps. What the button gets them: Upwind tried on a copy of their own app. One button, and under it the next thing to do. Two quieter ways: an example of the results, and the CLI. Until the product is widely known, say what it is before anything clever: a reader who cannot tell what it is leaves.
+- **The first screen has five parts, in this order.** What Upwind is: "The open-source Next.js adapter.", the same line in both languages, on every banner and release picture, and on the card of every page that has none of its own. Where it runs and what the reader keeps. What the button gets them: Upwind tried on a copy of their own app. One button, and under it the next thing to do. Two quieter ways: an example of the results, and the CLI. Until the product is widely known, say what it is before anything clever: a reader who cannot tell what it is leaves.
 - **What backs a claim stands away from the controls.** On a phone it is on the black beside the rock, and wide it is under the panel. It says that Upwind is tested and what came of it, 0 failures in Next.js's own deployment tests, never that the reader's app is (decided 2026-12-26).
 - **Show the answer before asking for the work.** The example results are what the released `upwind try` said about three made-up apps, with nothing added: one that passed, one that did not build, one that Upwind stopped before. The outcome is the one large line, then what was seen, then what was not. A mark is a tick or a cross and never a colour, there is no score, and a run that stopped is not shown as a failure (`components/landing/example-report.tsx`, decided 2026-12-26).
 - **Trying comes before checking.** The first screen offers `upwind try`, by an agent or by hand, because it answers whether the app runs. It runs the app's code, and the prompt and the command say so. The diagnosis that only reads is one step behind the command, and second in the list of prompts (decided 2026-12-26).
@@ -71,7 +71,7 @@ Most readers hand the work to a coding agent, and read as little as they can. A 
 
 ## Pictures
 
-`upwind/card.ts` draws the Open Graph card, the README's banners and releases, and `upwind/tally.ts` the README's test results. Change the template, never a picture.
+`upwind/card.ts` draws the Open Graph cards, the README's banners and releases, and `upwind/tally.ts` the README's test results. Change the template, never a picture.
 
 ```bash
 node scripts/brand/render.mjs        # the README's pictures and the icons, in place
@@ -81,11 +81,13 @@ node scripts/brand/render.mjs release --version 0.8.0 \
 
 Add `--print great-wave` or `--print ejiri` for a release that should carry a print. Both are public domain, from The Metropolitan Museum of Art's Open Access collection, _The Great Wave off Kanagawa_ and _Ejiri in Suruga Province_.
 
+**A page's own card.** Where a link is posted, the card is all of the page that most people see. A page with a picture of its own to show has a card that shows it, beside the page's own headline; every other page has the site's. The build draws them all (`lib/share-card.ts`). On the community page's card its people stand as they do on the page: a checkerboard from the right edge, the empty place in the lower right corner, and towards the words an edge that runs at 45°. The headline is two short lines, set larger than the site's, so that it holds its own beside pictures this loud. The squares get smaller as people join, and past 28 the card shows the first 28 on the page (decided 2026-12-27).
+
 **The test results are counted in sand.** The README's picture has one grain for each of Next.js's own deployment tests that failed, so Upwind's column is bare and the other two have a dune each. No two grains touch, and there is no other sand in it: a grain that stood for nothing would make decoration of the rest. The figures are the ones the landing page shows (`lib/landing.ts`), so after changing them there, draw the picture again (decided 2026-12-27: a table gives the numbers, and the sand shows how far apart they are).
 
 ## Checking
 
-1. `node scripts/brand/check.mjs` finds what a machine can: a colour that is not a token, a rounded corner, a shadow, too little contrast, the name in kanji, a character the card has no font for.
+1. `node scripts/brand/check.mjs` finds what a machine can: a colour that is not a token, a rounded corner, a shadow, too little contrast, the name in kanji, a character a card has no font for.
 2. `node scripts/brand/render.mjs --check` finds a picture that is not what the template draws.
 3. Look. Wide and narrow, English and Japanese, light and dark. At arm's length on a phone, does the sand sit still? Is any word touching a grain? Passing the first two is not done.
 
