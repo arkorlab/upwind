@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { lastingOperation } from '../src/mongo-clients.ts';
 import { begin, eachRequest, lasting, perRequest } from '../src/per-request.ts';
 import { lastingConnections } from '../src/sequelize-pools.ts';
 
@@ -152,6 +153,25 @@ describe('how long a request lasts', () => {
 
       await vi.advanceTimersByTimeAsync(5000);
 
+      expect(request.done).toBe(1);
+    });
+
+    it("lasts until an operation of MongoDB's client has called back, as up to release 5", async () => {
+      const callbacks: ((error: null, found: string) => void)[] = [];
+      const find = lastingOperation((_client, _operation, callback) => {
+        callbacks.push(callback as (typeof callbacks)[number]);
+      });
+      const told = vi.fn<(error: null, found: string) => void>();
+      find('a client', 'an operation', told);
+      await request.answer();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(request.done).toBe(0);
+
+      callbacks.pop()?.(null, 'what it found');
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(told).toHaveBeenCalledExactlyOnceWith(null, 'what it found');
       expect(request.done).toBe(1);
     });
 

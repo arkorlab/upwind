@@ -391,6 +391,7 @@ describe('externalizeDatabaseDrivers', () => {
       'postgres',
       'redis',
       '@redis/client',
+      'sequelize',
       'undici',
     ];
     // Nothing installed where the project is: a workspace package's copy is still linked.
@@ -575,6 +576,18 @@ describe('a file of a driver that no suite has installed', () => {
     });
 
     expect(code).toContain(scoped);
+  });
+
+  it('is left as it is where an earlier release exports something else: mongodb 3', async () => {
+    const file = 'lib/mongo_client.js';
+    const code = await bundled({
+      'node_modules/mongodb/package.json': '{"name":"mongodb"}',
+      [`node_modules/mongodb/${file}`]: 'module.exports = function MongoClient() {};\n',
+      'entry.js': `export { default } from 'mongodb/${file}';\n`,
+    });
+
+    expect(code).toContain('function MongoClient() {}');
+    expect(code).not.toContain('scopedMongoClient');
   });
 });
 

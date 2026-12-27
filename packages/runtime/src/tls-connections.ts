@@ -15,7 +15,8 @@ import { byName } from './named-hosts.ts';
  * check left in: it connects to a server with a certificate workerd takes, and to no other.
  *
  * An application's own check, of a certificate it pins, is still refused: workerd hands it nothing
- * to check.
+ * to check. Whether a check is one is found by asking it ahead, about the server that is meant, and
+ * seeing whether it looks at the certificate.
  *
  * Nor does it let a client name the protocols it speaks ("The options.ALPNProtocols option is not
  * implemented"). One that speaks HTTP/1.1 need not: it is what a server speaks that is told of none.
@@ -29,25 +30,41 @@ import { byName } from './named-hosts.ts';
  * more. It is told what is known of it: the name it was checked for.
  */
 
-type Check = NonNullable<ConnectionOptions['checkServerIdentity']>;
+export type Check = NonNullable<ConnectionOptions['checkServerIdentity']>;
 type Connect = (...args: unknown[]) => TLSSocket;
 
 /** The name each connection's certificate was checked for. */
 const CHECKED_FOR = new WeakMap<TLSSocket, string>();
 
-/** Whether workerd's own check is all that is left of `check`, or more than it asks. */
-function asksNoMore(check: Check): boolean {
+/**
+ * Whether workerd's own check is all that is left of `check`: the server named passes it whatever
+ * certificate it has, and without a look at any part of it. A check that does look at one asks for
+ * more, were it for a single host among many.
+ */
+export function asksNoMore(check: Check, name: string): boolean {
   if (check === tls.checkServerIdentity) return true;
+  const seen = { isRead: false };
+  // Whatever is done with a proxy, its handler is asked first how.
+  const handler = new Proxy(
+    {},
+    {
+      get: (): undefined => {
+        seen.isRead = true;
+      },
+    },
+  );
+  const certificate = new Proxy({}, handler) as PeerCertificate;
   try {
-    return check('', {} as PeerCertificate) === undefined;
+    return !check(name, certificate) && !seen.isRead;
   } catch {
     return false;
   }
 }
 
 /** The host that a connection to be turned to TLS was made to, as both Node.js and workerd keep it. */
-function hostOf(socket: Duplex | undefined): unknown {
-  return socket === undefined ? undefined : Reflect.get(socket, '_host');
+function hostOf(socket: Duplex | undefined): string | undefined {
+  const host: unknown = socket === undefined ? undefined : Reflect.get(socket, '_host');
+  return typeof host === 'string' ? host : undefined;
 }
 
 function speaksHttp1(protocols: ConnectionOptions['ALPNProtocols']): boolean {
@@ -55,7 +72,7 @@ function speaksHttp1(protocols: ConnectionOptions['ALPNProtocols']): boolean {
 }
 
 /** The options without what asks for a weaker check than workerd's, or for what it does anyway. */
-function checked(options: ConnectionOptions): ConnectionOptions {
+function checked(options: ConnectionOptions, name: string): ConnectionOptions {
   const { ALPNProtocols, checkServerIdentity, rejectUnauthorized, servername, ...others } = options;
   return {
     ...others,
@@ -63,7 +80,7 @@ function checked(options: ConnectionOptions): ConnectionOptions {
     ...(servername !== undefined && servername !== hostOf(options.socket) && { servername }),
     ...(rejectUnauthorized !== undefined && { rejectUnauthorized: true }),
     ...(checkServerIdentity !== undefined &&
-      !asksNoMore(checkServerIdentity) && { checkServerIdentity }),
+      !asksNoMore(checkServerIdentity, name) && { checkServerIdentity }),
   };
 }
 
@@ -71,19 +88,32 @@ function isOptions(value: unknown): value is ConnectionOptions {
   return typeof value === 'object' && value !== null;
 }
 
-/** The name a server's certificate is checked for: `connect(options)`, `connect(port, host)`. */
-function nameOf(args: readonly unknown[]): unknown {
+/** What a connection is asked for with: `connect(options)`, `connect(port, host, options)`. */
+function asked(args: readonly unknown[]): ConnectionOptions {
   const [, second] = args;
   const options = args.filter((value) => isOptions(value));
-  const { host = second, servername, socket } = Object.assign({}, ...options) as ConnectionOptions;
+  const { host = second, ...others } = Object.assign({}, ...options) as ConnectionOptions;
+  return { ...others, host } as ConnectionOptions;
+}
+
+/** The name a server's certificate is checked for. */
+function nameOf({ host, servername, socket }: ConnectionOptions): unknown {
   return socket === undefined ? host : (servername ?? hostOf(socket));
+}
+
+/** What Node.js calls the server as it asks the client to check it. */
+function calledAs({ host, servername, socket }: ConnectionOptions): string {
+  const names = [servername, host, hostOf(socket)];
+  return names.find((name) => typeof name === 'string' && name !== '') ?? 'localhost';
 }
 
 function checkedConnections(connect: Connect): Connect {
   return (...given) => {
-    const args = given.map((value) => (isOptions(value) ? checked(byName(value)) : value));
+    const named = given.map((value) => (isOptions(value) ? byName(value) : value));
+    const server = calledAs(asked(named));
+    const args = named.map((value) => (isOptions(value) ? checked(value, server) : value));
     const socket = connect(...args);
-    const name = nameOf(args);
+    const name = nameOf(asked(args));
     if (typeof name === 'string') CHECKED_FOR.set(socket, name);
     return socket;
   };

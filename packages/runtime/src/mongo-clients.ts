@@ -1,4 +1,4 @@
-import { eachRequest } from './per-request.ts';
+import { begin, eachRequest, lasting } from './per-request.ts';
 import { type Instance, type InstanceClass, serve, serveField } from './served-classes.ts';
 
 /**
@@ -34,17 +34,41 @@ const WATCHING = new Set<unknown>([
 /** The topology a client had last, in whichever request. */
 const LAST = new WeakMap<Instance, unknown>();
 
-/** What an operation is sent in: one of its own, where the application gives it none. */
+/** What operations are sent in: a session of their own, where the application gives them none. */
 interface MongoSession {
   readonly explicit?: boolean;
   inTransaction(): boolean;
 }
 
-/** Whether a client is connecting, or has an operation or a transaction under way. */
+/**
+ * Whether a client is connecting, or has a transaction or a cursor open. A cursor has a session of its
+ * own until it is closed. Of any other operation, `lastingOperation` tells.
+ */
 function isInUse({ connectionLock, activeSessions }: Instance): boolean {
   if (connectionLock !== undefined) return true;
   const sessions = [...((activeSessions ?? []) as Iterable<MongoSession>)];
   return sessions.some((session) => session.explicit !== true || session.inTransaction());
+}
+
+type Execute = (client: unknown, operation: unknown, more?: unknown) => unknown;
+
+/**
+ * What every operation of a client goes through (`executeOperation`): a request lasts until those it
+ * has begun are done, in a session of the application's as well. Up to release 5 it takes a callback,
+ * and since release 6 how much time there is.
+ */
+export function lastingOperation(execute: Execute): Execute {
+  return (client, operation, more) => {
+    if (typeof more !== 'function') {
+      return lasting(execute(client, operation, more) as Promise<unknown>);
+    }
+    const callback = more as (...answer: unknown[]) => unknown;
+    const end = begin();
+    return execute(client, operation, (...answer: unknown[]) => {
+      end();
+      return callback(...answer);
+    });
+  };
 }
 
 /** What a bulk operation reads of the client of a collection, in every release from 4. */

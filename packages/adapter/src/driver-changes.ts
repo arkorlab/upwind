@@ -10,9 +10,16 @@ export type Change = (code: RolldownMagicString, scope: string) => RolldownMagic
 
 const MODULE_EXPORTS = 'module.exports';
 
-/** Has the class a CommonJS module exports as `exported` served per request. */
+/**
+ * Has the class a CommonJS module exports as `exported` served per request. A release that exports it
+ * by another name, as MongoDB's driver did before release 4, is another client: it is left as it is.
+ */
 function serving(exported: string, scoped: string): Change {
-  return (code, scope) => code.append(`\n${exported}=require(${scope}).${scoped}(${exported});`);
+  return (code, scope) => {
+    return code.original.includes(`${exported} = `)
+      ? code.append(`\n${exported}=require(${scope}).${scoped}(${exported});`)
+      : code;
+  };
 }
 
 /** The same of an ES module, which exports the class as its default. */
@@ -75,6 +82,10 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ],
   ['mongodb/lib/mongo_client.js', serving('exports.MongoClient', 'scopedMongoClient')],
   [
+    'mongodb/lib/operations/execute_operation.js',
+    serving('exports.executeOperation', 'lastingOperation'),
+  ],
+  [
     // `mysql2` reads rows with code it makes from strings, unless told not to, and Workers refuse
     // that: "Code generation from strings disallowed for this context".
     'mysql2/lib/connection_config.js',
@@ -112,6 +123,7 @@ export const CHANGED_FILES = [
   /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
   /[\\/]dist[\\/]Pool\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
+  /[\\/]operations[\\/]execute_operation\.js$/u,
   /[\\/]abstract[\\/]connection-manager\.js$/u,
   /[\\/]lib[\\/](?:core[\\/]connect|(?:dispatcher[\\/])?client|(?:web[\\/])?fetch[\\/]index)\.js$/u,
   PRISMA_CLIENT,

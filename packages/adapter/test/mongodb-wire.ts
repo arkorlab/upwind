@@ -4,9 +4,10 @@ import { BSON, type Document } from 'mongodb';
 
 /**
  * A MongoDB server as far as a suite's operations need one: the primary of a replica set of its
- * own, which `hello` says, `insert` into its collections, `find` of a document by its `_id`, and
- * anything else answered as done, a transaction's commands as well. What each connection asked is
- * recorded, and which connection asked it, so a suite can tell which requests shared one.
+ * own, which `hello` says, `insert` into its collections, `find` of a document by its `_id`, `sleep`
+ * for so many milliseconds, and anything else answered as done, a transaction's commands as well.
+ * What each connection asked is recorded, and which connection asked it, so a suite can tell which
+ * requests shared one.
  */
 
 const HEADER = 16;
@@ -114,8 +115,8 @@ export async function startMongodbWire(): Promise<MongodbWire> {
     return {};
   }
 
-  /** The answer to a message, in the kind of message that answers its kind. */
-  function reply(connection: number, message: Buffer): Buffer {
+  /** The answer to a message, in the kind of message that answers its kind, and what it waits for. */
+  function reply(connection: number, message: Buffer): { answered: Buffer; millis: number } {
     const request = message.readInt32LE(4);
     const kind = message.readInt32LE(12);
     const body = message.subarray(HEADER);
@@ -132,7 +133,8 @@ export async function startMongodbWire(): Promise<MongodbWire> {
       request,
       kind === OP_QUERY ? OP_REPLY : OP_MSG,
     );
-    return Buffer.concat([header, before, document]);
+    const { millis = 0 } = command as { readonly millis?: number };
+    return { answered: Buffer.concat([header, before, document]), millis };
   }
 
   const server: Server = createServer((socket) => {
@@ -148,8 +150,10 @@ export async function startMongodbWire(): Promise<MongodbWire> {
       pending = Buffer.concat([pending, chunk]);
       while (pending.length >= HEADER && pending.length >= pending.readInt32LE(0)) {
         const length = pending.readInt32LE(0);
-        socket.write(reply(connection, pending.subarray(0, length)));
+        const { answered, millis } = reply(connection, pending.subarray(0, length));
         pending = pending.subarray(length);
+        if (millis === 0) socket.write(answered);
+        else setTimeout(() => socket.write(answered), millis);
       }
     });
   });

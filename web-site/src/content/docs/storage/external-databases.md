@@ -75,7 +75,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 
 ## MySQL :badge[Next release]{tone="next"}
 
-With `mysql2` 3.13 or later, or `mariadb`, make a pool:
+With `mysql2` 3.13 or later, or `mariadb` 3, make a pool:
 
 ```ts title="db/index.ts"
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -90,7 +90,7 @@ export const db = drizzle(pool);
 
 ## MongoDB :badge[Next release]{tone="next"}
 
-Make the `MongoClient` of `mongodb`, or connect Mongoose, once:
+With `mongodb` 4 or later, make the `MongoClient` once. With Mongoose 6 or later, connect once:
 
 ```ts title="lib/mongodb.ts"
 import { MongoClient } from 'mongodb';

@@ -75,7 +75,7 @@ export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 
 ## MySQL :badge[次のリリース]{tone="next"}
 
-`mysql2` 3.13 以降か `mariadb` で、プールを作ります。
+`mysql2` 3.13 以降か `mariadb` 3 で、プールを作ります。
 
 ```ts title="db/index.ts"
 import { drizzle } from 'drizzle-orm/mysql2';
@@ -90,7 +90,7 @@ export const db = drizzle(pool);
 
 ## MongoDB :badge[次のリリース]{tone="next"}
 
-`mongodb` の `MongoClient` を 1 回だけ作るか、Mongoose を 1 回だけ接続します。
+`mongodb` 4 以降なら、`MongoClient` を 1 回だけ作ります。Mongoose 6 以降なら、1 回だけ接続します。
 
 ```ts title="lib/mongodb.ts"
 import { MongoClient } from 'mongodb';

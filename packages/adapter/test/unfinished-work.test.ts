@@ -60,6 +60,13 @@ function clients() {
     ioredis: { ready: ioredis.ping(), write: (what) => ioredis.set(what, 'written') },
     mariadb: { ready: mariadbPool.query('select 1 as one'), write: (what) => mariadbPool.query(what) },
     mongodb: { ready: mongo.connect(), write: (what) => mongo.db().collection(what).insertOne({}) },
+    "mongodb, in the application's session": {
+      write: async (what) => {
+        const session = mongo.startSession();
+        await mongo.db().command({ sleep: 1, millis: 300 }, { session });
+        return mongo.db().collection(what).insertOne({}, { session });
+      },
+    },
     mysql2: { ready: mysqlPool.query('select 1 as one'), write: (what) => mysqlPool.query(what) },
     pg: { ready: pool.query('select 1 as one'), write: (what) => pool.query(what) },
     postgres: { ready: sql\`select 1 as one\`.execute(), write: (what) => sql.unsafe(what).execute() },
@@ -213,22 +220,25 @@ describe('what a request has begun with a client as it answers', { timeout: 60_0
     expect(written()).toContain(`${name} has connected`);
   });
 
-  it.each([...CLIENTS, 'nodemailer', "nodemailer's pool", 'nodemailer, called back'])(
-    'is written by %s once it has answered',
-    async (name) => {
-      const what = `${name} was left`;
+  it.each([
+    ...CLIENTS,
+    "mongodb, in the application's session",
+    'nodemailer',
+    "nodemailer's pool",
+    'nodemailer, called back',
+  ])('is written by %s once it has answered', async (name) => {
+    const what = `${name} was left`;
 
-      await expect(application.get(`/leaving/${encodeURIComponent(name)}`)).resolves.toStrictEqual({
-        status: 200,
-        body: 'answered',
-      });
-      expect(written()).not.toContain(what);
+    await expect(application.get(`/leaving/${encodeURIComponent(name)}`)).resolves.toStrictEqual({
+      status: 200,
+      body: 'answered',
+    });
+    expect(written()).not.toContain(what);
 
-      await wait(() => written().includes(what), what);
+    await wait(() => written().includes(what), what);
 
-      expect(written()).toContain(what);
-    },
-  );
+    expect(written()).toContain(what);
+  });
 
   it.each(CLIENTS)('is written by %s for a visitor who has left', async (name) => {
     const what = `${name} was waited for`;

@@ -162,7 +162,8 @@ export class WebSocketFrames extends Duplex {
         break;
       }
       case PING: {
-        // Workers watch over the connection, and have no ping to send.
+        // A Worker's WebSocket can send no ping and tells of no pong, like a browser's. The pong is
+        // given here: without one, the usual heartbeat of a `ws` client ends every sound connection.
         this.#hand(PONG, payload);
         break;
       }

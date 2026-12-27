@@ -1067,11 +1067,13 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
 A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
-it, and until Sequelize has the connection it asks for: it learns a server's version first, on a
-connection that is in no pool, and keeps the answer for every request.
+it; until MongoDB's client has done what it was asked, in a session of the application's as well; and
+until Sequelize has the connection it asks for: it learns a server's version first, on a connection
+that is in no pool, and keeps the answer for every request.
 
-`modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
-does `postgres`; the rest are on Next.js's own list. Two more things are changed as they are loaded:
+`modifyConfig` leaves `ioredis`, `mariadb`, `mysql2`, `nodemailer` and `sequelize` out of the server
+chunks as it does `postgres`; `mongodb` is on Next.js's own list. Two more things are changed as they
+are loaded:
 
 - **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
   otherwise, which Workers refuse.
@@ -1085,10 +1087,15 @@ What these packages find different on Workers, the runtime answers:
 - **Encrypted connections** (`tls-connections.ts`). workerd checks a server's certificate itself, for
   the host the connection was made to, and refuses a client that asks for a weaker check, or names the
   server once more as it turns a connection to TLS. Such a client is given the connection with
-  workerd's check left in. It connects to a server whose certificate workerd takes, and to no other.
+  workerd's check left in. It connects to a server whose certificate workerd takes, and to no other. One
+  with a check of its own that looks at the certificate, to pin it, is still refused: workerd gives it
+  none to look at.
 - **Hosts a client has looked up itself** (`named-hosts.ts`), as `nodemailer` does since release 10. The
-  connection is made by the name, so that the certificate is checked for it. The service records behind a
-  `mongodb+srv` address name its servers as they do on Node.js, without the dot workerd leaves at the end.
+  connection is made by the name, so that the certificate is checked for it, where `node:dns` gave the
+  address for that name. The client's own choice of another address, or its refusal of one, stands: its
+  `lookup` is asked for every address, as Node.js asks it, and the first is taken. The service records
+  behind a `mongodb+srv` address name its servers as they do on Node.js, without the dot workerd leaves at
+  the end.
 - **Arguments a call leaves out** (`builtin-arguments.ts`), as Node.js lets it. `mariadb` signs in with a
   `buffer.utf8Write()` that names no length, and code that encrypts a text often names no encoding.
 - **A server that does not answer** (`connecting-sockets.ts`, and `pg-sockets.ts` for the socket `pg` has
@@ -1153,8 +1160,10 @@ and the time allowed for the headers and for each part of the body. `modifyConfi
 the server chunks, as it does the clients of databases.
 
 - **What `fetch` cannot ask** goes over a connection of undici's, of the request that asks: a tunnel
-  (`CONNECT`), a request to a proxy, an upgrade to a protocol other than WebSocket, and whatever an
-  application opens itself with a `connect` function.
+  (`CONNECT`), a request to a proxy, and an upgrade to a protocol other than WebSocket. So does a request
+  to a server that the application finds or checks in a way of its own: by a `connect` function, a
+  `lookup`, a `socketPath`, a certificate it pins (`checkServerIdentity`), or an address that
+  `interceptors.dns` has from elsewhere than the name server.
 - **Options of the connections** (`connections`, `pipelining`, `connect.timeout`, `connect.ca`) have nothing
   to act on: Workers look after the connections of `fetch`.
 - **undici's own `fetch`** asks `node:stream` about the body of each answer, which does not know Workers' web
