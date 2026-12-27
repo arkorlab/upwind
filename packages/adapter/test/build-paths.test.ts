@@ -58,6 +58,27 @@ describe('build output paths in the Function', () => {
     },
   );
 
+  it("names a package's files by where it is installed, above the project too", () => {
+    const paths = buildPaths(project, dist);
+    const named = [
+      path.join(project, 'node_modules', 'inner', 'words.dat'),
+      path.join(root, 'node_modules', 'outer', 'words.dat'),
+      path.join(dist, 'node_modules', 'linked', 'words.dat'),
+    ].map((file) => [paths.packageFile(file), paths.runtimePackagePath(file)]);
+
+    expect(named).toStrictEqual([
+      ['node_modules/inner/words.dat', '/bundle/node_modules/inner/words.dat'],
+      [
+        '.upwind-parent/.upwind-parent/node_modules/outer/words.dat',
+        '/bundle/.upwind-parent/.upwind-parent/node_modules/outer/words.dat',
+      ],
+      [
+        '.upwind-build/node_modules/linked/words.dat',
+        '/bundle/.upwind-build/node_modules/linked/words.dat',
+      ],
+    ]);
+  });
+
   it('refuses an output that is the project or an ancestor', () => {
     expect(() => buildPaths(project, project)).toThrow('ancestor');
     expect(() => buildPaths(project, path.dirname(project))).toThrow('ancestor');

@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { Node } from '@oxc-project/types';
+import type { Node, Program } from '@oxc-project/types';
 import type { OutputChunk, Plugin } from 'rolldown';
 
+import { parseChunk } from './chunk-ast.ts';
+import { jsLiteral } from './codegen.ts';
+import { isStandIn } from './compiled-files.ts';
 import { AuditError } from './dependencies.ts';
-import { nativeOperationGuards } from './dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { identifier, nativeBindings, stringOf, walk } from './native-ast.ts';
+import { nativeOperationGuards } from './native-guards.ts';
 import type { NativeLoaderSource } from './native-loaders.ts';
 import {
   isNativeOperation,
@@ -21,8 +24,7 @@ import { isLoweredBeforeAnalysis, nativeSourceAnalysis } from './native-source-p
 import { mayHoldNativeOperation } from './native-source-scan.ts';
 import {
   assertRetainedNativeWorkerCapability,
-  renderedBundle,
-  renderedFile,
+  type ParsedChunk,
 } from './native-worker-retained.ts';
 import { mayUseNodeWorker, nativeWorkerEdit, type NativeWorkerSite } from './native-worker.ts';
 
@@ -45,12 +47,20 @@ export interface NativeLoad {
   readonly loaderSources?: readonly NativeLoaderSource[] | undefined;
 }
 
+/** A load of an addon that is still in a chunk. */
+export interface NativeSite {
+  /** What the marker that stands in its place names it by. */
+  readonly id: string;
+  /** The module that makes it. */
+  readonly importer: string;
+  /** What it loads, or why that cannot be told. */
+  readonly load: NativeLoad | AuditError;
+}
+
 interface NativeLoadsOptions {
-  /** Where the project is, for a refusal to name a file of it from there. */
-  readonly projectDir?: string;
   readonly nodeTarget?: boolean;
-  /** A genuine native load becomes a placement error before any Worker artifact can be returned. */
-  readonly placementProbe?: boolean;
+  /** What a marker and a refusal name a module from, so as not to say where the project is. */
+  readonly projectDir?: string;
 }
 
 interface WorkerSourceIdentity {
@@ -91,10 +101,6 @@ function childSiteMarker(
   };
 }
 
-function isPlacementSignal(options: NativeLoadsOptions, retained: readonly NativeLoad[]): boolean {
-  return options.placementProbe === true && options.nodeTarget !== true && retained.length > 0;
-}
-
 export class NativeFunctionRequiredError extends Error {
   readonly loads: readonly NativeLoad[];
 
@@ -103,6 +109,10 @@ export class NativeFunctionRequiredError extends Error {
     this.name = 'NativeFunctionRequiredError';
     this.loads = loads;
   }
+}
+
+function holdsMarker(code: string): boolean {
+  return code.includes(MARKER) || code.includes(CHILD_MARKER);
 }
 
 function markerId(node: Extract<Node, { type: 'CallExpression' }>): string {
@@ -158,56 +168,80 @@ async function collectEdits(
   return edits;
 }
 
-/** Analysis-only markers never enter a published Worker or the physical Node artifact. */
+/**
+ * What the markers left in a Worker's code are: calls of a function that throws, as each load would,
+ * what `messageOf` says of it. Declared after the code, which a declaration may be, so that the lines
+ * of its source map stay where they are.
+ */
+export function nativeMarkersSource(
+  sites: readonly NativeSite[],
+  messageOf: (site: NativeSite) => string,
+): string {
+  if (sites.length === 0) return '';
+  const messages = Object.fromEntries(sites.map((site) => [site.id, messageOf(site)]));
+  return `\nfunction ${MARKER}(id){throw Object.assign(new Error(${jsLiteral(messages)}[id]),{code:"ERR_DLOPEN_FAILED"})}\n`;
+}
+
+/**
+ * Finds the loads of addons, and leaves a marker for each in the bundle. Of a Node.js bundle only the
+ * analysis has them, and never the artifact.
+ */
 export function nativeLoadsPlugin(
   traces: readonly NativeAddonEntryTrace[],
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
-  /** Those the Function's code keeps: in `chunk`, and in the files compiled apart from it. */
-  retained(chunk: OutputChunk, apart?: readonly string[]): Promise<readonly NativeLoad[]>;
+  /** The loads that `code` kept: a chunk's, or a file's compiled apart from one, by its own syntax. */
+  sites(code: string, syntax?: () => Program): Promise<readonly NativeSite[]>;
+  /** The same for a Node.js target, which is refused where one of them cannot be told. */
+  retained(chunk: OutputChunk): Promise<readonly NativeLoad[]>;
 } {
   const candidates = traces.some((trace) =>
     Object.values(trace.assets).some((file) => file.endsWith('.node')),
   );
-  const loads = new Map<string, NativeLoad | Error>();
+  const loads = new Map<string, Pick<NativeSite, 'importer' | 'load'>>();
   const children = new Map<string, NativeChild>();
-  let ordinal = 0;
-  function nextId(): string {
-    const id = String(ordinal);
-    ordinal += 1;
-    return id;
-  }
-  function mark(load: NativeLoad | Error): string {
-    const id = nextId();
-    loads.set(id, load);
-    return `${MARKER}(${JSON.stringify(id)})`;
+  /**
+   * Marks the loads of a module, each by the module and its place among the module's own. Numbered
+   * together, they would go by which module was read first, which is another one each time, and a
+   * build of the same application would come out another.
+   */
+  function markIn(importer: string): {
+    readonly mark: NativeOperationContext['mark'];
+    /** A name for what an import of an addon declares, which no other in the module has. */
+    readonly local: () => string;
+  } {
+    const { projectDir } = options;
+    const file = projectDir === undefined ? importer : path.relative(projectDir, importer);
+    let count = 0;
+    return {
+      mark(load) {
+        count += 1;
+        const id = `${file.split(path.sep).join('/')}#${String(count)}`;
+        loads.set(id, {
+          importer,
+          load:
+            load instanceof Error && !(load instanceof AuditError)
+              ? new AuditError(load.message, { cause: load })
+              : load,
+        });
+        return `${MARKER}(${JSON.stringify(id)})`;
+      },
+      local: () => `__upwindNativeImport${String(count)}`,
+    };
   }
   function markChild(binaries: readonly string[], site: WorkerSiteDiagnostic): string {
-    const id = nextId();
+    const id = String(children.size);
     children.set(id, { binaries, site });
     return `${CHILD_MARKER}(${JSON.stringify(id)})`;
   }
 
   /** The loads the chunk kept, by the markers left standing in it; a child's marker is refused. */
-  async function retainedLoads(tree: readonly Node[]): Promise<NativeLoad[]> {
+  async function sitesIn(tree: readonly Node[]): Promise<NativeSite[]> {
     const ids = new Set(
       tree.flatMap((node) => {
         if (node.type !== 'CallExpression' || !identifier(node.callee, MARKER)) return [];
         return [markerId(node)];
-      }),
-    );
-    const retained = await Promise.all(
-      [...ids].map(async (id) => {
-        const load = loads.get(id);
-        if (load === undefined) throw new AuditError('unrecognized native capability marker');
-        if (load instanceof Error) throw load;
-        const binary = await realpath(load.binary);
-        return {
-          ...load,
-          binary,
-          ...(load.kind === 'dlopen' && load.binary !== binary && { binaryAlias: load.binary }),
-        };
       }),
     );
     for (const node of tree) {
@@ -218,26 +252,40 @@ export function nativeLoadsPlugin(
         `A retained Node Worker has unclassified owned native child dependencies; analysis site ${JSON.stringify(child.site)}`,
       );
     }
-    return retained;
+    return Promise.all(
+      [...ids].map(async (id) => {
+        const site = loads.get(id);
+        if (site === undefined) throw new AuditError('unrecognized native capability marker');
+        const { importer, load } = site;
+        if (load instanceof Error) return { id, importer, load };
+        const binary = await realpath(load.binary);
+        const aliased = load.kind === 'dlopen' && load.binary !== binary;
+        return {
+          id,
+          importer,
+          load: { ...load, binary, ...(aliased && { binaryAlias: load.binary }) },
+        };
+      }),
+    );
   }
   return {
     plugin: {
       name: 'upwind-native-capabilities',
       async transform(source, importer) {
         if (!candidates || !/\.[cm]?[jt]sx?$/u.test(importer)) return null;
+        // What a file compiled apart still asks the bundle for was judged where the file asks for it.
+        if (isStandIn(source)) return null;
         // Asked of every module, one that is not analysed included: a marker it spelled itself
         // would stand in the chunk for a load of another's.
-        if (source.includes(MARKER) || source.includes(CHILD_MARKER))
-          throw new AuditError(RESERVED_MARKER);
+        if (holdsMarker(source)) throw new AuditError(RESERVED_MARKER);
         // What the analysis acts on is rare, and shows in the text (`native-source-scan.ts`): a
         // module without it is not parsed. What the analysis reads of TypeScript and JSX is not
         // their text, so they always are.
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
         if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
           throw new AuditError('native analysis source exceeds its limit');
-        const analysis = nativeSourceAnalysis(source, importer, {
-          target: options.nodeTarget === true ? 'node' : 'worker',
-        });
+        const target = options.nodeTarget === true ? 'node' : 'worker';
+        const analysis = nativeSourceAnalysis(source, importer, { target });
         const program = analysis.program;
         const tree = walk(program);
         assertMarkerIdentifiers(tree);
@@ -246,13 +294,14 @@ export function nativeLoadsPlugin(
         const checkWorker = mayUseNodeWorker(tree);
         if (!checkWorker && tree.every((node) => !mayUseNativeOperation(node))) return null;
         const bindings = nativeBindings(program);
+        const { mark, local } = markIn(importer);
         const context: NativeOperationContext = {
           projectDir: options.projectDir ?? path.dirname(importer),
           importer,
           code: analysis.code,
           traces,
           bindings,
-          guards: nativeOperationGuards(program),
+          guards: nativeOperationGuards(program, target),
           nodeTarget: options.nodeTarget === true,
           mark,
         };
@@ -263,36 +312,42 @@ export function nativeLoadsPlugin(
           tree,
           bindings,
           markChild: childSiteMarker(source, analysis.code, markChild),
-          nodeTarget: options.nodeTarget === true,
-          guards: context.guards,
         };
         const edits = await collectEdits(
           tree,
           context,
-          checkWorker ? worker : undefined,
-          () => `__upwindNativeImport${ordinal}`,
+          checkWorker && options.nodeTarget === true ? worker : undefined,
+          local,
         );
         if (edits.length === 0) return null;
         return { code: applyEdits(analysis.code, edits), moduleType: 'js' };
       },
     },
-    async retained(chunk, apart = []) {
-      const retained: NativeLoad[] = [];
-      const texts = [renderedBundle(chunk), ...apart.map((code) => renderedFile(code))];
-      for (const { code, parsed } of texts) {
-        // Markers are written by the transform above, which runs only when some trace offers a
-        // binary. Where none does, a marker in the code is one the application spelled itself, and
-        // the code says so in as many letters: Rolldown writes an identifier out decoded, however
-        // its source escaped it. Code without those letters has no marker to find, and is not
-        // parsed to learn it; what is left to ask of it then is asked of its text first.
-        if (code.includes(MARKER) || code.includes(CHILD_MARKER))
-          retained.push(...(await retainedLoads(parsed().tree)));
-      }
-      if (candidates && !isPlacementSignal(options, retained))
-        await assertRetainedNativeWorkerCapability(chunk, texts, {
-          traces,
-          nodeTarget: options.nodeTarget === true,
-        });
+    // Markers are written by the transform above, which runs only when some trace offers a
+    // binary. Where none does, a marker in the code is one the application spelled itself, and
+    // the code says so in as many letters: Rolldown writes an identifier out decoded, however
+    // its source escaped it. Code without those letters has no marker to find, and is not
+    // parsed to learn it.
+    sites: async (code, syntax = () => parseChunk(code)) =>
+      holdsMarker(code) ? sitesIn(walk(syntax())) : [],
+    async retained(chunk) {
+      const marked = holdsMarker(chunk.code);
+      if (!candidates && !marked) return [];
+      // What is left to ask of a chunk without a marker is asked of its text first.
+      let parsed: ParsedChunk | undefined;
+      const parse = (): ParsedChunk => {
+        if (parsed === undefined) {
+          const program = parseChunk(chunk.code);
+          parsed = { program, tree: walk(program) };
+        }
+        return parsed;
+      };
+      const sites = marked ? await sitesIn(parse().tree) : [];
+      const retained = sites.map(({ load }) => {
+        if (load instanceof Error) throw load;
+        return load;
+      });
+      if (candidates) await assertRetainedNativeWorkerCapability(chunk, parse, traces);
       return retained;
     },
   };

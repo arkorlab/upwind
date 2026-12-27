@@ -103,7 +103,7 @@ describe('retained Worker capabilities through source reexports', () => {
       assets,
       ...(options.importerOnly === true && { importers: [entry] }),
     };
-    const proof = nativeLoadsPlugin([trace]);
+    const proof = nativeLoadsPlugin([trace], { nodeTarget: true });
     await using build = await rolldown({
       input: entry,
       platform: 'neutral',

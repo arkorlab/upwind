@@ -34,9 +34,7 @@ describe('a build whose host may have named no World', () => {
     hosts: [],
   };
 
-  // The option is the one way to name a World: the SDK's own `setWorld()` comes with its engines,
-  // which no application Function is built with.
-  it('is told of the option that names one, and of nothing it cannot do', () => {
+  it('is told of the option that names one, where nothing does', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
     warnOfNoWorld(build, undefined);
     const [[said] = []] = warn.mock.calls;
@@ -46,7 +44,6 @@ describe('a build whose host may have named no World', () => {
 
     expect(warn).not.toHaveBeenCalled();
     expect(said).toContain('(5.13.2), and the host named no World for it (`workflowWorldModule`)');
-    expect(said).not.toContain('setWorld');
 
     warn.mockRestore();
   });

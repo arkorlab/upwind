@@ -37,6 +37,7 @@ To find out about your own app, run `npx upwind@latest try` in it. It [builds an
 | MySQL, MongoDB and Redis, through `mysql2`, `mariadb`, `mongodb`, Mongoose, `redis`, `ioredis` or an ORM | :badge[Next release]{tone="next"} A client made at module scope works: [each request has connections of its own](/docs/storage/external-databases#what-works)                                   |
 | Mail, through `nodemailer`                                                                               | :badge[Next release]{tone="next"} Sent over ports 465 and 587, from a pool too. With 0.9.0, use `nodemailer` 9 and port 465                                                                     |
 | Clients of other services: Stripe, OpenAI, Google, AWS, `axios`                                          | :badge[Next release]{tone="next"} They run as they are: [requests made with `node:http`](/docs/develop/runtimes#what-the-runtime-provides) are answered as on Node.js                           |
+| npm packages: PDF and Office files, e-mail, HTML, Markdown, AI                                           | Most run as you install them. [npm packages](/docs/develop/npm-packages) lists the ones that were checked, and what to use in place of a native addon                                           |
 | MCP Route Handlers (`@next/mcp`)                                                                         | Tool schemas are checked by the MCP SDK's Workers validator, which generates no code                                                                                                            |
 | Webpack builds, experimental                                                                             | See [Bundlers](#bundlers)                                                                                                                                                                       |
 
@@ -129,7 +130,7 @@ If you customize webpack's server `output.chunkFilename`, it must produce a rela
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` fails in the Function as it does under Node.js. :badge[Next release]{tone="next"} In 0.9.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
+A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` throws in the Function, as it does under Node.js. :badge[Next release]{tone="next"} In 0.10.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
 
 Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
 

@@ -8,7 +8,11 @@ import { rolldown } from 'rolldown';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { appBundleOptions, type AppBundleSinks } from '../src/app-bundle.ts';
-import { auditFunction, functionDependencies } from '../src/dependencies.ts';
+import {
+  auditFunction,
+  type DependencyWarning,
+  functionDependencies,
+} from '../src/dependencies.ts';
 import { stubPlugin } from '../src/patches/rolldown.ts';
 import { WasmCollector } from '../src/wasm.ts';
 import { aliasBuiltinWorlds } from '../src/workflow.ts';
@@ -56,11 +60,6 @@ const DOING_WITHOUT = `try {
   exports.found = [error.code, error.message];
 }
 `;
-
-/** A module that asks for `name` where one of its functions runs. */
-function lazily(name: string): string {
-  return `exports.later = () => require('${name}');`;
-}
 
 /** What `code` exports, run as a Function runs its bundle. */
 function exportsOf(code: string): unknown {
@@ -130,21 +129,19 @@ describe('the Workflow SDK in a webpack build', () => {
   }
 
   /** `file` as the app Function's bundle carries it, and what that recorded. */
-  async function bundled(
-    file: string,
-    bundler: 'turbopack' | 'webpack' = 'webpack',
-  ): Promise<{ code: string; sinks: AppBundleSinks }> {
+  async function bundled(file: string): Promise<{ code: string; sinks: AppBundleSinks }> {
     const sinks: AppBundleSinks = {
       patches: [],
       stubs: [],
-      externals: new Set(),
+      externals: new Map(),
+      unresolved: new Map(),
       wasm: [],
       embedded: [],
       linked: new Set(),
     };
     const distDir = path.join(projectDir, '.next');
     const patch = {
-      bundler,
+      bundler: 'webpack' as const,
       projectDir,
       distDir,
       chunks: [],
@@ -216,7 +213,7 @@ describe('the Workflow SDK in a webpack build', () => {
     expect(without).toStrictEqual({});
   });
 
-  it('fails to find what webpack left out as Node.js does, where a package asks for it', async () => {
+  it('lets a package do without what webpack left out and nobody installed', async () => {
     await install('ws', { 'index.js': DOING_WITHOUT });
     await install('left-out', { 'index.js': 'exports.name = "installed";' });
     const source = "exports.found = [require('ws').found, require('left-out').name];";
@@ -230,35 +227,22 @@ describe('the Workflow SDK in a webpack build', () => {
       "module.exports = [require('./app/route.js').found, require('./pages/api/route.js').found];",
     );
     const { code, sinks } = await bundled(entry);
-    const found = [['MODULE_NOT_FOUND', "Cannot find module 'bufferutil'"], 'installed'];
+    const missing = [
+      'MODULE_NOT_FOUND',
+      expect.stringContaining("Cannot find module 'bufferutil'"),
+    ];
+    const found = [missing, 'installed'];
 
     expect(exportsOf(code)).toStrictEqual([found, found]);
-    expect(new Set(sinks.stubs)).toStrictEqual(new Set(['bufferutil']));
+    expect([...sinks.unresolved.keys()]).toStrictEqual(['bufferutil']);
     expect([...sinks.externals]).toStrictEqual([]);
-  });
-
-  it('leaves to the audit what no webpack config left out', async () => {
-    await install('driver', { 'index.js': lazily('not-installed') });
-    const route = await write(
-      '.next/server/app/route.js',
-      `${lazily('cloudflare:not-known')}\nexports.vm = () => [require('node:vm'), require('driver')];\n`,
-    );
-    const chunk = await write('.next/server/chunks/route.js', lazily('bufferutil'));
-    const webpack = await bundled(route);
-    const turbopack = await bundled(chunk, 'turbopack');
-
-    expect(webpack.sinks.externals).toStrictEqual(
-      new Set(['cloudflare:not-known', 'node:vm', 'not-installed']),
-    );
-    expect(turbopack.sinks.externals).toStrictEqual(new Set(['bufferutil']));
-    expect([...webpack.sinks.stubs, ...turbopack.sinks.stubs]).toStrictEqual([]);
   });
 
   it.each(['server/app/api/start/route.js', 'server/chunks/410.js'])(
     'lets the SDK load a World named by the environment, in %s',
     (name) => {
       const distDir = path.join(projectDir, '.next');
-      const audit = (text: string): void => {
+      const audit = (text: string): DependencyWarning[] => {
         const file = path.join(distDir, name);
         const trace = {
           inputs: [],
@@ -267,19 +251,22 @@ describe('the Workflow SDK in a webpack build', () => {
           stubs: [],
           wasmModules: [],
           dynamicLoads: [{ file, line: 1, text, guarded: false }],
-          forbidden: [],
+          forbidden: new Map(),
         };
         const upload = { modules: [], size: { bytes: 0, gzipBytes: 0 } };
         const record = functionDependencies(projectDir, distDir, trace, upload);
-        auditFunction('app', { app: '' }, record);
+        return auditFunction('app', { app: '' }, record);
       };
 
-      expect(() => {
-        audit('import(function(a) {\n\tif (a.startsWith("file://")) return a;');
-      }).not.toThrow();
-      expect(() => {
-        audit('import(a)');
-      }).toThrow('a load the bundler could not follow');
+      expect(audit('import(function(a) {\n\tif (a.startsWith("file://")) return a;')).toStrictEqual(
+        [],
+      );
+      expect(audit('import(a)')).toStrictEqual([
+        {
+          what: 'modules loaded by a name worked out at run time',
+          at: [`.next/${name}:1: import(a)`],
+        },
+      ]);
     },
   );
 

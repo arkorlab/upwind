@@ -6,27 +6,35 @@ in a Node Container instead. Build tooling merely appearing in an output trace d
 that backend. Static files, prerendered responses and current cache generations retain their
 existing edge delivery paths; only work that needs the Function reaches its compute backend.
 
-Classification requires both a retained load and its owned binary. Direct CommonJS `.node`
-loads, default `process.dlopen` calls with a statically known file, and reviewed `bindings` and
-`node-gyp-build` loader shapes are recognized. Unknown dynamic loads are refused before publication,
-by a message that names the module, the line and the call.
-A package name or a `.node` trace alone is insufficient. Unmodified ES-module imports of `.node`
-files are refused because Node.js itself does not support them; use the package's Node-compatible
-entrypoint. No native exports are fabricated.
+A host that runs no Node Containers says so to the adapter, with `functions.nodeContainers: false`
+or with `UPWIND_BUILD_NODE_CONTAINERS=0` in the build's environment. `upwind build` and `upwind
+deploy` do, unless the variable is set already. The build then stops where a route cannot do without
+an addon, and says what to use in place of each package ([Native Node.js
+addons](../packages/adapter/README.md#native-nodejs-addons)). A Function that cannot be placed in a
+Container stops the build in the same way.
 
-Existing precisely guarded Worker-safe JavaScript or WebAssembly fallbacks keep their Worker
-backend. A guarded direct native load does not prove such a fallback and is refused. A retained
-Node worker with owned native child dependencies is also refused: main-graph binary proof does not
-prove the complete child's load closure in this backend's first version. Absolute build-machine
-imports, loader environment overrides and ambiguous binary directories are not portable proof.
-Reviewed `node-gyp-build` also supports package-local standard prebuilds on the default
-Node/Linux x64/glibc host. Tuple and binary selection must have an unambiguous winner under
-the reviewed loader's precedence. Discovery next to the Node executable is unsupported.
-Local build candidates selected by either reviewed loader and prebuild lookup paths must be
-canonical. Symlinks in selected binary filenames or intermediate lookup directories are refused.
-Configured selector overrides remain refused. Applications that change native-loader selector
-environment variables before loading an addon are unsupported; startup checks do not prove
-that application code leaves those variables unchanged.
+Classification requires both a retained load and its owned binary. Direct CommonJS `.node` loads,
+default `process.dlopen` calls with a statically known file, and reviewed `bindings` and
+`node-gyp-build` loader shapes are recognized. An unknown dynamic load anywhere in a Function keeps
+it out of a Container. One that only the Container's own analysis refuses stops the build, and the
+message names its module, its line and the call. A package name or a `.node` trace alone is
+insufficient. Unmodified ES-module imports of `.node` files are refused because Node.js itself does
+not support them; use the package's Node-compatible entrypoint. No native exports are fabricated.
+
+A Function moves for a package that the application loads itself and that fails as it is loaded
+without its addon. A package that catches the failure, and goes on with its JavaScript or
+WebAssembly, keeps its Worker backend, and so does one that only another package brings. A retained
+Node worker with owned native child dependencies keeps its Function out of a Container: main-graph
+binary proof does not prove the complete child's load closure in this backend's first version.
+Absolute build-machine imports, loader environment overrides and ambiguous binary directories are
+not portable proof. Reviewed `node-gyp-build` also supports package-local standard prebuilds on the
+default Node/Linux x64/glibc host. Tuple and binary selection must have an unambiguous winner under
+the reviewed loader's precedence. Discovery next to the Node executable is unsupported. Local build
+candidates selected by either reviewed loader and prebuild lookup paths must be canonical. Symlinks
+in selected binary filenames or intermediate lookup directories are refused. Configured selector
+overrides remain refused. Applications that change native-loader selector environment variables
+before loading an addon are unsupported; startup checks do not prove that application code leaves
+those variables unchanged.
 
 Routes sharing one built module remain together. Pages Router pages and API routes remain together
 because `res.revalidate()` can render another page. Shared middleware, error pages and instrumentation

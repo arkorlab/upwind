@@ -500,7 +500,6 @@ the two checks described under "Which Next.js" below, and recorded per build in
 | `next/dist/compiled/next-server/app-page*.runtime.prod.js`, in the middleware Function                                                                                     | resolved to a module holding the React the runtime vendors for server components, `vendored["react-rsc"].React` — `next/dist/compiled/react*/react.react-server.js`, as the runtime hands it out — and nothing else (`page-runtime-react.ts`)                                                                                                                                                                    | a Node.js middleware reaches the runtime only for that React, through `NextResponse`, the cookies, `connection()` and the tracking of dynamic rendering, and carried and evaluated all 664 KB of it as it loaded. What the middleware's chunks read of the runtime is read off them once the bundle is built: a read of anything more, a require that is not a chunk's external, or a chunk not written as this reads it, and the Function is bundled again with the runtime itself                                                                                                                                                                                                               |
 | `next/dist/compiled/ws`                                                                                                                                                    | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | Next.js requires it only from the `WebSocket` getter it installs where the runtime has none, and the deployment runtime has one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `next/dist/compiled/jsonwebtoken` and `next/dist/compiled/fast-jwt`, in a build with no Pages Router route                                                                 | resolved to a module that throws                                                                                                                                                                                                                                                                                                                                                                                 | it verifies the preview data a Pages Router route signs into a cookie, and is required only inside the `try` that reads the cookie back; with no route to sign any, a failure to load it comes to what a token that does not verify already does. Asked of the build, not of a Function: a cookie one Function sets is sent to all                                                                                                                                                                                                                                                                                                                                                                |
-| a package webpack is told to leave out (`externals`) and that is not installed, such as `ws`'s `bufferutil`, in a `next build --webpack`                                   | resolved to a module that throws as Node.js does, `MODULE_NOT_FOUND`, where the package is asked for (`webpackExternalsPlugin`)                                                                                                                                                                                                                                                                                  |
 | `@opentelemetry/api`, `next/dist/compiled/@opentelemetry/api`                                                                                                              | each resolves to the app's own copy where it installed one, and to Next.js's where it did not (`vendoredOtelPlugin`); for Next.js's, the app's own is looked for from Next.js's package, whoever asks                                                                                                                                                                                                            | Next.js prefers the app's and falls back to its own inside a `try`, which a bundler cannot see: bundling both carried the API twice, and bundling only the app's left an external the Function cannot load. The page runtime's own require of Next.js's copy (16.4) keeps nothing of what it returns. The chunks below ask for Next.js's copy from the build's output, where a strict install that has the API only as Next.js's peer has none to find                                                                                                                                                                                                                                            |
 | the OpenTelemetry API in `.next/server/chunks/**`: the copies Next.js's tracer, compiled into the chunks, requires in its `try` and its `catch`                            | each becomes an external of `next/dist/compiled/@opentelemetry/api`, as Turbopack writes one, where a chunk's table installs it under its id alone and it carries the key the API keeps its state under (`otel-chunks.ts`)                                                                                                                                                                                       | Turbopack compiles the tracer into the chunks of every layer that reaches it and bundles both requires there: each layer held a copy of each beside the one Next.js's server is bundled with, seven of the API in the minimal fixture's app Function. The API keeps its state on a global, so one copy answers as the copies did                                                                                                                                                                                                                                                                                                                                                                  |
 | `next/dist/server/patch-error-inspect.js`                                                                                                                                  | its top-level `require` of `next/dist/compiled/source-map` becomes a read on first use (`lazy-source-map` patch)                                                                                                                                                                                                                                                                                                 | the library maps an error's frames through a source map, and the Function carries none of its maps, yet it was evaluated at every start. Every read of the library has to be of `SourceMapConsumer`, or the build fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -603,26 +602,38 @@ constructor, unless the class is constructed where it is made (an `import()` too
 promise chained from it, is awaited there, or where a `catch` of its own chain hands its rejection
 to a function made there whose body is plain, and what the chain calls past that is plain as well,
 unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under, and what was taken out of the code, each with the file it was in — and the Function's
-modules, with what they weigh together before and after gzip. The audit (`auditFunction`), which
-each of a Function's bundles goes through, fails the build on a `require("vm")` or
-`runInNewContext` that survived in its code — not in its text, so a page may say either — a built-in
-outside the list, a module the bundler could not resolve, or a use of the loader outside Next.js's
-own that the code does not guard; a guarded one fails in the Function into its own `catch`, as it
-does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
-`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. For a module the
-Function would not have, the refusal names whose code asks for it (`external-importers.ts`): the
-file the bundler met it in, or, in a chunk Turbopack wrote, the file or the package its map says
-the asking module was made of. `auditFunctionSize` fails the build on a server bundle over the 64
-MiB limit, so that the build says so rather than the upload, and names the five largest of its
-modules and of the files and packages its code was bundled from. That limit applies to the
-uncompressed bundle. `auditModuleNames` fails it on a Function one
-of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
-`<link>/core/deep` — because workerd also mounts every module of a Worker under `/bundle` as a file
-system, which cannot hold a file that is a directory too, and then answers every read there with an
-internal error, `runtime.json` among them. That is why a package imported whole is carried as
-`<link>/index.mjs` and never as `<link>`, which its own subpaths would make a directory of; one
-imported both whole and by an `index.mjs` of its own would be one module under two names, and fails
-the build as well.
+modules, with what they weigh together before and after gzip.
+
+The audit (`auditFunction`), which each of a Function's bundles goes through, looks for what would
+fail there (`function-findings.ts`): a `require("vm")` or `runInNewContext` that survived in its
+code — not in its text, so a page may say either — a built-in outside the list, a module the bundler
+could not resolve, or a use of the loader outside Next.js's own that the code does not guard; a
+guarded one fails in the Function into its own `catch`, as it does under Node.js with the module not
+installed — which is how `@protobufjs/inquire` loads `protobufjs`'s optional modules, and how
+TypeScript loads a compiler plugin.
+
+It fails the build on what every request would meet: any of these in Next.js's own code, a module
+the bundle imports as it starts and no Function has, a module-loader hook, and a chunk loader that
+resolves paths. Elsewhere they are in a part of a package that the application may never come to:
+jsdom runs a page's scripts with `node:vm`, and knex loads its migrations by name. So the build goes
+on. It records each under `warnings` — the package, what it needs, the files (`at`) or the entries
+that have it, and what to use instead where something is known to do the same — and prints them once
+for the whole build, by package (`build-warnings.ts`). A package Turbopack bundled is in a chunk of
+the build's own, and is named from that chunk's source map (`chunk-sources.ts`). A module asked for by
+its name, as `node:vm` is, is one Turbopack made there, which has no source: whoever asks for it is
+found by its id, in any of the chunks (`external-importers.ts`). A refusal names the files as well, up
+to three of them.
+
+`auditFunctionSize` fails the build on a server bundle over the 64 MiB limit, so that the build says
+so rather than the upload, and names the five largest of its modules and of the files and packages
+its code was bundled from. That limit applies to the uncompressed bundle. `auditModuleNames` fails
+it on a Function one of whose modules is named as another's directory — a linked package imported as
+`<link>/core` and as `<link>/core/deep` — because workerd also mounts every module of a Worker under
+`/bundle` as a file system, which cannot hold a file that is a directory too, and then answers every
+read there with an internal error, `runtime.json` among them. That is why a package imported whole
+is carried as `<link>/index.mjs` and never as `<link>`, which its own subpaths would make a
+directory of; one imported both whole and by an `index.mjs` of its own would be one module under two
+names, and fails the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
 gzipped figure in the record is informational. A server bundle
@@ -712,25 +723,72 @@ parameters are renamed short. A cache module that reads its own functions' param
 
 ### Native Node.js addons
 
-A native package used only by build tooling runs in the Node.js build process; it does not need
-Workers support. A native package retained in a server entry is different: Workers cannot load a
-Node.js `.node` addon through
-[`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275).
-An existing graph-audit refusal also names the server entries whose Next.js traces include native
-addons, when those traces are available. This context is bounded and does not replace the original
-audit error or prove that a traced addon was invoked.
+Workers load no `.node` file
+([`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275)
+throws there), so in a Worker's bundle each addon is a module that throws, with the code Node.js
+gives the error where an addon was never built, `ERR_DLOPEN_FAILED` (`native-stubs.ts`). Most
+packages that have one run all the same: `ws`, `keccak` and `msgpackr` catch the failure and go on
+with their JavaScript, and `knex` loads the driver of the one database it is told to use.
 
-The Function that owns a server entry which loads one is built for a Node.js container instead, which
-its host has to run ([`docs/native-functions.md`](../../docs/native-functions.md)). Its artifact
-carries the whole server output, as `next start` reads it, or, for a few pages of the Pages Router
-alone, the closure the proofs of that document accept. What they refuse does not fail the build:
-`plan.nativeFunctions` in `dependencies.json` records what a Function `carries`, `server` or
-`proved`, and as `unproved` what the proofs refused.
+A package that is nothing without its addon stops the build, where some route would fail for certain
+(`certainFailures` in `native-packages.ts`): the application loads it itself, nothing around the load
+catches the failure, or a `catch` throws it on as those of `kerberos` and `@parcel/watcher` do, and an
+entry that has it renders as a request comes in. The message names the package, the entries and what
+to use instead (`native-remedies.ts`, whose every remedy was run on Workers):
 
-A prerendered response alone does not make its server entry build-only. The Adapter API records
-[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types);
-Draft Mode or a later render can still need that entry. The adapter keeps those runtime contracts
-and the graph audit. It does not remove an entry or substitute native exports to make a build pass.
+```txt
+@stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:
+  - bcrypt (/api/login): `npm install bcrypt@npm:bcryptjs` puts bcryptjs in its place, with the same functions and hashes
+A Node.js server runs them: `upwind build --target=node` builds for one.
+```
+
+Of any other the build warns, as above: a package that another one brings, which may never come to
+load it, and one whose addon is a package for each platform with a `try` around the load of every
+one, as sharp's are. Nothing is said of a package that build tooling alone uses, or of one whose
+entries were all made as the application was built, in Node.js, where the addon loads.
+
+A prerendered response alone does not make an entry one of those. The Adapter API records
+[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types),
+so an entry counts only where every page of it was made for good and it has no Server Action
+(`prerendered-entries.ts`). Where a path the build did not make can still be asked for, the build
+warns. Draft Mode, which renders any page again, is not counted.
+
+A host that runs Node.js Containers takes such a Function on instead, as
+[native Functions](../../docs/native-functions.md) sets out, and that is the default. One that runs
+none says so with `functions.nodeContainers: false`, or with `UPWIND_BUILD_NODE_CONTAINERS=0` in the
+build's environment, which `upwind build` and `upwind deploy` set for themselves.
+
+The artifact of such a Function carries the whole server output, as `next start` reads it, or, for a
+few pages of the Pages Router alone, the closure the proofs of that document accept. What they refuse
+does not fail the build: `plan.nativeFunctions` in `dependencies.json` records what a Function
+`carries`, `server` or `proved`, and as `unproved` what the proofs refused.
+
+## Packages as they are installed
+
+A package the build leaves to the runtime — one in `serverExternalPackages`, or in the list Next.js
+keeps — is bundled from its own files, and so is what Turbopack put in the chunks. Under Node.js such
+a package is a directory: it loads the modules beside it, and reads its other files from there. In a
+Function its modules are one bundle, and three things put the directory back.
+
+- **Its modules know their place** (`package-paths.ts`). `__dirname`, `__filename`, the `url`,
+  `dirname` and `filename` of `import.meta`, and `require.resolve()` of a module beside it, say where
+  the module is in the project, beneath `/bundle`.
+- **Its files are there** (`package-files.ts`): the style sheet jsdom gives a document, the
+  WebAssembly `tiktoken` counts with. Next.js's traces list them, and where it cannot tell which file
+  is read, they list the whole project. So a package's files go up where the Function's code has a
+  path into that package. Code does not travel this way, and neither do programs, native libraries
+  and what a package is published with for people, its README and licence. A package of more than
+  64 MiB is left out; where the Function is over the limit with the rest, the largest are left out
+  until it fits. The build warns of each.
+- **Its loads are followed** (`package-loads.ts`): by a name put together around a fixed path
+  (``require(`../idl/${name}.js`)`` in jsdom), by one kept in a variable (`import(this.workerSrc)`
+  in pdf.js), and through a loader a module makes or has by another name (`createRequire`,
+  `module.require`, `eval('require')`). A load that names a file only the application knows is left as
+  it is, and the audit tells of it.
+
+pdf.js before release 6 makes a `DOMMatrix` to draw with as it is loaded, which Node.js has from the
+native addon of `@napi-rs/canvas`. Reading the text of a PDF needs none, so where there is no
+`DOMMatrix` the statement makes nothing (`pdfjs.ts`).
 
 ## Type declarations a Function carries
 
@@ -934,6 +992,9 @@ and carried as any other `.wasm` is, and the package runs as it was published:
 - **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
   and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
   package decodes the stand-in with the decoder it brought, and gets its own module back.
+- **A `.wasm` file a package reads**, as tiktoken does, goes up as it is with the package's other
+  files (`package-files.ts`), since a route may as well send it to a browser. Its module goes up
+  beside it, compiled, and the runtime knows the file's bytes by their sha256.
 - **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
   workerd allows no I/O outside a request. That one expression decompresses with `node:zlib` instead,
   which is none.
@@ -964,10 +1025,11 @@ from a client of its own instead:
   `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
   request, and `pg` with a `Pool` that is. Neon's driver, which makes its `Pool` on the one of `pg`,
   is handed over with a `Pool` served by the same class.
-- **Only two packages resolve through their `workerd` export:** postgres.js to the build it
-  publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
-  and whose default export is an empty module. Adding the condition for every package would change
-  what everything else resolves to.
+- **Only three packages resolve through a `workerd` export:** postgres.js to the build it publishes
+  for Workers, on `cloudflare:sockets`; `pg-cloudflare`, which `pg` loads on Workers and whose
+  default export is an empty module; and `@libsql/client` to its `./web`, whose default loads the
+  native addon of `libsql`. Adding the condition for every package would change what everything else
+  resolves to.
 - **The Workers polyfills of postgres.js 3 are its own but three** (`postgresPolyfills`): `process`,
   whose `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`,
   …) are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on,
@@ -1073,6 +1135,7 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `mongodb`        | `MongoClient`, which has a topology of its own in each request               | `mongo-clients.ts`   |
 | `ioredis`        | `Redis` and `Cluster`                                                        | `ioredis-clients.ts` |
 | `sequelize-pool` | `Pool`, where Sequelize keeps its connections to any database                | `sequelize-pools.ts` |
+| `tarn`           | `Pool`, where knex keeps its connections to any database                     | `tarn-pools.ts`      |
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
 A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
@@ -1081,7 +1144,7 @@ until Sequelize has the connection it asks for: it learns a server's version fir
 that is in no pool, and keeps the answer for every request.
 
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2`, `nodemailer` and `sequelize` out of the server
-chunks as it does `postgres`; `mongodb` is on Next.js's own list. Two more things are changed as they
+chunks as it does `postgres`; `mongodb` is on Next.js's own list. Three more things are changed as they
 are loaded:
 
 - **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
@@ -1090,6 +1153,13 @@ are loaded:
   timer, which belongs to the request that set it: the queries of other requests went out from there,
   and their transactions waited for them without end. That client is what a schema with
   `runtime = "workerd"` generates.
+- **Bluebird, `es6-promise` and `rsvp` run the callbacks of a promise in the request that is being
+  served.** `ioredis` before release 4, Sequelize 5 and `unzipper` make their promises with the first.
+  Each of the three keeps the callbacks of all its promises in one queue, which a timer emptied. The
+  callbacks of other requests ran in the one that had set the timer, and none ran any more once that one
+  had ended ahead of it. A request has a queue of Bluebird's of its own (`bluebird-queue.ts` in the
+  runtime), and the other two have `process.nextTick` empty theirs, as on Node.js. `modifyConfig` leaves
+  them out of the server chunks as well. `test/promise-packages.test.ts` runs them.
 
 What these packages find different on Workers, the runtime answers:
 
@@ -1420,8 +1490,8 @@ The webhook route the SDK generates stays an application route.
   SDK start out with their modules, as its `setPrecompiledQuickJSModules()` would leave it. A build
   that finds no engine for the workflow Function fails, saying so: no workflow would run there. In
   that Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a
-  module that throws if it ever is; the application's and the middleware's Functions still refuse it
-  at build time.
+  module that throws if it ever is, and says why. The application's Functions have it where the
+  project imports `workflow/runtime`, and the build tells of it as of any package's.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
   both to modules that refuse (`turbopack.resolveAlias`, and `resolve.alias` in webpack's own
@@ -1430,8 +1500,7 @@ The webhook route the SDK generates stays an application route.
 - **The World is the host's.** `createAdapter({ workflowWorldModule })` names a module exporting
   `createWorld()`, which the adapter registers from the instrumentation hook, before any route
   runs, where the SDK looks for its World. A build without one warns: every run would fail where it
-  starts. The SDK's `setWorld()` is no way round it: `workflow/runtime`, which exports it, brings the
-  engines and `node:vm` into the application's Functions, and the build refuses it there.
+  starts, unless the project's own hook calls `setWorld()`.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 

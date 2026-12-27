@@ -4,20 +4,24 @@ import { pathToFileURL } from 'node:url';
 
 import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'rolldown';
 
+import { buildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import { bundled, type BundleTrace } from './dependencies.ts';
+import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
-import { addImporter, type ExternalImporters } from './external-importers.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
+import type { NativeAddonEntryTrace } from './native-addons.ts';
+import { nativeAddons, nativeStandIns, type NativeUse } from './native-packages.ts';
+import { packagesNamed } from './package-files.ts';
+import { packagePathsPlugin, packagePlaces } from './package-paths.ts';
 import { externalsPlugin } from './patches/index.ts';
+import { pdfjsPlugin } from './pdfjs.ts';
 import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
-import { typescriptVfsPlugin } from './vfs-typescript.ts';
 import type { WasmCollector } from './wasm.ts';
 import { pathPlugin } from './working-directory.ts';
 
@@ -179,14 +183,14 @@ async function isLinked(distDir: string, id: string): Promise<boolean> {
  */
 async function modulesOf(
   outDir: string,
-  chunks: readonly OutputChunk[],
+  chunks: readonly { readonly name: string; readonly code: string }[],
 ): Promise<{ name: string; file: string }[]> {
   await mkdir(outDir, { recursive: true });
   return Promise.all(
-    chunks.map(async (chunk, index) => {
+    chunks.map(async ({ name, code }, index) => {
       const file = path.join(outDir, `${String(index)}.mjs`);
-      await writeFile(file, chunk.code);
-      return { name: chunk.fileName, file };
+      await writeFile(file, code);
+      return { name, file };
     }),
   );
 }
@@ -218,9 +222,12 @@ export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
   readonly trace: BundleTrace;
-  readonly importers: ExternalImporters;
+  /** The packages its code has a path into (`package-files.ts`). */
+  readonly named: ReadonlySet<string>;
   /** Whether one of them names a declaration file (`namesDeclaration`). */
   readonly namesDeclarations: boolean;
+  /** The native addons the packages need. */
+  readonly native: NativeUse;
 }
 
 /**
@@ -229,7 +236,6 @@ export interface LinkedExternals {
  */
 export async function bundleLinkedExternals(input: {
   readonly projectDir: string;
-  readonly repoRoot?: string | undefined;
   readonly files: readonly TracedFile[];
   readonly distDir: string;
   readonly workDir: string;
@@ -237,6 +243,8 @@ export async function bundleLinkedExternals(input: {
   readonly ids: Iterable<string>;
   /** Where the WebAssembly the packages carry goes (`embedded-wasm.ts`). */
   readonly wasm: WasmCollector;
+  /** What the entries trace, for the native addons among it. */
+  readonly traces?: readonly NativeAddonEntryTrace[] | undefined;
 }): Promise<LinkedExternals | undefined> {
   const named = new Set(input.ids);
   const linked: string[] = [];
@@ -248,10 +256,11 @@ export async function bundleLinkedExternals(input: {
   if (linked.length === 0) {
     return undefined;
   }
-  const externals = new Set<string>();
-  const importers: ExternalImporters = new Map();
-  const unresolved = new Set<string>();
+  const externals: Importers = new Map();
+  const unresolved: Importers = new Map();
+  const paths = buildPaths(input.projectDir, input.distDir);
   const embedded: EmbeddedWasm[] = [];
+  const addons = nativeAddons(input.traces ?? [], input.projectDir);
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
@@ -260,6 +269,8 @@ export async function bundleLinkedExternals(input: {
     input: Object.fromEntries(entriesOf(linked)),
     platform: 'node',
     plugins: [
+      ...addons.plugins,
+      addons.reading(),
       globalObjectPlugin(),
       // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
@@ -267,14 +278,14 @@ export async function bundleLinkedExternals(input: {
       mcpServerPlugin(),
       // What `got` 12 to 15 loads (`http2-wrapper.ts`).
       http2WrapperPlugin(),
-      typescriptVfsPlugin(input),
       embeddedWasmPlugin((module) => {
         embedded.push(module);
       }),
+      packagePathsPlugin(packagePlaces(paths, input.files)),
+      pdfjsPlugin(),
       pathPlugin(),
       externalsPlugin((specifier, importer) => {
-        externals.add(specifier);
-        addImporter(importers, specifier, importer);
+        noteImporter(externals, specifier, importer);
       }),
       linkedModuleURLsPlugin(),
     ],
@@ -294,7 +305,7 @@ export async function bundleLinkedExternals(input: {
     // no request ever reaches. It is recorded all the same.
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        unresolved.add(log.exporter);
+        noteImporter(unresolved, log.exporter, log.id);
       }
     },
   });
@@ -311,14 +322,26 @@ export async function bundleLinkedExternals(input: {
     sourcemap: false,
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
+  const native = addons.use();
   return {
-    modules: await modulesOf(outDir, chunks),
+    named: packagesNamed(chunks.map((chunk) => chunk.code).join('\n')),
+    native,
+    modules: await modulesOf(
+      outDir,
+      chunks.map(({ fileName, code }) => {
+        return {
+          name: fileName,
+          code: `${code}${nativeStandIns(native, fileName)}`,
+        };
+      }),
+    ),
     trace: {
       inputs: chunks.flatMap((chunk) =>
         Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
       ),
-      externals: [...externals],
-      unresolved: [...unresolved],
+      externals: [...externals.keys()],
+      unresolved: [...unresolved.keys()],
+      importers: new Map([externals, unresolved].flatMap((asked) => [...asked])),
       patches: [],
       stubs: [],
       wasmModules: [],
@@ -326,7 +349,6 @@ export async function bundleLinkedExternals(input: {
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
-    importers,
     namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
   };
 }

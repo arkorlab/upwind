@@ -4,6 +4,7 @@ import type { AdapterOutput } from 'next';
 import { type FunctionsContext, patchFor, runtimeManifestJson } from './app-functions.ts';
 import { type BuildContext, collectEntrypoints, RSC_SUFFIX } from './collect.ts';
 import { buildFunction, type BuiltFunction } from './function.ts';
+import { instrumentationEntryTraces } from './native-addon-entries.ts';
 import { workflowQuickjsModulesPatch } from './patches/workflow-quickjs.ts';
 import { carriesMaps } from './source-maps.ts';
 import type { FilesRead } from './stray-declarations.ts';
@@ -100,7 +101,7 @@ export function warnOfNoWorld(build: WorkflowBuild, worldModule: string | undefi
     return;
   }
   console.warn(
-    `@stayingupwind/adapter: this build uses the Workflow SDK (${build.sdk ?? 'workflow'}), and the host named no World for it (\`workflowWorldModule\`). Every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.`,
+    `@stayingupwind/adapter: this build uses the Workflow SDK (${build.sdk ?? 'workflow'}), and the host named no World for it (\`workflowWorldModule\`). Unless the project's own instrumentation hook calls \`setWorld()\`, every run fails where it starts: the SDK's own Worlds keep their state on a file system or reach Vercel, and a Function has neither.`,
   );
 }
 
@@ -213,6 +214,10 @@ export async function buildWorkflowFunction(
     outDir: context.outDir,
     patch: { ...patch, workflowEngine: engine },
     entries: entry.modules,
+    entryTraces: [
+      ...entry.routes,
+      ...(await instrumentationEntryTraces(context.hook, ctx.distDir)),
+    ],
     edgeEntries: [],
     wasm: wasm.collector,
     manifests: context.manifests,

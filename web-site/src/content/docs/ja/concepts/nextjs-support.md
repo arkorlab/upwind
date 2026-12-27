@@ -37,6 +37,7 @@ sidebar: Next.js の対応状況
 | MySQL、MongoDB、Redis（`mysql2`、`mariadb`、`mongodb`、Mongoose、`redis`、`ioredis`、各種 ORM） | :badge[次のリリース]{tone="next"} モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/external-databases#what-works)）                                               |
 | メール（`nodemailer`）                                                                          | :badge[次のリリース]{tone="next"} プールを使う場合も含め、ポート 465 と 587 で送信できる。0.9.0 では `nodemailer` 9 とポート 465 を使用                                                               |
 | ほかのサービスのクライアント（Stripe、OpenAI、Google、AWS、`axios`）                            | :badge[次のリリース]{tone="next"} そのまま動きます。[`node:http` で送ったリクエスト](/docs/develop/runtimes#what-the-runtime-provides)に、Node.js と同じ応答が返ります                                |
+| npm パッケージ（PDF、Office、メール、HTML、Markdown、AI など）                                  | ほとんどがインストールしたまま動きます。確認したパッケージと、ネイティブアドオンの代わりに使うものは[npm パッケージ](/docs/develop/npm-packages)を参照                                                |
 | MCP のルートハンドラー（`@next/mcp`）                                                           | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                                                      |
 | Webpack ビルド（実験的）                                                                        | [バンドラー](#bundlers)を参照                                                                                                                                                                         |
 
@@ -129,7 +130,7 @@ webpack のサーバー用 `output.chunkFilename` をカスタマイズする場
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように失敗します。:badge[次のリリース]{tone="next"} 0.9.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
+webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように例外を投げます。:badge[次のリリース]{tone="next"} 0.10.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
 
 webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
 
