@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { type Plugin, RolldownMagicString } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
-import { CHANGED_FILES, changeOf } from './driver-changes.ts';
+import { CHANGED_FILES, changeOf, SSH2_ADDON_LOADS } from './driver-changes.ts';
 
 /**
  * The database drivers whose module-scope clients a Function serves one per request
@@ -15,22 +15,25 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  *   `mongoose` already are by Next.js's own list, so that the bundler sees the package being
  *   imported: each chunk then names it to the runtime, and the Function bundles it
  *   (`linked-externals.ts`). So is `@redis/client`, which `redis` is made on and other packages
- *   (`@keyv/redis`) import themselves; and `sequelize`, whose pool is a package of its own that it
- *   would take into the chunks with it (`sequelize-pool`).
+ *   (`@keyv/redis`) import themselves; `sequelize`, whose pool is a package of its own that it would
+ *   take into the chunks with it (`sequelize-pool`); and what else is changed by `driver-changes.ts`.
  * - Where the Function's bundler resolves `postgres` (postgres.js), `pg`, `@neondatabase/serverless`
  *   or `@redis/client` to its entry, it resolves a module of its own instead, which hands the
  *   application the driver with its clients served per request. Of the others, the file that has the
  *   class of a pool or a client is changed as it is loaded (`driver-changes.ts`), since the rest of
  *   the package takes the class from it, and so do the packages on top: Drizzle, Kysely, TypeORM,
- *   Sequelize, Mongoose, BullMQ, `@vercel/postgres`.
+ *   Sequelize, knex, Mongoose, BullMQ, `@vercel/postgres`.
  * - postgres.js is the build it publishes for Workers (its `workerd` export, on
  *   `cloudflare:sockets`), the one Cloudflare documents for postgres.js on Workers; and the
  *   `pg-cloudflare` that `pg` loads on Workers is its `workerd` export too, where the default one
- *   is an empty module and `pg` would fail to make a socket. Only these: the `workerd` condition
- *   for every package would change what everything else resolves to.
- * - That build's polyfills in release 3 are its own but for `process`, `net` and `tls`, which the
- *   runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables from, and a
- *   socket that goes on without TLS where the server declines it and the client prefers it.
+ *   is an empty module and `pg` would fail to make a socket. Turso's client is the one it publishes
+ *   for the web, as its `workerd` export is: the one for Node.js loads a native addon as it starts,
+ *   for a database in a file, whichever database it is then given. Only these: the `workerd`
+ *   condition for every package would change what everything else resolves to.
+ * - The polyfills of that build of postgres.js 3 are its own but for `process`, `net` and `tls`,
+ *   which the runtime gives it (`postgresPolyfills`): the environment it reads libpq's variables
+ *   from, and a socket that goes on without TLS where the server declines it and the client prefers
+ *   it.
  *
  * Only for the Cloudflare target, and only in the Function's bundle: `next build` prerenders on
  * Node.js with the drivers as they are, and a Node.js server keeps its connections across requests.
@@ -43,6 +46,7 @@ import { CHANGED_FILES, changeOf } from './driver-changes.ts';
  */
 const DRIVER_SPECIFIERS = [
   /^(?:@neondatabase\/serverless|@redis\/client|mariadb|pg|pg-cloudflare|postgres)(?:-[0-9a-f]{16})?$/u,
+  /^@libsql\/client(?:-[0-9a-f]{16})?(?:\/node)?$/u,
   /^mariadb(?:-[0-9a-f]{16})?\/callback$/u,
   /^\.\.\/(?:lib\/index|polyfills)\.js$/u,
 ];
@@ -201,6 +205,16 @@ function postgresEntry(
   return scopedId({ driver: major === '3' ? POSTGRES : POSTGRES_WITH_TYPES, kind, file });
 }
 
+/** A package's build for Workers: what its export `subpath` gives them. */
+function workersBuild(
+  { directory, exports }: OwningPackage,
+  kind: ImportKind,
+  subpath: string,
+): string | null {
+  const target = workerdTarget(exports, kind, subpath);
+  return target === undefined ? null : path.join(directory, target);
+}
+
 /** What the Function resolves `source` to, where that is not the file `resolved` it is asked by. */
 function driverEntry(
   source: string,
@@ -209,6 +223,9 @@ function driverEntry(
   kind: ImportKind,
 ): string | null {
   switch (owner.name) {
+    case '@libsql/client': {
+      return workersBuild(owner, kind, './web');
+    }
     case '@neondatabase/serverless': {
       return source.startsWith('.') ? null : scopedId({ driver: 'neon', kind, file: resolved });
     }
@@ -231,8 +248,7 @@ function driverEntry(
         : null;
     }
     case 'pg-cloudflare': {
-      const target = workerdTarget(owner.exports, kind);
-      return target === undefined ? null : path.join(owner.directory, target);
+      return workersBuild(owner, kind, '.');
     }
     case POSTGRES: {
       return postgresEntry(owner, resolved, kind);
@@ -243,13 +259,39 @@ function driverEntry(
   }
 }
 
+/** The runtime's module with what the packages are served by. */
+function scopeModule(): string {
+  return fileURLToPath(import.meta.resolve('@stayingupwind/runtime/database-pools'));
+}
+
+/** Changes the files of packages that `files` names, as `driver-changes.ts` has each. */
+function changing(
+  files: readonly RegExp[],
+  packages: Map<string, OwningPackage | undefined>,
+): Pick<Plugin, 'transform'> {
+  const scope = jsLiteral(scopeModule());
+  return {
+    transform: {
+      filter: { id: [...files] },
+      async handler(code, id) {
+        const owner = await owningPackage(id, packages);
+        if (owner === undefined) return null;
+        const file = path.relative(owner.directory, id).split(path.sep).join('/');
+        const change = changeOf(owner.name, file);
+        if (change === undefined) return null;
+        return { code: change(new RolldownMagicString(code), scope) };
+      },
+    },
+  };
+}
+
 /**
  * Resolve the drivers as this module describes, in an app Function's bundle and in the bundle of
  * the ES modules its chunks link (`linked-externals.ts`), so that either way a chunk asks for one —
  * a `require` or an `import()`, by name or by Turbopack's link — it gets the same module.
  */
 export function databasePoolsPlugin(): Plugin {
-  const scope = fileURLToPath(import.meta.resolve('@stayingupwind/runtime/database-pools'));
+  const scope = scopeModule();
   const packages = new Map<string, OwningPackage | undefined>();
   return {
     name: 'upwind-database-pools',
@@ -269,17 +311,7 @@ export function databasePoolsPlugin(): Plugin {
         return driverEntry(source, owner, resolved.id, kind);
       },
     },
-    transform: {
-      filter: { id: [...CHANGED_FILES] },
-      async handler(code, id) {
-        const owner = await owningPackage(id, packages);
-        if (owner === undefined) return null;
-        const file = path.relative(owner.directory, id).split(path.sep).join('/');
-        const change = changeOf(owner.name, file);
-        if (change === undefined) return null;
-        return { code: change(new RolldownMagicString(code), jsLiteral(scope)) };
-      },
-    },
+    ...changing(CHANGED_FILES, packages),
     load: {
       filter: { id: /^\0upwind-database-pool:/u },
       handler(id) {
@@ -288,6 +320,15 @@ export function databasePoolsPlugin(): Plugin {
       },
     },
   };
+}
+
+/**
+ * ssh2 without its addons, for the analysis that says which addons a Node Container has to have
+ * (`node-proof.ts`). That one is only read: the Container carries ssh2 as it is published, and each
+ * addon the install compiled, which ssh2 loads there.
+ */
+export function ssh2AddonsPlugin(): Plugin {
+  return { name: 'upwind-ssh2-addons', ...changing([SSH2_ADDON_LOADS], new Map()) };
 }
 
 /** The part of the config this module touches, as Next.js declares it. */
@@ -299,6 +340,8 @@ export interface ExternalPackagesConfig {
 /** What Next.js's own list does not leave out of the server chunks. */
 const EXTERNALIZED = [
   '@neondatabase/serverless',
+  'bluebird',
+  'es6-promise',
   'ioredis',
   'mariadb',
   'mysql2',
@@ -306,32 +349,24 @@ const EXTERNALIZED = [
   'postgres',
   'redis',
   '@redis/client',
+  'rsvp',
   'sequelize',
+  'ssh2',
   'undici',
 ];
-
-/**
- * Leave packages out of the server chunks, for the Function's bundler to resolve itself. Not where
- * the project lists one already, nor where it transpiles one: Next.js refuses a package listed both
- * ways, and a transpiled package is bundled into the chunks whatever is said here.
- */
-export function externalizePackages(
-  config: ExternalPackagesConfig,
-  packages: readonly string[],
-): void {
-  const own = config.serverExternalPackages ?? [];
-  const added = packages.filter(
-    (name) => !own.includes(name) && config.transpilePackages?.includes(name) !== true,
-  );
-  if (added.length > 0) config.serverExternalPackages = [...own, ...added];
-}
 
 /**
  * Leave the drivers out of the server chunks, for the Function's bundler to resolve as above:
  * whatever release the project directory resolves, if any, since a workspace package's own copy
  * is linked under a name of its own (`postgres-<hash>`) and resolved as each copy it is
- * (`postgresEntry`), and a project that imports none links none.
+ * (`postgresEntry`), and a project that imports none links none. Not where the project transpiles
+ * one: Next.js refuses a package listed both ways, and a transpiled package is bundled into the
+ * chunks whatever is said here.
  */
 export function externalizeDatabaseDrivers(config: ExternalPackagesConfig): void {
-  externalizePackages(config, EXTERNALIZED);
+  const own = config.serverExternalPackages ?? [];
+  const drivers = EXTERNALIZED.filter(
+    (name) => !own.includes(name) && config.transpilePackages?.includes(name) !== true,
+  );
+  if (drivers.length > 0) config.serverExternalPackages = [...own, ...drivers];
 }

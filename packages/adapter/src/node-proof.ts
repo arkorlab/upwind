@@ -7,6 +7,7 @@ import { rolldown, type OutputChunk, type Plugin } from 'rolldown';
 
 import { appEntrySource } from './app-entry.ts';
 import { jsLiteral } from './codegen.ts';
+import { ssh2AddonsPlugin } from './database-pools.ts';
 import {
   AuditError,
   auditNodeFunction,
@@ -79,7 +80,6 @@ import {
 export { assertNodeProofFiles } from './node-original-load-mode-archive.ts';
 export { isNodeProofCompilerModule } from './node-bundle-closure.ts';
 import type { AppliedPatch } from './patches/rolldown.ts';
-import { ssh2AddonsPlugin } from './ssh2.ts';
 
 const BYTES_PER_MEBIBYTE = 1_048_576;
 const MAX_SOURCE_MEBIBYTES = 128;
@@ -322,7 +322,7 @@ async function originalNodeGraph(input: NodeProofInput) {
     exports: new Map(),
   };
   const hostLoaders = originalHostLoadersPlugin(graph.sources);
-  const analyses = [hostLoaders.plugin, ssh2AddonsPlugin(), native.plugin];
+  const analyses = [ssh2AddonsPlugin(), hostLoaders.plugin, native.plugin];
   await using bundle = await rolldown({
     cwd: input.projectDir,
     input: entryFile,

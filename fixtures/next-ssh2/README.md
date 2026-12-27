@@ -2,8 +2,8 @@
 
 A Route Handler that runs a command over SSH with [`ssh2`](https://github.com/mscdex/ssh2), which
 has two native addons and goes on without them: `sshcrypto.node`, which its install script compiles,
-and `cpu-features`, an optional dependency. A Worker loads neither, and
-`packages/adapter/src/ssh2.ts` is what builds the Function without them.
+and `cpu-features`, an optional dependency. A Worker loads neither, and the adapter builds the
+Function without them (`packages/adapter/src/driver-changes.ts`).
 
 `tools/next-matrix` starts ssh2's own server on this machine and has the built Function connect to
 it from Miniflare. It builds the application twice, once for each way an install leaves it:

@@ -4,7 +4,6 @@ import type { Plugin } from 'rolldown';
 
 import {
   type ExternalPackagesConfig,
-  externalizePackages,
   type ImportKind,
   type OwningPackage,
   owningPackage,
@@ -67,7 +66,13 @@ export function mcpServerPlugin(): Plugin {
   };
 }
 
-/** Leave the MCP server out of the server chunks, for the Function's bundler to resolve as above. */
+/**
+ * Leave the MCP server out of the server chunks, for the Function's bundler to resolve as above. Not
+ * where the project lists it already, nor where it transpiles it: Next.js refuses a package listed
+ * both ways, and a transpiled package is bundled into the chunks whatever is said here.
+ */
 export function externalizeMcpServer(config: ExternalPackagesConfig): void {
-  externalizePackages(config, [MCP_SERVER]);
+  const own = config.serverExternalPackages ?? [];
+  if (own.includes(MCP_SERVER) || config.transpilePackages?.includes(MCP_SERVER) === true) return;
+  config.serverExternalPackages = [...own, MCP_SERVER];
 }

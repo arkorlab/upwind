@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import type { Node } from '@oxc-project/types';
 
 /** A node on the way down: the visit it is under, by which field, and the statement it is in. */
@@ -48,7 +50,7 @@ export interface DynamicLoad {
   readonly file: string;
   /**
    * The line of the use in the module as Rolldown rendered it into the chunk — its statements
-   * as Rolldown printed them, which is not the file's own layout.
+   * as Rolldown printed them, which is not the file's own layout (`lineInFile`).
    */
   readonly line: number;
   /** The call, or the assignment or statement that keeps the loader. */
@@ -77,4 +79,18 @@ export function describeDynamicLoad(
     text: code.slice(start, Math.min(use.text.end, start + DYNAMIC_LOAD_TEXT)),
     guarded: use.guarded,
   };
+}
+
+/** The line of a use in its own file, or in the module as rendered where the file has it otherwise. */
+export function lineInFile({ file, line, text }: DynamicLoad): number {
+  let code: string;
+  try {
+    code = readFileSync(file, 'utf8');
+  } catch {
+    // A module a plugin wrote.
+    return line;
+  }
+  const at = code.indexOf(text);
+  const once = at !== -1 && !code.includes(text, at + 1);
+  return once ? code.slice(0, at).split('\n').length : line;
 }

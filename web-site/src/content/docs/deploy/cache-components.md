@@ -128,7 +128,7 @@ Serve and check a build locally, in the runtime Workers use.
 Try it on a copy of your app first, without changing a file.
 :::
 
-:::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
+:::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
 The same checks on Cache Components, with each tool.
 :::
 ::::

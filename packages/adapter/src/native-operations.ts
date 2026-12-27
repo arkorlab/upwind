@@ -10,6 +10,7 @@ import { nativeLoaderBinary, UnreviewedNativeLoaderError } from './native-loader
 import type { NativeLoad } from './native-loads.ts';
 import { ownedBinary } from './native-ownership.ts';
 import { mayUseProcessLoader, processDlopen } from './native-process.ts';
+import { loadFailure, unloadable } from './native-stubs.ts';
 
 type Call = Extract<Node, { type: 'CallExpression' }>;
 const DLOPEN_ARGUMENTS = 2;
@@ -34,12 +35,13 @@ function directNative(call: Call, context: NativeOperationContext): Candidate | 
   const specifier = required(call);
   if (specifier?.endsWith('.node') !== true) return undefined;
   if (!globalRequire(call, context)) return undefined;
+  const guarded = context.guards.has(call.start);
+  // In a Worker the file is bundled as a module that throws, into the guard (`native-stubs.ts`).
+  if (guarded && !context.nodeTarget) return undefined;
   if (path.isAbsolute(specifier))
     throw new AuditError('Absolute native imports are not relocatable');
-  if (context.guards.has(call.start))
-    throw new AuditError(
-      `A guarded native load has no proved Worker-safe representation: require(${JSON.stringify(specifier)}) in ${context.importer}`,
-    );
+  if (guarded)
+    throw new AuditError('A guarded native load has no proved Worker-safe representation');
   return { kind: 'direct', binary: createRequire(context.importer).resolve(specifier) };
 }
 
@@ -97,12 +99,16 @@ function namesNativeFile(value: string | undefined): boolean {
   return value?.endsWith('.node') === true;
 }
 
+/** Whether `call` asks one of the loaders for an addon: `require('node-gyp-build')(__dirname)`. */
+function callsNativeLoader(call: Call): boolean {
+  return call.callee.type === 'CallExpression' && isNativeLoader(required(call.callee));
+}
+
 function namesNativeOperation(node: Node): boolean {
   if (node.type === 'ImportDeclaration') return namesNativeFile(stringOf(node.source));
   if (node.type === 'ImportExpression') return namesNativeFile(stringOf(node.source));
   if (node.type !== 'CallExpression') return false;
-  if (namesNativeFile(required(node))) return true;
-  return node.callee.type === 'CallExpression' && isNativeLoader(required(node.callee));
+  return namesNativeFile(required(node)) || callsNativeLoader(node);
 }
 
 /** A module needs bindings if it names an operation or introduces a possible process loader. */
@@ -217,6 +223,9 @@ async function operationSource(
     return `Promise.resolve(${context.mark(await importNative(specifier, context))})`;
   }
   if (node.type !== 'CallExpression') return undefined;
+  // A Worker's loader finds no addon, which is what the package has the `try` around it for.
+  if (!context.nodeTarget && context.guards.has(node.start) && callsNativeLoader(node))
+    return unloadable(loadFailure('native Node.js addons'));
   const load = await callNative(node, context);
   return load === undefined ? undefined : context.mark(load);
 }
@@ -231,7 +240,8 @@ export async function nativeOperationEdit(
     const text = await operationSource(node, context, local);
     return text === undefined ? undefined : { start: node.start, end: node.end, text };
   } catch (error) {
-    if (error instanceof UnreviewedNativeLoaderError) return undefined;
+    // A Node.js bundle has the loader as any package. A Worker's would not find the addon either way.
+    if (error instanceof UnreviewedNativeLoaderError && context.nodeTarget) return undefined;
     if (!(error instanceof Error)) throw error;
     const text = context.mark(error) + (node.type === 'ImportDeclaration' ? ';' : '');
     return { start: node.start, end: node.end, text };

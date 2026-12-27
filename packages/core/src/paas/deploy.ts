@@ -17,6 +17,12 @@ export const UPWIND_CACHE_HOST_MODULE_ENV = 'UPWIND_CACHE_HOST_MODULE';
 /** The CLI sets this to `1` when the deployment target can route to split Workers. */
 export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
 
+/**
+ * The CLI sets this to `0`: what it deploys to runs no Function in a Node Container, so a build
+ * whose routes load a native Node.js addon stops, and says what to use instead.
+ */
+export const UPWIND_BUILD_NODE_CONTAINERS_ENV = 'UPWIND_BUILD_NODE_CONTAINERS';
+
 /** Which outputs the build leaves out of its Functions, beside a cache host named above. */
 export const UPWIND_UNSHIPPED_OUTPUTS_ENV = 'UPWIND_UNSHIPPED_OUTPUTS';
 

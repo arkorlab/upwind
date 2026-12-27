@@ -24,6 +24,11 @@ const KNOWN = [
     'it loads a native Node.js addon, which no Worker does',
   ],
   [
+    'an addon the build knew of',
+    "Error: Workers cannot load sqlite3's native addon, node_sqlite3.node. D1 is SQLite on Workers",
+    'it loads a native Node.js addon, which no Worker does',
+  ],
+  [
     'code made out of strings',
     'EvalError: Code generation from strings disallowed for this context',
     'it makes code out of strings, which no Worker does',

@@ -7,7 +7,7 @@ import { type InputOptions, type OutputChunk, type Plugin, rolldown } from 'roll
 import { buildPaths, type BuildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
-import { bundled, type BundleTrace } from './dependencies.ts';
+import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import { EDGE_LOADER_GLOBALS } from './edge-loaders.ts';
@@ -219,13 +219,13 @@ function instrumentationLoader(input: EdgeInstrumentation): string[] {
 /**
  * How the edge bundle is built. The Turbopack output it carries is self-contained — every
  * dependency is already inlined for the edge target — so the only plugin is the one that reports
- * what is left to the Function's own resolver, for the audit to refuse. Whatever Rolldown cannot
- * resolve is reported the same way, as in `appBundleOptions`.
+ * what is left to the Function's own resolver, for the audit to judge. Whatever Rolldown cannot
+ * resolve is reported the same way.
  */
 export function edgeBundleOptions(
   projectDir: string,
   entryFile: string,
-  onExternal: (specifier: string) => void,
+  onExternal: (specifier: string, importer: string | undefined) => void,
   /** Compose the maps the build wrote into this bundle's; `kept`, the ones a hook took away. */
   settings: {
     readonly sourceMaps?: { readonly kept?: KeptMaps | undefined } | undefined;
@@ -249,9 +249,9 @@ export function edgeBundleOptions(
       },
       // Neutral platform does not externalize built-ins itself. Preserve both spellings and
       // their audit records, leaving resolution to the Function rather than bundling a shim.
-      external(specifier: string) {
+      external(specifier: string, importer: string | undefined) {
         if (!isBuiltin(specifier)) return false;
-        onExternal(specifier);
+        onExternal(specifier, importer);
         return true;
       },
     }),
@@ -280,7 +280,7 @@ export function edgeBundleOptions(
     },
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        onExternal(log.exporter);
+        onExternal(log.exporter, log.id);
       }
     },
   };
@@ -349,22 +349,29 @@ export async function bundleEdge(
       wrapper: input.wrapper,
     }),
   );
-  const externals = new Set<string>();
+  const externals: Importers = new Map();
   const embedded: EmbeddedWasm[] = [];
   await using bundle = await rolldown(
-    edgeBundleOptions(input.projectDir, entryFile, (specifier) => externals.add(specifier), {
-      ...(input.wasm !== undefined && {
-        embeddedWasm: embeddedWasmPlugin((module) => {
-          embedded.push(module);
+    edgeBundleOptions(
+      input.projectDir,
+      entryFile,
+      (specifier, importer) => {
+        noteImporter(externals, specifier, importer);
+      },
+      {
+        ...(input.wasm !== undefined && {
+          embeddedWasm: embeddedWasmPlugin((module) => {
+            embedded.push(module);
+          }),
         }),
-      }),
-      sourceMaps: input.sourceMaps === true ? { kept: input.keptMaps } : undefined,
-      hostInstrumentation: input.instrumentation !== undefined,
-      chunks: [
-        ...input.entries.flatMap((entry) => entry.files),
-        ...(input.instrumentation?.files ?? []),
-      ],
-    }),
+        sourceMaps: input.sourceMaps === true ? { kept: input.keptMaps } : undefined,
+        hostInstrumentation: input.instrumentation !== undefined,
+        chunks: [
+          ...input.entries.flatMap((entry) => entry.files),
+          ...(input.instrumentation?.files ?? []),
+        ],
+      },
+    ),
   );
   const { output } = await bundle.write({
     format: 'cjs',
@@ -392,7 +399,9 @@ export async function bundleEdge(
     outFile,
     trace: {
       inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
-      externals: [...externals],
+      externals: [...externals.keys()],
+      atStart: chunk.imports,
+      importers: externals,
       patches: [],
       stubs: [],
       // Nothing here resolves a `.wasm`: Turbopack inlined every dependency of an edge

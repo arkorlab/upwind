@@ -128,7 +128,7 @@ export async function buildServerNodeFunction(
         stubs: [],
         wasmModules: [],
         dynamicLoads: [],
-        forbidden: [],
+        forbidden: new Map(),
       },
       { modules: [], size: { bytes, gzipBytes: archive.byteLength } },
     ),
