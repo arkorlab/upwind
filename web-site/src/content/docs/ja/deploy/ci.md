@@ -14,7 +14,7 @@ Upwind アプリの CI パイプラインは、どこにデプロイする場合
 
 ## CI でビルドする
 
-ビルドにアカウントも認証情報も要りません。次のワークフローはプッシュのたびにビルドし、後続のジョブや別のシステムからデプロイできるように `.arkor/` を保存します。
+ビルドにアカウントも認証情報も要りません。次のワークフローは、プッシュとプルリクエストのたびに、アプリをビルドできるか確認します。デプロイはしません。
 
 ```yaml title=".github/workflows/build.yaml"
 name: Build
@@ -51,21 +51,12 @@ jobs:
           key: next-${{ runner.os }}-${{ github.sha }}
           restore-keys: next-${{ runner.os }}-
       - run: pnpm build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arkor
-          path: .arkor
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
 ```
 
 - **アクションはすべてコミット SHA の全文で固定**し、行末のコメントにリリース番号を記載します。`v7` などのタグは、アクションの公開者やそのアカウントを乗っ取った人が別のコードに付け替えられます。コミットならその心配はありません。例では Upwind 自体のワークフローと同じコミットを使っています。Dependabot（`package-ecosystem: github-actions`）か Renovate で更新候補を受け取り、変更内容を確認してから取り込んでください。
 - **`cache: pnpm`** で、実行をまたいで pnpm のストアをキャッシュします。`actions/setup-node` が pnpm を見つけられるように、先に `pnpm/action-setup` を実行します。
-- **`actions/cache`** で前回のビルドがコンパイルした結果を復元し、変わったものだけをコンパイルします。このジョブのように、秘密の値を渡していないジョブだけで使ってください。`.next/cache` 全体ではなく、この 3 つのパスを指定します。全体には、`fetch` が以前に受け取った応答も入っています。詳しくは[ビルドにかかる時間とメモリ](/docs/develop/build-performance#keep-it-between-ci-runs)を参照してください。
+- **`actions/cache`** で前回のビルドがコンパイルした結果を復元し、変わったものだけをコンパイルして、今回の結果を保存します。保存するのは、このジョブのように、秘密の値を渡さず、ビルドした結果をデプロイしないジョブだけにしてください。マージ先のブランチのビルドが保存したキャッシュは、フォークからのものも含めて、プルリクエストから読めます。`.next/cache` 全体ではなく、この 3 つのパスを指定します。全体には、`fetch` が以前に受け取った応答も入っています。詳しくは[ビルドにかかる時間とメモリ](/docs/develop/build-performance#keep-it-between-ci-runs)を参照してください。
 - **`NEXT_TELEMETRY_DISABLED`** で無効になるのは Next.js のテレメトリーだけです。`upwind` も独自の[匿名の利用状況データ](/docs/reference/cli#upwind-telemetry)を CI でも送ります。無効にするには、並べて `UPWIND_TELEMETRY_DISABLED: '1'` を設定してください。
-- **`include-hidden-files: true`** が必要です。`.arkor` はドットで始まり、`actions/upload-artifact` は既定で隠しファイルを除外します。blob が欠けたバンドルは配信できません。
-- **ホストに `.next/` と `node_modules/` は不要です**。`.arkor/` に、バンドル済みの Function と、そこから配信するすべてのファイルが入っています。
 
 npm、Yarn、Bun の場合は `pnpm/action-setup` を外し、`cache` を `npm` か `yarn` に設定します（Bun では代わりに `oven-sh/setup-bun` を同じようにコミットで固定して使います）。インストールとビルドのコマンドはそれぞれ `npm ci && npm run build`、`yarn install --immutable && yarn build`、`bun install --frozen-lockfile && bun run build` に置き換えます。
 
@@ -178,6 +169,8 @@ jobs:
 各設定には次の理由があります。
 
 - **`upwind deploy --build-only`** を使います。`upwind build` との違いは、最初にデプロイ ID を決め、すべての Function にランタイムキャッシュのホストを組み込み、ページのプリレンダリング中は開発用ストレージを公開せず、`.arkor/upwind-deploy.json` を書き出すことです。これ以外のビルドでは `--prebuilt` が次のエラーを返します。``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first — `upwind build` leaves a build for `upwind preview`, which a deploy does not take``
+- **このビルドのキャッシュは保存しません**。デプロイするビルドなので、残したキャッシュに、Draft Mode や Server Actions の鍵が入ることがあるためです。変わったものだけをコンパイルするには、[上の確認用ワークフロー](#build-in-ci)が保存した結果を復元します。ビルドの前に `actions/cache/restore` を追加し、`path`、`key`、`restore-keys` を同じにしてください。詳しくは[ビルドにかかる時間とメモリ](/docs/develop/build-performance#who-may-read-and-write-it)を参照してください。
+- **`include-hidden-files: true`** が必要です。`.arkor` はドットで始まり、`actions/upload-artifact` は既定で隠しファイルを除外します。blob が欠けたバンドルは配信できません。
 - **deploy ジョブでもインストールします**。`--prebuilt` はプロジェクトの `@stayingupwind/adapter` を介して `upwind.config.ts` を読むため、チェックアウトと `node_modules` が必要です。ビルドは行いません。`--ignore-scripts` はインストールスクリプトを止めますが、前述のとおり設定ファイルはこのジョブで実行します。
 - **シークレットはデプロイのステップにだけ渡します**。`deploy.secrets` で指定した名前の値をデプロイ時の環境から読み、デプロイする Function と一緒にアップロードします。このステップの `env` に各項目を設定します。実行計画には名前だけが表示され、値は表示されません。
 - **`--message`** でデプロイに最長 200 文字のラベルを付けます。`upwind deployments` で確認できます。コミットメッセージをスクリプトに埋め込まず、`GITHUB_SHA` でコミットを渡せば、信頼できないテキストがシェルに渡りません。
@@ -296,7 +289,34 @@ jobs:
 
 ## 別のホストにデプロイする
 
-`upwind deploy` を使わず `.arkor/` を受け取るホストにデプロイする場合は、上記のビルド専用ワークフローに、ホストに成果物をアップロードするステップを追加します。ホスト側でリポジトリーを直接ビルドしても構いません。[その他のホスト](/docs/deploy/other-hosts) を参照してください。この場合は `build` スクリプト（`upwind build`）でビルドします。`upwind deploy --build-only` は `upwind deploy --prebuilt` に渡すためのコマンドです。
+`upwind deploy` を使わず `.arkor/` を受け取るホストにデプロイする方法は 2 つあります。ホスト側でリポジトリーを直接ビルドするか、CI でビルドしてディレクトリーを渡します。[その他のホスト](/docs/deploy/other-hosts) を参照してください。
+
+CI でビルドする場合は、[CI でビルドする](#build-in-ci)と同じ形のワークフローをもう 1 つ追加します。デプロイするブランチだけで実行し、インストールの後を次のステップにしてください。
+
+```yaml title=".github/workflows/deploy.yaml（インストールの後のステップ）"
+# 確認用のワークフローが保存した結果を復元する。デプロイするビルドなので、保存はしない
+- uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: |
+      .next/cache/turbopack
+      .next/cache/upwind
+      .next/cache/.tsbuildinfo
+    key: next-${{ runner.os }}-${{ github.sha }}
+    restore-keys: next-${{ runner.os }}-
+- run: pnpm build
+- uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  with:
+    name: arkor
+    path: .arkor
+    include-hidden-files: true
+    if-no-files-found: error
+    retention-days: 7
+```
+
+続けて、ホストにアップロードするステップを追加するか、後続のジョブや別のシステムから成果物をデプロイします。
+
+- **`build` スクリプト**（`upwind build`）でビルドします。`upwind deploy --build-only` は `upwind deploy --prebuilt` に渡すためのコマンドです。
+- **ホストに `.next/` と `node_modules/` は不要です**。`.arkor/` に、バンドル済みの Function と、そこから配信するすべてのファイルが入っています。
 
 ## トラブルシューティング
 

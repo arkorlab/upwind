@@ -60,8 +60,8 @@ function watched(ctx: PatchContext): {
 }
 
 /**
- * `onRead` is told what of `ctx` each patch read: what, besides the file's own text, decided what the
- * file became (`kept-files.ts`).
+ * `onRead` is told what the patches read of `ctx` for a file, as they said whether it is theirs and as
+ * they were applied: what, besides the file's own text, decided what the file became (`kept-files.ts`).
  */
 export function patchesPlugin(
   patches: readonly Patch[],
@@ -71,8 +71,8 @@ export function patchesPlugin(
 ): Plugin {
   const external = buildPaths(ctx.projectDir, ctx.distDir).external;
   const enabled = patches.filter((patch) => patch.externalOutputOnly !== true || external);
-  // A patch reads the context as it is applied and at no other time, and none waits for anything:
-  // what is read between the two calls below is what this one read.
+  // None of what reads the context below waits for anything, so what was read since it was last asked
+  // was read for this file, however many are loaded at once.
   const context = watched(ctx);
   return {
     name: 'arkor-patches',
@@ -84,8 +84,10 @@ export function patchesPlugin(
         // the filter above read it with `/`: `targets` reads it as the filter did. `matchesFile`
         // and `apply` are handed the id as it is, since they pass it to `node:path` and `node:fs`.
         const matching = enabled.filter(
-          (candidate) => targets(candidate, id) && (candidate.matchesFile?.(id, ctx) ?? true),
+          (candidate) =>
+            targets(candidate, id) && (candidate.matchesFile?.(id, context.ctx) ?? true),
         );
+        onRead?.(id, context.taken());
         if (matching.length === 0) {
           return null;
         }
@@ -95,7 +97,6 @@ export function patchesPlugin(
           if (patch.marker !== undefined && !patch.marker(source)) {
             continue;
           }
-          context.taken();
           const result = patch.apply(source, id, context.ctx);
           onRead?.(id, context.taken());
           onApplied?.({ patch: patch.name, file: id, result });

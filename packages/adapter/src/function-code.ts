@@ -287,13 +287,14 @@ async function writeAppBundle(
 
 /**
  * What of the build's context the patches of a file compiled apart read, beside the file: the
- * WebAssembly a chunk's loader may be asked for, and the module that a route's runtime loads the
- * cache handlers of the application from. It is in the name such a file is kept under
- * (`compiledFor`).
+ * WebAssembly a chunk's loader may be asked for, the engine a workflow Function carries, and the
+ * module that a route's runtime loads the cache handlers of the application from. It is in the name
+ * such a file is kept under (`compiledFor`).
  */
 const READ_BY_PATCHES = [
   'cacheHandlers',
   'wasm',
+  'workflowEngine',
 ] as const satisfies readonly (keyof PatchContext)[];
 
 /** What, beside the bundler's own options, the server files of a Function are compiled for. */

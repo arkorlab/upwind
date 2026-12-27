@@ -405,11 +405,15 @@ describe('the server files an earlier build compiled', () => {
       'plain.js': 'exports.plain = 1;',
     };
 
-    /** Has a patch of the test's own write this into the chunks that ask for it. */
-    function withPatch(textFor: (ctx: PatchContext) => string): void {
+    /** Has a patch of the test's own write this into the chunks that ask for it, where they are its. */
+    function withPatch(
+      textFor: (ctx: PatchContext) => string,
+      isIts: (ctx: PatchContext) => boolean = () => true,
+    ): void {
       patches.push({
         name: 'of-the-test',
         target: /\/server\/chunks\/.*\.js$/u,
+        matchesFile: (_file, ctx) => isIts(ctx),
         marker: (source) => source.includes(PATCHED),
         reaches: ['build-output'],
         apply: (source, _file, ctx) => {
@@ -458,6 +462,38 @@ describe('the server files an earlier build compiled', () => {
 
       await expect(first.load('patched.js')).resolves.toStrictEqual({ what: '2 chunks' });
       expect(second.compiled).toStrictEqual(['more.js', 'patched.js']);
+      await expect(second.load('patched.js')).resolves.toStrictEqual({ what: '3 chunks' });
+    });
+
+    it('was nothing, for want of a part that this build has', async () => {
+      const workflowEngine = { quickjs: 'theEngine', extensions: {} };
+      const engine = { workflowEngine } as unknown as PatchContext;
+      withPatch(
+        (ctx) => String(ctx.workflowEngine?.quickjs),
+        (ctx) => ctx.workflowEngine !== undefined,
+      );
+      const without = await build(chunks);
+      const same = await build(chunks);
+      const given = await build(chunks, { patch: engine });
+      const again = await build(chunks, { patch: engine });
+
+      await expect(without.load('patched.js')).resolves.toStrictEqual({ what: PATCHED });
+      expect(same.compiled).toStrictEqual([]);
+      expect(given.compiled).toContain('patched.js');
+      await expect(given.load('patched.js')).resolves.toStrictEqual({ what: 'theEngine' });
+      expect(again.compiled).toStrictEqual([]);
+      expect(functionOf(again)).toStrictEqual(functionOf(given));
+    });
+
+    it('was nothing, because of a part no key says', async () => {
+      withPatch(
+        (ctx) => `${String(ctx.chunks.length)} chunks`,
+        (ctx) => ctx.chunks.length > 2,
+      );
+      const first = await build(chunks);
+      const second = await build({ ...chunks, 'more.js': 'exports.more = 1;' });
+
+      await expect(first.load('patched.js')).resolves.toStrictEqual({ what: PATCHED });
       await expect(second.load('patched.js')).resolves.toStrictEqual({ what: '3 chunks' });
     });
   });
