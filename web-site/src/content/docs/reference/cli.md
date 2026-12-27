@@ -248,7 +248,7 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 Runs the project's own `next build` with the deployment adapter named. The adapter writes the deployment bundle under `.arkor/`. See [Build output](/docs/concepts/build-output) for what is in it.
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>]
+upwind build [directory] [--target <cloudflare|node>] [--webpack]
 ```
 
 ### Options
@@ -256,6 +256,7 @@ upwind build [directory] [--target <cloudflare|node>]
 | Option              | Type                   | Default      | Description                                                                                                                     |
 | ------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| `--webpack`         | boolean                | off          | :badge[Next release]{tone="next"} Run `next build --webpack`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).           |
 
 Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
 
@@ -264,7 +265,7 @@ Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Wi
 1. It finds `@stayingupwind/adapter` in the project. If it is missing (and the build is not on Vercel), it stops: ``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant``.
 2. It finds the project's `next` package. If it is missing, it stops: ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first``.
 3. If the project has an [auth config](/docs/reference/auth), it writes the auth route and the development signing key.
-4. It runs the project's own `next build`, on the same runtime `upwind` runs on (Node.js, or Bun under `bun --bun`), with the project as the working directory and stdio inherited. It forwards `SIGINT` and `SIGTERM` to the build.
+4. It runs the project's own `next build`, on the same runtime `upwind` runs on (Node.js, or Bun under `bun --bun`), with the project as the working directory and stdio inherited. It forwards `SIGINT` and `SIGTERM` to the build. :badge[Next release]{tone="next"} With `--webpack`, it runs `next build --webpack`.
 
 The child build gets this environment, on top of the current one:
 
@@ -302,6 +303,12 @@ See [Deploy to Vercel](/docs/deploy/vercel).
 ```sh
 # A native Node.js server instead of Workers
 upwind build --target=node
+```
+
+:badge[Next release]{tone="next"} A webpack build:
+
+```sh
+upwind build --webpack
 ```
 
 ## `upwind start`
@@ -419,7 +426,7 @@ browser navigation GET: 200
 Builds the project and deploys it to a Cloudflare account of your own. It deploys the edge in front, the runtime cache behind it, and each deployment's Functions as separate Workers. It switches the edge to the new deployment once that deployment answers. Only one deploy or rollback of a project runs at a time. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
 
 ```console nocopy
-upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
+upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--webpack] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
 ```
 
 | Option              | Type                       | Default                      | Description                                                                                                                                                                                              |
@@ -427,6 +434,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 | `--dry-run`         | boolean                    | off                          | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login; the account is then not read.                           |
 | `--build-only`      | boolean                    | off                          | Build for a deploy and stop. It needs no token, reads no account, and does not read `deploy.secrets`. Prints `upwind: built <id> for a deploy; the account was not read, and nothing on it was checked`. |
 | `--prebuilt`        | boolean                    | off                          | Deploy what `--build-only` or `--dry-run` built, without building again.                                                                                                                                 |
+| `--webpack`         | boolean                    | off                          | :badge[Next release]{tone="next"} Build with webpack, as [`upwind build --webpack`](#upwind-build) does. Not with `--prebuilt`, which builds nothing.                                                    |
 | `--env-file <file>` | path, repeatable           | none                         | Every variable in the file becomes a secret of every Function. A later file wins.                                                                                                                        |
 | `--keep <n>`        | integer `0`–`50`           | `deploy.keep`, else `5`      | How many earlier deployments stay ready to roll back to.                                                                                                                                                 |
 | `--message <text>`  | string, ≤ 200 UTF-16 units | `upwind deploy <deployment>` | A note recorded with the deployment and shown by `upwind deployments`.                                                                                                                                   |
@@ -438,6 +446,7 @@ Argument errors:
 - `--keep takes a whole number from 0 to 50, and was given X`
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
+- :badge[Next release]{tone="next"} ``--prebuilt deploys a build as it was made and --webpack is for making one; give --webpack to the run that builds, `upwind deploy --build-only --webpack` ``
 
 **Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. :badge[Next release]{tone="next"} It also deletes `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
 

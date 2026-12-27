@@ -109,7 +109,7 @@ From a new empty directory outside this project, so that npm does not read the p
    ```
 
    - **`upwind dev`** runs your project's own Next.js dev server behind the front door. It takes `-p, --port` and `-H, --hostname` as `next dev` does, a directory, and `--remote-ai` for [Workers AI](/docs/storage/ai). Every other `next dev` flag — `--turbopack`, `--webpack`, `--experimental-https`, `--inspect` — is refused with an error rather than quietly ignored. Turbopack is Next.js 16's default anyway, so `next dev --turbopack` becomes plain `upwind dev`.
-   - **`upwind build`** runs your project's own `next build` with the adapter named. It takes a directory and `--target`, and nothing else: `next build`'s own flags (`--debug`, `--profile`, `--no-lint`, `--webpack`) are refused, not forwarded. A build that needs one runs `next build` itself — with `adapterPath` set in step 3, that build writes the same bundle.
+   - **`upwind build`** runs your project's own `next build` with the adapter named. It takes a directory and `--target`, and nothing else: `next build`'s own flags (`--debug`, `--profile`, `--no-lint`, `--webpack`) are refused, not forwarded. A build that needs one runs `next build` itself — with `adapterPath` set in step 3, that build writes the same bundle. :badge[Next release]{tone="next"} `--webpack` is the one flag it passes on, and `upwind deploy` does too: see [Webpack](#webpack).
    - **Leave your other scripts alone.** Upwind needs no `start` script; [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script) explains, and says what to add for a Node.js server. A script that runs OpenNext is the exception: see [Move from OpenNext](/docs/get-started/from-opennext).
 
    | Before                          | After                                                                         |
@@ -363,6 +363,16 @@ For the production build:
 `upwind build` passes no flags to `next build`, so a webpack build is always run directly, with `adapterPath` set in `next.config`:
 
 ::pm{type="exec" cmd="next build --webpack"}
+
+That is a [plain `next build`](/docs/concepts/caching#a-plain-next-build): on Workers it has no cache host, so nothing in it is revalidated or cached, and `upwind deploy` does not take it.
+
+:badge[Next release]{tone="next"} `upwind build` and `upwind deploy` take `--webpack` and pass it on to `next build`. The build is otherwise the one they always run, with the adapter and the runtime cache's host named, and a deploy takes it:
+
+::pm{type="exec" cmd="upwind build --webpack"}
+
+::pm{type="exec" cmd="upwind deploy --webpack"}
+
+Give the flag to every run that builds. Without it, the build is Turbopack's, and Next.js stops a Turbopack build of a `next.config` that has a `webpack` function. `upwind deploy --prebuilt` deploys what `upwind deploy --build-only --webpack` built. [`upwind migrate`](#let-upwind-migrate-do-it) keeps the flag when it rewrites a `next build --webpack` script, and [`upwind try`](#try-it-on-a-copy-first) builds with it.
 
 If you customize webpack's server `output.chunkFilename`, keep it a relative `.js` path under Next.js's `server/chunks` directory with no `.` or `..` segments, such as `lazy/[name].js`. The adapter refuses any other name, because the Worker looks chunks up by their traced file names.
 

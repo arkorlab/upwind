@@ -8,6 +8,7 @@ import {
 } from '@stayingupwind/core/paas';
 import { createId } from '@stayingupwind/core/util';
 
+import type { BuildOptions } from '../build/args.ts';
 import { spawnBuild } from '../build/run.ts';
 import { ADAPTER_PACKAGE, resolveAdapterPath } from '../dev/adapter.ts';
 import { ownVersion } from '../manifest.ts';
@@ -111,6 +112,7 @@ async function bundledDeployment(projectDir: string): Promise<string | undefined
 export async function buildForDeploy(
   projectDir: string,
   extraEnv: Readonly<Record<string, string>> = {},
+  bundler: Pick<BuildOptions, 'webpack'> = {},
 ): Promise<{ readonly deploymentId: string } | { readonly exitCode: number }> {
   const adapter = resolveAdapterPath(projectDir);
   if (adapter === undefined) {
@@ -119,7 +121,7 @@ export async function buildForDeploy(
   const cacheHost = await cacheHostModuleFor(await shippedCacheHost(), projectDir, adapter);
   const deploymentId = createId(DEPLOYMENT_ID_PREFIX);
   const exitCode = await spawnBuild(
-    { projectDir },
+    { projectDir, ...(bundler.webpack === true && { webpack: true }) },
     {
       forDeploy: true,
       extraEnv: {

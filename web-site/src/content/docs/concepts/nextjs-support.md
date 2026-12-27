@@ -108,7 +108,7 @@ $ jq -r .nextVersion .arkor/bundle.json
 
 ### Turbopack
 
-Turbopack is Next.js 16's default, and the bundler Upwind is built for. `upwind dev` and `upwind build` leave the choice to Next.js, so they use Turbopack. `upwind dev` refuses `--turbopack` and `--webpack` rather than ignoring them, and `upwind build` does not forward `next build`'s flags.
+Turbopack is Next.js 16's default, and the bundler Upwind is built for. `upwind dev` and `upwind build` leave the choice to Next.js, so they use Turbopack. `upwind dev` refuses `--turbopack` and `--webpack` rather than ignoring them, and `upwind build` does not forward `next build`'s flags. :badge[Next release]{tone="next"} `upwind build` and `upwind deploy` forward `--webpack`, and no other.
 
 ### Webpack
 
@@ -118,7 +118,9 @@ Upwind builds webpack output for Cloudflare Workers, experimentally. What it cov
 - SSR and Partial Prerendering pages on Next.js's default Node.js route runtime, including serving a prerendered shell and resuming its dynamic part.
 - Rust Route Handlers.
 
-To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build; see [Caching](/docs/concepts/caching#a-plain-next-build).
+To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build, and that `upwind deploy` does not take it; see [Caching](/docs/concepts/caching#a-plain-next-build).
+
+:badge[Next release]{tone="next"} Run `upwind build --webpack`, and deploy with `upwind deploy --webpack`. Both pass the flag on to `next build`; the build is otherwise the one they always run, with the runtime cache's host named.
 
 If you customize webpack's server `output.chunkFilename`, it must produce a relative `.js` path under Next.js's `server/chunks` directory, such as `lazy/[name].js`. The Function finds chunks through a table keyed by the traced filenames, so a name with `.` or `..` segments, a backslash or another extension fails the build:
 

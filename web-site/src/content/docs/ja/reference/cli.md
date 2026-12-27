@@ -248,7 +248,7 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 デプロイアダプターを指定し、プロジェクトの `next build` を実行します。アダプターは `.arkor/` 配下にデプロイ用バンドルを書き出します。内容は[ビルド出力](/docs/concepts/build-output)を参照してください。
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>]
+upwind build [directory] [--target <cloudflare|node>] [--webpack]
 ```
 
 ### オプション
@@ -256,6 +256,7 @@ upwind build [directory] [--target <cloudflare|node>]
 | オプション          | 型                     | デフォルト   | 説明                                                                                                                                     |
 | ------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| `--webpack`         | boolean                | オフ         | :badge[次のリリース]{tone="next"} `next build --webpack` を実行。[バンドラー](/docs/concepts/nextjs-support#bundlers)を参照              |
 
 ほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
 
@@ -264,7 +265,7 @@ upwind build [directory] [--target <cloudflare|node>]
 1. プロジェクト内で `@stayingupwind/adapter` を探します。見つからず、Vercel でのビルドでもなければ、``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant`` と表示して停止します。
 2. プロジェクトの `next` パッケージを探します。なければ ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first`` と表示して停止します。
 3. プロジェクトに[認証設定](/docs/reference/auth)があれば、認証ルートと開発用署名キーを書き出します。
-4. プロジェクトを作業ディレクトリーにして標準入出力を継承し、プロジェクト自身の `next build` を実行します。ランタイムは `upwind` を動かしているものと同じです（Node.js、`bun --bun` なら Bun）。`SIGINT` と `SIGTERM` はビルドに転送します。
+4. プロジェクトを作業ディレクトリーにして標準入出力を継承し、プロジェクト自身の `next build` を実行します。ランタイムは `upwind` を動かしているものと同じです（Node.js、`bun --bun` なら Bun）。`SIGINT` と `SIGTERM` はビルドに転送します。:badge[次のリリース]{tone="next"} `--webpack` を指定すると `next build --webpack` を実行します。
 
 ビルド用の子プロセスには、現在の環境に次の変数を追加して渡します。
 
@@ -302,6 +303,12 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 ```sh
 # Workers の代わりにネイティブの Node.js サーバーを使う
 upwind build --target=node
+```
+
+:badge[次のリリース]{tone="next"} webpack でビルドする場合:
+
+```sh
+upwind build --webpack
 ```
 
 ## `upwind start`
@@ -419,7 +426,7 @@ browser navigation GET: 200
 プロジェクトをビルドし、自分の Cloudflare アカウントにデプロイします。前段のエッジ、その背後のランタイムキャッシュ、各デプロイの Function を別々の Worker としてデプロイします。新しいデプロイが応答するとエッジを切り替えます。同じプロジェクトでは、デプロイとロールバックを合わせて一度に 1 件だけ実行できます。[Cloudflare へのデプロイ](/docs/deploy/cloudflare)を参照してください。
 
 ```console nocopy
-upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
+upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--webpack] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
 ```
 
 | オプション          | 型                                   | デフォルト                   | 説明                                                                                                                                                                                              |
@@ -427,6 +434,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 | `--dry-run`         | boolean                              | オフ                         | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` も `cf` または Wrangler のログインもなくても動作し、その場合アカウントを読み取らない            |
 | `--build-only`      | boolean                              | オフ                         | デプロイ用にビルドして停止。トークンは不要で、アカウントも `deploy.secrets` の値も読み取らない。`upwind: built <id> for a deploy; the account was not read, and nothing on it was checked` と表示 |
 | `--prebuilt`        | boolean                              | オフ                         | `--build-only` または `--dry-run` でビルドしたものを再ビルドせずデプロイ                                                                                                                          |
+| `--webpack`         | boolean                              | オフ                         | :badge[次のリリース]{tone="next"} [`upwind build --webpack`](#upwind-build) と同じく webpack でビルド。ビルドを行わない `--prebuilt` とは併用不可                                                 |
 | `--env-file <file>` | パス、複数指定可                     | なし                         | ファイル内の全変数を全 Function のシークレットに設定。後のファイルが優先                                                                                                                          |
 | `--keep <n>`        | 整数 `0`〜`50`                       | `deploy.keep`、なければ `5`  | ロールバック用に保持する過去のデプロイ数                                                                                                                                                          |
 | `--message <text>`  | 文字列、UTF-16 で 200 コード単位以内 | `upwind deploy <deployment>` | デプロイと一緒に記録し、`upwind deployments` で表示するメモ                                                                                                                                       |
@@ -438,6 +446,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 - `--keep takes a whole number from 0 to 50, and was given X`
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
+- :badge[次のリリース]{tone="next"} ``--prebuilt deploys a build as it was made and --webpack is for making one; give --webpack to the run that builds, `upwind deploy --build-only --webpack` ``
 
 **認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。:badge[次のリリース]{tone="next"} `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` も削除します。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
 

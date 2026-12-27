@@ -108,7 +108,7 @@ $ jq -r .nextVersion .arkor/bundle.json
 
 ### Turbopack
 
-Turbopack は Next.js 16 の既定のバンドラーで、Upwind はこれを前提に作られています。`upwind dev` と `upwind build` は選択を Next.js に任せるため、Turbopack が使われます。`upwind dev` は `--turbopack` と `--webpack` を指定すると明示的に拒否し、`upwind build` は `next build` のフラグを転送しません。
+Turbopack は Next.js 16 の既定のバンドラーで、Upwind はこれを前提に作られています。`upwind dev` と `upwind build` は選択を Next.js に任せるため、Turbopack が使われます。`upwind dev` は `--turbopack` と `--webpack` を指定すると明示的に拒否し、`upwind build` は `next build` のフラグを転送しません。:badge[次のリリース]{tone="next"} `upwind build` と `upwind deploy` は `--webpack` だけを転送します。
 
 ### Webpack
 
@@ -118,7 +118,9 @@ Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的�
 - Next.js の既定の Node.js ルートランタイム上の SSR と Partial Prerendering のページ。プリレンダリング済みシェルの配信と動的部分の再開も含みます。
 - Rust ルートハンドラー。
 
-使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
+使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点と、`upwind deploy` がそのビルドをデプロイできない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
+
+:badge[次のリリース]{tone="next"} `upwind build --webpack` でビルドし、`upwind deploy --webpack` でデプロイします。どちらもフラグを `next build` に転送します。それ以外はいつものビルドと同じで、ランタイムキャッシュのホストも指定します。
 
 webpack のサーバー用 `output.chunkFilename` をカスタマイズする場合、生成するのは相対パスの `.js` ファイルで、Next.js の `server/chunks` ディレクトリー配下に置く必要があります。たとえば `lazy/[name].js` です。Function はトレースしたファイル名をキーにしたテーブルからチャンクを探すため、`.` や `..` のセグメント、バックスラッシュを含む名前や、ほかの拡張子だとビルドに失敗します。
 

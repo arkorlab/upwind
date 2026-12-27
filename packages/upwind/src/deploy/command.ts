@@ -73,7 +73,7 @@ async function buildToDeploy(options: DeployOptions): Promise<number | undefined
     );
     return 1;
   }
-  const built = await buildForDeploy(options.projectDir);
+  const built = await buildForDeploy(options.projectDir, {}, options);
   if ('exitCode' in built) {
     return built.exitCode;
   }
@@ -265,13 +265,21 @@ function modeOf(options: DeployOptions): string {
   return options.buildOnly ? 'build-only' : 'deploy';
 }
 
+/**
+ * The run that builds the same again, with the flag where the build was webpack's: without it the
+ * next run builds with Turbopack, which a project with a `webpack` function of its own fails at.
+ */
+function buildsAgain(options: DeployOptions): string {
+  return options.webpack === true ? 'upwind deploy --webpack' : 'upwind deploy';
+}
+
 /** What a dry run ends with once nothing stops it: that it changed nothing, and what deploys it. */
 function endDryRun(options: DeployOptions, plan: Preflight): number {
   stageIs('dry-run');
   console.log('upwind: a dry run: nothing on the account was changed');
   if (!options.prebuilt && plan.ownedDurableObjects === undefined) {
     console.log(
-      '  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again',
+      `  next: \`upwind deploy --prebuilt\` deploys this same build; \`${buildsAgain(options)}\` builds it again`,
     );
   }
   return 0;

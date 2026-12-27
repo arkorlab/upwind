@@ -27,27 +27,39 @@ function exec(manager: Manager, command: string): string {
   }
 }
 
-/** The checks, in order, as they are run in the app's directory: none of them reaches an account. */
+/** `upwind build` or `upwind deploy --dry-run`, by the bundler the app's own build script names. */
+function building(command: string, webpack: boolean): string {
+  return webpack ? `${command} --webpack` : command;
+}
+
+/**
+ * The checks, in order, as they are run in the app's directory: none of them reaches an account.
+ * The build is webpack's where the app's own is (`buildsWithWebpack`).
+ */
 export function checksInApp(
   manager: Manager,
+  webpack = false,
 ): readonly [install: string, build: string, check: string] {
   return [
     `${manager} install`,
-    exec(manager, 'upwind build'),
+    exec(manager, building('upwind build', webpack)),
     exec(manager, 'upwind preview --check'),
   ];
 }
 
 /** The checks, in order and in one shell, from where the person is. */
-export function checks(manager: Manager, projectDir: string): string[] {
+export function checks(manager: Manager, projectDir: string, webpack = false): string[] {
   const going = goInto(projectDir);
-  return [...(going === undefined ? [] : [going]), ...checksInApp(manager)];
+  return [...(going === undefined ? [] : [going]), ...checksInApp(manager, webpack)];
 }
 
 /** The plan of a first deploy, which reads a Cloudflare login where there is one. */
-export function planning(manager: Manager): { readonly command: string; readonly note: string } {
+export function planning(
+  manager: Manager,
+  webpack = false,
+): { readonly command: string; readonly note: string } {
   return {
-    command: exec(manager, 'upwind deploy --dry-run'),
+    command: exec(manager, building('upwind deploy --dry-run', webpack)),
     note: 'it builds and says what a deploy would make, and makes nothing; it reads the Cloudflare token or Wrangler login this machine has, where it has one',
   };
 }

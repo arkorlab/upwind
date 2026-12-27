@@ -217,6 +217,12 @@ bundle under `.arkor/` is `@stayingupwind/adapter`'s work and the build is Next.
 missing was the thing `upwind dev` already does, which is to say _which_ adapter, resolved from the
 project rather than from wherever this CLI is installed.
 
+`upwind build --webpack` runs `next build --webpack`: the one flag of `next build`'s that is passed
+on, since Next.js chooses its bundler from the command line alone, and stops a Turbopack build of a
+`next.config` that has a `webpack` function. The build is otherwise the same one, which a
+`next build --webpack` the project runs itself is not: that one is told of no host for the runtime
+cache, which is next, so every cache read in it is a miss, and `upwind deploy` does not take it.
+
 The adapter is also told of the runtime cache's host, which goes into every Function the build
 writes, as it goes into a deployment's: where a runtime cache is bound — under `upwind preview`, or
 deployed by `upwind deploy` — a Function reads and writes it through that host, and without one,
@@ -462,6 +468,8 @@ proposal and remain untouched.
   adapter through the environment, so that the project's `next.config` needs no change; and with no
   storage published while pages prerender: a deployment's pages are never rendered from a
   development database. `--build-only` builds and stops, for a job that holds no credentials;
+  `--webpack` makes the build webpack's, as it does for `upwind build`, and is refused where
+  nothing is built;
   `--prebuilt` deploys what that build left, in a job that does.
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
@@ -719,6 +727,7 @@ and asks nothing.
 | `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
 | `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
 | `--target`                                                                            | `build`                                                         |
+| `--webpack`                                                                           | `build`, `deploy`                                               |
 | `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
 | `--remote-ai`                                                                         | `dev`                                                           |
 | `--check`, `--crons`                                                                  | `preview`                                                       |
@@ -750,9 +759,11 @@ to a command or an option's name.
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
 `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused rather than quietly
-ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
-build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
-SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
+ignored. Development uses Next.js's default, Turbopack, and so does a production build unless it is
+asked for webpack: for Webpack SSR and PPR on Workers with Next.js's default Node.js route runtime,
+which is experimental, build with `pnpm upwind build --webpack` and deploy with
+`pnpm upwind deploy --webpack`. No other flag of `next build`'s is passed on: for one, set
+`adapterPath` in `next.config` as shown above and invoke Next.js directly.
 
 `upwind telemetry` says whether this machine reports anonymous usage data, which it does until it is
 turned off, in CI too. `upwind telemetry disable` turns it off for `upwind` and `create-upwind`

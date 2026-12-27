@@ -2,6 +2,7 @@ import { applyEdits, type FormattingOptions, modify } from 'jsonc-parser';
 import { parseAst } from 'rolldown/parseAst';
 
 import type { ProjectFacts, ReadFile } from './project.ts';
+import { WEBPACK_FLAG } from './webpack.ts';
 
 /**
  * What `upwind migrate` would change, file by file — and only these files, and only these parts of
@@ -47,6 +48,14 @@ function formattingOf(text: string): FormattingOptions {
   };
 }
 
+/**
+ * An option kept as it was written, with no word after it that goes with it: `--port=3001` of
+ * `next dev`, and of `next build` the one flag `upwind build` takes and passes on (`build/args.ts`).
+ */
+function keptWhole(kind: 'build' | 'dev', token: string): boolean {
+  return kind === 'dev' ? /^(?:--port|--hostname)=\S+$/u.test(token) : token === WEBPACK_FLAG;
+}
+
 /** A script as `upwind` would run it, or why it cannot be rewritten safely. */
 export function rewriteScript(
   kind: 'build' | 'dev',
@@ -69,11 +78,10 @@ export function rewriteScript(
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index] ?? '';
     const valued = kind === 'dev' && /^(?:-p|--port|-H|--hostname)$/u.test(token);
-    const inline = kind === 'dev' && /^(?:--port|--hostname)=\S+$/u.test(token);
     if (valued && rest[index + 1] !== undefined) {
       kept.push(token, rest[index + 1] ?? '');
       index += 1;
-    } else if (inline) {
+    } else if (keptWhole(kind, token)) {
       kept.push(token);
     } else if (directory || token.startsWith('-')) {
       const turbopack = /^--turbo(?:pack)?$/u.test(token)
@@ -96,9 +104,10 @@ export function buildDirectory(script: string): string | undefined {
   if ('manual' in rewritten) {
     return undefined;
   }
-  // With options of upwind's own before it, a word may be the value of one.
+  // With options of upwind's own before it, a word may be the value of one. `--webpack` takes none,
+  // so it is read past, on either side of the directory.
   const named = /^upwind\s+build\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-]\S*))$/u.exec(
-    rewritten.script.trim(),
+    rewritten.script.trim().replaceAll(/\s--webpack(?=\s|$)/gu, ''),
   );
   return named?.[1] ?? named?.[2] ?? named?.[3];
 }

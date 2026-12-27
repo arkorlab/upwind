@@ -74,6 +74,11 @@ const PORT: OptionSpec = {
 };
 const JSON_OUTPUT = 'Print the result as JSON on stdout';
 const BUILD_OPTIONS = 'Build options';
+/** The bundler of a build, on the two commands that build: the one option of `next build`'s they take. */
+const WEBPACK: OptionSpec = {
+  long: 'webpack',
+  description: 'Build with webpack, as next build --webpack does',
+};
 const DEPLOYMENT_OPTIONS = 'Deployment options';
 
 function docsOf(command: string): string {
@@ -126,6 +131,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         description: 'What to build for: cloudflare or node',
         default: 'cloudflare',
       },
+      WEBPACK,
     ],
     notes: ['To deploy a build later, make it with `upwind deploy --build-only`.'],
     docs: docsOf('build'),
@@ -247,6 +253,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         group: BUILD_OPTIONS,
         advanced: true,
       },
+      { ...WEBPACK, group: BUILD_OPTIONS, advanced: true },
       {
         long: 'keep',
         value: 'n',

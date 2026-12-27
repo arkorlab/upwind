@@ -109,7 +109,7 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
    ```
 
    - **`upwind dev`** はフロントドアの後ろでプロジェクトの Next.js 開発サーバーを起動します。`next dev` と同じ `-p, --port` と `-H, --hostname`、ディレクトリー、[Workers AI](/docs/storage/ai) 用の `--remote-ai` を受け付けます。その他の `next dev` のフラグ（`--turbopack`、`--webpack`、`--experimental-https`、`--inspect`）を指定するとエラーになります。Next.js 16 は Turbopack がデフォルトなので、`next dev --turbopack` は `upwind dev` だけで十分です。
-   - **`upwind build`** はアダプターを指定してプロジェクトの `next build` を実行します。受け付けるのはディレクトリーと `--target` だけです。`next build` 固有のフラグ（`--debug`、`--profile`、`--no-lint`、`--webpack`）は転送されず、エラーになります。必要なら `next build` を直接実行します。手順 3 で `adapterPath` を設定すれば同じバンドルが生成されます。
+   - **`upwind build`** はアダプターを指定してプロジェクトの `next build` を実行します。受け付けるのはディレクトリーと `--target` だけです。`next build` 固有のフラグ（`--debug`、`--profile`、`--no-lint`、`--webpack`）は転送されず、エラーになります。必要なら `next build` を直接実行します。手順 3 で `adapterPath` を設定すれば同じバンドルが生成されます。:badge[次のリリース]{tone="next"} `--webpack` だけは `next build` に転送します。`upwind deploy` も同じです。[webpack](#webpack) をご覧ください。
    - **他のスクリプトはそのまま残します。** Upwind に `start` スクリプトは不要です。理由と Node.js サーバー用の設定は [start スクリプトがないのはなぜですか？](/docs/resources/faq#why-is-there-no-start-script)で説明します。OpenNext を実行するスクリプトは例外です。[OpenNext から移行する](/docs/get-started/from-opennext)をご覧ください。
 
    | 変更前                          | 変更後                                                                             |
@@ -363,6 +363,16 @@ Upwind での開発には Turbopack を使います。`upwind dev` は Next.js 1
 `upwind build` は `next build` にフラグを渡さないため、webpack でビルドする場合は必ず `next.config` で `adapterPath` を設定してから直接実行します。
 
 ::pm{type="exec" cmd="next build --webpack"}
+
+これは[通常の `next build`](/docs/concepts/caching#a-plain-next-build) です。Workers ではキャッシュホストがないため、再検証もキャッシュも行われません。`upwind deploy` はこのビルドをデプロイできません。
+
+:badge[次のリリース]{tone="next"} `upwind build` と `upwind deploy` は `--webpack` を受け付け、`next build` に転送します。それ以外はいつものビルドと同じです。アダプターとランタイムキャッシュのホストを指定してビルドし、デプロイもできます。
+
+::pm{type="exec" cmd="upwind build --webpack"}
+
+::pm{type="exec" cmd="upwind deploy --webpack"}
+
+ビルドを行う実行には毎回このフラグを付けてください。付けないと Turbopack でビルドします。`next.config` に `webpack` 関数がある場合、Next.js は Turbopack でのビルドを中止します。`upwind deploy --prebuilt` は、`upwind deploy --build-only --webpack` でビルドしたものをデプロイします。[`upwind migrate`](#let-upwind-migrate-do-it) は `next build --webpack` のスクリプトを書き換えるときにこのフラグを残し、[`upwind try`](#try-it-on-a-copy-first) もこのフラグを付けてビルドします。
 
 webpack のサーバー側の `output.chunkFilename` を変更する場合は、`lazy/[name].js` のように Next.js の `server/chunks` 以下の相対 `.js` パスとし、`.` や `..` のセグメントを含めないでください。Worker はトレースされたファイル名でチャンクを探すため、アダプターはそれ以外の名前を拒否します。
 
