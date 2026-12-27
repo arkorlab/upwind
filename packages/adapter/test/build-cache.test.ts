@@ -1,13 +1,35 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildCache, NO_CACHE } from '../src/build-cache.ts';
+import { buildCache, COMPILED_FILES, NO_CACHE } from '../src/build-cache.ts';
 import { manglePackagesPlugin, manglerGetsWrong } from '../src/mangle-packages.ts';
 
 const DAY_MS = 86_400_000;
+const MIB = 1024 ** 2;
+
+/** Which of the compiled files called `names` a build that begins now finds. */
+function filesFound(distDir: string, names: readonly string[]): string[] {
+  const cache = buildCache(distDir, COMPILED_FILES);
+  return names.filter((name) => cache.recall<string>('file', [name]).answer === name);
+}
+
+/** Has an entry be one that a build so many days ago was the last to ask for. */
+async function usedDaysAgo(file: string, days: number): Promise<void> {
+  const used = new Date(Date.now() - days * DAY_MS);
+  await utimes(file, used, used);
+}
 
 describe('what a build keeps for the next', () => {
   let distDir: string;
@@ -156,6 +178,119 @@ describe('what a build keeps for the next', () => {
 
     expect(cache.remember('question', ['input'], () => 'fresh')).toBe('fresh');
     expect(NO_CACHE.remember('question', ['input'], () => 'fresh')).toBe('fresh');
+  });
+
+  it('hands over an answer that is worked out elsewhere, and keeps it when it is there', () => {
+    const { answer, keep } = buildCache(distDir).recall<string>('question', ['input']);
+
+    expect(answer).toBeUndefined();
+
+    keep?.('kept');
+
+    expect(buildCache(distDir).recall('question', ['input']).answer).toBe('kept');
+    expect(buildCache(distDir).recall('question', ['other']).answer).toBeUndefined();
+    expect(buildCache(distDir).recall('other', ['input']).answer).toBeUndefined();
+    // Under the same key as an answer worked out on the spot.
+    expect(buildCache(distDir).remember('question', ['input'], () => 'fresh')).toBe('kept');
+
+    // Nowhere to keep one, and none to be found.
+    expect(NO_CACHE.recall('question', ['input'])).toStrictEqual({ answer: undefined });
+  });
+
+  describe('of the files it compiled', () => {
+    let files: string;
+
+    beforeEach(() => {
+      files = path.join(kept, 'files');
+    });
+
+    /** Keeps an answer for each name, as a build so many days ago did, and says which file has it. */
+    async function builtDaysAgo(names: Readonly<Record<string, number>>) {
+      const entries: Record<string, string> = {};
+      for (const [name, days] of Object.entries(names)) {
+        buildCache(distDir, COMPILED_FILES).recall<string>('file', [name]).keep?.(name);
+        const known = new Set(Object.values(entries));
+        const listed = await readdir(files);
+        const entry = listed.find((each) => !known.has(each)) ?? '';
+        await usedDaysAgo(path.join(files, entry), days);
+        entries[name] = entry;
+      }
+      return entries;
+    }
+
+    it('drops what the builds of the three days before the last did not ask for', async () => {
+      await builtDaysAgo({ last: 10, 'two days before it': 12, 'four days before it': 14 });
+
+      // However long ago the last was: its files are what this build starts from.
+      expect(
+        filesFound(distDir, ['last', 'two days before it', 'four days before it']),
+      ).toStrictEqual(['last', 'two days before it']);
+    });
+
+    it('has every file of the last build for each Function of this one', async () => {
+      await builtDaysAgo({ 'in the first': 10, 'in the second': 10 });
+
+      // Opened once for each, and by the second time the first has asked for its own.
+      expect(filesFound(distDir, ['in the first'])).toStrictEqual(['in the first']);
+      expect(filesFound(distDir, ['in the second'])).toStrictEqual(['in the second']);
+    });
+
+    it('drops the ones used longest ago past a gibibyte', async () => {
+      const days = { older: 2, newer: 1 };
+      const entries = await builtDaysAgo(days);
+      for (const [name, ago] of Object.entries(days)) {
+        const file = path.join(files, entries[name] ?? '');
+        await truncate(file, 600 * MIB);
+        await usedDaysAgo(file, ago);
+      }
+      buildCache(distDir, COMPILED_FILES);
+
+      await expect(readdir(files)).resolves.toStrictEqual([entries['newer']]);
+    });
+
+    it('keeps them apart from the rest, which each has its own time to be dropped in', async () => {
+      await builtDaysAgo({ last: 10, 'long before it': 20 });
+      buildCache(distDir).remember('question', ['input'], () => 'kept');
+
+      expect(filesFound(distDir, ['last', 'long before it'])).toStrictEqual(['last']);
+      expect(buildCache(distDir).remember('question', ['input'], () => 'fresh')).toBe('kept');
+      await expect(readdir(kept)).resolves.toHaveLength(2);
+    });
+  });
+
+  it('answers all the same where another build drops the same entries', async () => {
+    buildCache(distDir).remember('question', ['input'], () => 'kept');
+    buildCache(distDir).remember('question', ['old'], () => 'old');
+    const entries = await readdir(kept);
+    for (const file of entries) {
+      const at = path.join(kept, file);
+      const entry = await readFile(at, 'utf8');
+      if (entry.includes('"old"')) await usedDaysAgo(at, 45);
+    }
+    vi.resetModules();
+    vi.doMock(import('node:fs'), async (original) => {
+      const actual = await original();
+      const gone = { name: 'gone.json', isFile: () => true };
+      return {
+        ...actual,
+        // One listed that is gone by the time it is looked at, and one by the time it is dropped.
+        readdirSync: ((directory: string, options: { withFileTypes: true }) => {
+          const listed = actual.readdirSync(directory, options);
+          return directory === kept ? [gone, ...listed] : listed;
+        }) as unknown as typeof actual.readdirSync,
+        unlinkSync: () => {
+          throw Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
+        },
+      };
+    });
+    try {
+      const { buildCache: shared } = await import('../src/build-cache.ts');
+
+      expect(shared(distDir).remember('question', ['input'], () => 'fresh')).toBe('kept');
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
   });
 });
 

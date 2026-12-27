@@ -32,13 +32,47 @@ export interface AppliedPatch {
   readonly result: PatchResult;
 }
 
+/** The same, as a Function's record has it: without what the file became, which is all of the file. */
+export interface RecordedPatch extends Omit<AppliedPatch, 'result'> {
+  readonly result: Omit<PatchResult, 'contents'>;
+}
+
+/** `ctx`, and the names of what has been read of it since they were last taken. */
+function watched(ctx: PatchContext): {
+  readonly ctx: PatchContext;
+  taken(): (keyof PatchContext)[];
+} {
+  const read = new Set<keyof PatchContext>();
+  return {
+    ctx: new Proxy(ctx, {
+      get(target, field: keyof PatchContext) {
+        read.add(field);
+        return target[field];
+      },
+    }),
+    taken() {
+      const names = [...read];
+      read.clear();
+      return names;
+    },
+  };
+}
+
+/**
+ * `onRead` is told what of `ctx` each patch read: what, besides the file's own text, decided what the
+ * file became (`kept-files.ts`).
+ */
 export function patchesPlugin(
   patches: readonly Patch[],
   ctx: PatchContext,
   onApplied?: (applied: AppliedPatch) => void,
+  onRead?: (file: string, read: readonly (keyof PatchContext)[]) => void,
 ): Plugin {
   const external = buildPaths(ctx.projectDir, ctx.distDir).external;
   const enabled = patches.filter((patch) => patch.externalOutputOnly !== true || external);
+  // A patch reads the context as it is applied and at no other time, and none waits for anything:
+  // what is read between the two calls below is what this one read.
+  const context = watched(ctx);
   return {
     name: 'arkor-patches',
     load: {
@@ -60,7 +94,9 @@ export function patchesPlugin(
           if (patch.marker !== undefined && !patch.marker(source)) {
             continue;
           }
-          const result = patch.apply(source, id, ctx);
+          context.taken();
+          const result = patch.apply(source, id, context.ctx);
+          onRead?.(id, context.taken());
           onApplied?.({ patch: patch.name, file: id, result });
           source = result.contents;
           patched = true;

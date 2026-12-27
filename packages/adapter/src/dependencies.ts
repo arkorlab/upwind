@@ -5,7 +5,7 @@ import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import type { DynamicLoad } from './dynamic-loads.ts';
 import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
-import type { AppliedPatch } from './patches/index.ts';
+import type { AppliedPatch, RecordedPatch } from './patches/index.ts';
 
 /**
  * What went into a Function, and what was done to it: written to `.arkor/dependencies.json` so
@@ -156,6 +156,11 @@ export interface BundleTrace {
   readonly forbidden: readonly string[];
 }
 
+/** The same as a record reads it: of a patch, what it did, and not the text it left. */
+export interface RecordedTrace extends Omit<BundleTrace, 'patches'> {
+  readonly patches: readonly RecordedPatch[];
+}
+
 const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
 
 /**
@@ -203,7 +208,7 @@ export type CodeContents = Partial<
 export function functionDependencies<Size extends FunctionWeight>(
   projectDir: string,
   distDir: string,
-  trace: BundleTrace,
+  trace: RecordedTrace,
   upload: FunctionUpload<Size>,
 ): FunctionDependencies<Size> {
   return {
@@ -305,7 +310,7 @@ export function overLimit(
 export function bundleDependencies(
   projectDir: string,
   distDir: string,
-  trace: BundleTrace,
+  trace: RecordedTrace,
 ): BundleDependencies {
   const buildOutput: DependencyInput[] = [];
   const packages: Record<string, { files: number; bytes: number }> = {};
@@ -337,14 +342,18 @@ export function bundleDependencies(
       unresolved: [...new Set(trace.unresolved)].toSorted((a, b) => a.localeCompare(b)),
     }),
     stubs: [...new Set(trace.stubs)].toSorted((a, b) => a.localeCompare(b)),
-    patches: trace.patches.map((applied) => {
-      return {
-        patch: applied.patch,
-        file: displayPath(projectDir, applied.file),
-        edits: applied.result.edits,
-        notes: applied.result.notes,
-      };
-    }),
+    // By file, and of one file as they were applied: the bundler loads files in an order of its own,
+    // which no two builds share.
+    patches: trace.patches
+      .map((applied) => {
+        return {
+          patch: applied.patch,
+          file: displayPath(projectDir, applied.file),
+          edits: applied.result.edits,
+          notes: applied.result.notes,
+        };
+      })
+      .toSorted((a, b) => a.file.localeCompare(b.file)),
     dynamicRequires: trace.dynamicLoads.map((load) => describeLoad(projectDir, load)),
     ...(guarded.length > 0 && { guardedRequires: guarded }),
     ...(trace.forbidden.length > 0 && { forbidden: trace.forbidden }),

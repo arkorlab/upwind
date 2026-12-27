@@ -11,11 +11,11 @@ import { mcpServerPlugin } from './mcp-server.ts';
 import { otelChunksPlugin } from './otel-chunks.ts';
 import { type PageRuntimeRequire, pageRuntimeReactPlugin } from './page-runtime-react.ts';
 import {
-  type AppliedPatch,
   externalsPlugin,
   type PatchContext,
   PATCHES,
   patchesPlugin,
+  type RecordedPatch,
   sharedRuntimePlugin,
   stubPlugin,
   styledJsxPlugin,
@@ -31,6 +31,8 @@ export interface AppBundleContext {
   /** Analysis-only native markers; never present in a published Worker. */
   readonly nativeCapabilities?: RolldownPlugin | undefined;
   readonly patch: PatchContext;
+  /** The modules the build's tracer requires the OpenTelemetry API by, where another asks as well. */
+  readonly otelModules?: (() => Promise<ReadonlySet<number>>) | undefined;
   readonly wasm: WasmCollector;
   /** Compose the maps the build already wrote through into this bundle's own. */
   readonly sourceMaps?: boolean | undefined;
@@ -53,7 +55,7 @@ export interface AppBundleContext {
 
 /** What `bundleApp` collects as Rolldown runs, for the dependency record. */
 export interface AppBundleSinks {
-  readonly patches: AppliedPatch[];
+  readonly patches: RecordedPatch[];
   readonly stubs: string[];
   readonly externals: Set<string>;
   /** `.wasm` files the bundler resolved itself, as `<file> -> <global>`. */
@@ -62,6 +64,22 @@ export interface AppBundleSinks {
   readonly embedded: CompiledWasmModule[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
   readonly linked: Set<string>;
+  /** Which file each thing was reported of, for a file that is compiled once (`kept-files.ts`). */
+  readonly byFile?: ReportedByFile | undefined;
+}
+
+/** Something reported of a file as it was compiled. */
+interface ReportedOf<T extends string> {
+  readonly file: string;
+  readonly id: T;
+}
+
+export interface ReportedByFile {
+  readonly linked: ReportedOf<string>[];
+  /** What of the build's context the patches applied to it read. */
+  readonly read: ReportedOf<keyof PatchContext>[];
+  /** Of the externals, those nobody installed. */
+  readonly unresolved: ReportedOf<string>[];
 }
 
 /**
@@ -89,9 +107,16 @@ export function appBundlePlugins(
     // The MCP server's JSON Schema validator, as Workers run it (`mcp-server.ts`).
     mcpServerPlugin(),
     ...(context.pageRuntime === undefined ? [] : [pageRuntimeReactPlugin(context.pageRuntime)]),
-    patchesPlugin(PATCHES, context.patch, (applied) => {
-      sinks.patches.push(applied);
-    }),
+    patchesPlugin(
+      PATCHES,
+      context.patch,
+      ({ patch, file, result: { edits, notes } }) => {
+        sinks.patches.push({ patch, file, result: { edits, notes } });
+      },
+      (file, read) => {
+        sinks.byFile?.read.push(...read.map((id) => ({ id, file })));
+      },
+    ),
     // After the patches, so a file a patch rewrote is never given a map that no longer describes
     // it; see `sourceMapsPlugin`. Left out entirely for a build carrying no maps: it would read
     // the tail of every file the bundle loads for a comment nothing would use.
@@ -113,12 +138,15 @@ export function appBundlePlugins(
     wasmModulePlugin(context.wasm, (file, global) => {
       sinks.wasm.push(`${file} -> ${global}`);
     }),
-    otelChunksPlugin(context.patch.chunks),
+    otelChunksPlugin(context.patch.chunks, context.otelModules),
     vendoredOtelPlugin(),
     sharedRuntimePlugin(),
     styledJsxPlugin(context.patch.projectDir),
     externalsPlugin((specifier) => sinks.externals.add(specifier)),
-    linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
+    linkedImportsPlugin(context.patch.distDir, (id, file) => {
+      sinks.linked.add(id);
+      sinks.byFile?.linked.push({ id, file });
+    }),
     // Last, so that every plugin above reads a module as it was written (`manglePackagesPlugin`).
     manglePackagesPlugin(context.patch.distDir),
   ];
@@ -156,6 +184,9 @@ export function appBundleOptions(
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
         sinks.externals.add(log.exporter);
+        if (log.id !== undefined) {
+          sinks.byFile?.unresolved.push({ id: log.exporter, file: log.id });
+        }
       }
     },
   };

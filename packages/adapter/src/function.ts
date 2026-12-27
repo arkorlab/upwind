@@ -43,10 +43,10 @@ import type { TextModule } from './manifests.ts';
 import { auditNativeFunction, type NativeAddonEntryTrace } from './native-addons.ts';
 import { NativeFunctionRequiredError } from './native-loads.ts';
 import {
-  type AppliedPatch,
   OG_FONT_FILE,
   OG_FONT_MODULE,
   type PatchContext,
+  type RecordedPatch,
 } from './patches/index.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
 import type { RustStatusFiles } from './rust-routes/status-files.ts';
@@ -237,7 +237,7 @@ const OG_FONT_PATCH = 'vercel-og-font';
  * own directory is what keeps the two in step: the font that travels is the one that library
  * would have read.
  */
-async function ogFallbackFont(applied: readonly AppliedPatch[]): Promise<Uint8Array | undefined> {
+async function ogFallbackFont(applied: readonly RecordedPatch[]): Promise<Uint8Array | undefined> {
   const patched = applied.find((item) => item.patch === OG_FONT_PATCH);
   if (patched === undefined) {
     return undefined;
@@ -260,7 +260,7 @@ async function ogFallbackFont(applied: readonly AppliedPatch[]): Promise<Uint8Ar
 function auditWasmLoader(
   kind: string,
   patch: PatchContext,
-  applied: readonly AppliedPatch[],
+  applied: readonly RecordedPatch[],
 ): void {
   if (patch.wasm.length === 0) {
     return;

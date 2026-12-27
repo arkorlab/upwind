@@ -161,6 +161,13 @@ export function nativeLoadsPlugin(
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
+  /** Whether there is a binary to look for the loads of: without one, no file is analysed. */
+  readonly analyses: boolean;
+  /**
+   * The files that were. What each became is a matter of the traces and of what is on disk beside it,
+   * and not of its text alone.
+   */
+  readonly analysed: ReadonlySet<string>;
   /** Those the Function's code keeps: in `chunk`, and in the files compiled apart from it. */
   retained(chunk: OutputChunk, apart?: readonly string[]): Promise<readonly NativeLoad[]>;
 } {
@@ -169,6 +176,7 @@ export function nativeLoadsPlugin(
   );
   const loads = new Map<string, NativeLoad | Error>();
   const children = new Map<string, NativeChild>();
+  const analysed = new Set<string>();
   let ordinal = 0;
   function nextId(): string {
     const id = String(ordinal);
@@ -230,6 +238,7 @@ export function nativeLoadsPlugin(
         // module without it is not parsed. What the analysis reads of TypeScript and JSX is not
         // their text, so they always are.
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
+        analysed.add(importer);
         if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
           throw new AuditError('native analysis source exceeds its limit');
         const analysis = nativeSourceAnalysis(source, importer, {
@@ -271,6 +280,8 @@ export function nativeLoadsPlugin(
         return { code: applyEdits(analysis.code, edits), moduleType: 'js' };
       },
     },
+    analyses: candidates,
+    analysed,
     async retained(chunk, apart = []) {
       const retained: NativeLoad[] = [];
       const texts = [renderedBundle(chunk), ...apart.map((code) => renderedFile(code))];
