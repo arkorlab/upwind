@@ -42,6 +42,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/get-started/from-opennext.md'),
     ja: async () => import('@/content/docs/ja/get-started/from-opennext.md'),
   },
+  'get-started/from-vinext': {
+    en: async () => import('@/content/docs/get-started/from-vinext.md'),
+    ja: async () => import('@/content/docs/ja/get-started/from-vinext.md'),
+  },
   'get-started/agents': {
     en: async () => import('@/content/docs/get-started/agents.md'),
     ja: async () => import('@/content/docs/ja/get-started/agents.md'),

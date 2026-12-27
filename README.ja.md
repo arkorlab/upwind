@@ -116,7 +116,7 @@ npm create upwind@latest <name>
 npx upwind@latest migrate
 ```
 
-各ファイルの変更を表示し、確認してから書き込みます。続けて、次に実行するコマンドを示します。インストール、ビルド、`upwind preview --check` の 3 つです。`upwind preview --check` は、ビルドを手元で配信し、1 つでも失敗があれば終了コード 1 で終わります。[詳しい手順](https://upwind.surf/ja/docs/get-started/existing-app) · [OpenNext から移行する](https://upwind.surf/ja/docs/get-started/from-opennext)
+各ファイルの変更を表示し、確認してから書き込みます。続けて、次に実行するコマンドを示します。インストール、ビルド、`upwind preview --check` の 3 つです。`upwind preview --check` は、ビルドを手元で配信し、1 つでも失敗があれば終了コード 1 で終わります。[詳しい手順](https://upwind.surf/ja/docs/get-started/existing-app) · [OpenNext から移行する](https://upwind.surf/ja/docs/get-started/from-opennext) · [vinext から移行する](https://upwind.surf/ja/docs/get-started/from-vinext)
 
 追加したあとは、次のコマンドを使います。
 
