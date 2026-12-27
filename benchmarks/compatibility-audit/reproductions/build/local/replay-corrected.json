@@ -1,0 +1,437 @@
+{
+  "readyMs": 129698.993084,
+  "warmup": [
+    "request error: connect ECONNREFUSED 127.0.0.1:39855",
+    "no complete response within 20000 ms"
+  ],
+  "fixture": "cache-components",
+  "ok": false,
+  "features": [
+    {
+      "feature": "source-edit",
+      "title": "The build reflects the current source",
+      "ok": true,
+      "checks": [
+        {
+          "name": "GET / succeeded",
+          "ok": true,
+          "detail": "HTTP 200, complete"
+        },
+        {
+          "name": "the served edit token is the one in the source",
+          "ok": true,
+          "detail": "served \"bench-edit-initial\", source has \"bench-edit-initial\""
+        }
+      ],
+      "evidence": {
+        "served": "bench-edit-initial"
+      }
+    },
+    {
+      "feature": "shell-arrival",
+      "title": "Shell arrives before delayed content",
+      "ok": true,
+      "checks": [
+        {
+          "name": "document: GET / succeeded and the document is whole",
+          "ok": true,
+          "detail": "HTTP 200, 9176 bytes in 9 chunks"
+        },
+        {
+          "name": "the shell, both fallbacks and both dynamic parts are in the document",
+          "ok": true,
+          "detail": "shell 261.7 ms, fast part 669.3 ms, slow part 1963.8 ms"
+        },
+        {
+          "name": "the shell arrived at least 200 ms before the fast part",
+          "ok": true,
+          "detail": "shell at 261.7 ms, fast part at 669.3 ms"
+        },
+        {
+          "name": "the shell arrived at least 800 ms before the slow part",
+          "ok": true,
+          "detail": "shell at 261.7 ms, slow part at 1963.8 ms"
+        }
+      ],
+      "evidence": {
+        "firstReadyNavigationMs": {
+          "headers": 11865.9,
+          "firstByte": 11885.2,
+          "shell": 11892.5,
+          "dynamicFast": 12120.4,
+          "dynamicSlow": 12373.9,
+          "end": 12434.3
+        },
+        "timingsMs": {
+          "headers": 261.4,
+          "firstByte": 261.5,
+          "shell": 261.7,
+          "dynamicFast": 669.3,
+          "dynamicSlow": 1963.8,
+          "end": 2033.6
+        },
+        "delaysMs": {
+          "fast": 400,
+          "slow": 1600
+        }
+      }
+    },
+    {
+      "feature": "shell-entry-age",
+      "title": "Shell cache entry predates server start",
+      "ok": true,
+      "checks": [
+        {
+          "name": "document: GET / succeeded and the document is whole",
+          "ok": true,
+          "detail": "HTTP 200, 9133 bytes in 9 chunks"
+        },
+        {
+          "name": "the shell cache entry predates the server",
+          "ok": true,
+          "detail": "shell entry created at 2026-12-27T04:12:05.914Z, server started at 2026-12-27T04:40:16.425Z"
+        }
+      ],
+      "evidence": {
+        "shellEntry": {
+          "name": "cached-shell",
+          "text": "2026-12-27T04:12:05.914Z",
+          "id": "b188e136-3417-41c1-8302-2c962da21e05"
+        }
+      }
+    },
+    {
+      "feature": "streaming",
+      "title": "Dynamic content streams",
+      "ok": true,
+      "checks": [
+        {
+          "name": "document 1: GET / succeeded and the document is whole",
+          "ok": true,
+          "detail": "HTTP 200, 9133 bytes in 9 chunks"
+        },
+        {
+          "name": "document 1: the fast part arrived at least 600 ms before the slow part",
+          "ok": true,
+          "detail": "fast part at 594.1 ms, slow part at 1991.8 ms"
+        },
+        {
+          "name": "document 1: the slow part really waited (at least 800 ms from the start)",
+          "ok": true,
+          "detail": "slow part at 1991.8 ms"
+        },
+        {
+          "name": "document 1: the fast part was rendered after the server started",
+          "ok": true,
+          "detail": "rendered at 2026-12-27T04:42:32.968Z"
+        },
+        {
+          "name": "document 1: the slow part was rendered after the server started",
+          "ok": true,
+          "detail": "rendered at 2026-12-27T04:42:34.212Z"
+        },
+        {
+          "name": "document 2: GET / succeeded and the document is whole",
+          "ok": true,
+          "detail": "HTTP 200, 9133 bytes in 9 chunks"
+        },
+        {
+          "name": "document 2: the fast part arrived at least 600 ms before the slow part",
+          "ok": true,
+          "detail": "fast part at 929.6 ms, slow part at 2178.7 ms"
+        },
+        {
+          "name": "document 2: the slow part really waited (at least 800 ms from the start)",
+          "ok": true,
+          "detail": "slow part at 2178.7 ms"
+        },
+        {
+          "name": "document 2: the fast part was rendered after the server started",
+          "ok": true,
+          "detail": "rendered at 2026-12-27T04:42:35.405Z"
+        },
+        {
+          "name": "document 2: the slow part was rendered after the server started",
+          "ok": true,
+          "detail": "rendered at 2026-12-27T04:42:36.610Z"
+        },
+        {
+          "name": "the fast part differs between requests",
+          "ok": true,
+          "detail": "ids: [\"347755f9-70e9-42bd-ac1b-69ef55ccaa8c\",\"5f98fde1-7286-453e-8a68-d299023a1577\"]"
+        },
+        {
+          "name": "the slow part differs between requests",
+          "ok": true,
+          "detail": "ids: [\"f0b0f462-6064-4285-8b17-48287c964edd\",\"a7babd90-8be1-4656-91f0-eb59006dbe2a\"]"
+        }
+      ],
+      "evidence": {
+        "timingsMs1": {
+          "firstByte": 178,
+          "shell": 178.2,
+          "dynamicFast": 594.1,
+          "dynamicSlow": 1991.8,
+          "end": 2102.1,
+          "chunks": 9
+        },
+        "timingsMs2": {
+          "firstByte": 500.8,
+          "shell": 500.9,
+          "dynamicFast": 929.6,
+          "dynamicSlow": 2178.7,
+          "end": 2253.7,
+          "chunks": 9
+        },
+        "dynamicIds": {
+          "fast": ["347755f9-70e9-42bd-ac1b-69ef55ccaa8c", "5f98fde1-7286-453e-8a68-d299023a1577"],
+          "slow": ["f0b0f462-6064-4285-8b17-48287c964edd", "a7babd90-8be1-4656-91f0-eb59006dbe2a"]
+        }
+      }
+    },
+    {
+      "feature": "cache-components",
+      "title": "Cache Components (\"use cache\")",
+      "ok": true,
+      "checks": [
+        {
+          "name": "request 1 carries both cache entries",
+          "ok": true,
+          "detail": "shell b188e136-3417-41c1-8302-2c962da21e05, runtime ba8fda1e-c2c1-4869-9657-cb1bbb174d6e"
+        },
+        {
+          "name": "request 2 carries both cache entries",
+          "ok": true,
+          "detail": "shell b188e136-3417-41c1-8302-2c962da21e05, runtime ba8fda1e-c2c1-4869-9657-cb1bbb174d6e"
+        },
+        {
+          "name": "request 3 carries both cache entries",
+          "ok": true,
+          "detail": "shell b188e136-3417-41c1-8302-2c962da21e05, runtime ba8fda1e-c2c1-4869-9657-cb1bbb174d6e"
+        },
+        {
+          "name": "the shell entry is the same for every request",
+          "ok": true,
+          "detail": "ids: [\"b188e136-3417-41c1-8302-2c962da21e05\",\"b188e136-3417-41c1-8302-2c962da21e05\",\"b188e136-3417-41c1-8302-2c962da21e05\"]"
+        },
+        {
+          "name": "the runtime entry is the same for every request",
+          "ok": true,
+          "detail": "ids: [\"ba8fda1e-c2c1-4869-9657-cb1bbb174d6e\",\"ba8fda1e-c2c1-4869-9657-cb1bbb174d6e\",\"ba8fda1e-c2c1-4869-9657-cb1bbb174d6e\"]"
+        },
+        {
+          "name": "the runtime entry was made by the running server, not by the build",
+          "ok": true,
+          "detail": "runtime entry created at 2026-12-27T04:42:25.522Z, server started at 2026-12-27T04:40:16.425Z"
+        }
+      ],
+      "evidence": {
+        "entries": [
+          {
+            "shell": "b188e136-3417-41c1-8302-2c962da21e05",
+            "shellCreatedAt": "2026-12-27T04:12:05.914Z",
+            "runtime": "ba8fda1e-c2c1-4869-9657-cb1bbb174d6e",
+            "runtimeCreatedAt": "2026-12-27T04:42:25.522Z"
+          },
+          {
+            "shell": "b188e136-3417-41c1-8302-2c962da21e05",
+            "shellCreatedAt": "2026-12-27T04:12:05.914Z",
+            "runtime": "ba8fda1e-c2c1-4869-9657-cb1bbb174d6e",
+            "runtimeCreatedAt": "2026-12-27T04:42:25.522Z"
+          },
+          {
+            "shell": "b188e136-3417-41c1-8302-2c962da21e05",
+            "shellCreatedAt": "2026-12-27T04:12:05.914Z",
+            "runtime": "ba8fda1e-c2c1-4869-9657-cb1bbb174d6e",
+            "runtimeCreatedAt": "2026-12-27T04:42:25.522Z"
+          }
+        ]
+      }
+    },
+    {
+      "feature": "tag-revalidation",
+      "title": "Revalidation by tag",
+      "ok": false,
+      "checks": [
+        {
+          "name": "both cache entries are readable before revalidating",
+          "ok": true,
+          "detail": "shell b188e136-3417-41c1-8302-2c962da21e05, runtime ba8fda1e-c2c1-4869-9657-cb1bbb174d6e"
+        },
+        {
+          "name": "POST /api/revalidate?tag=bench-unrelated was accepted",
+          "ok": true,
+          "detail": "HTTP 200: {\"revalidated\":true,\"tag\":\"bench-unrelated\"}"
+        },
+        {
+          "name": "after an unrelated tag: both entries then stay as they are",
+          "ok": true,
+          "detail": "expected shell b188e136-3417-41c1-8302-2c962da21e05 and runtime ba8fda1e-c2c1-4869-9657-cb1bbb174d6e; saw [[\"b188e136-3417-41c1-8302-2c962da21e05\",\"ba8fda1e-c2c1-4869-9657-cb1bbb174d6e\"],[\"b188e136-3417-41c1-8302-2c962da21e05\",\"ba8fda1e-c2c1-4869-9657-cb1bbb174d6e\"]]"
+        },
+        {
+          "name": "POST /api/revalidate?tag=bench-runtime was accepted",
+          "ok": true,
+          "detail": "HTTP 200: {\"revalidated\":true,\"tag\":\"bench-runtime\"}"
+        },
+        {
+          "name": "every runtime poll returned both entries in a complete document",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "name": "the runtime entry was replaced during the polling window after its tag was revalidated",
+          "ok": true,
+          "detail": "ba8fda1e-c2c1-4869-9657-cb1bbb174d6e → 79ced1b1-5102-4139-9fad-aad68493fede after 2 requests, 4253 ms"
+        },
+        {
+          "name": "the shell entry was left alone by the runtime tag",
+          "ok": true,
+          "detail": "shell entry: b188e136-3417-41c1-8302-2c962da21e05 → b188e136-3417-41c1-8302-2c962da21e05"
+        },
+        {
+          "name": "the new runtime entry was made after the revalidation",
+          "ok": true,
+          "detail": "created at 2026-12-27T04:42:50.491Z, revalidated at 2026-12-27T04:42:49.825Z"
+        },
+        {
+          "name": "after the runtime tag: both entries then stay as they are",
+          "ok": true,
+          "detail": "expected shell b188e136-3417-41c1-8302-2c962da21e05 and runtime 79ced1b1-5102-4139-9fad-aad68493fede; saw [[\"b188e136-3417-41c1-8302-2c962da21e05\",\"79ced1b1-5102-4139-9fad-aad68493fede\"],[\"b188e136-3417-41c1-8302-2c962da21e05\",\"79ced1b1-5102-4139-9fad-aad68493fede\"]]"
+        },
+        {
+          "name": "POST /api/revalidate?tag=bench-shell was accepted",
+          "ok": true,
+          "detail": "HTTP 200: {\"revalidated\":true,\"tag\":\"bench-shell\"}"
+        },
+        {
+          "name": "every shell poll returned both entries in a complete document",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "name": "the shell entry was replaced during the polling window after its tag was revalidated",
+          "ok": false,
+          "detail": "still b188e136-3417-41c1-8302-2c962da21e05 after 8 requests over 21597 ms"
+        }
+      ],
+      "evidence": {
+        "before": {
+          "shell": "b188e136-3417-41c1-8302-2c962da21e05",
+          "shellCreatedAt": "2026-12-27T04:12:05.914Z",
+          "runtime": "ba8fda1e-c2c1-4869-9657-cb1bbb174d6e",
+          "runtimeCreatedAt": "2026-12-27T04:42:25.522Z"
+        },
+        "runtimeChange": {
+          "failures": [],
+          "requests": 2,
+          "elapsedMs": 4253,
+          "entries": {
+            "shell": "b188e136-3417-41c1-8302-2c962da21e05",
+            "shellCreatedAt": "2026-12-27T04:12:05.914Z",
+            "runtime": "79ced1b1-5102-4139-9fad-aad68493fede",
+            "runtimeCreatedAt": "2026-12-27T04:42:50.491Z"
+          }
+        },
+        "shellChange": {
+          "failures": [],
+          "requests": 8,
+          "elapsedMs": 21597
+        }
+      }
+    },
+    {
+      "feature": "assets",
+      "title": "Client assets load",
+      "ok": true,
+      "checks": [
+        {
+          "name": "GET / succeeded",
+          "ok": true,
+          "detail": "HTTP 200, complete"
+        },
+        {
+          "name": "the page names at least one script",
+          "ok": true,
+          "detail": "7 scripts, 0 stylesheets"
+        },
+        {
+          "name": "GET /_next/static/chunks/1zqvuasu8j5_l.js",
+          "ok": true,
+          "detail": "17002 bytes, text/javascript; charset=utf-8"
+        },
+        {
+          "name": "GET /_next/static/chunks/0-00i1_qbfgrm.js",
+          "ok": true,
+          "detail": "229626 bytes, text/javascript; charset=utf-8"
+        },
+        {
+          "name": "GET /_next/static/chunks/36ud_353iudv8.js",
+          "ok": true,
+          "detail": "189349 bytes, text/javascript; charset=utf-8"
+        },
+        {
+          "name": "GET /_next/static/chunks/turbopack-2lihmh2pdnr2x.js",
+          "ok": true,
+          "detail": "10548 bytes, text/javascript; charset=utf-8"
+        },
+        {
+          "name": "GET /_next/static/chunks/0xkh_52frb24s.js",
+          "ok": true,
+          "detail": "14027 bytes, text/javascript; charset=utf-8"
+        },
+        {
+          "name": "GET /_next/static/chunks/0taz8f720kcbd.js",
+          "ok": true,
+          "detail": "347 bytes, text/javascript; charset=utf-8"
+        },
+        {
+          "name": "GET /_next/static/chunks/0cz1d0mv5g_q7.js",
+          "ok": true,
+          "detail": "112594 bytes, text/javascript; charset=utf-8"
+        }
+      ],
+      "evidence": {
+        "assets": [
+          "/_next/static/chunks/1zqvuasu8j5_l.js",
+          "/_next/static/chunks/0-00i1_qbfgrm.js",
+          "/_next/static/chunks/36ud_353iudv8.js",
+          "/_next/static/chunks/turbopack-2lihmh2pdnr2x.js",
+          "/_next/static/chunks/0xkh_52frb24s.js",
+          "/_next/static/chunks/0taz8f720kcbd.js",
+          "/_next/static/chunks/0cz1d0mv5g_q7.js"
+        ]
+      }
+    },
+    {
+      "feature": "hydration",
+      "title": "The page hydrates in a browser",
+      "ok": true,
+      "checks": [
+        {
+          "name": "the counter is rendered at zero",
+          "ok": true,
+          "detail": "button says \"Clicked 0 times\""
+        },
+        {
+          "name": "a click reaches the client component",
+          "ok": true,
+          "detail": "after 1 clicks the button says \"Clicked 1 times\""
+        },
+        {
+          "name": "the streamed slow part replaces its fallback in the page",
+          "ok": true,
+          "detail": "slow part visible, 0 fallback elements left"
+        },
+        {
+          "name": "no uncaught error and no React error in the page",
+          "ok": true,
+          "detail": "0 other console errors"
+        }
+      ],
+      "evidence": {
+        "pageErrors": [],
+        "consoleErrors": []
+      }
+    }
+  ]
+}

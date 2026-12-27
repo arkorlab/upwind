@@ -1,0 +1,39 @@
+{
+  "startedAt": "2026-12-27T04:21:35.617Z",
+  "finishedAt": "2026-12-27T04:26:36.309Z",
+  "settings": {
+    "rounds": 0,
+    "scenarios": ["clean", "cached", "edit"],
+    "fixtures": ["cache-components"],
+    "targets": ["vinext"],
+    "includeMismatched": false,
+    "order": "per round: each fixture, each scenario, every target once; the first target advances by one each round",
+    "rssSampleIntervalMs": 25
+  },
+  "environment": {
+    "node": "v24.24.0",
+    "pnpm": "12.18.0",
+    "nodeOptions": "--use-openssl-ca --max-old-space-size=8192",
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.18.64",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "logicalCpus": 4,
+    "totalMemoryBytes": 18882637824,
+    "commit": "950af84456c6670c9c12d315ab5466d297ddb0c3",
+    "commitDirty": true
+  },
+  "sha256": "4d9ebdf2e89e91a502d62cf8af2ac4eb867f6d5421084b6596246e9ebb793a50",
+  "packages": {
+    "cache-components/vinext": {
+      "vinext": "1.4.9",
+      "@vinext/cloudflare": "1.5.1",
+      "vite": "8.4.5",
+      "@vitejs/plugin-rsc": "0.5.41",
+      "@cloudflare/vite-plugin": "2.2.1",
+      "cf": "1.2.0",
+      "react": "19.3.1"
+    }
+  }
+}

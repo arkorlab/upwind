@@ -1,0 +1,29 @@
+{
+  "next": {
+    "matchingFragments": []
+  },
+  "upwind": {
+    "matchingFragments": []
+  },
+  "opennext": {
+    "renderingMode": "PARTIALLY_STATIC",
+    "experimentalPPR": true,
+    "response": "initial",
+    "compute": "resuming",
+    "hasPostponedData": true,
+    "tags": "_N_T_/layout,_N_T_/page,_N_T_/,_N_T_/index,bench-shell",
+    "matchingFragments": [
+      {
+        "path": ".open-next/cache/cIAQ8BrpnwPvYo2on_F9b/route-cache/APP_PAGE/c6377dd9ce6a1c2cd100eb4344e843eb4639b9ed26f84643f77680e9eb454c4b/$/index.cache",
+        "entry": "17673805-9621-492b-9b93-c8ef89577051",
+        "createdAt": "2026-12-27T04:34:39.704Z",
+        "hasFallback": true,
+        "hasDynamicFast": false
+      }
+    ]
+  },
+  "vinext": {
+    "assetsPresent": false,
+    "matchingFragments": []
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "startedAt": "2026-12-27T04:13:26.902Z",
+  "finishedAt": null,
+  "settings": {
+    "rounds": 5,
+    "scenarios": ["clean", "cached", "edit"],
+    "fixtures": ["core"],
+    "targets": ["upwind", "opennext", "vinext"],
+    "includeMismatched": false,
+    "order": "per round: each fixture, each scenario, every target once; the first target advances by one each round",
+    "rssSampleIntervalMs": 25
+  },
+  "environment": {
+    "node": "v24.24.0",
+    "pnpm": "12.18.0",
+    "nodeOptions": "--use-openssl-ca --max-old-space-size=8192",
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.18.64",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "logicalCpus": 4,
+    "totalMemoryBytes": 18882637824,
+    "commit": "cc079f540425fea524934ab88911601cd1ae8979",
+    "commitDirty": true
+  },
+  "sha256": "a086cd420ce0471934f3bcaaf48b4c5843b4a6eafb671ed4888b911ddb2bfeee",
+  "packages": {
+    "core/upwind": {
+      "next": "16.5.3",
+      "upwind": "0.9.0",
+      "@stayingupwind/adapter": "0.9.0",
+      "react": "19.3.1"
+    },
+    "core/opennext": {
+      "next": "16.5.3",
+      "@opennextjs/cloudflare": "1.21.2",
+      "@opennextjs/aws": "4.3.1",
+      "wrangler": "4.176.1",
+      "react": "19.3.1"
+    },
+    "core/vinext": {
+      "vinext": "1.4.9",
+      "@vinext/cloudflare": "1.5.1",
+      "vite": "8.4.5",
+      "@vitejs/plugin-rsc": "0.5.41",
+      "@cloudflare/vite-plugin": "2.2.1",
+      "cf": "1.2.0",
+      "react": "19.3.1"
+    }
+  }
+}

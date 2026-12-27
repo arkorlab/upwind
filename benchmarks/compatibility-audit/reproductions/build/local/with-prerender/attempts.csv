@@ -1,0 +1,2 @@
+id,fixture,target,scenario,round,sequence,load,status,counted,next_trace_ms,adapter_ms,wrapper_ms,command_ms,wrangler_ms,wall_ms
+preflight-cache-components-vinext,cache-components,vinext,clean,0,1,14.54,probes-failed,False,,,,152917.714,,152917.714

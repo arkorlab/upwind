@@ -1,0 +1,18 @@
+{
+  "capturedAt": "2026-12-27T04:32:23.466609+00:00",
+  "tags": [
+    {
+      "tag": "xdtUZn1BKygQ0i2s3r8Kc/bench-shell",
+      "revalidatedAt": 1798345907432,
+      "stale": 1798345907432,
+      "expire": 1829881907432
+    }
+  ],
+  "queues": [
+    {
+      "type": "build-comparison-cache-components-DOQueueHandler",
+      "failed_state": 1,
+      "sync": 0
+    }
+  ]
+}

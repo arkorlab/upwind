@@ -1,0 +1,13 @@
+Successfully populated cache with 3 entries
+Successfully created D1 table
+env.NEXT_CACHE_DO_QUEUE (DOQueueHandler)                                             Durable Object      local
+env.NEXT_TAG_CACHE_D1 (build-comparison-cache-components-tag-cache)                  D1 Database         local
+env.NEXT_INC_CACHE_R2_BUCKET (build-comparison-cache-components-opennext-cache)      R2 Bucket           local
+env.WORKER_SELF_REFERENCE (build-comparison-cache-components)                        Worker              local [connected]
+[wrangler:info] POST /api/revalidate 200 OK (1716ms)
+▲ [WARNING] Next.js cannot guarantee that Cache Components will run as expected due to the current runtime's implementation of `setTimeout()`.
+✘ [ERROR] Error: The Workers runtime canceled this request because it detected that your Worker's code had hung and would never generate a response. Refer to: https://developers.cloudflare.com/workers/observability/errors/
+at async Wrapper.executeRevalidation (file://<app>/.open-next/.build/durable-objects/queue.js:276:18) {
+✘ [ERROR] Error: This promise was created by a request that has since ended, so it can never settle. With the handle_cross_request_promise_resolution compatibility flag, a promise can only settle in the request that created it, and settling it after that request ends is dropped.
+at async rF.get (file://<app>/.open-next/server-functions/default/handler.mjs:162:17830)
+at async le.handleResponse (file://<app>/.open-next/server-functions/default/handler.mjs:477:59350)

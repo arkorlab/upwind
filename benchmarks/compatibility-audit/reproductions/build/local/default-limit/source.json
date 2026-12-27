@@ -1,0 +1,37 @@
+{
+  "startedAt": "2026-12-27T04:33:20.009Z",
+  "finishedAt": "2026-12-27T04:38:50.206Z",
+  "settings": {
+    "rounds": 0,
+    "scenarios": ["clean", "cached", "edit"],
+    "fixtures": ["cache-components"],
+    "targets": ["opennext"],
+    "includeMismatched": false,
+    "order": "per round: each fixture, each scenario, every target once; the first target advances by one each round",
+    "rssSampleIntervalMs": 25
+  },
+  "environment": {
+    "node": "v24.24.0",
+    "pnpm": "12.18.0",
+    "nodeOptions": "--use-openssl-ca --max-old-space-size=8192",
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.18.64",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "logicalCpus": 4,
+    "totalMemoryBytes": 18882637824,
+    "commit": "7af5d29d896812993b1943ce916d9f147c16148a",
+    "commitDirty": false
+  },
+  "sha256": "e15b130b41a8b93f91d29bce94efd920656cfa0e16ee25934098efcf2b2082cd",
+  "packages": {
+    "cache-components/opennext": {
+      "next": "16.5.3",
+      "@opennextjs/cloudflare": "1.21.2",
+      "@opennextjs/aws": "4.3.1",
+      "wrangler": "4.176.1",
+      "react": "19.3.1"
+    }
+  }
+}

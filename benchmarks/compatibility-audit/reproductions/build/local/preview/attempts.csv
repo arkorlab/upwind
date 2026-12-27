@@ -1,0 +1,3 @@
+id,fixture,target,scenario,round,sequence,load,status,counted,next_trace_ms,adapter_ms,wrapper_ms,command_ms,wrangler_ms,wall_ms
+preflight-core-next,core,next,clean,0,1,20.11,ok,False,65632.05,,15597.26,81229.31,,81229.31
+preflight-core-upwind,core,upwind,clean,0,2,15.09,ok,False,69149.308,29506.315,6987.07,105642.693,,105642.693

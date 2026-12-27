@@ -1,0 +1,2 @@
+id,fixture,target,scenario,round,sequence,load,status,counted,next_trace_ms,adapter_ms,wrapper_ms,command_ms,wrangler_ms,wall_ms
+preflight-cache-components-opennext,cache-components,opennext,clean,0,1,5.06,probes-failed,False,75358.142,107737.546,,183095.688,32058.686,215154.374

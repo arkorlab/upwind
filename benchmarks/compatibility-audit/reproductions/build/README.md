@@ -1,6 +1,6 @@
 # Cache and build comparison audit
 
-This directory separates the [published input](../../../build-comparison/results/2026-12-26-linux-x64-node24-0.9.0/results.json), a fresh run, and diagnostic controls. A successful probe concerns the fixture and the tested local runtime only.
+This directory separates the [published input](../../../build-comparison/results/2026-12-26-linux-x64-node24-0.9.0/results.json), a fresh run, and diagnostic controls. See [shared-host controls](local/) for the independent replays and local state observations. A successful probe concerns the fixture and the tested local runtime only.
 
 ## Historical input
 
@@ -22,6 +22,8 @@ This directory separates the [published input](../../../build-comparison/results
 | One file changed, total              |       720 |      1739 |      7662 |      3114 |
 
 \* OpenNext residual includes startup, configuration, `pnpm`, transformation and bundling. vinext has one Vite command covering rendering and three environments, with no Next trace. Blanks mean inseparable or absent. The OpenNext total of 9048.057 ms rounds to 9.05 s at two decimals and **9.0 s** at one decimal. The previously displayed 9.1 s is consistent with rounding twice.
+
+[Footprint medians](published/footprint.csv) are byte counts. The clean builds produced the reported module and sampled process-tree RSS values. Sampling every 25 ms can miss short peaks and count shared pages more than once. Upwind used its preview path. The module totals omit assets and do not measure network transfers.
 
 ### Scope mismatch
 
@@ -61,6 +63,7 @@ Use Linux, Node 24.24.0 and pnpm 12.18.0 first on PATH. Install Playwright 1.62.
 
 ```bash
 python3 recount.py ../../../build-comparison/results/2026-12-26-linux-x64-node24-0.9.0/results.json /tmp/recount
+python3 footprint.py ../../../build-comparison/results/2026-12-26-linux-x64-node24-0.9.0/results.json
 export NODE_OPTIONS='--use-openssl-ca --max-old-space-size=8192'
 work="$(mktemp -d)"
 here="$PWD"
@@ -86,11 +89,11 @@ for host in 127.0.0.1 localhost; do
   src="$work/apps/cache-components/opennext"
   cp -a "$src"/{.open-next,.next,app,public,open-next.config.ts,next.config.mjs,wrangler.jsonc,package.json,pnpm-workspace.yaml,pnpm-lock.yaml} "$dest/"
   ln -s "$src/node_modules" "$dest/node_modules"
-  (cd "$dest" && node "$here/follow.mjs" "$host" 120 600 > "$work/$host.ndjson")
+  (cd "$dest" && node "$here/follow.mjs" "$host" 120 600 180 > "$work/$host.ndjson")
 done
 ```
 
-Only the Host header changes between these controls. Requests use IPv4 loopback. The last two arguments set the post-invalidation polling duration and independent startup budget in seconds. `inspect.py` checks known artifact locations, so missing files in that scan alone cannot exclude another encoding or storage location. Inspect artifacts before startup where possible. A mutable cache can change while serving.
+Only the Host header changes between these controls. Requests use IPv4 loopback. The last three arguments set the post-invalidation polling window, startup budget and initial document timeout in seconds. `inspect.py` checks known artifact locations, so missing files in that scan alone cannot exclude another encoding or storage location. Inspect artifacts before startup where possible. A mutable cache can change while serving.
 
 ### Runtime limit control
 

@@ -1,0 +1,240 @@
+[
+  {
+    "feature": "source-edit",
+    "ok": true,
+    "checks": [
+      {
+        "name": "GET / succeeded",
+        "ok": true,
+        "detail": "HTTP 200, complete"
+      },
+      {
+        "name": "the served edit token is the one in the source",
+        "ok": true,
+        "detail": "served \"bench-edit-initial\", source has \"bench-edit-initial\""
+      }
+    ]
+  },
+  {
+    "feature": "shell-arrival",
+    "ok": false,
+    "checks": [
+      {
+        "name": "document: GET / succeeded and the document is whole",
+        "ok": true,
+        "detail": "HTTP 200, 7612 bytes in 6 chunks"
+      },
+      {
+        "name": "the shell, both fallbacks and both dynamic parts are in the document",
+        "ok": false,
+        "detail": "shell 552.3 ms, fast part missing ms, slow part missing ms"
+      }
+    ]
+  },
+  {
+    "feature": "shell-entry-age",
+    "ok": true,
+    "checks": [
+      {
+        "name": "document: GET / succeeded and the document is whole",
+        "ok": true,
+        "detail": "HTTP 200, 7690 bytes in 7 chunks"
+      },
+      {
+        "name": "the shell cache entry predates the server",
+        "ok": true,
+        "detail": "shell entry created at 2026-12-27T04:34:39.704Z, server started at 2026-12-27T04:36:56.697Z"
+      }
+    ]
+  },
+  {
+    "feature": "streaming",
+    "ok": false,
+    "checks": [
+      {
+        "name": "document 1: GET / succeeded and the document is whole",
+        "ok": true,
+        "detail": "HTTP 200, 7612 bytes in 6 chunks"
+      },
+      {
+        "name": "document 1: the fast part arrived at least 600 ms before the slow part",
+        "ok": false,
+        "detail": "fast part at missing ms, slow part at missing ms"
+      },
+      {
+        "name": "document 1: the slow part really waited (at least 800 ms from the start)",
+        "ok": false,
+        "detail": "slow part at missing ms"
+      },
+      {
+        "name": "document 1: the fast part was rendered after the server started",
+        "ok": false,
+        "detail": "rendered at nothing"
+      },
+      {
+        "name": "document 1: the slow part was rendered after the server started",
+        "ok": false,
+        "detail": "rendered at nothing"
+      },
+      {
+        "name": "document 2: GET / succeeded and the document is whole",
+        "ok": true,
+        "detail": "HTTP 200, 7612 bytes in 6 chunks"
+      },
+      {
+        "name": "document 2: the fast part arrived at least 600 ms before the slow part",
+        "ok": false,
+        "detail": "fast part at missing ms, slow part at missing ms"
+      },
+      {
+        "name": "document 2: the slow part really waited (at least 800 ms from the start)",
+        "ok": false,
+        "detail": "slow part at missing ms"
+      },
+      {
+        "name": "document 2: the fast part was rendered after the server started",
+        "ok": false,
+        "detail": "rendered at nothing"
+      },
+      {
+        "name": "document 2: the slow part was rendered after the server started",
+        "ok": false,
+        "detail": "rendered at nothing"
+      },
+      {
+        "name": "the fast part differs between requests",
+        "ok": false,
+        "detail": "ids: [null,null]"
+      },
+      {
+        "name": "the slow part differs between requests",
+        "ok": false,
+        "detail": "ids: [null,null]"
+      }
+    ]
+  },
+  {
+    "feature": "cache-components",
+    "ok": false,
+    "checks": [
+      {
+        "name": "request 1 carries both cache entries",
+        "ok": false,
+        "detail": "the document does not carry both cache entries"
+      },
+      {
+        "name": "request 2 carries both cache entries",
+        "ok": false,
+        "detail": "the document does not carry both cache entries"
+      },
+      {
+        "name": "request 3 carries both cache entries",
+        "ok": false,
+        "detail": "the document does not carry both cache entries"
+      },
+      {
+        "name": "the shell entry is the same for every request",
+        "ok": true,
+        "detail": "ids: [\"17673805-9621-492b-9b93-c8ef89577051\",\"17673805-9621-492b-9b93-c8ef89577051\",\"17673805-9621-492b-9b93-c8ef89577051\"]"
+      },
+      {
+        "name": "the runtime entry is the same for every request",
+        "ok": false,
+        "detail": "ids: [null,null,null]"
+      },
+      {
+        "name": "the runtime entry was made by the running server, not by the build",
+        "ok": false,
+        "detail": "runtime entry created at nothing, server started at 2026-12-27T04:36:56.697Z"
+      }
+    ]
+  },
+  {
+    "feature": "tag-revalidation",
+    "ok": false,
+    "checks": [
+      {
+        "name": "both cache entries are readable before revalidating",
+        "ok": false,
+        "detail": "the document does not carry both cache entries"
+      }
+    ]
+  },
+  {
+    "feature": "assets",
+    "ok": true,
+    "checks": [
+      {
+        "name": "GET / succeeded",
+        "ok": true,
+        "detail": "HTTP 200, complete"
+      },
+      {
+        "name": "the page names at least one script",
+        "ok": true,
+        "detail": "7 scripts, 0 stylesheets"
+      },
+      {
+        "name": "GET /_next/static/chunks/1zqvuasu8j5_l.js",
+        "ok": true,
+        "detail": "17002 bytes, text/javascript; charset=utf-8"
+      },
+      {
+        "name": "GET /_next/static/chunks/0-00i1_qbfgrm.js",
+        "ok": true,
+        "detail": "229626 bytes, text/javascript; charset=utf-8"
+      },
+      {
+        "name": "GET /_next/static/chunks/36ud_353iudv8.js",
+        "ok": true,
+        "detail": "189349 bytes, text/javascript; charset=utf-8"
+      },
+      {
+        "name": "GET /_next/static/chunks/turbopack-2lihmh2pdnr2x.js",
+        "ok": true,
+        "detail": "10548 bytes, text/javascript; charset=utf-8"
+      },
+      {
+        "name": "GET /_next/static/chunks/0xkh_52frb24s.js",
+        "ok": true,
+        "detail": "14027 bytes, text/javascript; charset=utf-8"
+      },
+      {
+        "name": "GET /_next/static/chunks/0taz8f720kcbd.js",
+        "ok": true,
+        "detail": "347 bytes, text/javascript; charset=utf-8"
+      },
+      {
+        "name": "GET /_next/static/chunks/0cz1d0mv5g_q7.js",
+        "ok": true,
+        "detail": "112594 bytes, text/javascript; charset=utf-8"
+      }
+    ]
+  },
+  {
+    "feature": "hydration",
+    "ok": false,
+    "checks": [
+      {
+        "name": "the counter is rendered at zero",
+        "ok": true,
+        "detail": "button says \"Clicked 0 times\""
+      },
+      {
+        "name": "a click reaches the client component",
+        "ok": true,
+        "detail": "after 1 clicks the button says \"Clicked 1 times\""
+      },
+      {
+        "name": "the streamed slow part replaces its fallback in the page",
+        "ok": true,
+        "detail": "slow part visible, 0 fallback elements left"
+      },
+      {
+        "name": "no uncaught error and no React error in the page",
+        "ok": false,
+        "detail": "Minified React error #418; visit https://react.dev/errors/418?args[]=text&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings."
+      }
+    ]
+  }
+]

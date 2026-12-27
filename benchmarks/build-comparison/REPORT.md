@@ -15,10 +15,11 @@ The same two Next.js apps, built for Cloudflare Workers with Upwind 0.9.0, OpenN
 - The old probe combined early delivery with the age of the cached value. The table below separates them.
 - On `core` the median clean build took 2.87 s for Upwind's preview bundle, 4.35 s for vinext
   and 7.84 s for OpenNext. Including the subsequent Wrangler bundle brings OpenNext to 9.05 s.
-- **Upwind's build needs the least memory of the three:** 861 MiB at its peak, against 1,069 MiB with
-  vinext and 1,253 MiB with OpenNext.
-- **vinext uploads the least:** 3.28 MiB of Worker modules. Upwind's are 5.66 MiB, and OpenNext's
-  6.28 MiB, or 4.30 MiB when Wrangler is told to minify them.
+- For the clean `core` commands above, median sampled peak process-tree RSS was 861 MiB for
+  Upwind's preview build, 1,069 MiB for vinext and 1,253 MiB for OpenNext including the dry run.
+- Uncompressed Worker modules for `core` totaled 3.28 MiB for vinext, 5.66 MiB for Upwind's preview
+  and 6.28 MiB for OpenNext. Static assets are counted
+  separately. We did not measure network transfers.
 
 ## What was built
 
@@ -94,7 +95,9 @@ Total wall time, median and range of five.
 
 ## Memory
 
-Peak resident memory of the build's process tree, median of five, MiB:
+Median of five sampled peaks, in MiB. The harness sums process RSS approximately every 25 ms.
+Shared pages can count more than once and short peaks can be missed. These observations cannot
+establish the minimum memory needed to build or memory used when serving requests.
 
 | App, scenario             | Next.js | Upwind | OpenNext | vinext |
 | ------------------------- | ------- | ------ | -------- | ------ |
@@ -102,21 +105,20 @@ Peak resident memory of the build's process tree, median of five, MiB:
 | `core`, one file changed  | 359     | 755    | 1,249    | 847    |
 | `cache-components`, clean | 577     | 897    |          |        |
 
-## What a deploy would upload
+## File sizes in the local build output
 
 The app `core`. Files are gzipped one at a time and summed.
 
-| Target     | Worker modules | of which JavaScript | gzip     | Largest single file   | Static assets |
-| ---------- | -------------- | ------------------- | -------- | --------------------- | ------------- |
-| vinext     | 3.28 MiB       | 1.53 MiB            | 1.20 MiB | 1.31 MiB `resvg.wasm` | 483 KiB       |
-| Upwind     | 5.66 MiB       | 3.89 MiB            | 1.72 MiB | 2.05 MiB `app.cjs`    | 596 KiB       |
-| OpenNext   | 6.28 MiB       | 4.77 MiB            | 1.61 MiB | 4.77 MiB `worker.js`  | 614 KiB       |
-| — minified | 4.30 MiB       | 2.79 MiB            | 1.44 MiB | 2.79 MiB `worker.js`  | 614 KiB       |
+| Target   | Worker modules | of which JavaScript | gzip     | Largest single file   | Static assets |
+| -------- | -------------- | ------------------- | -------- | --------------------- | ------------- |
+| vinext   | 3.28 MiB       | 1.53 MiB            | 1.20 MiB | 1.31 MiB `resvg.wasm` | 483 KiB       |
+| Upwind   | 5.66 MiB       | 3.89 MiB            | 1.72 MiB | 2.05 MiB `app.cjs`    | 596 KiB       |
+| OpenNext | 6.28 MiB       | 4.77 MiB            | 1.61 MiB | 4.77 MiB `worker.js`  | 614 KiB       |
 
 - **Upwind's is six Workers.** 4.22 MiB of it is the app's own. The other 1.44 MiB is the edge, the
   runtime cache and the deploy's agent, which are the same for every app.
 - **OpenNext's is not minified,** because the configuration its generator writes does not ask
-  Wrangler to. The second row is the same build with `wrangler deploy --dry-run --minify`.
+  Wrangler to. The December 26 data contains no separate minified run.
 
 ## Reading these numbers
 

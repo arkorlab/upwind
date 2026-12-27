@@ -1,0 +1,4 @@
+id,fixture,target,scenario,round,sequence,load,status,counted,next_trace_ms,adapter_ms,wrapper_ms,command_ms,wrangler_ms,wall_ms
+preflight-core-upwind,core,upwind,clean,0,1,15,ok,False,74164.73,45683.391,10286.412,130134.533,,130134.533
+preflight-core-opennext,core,opennext,clean,0,2,18.1,server-failed,False,65382.744,213433.89,,278816.634,86943.001,365759.635
+preflight-core-vinext,core,vinext,clean,0,3,22.86,ok,False,,,,231799.535,,231799.535

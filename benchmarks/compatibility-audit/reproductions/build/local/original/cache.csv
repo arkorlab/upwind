@@ -1,0 +1,3 @@
+id,target,status,old_combined,shell_first,cache_predates_server,stream,reuse,revalidation,browser,initial_headers_ms,initial_firstByte_ms,initial_shell_ms,initial_dynamicFast_ms,initial_dynamicSlow_ms,initial_end_ms,warm_headers_ms,warm_firstByte_ms,warm_shell_ms,warm_dynamicFast_ms,warm_dynamicSlow_ms,warm_end_ms,runtime_polls,runtime_poll_ms,runtime_changed,runtime_poll_errors,shell_polls,shell_poll_ms,shell_changed,shell_poll_errors
+preflight-cache-components-opennext,opennext,server-failed,,,,,,,,,,,,,,,,,,,,,,,,,,,
+preflight-cache-components-vinext,vinext,probes-failed,False,False,False,True,True,True,True,,,,,,,849.5,849.7,849.8,849.8,2026.6,2217.6,2,694,True,,2,1886,True,
