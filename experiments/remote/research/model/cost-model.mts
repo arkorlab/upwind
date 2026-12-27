@@ -157,6 +157,14 @@ export function competitorCosts(
   const vcpu = neededVcpu(persona, a);
   const n = persona.developers;
   const hours = runHours(persona, 'auto-suspend', a);
+  // What bills CPU only while it works does not bill it through the idle timeout.
+  const activeVcpuHours =
+    persona.hoursPerDay *
+    a.workdaysPerMonth *
+    persona.worktrees *
+    persona.busyShare *
+    a.vcpuPerBusyWorktree *
+    a.activeCpuShareWhenBusy;
   const result: Record<string, number | null> = {};
   for (const [name, offer] of Object.entries(p.competitors)) {
     const size = offer.sizes.find((one) => one.gib >= gib && one.vcpu >= vcpu);
@@ -164,15 +172,12 @@ export function competitorCosts(
       size === undefined ? null : n * (hours * size.hour + a.diskGib * offer.storageGibMonth);
   }
   for (const [name, offer] of Object.entries(p.metered)) {
-    const cpu = offer.activeCpuOnly
-      ? Math.max(1, persona.worktrees * persona.busyShare) *
-        a.vcpuPerBusyWorktree *
-        a.activeCpuShareWhenBusy
-      : vcpu;
+    const cpuHours = offer.activeCpuOnly ? activeVcpuHours : hours * vcpu;
     result[name] =
-      offer.maxGib !== null && offer.maxGib < gib
+      (offer.maxGib !== null && offer.maxGib < gib) ||
+      (offer.maxVcpu !== null && offer.maxVcpu < vcpu)
         ? null
-        : n * hours * (gib * offer.gibHour + cpu * offer.vcpuHour);
+        : n * (hours * gib * offer.gibHour + cpuHours * offer.vcpuHour);
   }
   const hetzner = p.hetznerSingapore.machines.find((one) => one.gib >= gib && one.vcpu >= vcpu);
   // Hetzner bills a stopped server, so it is kept for the month.
@@ -180,11 +185,19 @@ export function competitorCosts(
   return result;
 }
 
-/** Hours a month above which a laptop is cheaper than the remote machine at the given price. */
+/**
+ * Running hours a month above which a laptop is cheaper than the remote machine, whose dev servers
+ * are taken to fill the laptop's memory. The disk and the suspended memory are paid either way.
+ */
 export function laptopBreakEvenHours(
-  laptopPrice: number,
-  hourPrice: number,
+  laptop: { price: number; gib: number },
+  machine: Machine,
+  priceMultiple: number,
   a: Assumptions = assumptions,
+  p: Prices = prices,
 ): number {
-  return laptopPrice / a.laptopMonths / hourPrice;
+  const suspendedHour = laptop.gib * p.gcp.suspendedMemoryGibHour;
+  const standing = a.diskGib * p.gcp.balancedDiskGibMonth + a.hoursPerMonth * suspendedHour;
+  const affordable = laptop.price / a.laptopMonths / priceMultiple - standing;
+  return Math.max(0, affordable) / (runningHour(machine, a, p) - suspendedHour);
 }

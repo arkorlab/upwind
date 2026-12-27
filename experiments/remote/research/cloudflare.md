@@ -14,7 +14,7 @@ A desk investigation. Nothing was deployed and no latency was measured.
 
 For: memory at $0.009 per GiB-hour, CPU billed only while active, and no bill while asleep
 ([pricing](https://developers.cloudflare.com/containers/pricing/)). The model puts one developer at 8 hours
-a day at $28 a month, against $48 on Google Cloud. The first figure leaves out Workers, Durable Objects,
+a day at $23 a month, against $48 on Google Cloud. The first figure leaves out Workers, Durable Objects,
 egress and snapshots, and assumes how much CPU is active.
 
 Against:

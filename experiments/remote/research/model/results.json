@@ -1548,8 +1548,8 @@
         "cloudWorkstations": 17.263928330749998,
         "daytona": 11.2260684375,
         "e2b": 11.2260684375,
-        "vercelSandboxTokyo": 14.6236978125,
-        "cloudflareContainers": 4.2455896875,
+        "vercelSandboxTokyo": 12.3886940625,
+        "cloudflareContainers": 3.4489546874999997,
         "hetznerSingapore": 127.99
       }
     },
@@ -1562,8 +1562,8 @@
         "cloudWorkstations": 77.576098184,
         "daytona": 74.12769,
         "e2b": 74.12769,
-        "vercelSandboxTokyo": 96.56282999999999,
-        "cloudflareContainers": 28.03437,
+        "vercelSandboxTokyo": 83.58231,
+        "cloudflareContainers": 23.407649999999997,
         "hetznerSingapore": 127.99
       }
     },
@@ -1574,8 +1574,8 @@
         "codespaces": 107.7335,
         "dockerCloud": 162.14100000000002,
         "cloudWorkstations": 114.18809930900001,
-        "daytona": 88.52029987499999,
-        "e2b": 88.52029987499999,
+        "daytona": 88.520299875,
+        "e2b": 88.520299875,
         "vercelSandboxTokyo": null,
         "cloudflareContainers": null,
         "hetznerSingapore": 205.99
@@ -1604,8 +1604,8 @@
         "cloudWorkstations": 301.72024827250004,
         "daytona": 280.778990625,
         "e2b": 280.778990625,
-        "vercelSandboxTokyo": 365.758246875,
-        "cloudflareContainers": 106.187878125,
+        "vercelSandboxTokyo": 354.38438437499997,
+        "cloudflareContainers": 102.133828125,
         "hetznerSingapore": 639.9499999999999
       }
     },
@@ -1616,8 +1616,8 @@
         "codespaces": 141.09199999999998,
         "dockerCloud": 214.032,
         "cloudWorkstations": 148.652196368,
-        "daytona": 131.090778,
-        "e2b": 131.090778,
+        "daytona": 131.09077799999997,
+        "e2b": 131.09077799999997,
         "vercelSandboxTokyo": null,
         "cloudflareContainers": null,
         "hetznerSingapore": 205.99
@@ -1741,22 +1741,22 @@
       "laptop": "MacBook Air 13-inch M5, 32 GB",
       "perMonth": 47.19444444444444,
       "machine": "e2-highmem-4",
-      "breakEvenAtCost": 171.97078413349405,
-      "breakEvenAtTwiceCost": 85.98539206674702
+      "breakEvenAtCost": 126.99921647106643,
+      "breakEvenAtTwiceCost": 37.86740725620684
     },
     {
       "laptop": "MacBook Pro 14-inch M5 Pro, 48 GB",
       "perMonth": 86.08333333333333,
       "machine": "e2-highmem-8",
-      "breakEvenAtCost": 162.6159582441763,
-      "breakEvenAtTwiceCost": 81.30797912208816
+      "breakEvenAtCost": 133.9757686187924,
+      "breakEvenAtTwiceCost": 50.37282104010987
     },
     {
       "laptop": "MacBook Pro 16-inch M5 Pro, 64 GB",
       "perMonth": 108.30555555555556,
       "machine": "e2-highmem-8",
-      "breakEvenAtCost": 204.59490842014955,
-      "breakEvenAtTwiceCost": 102.29745421007478
+      "breakEvenAtCost": 171.8885865390184,
+      "breakEvenAtTwiceCost": 65.70468722823566
     }
   ],
   "builds": [

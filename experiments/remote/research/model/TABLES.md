@@ -81,10 +81,10 @@ After the card fee and a 50 GiB disk.
 
 | Machine | Memory | $5 | $10 | $20 | $50 | $100 |
 | --- | --- | --- | --- | --- | --- | --- |
-| e2-standard-4 | 16 GiB | 0 / 0 / 0 | 15 / 1 / 0 | 61 / 32 / 13 | 200 / 128 / 80 | 431 / 287 / 191 |
-| e2-highmem-4 | 32 GiB | 0 / 0 / 0 | 11 / 1 / 0 | 47 / 25 / 10 | 152 / 97 / 61 | 328 / 218 / 145 |
-| e2-highmem-8 | 64 GiB | 0 / 0 / 0 | 6 / 0 / 0 | 24 / 13 / 5 | 79 / 50 / 32 | 170 / 113 / 75 |
-| c4d-standard-8 | 31 GiB | 0 / 0 / 0 | 6 / 0 / 0 | 23 / 12 / 5 | 75 / 48 / 30 | 162 / 108 / 72 |
+| e2-standard-4 | 16 GiB | 0 / 0 / 0 | 15 / 0 / 0 | 61 / 32 / 13 | 199 / 127 / 80 | 430 / 287 / 191 |
+| e2-highmem-4 | 32 GiB | 0 / 0 / 0 | 11 / 0 / 0 | 46 / 24 / 10 | 151 / 97 / 60 | 327 / 218 / 145 |
+| e2-highmem-8 | 64 GiB | 0 / 0 / 0 | 5 / 0 / 0 | 24 / 12 / 5 | 78 / 50 / 31 | 169 / 113 / 75 |
+| c4d-standard-8 | 31 GiB | 0 / 0 / 0 | 5 / 0 / 0 | 23 / 12 / 5 | 75 / 48 / 30 | 162 / 108 / 72 |
 
 ## What the customer would pay elsewhere a month, same hours
 
@@ -92,11 +92,11 @@ After the card fee and a 50 GiB disk.
 
 | Customer | Upwind cost | Codespaces | Docker cloud | Cloud Workstations | Daytona | E2B | Vercel Sandbox | Cloudflare | Hetzner, whole month |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 14.66 | 13.92 | 16.21 | 17.26 | 11.23 | 11.23 | 14.62 | 4.25 | 127.99 |
-| B | 48.00 | 72.30 | 107.02 | 77.58 | 74.13 | 74.13 | 96.56 | 28.03 | 127.99 |
+| A | 14.66 | 13.92 | 16.21 | 17.26 | 11.23 | 11.23 | 12.39 | 3.45 | 127.99 |
+| B | 48.00 | 72.30 | 107.02 | 77.58 | 74.13 | 74.13 | 83.58 | 23.41 | 127.99 |
 | C | 50.13 | 107.73 | 162.14 | 114.19 | 88.52 | 88.52 | too small | too small | 205.99 |
 | D | 161.65 | 278.68 | too small | 290.80 | 245.84 | too small | too small | too small | 401.99 |
-| E | 192.37 | 278.08 | 405.35 | 301.72 | 280.78 | 280.78 | 365.76 | 106.19 | 639.95 |
+| E | 192.37 | 278.08 | 405.35 | 301.72 | 280.78 | 280.78 | 354.38 | 102.13 | 639.95 |
 | F | 63.19 | 141.09 | 214.03 | 148.65 | 131.09 | 131.09 | too small | too small | 205.99 |
 | F64 | 115.82 | 278.68 | too small | 290.80 | 216.54 | too small | too small | too small | 401.99 |
 
@@ -125,9 +125,9 @@ After the card fee and a 50 GiB disk.
 
 | Laptop | A month | Machine | Break-even hours at cost | At twice the cost |
 | --- | --- | --- | --- | --- |
-| MacBook Air 13-inch M5, 32 GB | 47.19 | e2-highmem-4 | 172 | 86 |
-| MacBook Pro 14-inch M5 Pro, 48 GB | 86.08 | e2-highmem-8 | 163 | 81 |
-| MacBook Pro 16-inch M5 Pro, 64 GB | 108.31 | e2-highmem-8 | 205 | 102 |
+| MacBook Air 13-inch M5, 32 GB | 47.19 | e2-highmem-4 | 127 | 38 |
+| MacBook Pro 14-inch M5 Pro, 48 GB | 86.08 | e2-highmem-8 | 134 | 50 |
+| MacBook Pro 16-inch M5 Pro, 64 GB | 108.31 | e2-highmem-8 | 172 | 66 |
 
 ## One build
 

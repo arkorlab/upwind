@@ -6,6 +6,7 @@ import {
   competitorCosts,
   grossMargin,
   hoursForBudget,
+  laptopBreakEvenHours,
   machineFor,
   monthlyCost,
   POLICIES,
@@ -71,6 +72,28 @@ test('a budget spent on the hours it buys leaves the margin it was given', () =>
 
 test('a budget below the price of the disk buys nothing', () => {
   assert.equal(hoursForBudget(5, machineFor(byId('A'), 'e2'), 0), 0);
+});
+
+test('an offer with the memory but not the cores has no price', () => {
+  const costs = competitorCosts({ ...byId('D'), gibPerWorktree: 1 });
+  assert.equal(costs['cloudflareContainers'], null);
+  assert.equal(costs['vercelSandboxTokyo'], null);
+});
+
+test('CPU billed while active is not billed while idle', () => {
+  const b = byId('B');
+  // 168 h connected, half of it busy, on 2 vCPU at 30%: 50.4 vCPU-hours.
+  const memory = runHours(b, 'auto-suspend') * 11.5 * 0.009;
+  const cost = competitorCosts(b)['cloudflareContainers'];
+  assert.ok(typeof cost === 'number' && Math.abs(cost - (memory + 50.4 * 0.072)) < 1e-9);
+});
+
+test('a laptop costs the same as its break-even hours, standing cost included', () => {
+  const machine = machineFor(byId('F64'), 'e2');
+  const laptop = { price: 3600, gib: 48 };
+  const hours = laptopBreakEvenHours(laptop, machine, 1);
+  const suspended = (730 - hours) * 48 * prices.gcp.suspendedMemoryGibHour;
+  assert.ok(Math.abs(hours * runningHour(machine) + 6.5 + suspended - 100) < 1e-9);
 });
 
 test('an offer that is too small has no price', () => {

@@ -79,7 +79,8 @@
       "vcpuHour": 0.0504,
       "gibHour": 0.0162,
       "activeCpuOnly": false,
-      "maxGib": null
+      "maxGib": null,
+      "maxVcpu": null
     },
     "e2b": {
       "source": "https://e2b.dev/pricing",
@@ -88,7 +89,8 @@
       "vcpuHour": 0.0504,
       "gibHour": 0.0162,
       "activeCpuOnly": false,
-      "maxGib": 32
+      "maxGib": 32,
+      "maxVcpu": 32
     },
     "vercelSandboxTokyo": {
       "source": "https://vercel.com/docs/sandbox/pricing",
@@ -97,7 +99,8 @@
       "vcpuHour": 0.202,
       "gibHour": 0.0334,
       "activeCpuOnly": true,
-      "maxGib": 16
+      "maxGib": 16,
+      "maxVcpu": 8
     },
     "cloudflareContainers": {
       "source": "https://developers.cloudflare.com/containers/pricing/",
@@ -106,7 +109,8 @@
       "vcpuHour": 0.072,
       "gibHour": 0.009,
       "activeCpuOnly": true,
-      "maxGib": 24
+      "maxGib": 24,
+      "maxVcpu": 8
     }
   },
   "hetznerSingapore": {

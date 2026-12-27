@@ -110,7 +110,9 @@ const competitors = personas.map((persona) => ({
 // What is left when the hour is sold for what Codespaces asks: the price a buyer can check against.
 const atCodespacesPrice = competitors.map((row) => {
   const price = row.elsewhere['codespaces'];
-  if (price === null || price === undefined) throw new Error('Codespaces has a size for everyone');
+  if (price === null || price === undefined) {
+    return { persona: row.persona, revenue: null, marginE2: null, marginC4d: null };
+  }
   return {
     persona: row.persona,
     revenue: price,
@@ -135,8 +137,8 @@ const laptops = prices.laptops.machines.map((laptop) => {
     laptop: laptop.name,
     perMonth: laptop.price / assumptions.laptopMonths,
     machine: machine.name,
-    breakEvenAtCost: laptopBreakEvenHours(laptop.price, runningHour(machine)),
-    breakEvenAtTwiceCost: laptopBreakEvenHours(laptop.price, 2 * runningHour(machine)),
+    breakEvenAtCost: laptopBreakEvenHours(laptop, machine, 1),
+    breakEvenAtTwiceCost: laptopBreakEvenHours(laptop, machine, 2),
   };
 });
 
@@ -276,7 +278,9 @@ ${table(
   budgetRows.map((row) => [
     row.machine,
     `${row.gib} GiB`,
-    ...row.hours.map((one) => one.byMargin.map(({ hours }) => hours.toFixed(0)).join(' / ')),
+    ...row.hours.map((one) =>
+      one.byMargin.map(({ hours }) => String(Math.floor(hours))).join(' / '),
+    ),
   ]),
 )}
 
@@ -320,8 +324,8 @@ ${table(
   atCodespacesPrice.map((row) => [
     row.persona,
     usd(row.revenue),
-    percent(row.marginE2),
-    percent(row.marginC4d),
+    row.marginE2 === null ? '—' : percent(row.marginE2),
+    row.marginC4d === null ? '—' : percent(row.marginC4d),
   ]),
 )}
 

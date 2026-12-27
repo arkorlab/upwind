@@ -55,9 +55,9 @@ need, costs rise by 15 to 37% and B's margin falls to 10%.
 
 | Machine             | $5  | $10 | $20  | $50   | $100  |
 | ------------------- | --- | --- | ---- | ----- | ----- |
-| 4 vCPU, 16 GiB      | 0 h | 1 h | 32 h | 128 h | 287 h |
-| 4 vCPU, 32 GiB      | 0 h | 1 h | 25 h | 97 h  | 218 h |
-| 8 vCPU, 64 GiB      | 0 h | 0 h | 13 h | 50 h  | 113 h |
+| 4 vCPU, 16 GiB      | 0 h | 0 h | 32 h | 127 h | 287 h |
+| 4 vCPU, 32 GiB      | 0 h | 0 h | 24 h | 97 h  | 218 h |
+| 8 vCPU, 64 GiB      | 0 h | 0 h | 12 h | 50 h  | 113 h |
 | 8 vCPU, 31 GiB, C4D | 0 h | 0 h | 12 h | 48 h  | 108 h |
 
 A working month at 8 hours a day is 168 hours. $20 is a budget for occasional large jobs, not for daily work.
@@ -65,7 +65,8 @@ A working month at 8 hours a day is 168 hours. $20 is a budget for occasional la
 ## Where remote compute makes no sense
 
 - **Daily use of a machine a laptop could match.** A 48 GB MacBook Pro at $3,099 is $86 a month over three
-  years. Against a 64 GiB VM it is cheaper beyond 163 hours a month at our cost, or 81 at twice our cost.
+  years. Against a 64 GiB VM, with its disk and suspended memory, it is cheaper beyond 134 running
+  hours a month at our cost, or 50 at twice our cost. Eight hours a day is about 190 running hours.
   The comparison favours remote, since the customer owns some laptop anyway.
 - **One hour a day**, unless the standing cost is removed.
 - **Applications that fit after eviction.** Five dev servers of 2 GiB need 10 GiB in all.
