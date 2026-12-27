@@ -78,7 +78,7 @@ These observations cover one small app on December 26, 2026. They establish no g
 | Runtime value changed after tag revalidation | yes          | yes (290 ms)         | yes          |
 | Shell changed after tag revalidation         | yes          | unseen in about 20 s | yes          |
 
-- ² With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. The default limit prevented the app from returning a usable response, blocking the individual checks.
+- ² With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. In a separate control at the default limit, the shell arrived but neither delayed marker appeared. We could not test tag refresh in that run.
 - ³ On vinext the shell arrived at 12 ms and the dynamic parts at 409 and 1,610 ms. A cached value’s timestamp cannot establish when HTML was generated.
 
 The original probe stopped reading responses early. The 20 seconds were an observation window chosen for this probe.
@@ -87,12 +87,12 @@ The original probe stopped reading responses early. The 20 seconds were an obser
 
 Historical medians of five runs on a small Linux fixture. Upwind produced a preview build. Only OpenNext included a Wrangler dry run. These timings cannot establish which deploys fastest.
 
-| Tool                          | Clean build | After one file changed | Peak memory | Worker modules to upload    |
-| ----------------------------- | ----------- | ---------------------- | ----------- | --------------------------- |
-| `next build`, with no adapter | 2.0 s       | 0.7 s                  | 574 MiB     | none                        |
-| Upwind 0.9.0                  | 2.872 s     | 1.7 s                  | 861 MiB     | 5.66 MiB                    |
-| vinext 1.4.9                  | 4.355 s     | 3.1 s                  | 1,069 MiB   | 3.28 MiB                    |
-| OpenNext 1.21.2 ⁴             | 9.048 s     | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
+| Tool                          | Clean build | After one file changed | Peak memory | Worker modules to upload |
+| ----------------------------- | ----------- | ---------------------- | ----------- | ------------------------ |
+| `next build`, with no adapter | 2.0 s       | 0.7 s                  | 574 MiB     | none                     |
+| Upwind 0.9.0                  | 2.872 s     | 1.7 s                  | 861 MiB     | 5.66 MiB                 |
+| vinext 1.4.9                  | 4.355 s     | 3.1 s                  | 1,069 MiB   | 3.28 MiB                 |
+| OpenNext 1.21.2 ⁴             | 9.048 s     | 7.7 s                  | 1,253 MiB   | 6.28 MiB                 |
 
 - ⁴ Including the Wrangler step that makes its Worker, 1.2 s.
 
