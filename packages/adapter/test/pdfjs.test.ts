@@ -21,6 +21,21 @@ describe('the matrix pdf.js makes as it is loaded', () => {
     expect((exports as { text: string }).text).toBe('the text of a PDF');
   });
 
+  it.each([
+    ['a class of its own', 'class DOMMatrix { a = 1; }'],
+    ['one it imports', "import { DOMMatrix } from './matrix.mjs';"],
+  ])('is made of %s, where the module has one', async (_title, declaration) => {
+    await using project = await projectWith({
+      [LIBRARY]: `${declaration}
+      const SCALE_MATRIX = new DOMMatrix();
+      export const scale = () => SCALE_MATRIX.a;`,
+      'node_modules/pdfjs-dist/build/matrix.mjs': 'export class DOMMatrix { a = 1; }',
+    });
+    const { exports } = await project.bundle(LIBRARY, [pdfjsPlugin()]);
+
+    expect((exports as { scale(): unknown }).scale()).toBe(1);
+  });
+
   it('is left to say that there is none where something is drawn', async () => {
     await using project = await projectWith({
       [LIBRARY]: 'export const draw = () => { const matrix = new DOMMatrix(); return matrix; };',

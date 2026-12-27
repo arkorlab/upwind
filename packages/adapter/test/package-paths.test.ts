@@ -93,6 +93,19 @@ describe('where a package’s modules are', () => {
     });
   });
 
+  it('leaves the names of another module', async () => {
+    const files = {
+      [ES_MODULE]: `import { __dirname as here } from './place.mjs';
+      export { __filename } from './place.mjs';
+      export * as __place from './place.mjs';
+      export const answer = here;`,
+      'node_modules/package/lib/place.mjs': `export const __dirname = '/theirs';
+      export const __filename = '/theirs/place.mjs';`,
+    };
+
+    await expect(toldOf(ES_MODULE, files)).resolves.toStrictEqual({ answer: '/theirs' });
+  });
+
   it.each([
     [
       'names of its own',

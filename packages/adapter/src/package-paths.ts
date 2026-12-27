@@ -10,15 +10,9 @@ import { BUNDLE_ROOT, type BuildPaths } from './build-paths.ts';
 import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { packageOf } from './dependencies.ts';
+import { type Edit, edited, replacedNames } from './module-edits.ts';
 import { identifier, type NativeBindings, nativeBindings, stringOf, walk } from './native-ast.ts';
-import {
-  type Edit,
-  edited,
-  loadEdits,
-  loaderOf,
-  metaProperty,
-  type ParsedModule,
-} from './package-loads.ts';
+import { loadEdits, loaderOf, metaProperty, type ParsedModule } from './package-loads.ts';
 import type { TracedFile } from './traced-files.ts';
 
 /**
@@ -70,47 +64,20 @@ const NAMES_A_PLACE = [
   /(?:import|require)\([^"')`]*\)|eval\(["']require["']\)|module\.(?:parent|require)\b/u,
 ];
 
-/** The names in `tree` that are a member's or a property's, and so refer to nothing. */
-function memberNames(tree: readonly Node[]): ReadonlySet<Node> {
-  const names = new Set<Node>();
-  for (const node of tree) {
-    if (node.type === 'MemberExpression' && !node.computed) {
-      names.add(node.property);
-    } else if (
-      (node.type === 'Property' ||
-        node.type === 'PropertyDefinition' ||
-        node.type === 'MethodDefinition') &&
-      !node.computed
-    ) {
-      names.add(node.key);
-    }
-  }
-  return names;
-}
-
 /** `__dirname` and `__filename`, wherever the module declares and assigns neither. */
 function ownNames({ tree, bindings }: ParsedModule, place: string): Edit[] {
   const values = new Map([
     ['__dirname', path.posix.dirname(place)],
     ['__filename', place],
   ]);
-  const members = memberNames(tree);
-  const shorthand = new Set<Node>(
-    tree.flatMap((node) => (node.type === 'Property' && node.shorthand ? [node.value] : [])),
-  );
-  return tree.flatMap((node) => {
-    if (node.type !== 'Identifier' || members.has(node)) return [];
-    const { name, start, end } = node;
+  return replacedNames(tree, (reference) => {
+    const { name } = reference;
     const value = values.get(name);
-    if (
-      value === undefined ||
-      bindings.lookup(node, name) !== undefined ||
-      !bindings.unmodified(node, name, false)
-    ) {
-      return [];
-    }
-    const text = jsLiteral(value);
-    return [{ start, end, text: shorthand.has(node) ? `${name}:${text}` : text }];
+    return value !== undefined &&
+      bindings.lookup(reference, name) === undefined &&
+      bindings.unmodified(reference, name, false)
+      ? jsLiteral(value)
+      : undefined;
   });
 }
 

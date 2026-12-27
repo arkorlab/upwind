@@ -2,10 +2,11 @@ import { existsSync, globSync } from 'node:fs';
 import path from 'node:path';
 
 import type { CallExpression, Node } from '@oxc-project/types';
-import { type Plugin, RolldownMagicString } from 'rolldown';
+import type { Plugin } from 'rolldown';
 
 import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
+import { type Edit, edited, replacedNames } from './module-edits.ts';
 import { identifier, type NativeBindings, nativeBindings, stringOf, walk } from './native-ast.ts';
 
 /**
@@ -25,12 +26,6 @@ import { identifier, type NativeBindings, nativeBindings, stringOf, walk } from 
  * (`import.meta.url ?? '/'`).
  */
 
-export interface Edit {
-  readonly start: number;
-  readonly end: number;
-  readonly text: string;
-}
-
 /** A module, by its file, with its syntax. */
 export interface ParsedModule {
   readonly id: string;
@@ -39,22 +34,8 @@ export interface ParsedModule {
   readonly bindings: NativeBindings;
 }
 
-/** The name a loader called `require` is left under, once its calls are the bundler's to follow. */
+/** What a loader the module calls `require` is called here: that name is the bundler's to follow. */
 const MADE_REQUIRE = '__upwindMadeRequire';
-
-/** `code` with `edits` made in it: of two, one inside the other, the outer. */
-export function edited(code: string, edits: readonly Edit[]): RolldownMagicString {
-  const source = new RolldownMagicString(code);
-  let from = 0;
-  const ordered = edits.toSorted((a, b) => a.start - b.start || b.end - a.end);
-  for (const { start, end, text } of ordered) {
-    if (start < from) continue;
-    if (start === end) source.appendLeft(start, text);
-    else source.overwrite(start, end, text);
-    from = end;
-  }
-  return source;
-}
 
 /** Whether `callee` is the function of that name, whatever it is called on: `(0, url.pathToFileURL)`. */
 function isNamed(callee: Node, name: string): boolean {
@@ -264,8 +245,14 @@ function modulesNamed({ id, tree }: ParsedModule, argument: Node | undefined): C
 
 /** What a load of a module that is not there comes to, of the name `id`. */
 const MISSING = `throw Object.assign(new Error("Cannot find module '"+id+"'"),{code:"MODULE_NOT_FOUND"})`;
-/** One of Node.js's own modules, by the name `id`: the Function has those. */
-const BUILTIN = 'const own=process.getBuiltinModule(id);if(own)return own;';
+/**
+ * One of Node.js's own modules, by the name `id`: the Function has those. As `require` gives it, and as
+ * `import()` does, with a name for each thing it exports and `default` for the whole.
+ */
+const BUILTIN = {
+  require: 'const own=process.getBuiltinModule(id);if(own)return own;',
+  import: 'const own=process.getBuiltinModule(id);if(own)return{...own,default:own};',
+};
 
 /** What loads whichever of the modules it is asked for, as `load` would any. */
 function choiceOf({ by, modules }: Choice, load: 'import' | 'require'): string {
@@ -274,7 +261,7 @@ function choiceOf({ by, modules }: Choice, load: 'import' | 'require'): string {
     return `${labels}return ${load}(${jsLiteral(module)});`;
   });
   // A name with a gap in it is a path; one kept in a variable may be any.
-  const body = `switch(${by}){${cases.join('')}}${by === 'id' ? '' : BUILTIN}${MISSING}`;
+  const body = `switch(${by}){${cases.join('')}}${by === 'id' ? '' : BUILTIN[load]}${MISSING}`;
   return `(${load === 'import' ? 'async ' : ''}(id)=>{${body}})`;
 }
 
@@ -313,7 +300,7 @@ function followed(module: ParsedModule, node: Node): Edit[] {
  */
 const OF_MODULE = new Map([
   ['parent', '({id:"."})'],
-  ['require', `((id)=>{${BUILTIN}${MISSING}})`],
+  ['require', `((id)=>{${BUILTIN.require}${MISSING}})`],
 ]);
 
 function moduleRead(node: Node, bindings: NativeBindings): Edit[] {
@@ -325,27 +312,36 @@ function moduleRead(node: Node, bindings: NativeBindings): Edit[] {
     : [];
 }
 
+/** Whether `node` names a loader the module made for itself, and called `require`. */
+function isMadeRequire(node: Node, bindings: NativeBindings): boolean {
+  if (!identifier(node, 'require')) return false;
+  const binding = bindings.lookup(node, 'require');
+  return (
+    binding?.type === 'VariableDeclarator' &&
+    identifier(binding.id, 'require') &&
+    makesOwnLoader(binding.init ?? undefined, bindings)
+  );
+}
+
 /** The loads of a package's module that the bundler would not follow, as ones it does. */
 export function loadEdits(module: ParsedModule): Edit[] {
   const { tree, bindings } = module;
-  return tree.flatMap((node) => {
-    if (node.type === 'CallExpression' || node.type === 'ImportExpression') {
-      return [
-        // A loader whose every call was made the bundler's is dropped, with the place it says.
-        ...(makesOwnLoader(node, bindings)
-          ? [{ start: node.start, end: node.start, text: '/* @__PURE__ */ ' }]
-          : []),
-        ...followed(module, node),
-      ];
-    }
+  const loads = tree.flatMap((node) => {
     if (node.type === 'MemberExpression') return moduleRead(node, bindings);
-    // One called `require` is moved out of the way of the one the bundler follows.
-    return node.type === 'VariableDeclarator' &&
-      identifier(node.id, 'require') &&
-      makesOwnLoader(node.init ?? undefined, bindings)
-      ? [{ start: node.id.start, end: node.id.end, text: MADE_REQUIRE }]
-      : [];
+    if (node.type !== 'CallExpression' && node.type !== 'ImportExpression') return [];
+    return [
+      // A loader whose every call was made the bundler's is dropped, with the place it says.
+      ...(makesOwnLoader(node, bindings)
+        ? [{ start: node.start, end: node.start, text: '/* @__PURE__ */ ' }]
+        : []),
+      ...followed(module, node),
+    ];
   });
+  // Everywhere, since the module may hand it on as well (`export const load = require`).
+  const made = replacedNames(tree, (reference) =>
+    isMadeRequire(reference, bindings) ? MADE_REQUIRE : undefined,
+  );
+  return [...loads, ...made];
 }
 
 /**

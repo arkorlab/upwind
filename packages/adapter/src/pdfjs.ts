@@ -2,16 +2,24 @@ import type { Program } from '@oxc-project/types';
 import type { Plugin } from 'rolldown';
 
 import { parseChunk } from './chunk-ast.ts';
-import { identifier } from './native-ast.ts';
-import { edited } from './package-loads.ts';
+import { edited } from './module-edits.ts';
+import { identifier, nativeBindings } from './native-ast.ts';
 
-/** Where a module makes a `DOMMatrix` for a variable of its own as it is loaded. */
+/**
+ * Where a module makes a `DOMMatrix` of the platform's for a variable of its own as it is loaded. A
+ * module that has a class of that name, its own or one it imports, needs none of the platform's.
+ */
 function matricesAtStart(program: Program): number[] {
+  const bindings = nativeBindings(program);
   return program.body.flatMap((statement) => {
     if (statement.type !== 'VariableDeclaration') return [];
-    return statement.declarations.flatMap(({ init }) =>
-      init?.type === 'NewExpression' && identifier(init.callee, 'DOMMatrix') ? [init.start] : [],
-    );
+    return statement.declarations.flatMap(({ init }) => {
+      return init?.type === 'NewExpression' &&
+        identifier(init.callee, 'DOMMatrix') &&
+        bindings.lookup(init.callee, 'DOMMatrix') === undefined
+        ? [init.start]
+        : [];
+    });
   });
 }
 

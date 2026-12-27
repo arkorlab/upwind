@@ -98,6 +98,17 @@ const KEPT: readonly Case[] = [
       'node_modules/package/two.js': 'module.exports = "two";',
     },
   },
+  {
+    title: 'a list of names to import, with a module of Node.js in it',
+    entry: ES_MODULE,
+    source: `const names = ['./one.mjs', 'node:path'];
+    export const answer = async () => {
+      const [one, path] = await Promise.all(names.map((name) => import(name)));
+      return [one.default, path.join('a', 'b'), path.default.join('a', 'b')];
+    };`,
+    answer: [1, 'a/b', 'a/b'],
+    files: { 'node_modules/package/one.mjs': 'export default 1;' },
+  },
 ];
 
 /** Through a loader the module makes for itself. */
@@ -108,6 +119,14 @@ const MADE: readonly Case[] = [
     source: `import { createRequire } from 'node:module';
     const require = createRequire(import.meta.url);
     export const answer = () => require('./data.json');`,
+  },
+  {
+    title: 'a `require` made in an ES module, one of whose functions is given another',
+    entry: ES_MODULE,
+    source: `import { createRequire } from 'node:module';
+    const require = createRequire(import.meta.url);
+    const from = (require) => require();
+    export const answer = () => from(() => require('./data.json'));`,
   },
   {
     title: 'one made under another name, and called where it is made',
@@ -207,6 +226,29 @@ describe('the loads a package makes that no bundler follows', () => {
       'https://cdn.example/package@1.2.3/worker.mjs';
 
     await expect(answerOf(exports)).resolves.toBe('the worker');
+  });
+
+  it.each([
+    ['exports', 'export { require };', 'require'],
+    ['exports by another name', 'export { require as load };', 'load'],
+    ['keeps by another name', 'export const load = require;', 'load'],
+    ['keeps in an object', 'export const { require: load } = { require };', 'load'],
+    ['hands to a function', 'export const load = ((loader) => loader)(require);', 'load'],
+  ])('leaves a package the loader it makes and %s', async (_title, handedOn, name) => {
+    await using project = await projectWith({
+      ...DATA,
+      'node_modules/package/plugin.json': '{"from":"a plugin"}',
+      [ES_MODULE]: `import { createRequire } from 'node:module';
+      const require = createRequire(import.meta.url);
+      export const answer = () => require('./data.json');
+      ${handedOn}`,
+    });
+    // Where the module is, for its loader to find what the bundle does not hold.
+    const { exports } = await project.bundle(ES_MODULE, [packagePathsPlugin((file) => file)]);
+    const load = (exports as Readonly<Record<string, (id: string) => unknown>>)[name];
+
+    await expect(answerOf(exports)).resolves.toStrictEqual(DATA_ANSWER);
+    expect(load?.('./plugin.json')).toStrictEqual({ from: 'a plugin' });
   });
 
   it.each([
