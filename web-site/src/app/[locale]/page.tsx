@@ -579,7 +579,8 @@ function Start({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
       aria-labelledby="start-title"
       data-track-section="start"
       data-track-placement="start"
-      className="on-field relative overflow-hidden bg-field text-on-field"
+      // A pixel under the foot of the page, as in `landing.module.css`: no light line between the two.
+      className="on-field relative -mb-px overflow-hidden bg-field text-on-field"
     >
       <div className="relative z-1 px-(--gutter) pt-20 pb-10 wide:w-[52%] wide:pt-32 wide:pb-28">
         <h2 id="start-title" className={cx(styles['title'], 'mb-8')}>

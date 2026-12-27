@@ -41,7 +41,9 @@
 
 .hero::before {
   position: absolute;
-  inset: 0 0 var(--beside);
+  /* A pixel into what is above it and below it. On a screen of 2.625 pixels to one, as many Android
+     phones have, the paper showed between two dark boxes as a light line across the page. */
+  inset: -1px 0 calc(var(--beside) - 1px);
   z-index: -1;
   background-color: var(--color-field);
   content: '';
@@ -99,6 +101,8 @@
 }
 
 .onField {
+  /* The same pixel, for the same reason. */
+  margin-block: -1px;
   background-color: var(--color-field);
   color: var(--color-on-field);
 }
@@ -429,6 +433,7 @@
     right: auto;
     left: var(--gutter);
     width: calc(var(--u) * 38);
+    margin-block: 0;
     background: none;
   }
 
