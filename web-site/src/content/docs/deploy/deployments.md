@@ -26,16 +26,17 @@ upwind: shop, 4 deployments on shop-edge
 
 Each line is a deployment, its status, the edge version that serves it (with Cloudflare's version number), and the message it was deployed with (`--message`, or `upwind deploy <deployment>` by default; a rollback's version is noted `upwind rollback to <deployment>`). Deployments are listed by when they were **first** deployed, newest first: a deployment you rolled back to does not move up.
 
-| Status         | Meaning                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `live`         | The edge gives it all the traffic.                                                                                                                          |
-| `live N%`      | The edge gives it N% of the traffic. Only a split someone made by hand looks like this; a deploy refuses to run while the traffic is split.                 |
-| `waiting`      | Held at 0% of the traffic beside the live one, while a deploy or rollback checks it.                                                                        |
-| `kept`         | Its edge version and all its Functions are still there, so a rollback can try it.                                                                           |
-| `cleaned up`   | Its Functions are gone. It cannot be rolled back to; deploy its build again instead.                                                                        |
-| `key reset`    | Deployed before `--reset-cache-key` gave the runtime cache a new key. Its Functions hold a token the cache no longer takes, so it cannot be rolled back to. |
-| `unreadable`   | :badge[Next release]{tone="next"} A newer Upwind made it, in a form this one cannot read. A deploy leaves it alone; roll back to it with that version.      |
-| `out of reach` | Its edge version is older than the newest 100 that Cloudflare lets a deployment of a Worker choose from.                                                    |
+| Status         | Meaning                                                                                                                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live`         | The edge gives it all the traffic.                                                                                                                                                                         |
+| `live N%`      | The edge gives it N% of the traffic. Only a split someone made by hand looks like this; a deploy refuses to run while the traffic is split.                                                                |
+| `waiting`      | Held at 0% of the traffic beside the live one, while a deploy or rollback checks it.                                                                                                                       |
+| `kept`         | Its edge version and all its Functions are still there, so a rollback can try it.                                                                                                                          |
+| `cleaned up`   | Its Functions are gone. It cannot be rolled back to; deploy its build again instead.                                                                                                                       |
+| `runs left`    | :badge[Next release]{tone="next"} Its Functions are gone but for the one its [workflows](/docs/storage/workflow-sdk) run on, kept until the runs that began on it have ended. It cannot be rolled back to. |
+| `key reset`    | Deployed before `--reset-cache-key` gave the runtime cache a new key. Its Functions hold a token the cache no longer takes, so it cannot be rolled back to.                                                |
+| `unreadable`   | :badge[Next release]{tone="next"} A newer Upwind made it, in a form this one cannot read. A deploy leaves it alone; roll back to it with that version.                                                     |
+| `out of reach` | Its edge version is older than the newest 100 that Cloudflare lets a deployment of a Worker choose from.                                                                                                   |
 
 `upwind deployments` reads the Workers API and **changes nothing**. It takes no lock, so it runs even while a deploy does. It does not read the bucket or the runtime cache, so a deployment it lists as `kept` can still be refused by a rollback — for a bundle the bucket no longer keeps, or a cache scope a stopped cleanup retired. The rollback then says why.
 
@@ -55,6 +56,8 @@ Every other deployment first loses its scope of the runtime cache, then its Func
 
 :badge[Next release]{tone="next"} A deployment that this version of Upwind cannot read, because a newer one made it, is left as it is whatever `keep` says, and the run prints `left <deployment> alone: …`. The version that made it cleans it up.
 
+:badge[Next release]{tone="next"} A deployment whose [workflow runs](/docs/storage/workflow-sdk#when-you-deploy-again) have not all ended keeps the Function they run on, whatever `keep` says. Every deploy asks again, and deletes it once they have.
+
 | Setting                            | Values | Default       | What it does                                                         |
 | ---------------------------------- | ------ | ------------- | -------------------------------------------------------------------- |
 | `deploy.keep` in the Upwind config | 0–50   | `5`           | How many deployments before the live one stay ready to roll back to. |
@@ -71,7 +74,7 @@ export default {
 
 What limits `keep`:
 
-- **Workers.** A project holds up to `functions × (keep + 2) + 5` Workers, and an account at most 500. A large app split into several Functions multiplies quickly; a deploy refuses a `keep` the account cannot hold.
+- **Workers.** A project holds up to `functions × (keep + 2) + 5` Workers (:badge[Next release]{tone="next"} `+ 7` with the [Workflow SDK](/docs/storage/workflow-sdk)), and an account at most 500. A large app split into several Functions multiplies quickly; a deploy refuses a `keep` the account cannot hold.
 - **Cloudflare's 100 versions.** Cloudflare keeps the newest 100 versions of the edge for a deployment to choose from. Nothing older can be rolled back to, whatever `keep` says.
 - **Files are never deleted.** Every deployment's files stay in the `<name>-artifacts` bucket, because what one deployment's pages ask for may be another's too. The bucket grows with every deploy; it is deleted only by `upwind destroy`.
 
@@ -104,7 +107,8 @@ A deployment that cannot be rolled back to is **passed over** when you did not n
 - it was deployed before `--reset-cache-key` (`key reset`);
 - the bucket keeps no bundle of it, or one this version of Upwind cannot read;
 - its cache scope was retired by a cleanup that stopped before deleting its Functions;
-- its build declares route gates, which a rollback binds none of.
+- its build declares route gates, which a rollback binds none of;
+- :badge[Next release]{tone="next"} its workflows run on a Worker that is no longer on the account.
 
 The first three are read from the account, and a deployment they rule out is passed over without a word. The rest are found only when the rollback tries to publish the deployment again; one passed over for them is named, with `warning: <why>; trying the deployment before it`.
 
@@ -124,6 +128,7 @@ A rollback builds nothing and uploads no Function. It publishes the older deploy
 | **Cron jobs**          | The Cron Triggers are set to the older deployment's jobs.                                                                                                                                                   |
 | **`CRON_SECRET`**      | Read as a deploy reads it — from the environment when `deploy.secrets` names it, and from each `--env-file`. When neither sets it, the edge keeps the one its newest version holds, and the rollback warns. |
 | **Cleanup**            | None. A rollback deletes nothing.                                                                                                                                                                           |
+| **Workflow runs**      | :badge[Next release]{tone="next"} New runs start on the older deployment. The ones that began on the newer one finish there.                                                                                |
 
 A deployment rolled back to past a change of `CRON_SECRET` checks its cron requests against the value it was deployed with, while the edge sends the current one, so its routes refuse the jobs until you deploy again. Pass the old value to the rollback, or deploy again.
 
@@ -181,7 +186,7 @@ Never delete it while a command may still be running: two commands at once can l
 `upwind destroy` deletes everything `upwind deploy` made for the project.
 
 :::danger
-`upwind destroy --yes` deletes the site, every deployment and every file they serve. It cannot be undone. Your application's storage is kept unless you also pass `--include-storage`, which deletes it **with its data**.
+`upwind destroy --yes` deletes the site, every deployment and every file they serve. :badge[Next release]{tone="next"} It deletes every run of the project's [workflows](/docs/storage/workflow-sdk) too, finished or not. It cannot be undone. Your application's storage is kept unless you also pass `--include-storage`, which deletes it **with its data**.
 :::
 
 ::pm{type="exec" cmd="upwind destroy --yes"}
@@ -195,9 +200,9 @@ upwind: the application's storage is left as it is, and shop-artifacts with the 
 
 Each store left is listed by its kind and binding name, with its ID on the account. With `--include-storage`, each store deleted is printed instead, as `deleted d1:DB`.
 
-Without `--yes` it does nothing: `destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`.
+Without `--yes` it does nothing, and says what it would delete: `destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`. :badge[Next release]{tone="next"} The runs of its workflows are named there too.
 
-In order, it deletes the edge first (so nothing is served half-deleted), the Functions, the cache Workers (`<name>-cache-read`, `<name>-prefetch`, `<name>-cache` with its Durable Objects), every object in `<name>-artifacts` (through the deploy agent), the agent, and the edge's and cache's KV namespaces. Then:
+In order, it deletes the edge first (so nothing is served half-deleted), the Functions, the Workers its workflows run on, with every run in them (:badge[Next release]{tone="next"} `<name>-workflow`, `<name>-workflow-dispatch`), the cache Workers (`<name>-cache-read`, `<name>-prefetch`, `<name>-cache` with its Durable Objects), every object in `<name>-artifacts` (through the deploy agent), the agent, and the edge's and cache's KV namespaces. Then:
 
 |                                                      | Without `--include-storage`                                                             | With `--include-storage`                                                                                                    |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |

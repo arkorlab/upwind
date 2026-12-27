@@ -81,6 +81,7 @@ const GROUPS = [
       'storage/blob',
       'storage/auth',
       'storage/scheduled-work',
+      'storage/workflow-sdk',
       // From here on, what `upwind deploy` binds but does not run: a host does, or a Worker of its own.
       'storage/durable-objects',
       'storage/containers',

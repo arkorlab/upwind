@@ -268,14 +268,15 @@ Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Wi
 
 The child build gets this environment, on top of the current one:
 
-| Variable                                                                                                                                                       | Value                                                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_ADAPTER_PATH`                                                                                                                                            | The resolved adapter.                                                                                                                     |
-| `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended; Bun is given `--preload` on its command line instead) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build. |
-| `UPWIND_AUTH_SECRET`                                                                                                                                           | The development signing key, when the project has an auth config.                                                                         |
-| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                                 | When the adapter is the project's own.                                                                                                    |
-| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                   | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                       |
-| `UPWIND_BUILD_TARGET`                                                                                                                                          | The value of `--target`, when given.                                                                                                      |
+| Variable                                                                                                                                                       | Value                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_ADAPTER_PATH`                                                                                                                                            | The resolved adapter.                                                                                                                                             |
+| `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended; Bun is given `--preload` on its command line instead) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build.                         |
+| `UPWIND_AUTH_SECRET`                                                                                                                                           | The development signing key, when the project has an auth config.                                                                                                 |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                                 | When the adapter is the project's own.                                                                                                                            |
+| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                   | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                                               |
+| `UPWIND_WORKFLOW_WORLD_MODULE`                                                                                                                                 | :badge[Next release]{tone="next"} The World Upwind runs the [Workflow SDK](/docs/storage/workflow-sdk) on, wherever the cache host is named, unless you name one. |
+| `UPWIND_BUILD_TARGET`                                                                                                                                          | The value of `--target`, when given.                                                                                                                              |
 
 A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split routing and no cache host.
 
@@ -466,6 +467,8 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   live: nothing yet; this would be the first deployment
 ```
 
+:badge[Next release]{tone="next"} The plan of an app that uses the [Workflow SDK](/docs/storage/workflow-sdk) has a `workflows:` line, and says which version, where its runs are kept and for how long.
+
 Then warnings (`upwind: warning: …`), and anything that stops the deploy once it is built:
 
 ```console nocopy
@@ -485,16 +488,16 @@ upwind: 2 things stop this deployment:
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
-**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object. :badge[Next release]{tone="next"} Where the account was read, `plan.live` lists what the edge serves (`deploymentId`, `versionId` and `percentage`; `[]` before a first deploy), and `plan.lastDeployedBy` is the package that deployed the project last, or `null` where the account does not say; `plan.package` is this one.
+**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object. :badge[Next release]{tone="next"} Where the account was read, `plan.live` lists what the edge serves (`deploymentId`, `versionId` and `percentage`; `[]` before a first deploy), and `plan.lastDeployedBy` is the package that deployed the project last, or `null` where the account does not say; `plan.package` is this one. `plan.workflows` is there for an app that uses the Workflow SDK, with `sdk`, `workers` and `durableObjects`.
 
 **What a deploy creates**, for a project named `shop`:
 
-| Resource                          | Names                                                                                                                                                                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers                           | `shop-edge`, `shop-cache`, `shop-cache-read`, `shop-prefetch`, `shop-agent`, and per deployment `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`, where `<label>` is the deployment ID written as a 25-character lowercase DNS label |
-| KV namespaces                     | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                   |
-| R2 buckets                        | `shop-artifacts`, and the lock bucket `upwind--shop--deploy-lock`                                                                                                                                                                     |
-| Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                                                                                                                           |
+| Resource                          | Names                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workers                           | `shop-edge`, `shop-cache`, `shop-cache-read`, `shop-prefetch`, `shop-agent`, and per deployment `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`, where `<label>` is the deployment ID written as a 25-character lowercase DNS label. :badge[Next release]{tone="next"} With the [Workflow SDK](/docs/storage/workflow-sdk#what-a-deploy-makes), `shop-workflow` and `shop-workflow-dispatch`, and `-wf` per deployment |
+| KV namespaces                     | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                                                                                                                                                                                                      |
+| R2 buckets                        | `shop-artifacts`, and the lock bucket `upwind--shop--deploy-lock`                                                                                                                                                                                                                                                                                                                                                        |
+| Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                                                                                                                                                                                                                                                                                                              |
 
 The resources `deploy.bindings` names are on the account already: a deploy binds them, and never creates, changes or deletes them. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).
 
@@ -571,16 +574,16 @@ upwind rollback --to dpl_… --env-file .env.production
 
 ## `upwind destroy`
 
-Deletes everything `upwind deploy` made for the project: its site, every deployment, and every file they serve.
+Deletes everything `upwind deploy` made for the project: its site, every deployment, and every file they serve. :badge[Next release]{tone="next"} And every run of its [workflows](/docs/storage/workflow-sdk), finished or not.
 
 ```console nocopy
 upwind destroy [directory] --yes [--include-storage]
 ```
 
-| Option              | Type    | Default | Description                                                                                                                                        |
-| ------------------- | ------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--yes`             | boolean | off     | Required. Without it: `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`, exit `1`. |
-| `--include-storage` | boolean | off     | Also deletes the storage `deploy.storage` names, **with its data**.                                                                                |
+| Option              | Type    | Default | Description                                                                                                                                                                                                                                    |
+| ------------------- | ------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--yes`             | boolean | off     | Required. Without it: `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`, exit `1`. :badge[Next release]{tone="next"} It names the runs of its workflows too, where it has any. |
+| `--include-storage` | boolean | off     | Also deletes the storage `deploy.storage` names, **with its data**.                                                                                                                                                                            |
 
 :::danger
 `upwind destroy --yes --include-storage` deletes your D1 databases, KV namespaces and R2 buckets along with their data. There is no undo.

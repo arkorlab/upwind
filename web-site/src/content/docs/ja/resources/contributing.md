@@ -45,7 +45,7 @@ Upwind（ https://github.com/arkorlab/upwind ）の開発用チェックアウ�
 1. `node --version` を確認してください。リポジトリーは Node.js 26（指定は 26.15.1）を使います。このマシンのメジャーバージョンが古ければ、Node.js をインストールせず、作業を止めて知らせてください。
 2. `pnpm` が使えなければ `npm install -g corepack@latest` に続けて `corepack enable` を実行してください。ほかの方法で pnpm をインストールしないでください。リポジトリーの `packageManager` フィールドで Corepack が取得するバージョンを厳密に指定しています。
 3. 既存のチェックアウトを私が指定した場合を除き、https://github.com/arkorlab/upwind.git をクローンしてください。`cd` でそのディレクトリーに移動し、`pnpm install` を実行してください。
-4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
+4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:workflow-world`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
 
 ファイルの変更、コミット、プッシュは行わないでください。`pnpm check:matrix`、`pnpm test:deploy`、リリースや公開のためのコマンドも実行しないでください。Node.js と pnpm のバージョン、各コマンドの成否、失敗したものは出力の末尾を報告してください。
 :::
@@ -102,6 +102,7 @@ CI の `check` が要求するコマンドを手元で実行する順に並べ�
 | `pnpm check:deploy-tests`         | 模擬ホストでデプロイモードのフックを検証します                                                          |
 | `pnpm check:durable-objects`      | ビルドなしで Durable Object の名前空間、SQLite ストレージ、ソースの分離を検証します                     |
 | `pnpm check:cloudflare-workflows` | 認証情報もビルドも使わず、ローカルエンジンで Cloudflare Workflows を検証します                          |
+| `pnpm check:workflow-world`       | デプロイ先で実行を保存する World を、Workflow SDK 自身のテストで検証します。ダウンロードが必要です      |
 | `pnpm check:ai`                   | リモート呼び出しなしで Workers AI の仕様とローカル AI の分離を確認します                                |
 | `pnpm check:agent-rules`          | `create-upwind` が書き出すエージェント向けルールが Next.js 自身のものとバイト単位で一致するか確認します |
 | `pnpm check:vocabulary`           | 配信とデプロイを担当するパッケージに特定のホスト固有の要素名がないか調べます                            |

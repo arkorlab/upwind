@@ -133,7 +133,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 6 個です。2 回目以降は、このデプロイで置き換わる公開中のデプロイを `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)` のように表示します。:badge[次のリリース]{tone="next"}（0.9.0 ではバージョンだけを表示します。）トークンもログインもないドライランでは、アカウントに依存する数を推定値として示します。
+**実行計画**では、このデプロイの Function、全デプロイで共有する 5 個の Worker、このデプロイで作成するもの、ロールバック用に保持する以前のデプロイ、切り替え時にプロジェクトが保持する最大の Worker 数を分けて表示します。Function が 1 個のアプリを初めてデプロイする場合、作成する Worker は 6 個です。:badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk) を使うアプリでは、ワークフローの Function と、全デプロイで共有する Worker 2 個が加わり、9 個になります。2 回目以降のデプロイでは、このデプロイで置き換わる公開中のデプロイを `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)` のように表示します。:badge[次のリリース]{tone="next"}（0.9.0 ではバージョンだけを表示します。）トークンもログインもないドライランでは、アカウントに依存する数を推定値として示します。
 
 `--prebuilt` でデプロイできるのは、`upwind deploy --build-only` または `--dry-run` で作成し、それを識別する記録が付いたビルドだけです。`upwind build` によるビルドは対象外です。
 
@@ -311,9 +311,11 @@ export default {
 
 エッジにはプロジェクトの cron ジョブ用の **Cron Triggers** も設定されます。[cron ジョブ](#cron-jobs) を参照してください。
 
+:badge[次のリリース]{tone="next"} Workflow SDK を使うアプリには、さらに 3 種類の Worker が作られます。実行を Durable Objects に保存する `shop-workflow`、`shop-workflow-dispatch`、デプロイごとの `shop-<label>-wf` です。[Workflow SDK](/docs/storage/workflow-sdk#what-a-deploy-makes) を参照してください。
+
 ### プロジェクトが保持する Worker 数
 
-最大 `functions × (keep + 2) + 5` 個です。保持している各デプロイ、公開中のデプロイ、チェック中の新しいデプロイの Function に、上記の 5 個を加えた数です。Function が 1 個、`keep` が既定の 5 なら最大 12 個です。この数は実行計画に表示され、以下のいずれかでアカウント全体が 500 個を超える場合、変更を加える前にデプロイを中止します。
+最大 `functions × (keep + 2) + 5` 個です。保持している各デプロイ、公開中のデプロイ、チェック中の新しいデプロイの Function に、上記の 5 個を加えた数です。Function が 1 個、`keep` が既定の 5 なら最大 12 個です。:badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk) を使う場合は、ワークフローの Function も Function に数え、共有する Worker は 7 個になります。同じアプリで最大 21 個です。終わっていない実行がある古いデプロイは、さらに 1 個ずつ残します。この数は実行計画に表示され、以下のいずれかでアカウント全体が 500 個を超える場合、変更を加える前にデプロイを中止します。
 
 - 古いデプロイを整理する前のピーク時に超える場合は、アカウントの不要な Worker を削除してください。
 - 整理した後でも超える場合は、`deploy.keep`（または `--keep`）を減らすか、アカウントの不要な Worker を削除してください。
@@ -371,7 +373,7 @@ pnpm exec upwind deploy --env-file .env.production
 | env ファイルに `__proto__` の行を含めない                                                                                                                                                                                                      | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
 | Function あたり最大 128 変数。デプロイがバインドする 4 個とシークレットに加え、`deploy.storage` に指定があるか、:badge[次のリリース]{tone="next"} `deploy.bindings` にストア、Worker、Durable Object のいずれかがあれば、さらに 1 個を数えます | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
 
-デプロイ自体が使うバインディング名は `ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、`NEXT_DEPLOYMENT_ID` と、`deploy.storage` のバインディング名です。
+デプロイ自体が使うバインディング名は `ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、`NEXT_DEPLOYMENT_ID` と、`deploy.storage` のバインディング名です。:badge[次のリリース]{tone="next"} `UPWIND_WORKFLOW_RUN`、`UPWIND_WORKFLOW_HOOK_TOKEN`、`UPWIND_WORKFLOW_PROJECT` も使います。
 
 **シークレットの新しい値が Function に反映されるのは新規デプロイ時だけです**。シークレットはデプロイごとに Function と一緒にアップロードします。`upwind deploy` を再実行して新しくビルドしてください。公開中のビルドを `--prebuilt` で再デプロイしても値は変わりません。ロールバック先のデプロイは当時の値を保持しています。
 
@@ -626,7 +628,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 次の機能があると、アカウントを変更する前に各メッセージを表示してデプロイを中止します。
 
 - **独自の Durable Objects** の場合は `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`。クラスを専用の Worker としてデプロイし、その名前空間を `deploy.bindings`（`type: 'durable-object'` と `scriptName`）でバインドしてください。`upwind deploy --dry-run` は、各クラスを置く Worker と、必要になる SQLite の初期化を案として表示します。
-- **Workflow SDK のワークフロー**の場合は `the build runs workflows, and a self-hosted deployment runs no workflow World yet`
+- **Workflow SDK のワークフロー**の場合、0.9.0 では `the build runs workflows, and a self-hosted deployment runs no workflow World yet`。:badge[次のリリース]{tone="next"} デプロイ先で実行できます。[Workflow SDK](/docs/storage/workflow-sdk) を参照してください。
 - **Cloudflare Workflows** の場合は `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`
 - **ルートゲート**の場合は ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``
 - **Container が必要な Function**（ネイティブ依存あり）の場合は `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`
@@ -649,6 +651,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first — `upwind build` leaves a build for `upwind preview`, which a deploy does not take`` | 先に `upwind deploy --build-only` を実行するか、`--prebuilt` を外してデプロイしてください。                                                                                                                                                                           |
 | `` the bundle in <dir> is <deployment>, and the deploy build note names …; build it again with `upwind deploy --build-only` ``                                                                       | `--build-only` の後で `.arkor/` が他の処理で再ビルドされています。もう一度ビルドしてください。                                                                                                                                                                        |
 | `the <name> Function was built without the runtime cache's host, so it would answer every cache read a miss…`                                                                                        | `upwind build` や `next build` で作ったビルドは使えません。`upwind deploy` または `upwind deploy --build-only` で作成してデプロイしてください。                                                                                                                       |
+| :badge[次のリリース]{tone="next"} `the build uses the Workflow SDK, and was built without the World a deployment runs it on, so no workflow would start; …`                                          | `next build` ではなく、`upwind deploy` か `upwind deploy --build-only` で作ったビルドをデプロイしてください。[Workflow SDK](/docs/storage/workflow-sdk) を参照してください。                                                                                          |
 | `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                                                                                                      | 環境変数か env ファイルに `X` を設定するか、`deploy.secrets` から削除してください。                                                                                                                                                                                   |
 | `deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge`                                                                                                     | ホスト名を追加するか、`workersDev` を再び有効にしてください。                                                                                                                                                                                                         |
 | `deploy.storage names X, which the host binds in every Function itself`                                                                                                                              | バインディング名を変更してください。                                                                                                                                                                                                                                  |

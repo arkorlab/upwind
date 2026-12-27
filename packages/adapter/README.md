@@ -1377,7 +1377,10 @@ The webhook route the SDK generates stays an application route.
 - **The World is the host's.** `createAdapter({ workflowWorldModule })` names a module exporting
   `createWorld()`, which the adapter registers from the instrumentation hook, before any route
   runs, where the SDK looks for its World. A build without one warns: every run would fail where it
-  starts, unless the project's own hook calls `setWorld()`.
+  starts, unless the project's own hook calls `setWorld()`. The default export takes the module from
+  `UPWIND_WORKFLOW_WORLD_MODULE`, where `upwind build` and `upwind deploy` name theirs
+  (`packages/workflow`). With that one, a project whose `WORKFLOW_TARGET_WORLD` names a World of its
+  own is refused: it would be passed over with nothing said, and the runs it holds would never go on.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 

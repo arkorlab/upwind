@@ -8,6 +8,52 @@ This guide adds Upwind to a Next.js app you already have: two dev dependencies, 
 
 **Evaluating Upwind for a client?** [Review a client project](/docs/get-started/client-projects) has a read-only prompt for your agent and a one-page memo to take to the client.
 
+## Everything that changes
+
+This is all that `upwind migrate` changed in a small app. **To leave, take the same lines out.**
+
+```diff title="package.json"
+   "scripts": {
+-    "dev": "next dev",
+-    "build": "next build",
++    "dev": "upwind dev",
++    "build": "upwind build",
+     "start": "next start"
+   },
+   "devDependencies": {
+-    "typescript": "^5.9.0"
++    "typescript": "^5.9.0",
++    "upwind": "0.9.0",
++    "@stayingupwind/adapter": "0.9.0"
+   }
+```
+
+```diff title="next.config.ts"
++import { createRequire } from 'node:module';
+ import type { NextConfig } from 'next';
+
+ const nextConfig: NextConfig = {
++  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+   reactStrictMode: true,
+ };
+```
+
+```diff title=".gitignore"
++# the deployment bundle a build writes
++/.arkor/
++# this machine's own copy of the project's storage
++/.upwind/
+```
+
+|                                                                           | Moving in                                                           | Moving out                                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Pages, routes and components                                              | No change                                                           | No change                                                                           |
+| The lines above                                                           | [One command](#let-upwind-migrate-do-it), or [by hand](#add-upwind) | [The same diff in reverse](#remove-upwind)                                          |
+| The build                                                                 | Your own `next build`, which writes a bundle as well                | Your own `next build`                                                               |
+| Vercel, if you deploy there                                               | [Builds the same commit as before](#deploy-on-vercel-too)           | Nothing to put back                                                                 |
+| [Workflows](/docs/storage/workflow-sdk) :badge[Next release]{tone="next"} | No change to their code                                             | No change to their code                                                             |
+| Your data                                                                 | On your own account or server                                       | Stays there, unless you [delete it too](/docs/deploy/deployments#destroy-a-project) |
+
 ## Before you begin
 
 Check these first. Each one is a reason the steps below can fail.
@@ -67,7 +113,7 @@ It reports the Node.js and Next.js the app asks for, the package manager it is i
 It changes only these, and leaves everything else as it was, comments and formatting included:
 
 - `package.json`: `upwind` and `@stayingupwind/adapter` at the CLI's exact version, and `next dev` and `next build` in the `dev` and `build` scripts. A script with a flag that `upwind` does not take, a wrapper (`dotenv -- next dev`) or a second command is left as it is, with the step to take.
-- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add, and so is one with settings on the same line as its `{`. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way. Where it is added, it names the adapter only while `VERCEL` is unset, as in [Deploy on Vercel too](#deploy-on-vercel-too): a project whose Vercel settings are all in the dashboard has neither file.
+- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add, and so is one with settings on the same line as its `{`. :badge[Next release]{tone="next"} One that the Workflow SDK's `withWorkflow(…)` wraps gets the line too, inside it. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way. Where it is added, it names the adapter only while `VERCEL` is unset, as in [Deploy on Vercel too](#deploy-on-vercel-too): a project whose Vercel settings are all in the dashboard has neither file.
 - `.gitignore`: `/.arkor/` and `/.upwind/`.
 
 It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. It looks for them in every folder up to four levels down, whatever the workspace calls its folders, and does the same above an app that is in no workspace. Before an install, it takes the Next.js version from the lockfile (npm, pnpm, Yarn or Bun), and a `catalog:` from the lockfile or the catalog. A version it cannot tell, such as `latest` with no lockfile, is not taken for a supported one: it stops and says to install first. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.

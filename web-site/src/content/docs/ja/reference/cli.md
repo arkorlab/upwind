@@ -268,14 +268,15 @@ upwind build [directory] [--target <cloudflare|node>]
 
 ビルド用の子プロセスには、現在の環境に次の変数を追加して渡します。
 
-| 変数                                                                                                                                                         | 値                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_ADAPTER_PATH`                                                                                                                                          | 解決したアダプター                                                                                                                        |
-| `UPWIND_PROJECT_DIR`、`UPWIND_LOCAL_RESOURCES=1`、`NODE_OPTIONS`（`--import <resources entry>` を追記。Bun では代わりにコマンドラインで `--preload` を渡す） | プロジェクトから `@stayingupwind/sdk` を参照できる場合のみ。プリレンダリングにローカルストレージを公開し、ビルド中も SDK を利用可能にする |
-| `UPWIND_AUTH_SECRET`                                                                                                                                         | プロジェクトに認証設定があれば開発用署名キー                                                                                              |
-| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                               | プロジェクト自身のアダプターを使う場合                                                                                                    |
-| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                 | `NEXT_ADAPTER_PATH` またはホストがすでに指定されている場合を除き、Upwind のランタイムキャッシュホスト                                     |
-| `UPWIND_BUILD_TARGET`                                                                                                                                        | `--target` を指定した場合はその値                                                                                                         |
+| 変数                                                                                                                                                         | 値                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_ADAPTER_PATH`                                                                                                                                          | 解決したアダプター                                                                                                                                                               |
+| `UPWIND_PROJECT_DIR`、`UPWIND_LOCAL_RESOURCES=1`、`NODE_OPTIONS`（`--import <resources entry>` を追記。Bun では代わりにコマンドラインで `--preload` を渡す） | プロジェクトから `@stayingupwind/sdk` を参照できる場合のみ。プリレンダリングにローカルストレージを公開し、ビルド中も SDK を利用可能にする                                        |
+| `UPWIND_AUTH_SECRET`                                                                                                                                         | プロジェクトに認証設定があれば開発用署名キー                                                                                                                                     |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                               | プロジェクト自身のアダプターを使う場合                                                                                                                                           |
+| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                 | `NEXT_ADAPTER_PATH` またはホストがすでに指定されている場合を除き、Upwind のランタイムキャッシュホスト                                                                            |
+| `UPWIND_WORKFLOW_WORLD_MODULE`                                                                                                                               | :badge[次のリリース]{tone="next"} キャッシュホストを指定するときに、[Workflow SDK](/docs/storage/workflow-sdk) を動かす Upwind の World も指定。自分で指定した場合はそちらを使用 |
+| `UPWIND_BUILD_TARGET`                                                                                                                                        | `--target` を指定した場合はその値                                                                                                                                                |
 
 `--target=node` のビルドに渡すのは、この表のうち `NEXT_ADAPTER_PATH`、`UPWIND_AUTH_SECRET`、`UPWIND_BUILD_TARGET` だけです。ストレージ、分割ルーティング、キャッシュホストは使いません。
 
@@ -466,6 +467,8 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   live: nothing yet; this would be the first deployment
 ```
 
+:badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk) を使うアプリの計画には `workflows:` の行があり、SDK のバージョン、実行の保存先、保持される期間を示します。
+
 次に警告（`upwind: warning: …`）と、ビルド後に見つかったデプロイの停止原因を表示します。
 
 ```console nocopy
@@ -485,16 +488,16 @@ upwind: 2 things stop this deployment:
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
-**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。
+**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。Workflow SDK を使うアプリでは `plan.workflows` も含まれ、`sdk`、`workers`、`durableObjects` があります。
 
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 
-| リソース                              | 名前                                                                                                                                                                                                                    |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers                               | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの |
-| KV 名前空間                           | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                     |
-| R2 バケット                           | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                         |
-| `deploy.storage` で指定したストレージ | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                      |
+| リソース                              | 名前                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers                               | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの。:badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk#what-a-deploy-makes) を使う場合は `shop-workflow`、`shop-workflow-dispatch` と、デプロイごとの `-wf` も作成 |
+| KV 名前空間                           | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                                                                                                                                                                                              |
+| R2 バケット                           | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                                                                                                                                                                                                                  |
+| `deploy.storage` で指定したストレージ | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                                                                                                                                                                                                               |
 
 `deploy.bindings` で指定するリソースは、すでにアカウントにあるものです。デプロイはバインドするだけで、作成、変更、削除はしません。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
 
@@ -571,16 +574,16 @@ upwind rollback --to dpl_… --env-file .env.production
 
 ## `upwind destroy`
 
-サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。
+サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。:badge[次のリリース]{tone="next"} 終わっていないものも含めて、[ワークフロー](/docs/storage/workflow-sdk)の実行もすべて削除します。
 
 ```console nocopy
 upwind destroy [directory] --yes [--include-storage]
 ```
 
-| オプション          | 型      | デフォルト | 説明                                                                                                                                                     |
-| ------------------- | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了 |
-| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除                                                                                                |
+| オプション          | 型      | デフォルト | 説明                                                                                                                                                                                                                                       |
+| ------------------- | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了。:badge[次のリリース]{tone="next"} ワークフローがあれば、その実行も表示に含まれる |
+| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除                                                                                                                                                                                  |
 
 :::danger
 `upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケットをデータごと削除します。元に戻せません。

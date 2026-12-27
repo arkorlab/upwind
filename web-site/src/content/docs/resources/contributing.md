@@ -45,7 +45,7 @@ Set up a development checkout of Upwind (https://github.com/arkorlab/upwind) and
 1. Check `node --version`. The repository uses Node.js 26 (it names 26.15.1). If this machine has an older major version, stop and tell me instead of installing Node.js.
 2. If `pnpm` is not available, run `npm install -g corepack@latest` and then `corepack enable`. Do not install pnpm any other way: the repository's `packageManager` field names the exact version Corepack fetches.
 3. Clone https://github.com/arkorlab/upwind.git (unless I point you to an existing checkout), `cd` into it, and run `pnpm install`.
-4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
+4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `NODE_OPTIONS=--max-old-space-size=8192 pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:workflow-world`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
 
 Do not change any file, commit, or push. Do not run `pnpm check:matrix`, `pnpm test:deploy`, or any release or publish command. Report the Node.js and pnpm versions, and for each command whether it passed, with the end of its output if it failed.
 :::
@@ -91,21 +91,22 @@ pnpm build
 
 These are the commands CI's `check` requires, run in this order on your machine. CI spreads them over jobs that run side by side — `build` first in each job that needs it — and runs `pnpm test` as a job of its own beside them:
 
-| Command                           | What it checks                                                                      |
-| --------------------------------- | ----------------------------------------------------------------------------------- |
-| `pnpm build`                      | Bundles every `dist` a release ships, in dependency order                           |
-| `pnpm typecheck`                  | `tsc` across every package, then the root config                                    |
-| `pnpm lint`                       | ESLint, type-aware, across every package                                            |
-| `pnpm format`                     | `oxfmt --check`. `pnpm format:write` fixes the formatting                           |
-| `pnpm knip`                       | Unused files and unused dependencies                                                |
-| `pnpm check:patches`              | The adapter's rewrites of Next.js's published package still find what they look for |
-| `pnpm check:deploy-tests`         | The deploy-mode hooks, against a host that is not one                               |
-| `pnpm check:durable-objects`      | Durable Object namespaces, SQLite storage and source isolation, without a build     |
-| `pnpm check:cloudflare-workflows` | Cloudflare Workflows on the local engine, without credentials or a build            |
-| `pnpm check:ai`                   | The Workers AI contract and local AI isolation, without a remote call               |
-| `pnpm check:agent-rules`          | The agent rules `create-upwind` writes are still Next.js's own, byte for byte       |
-| `pnpm check:vocabulary`           | The packages that serve and deploy a deployment name no host's own parts            |
-| `pnpm test`                       | Every suite a package or tool keeps, under one Vitest runner                        |
+| Command                           | What it checks                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| `pnpm build`                      | Bundles every `dist` a release ships, in dependency order                             |
+| `pnpm typecheck`                  | `tsc` across every package, then the root config                                      |
+| `pnpm lint`                       | ESLint, type-aware, across every package                                              |
+| `pnpm format`                     | `oxfmt --check`. `pnpm format:write` fixes the formatting                             |
+| `pnpm knip`                       | Unused files and unused dependencies                                                  |
+| `pnpm check:patches`              | The adapter's rewrites of Next.js's published package still find what they look for   |
+| `pnpm check:deploy-tests`         | The deploy-mode hooks, against a host that is not one                                 |
+| `pnpm check:durable-objects`      | Durable Object namespaces, SQLite storage and source isolation, without a build       |
+| `pnpm check:cloudflare-workflows` | Cloudflare Workflows on the local engine, without credentials or a build              |
+| `pnpm check:workflow-world`       | The Workflow SDK's own suite, on the World a deployment keeps its runs in. A download |
+| `pnpm check:ai`                   | The Workers AI contract and local AI isolation, without a remote call                 |
+| `pnpm check:agent-rules`          | The agent rules `create-upwind` writes are still Next.js's own, byte for byte         |
+| `pnpm check:vocabulary`           | The packages that serve and deploy a deployment name no host's own parts              |
+| `pnpm test`                       | Every suite a package or tool keeps, under one Vitest runner                          |
 
 CI also runs `pnpm audit --audit-level low` over both lockfiles — the repository's and the site's — so a pull request can be stopped by an advisory against code neither of you wrote.
 
