@@ -28,6 +28,7 @@ export interface Results {
   readonly finishedAt: string | null;
   readonly environment: Environment;
   readonly settings: {
+    readonly routes?: { readonly profile: 'ssr' | 'static'; readonly count: number };
     readonly rounds: number;
     readonly scenarios: readonly Scenario[];
     readonly fixtures: readonly FixtureName[];

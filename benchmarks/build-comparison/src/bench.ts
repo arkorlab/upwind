@@ -2,7 +2,7 @@
  * Checks every application works, then times its builds.
  *
  *   node src/bench.ts [--work-dir <dir>] [--out <dir>] [--rounds 5] [--scenarios clean,cached,edit]
- *                     [--fixtures …] [--targets …] [--include-mismatched] [--preflight-only] [--no-browser]
+ *                     [--routes static|ssr] [--fixtures …] [--targets …] [--include-mismatched] [--preflight-only] [--no-browser]
  *
  * First, one clean build of every fixture on every target, served and probed in full. That is the
  * functional comparison, and it doubles as the warm-up. An application that fails it is left out
@@ -31,6 +31,7 @@ import {
 } from './lib/workspace.ts';
 import { type PreparedApp, readPrepared } from './prepare.ts';
 import type { FixtureName } from './probes/index.ts';
+import { prepareRoutes, ROUTE_COUNT } from './probes/routes.ts';
 import { writeReport } from './report.ts';
 import { RESULTS_SCHEMA_VERSION, type Results, type TargetDescription } from './results.ts';
 import { runCase, type RunRecord, type Scenario, SCENARIOS } from './run-case.ts';
@@ -129,6 +130,7 @@ async function main(): Promise<void> {
     options: {
       ...COMMON_OPTIONS,
       out: { type: 'string' },
+      routes: { type: 'string' },
       rounds: { type: 'string', default: String(DEFAULT_ROUNDS) },
       scenarios: { type: 'string', default: SCENARIOS.join(',') },
       'include-mismatched': { type: 'boolean', default: false },
@@ -137,6 +139,16 @@ async function main(): Promise<void> {
     },
   });
   const options = commonOptions(values);
+  const profile = values.routes;
+  if (
+    profile !== undefined &&
+    ((profile !== 'static' && profile !== 'ssr') ||
+      options.fixtures.length !== 1 ||
+      options.fixtures[0] !== 'core')
+  ) {
+    throw new Error('--routes requires static or ssr and --fixtures core');
+  }
+  const extra = profile ? ({ routes: { profile, count: ROUTE_COUNT } } as const) : {};
   const rounds = values['preflight-only'] ? 0 : Number(values.rounds);
   if (!Number.isInteger(rounds) || rounds < 0) {
     throw new Error(`--rounds takes a whole number, not ${values.rounds}`);
@@ -163,7 +175,8 @@ async function main(): Promise<void> {
   };
   for (const fixture of options.fixtures) {
     for (const target of options.targets) {
-      appOf(fixture, target);
+      const app = appOf(fixture, target);
+      if (fixture === 'core') await prepareRoutes(app.appDir, profile);
     }
   }
 
@@ -181,6 +194,7 @@ async function main(): Promise<void> {
     finishedAt,
     environment,
     settings: {
+      ...extra,
       rounds,
       scenarios,
       fixtures: options.fixtures,
@@ -215,6 +229,7 @@ async function main(): Promise<void> {
     for (const target of options.targets) {
       sequence += 1;
       const record = await runCase({
+        ...extra,
         id: `preflight-${fixture}-${target.name}`,
         fixture,
         target,
@@ -278,6 +293,7 @@ async function main(): Promise<void> {
             editToken = `bench-edit-r${round}-${randomBytes(4).toString('hex')}`;
           }
           const record = await runCase({
+            ...extra,
             id: `r${round}-${fixture}-${scenario}-${target.name}`,
             fixture,
             target,

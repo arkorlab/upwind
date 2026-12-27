@@ -109,6 +109,7 @@ function featureSection(
     ...(legacy
       ? ['static-shell-first', 'streaming', 'cache-components', 'tag-revalidation']
       : FEATURES[fixture]),
+    ...(results.settings.routes ? ['routes-' + results.settings.routes.profile] : []),
     'assets',
     'source-edit',
     'hydration',
@@ -377,6 +378,9 @@ export function renderMarkdown(results: Results, summary: Summary, text: ReportT
   const { environment } = results;
   const lines = [
     text.title,
+    ...(results.settings.routes
+      ? [`core + ${results.settings.routes.count} × ${results.settings.routes.profile}`]
+      : []),
     '',
     text.generated(summary.source),
     '',
