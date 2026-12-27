@@ -453,8 +453,8 @@ describe('`upwind deploy --dry-run`', () => {
       client: createCloudflareClient({ apiToken: 'token', fetch: fake.fetch }),
       accountId: 'account-1',
     };
-    const account = await readAccount(scope, names);
     const settings = await readDeploySettings(dir);
+    const account = await readAccount(scope, names, settings);
     const secrets = new Map<string, string>();
     const plan = await preflight({ projectDir: dir, settings, secrets });
     // A caller's valid earlier snapshot must not authorize provisioning against the changed account.

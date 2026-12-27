@@ -59,6 +59,9 @@ export type LinkPlacement =
   | LandingSection
   | 'header'
   | 'footer'
+  | 'community_top'
+  | 'community_people'
+  | 'community_join'
   | 'not_found'
   | 'docs_header'
   | 'docs_footer'
@@ -76,13 +79,16 @@ export type LinkPlacement =
 export type OutboundTarget =
   | 'github_repository'
   | 'github_issues'
+  | 'github_pull_requests'
   | 'github_contributing'
   | 'github_license'
   | 'github_source'
   | 'github_edit'
+  | 'github_profile'
   | 'github_other'
   | 'npm_package'
   | 'npm_other'
+  | 'discord'
   | 'claude'
   | 'chatgpt'
   | 'other';
@@ -168,7 +174,7 @@ export interface AnalyticsEvents {
     readonly prompt_title?: string;
   };
   /**
-   * A link that leaves this site was followed — to GitHub, to npm, to an assistant. The site's
+   * A link that leaves this site was followed — to GitHub, to Discord, to npm, to an assistant. The site's
    * conversion goal: what a reader does once the page has done its work.
    */
   'site:outbound_link_click': {

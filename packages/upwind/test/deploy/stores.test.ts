@@ -9,6 +9,7 @@ import { ensureStores, storageName } from '../../src/deploy/stores.ts';
 import { type FakeCloudflare, fakeCloudflare } from './fake-cloudflare.ts';
 
 const NAMES = projectNames('shop');
+const PACKAGE = '@acme/shop';
 const STORAGE: readonly StorageBinding[] = [
   { name: 'DB', kind: 'd1' },
   { name: 'SESSIONS', kind: 'kv' },
@@ -83,8 +84,18 @@ async function ensure(
   meddler: Meddler = {},
 ): Promise<Awaited<ReturnType<typeof ensureStores>> & { readonly steps: Step[] }> {
   const { scope, steps } = accountOf(fake, meddler);
-  const account = await readAccount(scope, NAMES);
-  const stores = await ensureStores({ scope, names: NAMES, account, storage });
+  const account = await readAccount(scope, NAMES, {
+    file: undefined,
+    named: false,
+    packageName: PACKAGE,
+  });
+  const stores = await ensureStores({
+    scope,
+    names: NAMES,
+    account,
+    storage,
+    packageName: PACKAGE,
+  });
   return { ...stores, steps };
 }
 
@@ -139,6 +150,7 @@ describe("a project's stores", () => {
     expect(markIn(fake)).toStrictEqual({
       v: 1,
       project: 'shop',
+      package: PACKAGE,
       made: {
         [NAMES.edgeStateTitle]: stores.edgeState,
         [NAMES.cacheStateTitle]: stores.cacheState,
@@ -171,7 +183,10 @@ describe("a project's stores", () => {
     const stores = await ensure(fake, []);
 
     expect(stores.edgeState).toBe('kv-stopped');
-    expect(markIn(fake)).toMatchObject({
+    // The package is not written in it here: that is once a deployment of the package is live.
+    expect(markIn(fake)).toStrictEqual({
+      v: 1,
+      project: 'shop',
       made: { [NAMES.edgeStateTitle]: 'kv-stopped', [NAMES.cacheStateTitle]: stores.cacheState },
       pending: [],
     });
@@ -222,6 +237,7 @@ describe("a project's stores", () => {
     expect(markIn(fake)).toStrictEqual({
       v: 1,
       project: 'shop',
+      package: PACKAGE,
       made: {},
       pending: [NAMES.edgeStateTitle, NAMES.cacheStateTitle],
     });

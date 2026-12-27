@@ -5,7 +5,7 @@ import {
   routeRequestPathOf,
   validationPathnameFor,
 } from '@stayingupwind/core/manifest';
-import { middlewareApplies } from '@stayingupwind/core/paas';
+import { matcherLocalesOfConfig, middlewareApplies } from '@stayingupwind/core/paas';
 
 import {
   answerTo,
@@ -164,9 +164,10 @@ function pathnameFor(stack: CheckedStack, prover: string): string | undefined {
   const spelled = matchers.flatMap((matcher) => spelledBy(matcher.source, bundle.config));
   const candidates = ['/', ...pages, ...files, ...spelled].filter((each) => each !== undefined);
   const headers = proverNavigation(prover);
+  const locales = matcherLocalesOfConfig(bundle.config);
   return candidates.find((pathname) => {
     const url = new URL(pathname, stack.site);
-    return middlewareApplies(matchers, url, middlewareReads(manifest, url, headers));
+    return middlewareApplies(matchers, url, middlewareReads(manifest, url, headers), locales);
   });
 }
 

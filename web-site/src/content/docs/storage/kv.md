@@ -230,6 +230,7 @@ The tag name is yours; only the database's tag is set by Upwind. `"use cache"` n
 ## Locally
 
 - **One namespace, `UPWIND_KV`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Keys survive restarts. Delete `.upwind/` to start from empty.
+- **Or the namespaces you name.** :badge[Next release]{tone="next"} Each KV namespace of `deploy.storage` and `deploy.bindings` is bound locally under its own name, in place of `UPWIND_KV`, and the first keeps the keys that one had. See [Two databases in one project](/docs/storage/overview#two-databases-in-one-project).
 - **Expiry works.** A key put with `expirationTtl` or `expiration` is gone once its time has passed.
 - **The limits are enforced.** The local runtime refuses what Cloudflare refuses: a key over 512 bytes, a value over 25 MiB, metadata over 1024 bytes, an expiry under 60 seconds, a `cacheTtl` under 30.
 - **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage. Stop the dev server before building.
@@ -271,7 +272,7 @@ These are Cloudflare's limits for KV, and the local namespace enforces the same 
 | Keys per bulk `get`                                       | 100                            |
 | Writes to one key, deployed                               | About one per second           |
 
-Upwind adds: one local namespace (`UPWIND_KV`), and binding names in `deploy.storage` matching `^[A-Za-z_$][\w$]{0,63}$`.
+Upwind adds: one local namespace (`UPWIND_KV`), :badge[Next release]{tone="next"} or one for each you name, and binding names in `deploy.storage` matching `^[A-Za-z_$][\w$]{0,63}$`.
 
 ## Troubleshooting
 

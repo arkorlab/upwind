@@ -48,7 +48,8 @@ import {
   routesOf,
   weighs,
 } from './split.ts';
-import { inlineAssetFiles, type TracedFile, tracedFiles } from './traced-files.ts';
+import { type FilesRead, filesReadBy, withFiles } from './stray-declarations.ts';
+import { inlineAssetFiles } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
 import { collectWasm, type WasmChunk } from './wasm.ts';
 import { takeFilesOfAnotherCheckout } from './worktree-files.ts';
@@ -134,10 +135,7 @@ export interface FunctionsContext {
   readonly limitBytes?: number | undefined;
   readonly staticBlobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
   /** What the entries read through `node:fs`, for the Function holding every route and the middleware's. */
-  readonly files: {
-    readonly app: readonly TracedFile[];
-    readonly middleware: readonly TracedFile[];
-  };
+  readonly files: { readonly app: FilesRead; readonly middleware: FilesRead };
   /** Whether the build carries the Workflow SDK, which every one of its Functions is told. */
   readonly workflowSdk: boolean;
   /**
@@ -194,7 +192,7 @@ export interface HeldRoutes {
   readonly routes: ReadonlySet<string>;
 }
 
-/** The runtime a route's code is built for, as `tracedFiles` asks it. */
+/** The runtime a route's code is built for, as `filesReadBy` asks it. */
 function runtimeOf(route: RouteCode): 'edge' | 'nodejs' {
   return route.edge === undefined ? 'nodejs' : 'edge';
 }
@@ -226,7 +224,7 @@ export function partsOf(
   chunks: readonly string[];
   wasm: readonly string[];
   blobs: readonly { readonly sha256: string; readonly bytes: Uint8Array }[];
-  files: readonly TracedFile[];
+  files: FilesRead;
   manifests: readonly TextModule[];
 } {
   if (held === undefined) {
@@ -256,11 +254,9 @@ export function partsOf(
       ...context.shipped.filter((blob) => carriesBlob(blob, held.routes, known)),
       ...context.staticBlobs,
     ]),
-    files: tracedFiles(
+    files: filesReadBy(
       [...own.map((route) => ({ runtime: runtimeOf(route), assets: route.assets })), ...base],
-      context.ctx.projectDir,
-      context.ctx.distDir,
-      context.ctx.repoRoot,
+      context.ctx,
     ),
     manifests: manifestsOf(context.manifests, [...own, ...base], [...context.routes, ...base]),
   };
@@ -334,7 +330,7 @@ export async function appFunctionInput(
       keptMaps: context.keptMaps,
     }),
     blobs: parts.blobs,
-    files: [...parts.files, ...inlineAssetFiles(edgeEntries, ctx.projectDir, ctx.distDir)],
+    ...withFiles(parts.files, inlineAssetFiles(edgeEntries, ctx.projectDir, ctx.distDir)),
     blobStore: context.blobs,
     deferSizeAudit,
     workflowSdk: context.workflowSdk,
@@ -395,10 +391,10 @@ export async function buildMiddlewareFunction(
       keptMaps: context.keptMaps,
     }),
     blobs: [],
-    files: [
-      ...context.files.middleware,
-      ...inlineAssetFiles(middleware.edge, ctx.projectDir, ctx.distDir),
-    ],
+    ...withFiles(
+      context.files.middleware,
+      inlineAssetFiles(middleware.edge, ctx.projectDir, ctx.distDir),
+    ),
     blobStore: context.blobs,
     workflowSdk: context.workflowSdk,
     previewData: context.previewData,
@@ -571,6 +567,7 @@ export async function layOutAppFunctions<
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
     distDir: ctx.distDir,
+    config: ctx.config,
     budget,
     reservedFunctions: options.reservedFunctions,
   });

@@ -44,6 +44,13 @@ export const UPWIND_AUTH_SECRET_ENV = 'UPWIND_AUTH_SECRET';
 export const UPWIND_AUTH_LOCAL_DEV_ENV = 'UPWIND_AUTH_LOCAL_DEV';
 
 /**
+ * The name the dev listener was asked for (`--hostname`), set beside the attestation above and only
+ * with it. A request says which name it came under, and the stand-in provider answers one that is
+ * this machine's own: a loopback address, `localhost`, or this one (`@stayingupwind/auth`).
+ */
+export const UPWIND_AUTH_LOCAL_HOST_ENV = 'UPWIND_AUTH_LOCAL_HOST';
+
+/**
  * Is `pathname` the authentication base path, or a path under it?
  *
  * `/__upwind/authorize` is neither — the same rule as `isUpwindInternalPath`, for the same reason:

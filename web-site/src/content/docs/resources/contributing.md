@@ -156,6 +156,10 @@ The project would rather read a rough pull request than not see one:
 
 **Open an issue first** for a change to one of the three contracts with readers outside the repository — a field of the deployment bundle, the project manifest an edge reads, or the `x-arkor-*` protocol between an edge and a Function — so the shape can be agreed before you write it.
 
+### Your name on the community page
+
+When your pull request is merged, or a bug you reported is fixed, you are added to the [community page](https://upwind.surf/community): your name and picture as they are public on GitHub, and one line about what you did. If you would rather not be listed, feel free to say so in the pull request or the issue, or to reach out on [Discord](https://discord.gg/CvcmbJRmD7) at any time.
+
 ### Code style
 
 - **oxfmt formats everything**, at 100 columns for code. Comments and Markdown may run longer where the prose reads better; do not reflow them to fit.

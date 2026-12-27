@@ -11,6 +11,8 @@ describe("a deploy's settings", () => {
     await expect(readDeploySettings(dir)).resolves.toStrictEqual({
       file: undefined,
       project: 'my-shop',
+      named: false,
+      packageName: 'my-shop',
       workersDev: true,
       hostnames: [],
       keep: 5,
@@ -69,12 +71,27 @@ describe("a deploy's settings", () => {
     expect(settings).toMatchObject({
       file: 'upwind.config.ts',
       project: 'storefront',
+      named: true,
+      packageName: 'my-shop',
       workersDev: false,
       hostnames: ['shop.example.com'],
       keep: 0,
       storage: [{ name: 'UPWIND_D1', kind: 'd1' }],
       secrets: ['AUTH_SECRET'],
       cspNonce: { mode: 'enforce', strictDynamic: true },
+    });
+  });
+
+  it("keep the package's whole name, its scope with it, beside the project's", async () => {
+    const dir = projectWith({
+      adapterVersion: await ownVersion(),
+      packageName: '@acme/Shop_Front',
+    });
+
+    await expect(readDeploySettings(dir)).resolves.toMatchObject({
+      project: 'shop-front',
+      named: false,
+      packageName: '@acme/Shop_Front',
     });
   });
 

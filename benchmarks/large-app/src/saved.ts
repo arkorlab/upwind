@@ -29,7 +29,8 @@ import { deserialize, serialize } from 'node:v8';
 
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
 import type { AppOptions } from './app.ts';
-import { HANDED_FILE, OPTIONS_FILE } from './generate.ts';
+import { HANDED_FILE, OPTIONS_FILE, readOptions } from './generate.ts';
+import { wholeNumber } from './options.ts';
 
 /** A build has one deployment, whatever is done with it afterwards (`replay.ts`). */
 export const DEPLOYMENT = { NEXT_DEPLOYMENT_ID: 'dpl_8AiWataLDU3gZGqS16BkY' };
@@ -37,16 +38,39 @@ export const DEPLOYMENT = { NEXT_DEPLOYMENT_ID: 'dpl_8AiWataLDU3gZGqS16BkY' };
 const MIB = 1024 ** 2;
 /** One of the generator's routes, as `app.ts` names them. */
 const ROUTE = /^\/(?<name>r\d+)(?:\.rsc)?$/u;
+/** One that `enlarge` added. */
+const ADDED_ROUTE = /^\/k\d+r\d+/u;
 /** Above the number of any module Turbopack counted, so that the module added to a chunk is new. */
 const FIRST_ADDED_MODULE = 900_000_000;
 
 /** What of an adapter's input is read here; the rest goes along as it is. */
 interface Handed {
   readonly projectDir: string;
+  readonly config: unknown;
   readonly outputs: { readonly appPages: { readonly pathname: string }[] };
 }
 
-function save(app: string, bundler: string): void {
+function kept(app: string): Handed {
+  const file = path.join(app, HANDED_FILE);
+  if (!existsSync(file)) throw new Error(`${app} was not saved`);
+  return deserialize(readFileSync(file)) as Handed;
+}
+
+/** What was kept of the build of `app`, which has to be its own. */
+export function savedBuild(app: string): Handed {
+  const handed = kept(app);
+  // Every path in it is absolute. In a copy of the application, the adapter would read the build of
+  // the one it was copied from, and write over what that one has in `.arkor`.
+  const built = handed.projectDir;
+  if (!existsSync(built) || realpathSync(built) !== realpathSync(app)) {
+    throw new Error(`${app} holds a build of ${built}: save one of its own`);
+  }
+  return handed;
+}
+
+async function save(app: string, bundler: string): Promise<void> {
+  // Before anything is taken away: a directory without this file is somebody's project.
+  await readOptions(app);
   for (const name of ['.next', '.arkor', HANDED_FILE]) {
     rmSync(path.join(app, name), { recursive: true, force: true });
   }
@@ -82,6 +106,19 @@ function withModule(code: string, id: number): string {
   return `${code.slice(0, end)},${id},(e)=>{e.v(${id})}${code.slice(end)}`;
 }
 
+/** `value` with `change` made to all the text in it, the names of its properties too. */
+function rewritten<Value>(value: Value, change: (text: string) => string): Value {
+  const rewrite = (each: unknown): unknown => {
+    if (typeof each === 'string') return change(each);
+    if (Array.isArray(each)) return each.map((item) => rewrite(item));
+    if (typeof each !== 'object' || each === null) return each;
+    return Object.fromEntries(
+      Object.entries(each).map(([name, item]) => [change(name), rewrite(item)]),
+    );
+  };
+  return rewrite(value) as Value;
+}
+
 /** Replaces a file that may be linked to the build it came from, rather than write through the link. */
 function replace(file: string, text: string): void {
   rmSync(file, { force: true });
@@ -90,19 +127,23 @@ function replace(file: string, text: string): void {
 }
 
 export function enlarge(app: string, out: string, wanted: number): number {
-  if (!existsSync(path.join(app, HANDED_FILE))) throw new Error(`${app} was not saved`);
+  const read = kept(app);
   if (existsSync(out)) throw new Error(`${out} exists already`);
   const options = JSON.parse(readFileSync(path.join(app, OPTIONS_FILE), 'utf8')) as AppOptions;
+  // Its added routes have the names this would give, and their chunks would be written over through
+  // the links.
+  if (read.outputs.appPages.some(({ pathname }) => ADDED_ROUTE.test(pathname))) {
+    throw new Error(`${app} was made larger already: enlarge the one it was made of`);
+  }
   // Linked, not copied: a build of an application this large is, and is only added to. All but what
   // is written last: `measure.ts` and `replay.ts` take no application without those files, and so
   // none that this did not finish.
   mkdirSync(out);
   const linked = readdirSync(app).filter((name) => name !== OPTIONS_FILE && name !== HANDED_FILE);
   execFileSync('cp', ['-al', ...linked.map((name) => path.join(app, name)), out]);
-  const read = deserialize(readFileSync(path.join(app, HANDED_FILE))) as Handed;
   // Next.js names every file by its real path, which `app` and `out` need not be.
-  const moved = JSON.stringify(read).replaceAll(read.projectDir, realpathSync(out));
-  const handed = JSON.parse(moved) as Handed;
+  const root = realpathSync(out);
+  const handed = rewritten(read, (text) => text.replaceAll(read.projectDir, root));
   const { appPages } = handed.outputs;
   const own = [...new Set(appPages.flatMap(({ pathname }) => ROUTE.exec(pathname)?.[1] ?? []))];
   const server = path.join(out, '.next', 'server');
@@ -126,8 +167,10 @@ export function enlarge(app: string, out: string, wanted: number): number {
       const code = readFileSync(path.join(server, 'app', route, file), 'utf8');
       replace(path.join(server, 'app', name, renamed(file)), renamed(code));
     }
+    // The directory of the application may have the name of a route in its own.
+    const renamedInside = (text: string): string => text.split(root).map(renamed).join(root);
     for (const page of appPages.filter(({ pathname }) => ROUTE.exec(pathname)?.[1] === route)) {
-      appPages.push(JSON.parse(renamed(JSON.stringify(page))) as (typeof appPages)[number]);
+      appPages.push(rewritten(page, renamedInside));
     }
   }
   for (const file of [
@@ -155,9 +198,9 @@ if (import.meta.main) {
   });
   const [command, app, out] = positionals.map((each, at) => (at === 0 ? each : path.resolve(each)));
   if (command === 'save' && app !== undefined && out === undefined) {
-    save(app, values.bundler);
+    await save(app, values.bundler);
   } else if (command === 'enlarge' && app !== undefined && out !== undefined) {
-    const routes = enlarge(app, out, Number(values.routes));
+    const routes = enlarge(app, out, wholeNumber('routes', values.routes ?? ''));
     const code = filesOf(path.join(out, '.next', 'server')).filter((file) => file.endsWith('.js'));
     const bytes = code.reduce(
       (total, file) => total + readFileSync(path.join(out, '.next', 'server', file)).byteLength,

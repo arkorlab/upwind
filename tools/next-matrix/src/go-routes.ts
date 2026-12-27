@@ -234,6 +234,7 @@ export async function goRoutesHold(
     log: (line) => {
       lines.push(line);
     },
+    backstage: true,
   });
   try {
     // The edge cannot predict the Go destination of this mutation. The first Worker routes it,
@@ -245,7 +246,7 @@ export async function goRoutesHold(
     );
     await verify(stack.url);
     await verifyHeaderBytes(stack.url);
-    const probe = new URL(`/function/${PRIMARY_FUNCTION}`, stack.backstage);
+    const probe = new URL(`function/${PRIMARY_FUNCTION}`, stack.backstage);
     probe.searchParams.set('path', '/site/api/plain');
     const handedOff = await fetch(probe, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     assert.equal(

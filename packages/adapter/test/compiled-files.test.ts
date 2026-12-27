@@ -180,6 +180,9 @@ describe('the files of a build compiled apart from their bundle', () => {
       `const read = (value) => { try { return decodeURIComponent(value); } catch { return 'malformed'; } }; exports.read = [read('%41'), read('%')]; exports.point = String.fromCodePoint(128_512);`,
     ],
     ['characters outside ASCII', "exports.text = '日本語 \\u{1F600} ' + `é`;"],
+    ['a comment last that the bundler keeps', 'exports.last = 1\n// #__PURE__'],
+    ['a map named last', 'exports.last = 1\n//# sourceMappingURL=one.js.map'],
+    ['a hashbang first', '#!/usr/bin/env node\nexports.first = 1;'],
     ['nothing at all', ''],
   ])('are each a module of their own, with %s', async (_what, code) => {
     const { load, text } = await built({ 'one.js': code, 'other.js': 'exports.other = true;' });
@@ -227,6 +230,22 @@ describe('the files of a build compiled apart from their bundle', () => {
     await expect(a?.builtIn()).resolves.toStrictEqual([path.sep, '/']);
     expect(text.split('count+=1')).toHaveLength(2);
     expect(code.app.trace.externals).toStrictEqual(['node:path']);
+  });
+
+  it('have a module of Workers itself from the bundle, which asks `process` for it', async () => {
+    const asked = "exports.named = () => typeof require('cloudflare:sockets').connect;";
+    const { load, text, code } = await built({ 'a.js': asked, 'b.js': `${asked} exports.b = 1;` });
+    const connect = vi.fn();
+    const builtIn = vi.spyOn(process, 'getBuiltinModule').mockReturnValue({ connect });
+    const [a, b] = ['a.js', 'b.js'].map((name) => load(name) as { named: () => string });
+
+    // `require` answers it with nothing in a CommonJS module of a Function (`workersModulesPlugin`).
+    expect([a?.named(), b?.named()]).toStrictEqual(['function', 'function']);
+    expect(builtIn.mock.calls).toStrictEqual([['cloudflare:sockets']]);
+    expect(text).not.toContain('require("cloudflare:sockets")');
+    expect(code.app.trace.externals).toStrictEqual(['cloudflare:sockets']);
+
+    builtIn.mockRestore();
   });
 
   it('meet a module nobody installed where they ask for it, and one they need is reported', async () => {
@@ -313,6 +332,33 @@ describe('the files of a build compiled apart from their bundle', () => {
       [engine]: names[1],
     });
     expect(recorded).toHaveLength(4);
+  });
+
+  it('have no WebAssembly carried for them that only the file compiled by itself still had', async () => {
+    const engine = Buffer.from(memory(1)).toString('base64');
+    const names = ['importing.js', 'module.js'];
+    await written({
+      '.next/server/chunks/module.js': `export const helper = 'helped'; export const engine = '${engine}';`,
+    });
+    const { code, load } = await built(
+      {
+        'importing.js':
+          "import { helper } from './module.js'; export const twice = helper + helper;",
+      },
+      {
+        patch: {
+          projectDir,
+          distDir,
+          chunks: names.map((name) => chunk(name)),
+          instrumentation: undefined,
+          wasm: [],
+        },
+      },
+    );
+
+    expect(load('importing.js')).toMatchObject({ twice: 'helpedhelped' });
+    expect(code.wasm.map(({ name }) => name)).toStrictEqual(['wasm.mjs']);
+    expect(code.app.trace).not.toHaveProperty('compiledWasmModules');
   });
 
   it('are not in the Function where nothing in it asks for them', async () => {

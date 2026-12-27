@@ -4,7 +4,7 @@ import net, { type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 
 import { buildRecoveryHtml } from '@stayingupwind/host/splice';
-import { BROWSER_NAVIGATION, type LocalStack } from '@stayingupwind/local';
+import { BROWSER_NAVIGATION, type ServedStack } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { noteFailedBuild } from '../src/build/failed.ts';
@@ -160,7 +160,7 @@ async function served(answer: http.RequestListener): Promise<{
   readonly dir: string;
   readonly received: Received[];
   readonly disposed: { count: number };
-  readonly start: () => Promise<LocalStack>;
+  readonly start: () => Promise<ServedStack>;
 }> {
   const dir = projectDir();
   projectWith({ dir, adapterVersion: await ownVersion() });
@@ -174,7 +174,7 @@ async function served(answer: http.RequestListener): Promise<{
       disposed.count += 1;
       return Promise.resolve();
     },
-  } as unknown as LocalStack;
+  } as unknown as ServedStack;
   return { dir, received, disposed, start: () => Promise.resolve(stack) };
 }
 

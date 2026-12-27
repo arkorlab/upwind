@@ -5,7 +5,11 @@ import {
   type Route,
 } from '@stayingupwind/core/bundle';
 import type { MiddlewareMatcher } from '@stayingupwind/core/manifest';
-import { middlewareApplies } from '@stayingupwind/core/paas';
+import {
+  type MatcherLocales,
+  matcherLocalesOfConfig,
+  middlewareApplies,
+} from '@stayingupwind/core/paas';
 
 import { USER_AGENT } from './client.ts';
 
@@ -130,7 +134,8 @@ function probeHeaders(url: URL): Headers {
  * Whether a `HEAD` of this URL would come back with the file's own digest, as far as the bundle says.
  *
  * `middlewareApplies` is the host's own answer to "would this apply to this request": the pattern as
- * Next.js compiled it, the conditions as Next.js reads them, and a path that matches only once decoded.
+ * Next.js compiled it, the conditions as Next.js reads them, the default locale it puts in front of a
+ * path that names none, and a path that matches only once decoded.
  * Asking it rather than reading the patterns here is what keeps a *conditional* catch-all rule from
  * disqualifying every asset a build has — and what that would cost is not caution but evidence, since
  * the probe would fall back to the host's own account of which deployment is current, which is the
@@ -140,9 +145,14 @@ function probeHeaders(url: URL): Headers {
  * decoded retry too, which the host would not give them; it can only make this answer more cautious, and
  * the alternative is a second reading of the same patterns kept in step with the host's by hand.
  */
-function showsTheDigest(could: readonly MiddlewareMatcher[], url: URL, headers: Headers): boolean {
+function showsTheDigest(
+  could: readonly MiddlewareMatcher[],
+  url: URL,
+  headers: Headers,
+  locales: MatcherLocales | undefined,
+): boolean {
   try {
-    return !middlewareApplies(could, url, headers);
+    return !middlewareApplies(could, url, headers, locales);
   } catch {
     // A pattern this engine will not take. The schema refuses what is unsafe to run, and every ordinary
     // one compiles, so this is the last resort — read as applying, which loses a candidate rather than
@@ -159,9 +169,10 @@ export function probeOf(publicUrl: URL, bundle: DeploymentBundle): Probe {
     return url;
   };
   const could = couldAnswer(bundle);
+  const locales = matcherLocalesOfConfig(bundle.config);
   const headers = probeHeaders(publicUrl);
   const quiet = bundle.staticFiles.filter((entry) =>
-    showsTheDigest(could, asked(entry.pathname), headers),
+    showsTheDigest(could, asked(entry.pathname), headers, locales),
   );
   // A path carrying the build id first, as the likeliest to be this build's: not certainly, since a
   // constant `generateBuildId` lets two builds share it, and a deployment of the same build always does —

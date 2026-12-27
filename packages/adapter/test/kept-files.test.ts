@@ -173,6 +173,8 @@ describe('the server files an earlier build compiled', () => {
       record: bundleDependencies(project, distDir, code.app.trace),
       /** The WebAssembly it carries, by name. */
       wasm: code.wasm.map(({ name }) => name),
+      /** Whether it carries the declarations a trace lists (`stray-declarations.ts`). */
+      namesDeclarations: code.app.namesDeclarations,
       async load(name: string): Promise<unknown> {
         // Under a name of its own: the next build writes over this one, and Node.js reads a file once.
         const file = path.join(root, `${randomUUID()}.cjs`);
@@ -193,8 +195,9 @@ describe('the server files an earlier build compiled', () => {
   }
 
   /** What two builds of one application may not differ in. */
-  function functionOf({ text, record, wasm }: Awaited<ReturnType<typeof build>>) {
-    return { text, record, wasm };
+  function functionOf(built: Awaited<ReturnType<typeof build>>) {
+    const { text, record, wasm, namesDeclarations } = built;
+    return { text, record, wasm, namesDeclarations };
   }
 
   /** What the package `asks.js` asks for counts to, the first time it is asked. */
@@ -254,6 +257,23 @@ describe('the server files an earlier build compiled', () => {
 
     expect(without.wasm).toStrictEqual(['wasm.mjs']);
     expect(without.record.compiledWasmModules).toBeUndefined();
+  });
+
+  it('have the declarations they name carried as well', async () => {
+    const chunks = {
+      'opens.js': "exports.declares = (name) => name.endsWith('.d.mts');",
+      'plain.js': 'exports.plain = 1;',
+    };
+    const first = await build(chunks);
+    const second = await build(chunks);
+
+    expect(second.compiled).toStrictEqual([]);
+    expect(second.namesDeclarations).toBe(true);
+    expect(functionOf(second)).toStrictEqual(functionOf(first));
+
+    const without = await build({ 'plain.js': chunks['plain.js'] });
+
+    expect(without.namesDeclarations).toBe(false);
   });
 
   it('are gone from the Function with the route that had them', async () => {

@@ -31,6 +31,11 @@ async function usedDaysAgo(file: string, days: number): Promise<void> {
   await utimes(file, used, used);
 }
 
+/** What a write comes to on a disk that may only be read. */
+function refuse(): never {
+  throw Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS' });
+}
+
 describe('what a build keeps for the next', () => {
   let distDir: string;
   let kept: string;
@@ -282,6 +287,26 @@ describe('what a build keeps for the next', () => {
       expect(buildCache(distDir).remember('question', ['input'], () => 'fresh')).toBe('kept');
       await expect(readdir(kept)).resolves.toHaveLength(2);
     });
+  });
+
+  it('answers from what is there where nothing there may be written or dropped', async () => {
+    buildCache(distDir).remember('question', ['old'], () => 'old');
+    const [old = ''] = await readdir(kept);
+    await usedDaysAgo(path.join(kept, old), 45);
+    vi.resetModules();
+    vi.doMock(import('node:fs'), async (original) => {
+      const actual = await original();
+      return { ...actual, unlinkSync: refuse, utimesSync: refuse, writeFileSync: refuse };
+    });
+    try {
+      const { buildCache: readOnly } = await import('../src/build-cache.ts');
+
+      expect(readOnly(distDir).remember('question', ['old'], () => 'fresh')).toBe('old');
+      expect(readOnly(distDir).remember('question', ['input'], () => 'fresh')).toBe('fresh');
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
   });
 
   it('answers all the same where another build drops the same entries', async () => {

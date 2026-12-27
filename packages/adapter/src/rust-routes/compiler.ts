@@ -4,13 +4,12 @@ import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
 
-import { parseSync } from 'oxc-parser';
-
 import { exists } from '../fs.ts';
 import { adapterRoot } from '../native/adapter-root.ts';
 import { recordCargoConfigInputs } from './cargo-config.ts';
 import { ensureBuildDirectory, withCargoCache, withCargoTarget } from './cargo-target.ts';
 import { type GenerationInventory, publishGeneration } from './generation.ts';
+import { writeRouteModule } from './glue.ts';
 import { type CargoInputs, prepareCargoLinks, watchedCargoInputs } from './symlink-inputs.ts';
 import { writeWasmImports } from './wasm-imports.ts';
 
@@ -20,7 +19,6 @@ const LOCKFILE = 'Cargo.lock';
 const MAX_LINK_ATTEMPTS = 3;
 const MAX_CARGO_OUTPUT = 67_108_864;
 const TARGET = 'wasm32-unknown-unknown';
-const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
 
 interface RustRouteOptions {
   readonly sourcePath: string;
@@ -318,26 +316,6 @@ async function sourceInputs(wasm: string): Promise<string[]> {
   ].map(([file]) => file.replaceAll('\\ ', ' '));
 }
 
-function routeExports(glue: string, source: string): Map<string, string> {
-  const { module } = parseSync('bindings.js', glue);
-  const names = new Set(
-    module.staticExports.flatMap(({ entries }) => entries.map(({ exportName }) => exportName.name)),
-  );
-  const methods = new Map<string, string>();
-  for (const method of METHODS) {
-    // bindgen escapes Rust's delete as _delete because delete is a reserved JS identifier.
-    const aliases = [method.toLowerCase(), method];
-    if (method === 'DELETE') aliases.push('_delete');
-    const matches = aliases.filter((alias) => names.has(alias));
-    if (matches.length > 1) throw new Error(`${source}: export only one handler for ${method}`);
-    const [name] = matches;
-    if (name !== undefined) methods.set(method, name);
-  }
-  if (methods.size === 0)
-    throw new Error(`${source}: export a handler such as #[wasm_bindgen] pub fn get`);
-  return methods;
-}
-
 async function buildRoute(
   options: RustRouteOptions,
   { inputs, assets, sources }: CargoInputs,
@@ -432,25 +410,14 @@ async function buildRoute(
       ],
       exec,
     );
-    const methods = routeExports(await readFile(path.join(staging, 'bindings.js'), 'utf8'), source);
-    const exports = [...methods].map(([method, name]) => `${name} as ${method}`).join(', ');
+    const methods = await writeRouteModule(staging, source);
     await writeWasmImports(staging);
-    await writeFile(
-      path.join(staging, 'route.mjs'),
-      [
-        'import wasm from "#upwind-rust-wasm";',
-        'import { initSync } from "./bindings.js";',
-        'initSync({ module: wasm });',
-        `export { ${exports} } from "./bindings.js";`,
-        '',
-      ].join('\n'),
-    );
     const { directory, inventory } = await publishGeneration(staging, output);
     return {
       modulePath: path.join(directory, 'route.mjs'),
       inventory,
       wasmPath: path.join(directory, 'bindings_bg.wasm'),
-      methods: [...methods.keys()],
+      methods,
     };
   } finally {
     await rm(staging, { recursive: true, force: true });
