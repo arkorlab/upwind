@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { UPWIND_WORKFLOW_WORLD_MODULE_ENV } from '@stayingupwind/core/paas';
 import type { AdapterOutput } from 'next';
 
 import type { BuildConfig } from './build-config.ts';
@@ -351,6 +352,38 @@ const BUILTIN_WORLDS: Readonly<Record<string, { readonly file: string; readonly 
     why: "it reaches Vercel's own queue and storage, with Vercel's credentials",
   },
 };
+
+/** The variable a project names the SDK's World in, and what it says where it names one of the SDK's. */
+const TARGET_WORLD_ENV = 'WORKFLOW_TARGET_WORLD';
+const SDK_WORLD_NAMES: ReadonlySet<string> = new Set([
+  '',
+  'local',
+  'vercel',
+  ...Object.keys(BUILTIN_WORLDS),
+]);
+
+/**
+ * Refuses a build whose project names a World of its own, where the World it would be built with is
+ * the one `upwind build` and `upwind deploy` name (`UPWIND_WORKFLOW_WORLD_MODULE_ENV`).
+ *
+ * The World registered is the one the SDK runs on, whatever `WORKFLOW_TARGET_WORLD` says. The project's
+ * would be passed over with nothing said: its runs would be kept on Cloudflare from then on and not
+ * where the project keeps them, and the ones it has there would never go on. So whoever builds says
+ * first that it is meant.
+ */
+export function refuseOtherWorld(worldModule: string | undefined): void {
+  const named = process.env[TARGET_WORLD_ENV] ?? '';
+  if (
+    worldModule === undefined ||
+    worldModule !== process.env[UPWIND_WORKFLOW_WORLD_MODULE_ENV] ||
+    SDK_WORLD_NAMES.has(named)
+  ) {
+    return;
+  }
+  throw new Error(
+    `@stayingupwind/adapter: ${TARGET_WORLD_ENV} names ${named}, which a Worker cannot load. On Cloudflare, upwind runs the Workflow SDK on a World of its own, in Durable Objects, and runs already in ${named} are not carried over. To build with upwind's, run this command with ${TARGET_WORLD_ENV}=local.`,
+  );
+}
 
 function builtinWorldSource(name: string, why: string): string {
   const message = `${name} cannot run in a Function: ${why}. The host registers the World this deployment uses.`;

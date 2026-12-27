@@ -14,6 +14,14 @@
  */
 export const UPWIND_CACHE_HOST_MODULE_ENV = 'UPWIND_CACHE_HOST_MODULE';
 
+/**
+ * The World the same two commands name for a project that uses Vercel's Workflow SDK, as the path of a
+ * module the adapter takes for its `workflowWorldModule`: upwind's own, which `upwind preview` and
+ * `upwind deploy` bind the Functions to. A build that does not use the SDK has nothing to register it
+ * in, and is the same with it as without.
+ */
+export const UPWIND_WORKFLOW_WORLD_MODULE_ENV = 'UPWIND_WORKFLOW_WORLD_MODULE';
+
 /** The CLI sets this to `1` when the deployment target can route to split Workers. */
 export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
 

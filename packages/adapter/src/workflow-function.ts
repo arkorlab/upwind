@@ -12,6 +12,7 @@ import {
   carryEngine,
   flowRouteOf,
   isEngineCopy,
+  refuseOtherWorld,
   type WorkflowEngine,
   workflowSdkVersion,
   writeWorldRegistration,
@@ -49,6 +50,7 @@ export async function workflowBuildOf(
   if (flow === undefined) {
     return { flow, sdk: undefined, outputs: ctx.outputs, hosts: input.hosts };
   }
+  refuseOtherWorld(input.worldModule);
   // Next.js names every App Router output twice, the second time with `.rsc`. That one is no entry of
   // the application's (`collectEntrypoints`), and left among its routes it would still have the app
   // Function carry what the flow route reads.

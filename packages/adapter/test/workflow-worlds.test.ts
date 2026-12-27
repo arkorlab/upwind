@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aliasBuiltinWorlds } from '../src/workflow.ts';
+import { aliasBuiltinWorlds, refuseOtherWorld } from '../src/workflow.ts';
 
 type Config = Parameters<typeof aliasBuiltinWorlds>[0];
 interface WebpackConfig {
@@ -135,4 +135,44 @@ describe('the Worlds the Workflow SDK brings, which a Function cannot run', () =
 
     expect(config).toStrictEqual({});
   });
+});
+
+describe('the World a project names in `WORKFLOW_TARGET_WORLD`', () => {
+  const WORLD = '/upwind/dist/shipped/workflow-world.mjs';
+
+  beforeEach(() => {
+    vi.stubEnv('UPWIND_WORKFLOW_WORLD_MODULE', WORLD);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('is not passed over for upwind’s without a word', () => {
+    vi.stubEnv('WORKFLOW_TARGET_WORLD', '@workflow/world-postgres');
+
+    expect(() => {
+      refuseOtherWorld(WORLD);
+    }).toThrow(/names @workflow\/world-postgres.+not carried over.+WORKFLOW_TARGET_WORLD=local/u);
+  });
+
+  // `withWorkflow` writes `local` there itself, where the project names none.
+  it.each(['', 'local', 'vercel', LOCAL, VERCEL])('is no choice of one where it is %j', (named) => {
+    vi.stubEnv('WORKFLOW_TARGET_WORLD', named);
+
+    expect(() => {
+      refuseOtherWorld(WORLD);
+    }).not.toThrow();
+  });
+
+  it.each([undefined, '/another-host/world.mjs'])(
+    'is the business of a host that names %s, which upwind’s command did not',
+    (worldModule) => {
+      vi.stubEnv('WORKFLOW_TARGET_WORLD', '@workflow/world-postgres');
+
+      expect(() => {
+        refuseOtherWorld(worldModule);
+      }).not.toThrow();
+    },
+  );
 });
