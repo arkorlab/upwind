@@ -1027,7 +1027,8 @@ without them, whatever the install has (`ssh2.ts`):
 `.arkor/dependencies.json` lists the three rewrites among the Function's `patches`. No cipher, MAC or
 key exchange is replaced: they are `node:crypto`'s, as on any server without the addons. What workerd
 does not have, ChaCha20-Poly1305 and 2.0's ML-KEM, ssh2 finds missing by itself and does not offer.
-`Server` listens, and an SSH agent answers on a Unix socket, so a Function has neither.
+No connection reaches a `Server` in a Function, though its `listen()` reports no error, and an SSH
+agent answers on a Unix socket, which a Function cannot open.
 
 `next dev`, the prerendering in `next build`, the `node` target and native Node Functions run ssh2 as
 the install left it. Where it compiled the addons, these take `ssh2` in the project's own

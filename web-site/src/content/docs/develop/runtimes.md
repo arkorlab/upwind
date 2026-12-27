@@ -49,7 +49,7 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. The build refuses `vm` in a bundle; see [The build-time audits](#the-build-time-audits). It does not refuse the other two: a package that uses one as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
 - **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). Prisma 7 has [a setting](/docs/storage/database#prisma) that does so. :badge[Next release]{tone="next"} [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/database#postgresql) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So is a [Redis client](/docs/storage/database#redis).
-- **No listening sockets.** Nothing in a Function can `listen()`.
+- **No listening sockets.** `listen()` reports no error in a Function, but no connection reaches the server.
 
 ### What libraries find on the global
 
@@ -180,7 +180,7 @@ The classification is strict. It recognizes direct `.node` loads, `process.dlope
 
 - **Open a connection in the request that uses it.** It closes with that request, so a client kept at module scope fails in the next one.
 - **The server needs a public address.** Cloudflare [refuses private ones, and its own](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting). For a server on a private network, [build for Node.js](/docs/deploy/node) and run the app where it can reach that network.
-- **Not available:** ssh2's `Server`, which listens; a running SSH agent (`agent`); and ChaCha20-Poly1305 and ML-KEM, which ssh2 does not find on Workers. A connection agrees on another cipher and key exchange, and fails where the server allows no other: `Handshake failed: no matching C->S cipher`, or `no matching key exchange algorithm`.
+- **Not available:** ssh2's `Server`, which no connection reaches, though its `listen()` reports no error; a running SSH agent (`agent`); and ChaCha20-Poly1305 and ML-KEM, which ssh2 does not find on Workers. A connection agrees on another cipher and key exchange, and fails where the server allows no other: `Handshake failed: no matching C->S cipher`, or `no matching key exchange algorithm`.
 - **Releases:** `ssh2` 1.x and 2.x.
 - **`ssh2` is added to `serverExternalPackages`** by the build. Do not list it in `transpilePackages`. List it in `serverExternalPackages` yourself for `next dev` and the Node.js target, as Next.js cannot build a compiled addon into its output. With pnpm and `next build --webpack`, add `ssh2` to your own dependencies where only a package of yours, such as `node-ssh`, uses it.
 

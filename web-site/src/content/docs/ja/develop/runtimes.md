@@ -49,7 +49,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。バンドルに `vm` が残っているとビルドは失敗します。[ビルド時の検査](#the-build-time-audits)をご覧ください。`eval()` と `new Function()` はビルド時には拒否されません。`firebase-admin/firestore` のように読み込み時に使うパッケージでは、ビルドは成功し、ルートが 500 を返します。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
 - **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。Prisma 7 には、[そのための設定](/docs/storage/database#prisma)があります。:badge[次のリリース]{tone="next"} [WebAssembly を内蔵するパッケージ](#packages-with-their-own-webassembly)がそのまま動きます。
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/database#postgresql)はリクエストごとに用意されるため、そのまま動きます。:badge[次のリリース]{tone="next"} [Redis クライアント](/docs/storage/database#redis)も同じです。
-- **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
+- **待ち受けソケット。** Function 内で `listen()` を呼び出してもエラーにはなりませんが、サーバーに接続は届きません。
 
 ### ライブラリーが参照するグローバル値
 
@@ -180,7 +180,7 @@ Node Container 用の成果物には Containers を実行できるホストが�
 
 - **接続は、使うリクエストの処理中に開いてください。** リクエストが終わると接続も閉じます。モジュールスコープに置いたクライアントは、次のリクエストで失敗します。
 - **接続先には公開アドレスが必要です。** Cloudflare は[プライベートアドレスと Cloudflare 自身のアドレスへの接続を拒否します](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。プライベートネットワークのサーバーに接続する場合は、[Node.js 向けにビルド](/docs/deploy/node)し、そのネットワークに届く場所でアプリを動かしてください。
-- **使えないもの：** 接続を待ち受ける ssh2 の `Server`、起動中の SSH エージェント（`agent`）、ChaCha20-Poly1305 と ML-KEM。最後の 2 つは Workers で使えないため、ssh2 は別の暗号と鍵交換で接続します。サーバーがほかの方式を許可していなければ、接続は `Handshake failed: no matching C->S cipher` または `no matching key exchange algorithm` で失敗します。
+- **使えないもの：** 接続を待ち受ける ssh2 の `Server`（`listen()` はエラーになりませんが、接続は届きません）、起動中の SSH エージェント（`agent`）、ChaCha20-Poly1305 と ML-KEM。最後の 2 つは Workers で使えないため、ssh2 は別の暗号と鍵交換で接続します。サーバーがほかの方式を許可していなければ、接続は `Handshake failed: no matching C->S cipher` または `no matching key exchange algorithm` で失敗します。
 - **対応するリリース：** `ssh2` 1.x と 2.x。
 - **`ssh2` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。`next dev` と Node.js ターゲットでは、`serverExternalPackages` に自分で指定してください。Next.js は、コンパイル済みのアドオンを出力に含められないためです。pnpm と `next build --webpack` を使っていて、`ssh2` を `node-ssh` などのパッケージだけが使う場合は、`ssh2` をプロジェクト自身の依存関係にも追加してください。
 
