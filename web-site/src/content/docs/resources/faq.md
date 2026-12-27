@@ -15,7 +15,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 Upwind runs your own `next build` and gets its output directly from Next.js, through the Adapter API. OpenNext runs your `next build` too, then converts its standalone output into a Worker. vinext does not run `next build`: it reimplements the Next.js API on Vite.
 
-The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind, OpenNext and vinext compared](/docs/resources/comparison) has those results, the build times, and how to choose.
+The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind vs OpenNext vs vinext](/docs/resources/comparison) has those results, the build times, and how to choose.
 
 ### What do I gain over Vercel?
 
@@ -278,7 +278,7 @@ Yes: the `upwind` and `create-upwind` commands report anonymous usage data, such
 Why people choose it, what it does, and who it is for.
 :::
 
-:::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
+:::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
 Test results, build times and prices, with their sources.
 :::
 

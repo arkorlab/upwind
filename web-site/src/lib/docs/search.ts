@@ -162,6 +162,17 @@ const INTENTS: readonly {
     slug: 'deploy/hosting-providers',
   },
   {
+    phrases: [
+      'from vinext',
+      'move from vinext',
+      'migrate from vinext',
+      'vinext から',
+      'vinextから',
+      'vinext 移行',
+    ],
+    slug: 'get-started/from-vinext',
+  },
+  {
     phrases: ['opennext', 'オープンネクスト', 'open next'],
     slug: 'get-started/from-opennext',
   },

@@ -15,7 +15,7 @@ description: Upwind についてよくある質問に短くお答えします。
 
 Upwind はアプリ自身の `next build` を実行し、その出力を Adapter API を通じて Next.js から直接受け取ります。OpenNext も `next build` を実行しますが、その standalone 出力を後から Worker に変換します。vinext は `next build` を実行せず、Next.js の API を Vite 上で再実装しています。
 
-この違いは結果に表れています。Next.js 自身のデプロイ用テストで、Upwind の失敗は 0 件、OpenNext は 1,109 件、vinext は 1,147 件でした。テスト結果とビルド時間、選び方は [Upwind、OpenNext、vinext の比較](/docs/resources/comparison)にまとめています。
+この違いは結果に表れています。Next.js 自身のデプロイ用テストで、Upwind の失敗は 0 件、OpenNext は 1,109 件、vinext は 1,147 件でした。テスト結果とビルド時間、選び方は [Upwind・OpenNext・vinext の比較](/docs/resources/comparison)にまとめています。
 
 ### Vercel と比べて何が良くなりますか？
 
@@ -278,7 +278,7 @@ Upwind と Next.js のバージョン、出力の全文を添えて GitHub で [
 選ばれる理由と、できること、どんな人に向いているかを説明します。
 :::
 
-:::card{title="Upwind、OpenNext、vinext の比較" href="/docs/resources/comparison"}
+:::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
 テスト結果、ビルド時間、料金を、出典とあわせて紹介します。
 :::
 

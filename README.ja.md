@@ -68,7 +68,7 @@ pnpm build                     # upwind build: いつもの next build。.arkor/
 pnpm upwind preview --check    # デプロイ先と同じ形で配信し、1 つでも失敗すれば終了コード 1
 ```
 
-同じコミットから、これまでどおり Vercel にもデプロイできます。Vercel では `upwind build` が通常の `next build` を実行します。手作業での設定、モノレポ、webpack、ビルドに失敗したときの対処は[既存のアプリに Upwind を追加する](https://upwind.surf/ja/docs/get-started/existing-app)にあります。OpenNext をお使いなら [OpenNext から移行する](https://upwind.surf/ja/docs/get-started/from-opennext)をご覧ください。
+同じコミットから、これまでどおり Vercel にもデプロイできます。Vercel では `upwind build` が通常の `next build` を実行します。手作業での設定、モノレポ、webpack、ビルドに失敗したときの対処は[既存のアプリに Upwind を追加する](https://upwind.surf/ja/docs/get-started/existing-app)にあります。ほかのツールからの移行は、[OpenNext から移行する](https://upwind.surf/ja/docs/get-started/from-opennext)と [vinext から移行する](https://upwind.surf/ja/docs/get-started/from-vinext)をご覧ください。
 
 ## クイックスタート
 

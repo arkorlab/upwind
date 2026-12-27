@@ -68,7 +68,7 @@ pnpm build                     # upwind build: your own next build, which also w
 pnpm upwind preview --check    # serves the build as a deployment does, and exits 1 if anything fails
 ```
 
-The app can go on deploying to Vercel from the same commit: there, `upwind build` runs your plain `next build`. [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) has the same steps by hand, monorepos, webpack, and what to do when a build fails. On OpenNext today? [Move from OpenNext](https://upwind.surf/docs/get-started/from-opennext).
+The app can go on deploying to Vercel from the same commit: there, `upwind build` runs your plain `next build`. [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) has the same steps by hand, monorepos, webpack, and what to do when a build fails. Moving from [OpenNext](https://upwind.surf/docs/get-started/from-opennext) or [vinext](https://upwind.surf/docs/get-started/from-vinext)? Each has a page of its own.
 
 ## Quick start
 

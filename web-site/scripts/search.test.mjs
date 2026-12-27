@@ -107,6 +107,10 @@ test('a way in from another host finds its guide, in either language', () => {
     ['en', 'OpenNext'],
     ['ja', 'オープンネクスト'],
   ]);
+  finds('get-started/from-vinext', [
+    ['en', 'migrate from vinext'],
+    ['ja', 'vinextから移行'],
+  ]);
   finds('deploy/cache-components', [
     ['en', 'Cache Components'],
     ['ja', 'キャッシュコンポーネント'],
