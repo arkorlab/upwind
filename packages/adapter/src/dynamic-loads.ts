@@ -117,7 +117,7 @@ const PASSIVE_PROPERTIES: ReadonlySet<string> = new Set([
 ]);
 
 /** The name of the property `member` reads, where the code spells it: `a.name` or `a['name']`. */
-function propertyName(member: Node): string | undefined {
+export function propertyName(member: Node): string | undefined {
   if (member.type !== 'MemberExpression') {
     return undefined;
   }
@@ -193,10 +193,9 @@ function innerOf(node: Node): Node | undefined {
 
 /**
  * The function `call` runs where it is made — `(() => { … })()`, or through its `call` or
- * `apply` — or `undefined`. Not an `async` function or a generator: what an `async` one throws is a
- * rejection, and a generator's body has not run when the call returns.
+ * `apply` — or `undefined`. Not a generator: its body has not run when the call returns.
  */
-function calledAtOnce(call: Node): Node | undefined {
+function calledIn(call: Node): Node | undefined {
   if (call.type !== 'CallExpression') {
     return undefined;
   }
@@ -211,7 +210,13 @@ function calledAtOnce(call: Node): Node | undefined {
   if (callee.type !== 'ArrowFunctionExpression' && callee.type !== 'FunctionExpression') {
     return undefined;
   }
-  return callee.async || callee.generator ? undefined : callee;
+  return callee.generator ? undefined : callee;
+}
+
+/** The function `call` runs to its end where it is made: an `async` one's failure is a rejection. */
+function calledAtOnce(call: Node): Node | undefined {
+  const callee = calledIn(call);
+  return callee !== undefined && 'async' in callee && callee.async ? undefined : callee;
 }
 
 /** What a call may reach its function through: parentheses, a sequence, a `call` or `apply`. */
@@ -222,12 +227,22 @@ const WRAPPING_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** The call above `visit` — through what may wrap the function it calls — that may run it. */
-function callAbove(visit: Visit): Node | undefined {
+function callAbove(visit: Visit): Visit | undefined {
   let at = visit.up;
   while (at !== undefined && WRAPPING_TYPES.has(at.node.type)) {
     at = at.up;
   }
-  return at?.node;
+  return at;
+}
+
+/**
+ * The call that the failure of the function at `fn` comes out of: the one that runs it where it is
+ * made, an `async` one too, or that is handed it and may.
+ */
+export function callOf(fn: Visit): Visit | undefined {
+  if (fn.key === 'arguments') return fn.up;
+  const call = callAbove(fn);
+  return call !== undefined && calledIn(call.node) === fn.node ? call : undefined;
 }
 
 /**
@@ -275,7 +290,7 @@ function isConstructor(fn: Visit): boolean {
 export function runsLater(parent: Visit, key: string | undefined): boolean {
   const { node } = parent;
   if (FUNCTION_TYPES.has(node.type)) {
-    const call = callAbove(parent);
+    const call = callAbove(parent)?.node;
     const atOnce =
       (call !== undefined && (calledAtOnce(call) === node || constructedAtOnce(call) === node)) ||
       (isConstructor(parent) && parent.up !== undefined && ofClassConstructedAtOnce(parent.up));
@@ -524,7 +539,7 @@ function useOfLoader(visit: Visit): Use | undefined {
 }
 
 /** A promise's methods: each passes a rejection on to the promise it makes, or handles it. */
-const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then']);
+export const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then']);
 
 /**
  * What carries on the promise `at` makes: the parentheses around it, the optional chain it ends
