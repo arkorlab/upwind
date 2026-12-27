@@ -59,6 +59,7 @@
     "smol-toml": "catalog:"
   },
   "devDependencies": {
+    "@code-hike/lighter": "catalog:",
     "@oxc-project/types": "catalog:",
     "@shikijs/engine-oniguruma": "catalog:",
     "@types/node": "catalog:",
