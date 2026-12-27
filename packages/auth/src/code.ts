@@ -13,9 +13,10 @@
  * in workerd alike, so nothing here has a runtime of its own. Verification is `subtle.verify` rather
  * than a comparison of two strings, so the check does not depend on the two being compared carefully.
  *
- * There is no expiry. What bounds this code's usefulness is the flow it belongs to: Better Auth
- * matches the `state` it stored in a cookie before the code is ever looked at, and a code without
- * that state is exchanged for nothing.
+ * Two things bound what a code is good for. The flow it belongs to: Better Auth matches the `state`
+ * it stored in a cookie before the code is ever looked at, and a code without that state is
+ * exchanged for nothing. And time: a code is read for five minutes after it was signed, and is
+ * nothing afterwards (`LIFETIME_MINUTES`).
  */
 
 /** Who the code says you are. Whatever this holds is what the application sees as the user. */

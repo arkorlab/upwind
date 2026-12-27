@@ -73,7 +73,7 @@ In `phase-production-build`, the adapter changes only what it has to. These are 
 - **Client instrumentation** from the host, when the host passed one: written into the build and named in Next.js's `instrumentationClientInject` (Next.js 16.3 or later).
 - **The Workflow SDK's World**, when the app uses the SDK: its built-in Worlds are aliased away, because a Function has neither a file system nor Vercel's queue.
 
-It also refuses, before the build starts, a `distDir` in `public/`, where everything is served.
+It also refuses, before the build starts, a `distDir` in `public/`, whose files are served.
 
 In `phase-development-server` it reserves `/__upwind` in the dev server's routing, when `upwind dev` is in front. See [The front door and /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice). In both phases, it sets up the bundler for [Rust Route Handlers](/docs/develop/rust) where the app has any.
 
@@ -151,7 +151,7 @@ The runtime routes each request with Next.js's own `@next/routing`, using the ro
 
 The edge is what a request reaches first. It reads the bundle's routing tables and decides, for each request, whether it can answer from storage or has to wake a Function:
 
-- **Static files** — everything under `/_next/static/`, `public/`, and the small files Next.js emits — come from storage, under the blob named in `staticFiles`.
+- **Static files** — the files under `/_next/static/` and [in `public/`](/docs/concepts/build-output#staticfiles), and the small files Next.js emits — come from storage, under the blob named in `staticFiles`.
 - **Prerendered pages** come from storage. With Partial Prerendering, the edge sends the static shell at once and splices in the Function's continuation as it streams.
 - **The middleware** runs in the `middleware` Function before anything else, when the request matches its matchers.
 - **`/_next/image`** is optimized at the edge, within the `images` configuration the bundle carries.

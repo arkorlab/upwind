@@ -1,6 +1,6 @@
 import { policyFromBuild, tagIdFor } from '@stayingupwind/core/cache';
 import { createId } from '@stayingupwind/core/util';
-import type { SeedEntryInput } from '@stayingupwind/host/cache';
+import { RECENT_INVALIDATIONS_MS, type SeedEntryInput } from '@stayingupwind/host/cache';
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,7 +9,11 @@ import { limitsOf, parseVars } from '../src/env.ts';
 import { controlFenceFloorInvalidations, queueControlFence } from '../src/scope/control-fences.ts';
 import { foldsPast, raiseFoldedThrough } from '../src/scope/folded-invalidations.ts';
 import { NO_HISTORY } from '../src/scope/history.ts';
-import { type CondemnationQuery, weighInvalidations } from '../src/scope/invalidation-weight.ts';
+import {
+  type CondemnationQuery,
+  missedInvalidations,
+  weighInvalidations,
+} from '../src/scope/invalidation-weight.ts';
 import type { InvalidationRow } from '../src/scope/rows.ts';
 import { applySchema } from '../src/scope/schema.ts';
 import { applySeedScope, planSeedEntries } from '../src/scope/seed.ts';
@@ -231,6 +235,73 @@ function seed(scopeId: string): SeedEntryInput {
     },
   };
 }
+
+/** Of a render begun at revision 9 that said it held each of these tags through a revision. */
+function missed(sql: SqlStorage, entries: readonly (readonly [string, number])[]) {
+  return missedInvalidations(sql, { held: new Map(entries), through: 9, now: NOW });
+}
+
+describe('what a render may have missed though it was begun after it', () => {
+  it.each([
+    { held: [], revision: undefined },
+    { held: [['a', 9]], revision: undefined },
+    { held: [['a', 8]], revision: undefined },
+    { held: [['a', 7]], revision: 8, meaning: 'swr' },
+    { held: [['a', 4]], revision: 8, meaning: 'immediate' },
+    { held: [['a', 0]], revision: 8, meaning: 'immediate' },
+    // Past the revision the render was begun at, which is weighed as every such invalidation is.
+    { held: [['b', 0]], revision: undefined },
+    // Each tag by what was held of it, whatever was of another.
+    {
+      held: [
+        ['a', 8],
+        ['b', 0],
+        ['unrelated', 98],
+      ],
+      revision: undefined,
+    },
+  ] as const)('is every invalidation past what it held: $held', async ({ held, ...expected }) => {
+    const [found, ...rest] = await inScope((storage) => {
+      insert(storage.sql, mixedRows());
+      return missed(storage.sql, held);
+    });
+
+    expect({ revision: found?.revision, ...(found && { meaning: found.meaning }) }).toStrictEqual(
+      expected,
+    );
+    expect(rest).toStrictEqual([]);
+  });
+
+  it('is stale from the earliest of them, expired at the earliest deadline of any', async () => {
+    const result = await inScope((storage) => {
+      insert(storage.sql, [
+        { ...row(3, 'a'), stale_at: 50, hard_expire_at: 900 },
+        { ...row(4, 'b'), stale_at: 40, hard_expire_at: 1200 },
+        { ...row(5, 'a'), stale_at: 70 },
+      ]);
+      return missed(storage.sql, [
+        ['a', 0],
+        ['b', 0],
+      ]);
+    });
+
+    expect(result).toStrictEqual([
+      { revision: 5, stale_at: 40, hard_expire_at: 900, meaning: 'swr' },
+    ]);
+  });
+
+  it('is none that a record can no longer be from before', async () => {
+    const result = await inScope((storage) => {
+      insert(storage.sql, [
+        { ...row(3, 'a', 'immediate'), recorded_at: NOW - RECENT_INVALIDATIONS_MS - 1 },
+        { ...row(4, 'a'), recorded_at: NOW - RECENT_INVALIDATIONS_MS },
+      ]);
+      return missed(storage.sql, [['a', 0]]);
+    });
+
+    expect(result).toMatchObject([{ revision: 4, meaning: 'swr' }]);
+  });
+});
 
 describe('weighing retained invalidations inside SQLite', () => {
   it.each([

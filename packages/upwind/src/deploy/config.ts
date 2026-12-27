@@ -36,6 +36,10 @@ export interface DeploySettings {
   /** The configuration file the settings came from, relative to the project; for messages. */
   readonly file: string | undefined;
   readonly project: string;
+  /** Whether `deploy.name` names the project; its package's name, made to fit, does otherwise. */
+  readonly named: boolean;
+  /** The whole name in the project's `package.json`, its scope with it; `''` where it has none. */
+  readonly packageName: string;
   readonly workersDev: boolean;
   readonly hostnames: readonly string[];
   readonly keep: number;
@@ -107,7 +111,7 @@ export async function adapterReader(projectDir: string): Promise<ReadProjectConf
 }
 
 /** The project's own name, from its `package.json`. */
-async function packageName(projectDir: string): Promise<string | undefined> {
+async function packageNameOf(projectDir: string): Promise<string | undefined> {
   try {
     const parsed: unknown = JSON.parse(
       await readFile(path.join(projectDir, 'package.json'), 'utf8'),
@@ -132,7 +136,8 @@ export async function readDeploySettings(
   const read = await adapterReader(projectDir);
   const config = await read(projectDir);
   const deploy = config.deploy ?? {};
-  const project = deploy.name ?? projectNameFromPackage(await packageName(projectDir));
+  const packageName = await packageNameOf(projectDir);
+  const project = deploy.name ?? projectNameFromPackage(packageName);
   if (project === undefined || !PROJECT_NAME.test(project)) {
     throw new Error(
       `the project's package name cannot be a name on a Cloudflare account; set \`deploy.name\` in ${config.file ?? 'upwind.config.ts'} — 2 to 24 lowercase letters, digits and single hyphens, from a letter`,
@@ -142,6 +147,8 @@ export async function readDeploySettings(
   return {
     file: config.file,
     project,
+    named: deploy.name !== undefined,
+    packageName: packageName ?? '',
     workersDev: deploy.workersDev ?? true,
     hostnames: deploy.hostnames ?? [],
     keep,

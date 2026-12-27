@@ -28,6 +28,11 @@ const TURBOPACK_ROOT = 'turbopack-root';
  */
 const USE_CACHE_CROSS_REQUEST = 'use-cache-cross-request';
 /**
+ * The Workflow SDK's QuickJS engine, handed to it compiled where the SDK reads it from files, as it
+ * does from 5.12 (`patches/workflow-quickjs.ts`).
+ */
+const WORKFLOW_QUICKJS_MODULES = 'workflow-quickjs-modules';
+/**
  * The Turbopack WebAssembly loader, in the two shapes the range holds it: a module of its own from
  * 16.3, and the Turbopack runtime itself in 16.2 (`patches/wasm-loader.ts`).
  */
@@ -63,6 +68,8 @@ export interface FixtureCoverage {
   readonly bundler?: 'webpack';
   /** A variant may copy another fixture before removing its project instrumentation hook. */
   readonly sourceFixture?: string;
+  /** Packages a variant is installed with at a version of its own, over the copied fixture's. */
+  readonly dependencies?: Readonly<Record<string, string>>;
   readonly removeOwnInstrumentation?: boolean;
   /** Replace proxy.go in a copied fixture to exercise an alternate static matcher declaration. */
   readonly goProxyFile?: string;
@@ -188,7 +195,7 @@ export const FIXTURE_COVERAGE = {
     chunks: [TURBOPACK_RUNTIME, TURBOPACK_ROOT],
   },
   // Every patch an application reaches without the Workflow SDK: this fixture exists to be the one
-  // build that reaches all of them. The SDK's own patch is `next-workflow`'s, below.
+  // build that reaches all of them. The SDK's own patch is `next-workflow-latest`'s, below.
   'next-minimal': {
     expected: [
       ...PACKAGE_PATCHES,
@@ -226,6 +233,21 @@ export const FIXTURE_COVERAGE = {
   'next-workflow': {
     expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT],
     chunks: [FETCH_CACHE_WAIT_UNTIL, GRAPH_MANIFESTS, TURBOPACK_RUNTIME, TURBOPACK_ROOT],
+  },
+  // The same application with the SDK as it is published today. The fixture pins a release that has
+  // the engine in its own code, and a later one moved it to files without anything here saying so:
+  // like a tag of Next.js, this is what a project installs now.
+  'next-workflow-latest': {
+    sourceFixture: 'next-workflow',
+    dependencies: { workflow: 'latest' },
+    expected: [...PACKAGE_PATCHES, TURBOPACK_RUNTIME, TURBOPACK_ROOT, WORKFLOW_QUICKJS_MODULES],
+    chunks: [
+      FETCH_CACHE_WAIT_UNTIL,
+      GRAPH_MANIFESTS,
+      TURBOPACK_RUNTIME,
+      TURBOPACK_ROOT,
+      WORKFLOW_QUICKJS_MODULES,
+    ],
   },
   // Two requests for one `"use cache"` entry in one isolate, the second while the first reads it,
   // against a cache host of the fixture's own: the Function is run in workerd, not only built.

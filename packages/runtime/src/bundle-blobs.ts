@@ -11,8 +11,9 @@
  * still has a bundle, so a reader that lived on the cache would be absent exactly where the cache
  * is, for a Function that needs the bytes just as much. The two know nothing of each other.
  *
- * Addressed by content, which is what makes it answerable at all: a caller can ask only for bytes
- * whose hash it already holds, and a Function's bundle names its own.
+ * Addressed by content: a Function's bundle names each blob of its own by its hash, and asks for it
+ * by that. That a caller knows a hash is no leave to read what it names: a host that keeps the blobs
+ * of more than one deployment together answers each with those of its own bundle alone.
  */
 
 /** The bytes of one blob, or `undefined` where the host does not hold it. */

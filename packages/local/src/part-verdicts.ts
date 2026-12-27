@@ -3,6 +3,7 @@ import {
   type ConfiguredHeaders,
   foldedHeadersFor,
   headerRulesFor,
+  judgesEveryHeaderRule,
   staticFileKey,
 } from '@stayingupwind/core/manifest';
 import type { MiddlewareResult } from '@stayingupwind/core/paas';
@@ -134,9 +135,9 @@ const PART_CODINGS: readonly Accepted[] = ['br', 'gzip'];
 /**
  * The rules of `next.config` as the edge judges them for a part (`configuredHeadersForPart`): on the
  * request as it reached the edge — a request for a page's props with the `x-nextjs-data` Next.js's
- * routing puts on every one (`dataRequestHeaders`) — and, for a part of a page of a build whose
- * routing the edge does not reproduce, or whose manifest says neither, with the `Link` the
- * application set on the page.
+ * routing puts on every one (`dataRequestHeaders`) — and, for a part of a page whose rules the edge
+ * does not all judge on the request (`judgesEveryHeaderRule`), with the `Link` the application set on
+ * the page.
  */
 function configuredFor(
   stack: CheckedStack,
@@ -150,9 +151,8 @@ function configuredFor(
     part.url,
     part.kind === 'data' ? dataRequestHeaders(asked) : asked,
   );
-  const published =
-    manifest.foldedHeaderRules === undefined && manifest.dynamicRoutes !== undefined;
-  if (published || part.kind === 'data' || Object.hasOwn(configured.headers, 'link')) {
+  const linked = Object.hasOwn(configured.headers, 'link');
+  if (linked || part.kind === 'data' || judgesEveryHeaderRule(manifest)) {
     return configured;
   }
   const link =

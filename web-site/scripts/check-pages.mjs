@@ -910,6 +910,183 @@ async function run(origin) {
         }
       }),
     );
+
+    // 18: the community page is one grid of words and faces. The title ran over a face at 1200px, the
+    // label lay over the text on a phone, the Japanese buttons took two rows where one was meant, a
+    // long name broke before its last letter on a tablet and a verb before its last two, and what was
+    // said of somebody stood beside another person's face.
+    for (const [width, size] of [
+      [320, 16],
+      [390, 16],
+      [640, 16],
+      [768, 16],
+      [1200, 16],
+      [1920, 16],
+      [320, 32],
+      [390, 32],
+      [1200, 32],
+    ]) {
+      for (const locale of LOCALES) {
+        await check(
+          `${locale} ${width}px, text at ${size}px: nothing on the community page lies over a word`,
+          () =>
+            on(
+              `/${locale}/community`,
+              width,
+              async (page) => {
+                const seen = await page.evaluate(() => {
+                  const box = (element, around = 0) => {
+                    const { left, right, top, bottom } = element.getBoundingClientRect();
+                    return {
+                      left: left - around,
+                      right: right + around,
+                      top: top - around,
+                      bottom: bottom + around,
+                    };
+                  };
+                  const words = [];
+                  const texts = document.createTreeWalker(
+                    document.querySelector('main'),
+                    NodeFilter.SHOW_TEXT,
+                  );
+                  while (texts.nextNode()) {
+                    const { currentNode: text } = texts;
+                    if (text.parentElement.closest('.brand-label') === null) {
+                      const range = document.createRange();
+                      range.selectNodeContents(text);
+                      for (const line of range.getClientRects()) {
+                        // A glyph may reach a pixel past its line; its neighbour is further away.
+                        if (line.width > 2) {
+                          words.push({ text: text.data, box: line });
+                        }
+                      }
+                    }
+                  }
+                  const things = [
+                    // The label's outline stands outside its box.
+                    ['the label', box(document.querySelector('main .brand-label'), 3)],
+                    ...[...document.querySelectorAll('main li > :first-child:not(a[href^="/"])')]
+                      .filter((element) => element.querySelector('img, canvas') !== null)
+                      .map((element) => [
+                        element.getAttribute('href') ?? 'the empty place',
+                        box(element),
+                      ]),
+                  ];
+                  const over = [];
+                  for (const { text, box: word } of words) {
+                    for (const [name, thing] of things) {
+                      if (
+                        word.right > thing.left + 1 &&
+                        word.left < thing.right - 1 &&
+                        word.bottom > thing.top + 1 &&
+                        word.top < thing.bottom - 1
+                      ) {
+                        over.push(`${name} and “${text.slice(0, 30)}”`);
+                      }
+                    }
+                  }
+                  // How many letters stand on the last line of a sentence.
+                  const tail = ({ lastChild: text }) => {
+                    const range = document.createRange();
+                    const line = (index) => {
+                      range.setStart(text, index);
+                      range.setEnd(text, index + 1);
+                      return range.getBoundingClientRect().top;
+                    };
+                    let count = 1;
+                    while (
+                      count < text.length &&
+                      line(text.length - 1 - count) === line(text.length - 1)
+                    ) {
+                      count += 1;
+                    }
+                    return count;
+                  };
+                  const people = [
+                    ...document.querySelectorAll('[data-track-placement="community_people"] > li'),
+                  ].map(({ children: [face, said] }) => ({
+                    name: said.firstElementChild.textContent,
+                    lines: said.firstElementChild.firstChild.getClientRects?.().length ?? 1,
+                    tail: tail(said.children[1]),
+                    face: box(face),
+                    said: box(said),
+                  }));
+                  const near = (a, b) => Math.abs(a - b) <= 1;
+                  const apart = people
+                    .filter(
+                      ({ face, said }) =>
+                        said.top < face.top - 1 ||
+                        said.bottom > face.bottom + 1 ||
+                        !(near(said.left, face.right) || near(said.right, face.left)),
+                    )
+                    .map(({ name }) => name);
+                  // Two faces may meet at a corner, and share no side.
+                  const touching = people.flatMap(({ name, face }, index) =>
+                    people
+                      .slice(index + 1)
+                      .filter(({ face: other }) => {
+                        const across =
+                          Math.min(face.right, other.right) - Math.max(face.left, other.left);
+                        const down =
+                          Math.min(face.bottom, other.bottom) - Math.max(face.top, other.top);
+                        return across >= -1 && down >= -1 && (across > 1 || down > 1);
+                      })
+                      .map((other) => `${name} and ${other.name}`),
+                  );
+                  const buttons = [
+                    ...document.querySelectorAll('[data-track-placement="community_top"] a'),
+                  ].map((button) => button.getBoundingClientRect().top);
+                  return {
+                    faces: things.length - 1,
+                    over,
+                    apart,
+                    touching,
+                    broken: people.filter(({ lines }) => lines > 1).map(({ name }) => name),
+                    cut: people.filter(({ tail: letters }) => letters < 3).map(({ name }) => name),
+                    outside: words
+                      .filter(({ box: word }) => word.left < 0 || word.right > innerWidth)
+                      .map(({ text }) => text.slice(0, 30)),
+                    rows: new Set(buttons).size,
+                  };
+                });
+                assert.ok(seen.faces > 1, JSON.stringify(seen));
+                assert.deepEqual(seen.over, []);
+                assert.deepEqual(seen.apart, [], 'words that do not stand beside their own face');
+                assert.deepEqual(seen.touching, [], 'faces that share a side');
+                assert.deepEqual(seen.outside, []);
+                if (size === 16) {
+                  assert.deepEqual(seen.broken, [], 'names that take more than one line');
+                }
+                // An English sentence may end in code and its full stop, which are two texts.
+                if (size === 16 && locale === 'ja') {
+                  assert.deepEqual(seen.cut, [], 'sentences whose last letters are a line');
+                }
+                if (width >= 1200) {
+                  assert.equal(seen.rows, 1, 'the two buttons stand under each other');
+                }
+              },
+              { css: `html{font-size:${size}px}` },
+            ),
+        );
+      }
+    }
+
+    await check(
+      'ja 1440px: every person on the community page has a picture, served from here',
+      () =>
+        on('/ja/community', 1440, async (page) => {
+          const pictures = await page.locator('main li img').all();
+          assert.ok(pictures.length > 0);
+          for (const picture of pictures) {
+            await picture.scrollIntoViewIfNeeded();
+            const source = await picture.evaluate(async (image) => {
+              await image.decode();
+              return image.currentSrc;
+            });
+            assert.equal(new URL(source).origin, origin);
+          }
+        }),
+    );
   } finally {
     await browser.close();
   }

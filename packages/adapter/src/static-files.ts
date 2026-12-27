@@ -1,6 +1,14 @@
 import path from 'node:path';
 
-import type { Route, Routing, SourceMapRef, StaticFile } from '@stayingupwind/core/bundle';
+import {
+  type DeploymentBundle,
+  type Route,
+  type Routing,
+  type SourceMapRef,
+  type StaticFile,
+  staticFileLocalesOf,
+} from '@stayingupwind/core/bundle';
+import { compareCodeUnits } from '@stayingupwind/core/util';
 import type { AdapterOutput } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
@@ -28,9 +36,9 @@ import { staticFileContentType } from './static-content-type.ts';
  */
 
 /**
- * `_next/static` from the build output, plus everything under `public/`. Next.js names its own
- * outputs under the `basePath`; a public file is requested under it too (`/docs/manual.pdf`),
- * and is named so here.
+ * `_next/static` from the build output, plus the files under `public/` that Next.js's own server
+ * sends (`isDotfile`). Next.js names its own outputs under the `basePath`; a public file is
+ * requested under it too (`/docs/manual.pdf`), and is named so here.
  *
  * A static export is the whole site instead: `next build` hands over everything it wrote to
  * `out/`, `public/` copied in and all, so the directory is not walked a second time, and each file
@@ -48,6 +56,34 @@ export interface CollectedStaticFiles {
 }
 
 /**
+ * Whether Next.js's own server refuses to send this file of `public/`, so that a deployment does
+ * not serve it either: one whose own name starts with a dot. `next start` answers an error for it,
+ * by the default of the library it sends files with (`send`, whose `dotfiles` it does not set), and
+ * what is named so was seldom put there to be read: `.env`, `.htpasswd`, the `.DS_Store` that lists
+ * a directory. A dot in the name of a directory refuses nothing: `.well-known/` is served.
+ */
+function isDotfile(file: string): boolean {
+  return path.basename(file).startsWith('.');
+}
+
+/** The most files the build names when it says which ones are not served. */
+const MOST_NAMED = 10;
+
+/** Says which files of `public/` are not served: nothing else does, until one is asked for. */
+function reportDotfiles(dotfiles: readonly string[]): void {
+  if (dotfiles.length === 0) {
+    return;
+  }
+  const named = dotfiles.toSorted(compareCodeUnits).slice(0, MOST_NAMED);
+  if (dotfiles.length > named.length) {
+    named.push(`and ${String(dotfiles.length - named.length)} more`);
+  }
+  console.log(
+    `@stayingupwind/adapter: files of ${PUBLIC_DIR}/ whose names start with a dot are not served, as Next.js's own server does not serve them: ${named.join(', ')}`,
+  );
+}
+
+/**
  * What `public/` holds, each named as a URL names it: the edge and the runtime look a file up by
  * the request's own pathname. A static export needs none of this — `next build` copied the
  * directory into `out/` and handed every file over already.
@@ -62,21 +98,48 @@ async function publicFiles(
     return [];
   }
   const collected: StaticFile[] = [];
+  const dotfiles: string[] = [];
   const found = await walk(publicDir);
   for (const file of found) {
+    // Asked of a dotfile too: a build's own (`.rscinfo`) says what the files beside it are.
     refuseKeyFile(file);
-    const pathname = `/${path
-      .relative(publicDir, file)
-      .split(path.sep)
-      .map((segment) => encodeURIComponent(segment))
-      .join('/')}`;
+    const segments = path.relative(publicDir, file).split(path.sep);
+    if (isDotfile(file)) {
+      dotfiles.push(path.posix.join(PUBLIC_DIR, ...segments));
+      continue;
+    }
+    const pathname = `/${segments.map((segment) => encodeURIComponent(segment)).join('/')}`;
     collected.push({
       pathname: withBasePath(basePath, pathname),
       blob: await blobs.putFile(file, contentTypeFor(file)),
       immutable: false,
     });
   }
+  reportDotfiles(dotfiles);
   return collected;
+}
+
+/**
+ * The files the build hands over that are served: all of them, but for what a static export copied
+ * into `out/` from `public/` and `publicFiles` would leave out. Such a file is one that `public/` has
+ * under the path the export names it by (`id`). One that a route of the application answered,
+ * `app/.name/route.ts`, is the application's own.
+ */
+async function outputsServed(ctx: BuildContext): Promise<AdapterOutput['STATIC_FILE'][]> {
+  const publicDir = path.join(ctx.projectDir, PUBLIC_DIR);
+  const served: AdapterOutput['STATIC_FILE'][] = [];
+  const dotfiles: string[] = [];
+  for (const output of ctx.outputs.staticFiles) {
+    refuseKeyFile(output.filePath);
+    const exportedDotfile = isStaticExport(ctx.config) && isDotfile(output.filePath);
+    if (exportedDotfile && (await exists(path.join(publicDir, output.id)))) {
+      dotfiles.push(path.posix.join(PUBLIC_DIR, ...output.id.split(path.sep)));
+    } else {
+      served.push(output);
+    }
+  }
+  reportDotfiles(dotfiles);
+  return served;
 }
 
 /**
@@ -133,9 +196,8 @@ export async function collectStaticFiles(
   const maps = new Map<string, string>();
   /** The built JavaScript, for the same pass: only these carry a `sourceMappingURL`. */
   const scripts: { pathname: string; filePath: string }[] = [];
-  for (const output of ctx.outputs.staticFiles) {
-    // A static export is handed what `public/` held too.
-    refuseKeyFile(output.filePath);
+  const outputs = await outputsServed(ctx);
+  for (const output of outputs) {
     if (carryMaps && sorted(output, maps, scripts)) {
       continue;
     }
@@ -166,9 +228,6 @@ export async function collectStaticFiles(
     sourceMaps: carryMaps ? await linkClientMaps(scripts, maps, blobs, kept) : [],
   };
 }
-
-/** Where the build's own files are served from, under the base path. */
-const BUILD_FILES = '/_next/static';
 
 /** A value a destination is filled in with: `$1` for a parameter of the source, `$name` otherwise. */
 const REFERENCE = /\$(?:(\d+)|[A-Za-z_]\w*)|:[A-Za-z_]\w*[*+?]?/gu;
@@ -266,15 +325,25 @@ function parameterSpans(source: string): boolean[] {
   return spans;
 }
 
+/** `text`, a path or a part of one, decoded; as it is where an escape in it is no character's. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
- * What a rewrite of the build's may land a request on, as a pattern of pathnames: its destination,
- * with each value the request fills it in with matched as what that value may be — one segment for
- * a source's bare parameter, anything for the rest (a repeating one, one with its own pattern, a
- * value a `has` condition captured). `undefined` for a route that lands nowhere in the build: a
- * redirect, which sends the client elsewhere, and an absolute destination, another origin's.
+ * What a rewrite of the build's may land a request on, as a pattern of decoded pathnames: its
+ * destination, with each value the request fills it in with matched as what that value may be — one
+ * segment for a source's bare parameter, anything for the rest (a repeating one, one with its own
+ * pattern, a value a `has` condition captured) — and without a slash at its end, which the router
+ * looks a file up without. `undefined` for a route that lands nowhere in the build: a redirect,
+ * which sends the client elsewhere, and an absolute destination, another origin's.
  */
 function landingOf(route: Route): RegExp | undefined {
-  const destination = route.destination?.split('?', 1)[0];
+  const destination = route.destination?.split('?', 1)[0]?.replace(/(?<=.)\/$/u, '');
   if (destination === undefined || route.status !== undefined || !destination.startsWith('/')) {
     return undefined;
   }
@@ -284,10 +353,11 @@ function landingOf(route: Route): RegExp | undefined {
   for (const reference of destination.matchAll(REFERENCE)) {
     const position = reference[1] === undefined ? undefined : Number(reference[1]) - 1;
     const oneSegment = position !== undefined && spans[position] === false;
-    pattern += `${escapeRegExp(destination.slice(last, reference.index))}${oneSegment ? '[^/]*' : '.*'}`;
+    const text = escapeRegExp(decoded(destination.slice(last, reference.index)));
+    pattern += `${text}${oneSegment ? '[^/]*' : '.*'}`;
     last = reference.index + reference[0].length;
   }
-  pattern += escapeRegExp(destination.slice(last));
+  pattern += escapeRegExp(decoded(destination.slice(last)));
   // Made of the build's own configuration, at build time, its literal text escaped.
   // eslint-disable-next-line security/detect-non-literal-regexp
   return new RegExp(`^${pattern}$`, 'u');
@@ -298,25 +368,36 @@ function escapeRegExp(text: string): string {
 }
 
 /**
- * The files under `_next/static` the Function answers itself, though it does not carry them: each
- * a rewrite of the build's may land a request on (`landingOf`), read from the host that keeps every
+ * Of `files`, which the Function does not carry, those it answers itself all the same: each a
+ * rewrite of the build's may land a request on (`landingOf`), read from the host that keeps every
  * file of the build when one is asked for. A catch-all that mounts the application under another
- * path (`/docs/:path*` → `/:path*`) is the case: its `/docs/_next/static/…` is the build's own file.
- * The edge serves these files by their own names; under a rewrite's source name a request reaches
- * the Function, which routes it, and before this found no file there and answered the not-found
- * page. Only those a rewrite can reach — none for a build with no such rewrite, and none for one
- * whose destinations fill in a segment at a time (`/:slug` → `/$1`): each is a line of the manifest
- * the Function parses before its first response.
+ * path (`/docs/:path*` → `/:path*`) is one case: its `/docs/_next/static/…` is the build's own file.
+ * A rewrite to a large file of `public/` that waits for a condition is another. The edge serves
+ * these files by their own names, and the source of a rewrite to one where the build alone says what
+ * it answers (`edgeServedRewrites`); any other request a rewrite takes to one reaches the Function,
+ * which routes it. A name its router is not handed it finds no file by, and goes on to the dynamic
+ * routes with: a catch-all rendered the path in the file's place, its gate asked by nobody, or the
+ * request was answered with the not-found page.
+ *
+ * Only those a rewrite can reach — none for a build with no such rewrite, and none for one whose
+ * destinations fill in a segment at a time (`/:slug` → `/$1`) and whose files are deeper: each is a
+ * line of the manifest the Function parses before its first response. In an application with
+ * `i18n` a rewrite's destination has a locale in front of it, which a file is found behind as well
+ * (`staticFileLocalesOf`).
  */
 export function rewriteTargetFiles(
   files: readonly StaticFile[],
   routing: Routing,
-  basePath: string,
+  config: Pick<DeploymentBundle['config'], 'basePath' | 'i18n'>,
 ): StaticFile[] {
   const landings = [...routing.beforeFiles, ...routing.afterFiles, ...routing.fallback]
     .map((route) => landingOf(route))
     .filter((landing) => landing !== undefined);
-  const prefix = `${basePath}${BUILD_FILES}/`;
-  const buildFiles = files.filter((file) => file.pathname.startsWith(prefix));
-  return buildFiles.filter((file) => landings.some((landing) => landing.test(file.pathname)));
+  const { basePath } = config;
+  const locales = staticFileLocalesOf({ config })?.locales ?? [];
+  const prefixes = [basePath, ...locales.map((locale) => `${basePath}/${locale}`)];
+  return files.filter((file) => {
+    const name = decoded(file.pathname.slice(basePath.length));
+    return prefixes.some((prefix) => landings.some((landing) => landing.test(`${prefix}${name}`)));
+  });
 }
