@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { builtNameOf } from '../src/manifest/built-names.ts';
 import { routeRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
-import { isOwnPage, matchedAlike, pageKeyOf } from '../src/manifest/page-keys.ts';
+import { isOwnPage, matchedAlike, pageKeyOf, servedPageKey } from '../src/manifest/page-keys.ts';
 
 /**
  * The path a request asks for a route by (`routeRequestPathOf`), as the edge finds the route: a
@@ -55,14 +55,12 @@ describe('the path a request asks for a route by', () => {
     expect(builtNameOf(asked(path))).toBe('/docs/space here/with%2Fslash/100%');
   });
 
-  /**
-   * A page of its own is named by its path as it is: a `%2F` in it is a `%` and a `2F`, which a
-   * request asks by escaped whole, where read as a member's escaped `/` it asks for another page.
-   */
-  it('asks for a page of its own by its name as it is, an escape in it escaped', () => {
-    const manifest = manifestOf(['/a%2F?'], ['/a%2F?']);
+  /** A page of its own is named by its path as a URL writes it: an escape in its name is its own. */
+  it('asks for a page of its own by its name as it is', () => {
+    const manifest = manifestOf(['/a%2Fb', '/a b?'], ['/a%2Fb', '/a b?']);
 
-    expect(asked(routeRequestPathOf(manifest, '/a%2F?'))).toBe('/a%252F%3F');
+    expect(asked(routeRequestPathOf(manifest, '/a%2Fb'))).toBe('/a%2Fb');
+    expect(asked(routeRequestPathOf(manifest, '/a b?'))).toBe('/a%20b%3F');
   });
 
   /** Next.js finds a page of its own ahead of a member, for every path that names the member. */
@@ -264,6 +262,44 @@ describe('the page a path names, of a deployment that reads it as written', () =
     expect(keyOf('/%70ricing', before)).toBe('/pricing');
     expect(keyOf('/docs/a%2Fb', before)).toBe('/docs/a/b');
     expect(keyOf('/%62log/hello', before)).toBe('/blog/hello');
+  });
+});
+
+/**
+ * The page the edge answers a path with itself (`servedPageKey`). The Functions of 0.9.0 find a page
+ * of its own at every path that decodes to its name, those of 0.10.0 at the one a URL writes it as,
+ * and a manifest says no more than that it is of one of them: served by the first reading, a page of
+ * the second's went out at paths its own Functions answer 404, past a Proxy that compares the path.
+ */
+describe('the page the edge answers a path with', () => {
+  const { routesAsWritten, ...earlier } = WRITTEN;
+  const servedAt = (path: string, manifest: Parameters<typeof pageKeyOf>[2]): string | undefined =>
+    servedPageKey(WRITTEN.routes, path, manifest);
+
+  it.each([
+    ['/pricing', '/pricing'],
+    ['/about%20us', '/about us'],
+    ['/caf%c3%a9', '/café'],
+    ['/a%2Fb', '/a%2Fb'],
+    ['/blog/h%65llo', '/blog/hello'],
+    ['/blog/a%2fb', '/blog/a%2Fb'],
+    ['/%E6%97%A5%E6%9C%AC/x%20%79', '/日本/x y'],
+  ])('at %s is the one its Functions answer with, of any adapter', (path, page) => {
+    expect(servedAt(path, WRITTEN)).toBe(page);
+    expect(servedAt(path, earlier)).toBe(page);
+  });
+
+  it.each([
+    ['/%70ricing', '/pricing'],
+    ['/docs/a%2Fb', '/docs/a/b'],
+    ['/%62log/hello', '/blog/hello'],
+    ['/a%252Fb', '/a%2Fb'],
+  ])('at %s is none, where the Functions of only some find %s', (path, page) => {
+    expect(routesAsWritten).toBe(true);
+    expect(servedAt(path, earlier)).toBeUndefined();
+    expect(servedAt(path, WRITTEN)).toBeUndefined();
+    // Its gate and its Function are found by it all the same.
+    expect(keyOf(path, earlier)).toBe(page);
   });
 });
 

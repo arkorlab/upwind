@@ -424,11 +424,51 @@ function readTables(
   return tables;
 }
 
+/** A file's entry without the headers a deploy worked out of the rules for it. */
+function withoutRuleHeaders(entry: unknown): unknown {
+  if (!isRecord(entry)) {
+    return entry;
+  }
+  const file = { ...entry };
+  delete file['headers'];
+  delete file['assetPrefixHeaders'];
+  return file;
+}
+
+/**
+ * A manifest 0.10.0 wrote for an application with `i18n`, by the names one is written with since. It
+ * carries every rule of `next.config` as they do, and says which path each is matched on as `i18n`,
+ * for `localeRouting`. The headers no condition limits it holds a second time, beside its routes
+ * (`foldedHeaderRules`) and on its files (`staticFileHeaders`), for an edge from before it: laid over
+ * what the rules set on a request, those would take their place.
+ */
+function withLocaleRouting(manifest: Stored): Stored {
+  const { i18n, ...rest } = manifest;
+  if (!isRecord(i18n)) {
+    return manifest;
+  }
+  const { staticFileAssetPrefix: prefix, staticFileHeaders, staticFiles: files } = rest;
+  const read: Stored = {
+    ...rest,
+    localeRouting: { ...i18n, ...(isRecord(prefix) && { assetPrefix: prefix['assetPrefix'] }) },
+    ...(staticFileHeaders === true &&
+      isRecord(files) && {
+        staticFiles: Object.fromEntries(
+          Object.entries(files).map(([key, file]) => [key, withoutRuleHeaders(file)]),
+        ),
+      }),
+  };
+  delete read['foldedHeaderRules'];
+  delete read['staticFileHeaders'];
+  return read;
+}
+
 /**
  * A stored manifest as it is read: what its routes name by place in `tables` put back, so a
  * manifest reads the same however it was stored. Every route sharing a value is handed the one
  * object. A manifest without `tables`, or of a version before them (`namesPlaces`), is handed back
- * as it is, and so is anything that is not a manifest at all, for the schema to refuse.
+ * as it is, but for one that names its locales as 0.10.0 did (`withLocaleRouting`), and so is
+ * anything that is not a manifest at all, for the schema to refuse.
  */
 export function fromStoredManifest(parsed: unknown, sharedInputs?: WeakSet<WeakKey>): unknown {
   if (!isRecord(parsed)) return parsed;
@@ -437,8 +477,9 @@ export function fromStoredManifest(parsed: unknown, sharedInputs?: WeakSet<WeakK
     Object.hasOwn(parsed, 'exactRouting')
       ? restoreExactRouting(parsed)
       : parsed;
-  if (!isRecord(restored['tables']) || !namesPlaces(restored['schemaVersion'])) return restored;
-  const { tables: stored, ...manifest } = restored;
+  const named = withLocaleRouting(restored);
+  if (!isRecord(named['tables']) || !namesPlaces(named['schemaVersion'])) return named;
+  const { tables: stored, ...manifest } = named;
   const tables = readTables(stored, manifest['schemaVersion'], sharedInputs);
   const listed = manifest['routes'];
   const routes = isRecord(listed)

@@ -110,9 +110,9 @@ export function matchedAlike(
  * takes for a parameter is decoded. `/%61bout` is no page, whatever `/about` is, and
  * `/docs/h%65llo` the member `/docs/hello`, unless `/docs/hello` is a page of its own.
  *
- * A deployment an earlier adapter built is read as its Functions read a path. Where no
- * delimiter is escaped, the path is read as spelled and then decoded, as it always was. Where one
- * is, the readings differ, and the order is Next.js's: its filesystem check finds a page of its
+ * A deployment an earlier adapter built is read as the Functions of 0.9.0 read a path, which find a
+ * page wherever those of 0.10.0 do. Where no delimiter is escaped, the path is read as spelled and
+ * then decoded. Where one is, the readings differ, and the order is Next.js's: its filesystem check finds a page of its
  * own (`isOwnPage`) as spelled and then decoded whole, ahead of any dynamic route (`getItem`,
  * `server/lib/router-utils/filesystem.ts`); a dynamic route then finds a member as spelled, or by
  * its built name (`builtNameOf`), reading an escaped slash as part of the value it is in.
@@ -272,18 +272,50 @@ function memberKey(
   return other !== undefined && Object.hasOwn(record, other) ? other : undefined;
 }
 
+/**
+ * The key `record` holds the page under that the edge answers a path with itself: the one
+ * `pageKeyOf` finds, where the path writes it as Next.js finds a page. The Functions of the earlier
+ * adapters do not agree on any other spelling: those of 0.9.0 answer `/%61bout` with `/about`,
+ * those of 0.10.0 answer it 404, and no manifest says which it has. So the page is left to them
+ * there. Which Function is asked, and which gate ahead of it, goes by `pageKeyOf`, which finds a page
+ * for every spelling one of them does.
+ */
+export function servedPageKey(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
+  const key = pageKeyOf(record, pathname, manifest);
+  return key === undefined ||
+    key === pathname ||
+    manifest.routesAsWritten === true ||
+    writtenPageKey(record, pathname, manifest) === key
+    ? key
+    : undefined;
+}
+
+/** The names of the pages a manifest finds ahead of any dynamic route. */
+function namedPages(manifest: ProjectManifest): Readonly<Record<string, unknown>> | undefined {
+  return manifest.routeBodies === undefined && manifest.staticPages === undefined
+    ? manifest.routes
+    : manifest.exactPathnames;
+}
+
 /** The exact page key the router would select before dynamic route matching. */
 export function exactRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
-  const named =
-    manifest.routeBodies === undefined && manifest.staticPages === undefined
-      ? manifest.routes
-      : manifest.exactPathnames;
+  const named = namedPages(manifest);
   return named === undefined ? undefined : pageKeyOf(named, pathname, manifest);
+}
+
+/** The same, of a page the edge answers with itself (`servedPageKey`). */
+function servedRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
+  const named = namedPages(manifest);
+  return named === undefined ? undefined : servedPageKey(named, pathname, manifest);
 }
 
 /**
  * Exact-match route lookup (case-sensitive, no trailing-slash normalization), of the pathname as
- * the request spelled it and then as Next.js finds the page it asks for (`pageKeyOf`). A route is
+ * the request spelled it and then as Next.js finds the page it asks for (`servedPageKey`). A route is
  * named by the spelling a request asks for it by — behind the slash, for an application that
  * keeps its pages there — so the other spelling finds nothing, and is Next.js's to redirect.
  */
@@ -291,7 +323,7 @@ export function findRouteEntry(
   manifest: ProjectManifest,
   pathname: string,
 ): RouteEntry | undefined {
-  const key = exactRouteKey(manifest, pathname);
+  const key = servedRouteKey(manifest, pathname);
   return key === undefined ? undefined : manifest.routes[key];
 }
 
@@ -303,7 +335,7 @@ export function documentRewriteEntry(
   // Reject escaped separators before pageKeyOf: the literal and built names cannot disagree on
   // segment boundaries, so the lookup never has to consult dynamic patterns to choose between them.
   if (!literalDocumentPath(pathname)) return undefined;
-  const key = exactRouteKey(manifest, pathname);
+  const key = servedRouteKey(manifest, pathname);
   if (key === undefined || !Object.hasOwn(manifest.routes, key)) return undefined;
   const entry = manifest.routes[key];
   return entry?.pathname === key && entry.cache?.delivery === 'resume' ? entry : undefined;

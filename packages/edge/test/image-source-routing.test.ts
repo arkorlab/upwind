@@ -90,6 +90,7 @@ async function optimized(example: Case) {
     middleware: { matchers: [{ sourceRegex: '^/gated/' }] },
     staticFiles: { [source]: own, [target]: other },
     reservedRoutes: [...example.reserved(paths)],
+    routesAsWritten: true,
   };
   const asked: { readonly script: string; readonly request: Request }[] = [];
   const runtime = standaloneRuntime(env, {

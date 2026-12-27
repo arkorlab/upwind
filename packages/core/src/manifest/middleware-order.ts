@@ -1,6 +1,6 @@
 import { localeRedirectOf } from '../request/locale-redirect.ts';
 import { pathIsReserved, type ReservedRules } from './reserved.ts';
-import type { ProjectManifest } from './schema.ts';
+import type { HeaderRule, ProjectManifest, ReservedRoute } from './schema.ts';
 
 /**
  * Which rules of `next.config` a request is asked before the application's middleware runs for it,
@@ -15,48 +15,72 @@ import type { ProjectManifest } from './schema.ts';
  *
  * With `i18n`, the redirect of the root to the locale a visitor prefers (`localeRedirectOf`) is one of
  * them, which no rule of the manifest stands for.
+ *
+ * The Functions of an earlier adapter (`routesAsWritten`) answer a redirect ahead of the middleware as
+ * well, for a request they are handed whole. Told the middleware ran, they ask the redirects of what
+ * it left, whatever the edge asked before. So a request one claims is handed on before the middleware
+ * is run for it there too, and only once it ran does the edge go on asking what they ask.
  */
 
 interface Ordered {
-  /** The redirects ahead of the middleware; `undefined` for a manifest that says it of none. */
+  /** The redirects ahead of the middleware; `undefined` for a manifest that has none. */
   readonly ahead: ReservedRules | undefined;
-  /** The manifest without them. */
+  /** The manifest without them, where its Functions ask no redirect once the middleware ran. */
   readonly after: ProjectManifest;
 }
 
 const orderedOf = new WeakMap<ProjectManifest, Ordered>();
 
+/**
+ * The redirects of a manifest that marks none of its rules as one (`beforeMiddleware`): it carries
+ * each as the rule that sets its `Location` besides, ahead of the middleware by its phase, or by none
+ * where it says none of any rule. A rule of `headers()` that sets one reads the same, and the
+ * Function, handed the request whole, runs the middleware for it itself.
+ */
+function unmarkedRedirects({ headerRules = [] }: ProjectManifest): HeaderRule[] {
+  return headerRules.filter(({ headers, phase = 'beforeMiddleware' }) => {
+    return (
+      phase === 'beforeMiddleware' &&
+      Object.keys(headers).some((name) => name.toLowerCase() === 'location')
+    );
+  });
+}
+
 function ordered(manifest: ProjectManifest): Ordered {
   let known = orderedOf.get(manifest);
   if (known === undefined) {
     const { localeRouting, reservedRoutes = [], routesAsWritten } = manifest;
-    const ahead = reservedRoutes.filter((rule) => rule.beforeMiddleware === true);
-    const after = reservedRoutes.filter((rule) => rule.beforeMiddleware !== true);
-    known =
-      ahead.length === 0 && localeRouting?.detectsLocale !== true
-        ? { ahead: undefined, after: manifest }
-        : {
-            ahead: { localeRouting, reservedRoutes: ahead, routesAsWritten },
-            after: { ...manifest, reservedRoutes: after },
-          };
+    const marked = routesAsWritten === true;
+    const redirects: ReservedRoute[] = marked
+      ? reservedRoutes.filter((rule) => rule.beforeMiddleware === true)
+      : unmarkedRedirects(manifest);
+    if (redirects.length === 0 && localeRouting?.detectsLocale !== true) {
+      known = { ahead: undefined, after: manifest };
+    } else {
+      const rest = reservedRoutes.filter((rule) => rule.beforeMiddleware !== true);
+      known = {
+        ahead: { localeRouting, reservedRoutes: redirects, routesAsWritten },
+        after: marked ? { ...manifest, reservedRoutes: rest } : manifest,
+      };
+    }
     orderedOf.set(manifest, known);
   }
   return known;
 }
 
 /**
- * Whether the manifest says which of its rules are judged ahead of the middleware: that a request
- * its middleware is run for was asked them all, and is theirs no more once it ran. Not of one from
- * before a manifest said so, nor of one with no such rule.
+ * Whether a request the middleware ran for is no redirect's any more: it was asked them all before
+ * that, and the deployment's Functions ask none of what the middleware left where they are told so
+ * (`REDIRECTS_JUDGED_HEADER`). Not of an earlier adapter's, which ask them again, nor of a manifest
+ * with no redirect.
  */
 export function judgesRedirectsAhead(manifest: ProjectManifest): boolean {
-  return ordered(manifest).ahead !== undefined;
+  return manifest.routesAsWritten === true && ordered(manifest).ahead !== undefined;
 }
 
 /**
  * Whether a redirect claims a request ahead of the middleware, which Next.js then runs nothing for:
- * asked of the request as the client sent it. `false` for a manifest that does not say which of its
- * rules those are.
+ * asked of the request as the client sent it.
  */
 export function redirectedAhead(manifest: ProjectManifest, url: URL, headers: Headers): boolean {
   const { ahead } = ordered(manifest);
@@ -66,14 +90,15 @@ export function redirectedAhead(manifest: ProjectManifest, url: URL, headers: He
   const { localeRouting } = ahead;
   return (
     (localeRouting !== undefined && localeRedirectOf(localeRouting, url, headers) !== undefined) ||
-    pathIsReserved(ahead, url, headers, true)
+    pathIsReserved(ahead, url, headers, false)
   );
 }
 
 /**
  * The manifest as a request is judged by once the middleware let it on, whether or not it changed
  * it: without the rules ahead of the middleware, which the request was asked before
- * (`redirectedAhead`). The manifest itself where it does not say which those are.
+ * (`redirectedAhead`). The manifest itself where its Functions ask them again
+ * (`judgesRedirectsAhead`).
  */
 export function manifestAfterMiddleware(manifest: ProjectManifest): ProjectManifest {
   return ordered(manifest).after;

@@ -133,13 +133,23 @@ describe('whether a rule claims a request as the middleware left it', () => {
 describe('a request rewritten to a path a redirect of next.config claims', () => {
   const route = { pathname: '/items/1' } as RouteEntry;
   const redirect = { sourceRegex: '^/items/(.+)$', beforeFiles: true as const };
+  const marked = { ...redirect, beforeMiddleware: true as const };
   const items = new URL('https://site.example/items/1');
   const asked = new URL('https://site.example/1');
+  /** Of a deployment whose Functions ask a redirect of nothing the middleware left where it is marked. */
   const stackOf = (rule: ReservedRoute): CheckedStack => {
-    const held: Pick<ProjectManifest, 'middleware' | 'reservedRoutes' | 'routes'> = {
+    const held: Partial<ProjectManifest> = {
       middleware: { matchers: [{ sourceRegex: '^/.*$' }] },
       reservedRoutes: [rule],
+      headerRules: [
+        {
+          sourceRegex: rule.sourceRegex,
+          headers: { Location: '/$1' },
+          phase: 'beforeMiddleware',
+        },
+      ],
       routes: { '/items/1': route },
+      ...(rule.beforeMiddleware === true && { routesAsWritten: true }),
     };
     return {
       manifest: held,
@@ -158,33 +168,28 @@ describe('a request rewritten to a path a redirect of next.config claims', () =>
   const sent = { route, url: asked, headers: {} };
 
   it('lands on the page there, where the redirects were asked before the middleware', () => {
-    const stack = stackOf({ ...redirect, beforeMiddleware: true });
+    const stack = stackOf(marked);
 
     expect(claimedAsLeft(stack, sent, decided)).toBe(false);
     expect(landingOf(stack, items, decided)).toBe(route);
   });
 
-  it('is claimed as it was left by a deployment that says no such thing', () => {
+  it('is claimed as it was left by an earlier deployment, which asks them of that too', () => {
     const stack = stackOf(redirect);
 
     expect(claimedAsLeft(stack, sent, decided)).toBe(true);
     expect(landingOf(stack, items, decided)).toBeUndefined();
   });
 
-  it('is covered by the middleware, and no request a redirect answers is', () => {
-    const [marked, unmarked] = [{ ...redirect, beforeMiddleware: true as const }, redirect].map(
-      (rule) => stackOf(rule),
-    );
+  it.each([marked, redirect])(
+    'is covered by the middleware, and no request a redirect answers is',
+    (rule) => {
+      const stack = stackOf(rule);
 
-    for (const [stack, url, covered] of [
-      [marked, asked, true],
-      [marked, items, false],
-      [unmarked, asked, true],
-      [unmarked, items, true],
-    ] as const) {
-      expect(stack && middlewareCovers(stack, url, {})).toBe(covered);
-    }
-  });
+      expect(middlewareCovers(stack, asked, {})).toBe(true);
+      expect(middlewareCovers(stack, items, {})).toBe(false);
+    },
+  );
 });
 
 describe('where a rewritten document lands beside a shipped file and a class', () => {

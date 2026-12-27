@@ -20,7 +20,7 @@ import {
 } from './configured-headers.ts';
 import { applyHeaderSet, fillingOf, NO_CAPTURES } from './header-references.ts';
 import { findRouteEntry, withoutAssetPrefix } from './manifest.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { exactRouteKey, pageKeyOf } from './page-keys.ts';
 import { pathIsReserved } from './reserved.ts';
 import type { DynamicRoute, MemberRoute, ProjectManifest, RouteEntry } from './schema.ts';
 import { withTrailingSlash } from './trailing-slash.ts';
@@ -338,12 +338,19 @@ export function isReserved(
  * route is (`pageKeyOf`). Read as spelled alone, an escaped request for such a page passed this
  * guard to a dynamic class that matched the escapes, and the class's shell was served where
  * Next.js serves the page.
+ *
+ * So is a page with a shell where the edge leaves the path that reads as it to the Function
+ * (`servedPageKey`): of the two a path like that may ask for, the page or a member of the class, the
+ * Function says which.
  */
 export function isExactPathname(manifest: ProjectManifest, pathname: string): boolean {
-  if (manifest.exactPathnames === undefined) {
-    return false;
-  }
-  return pageKeyOf(manifest.exactPathnames, pathname, manifest) !== undefined;
+  const { exactPathnames, routesAsWritten } = manifest;
+  return (
+    (exactPathnames !== undefined && pageKeyOf(exactPathnames, pathname, manifest) !== undefined) ||
+    (routesAsWritten !== true &&
+      pathname.includes('%') &&
+      exactRouteKey(manifest, pathname) !== undefined)
+  );
 }
 
 export type { ConfiguredHeaders, RequestHeaderRules } from './configured-headers.ts';

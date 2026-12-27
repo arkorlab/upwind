@@ -9,11 +9,12 @@ import {
   type Route,
 } from '../src/bundle/schema.ts';
 import { dynamicRouting } from '../src/bundle/serving.ts';
-import { matchDynamicRoute } from '../src/manifest/dynamic.ts';
+import { isExactPathname, matchDynamicRoute } from '../src/manifest/dynamic.ts';
 import { functionFor } from '../src/manifest/functions.ts';
 import { gateFor } from '../src/manifest/gates.ts';
 import {
   buildProjectManifest,
+  findRouteEntry,
   parseProjectManifest,
   routeRequestPathOf,
 } from '../src/manifest/manifest.ts';
@@ -25,7 +26,8 @@ import { fixtureBundle } from './fixtures/bundle.ts';
  * of its own at the one path a URL writes its name as, a dynamic route's pattern matched with case.
  * The edge decides by the same reading which class a request is of, which Function it goes to and
  * which gate it is asked at, and a build is held to what its rewrites reach by it. One an earlier
- * adapter built is read as its Functions still read it.
+ * adapter built is read as its Functions still read it, and left to them where those of two adapters
+ * read it each their own way.
  */
 
 const GENERATED_AT = '2026-12-24T00:00:00.000Z';
@@ -114,8 +116,12 @@ function entryOf(pathname: string): RouteEntry {
   return { pathname, status: 200, shell: SHELL, headers: {}, prerenderId: pathname };
 }
 
-/** The manifest a deployment of `bundle` publishes. */
-function manifestOf(bundle: DeploymentBundle, routes: readonly RouteEntry[] = []): ProjectManifest {
+/** The manifest a deployment of `bundle` publishes, with `functions` beside its first where it is split. */
+function manifestOf(
+  bundle: DeploymentBundle,
+  routes: readonly RouteEntry[] = [],
+  functions?: Record<string, string>,
+): ProjectManifest {
   const stored = new Set(routes.map((route) => route.pathname));
   return buildProjectManifest({
     projectId: 'p',
@@ -124,7 +130,7 @@ function manifestOf(bundle: DeploymentBundle, routes: readonly RouteEntry[] = []
     originHost: 'app.example',
     deployment: { dplId: bundle.deploymentId, assetSetHash: 'h', observedAt: GENERATED_AT },
     routes: [...routes],
-    app: { deploymentId: bundle.deploymentId, scriptName: 'app' },
+    app: { deploymentId: bundle.deploymentId, scriptName: 'app', ...(functions && { functions }) },
     ...dynamicRouting(bundle, stored),
     routesAsWritten: bundle.routesAsWritten === 1,
     gates: bundle.gates,
@@ -197,6 +203,44 @@ describe('the class of a path in another case', () => {
 
     expect(written).toBe('app-2');
     expect(earlier).toBeUndefined();
+  });
+});
+
+/**
+ * `/posts/n%65w` is the page `/posts/new` to the Functions of 0.9.0, and the member `new` of the class
+ * beside it to those of 0.10.0, as to Next.js. A manifest does not say which of the two it is of, and
+ * the shell of either served for the other is another page's.
+ */
+describe('a path that decodes to the name of a page of its own', () => {
+  const shells = [entryOf(POST), { ...entryOf(NEW_POST), function: 'app-2' as const }];
+  const path = '/posts/n%65w';
+
+  /** The route the edge serves a request for `asked` as, the way it classifies one (`entryFor`). */
+  function servedAt(bundle: DeploymentBundle, asked: string): string | undefined {
+    const manifest = manifestOf(bundle, shells, { 'app-2': 'site-posts' });
+    const own = findRouteEntry(manifest, asked)?.pathname;
+    return own ?? (isExactPathname(manifest, asked) ? undefined : dynamicRouteAt(manifest, asked));
+  }
+
+  it('is a member of the class beside it, read as written', () => {
+    expect(servedAt(bundleOf(), path)).toBe(POST);
+  });
+
+  it('is served neither shell of a deployment that does not say how it reads it', () => {
+    const earlier = before(bundleOf());
+
+    expect(servedAt(earlier, path)).toBeUndefined();
+    // Any other value spelled so is the class's to them all, and the page's own path the page's.
+    expect(servedAt(earlier, '/posts/%61')).toBe(POST);
+    expect(servedAt(earlier, NEW_POST)).toBe(NEW_POST);
+  });
+
+  /** Either may be asked it: one handed a route it does not hold names the Function that does. */
+  it('is asked of the Function of the page there', () => {
+    const earlier = manifestOf(before(bundleOf()), shells, { 'app-2': 'site-posts' });
+
+    expect(functionFor(earlier, new URL(path, HOST), new Headers())).toBe('app-2');
+    expect(functionFor(earlier, new URL('/posts/%61', HOST), new Headers())).toBe('app');
   });
 });
 

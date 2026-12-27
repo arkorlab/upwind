@@ -76,8 +76,8 @@ export const PROXIED_ANSWER_VALUE = '1';
  * Next.js answers a redirect ahead of the middleware, and asks none of what the middleware made of
  * the request. The edge hands the request on as the middleware left it, and judged on that, a rewrite
  * onto a path a redirect claims was answered with the redirect, to the path the client had asked for.
- * Sent only where the manifest says which of its rules those are (`judgesRedirectsAhead`); a request
- * without it is routed as before, and a runtime from before it judges them as it did.
+ * Not sent to a deployment of an earlier adapter's (`judgesRedirectsAhead`), whose runtime knows
+ * nothing of it and asks them of what the middleware left; a request without it is routed as before.
  */
 export const REDIRECTS_JUDGED_HEADER = 'x-arkor-redirects-judged';
 /** Resume this prerender: render only what its postponed state left out. */

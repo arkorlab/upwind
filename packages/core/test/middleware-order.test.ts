@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { localeRoutingOf } from '../src/bundle/ruled-paths.ts';
 import type { DeploymentBundle, Route } from '../src/bundle/schema.ts';
-import { dynamicRouting } from '../src/bundle/serving.ts';
+import { dynamicRouting, headerRulesOf } from '../src/bundle/serving.ts';
 import { isReserved, matchDynamicRoute } from '../src/manifest/dynamic.ts';
 import { buildProjectManifest, parseProjectManifest } from '../src/manifest/manifest.ts';
 import {
@@ -17,7 +17,8 @@ import { FIXTURE_GENERATED_AT, fixtureBundle, ITEM_SHELL } from './fixtures/bund
  * The redirects of `next.config` are asked of a request before the application's middleware runs for
  * it, on the request as the client sent it, and never of what the middleware made of it: Next.js
  * answers one ahead of the middleware (`resolve-routes.ts`). The manifest says of each rule that
- * claims a request where it is judged, and the edge reads it so.
+ * claims a request where it is judged, and the edge reads it so. One of a build whose Functions ask
+ * them of both says nothing of it, and the edge asks them of both there too.
  */
 
 const HOST = 'https://app.example';
@@ -90,6 +91,7 @@ function manifestOf(bundle: DeploymentBundle): ProjectManifest {
     routes: [ITEM],
     app: { deploymentId: bundle.deploymentId, scriptName: 'app' },
     ...dynamicRouting(bundle, new Set([ITEM.pathname])),
+    headerRules: headerRulesOf(bundle),
     localeRouting: localeRoutingOf(bundle),
     routesAsWritten: bundle.routesAsWritten === 1,
   });
@@ -156,13 +158,6 @@ describe('a request a redirect claims ahead of the middleware', () => {
     expect(redirectedAhead(manifest, at(path), new Headers(headers))).toBe(claimed);
   });
 
-  it('is none in a manifest that does not say which rules those are', () => {
-    const silent = manifestOf(bundleOf({ routesAsWritten: undefined }));
-
-    expect(redirectedAhead(silent, at('/en/about'), NO_HEADERS)).toBe(false);
-    expect(isReserved(silent, at('/en/about'), NO_HEADERS, true)).toBe(true);
-  });
-
   /** Next.js puts the default locale in front of a path that names none before any rule is read. */
   it('is read behind the locale a path is asked in, in an application with i18n', () => {
     const localized: Route = {
@@ -214,6 +209,81 @@ describe('a request sent to the locale its visitor prefers, ahead of the middlew
 
     expect(redirectedAhead(fixed, at('/'), new Headers(FRENCH))).toBe(false);
     expect(judgesRedirectsAhead(fixed)).toBe(false);
+  });
+});
+
+/**
+ * A deployment an earlier adapter built, which an edge of today serves where an application is rolled
+ * back to it, or its host goes on serving it. Its Functions answer a redirect ahead of the middleware
+ * as Next.js does, for a request they are handed whole: run for one first, the middleware's cookies
+ * and headers went out with the redirect, and where it rewrites every path, the redirect was judged
+ * on the path it wrote and never seen.
+ */
+describe('a redirect of a build whose manifest does not say which rules those are', () => {
+  const earlier = manifestOf(bundleOf({ routesAsWritten: undefined }));
+
+  it.each([
+    ['/en/about', {}, true],
+    // Its rules are matched without regard to case, as its Functions match them.
+    ['/EN/about', {}, true],
+    ['/member', {}, true],
+    ['/member', { cookie: 'session=1' }, false],
+    ['/about', {}, false],
+    ['/old/7', {}, false],
+    ['/late', {}, false],
+  ])('claims %s, sent with %o, ahead of the middleware: %s', (path, headers, claimed) => {
+    expect(redirectedAhead(earlier, at(path), new Headers(headers))).toBe(claimed);
+  });
+
+  it('is asked of what the middleware left as well', () => {
+    expect(judgesRedirectsAhead(earlier)).toBe(false);
+    expect(manifestAfterMiddleware(earlier)).toBe(earlier);
+    expect(isReserved(earlier, at('/en/about'), NO_HEADERS, true)).toBe(true);
+  });
+
+  /** From before a rule said its phase; and one that names a matched path's own type, or lays a header. */
+  it('is told by the Location its rule sets, whatever else the manifest says of it', () => {
+    const [redirect, conditioned] = earlier.headerRules ?? [];
+    const { phase, ...unphased } = redirect ?? { sourceRegex: '', headers: {} };
+    const ruled = (headerRules: ProjectManifest['headerRules']): ProjectManifest => {
+      return {
+        ...earlier,
+        headerRules,
+      };
+    };
+
+    expect(phase).toBe('beforeMiddleware');
+    expect(redirectedAhead(ruled([unphased]), at('/en/about'), NO_HEADERS)).toBe(true);
+    expect(redirectedAhead(ruled([unphased]), at('/member'), NO_HEADERS)).toBe(false);
+    expect(
+      redirectedAhead(ruled([{ ...unphased, phase: 'onMatch' }]), at('/en/about'), NO_HEADERS),
+    ).toBe(false);
+    expect(
+      redirectedAhead(
+        ruled([{ ...unphased, headers: { 'x-seen': '1' } }]),
+        at('/en/about'),
+        NO_HEADERS,
+      ),
+    ).toBe(false);
+    expect(conditioned?.missing).toStrictEqual(SIGNED_OUT.missing);
+    expect(redirectedAhead(ruled(undefined), at('/en/about'), NO_HEADERS)).toBe(false);
+  });
+
+  it('is read behind the locale a path is asked in, with the one of the root', () => {
+    const localized: Route = {
+      source: '/:nextInternalLocale(en|fr)/gone',
+      sourceRegex: String.raw`^(?:\/(en|fr))\/gone(?:\/)?$`,
+      headers: { Location: '/$1/about' },
+      status: 307,
+    };
+    const bundle = fixtureBundle({ i18n: true, detectsLocale: true, redirects: [localized] });
+    const ruled = manifestOf({ ...bundle, middleware: PROXY });
+
+    expect(redirectedAhead(ruled, at('/gone'), NO_HEADERS)).toBe(true);
+    expect(redirectedAhead(ruled, at('/fr/gone'), NO_HEADERS)).toBe(true);
+    expect(redirectedAhead(ruled, at('/kept'), NO_HEADERS)).toBe(false);
+    expect(redirectedAhead(ruled, at('/'), new Headers({ 'accept-language': 'fr' }))).toBe(true);
+    expect(manifestAfterMiddleware(ruled)).toBe(ruled);
   });
 });
 

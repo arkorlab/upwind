@@ -554,9 +554,10 @@ const reservedRouteSchema = middlewareMatcherSchema.extend({
   /**
    * That Next.js judges the rule ahead of the middleware, once, on the request as the client sent it:
    * a redirect (`manifestAfterMiddleware`). Said only of a deployment that has a middleware, and
-   * whose Functions know it (`reservedRoute` in the bundle). A reader that does not know the field
-   * drops it, and asks the rule of what the middleware made of a request as well, as every reader did
-   * before the field existed — so no schema version turns on it.
+   * whose Functions know it (`reservedRoute` in the bundle): those of any other are told by the
+   * `Location` they set (`redirectedAhead`). A reader that does not know the field drops it, and asks
+   * the rule of what the middleware made of a request as well, as every reader did before the field
+   * existed — so no schema version turns on it.
    */
   beforeMiddleware: z.literal(true).optional(),
   /** An internal afterFiles destination used only to select the first split Function to ask. */
@@ -647,7 +648,7 @@ const localeDomainSchema = z.object({
  * What `rulePathnamesOf` reads the path a rule is matched on by, and `localeRedirectOf` whether the
  * root sends a visitor elsewhere (`LocaleRouting`).
  */
-const localeRoutingSchema = z.object({
+const localeRoutingSchema: z.Schema<LocaleRouting> = z.object({
   basePath: z.string(),
   assetPrefix: z.string().min(1).optional(),
   locales: z.array(z.string().min(1)).min(1),
@@ -729,13 +730,29 @@ const projectFields = {
    * Whether the deployment's Functions read a path as Next.js's own router does
    * (`DeploymentBundle.routesAsWritten`): a page of its own found by the one path a URL writes its
    * name as (`pagePathOf`), a dynamic route and a middleware's matcher matched with case. The edge
-   * then finds a page, its gate and its middleware so. Absent on a manifest of a deployment whose
-   * Functions find a page decoded whole and match without regard to case, which the edge reads the
-   * same way: read otherwise, the edge would judge a request by one page and hand it to a Function
-   * that answers with another. A reader that does not know the field drops it, and reads every path
-   * as it did — so no schema version turns on it.
+   * then finds a page, its gate and its middleware so. Absent on a manifest of an earlier adapter's
+   * deployment, whose Functions match without regard to case, as the edge then does: read otherwise,
+   * it would judge a request by one page and hand it to a Function that answers with another. They
+   * find a page decoded whole, but for those of 0.10.0, which find it by that one path, and which of
+   * the two a manifest does not say: the edge answers with a page what both find it by, and leaves
+   * any other path to them (`servedPageKey`). A reader that does not know the field drops it, and
+   * reads every path as it did — so no schema version turns on it.
    */
   routesAsWritten: z.literal(true).optional(),
+  /**
+   * How the application's router puts a locale in front of the path a request is routed by, with
+   * `i18n`: the path every rule and every matcher of the manifest is matched on
+   * (`rulePathnamesOf`). Such a manifest carries every rule of `next.config` ahead of the
+   * filesystem and every one that sets a header, as any other does, though not the application's
+   * dynamic routes: a class of pages with a locale in front is still its Function's to pick.
+   *
+   * Written at a version of its own, which is refused without it (`LOCALE_ROUTING_SCHEMA_VERSION`).
+   * On a manifest of a version before that, it is what 0.10.0 wrote as `i18n`, read by this name
+   * (`fromStoredManifest`). Absent on one of any other build, and on one of a build with `i18n` from
+   * before either, which carries the rules `next build` writes itself alone and folded the rest into
+   * its routes' headers (`foldedHeaderRules`) and its files' (`staticFileHeaders`).
+   */
+  localeRouting: localeRoutingSchema.optional(),
   /**
    * The unconditional header rules of a build whose rules the edge could not judge on a request, in
    * a manifest from before it could: one with `i18n`, published before `localeRouting`, and one with
@@ -917,22 +934,10 @@ export const projectManifestSchema = z
       schemaVersion: z.literal(LOCALE_ROUTING_SCHEMA_VERSION),
       ...projectFields,
       staticFileRequestKeys: z.literal(true).optional(),
-      /**
-       * How the application's router puts a locale in front of the path a request is routed by, with
-       * `i18n`: the path every rule and every matcher of the manifest is matched on
-       * (`rulePathnamesOf`). Such a manifest carries every rule of `next.config` ahead of the
-       * filesystem and every one that sets a header, as any other does, though not the application's
-       * dynamic routes: a class of pages with a locale in front is still its Function's to pick.
-       *
-       * Absent on a manifest of any other build, and on one of a build with `i18n` from before it was
-       * published, which carries the rules `next build` writes itself alone and folded the rest into
-       * its routes' headers (`foldedHeaderRules`) and its files' (`staticFileHeaders`).
-       */
       localeRouting: localeRoutingSchema,
     }),
   ])
   .refine(exclusiveRewriteHints, rewriteHintConflict);
 export type ProjectManifest = z.infer<typeof projectManifestSchema> & {
   readonly staticFileRequestKeys?: true | undefined;
-  readonly localeRouting?: LocaleRouting | undefined;
 };

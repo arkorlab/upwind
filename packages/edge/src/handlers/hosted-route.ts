@@ -59,9 +59,9 @@ export function requestAsLeft(
 /**
  * What the middleware decided, marked where the redirects of `next.config` were asked of the request
  * before it ran (`MiddlewareContinued.redirectsJudged`): every caller asks them first, and runs no
- * middleware for a request one claims, which Next.js answers ahead of it. Not where the manifest
- * does not say which of its rules those are (`judgesRedirectsAhead`), a deployment from before it
- * did: they are asked of the request as the middleware left it as well, as they always were.
+ * middleware for a request one claims, which Next.js answers ahead of it. Not of a deployment of an
+ * earlier adapter's (`judgesRedirectsAhead`), whose Functions ask them of the request as the
+ * middleware left it as well, as they always did.
  */
 export function afterRedirects<Outcome extends { readonly kind: string }>(
   outcome: Outcome,

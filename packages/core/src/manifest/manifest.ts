@@ -20,7 +20,7 @@ import {
   spellingReaching,
 } from './built-names.ts';
 import { type FileLookup, keyOf } from './file-keys.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { servedPageKey } from './page-keys.ts';
 import { pagesDataFields, unaddressedProps } from './pages-data.ts';
 import { routeBodyFields } from './route-bodies.ts';
 import {
@@ -596,7 +596,7 @@ function* routeReadings(
 /**
  * The path a request asks for the route `key` of `manifest` by, as the edge finds what a request
  * asks for: a file the manifest ships ahead of every route (`fileServedAt`), and then the route
- * (`pageKeyOf`) — its name read as a member's, escaped as a request names one (`requestPathOf`),
+ * (`servedPageKey`) — its name read as a member's, escaped as a request names one (`requestPathOf`),
  * or as a page of its own's, escaped whole (`escapedPathOf`), whichever the edge reads back as
  * `key`. A page of its own's name is its path as it is: a `%2F` in it is a `%` and a `2F`, and
  * asked for as a member's escaped `/`, it is another page. Where a file or another route is named
@@ -605,9 +605,9 @@ function* routeReadings(
  * it, read the same way: one byte after another escaped, an escape's letters in either case, until
  * one none is named as (`spellingReaching`) — or by another reading of it (`routeReadings`).
  *
- * Where the deployment's Functions find a page of its own by one path alone (`routesAsWritten`), that
- * path is the last asked by (`pagePathOf`): a name that holds an escape (`/docs/%41`, a folder named
- * so) is its own path, and escaped again it is another page's.
+ * The one path a page of its own is asked for by is the last asked by (`pagePathOf`): a name that
+ * holds an escape (`/docs/%41`, a folder named so) is its own path, and escaped again it is another
+ * page's.
  *
  * `undefined` where none is: no request reaches the route. A member an earlier adapter's deployment
  * finds a page of its own ahead of (`/docs/a%2Fb` beside the page `/docs/a/b`) is never served, nor
@@ -623,11 +623,11 @@ export function routeRequestPathOf(manifest: RouteLookup, key: string): string |
   const read = (pathname: string): string | undefined => {
     const file = fileServedAt(manifest, pathname);
     return file === undefined
-      ? pageKeyOf(manifest.routes, pathname, manifest)
+      ? servedPageKey(manifest.routes, pathname, manifest)
       : `${FILE_READING}${file}`;
   };
   const reaching = spellingReaching(key, read, routeReadings(manifest, key, { member, own }));
-  if (reaching !== undefined || manifest.routesAsWritten !== true) {
+  if (reaching !== undefined) {
     return reaching;
   }
   const written = pagePathOf(key);

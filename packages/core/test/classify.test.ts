@@ -1564,12 +1564,19 @@ describe('a path that escapes what the application named itself', () => {
     },
   );
 
-  it('reads a manifest of a build whose Functions decode every path as they do', () => {
+  /**
+   * The Functions of 0.9.0 answer `/%64ashboard` with the page, and those of 0.10.0 answer it 404,
+   * which nothing in a manifest of either says. A page written as a file is found by both, as one of
+   * a static export is, which has no Function to ask.
+   */
+  it('leaves what earlier adapters read each their own way to their Functions', () => {
     const before = named(undefined);
 
-    expect(served(before, '/%64ashboard')).toBe('document /dashboard');
-    expect(served(before, '/%40team')).toBe('document /@team');
+    expect(served(before, '/%64ashboard')).toBe('route-not-proved');
+    expect(served(before, '/%40team')).toBe('route-not-proved');
+    expect(served(before, '/%62log/one')).toBe('route-not-proved');
     expect(served(before, '/blog/%6Fne')).toBe('document /blog/one');
+    expect(served(before, '/caf%C3%A9')).toBe('document /café');
     expect(served(before, '/%61bout')).toBe('static-file');
   });
 });

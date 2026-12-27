@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { localeRoutingOf } from '../src/bundle/ruled-paths.ts';
+import { headerRulesFor, isReserved } from '../src/manifest/dynamic.ts';
 import {
   type BuildProjectManifestInput,
   buildProjectManifest,
@@ -12,7 +13,8 @@ import {
   MANIFEST_SCHEMA_VERSION,
   type RouteEntry,
 } from '../src/manifest/schema.ts';
-import { compactManifestForStorage } from '../src/manifest/stored.ts';
+import { compactManifestForStorage, fromStoredManifest } from '../src/manifest/stored.ts';
+import { middlewareRuns } from '../src/paas/middleware-runs.ts';
 import type { LocaleRouting } from '../src/request/locale-routing.ts';
 import { fixtureBundle } from './fixtures/bundle.ts';
 
@@ -117,6 +119,94 @@ describe('the manifest of a build with i18n', () => {
     expect(() =>
       parseProjectManifest(JSON.stringify({ ...manifest, localeRouting: { locales: [] } })),
     ).toThrow('localeRouting');
+  });
+});
+
+/**
+ * What 0.10.0 published of such a build, which an edge goes on serving until it is deployed again: at
+ * the version it had, with which path its rules are matched on as `i18n`. For an edge from before it,
+ * it holds what no condition limits a second time, beside its routes and on its files.
+ */
+describe('a manifest 0.10.0 wrote of a build with i18n', () => {
+  const HELD = { 'x-every': 'yes' };
+  const FILE = {
+    sha256: '2'.repeat(64),
+    byteLength: 1,
+    contentType: 'text/plain',
+    immutable: false,
+  };
+  const every = { sourceRegex: '^(?:/(en|fr))(?:/(.*))?$', phase: 'beforeMiddleware' as const };
+  const fields = {
+    headerRules: [
+      { ...every, headers: HELD },
+      { ...every, headers: { 'x-plan': 'paid' }, has: [{ type: 'cookie', key: 'paid' }] },
+    ],
+    reservedRoutes: [{ sourceRegex: '^/(en|fr)/old\\.txt$', beforeFiles: true }],
+    middleware: {
+      matchers: [
+        {
+          sourceRegex: String.raw`^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/)[^/.]{1,}))\/kept\.txt[\/#\?]?$`,
+        },
+      ],
+    },
+    staticFileAssetPrefix: { basePath: '', assetPrefix: '/assets' },
+  } satisfies Partial<BuildProjectManifestInput>;
+  const files = { '/kept.txt': FILE, '/old.txt': FILE };
+
+  /** As its deploy stored one, by the names it used. */
+  function written(): Record<string, unknown> {
+    const { tables, ...stored } = JSON.parse(
+      serializeManifest(manifestOf({ ...fields, staticFiles: files })),
+    ) as Record<string, unknown> & { readonly tables: { readonly headers: readonly unknown[] } };
+    return {
+      ...stored,
+      i18n: { ...ROUTING, domains: [{ domain: 'example.fr', defaultLocale: 'fr' }] },
+      foldedHeaderRules: [{ ...every, headers: HELD }],
+      staticFileHeaders: true,
+      staticFiles: { ...files, '/kept.txt': { ...FILE, headers: 1, assetPrefixHeaders: 1 } },
+      spelledSegments: ['kept'],
+      tables: { ...tables, headers: [...tables.headers, HELD] },
+    };
+  }
+
+  const localeRouting: LocaleRouting = {
+    ...ROUTING,
+    assetPrefix: '/assets',
+    domains: [{ domain: 'example.fr', defaultLocale: 'fr' }],
+  };
+  const read = parseProjectManifest(JSON.stringify(written()));
+
+  it('says which path its rules are matched on, as one written since does', () => {
+    expect(read).toStrictEqual({
+      ...manifestOf({ ...fields, staticFiles: files }),
+      localeRouting,
+    });
+    expect(read.schemaVersion).toBe(MANIFEST_SCHEMA_VERSION);
+  });
+
+  /** The edge's own reading, which takes a digest for the schema (`vouchedManifest`). */
+  it('is read the same without the schema, but for a field nothing reads', () => {
+    const { spelledSegments, ...vouched } = fromStoredManifest(written()) as Record<
+      string,
+      unknown
+    >;
+
+    expect(spelledSegments).toStrictEqual(['kept']);
+    expect(vouched).toStrictEqual(read);
+  });
+
+  it('is judged on it, for a file asked for without a locale as well', () => {
+    const kept = new URL('https://site.example/kept.txt');
+    const old = new URL('https://site.example/old.txt');
+    const headers = new Headers({ cookie: 'paid=1' });
+
+    expect(isReserved(read, old, headers, true)).toBe(true);
+    expect(isReserved(read, kept, headers, true)).toBe(false);
+    expect(middlewareRuns(read, kept, headers)).toBe(true);
+    expect(headerRulesFor(read, kept, headers).headers).toStrictEqual({
+      ...HELD,
+      'x-plan': 'paid',
+    });
   });
 });
 

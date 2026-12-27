@@ -154,8 +154,17 @@ const ROUTES = [
 describe('document route diagnostics through the public entry', () => {
   it.each(ROUTES)('serves the admitted route as one field: $expected', async (example) => {
     const document = pprDocument();
-    const site = await seedSite({ document, pathname: example.pathname });
-    // Encode each segment as a request does. The route lookup decodes it before finding the entry.
+    const site = await seedSite({
+      document,
+      pathname: example.pathname,
+      dynamicRoutes: [
+        { sourceRegex: '^/items/([^/]+?)(?:/)?$' },
+        { sourceRegex: '^/([^/]+?)(?:/)?$' },
+      ],
+      filesystemPages: [],
+    });
+    // Encode each segment as a request does. The route lookup decodes a member's before finding the
+    // entry.
     const path = example.pathname
       .split('/')
       .map((part) => encodeURIComponent(part))

@@ -77,6 +77,10 @@ export function isPageEntry(key: string, entry: StaticFileEntry): boolean {
  * in front of the file as written (`writesPrefixOf`). A page the build wrote as a file, and what a
  * rewrite is answered with, only by the one path a URL writes the name as (`isPagePath`), where the
  * deployment's Functions find a page so (`routesAsWritten`, as in `pageKeyOf`).
+ *
+ * Where they are not said to, by any path that decodes to it, though those of 0.10.0 answer the
+ * others 404: a static export says nothing of its Functions, which find no page at all, and its
+ * manifest is not to be told from one of theirs.
  */
 function decodedKeyOf(
   record: Readonly<Record<string, StaticFileEntry>>,

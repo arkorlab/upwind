@@ -52,7 +52,12 @@ function unmarked({ sourceRegex, missing }: ReservedRoute): ReservedRoute {
 /** What a site's manifest says beside its page and its files. */
 type Extra = Pick<
   ProjectManifest,
-  'dynamicRoutes' | 'reservedRoutes' | 'staticFileTrailingSlash' | 'trailingSlash'
+  | 'dynamicRoutes'
+  | 'headerRules'
+  | 'reservedRoutes'
+  | 'routesAsWritten'
+  | 'staticFileTrailingSlash'
+  | 'trailingSlash'
 > & { readonly app?: ProjectManifest['app'] };
 
 interface Visit {
@@ -252,13 +257,47 @@ describe('a middleware that rewrites onto a path a redirect claims', () => {
 });
 
 /**
- * A manifest that does not say which of its rules are judged ahead of the middleware: its Functions
- * ask them all of what the middleware left, and so does the edge.
+ * A deployment an earlier adapter built, whose manifest does not say which of its rules are judged
+ * ahead of the middleware. Its Functions answer a redirect ahead of it for a request they are handed
+ * whole, and ask the redirects of what it left once they are told it ran, and so does the edge.
  */
 describe('a deployment that does not say where its rules are judged', () => {
-  const silent = {
+  const silent: Extra = {
+    routesAsWritten: undefined,
     reservedRoutes: [BARE_NAMES, SIGNED_OUT, REWRITTEN].map((rule) => unmarked(rule)),
+    headerRules: [
+      {
+        sourceRegex: BARE_NAMES.sourceRegex,
+        headers: { Location: '/$1' },
+        phase: 'beforeMiddleware',
+      },
+      {
+        sourceRegex: SIGNED_OUT.sourceRegex,
+        missing: SIGNED_OUT.missing,
+        headers: { Location: '/login' },
+        phase: 'beforeMiddleware',
+      },
+    ],
   };
+
+  /**
+   * Run first, its rewrite took the request to a path no redirect claims, and the visitor was never
+   * redirected; where it rewrote nothing, its cookies and headers went out with the redirect.
+   */
+  it.each([
+    { path: PAGE },
+    { path: '/en/elsewhere' },
+    { path: FILE },
+    { path: '/member' },
+    { path: PAGE, headers: PAYLOAD },
+  ])('has a redirect of $path answered with no middleware run for it', async (visit) => {
+    const { asked, body, handed, response } = await visited({ ...visit, manifest: silent });
+
+    expect(asked).toStrictEqual([`${APP} ${visit.path}`]);
+    expect(body).toBe(ANSWERED);
+    expect(handed.has(MIDDLEWARE_DONE_HEADER)).toBe(false);
+    expect(response.headers.has('x-seen')).toBe(false);
+  });
 
   it.each(['/about', '/elsewhere'])('asks the Function for a rewrite of %s', async (path) => {
     const { asked, body, handed } = await visited({ path, manifest: silent });

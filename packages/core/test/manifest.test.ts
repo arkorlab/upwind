@@ -13,6 +13,7 @@ import {
   staticFileKey,
   staticFileStatus,
 } from '../src/manifest/manifest.ts';
+import { exactRouteKey } from '../src/manifest/page-keys.ts';
 import {
   type DynamicRoute,
   MANIFEST_SCHEMA_VERSION,
@@ -321,7 +322,7 @@ describe('findRouteEntry', () => {
   it('finds a route the request spelled escaped under the name the build gave it', () => {
     const manifest = build([named('/sticks & stones'), named('/記事'), named('/100%25')]);
 
-    expect(findRouteEntry(manifest, '/sticks%20%26%20stones')?.pathname).toBe('/sticks & stones');
+    expect(findRouteEntry(manifest, '/sticks%20&%20stones')?.pathname).toBe('/sticks & stones');
     expect(findRouteEntry(manifest, '/%E8%A8%98%E4%BA%8B')?.pathname).toBe('/記事');
     expect(findRouteEntry(manifest, '/100%25')?.pathname).toBe('/100%25');
     expect(findRouteEntry(manifest, '/%E8%A8')).toBeUndefined();
@@ -348,34 +349,38 @@ describe('findRouteEntry', () => {
   });
 
   /**
-   * A page no dynamic route could take for a member is found decoded whole, as Next.js finds it,
-   * and ahead of a member named as the request spells it: Next.js's filesystem check asks for the
-   * page before any dynamic route asks for the member.
+   * A page no dynamic route could take for a member is read decoded whole, and ahead of a member
+   * named as the request spells it: Next.js's filesystem check asks for the page before any dynamic
+   * route asks for the member. Not every adapter's Functions read it so, and a page only some of them
+   * answer with is left to them.
    */
-  it('finds a page of its own decoded whole, where no dynamic route reads it as a member', () => {
+  it('reads a page of its own decoded whole, where no dynamic route reads it as a member', () => {
     const manifest = withDynamic([named('/api/a/b')], [{ sourceRegex: '^/api/([^/]+?)(?:/)?$' }]);
     const both = withDynamic(
       [named('/docs/a%2Fb'), named('/docs/a/b')],
       [{ sourceRegex: '^/docs/([^/]+?)(?:/)?$' }],
     );
 
-    expect(findRouteEntry(manifest, '/api/a%2Fb')?.pathname).toBe('/api/a/b');
-    expect(findRouteEntry(both, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
-    expect(findRouteEntry(both, '/docs/a%2fb')?.pathname).toBe('/docs/a/b');
+    expect(exactRouteKey(manifest, '/api/a%2Fb')).toBe('/api/a/b');
+    expect(exactRouteKey(both, '/docs/a%2Fb')).toBe('/docs/a/b');
+    expect(exactRouteKey(both, '/docs/a%2fb')).toBe('/docs/a/b');
+    expect(findRouteEntry(manifest, '/api/a%2Fb')).toBeUndefined();
+    expect(findRouteEntry(both, '/docs/a%2Fb')).toBeUndefined();
+    expect(findRouteEntry(both, '/docs/a%2fb')).toBeUndefined();
   });
 
   /**
    * A page of its own that a catch-all's pattern also matches is listed as one (`filesystemPages`)
-   * and found decoded whole ahead of the catch-all, as Next.js finds it; unlisted, it is taken for a
-   * member of the catch-all, which no escaped slash names.
+   * and read decoded whole ahead of the catch-all; unlisted, it is taken for a member of the
+   * catch-all, which no escaped slash names.
    */
-  it('finds a page a catch-all also matches decoded whole, where it is listed as its own', () => {
+  it('reads a page a catch-all also matches decoded whole, where it is listed as its own', () => {
     const catchAll = [{ sourceRegex: '^/docs/(.+?)(?:/)?$' }];
     const listed = withDynamic([named('/docs/a/b')], catchAll, ['/docs/a/b']);
     const unlisted = withDynamic([named('/docs/a/b')], catchAll);
 
-    expect(findRouteEntry(listed, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
-    expect(findRouteEntry(unlisted, '/docs/a%2Fb')).toBeUndefined();
+    expect(exactRouteKey(listed, '/docs/a%2Fb')).toBe('/docs/a/b');
+    expect(exactRouteKey(unlisted, '/docs/a%2Fb')).toBeUndefined();
   });
 
   /**
@@ -395,9 +400,10 @@ describe('findRouteEntry', () => {
     });
 
     expect(earlier.filesystemPages).toBeUndefined();
-    expect(findRouteEntry(earlier, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
+    expect(exactRouteKey(earlier, '/docs/a%2Fb')).toBe('/docs/a/b');
+    expect(exactRouteKey(earlier, '/a%2Fb')).toBe('/a%2Fb');
+    expect(exactRouteKey(earlier, '/a%2fb')).toBeUndefined();
     expect(findRouteEntry(earlier, '/a%2Fb')?.pathname).toBe('/a%2Fb');
-    expect(findRouteEntry(earlier, '/a%2fb')).toBeUndefined();
   });
 });
 
@@ -429,7 +435,7 @@ describe('the path a request asks by', () => {
     ];
     const manifest = withDynamic(
       names.map((name) => named(name)),
-      [{ sourceRegex: '^/closed/(.+?)(?:/)?$' }],
+      [{ sourceRegex: '^/closed/(.+?)(?:/)?$' }, { sourceRegex: '^/([^/]+?)(?:/)?$' }],
     );
 
     for (const name of names) {
@@ -442,22 +448,22 @@ describe('the path a request asks by', () => {
   });
 
   /**
-   * A route is asked at the path the edge finds it by: a page of its own by its name as it is, a `%2F`
-   * in it a `%` and a `2F`, and a member by its built name. A member a page of its own shadows is
-   * asked at none: Next.js finds the page first for every path that names the member.
+   * A route is asked at the path the edge finds it by: a page of its own by its name as a URL writes
+   * it, and a member by its built name. A member a page of its own shadows is asked at none: Next.js
+   * finds the page first for every path that names the member.
    */
   it('asks for each route at the path the edge finds it by, and for a shadowed member at none', () => {
     const manifest = withDynamic(
-      [named('/docs/a/b'), named('/docs/a%2Fb'), named('/x%2F?')],
+      [named('/docs/a/b'), named('/docs/a%2Fb'), named('/x & y')],
       [{ sourceRegex: '^/docs/(.+?)(?:/)?$' }],
-      ['/docs/a/b', '/x%2F?'],
+      ['/docs/a/b', '/x & y'],
     );
-    const own = pathOf(routeRequestPathOf(manifest, '/x%2F?'));
+    const own = pathOf(routeRequestPathOf(manifest, '/x & y'));
     const page = pathOf(routeRequestPathOf(manifest, '/docs/a/b'));
 
     expect(routeRequestPathOf(manifest, '/docs/a%2Fb')).toBeUndefined();
-    expect(own).toBe('/x%252F%3F');
-    expect(findRouteEntry(manifest, own)?.pathname).toBe('/x%2F?');
+    expect(own).toBe('/x%20&%20y');
+    expect(findRouteEntry(manifest, own)?.pathname).toBe('/x & y');
     expect(findRouteEntry(manifest, page)?.pathname).toBe('/docs/a/b');
   });
 
