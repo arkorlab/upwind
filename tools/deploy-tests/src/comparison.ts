@@ -170,6 +170,10 @@ export function compare(
   const standing = (name: Standing): ComparedCase[] =>
     cases.filter((entry) => entry.standing === name);
   const comparable = standing('comparable');
+  const counts = [...measured.keys()].map((name) => {
+    const count = { comparable: countOf(comparable, name), raw: countOf(cases, name) };
+    return [name, count] as const;
+  });
   return {
     comparison: {
       version: 1,
@@ -184,12 +188,7 @@ export function compare(
           unsteady: standing('unsteady').length,
         },
       },
-      targets: Object.fromEntries(
-        [...measured.keys()].map((name) => [
-          name,
-          { comparable: countOf(comparable, name), raw: countOf(cases, name) },
-        ]),
-      ),
+      targets: Object.fromEntries(counts),
     },
     cases,
   };
