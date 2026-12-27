@@ -489,24 +489,14 @@ describe('split app Functions with large page bodies left to the limit', () => {
 
     await expect(built).rejects.toBeInstanceOf(AuditError);
     await expect(built).rejects.toThrow(
-      /^@stayingupwind\/adapter: the app-2 server bundle is 71\.0 MiB, over the 64\.0 MiB limit/u,
+      /^@stayingupwind\/adapter: \/big does not fit in a Worker\. .* it comes to about 71\.0 MiB, over the 64\.0 MiB limit/u,
     );
-    expect(builds().map(({ name, reader, deferred }) => [name, reader, deferred])).toStrictEqual([
-      ['app', false, true],
-      ['app', false, true],
-      ['app-2', false, true],
-      ['app', true, true],
-      ['app', true, true],
-      ['app-2', true, true],
-    ]);
-    // The last Function built is `app-2`, at 71 MiB, which the layout then refuses.
+    // The second plan has a Function of 71 MiB, and none of it is built.
     expect(weights()).toStrictEqual([
       ['app', 136 * MIB],
       ['app', 41 * MIB],
       ['app-2', 96 * MIB],
       ['app', 111 * MIB],
-      ['app', 41 * MIB],
-      ['app-2', 71 * MIB],
     ]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('1 completed page body (25.0 MiB) left in bundle storage'),
@@ -666,13 +656,13 @@ describe('app Functions that no split brings within the limit', () => {
       as: 'the one route there is',
       routes: [page('/big')],
       shipped: [shippedBlob('1', 45 * MIB, '/big')],
-      said: /^@stayingupwind\/adapter: the app server bundle is 69\.0 MiB, over the 64\.0 MiB limit; .*\nIt holds \/big alone, and a route is not divided between Workers\. About 45\.0 MiB is what that route needs, the largest of it the prerendered pages of \/big \(45\.0 MiB\)\. About 24\.0 MiB is in every Worker of this application/u,
+      said: /adapter: \/big does not fit in a Worker\. .* it comes to about 69\.0 MiB, .*\nIt needs about 45\.0 MiB by itself\. The largest files:\n {2}the prerendered pages of \/big: 45\.0 MiB\nAbout 24\.0 MiB is in every Worker of this application/u,
     },
     {
       as: 'one route of several',
       routes: [page('/a'), page('/big')],
       shipped: [shippedBlob('1', MIB, '/a'), shippedBlob('2', 45 * MIB, '/big')],
-      said: /^@stayingupwind\/adapter: the app-2 server bundle is 69\.0 MiB, .*\nIt holds \/big alone, and a route is not divided between Workers\./u,
+      said: /adapter: \/big does not fit in a Worker\. .* it comes to about 69\.0 MiB/u,
     },
     {
       as: 'the Pages Router',
@@ -682,14 +672,23 @@ describe('app Functions that no split brings within the limit', () => {
         { ...page('/api/revalidate'), kind: 'pages-api' as const },
       ],
       shipped: [shippedBlob('1', 25 * MIB, '/'), shippedBlob('2', 25 * MIB, '/about')],
-      said: /\nIt holds the Pages Router \(\/, \/about, \/api\/revalidate\), which stays in one Worker because res\.revalidate\(\) renders any of its pages in the Worker that calls it\. About 50\.0 MiB is what those routes need/u,
+      said: /adapter: the Pages Router with all of its pages \(\/, \/about, \/api\/revalidate\) does not fit in a Worker\. .* it comes to about 74\.0 MiB/u,
     },
-  ])('are refused for $as by name', async ({ routes, shipped, said }) => {
+    {
+      as: 'every route too large for any',
+      routes: [page('/a'), page('/b'), page('/c')],
+      shipped: ['/a', '/b', '/c'].map((id, at) =>
+        shippedBlob(String(at + 1), (46 - at * 4) * MIB, id),
+      ),
+      said: /adapter: 2 of the 3 routes do not fit in a Worker\. .*\n {2}\/a: 70\.0 MiB\n {2}\/b: 66\.0 MiB\nThe largest files that these routes need:\n {2}the prerendered pages of \/a: 46\.0 MiB\n/u,
+    },
+  ])('are refused for $as by name, none of them built', async ({ routes, shipped, said }) => {
     const built = appFunctionsOf(functionsContext({ routes, shipped }), MANIFEST, AIMS);
 
     await expect(built).rejects.toBeInstanceOf(AuditError);
     await expect(built).rejects.toThrow(said);
     await expect(built).rejects.toThrow('https://upwind.surf/docs/develop/large-apps');
+    expect(builds()).toHaveLength(1);
   });
 
   it('are refused for what every Function would carry', async () => {
@@ -698,8 +697,22 @@ describe('app Functions that no split brings within the limit', () => {
 
     await expect(built).rejects.toBeInstanceOf(AuditError);
     await expect(built).rejects.toThrow(
-      /It holds 2 routes \(\/a, \/b\)\..* About 70\.0 MiB is in every Worker of this application, whatever routes it holds/u,
+      /adapter: no split of the routes brings this application within the 64\.0 MiB limit: .*\nAbout 70\.0 MiB is in every Worker of this application/u,
     );
+    expect(builds()).toHaveLength(1);
+  });
+
+  it('are built where the plan is not sure, and refused for what they then weigh', async () => {
+    // 66 MiB, which is past the limit by less than a plan may be off.
+    const routes = [page('/a'), page('/big')];
+    const shipped = [shippedBlob('1', MIB, '/a'), shippedBlob('2', 42 * MIB, '/big')];
+    const built = appFunctionsOf(functionsContext({ routes, shipped }), MANIFEST, AIMS);
+
+    await expect(built).rejects.toBeInstanceOf(AuditError);
+    await expect(built).rejects.toThrow(
+      /adapter: the app-2 server bundle is 66\.0 MiB, over the 64\.0 MiB limit; .*\nIt holds \/big alone, and a route is not divided between Workers\. That comes to about 42\.0 MiB by itself\. The largest files:\n {2}the prerendered pages of \/big: 42\.0 MiB\n/u,
+    );
+    expect(builds().map(({ name }) => name)).toStrictEqual(['app', 'app', 'app-2']);
   });
 
   it('are refused with the setting that keeps every route in one, where one does', async () => {

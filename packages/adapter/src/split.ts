@@ -89,6 +89,8 @@ export const PAGES_ROUTER: ReadonlySet<Entrypoint['kind']> = new Set(['pages', '
 
 /** Code every Function carries besides its routes': the middleware's, the hook's. */
 export interface BasePart {
+  /** What it is, for the error that says how much of every Function is its (`plan-refusal.ts`). */
+  readonly name: string;
   /** Its trace. */
   readonly assets: Readonly<Record<string, string>>;
   /** The WebAssembly it reaches on the Node.js runtime. */
@@ -128,8 +130,12 @@ export interface SplitAccount {
   readonly input: SplitInput;
   readonly units: readonly PlanUnit[];
   readonly items: ReadonlyMap<string, PlanItem>;
-  /** The pieces known to be in every Function: the middleware's, the hook's, the error pages'. */
-  readonly base: ReadonlySet<string>;
+  /** What every Function weighs whatever routes it holds (`baseWeight`). */
+  readonly base: { readonly bytes: number; readonly codeBytes: number };
+  /** The pieces of it that the middleware, the hook and each error page need, by what needs them. */
+  readonly baseParts: ReadonlyMap<string, ReadonlySet<string>>;
+  /** What each file put into the one Function's code, by the piece it is weighed as. */
+  readonly code: ReadonlyMap<string, number>;
 }
 
 /** A file's size, or nothing for one that is not there to weigh. */
@@ -348,7 +354,7 @@ async function piecesOf(route: RouteCode, input: SplitInput, weights: Weights): 
 /** Code with no entrypoint behind it — the middleware's, the hook's — as a route to weigh. */
 function baseRoute(part: BasePart): RouteCode {
   return {
-    id: '',
+    id: part.name,
     kind: 'app-route',
     module: undefined,
     edge: part.edge,
@@ -359,17 +365,17 @@ function baseRoute(part: BasePart): RouteCode {
 }
 
 /** What every Function carries anyway: the base routes' pieces, the middleware's, the hook's. */
-async function basePieces(input: SplitInput, weights: Weights): Promise<ReadonlySet<string>> {
-  const base = new Set<string>();
+async function basePieces(
+  input: SplitInput,
+  weights: Weights,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const base = new Map<string, ReadonlySet<string>>();
   const traced = [
     ...input.base.map((part) => baseRoute(part)),
     ...input.routes.filter((route) => input.every.has(route.id)),
   ];
   for (const route of traced) {
-    const pieces = await piecesOf(route, input, weights);
-    for (const piece of pieces) {
-      base.add(piece);
-    }
+    base.set(route.id, new Set(await piecesOf(route, input, weights)));
   }
   return base;
 }
@@ -443,27 +449,34 @@ function baseWeight(
   };
 }
 
-/** Plan the Functions this application is split into, weighed on what its one Function measured. */
-export async function planSplit(
-  input: SplitInput,
-): Promise<{ readonly functions: readonly PlannedFunction[]; readonly account: SplitAccount }> {
-  const weights = weightsOf(input);
-  const base = await basePieces(input, weights);
-  const units: PlanUnit[] = [];
-  for (const unit of unitsOf(input.routes, input.every)) {
-    units.push(await planUnit(unit, input, weights, base));
-  }
-  const { items } = weights;
-  const functions = planFunctions({
+/** The Functions the units of an account are planned into. */
+export function functionsOf({ input, units, items, base }: SplitAccount): PlannedFunction[] {
+  return planFunctions({
     units,
     items,
-    base: baseWeight(input, units, items),
+    base,
     budget: input.budget,
     aims: input.budget.onlyOverLimit,
     limitBytes: input.limitBytes,
     reservedFunctions: input.reservedFunctions,
   });
-  return { functions, account: { input, units, items, base } };
+}
+
+/** Plan the Functions this application is split into, weighed on what its one Function measured. */
+export async function planSplit(
+  input: SplitInput,
+): Promise<{ readonly functions: readonly PlannedFunction[]; readonly account: SplitAccount }> {
+  const weights = weightsOf(input);
+  const baseParts = await basePieces(input, weights);
+  const inEvery = new Set([...baseParts.values()].flatMap((pieces) => [...pieces]));
+  const units: PlanUnit[] = [];
+  for (const unit of unitsOf(input.routes, input.every)) {
+    units.push(await planUnit(unit, input, weights, inEvery));
+  }
+  const { items, code } = weights;
+  const base = baseWeight(input, units, items);
+  const account = { input, units, items, base, baseParts, code };
+  return { functions: functionsOf(account), account };
 }
 
 /** Where each planned route is, by entrypoint id, for the routes outside the first Function. */

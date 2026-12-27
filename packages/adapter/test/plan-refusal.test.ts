@@ -1,0 +1,299 @@
+import type { FunctionModule } from '@stayingupwind/core/bundle';
+import { describe, expect, it } from 'vitest';
+
+import type { RouteCode } from '../src/collect.ts';
+import { AuditError } from '../src/dependencies.ts';
+import type { BuiltFunction } from '../src/function.ts';
+import { auditPlan, holdsOf } from '../src/plan-refusal.ts';
+import type { PlannedFunction, PlanUnit } from '../src/plan.ts';
+import { functionsOf, type SplitAccount } from '../src/split.ts';
+
+/** What the errors that refuse an application for its size say there is in it to act on. */
+
+const MIB = 1024 * 1024;
+
+function route(id: string, kind: RouteCode['kind'] = 'app-page'): RouteCode {
+  return { id, kind, module: undefined, edge: undefined, chunks: [], wasm: [], assets: {} };
+}
+
+function moduleOf(name: string, mib: number): FunctionModule {
+  const blob = { sha256: '0'.repeat(64), byteLength: mib * MIB, contentType: 'text/plain' };
+  return { name, type: 'data', blob };
+}
+
+/** The digests of two files of `public/`. */
+const LOGO = 'a'.repeat(64);
+const PHOTO = 'b'.repeat(64);
+
+type Units = readonly (readonly [ids: readonly string[], pieces: readonly string[]])[];
+
+interface Application {
+  /** Each unit's routes and the pieces it needs, all of them in `weights`. */
+  readonly units: Units;
+  /** What each piece weighs, in MiB: a unit's, or a file every Function carries. */
+  readonly weights: Readonly<Record<string, number>>;
+  /** The modules of every Function besides its code. */
+  readonly modules?: FunctionModule[];
+  /** The digests of the static files among them. */
+  readonly statics?: readonly string[];
+  /** What the hook, the middleware and each error page need, in that order. */
+  readonly parts?: readonly (readonly [part: string, pieces: readonly string[]])[];
+  readonly kind?: RouteCode['kind'];
+}
+
+/** The account of an application as `planSplit` makes it. */
+function accountOf(application: Application): SplitAccount {
+  const { units, weights, modules = [], statics, parts = [], kind } = application;
+  const items = new Map(
+    Object.entries(weights).map(([name, mib]) => [name, { bytes: mib * MIB, code: true }]),
+  );
+  const routed = new Set(units.flatMap(([, pieces]) => pieces));
+  const code = new Map([...items].map(([name, { bytes }]) => [name, bytes]));
+  let bytes = modules.reduce((total, { blob }) => total + blob.byteLength, 0);
+  for (const [name, weight] of code) {
+    bytes += routed.has(name) ? 0 : weight;
+  }
+  const single: Pick<BuiltFunction, 'wasm'> & { spec: Pick<BuiltFunction['spec'], 'modules'> } = {
+    wasm: [{ file: '/app/lib/codec.wasm', module: 'codec-1f.wasm' }],
+    spec: { modules },
+  };
+  return {
+    input: {
+      routes: units.flatMap(([ids]) => ids.map((id) => route(id, kind))),
+      shipped: [],
+      staticDigests: new Set(statics),
+      manifests: [],
+      single: single as BuiltFunction,
+      every: new Set(),
+      base: [],
+      projectDir: '/app',
+      distDir: '/app/.next',
+      budget: { maxBytes: 40 * MIB, maxCodeBytes: 20 * MIB, onlyOverLimit: true },
+      limitBytes: 64 * MIB,
+    },
+    units: units.map(([ids, pieces]): PlanUnit => ({ ids, items: pieces, documents: 0 })),
+    items,
+    base: { bytes, codeBytes: bytes },
+    baseParts: new Map(parts.map(([part, pieces]) => [part, new Set(pieces)])),
+    code,
+  };
+}
+
+/** The error a plan of that application is refused with, or `undefined`. */
+function refusalOf(application: Application, pagesMayGo = false): unknown {
+  const account = accountOf(application);
+  try {
+    auditPlan(functionsOf(account), account, pagesMayGo);
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+const FRAMEWORK = { 'c:/app/node_modules/next/server.js': 3, 'c:/app/middleware.js': 1 };
+const IN_EVERY =
+  "is in every Worker of this application, whatever its routes: Next.js's server, the instrumentation hook, the middleware, the error pages and the small files of public/.";
+const HOW = 'https://upwind.surf/docs/develop/large-apps';
+
+/** That many routes, each of a file of its own as heavy. */
+function routesOf(count: number, mib: number): Application {
+  const names = Array.from({ length: count }, (_, at) => `r${String(at).padStart(3, '0')}`);
+  return {
+    units: names.map((name) => [[`/${name}`], [`c:/app/${name}.js`]] as const),
+    weights: {
+      ...FRAMEWORK,
+      ...Object.fromEntries(names.map((name) => [`c:/app/${name}.js`, mib])),
+    },
+  };
+}
+
+describe('a plan that no Worker would take', () => {
+  it('is refused for the one route too large for any, by its largest files', () => {
+    const refusal = refusalOf({
+      units: [
+        [['/a'], ['c:/app/lib/data.js']],
+        [['/big'], ['c:/app/lib/data.js', 'w:codec-1f.wasm', 'f:public/words.txt', 'c:/app/s.js']],
+      ],
+      weights: {
+        ...FRAMEWORK,
+        'c:/app/lib/data.js': 40,
+        'w:codec-1f.wasm': 20,
+        'f:public/words.txt': 5,
+        'c:/app/s.js': 0.01,
+      },
+    });
+
+    expect(refusal).toBeInstanceOf(AuditError);
+    expect(String(refusal)).toBe(
+      [
+        'AuditError: @stayingupwind/adapter: /big does not fit in a Worker. With what every Worker of this application carries, it comes to about 69.0 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.',
+        'It needs about 65.0 MiB by itself. The largest files:',
+        '  lib/data.js: 40.0 MiB, which 2 routes share',
+        '  lib/codec.wasm: 20.0 MiB',
+        '  public/words.txt: 5.0 MiB',
+        `About 4.0 MiB ${IN_EVERY}`,
+        `How to make a Function smaller, and when its routes can be split: ${HOW}`,
+      ].join('\n'),
+    );
+  });
+
+  it('is refused for every route too large for any, however many, by what those share', () => {
+    const { units, weights } = routesOf(300, 1);
+    const sdk = 'c:/app/lib/sdk.js';
+    const large = units.slice(0, 40).map(([ids, pieces]) => [ids, [...pieces, sdk]] as const);
+    const own = Object.fromEntries(large.map(([, [piece]], at) => [piece, 40 - at]));
+    const said = String(
+      refusalOf({
+        units: [...large, ...units.slice(40)],
+        weights: { ...weights, ...own, [sdk]: 60 },
+      }),
+    ).split('\n');
+
+    // The least of them is past the limit by a MiB: 1 of its own beside 60 and 4.
+    expect(said[0]).toBe(
+      'AuditError: @stayingupwind/adapter: 40 of the 300 routes do not fit in a Worker. With what every Worker of this application carries, each comes to more than the 64.0 MiB limit, and a route is not divided between Workers:',
+    );
+    expect(said.slice(1, 3)).toStrictEqual(['  /r000: 104.0 MiB', '  /r001: 103.0 MiB']);
+    expect(said.slice(20, 25)).toStrictEqual([
+      '  /r019: 85.0 MiB',
+      '  and 20 more',
+      'The largest files that these routes need:',
+      '  lib/sdk.js: 60.0 MiB, which 40 routes share',
+      '  r000.js: 40.0 MiB',
+    ]);
+  });
+
+  it('is refused for what every Worker carries, by whose it is and by its largest files', () => {
+    const said = String(
+      refusalOf({
+        units: [
+          [['/a'], ['c:/app/a.js']],
+          [['/b'], ['c:/app/b.js']],
+        ],
+        weights: {
+          ...FRAMEWORK,
+          'c:/app/a.js': 1,
+          'c:/app/b.js': 1,
+          'c:/app/lib/tracing.js': 50,
+          'c:/app/layout.js': 9,
+        },
+        modules: [
+          moduleOf('runtime.json', 6),
+          moduleOf('app.cjs', 1),
+          moduleOf(`blobs/${LOGO}`, 0.2),
+          moduleOf(`blobs/${PHOTO}`, 0.2),
+        ],
+        statics: [LOGO, PHOTO],
+        parts: [
+          ['the instrumentation hook', ['c:/app/lib/tracing.js']],
+          ['the middleware', ['c:/app/middleware.js', 'c:/app/lib/tracing.js']],
+          ['/_not-found', ['c:/app/layout.js', 'c:/app/lib/tracing.js']],
+          ['/500', ['c:/app/layout.js']],
+        ],
+      }),
+    ).split('\n');
+
+    expect(said.slice(0, -1)).toStrictEqual([
+      'AuditError: @stayingupwind/adapter: no split of the routes brings this application within the 64.0 MiB limit: what every Worker of it carries is past that by itself.',
+      `About 70.4 MiB ${IN_EVERY} Of that, 50.0 MiB is the instrumentation hook, 1.0 MiB is the middleware, 9.0 MiB is the not-found page with its layout (/_not-found). The largest files:`,
+      '  lib/tracing.js: 50.0 MiB',
+      '  layout.js: 9.0 MiB',
+      '  runtime.json: 6.0 MiB',
+      '  next/server.js: 3.0 MiB',
+      '  middleware.js: 1.0 MiB',
+      '  2 static files, such as those of public/: 0.4 MiB',
+    ]);
+  });
+
+  it('is refused for a Pages Router that is too large, whose pages stay together', () => {
+    const data = '/_next/data/build/about.json';
+    const said = String(
+      refusalOf({
+        units: [
+          [
+            ['/', '/about', data],
+            ['c:/app/home.js', 'c:/app/about.js'],
+          ],
+        ],
+        weights: { ...FRAMEWORK, 'c:/app/home.js': 40, 'c:/app/about.js': 40 },
+        kind: 'pages',
+      }),
+    );
+
+    expect(said.split('\n', 1)[0]).toBe(
+      'AuditError: @stayingupwind/adapter: the Pages Router with all of its pages (/, /about) does not fit in a Worker. With what every Worker of this application carries, it comes to about 84.0 MiB, over the 64.0 MiB limit, and its pages are not divided between Workers.',
+    );
+  });
+
+  it('is refused for routes that would take more Workers than a deployment has', () => {
+    const said = String(refusalOf(routesOf(40, 50))).split('\n');
+
+    expect(said[0]).toBe(
+      'AuditError: @stayingupwind/adapter: the routes of this application do not fit in 32 Workers of 64.0 MiB, the most app Functions a deployment has. The largest routes, each by what it needs itself:',
+    );
+    expect(said.slice(20, 23)).toStrictEqual([
+      '  /r019: 50.0 MiB',
+      '  and 20 more',
+      `About 4.0 MiB ${IN_EVERY}`,
+    ]);
+  });
+
+  it('is not refused for what it expects to come out a little past the limit', () => {
+    // 66 MiB, and the plan may have misjudged it by 3: what is built is weighed.
+    expect(refusalOf(routesOf(3, 62))).toBeUndefined();
+    expect(refusalOf(routesOf(3, 64))).toBeInstanceOf(AuditError);
+  });
+
+  it('is not refused where leaving prerendered pages out may still bring it within', () => {
+    const application: Application = {
+      units: [
+        [['/a'], ['c:/app/a.js']],
+        [['/big'], ['c:/app/big.js', 'b:1', 'b:2']],
+      ],
+      weights: { ...FRAMEWORK, 'c:/app/a.js': 1, 'c:/app/big.js': 30, 'b:1': 40, 'b:2': 40 },
+    };
+    const heavier = { ...application.weights, 'c:/app/big.js': 70 };
+
+    expect(refusalOf(application, true)).toBeUndefined();
+    expect(String(refusalOf(application))).toContain('it comes to about 114.0 MiB');
+    expect(String(refusalOf({ ...application, weights: heavier }, true))).toContain(
+      'it comes to about 74.0 MiB',
+    );
+  });
+});
+
+/** A Function a plan expected within the limit, and which came out a MiB past it. */
+function planned(ids: readonly string[]): PlannedFunction {
+  return { name: 'app', ids, bytes: 64 * MIB, codeBytes: 64 * MIB };
+}
+
+describe('what a Function built past the limit is said to hold', () => {
+  it('is its one route, by the largest files', () => {
+    const account = accountOf({
+      units: [[['/big'], ['c:/app/big.js']]],
+      weights: { ...FRAMEWORK, 'c:/app/big.js': 61 },
+    });
+
+    expect(holdsOf(planned(['/big']), account)).toBe(
+      [
+        'It holds /big alone, and a route is not divided between Workers. That comes to about 61.0 MiB by itself. The largest files:',
+        '  big.js: 61.0 MiB',
+        `About 4.0 MiB ${IN_EVERY}`,
+      ].join('\n'),
+    );
+  });
+
+  it('is its routes, the first of them by name, and what they share once', () => {
+    const ids = ['/a', '/b', '/c', '/d', '/e', '/f', '/g'];
+    const shared = 'c:/app/lib/shared.js';
+    const account = accountOf({
+      units: ids.map((id) => [[id], [shared]] as const),
+      weights: { ...FRAMEWORK, [shared]: 61 },
+    });
+
+    expect(holdsOf(planned(ids), account).split('\n').slice(0, 2)).toStrictEqual([
+      'It holds 7 routes (/a, /b, /c, /d, /e and 2 more). What they need comes to about 61.0 MiB by itself. The largest files:',
+      '  lib/shared.js: 61.0 MiB, which 7 routes share',
+    ]);
+  });
+});

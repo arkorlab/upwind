@@ -552,6 +552,8 @@ export async function layOutAppFunctions<
     every,
     budget,
     reservedFunctions: options.reservedFunctions,
+    // A layout weighed with no lighter one to try after it stands against one that can be uploaded.
+    refuses: !options.weighOnly || context.shippedOverLimit !== undefined,
   });
   // Held to the limit here rather than as it is made, by what knows which routes are in it and why:
   // that is what there is to act on where no layout makes it smaller.

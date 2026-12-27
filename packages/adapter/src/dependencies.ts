@@ -227,7 +227,9 @@ export const MAX_FUNCTION_BYTES = RAW_LIMIT_MIB * MIB;
 const MIB_DIGITS = 1;
 /** Enough to show where the room went without printing the whole record. */
 const HEAVIEST_MODULES = 5;
-const LARGE_APPS_DOC = 'https://upwind.surf/docs/develop/large-apps';
+/** The last line of every error about a size. */
+export const HOW_TO_FIT =
+  'How to make a Function smaller, and when its routes can be split: https://upwind.surf/docs/develop/large-apps';
 
 export function mib(bytes: number): string {
   return `${(bytes / MIB).toFixed(MIB_DIGITS)} MiB`;
@@ -608,7 +610,7 @@ export function auditFunctionSize(
     [
       `@stayingupwind/adapter: the ${kind} server bundle is ${over}; its largest modules are ${heaviest.join(', ')}`,
       ...(upload.holds === undefined ? [] : [upload.holds]),
-      `How to make a Function smaller, and when its routes can be split: ${LARGE_APPS_DOC}`,
+      HOW_TO_FIT,
     ].join('\n'),
   );
 }

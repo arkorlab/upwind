@@ -2,9 +2,9 @@ import { PRIMARY_FUNCTION } from '@stayingupwind/core/bundle';
 
 import type { FunctionsContext } from './app-functions.ts';
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
-import { holdsOf } from './function-holds.ts';
 import type { BuiltFunction } from './function.ts';
 import { fitsWithoutBodies, pastLimit } from './page-body-layout.ts';
+import { auditPlan, holdsOf } from './plan-refusal.ts';
 import type { PlannedFunction } from './plan.ts';
 import type { SplitBudget } from './split-budget.ts';
 import { overBudget, planSplit, type SplitInput } from './split.ts';
@@ -25,6 +25,8 @@ interface Weighed {
   readonly every: ReadonlySet<string>;
   readonly budget: SplitBudget | undefined;
   readonly reservedFunctions?: number | undefined;
+  /** Whether a plan that cannot be uploaded is refused, or left to the caller, who has another. */
+  readonly refuses: boolean;
 }
 
 export interface AppPlan {
@@ -66,11 +68,19 @@ function splitInputOf(
     manifests: context.manifests,
     single,
     every,
+    // The hook first: the trace of anything after it names the hook's files as well (`needsOf`).
     base: [
+      { name: 'the instrumentation hook', assets: hook.assets, wasm: hook.wasm },
       ...(middleware.output === undefined
         ? []
-        : [{ assets: middleware.output.assets, wasm: middleware.wasm, edge: middleware.edge[0] }]),
-      { assets: hook.assets, wasm: hook.wasm },
+        : [
+            {
+              name: 'the middleware',
+              assets: middleware.output.assets,
+              wasm: middleware.wasm,
+              edge: middleware.edge[0],
+            },
+          ]),
     ],
     projectDir: ctx.projectDir,
     repoRoot: ctx.repoRoot,
@@ -100,6 +110,9 @@ export async function appPlan(context: FunctionsContext, weighed: Weighed): Prom
     budget,
     reservedFunctions,
   });
+  if (weighed.refuses) {
+    auditPlan(functions, account, context.shippedOverLimit !== undefined);
+  }
   if (functions.length < 2) {
     if (asked) {
       console.warn(
