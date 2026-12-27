@@ -59,7 +59,7 @@ export type { DynamicLoad } from './load-visits.ts';
  */
 
 /** What a use of the loader is reported by. */
-interface Use {
+export interface Use {
   readonly node: Node;
   readonly text: Node;
   readonly guarded: boolean;
@@ -102,11 +102,13 @@ function isReference(parent: Node, key: string | undefined): boolean {
 
 /**
  * The properties of the loader that resolve nothing, read or kept: Node's own `main`, `cache`
- * and `extensions`, and a function's. Every other — `resolve`, `call`, `apply`, `bind`, one
- * named at run time — resolves or loads when called, and keeps the loader when kept.
+ * and `extensions`, webpack's `ensure`, which calls back and is not there without it, and a
+ * function's. Every other — `resolve`, `call`, `apply`, `bind`, one named at run time — resolves or
+ * loads when called, and keeps the loader when kept.
  */
 const PASSIVE_PROPERTIES: ReadonlySet<string> = new Set([
   'cache',
+  'ensure',
   'extensions',
   'length',
   'main',
@@ -270,7 +272,7 @@ function isConstructor(fn: Visit): boolean {
  * an instance is made — both at once for a class constructed where it is made. A static field's
  * runs as the class is made, and so does a computed key.
  */
-function runsLater(parent: Visit, key: string | undefined): boolean {
+export function runsLater(parent: Visit, key: string | undefined): boolean {
   const { node } = parent;
   if (FUNCTION_TYPES.has(node.type)) {
     const call = callAbove(parent);
@@ -447,7 +449,7 @@ function keepsFailureIn(statement: Node): boolean {
  * with nothing that runs later between them. A `try` whose `catch` or `finally` it is in does not
  * count; one around that may.
  */
-function inGuardedBlock(visit: Visit): boolean {
+export function inGuardedBlock(visit: Visit): boolean {
   for (let at = visit; at.up !== undefined; at = at.up) {
     if (runsLater(at.up, at.key)) {
       return false;
@@ -528,7 +530,7 @@ const PROMISE_METHODS: ReadonlySet<string> = new Set(['catch', 'finally', 'then'
  * What carries on the promise `at` makes: the parentheses around it, the optional chain it ends
  * (`import(name)?.then(use)`, which a promise never cuts short), or a call of its method.
  */
-function chainedFrom(at: Visit): Visit | undefined {
+export function chainedFrom(at: Visit): Visit | undefined {
   const { up } = at;
   if (up === undefined) {
     return undefined;
@@ -559,7 +561,7 @@ function handlesPlainly(handler: Node | undefined): boolean {
 }
 
 /** The handler `call` — a promise's `catch`, or its `then` with two — gives a rejection, if any. */
-function rejectionHandlerOf(call: Node): Node | undefined {
+export function rejectionHandlerOf(call: Node): Node | undefined {
   if (call.type !== 'CallExpression') {
     return undefined;
   }
@@ -691,7 +693,7 @@ function goesByName({ node, up, key }: Visit): boolean {
  * with a stack of its own: a module of Next.js's runtime is megabytes of syntax, and a
  * recursion — a generator's above all — costs each node its depth.
  */
-function usesIn(program: Program): Use[] {
+export function usesIn(program: Program): Use[] {
   const found: { readonly use: Use; readonly visit: Visit }[] = [];
   // Each place the name stands: a binding of the module's own may come after what it covers.
   const named: Visit[] = [];
@@ -723,34 +725,26 @@ export function dynamicLoadsOf(file: string, code: string): DynamicLoad[] {
   );
 }
 
-function nativeGuard(visit: Visit): 'plain' | 'ambiguous' | undefined {
-  if (visit.node.type !== 'CallExpression' && visit.node.type !== 'NewExpression') return undefined;
-  if (inGuardedBlock(visit)) return 'plain';
-  for (let at = visit; at.up !== undefined; at = at.up) {
-    if (runsLater(at.up, at.key)) break;
-    if (at.key === 'block' && at.up.node.type === 'TryStatement' && at.up.node.handler !== null)
-      return 'ambiguous';
-  }
-  return undefined;
+/**
+ * The name Rolldown gives the loader in a bundle of ES modules, where a CommonJS module's `require` is
+ * one it makes with `createRequire`; and esbuild, in the ES modules it writes, which some packages are
+ * published as. There it is the module's own function, and throws under Node.js whatever it is asked.
+ */
+const MADE_LOADER = /(?<![\w$])__require(?:\$\d+)?(?![\w$])/gu;
+
+/** The code of one module of a chunk with its loader called `require`, whatever it goes by there. */
+export function withRequire(code: string): string {
+  return code.replaceAll(MADE_LOADER, 'require');
 }
 
-/** Reuse the existing optional-operation proof for native capability classification. */
-export function nativeOperationGuards(
-  program: Program,
-): ReadonlyMap<number, 'plain' | 'ambiguous'> {
-  const guarded = new Map<number, 'plain' | 'ambiguous'>();
-  const pending: Visit[] = [{ node: program, up: undefined, key: undefined, statement: program }];
-  for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
-    const guard = nativeGuard(visit);
-    if (guard !== undefined) guarded.set(visit.node.start, guard);
-    pushChildren(visit, pending);
-  }
-  return guarded;
+/** The uses in one module of a chunk. */
+export function dynamicLoadsInModule(file: string, code: string): DynamicLoad[] {
+  return dynamicLoadsOf(file, withRequire(code));
 }
 
 /** Every use of the loader the bundler could not follow, in every module rendered into `chunk`. */
 export function dynamicLoadsInChunk(chunk: OutputChunk): DynamicLoad[] {
   return Object.entries(chunk.modules).flatMap(([file, module]) =>
-    module.code === null ? [] : dynamicLoadsOf(file, module.code),
+    module.code === null ? [] : dynamicLoadsInModule(file, module.code),
   );
 }

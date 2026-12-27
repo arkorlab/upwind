@@ -106,7 +106,7 @@ One page, in the client's terms. Copy it, fill in what you tested, and leave wha
 The diagnosis, the four changes it makes, and how to remove them.
 :::
 
-:::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
+:::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
 The same tests and the same apps on all three, and how each was measured.
 :::
 ::::

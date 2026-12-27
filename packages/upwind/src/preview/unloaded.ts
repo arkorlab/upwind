@@ -9,7 +9,8 @@ import { listed } from '../listed.ts';
  */
 const SHORT_OF: readonly { readonly logged: RegExp; readonly why: string }[] = [
   {
-    logged: /Could not load the "[^"]+" module using|\.node(?![\w./-])/u,
+    // The last is what a build puts in the place of an addon it knows of.
+    logged: /Could not load the "[^"]+" module using|\.node(?![\w./-])|Workers cannot load /u,
     why: 'it loads a native Node.js addon, which no Worker does',
   },
   {

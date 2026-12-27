@@ -112,6 +112,8 @@ type Dependencies = Readonly<
       readonly stubs?: readonly string[];
       /** The WebAssembly the Function was given out of its code, each module with the file it was in. */
       readonly compiledWasmModules?: readonly unknown[];
+      /** What of the Function's packages no Worker runs, which a build goes on without. */
+      readonly warnings?: readonly { readonly package?: string; readonly what: string }[];
       readonly edge?: { readonly patches: readonly AppliedPatch[] };
     }
   >
@@ -482,6 +484,11 @@ async function checkOutput(fixture: Fixture, app: string): Promise<string[]> {
     // would load a chunk it never rewrote.
     ...fixture.chunks.flatMap((patch) =>
       firedOnce(patch, inChunks, 'rewrote nothing this build wrote'),
+    ),
+    // An application's build goes on and says so. What is said of a fixture is a use of the module
+    // loader, or of a built-in, that this Next.js has and the adapter does not know yet.
+    ...Object.entries(dependencies).flatMap(([name, { warnings = [] }]) =>
+      warnings.map((warning) => `the ${name} Function goes on without ${JSON.stringify(warning)}`),
     ),
   ];
   return [...problems, ...(await fixture.holds(parsed.data, dependencies, out, fixture.bundler))];

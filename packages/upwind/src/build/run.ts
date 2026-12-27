@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  UPWIND_BUILD_NODE_CONTAINERS_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
@@ -243,9 +244,15 @@ async function buildAdapterEnv(
   // The CLI's Workers deploy and preview both route to the owning app Function.
   const own =
     (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
+  // Neither starts a Node Container. Another host's build, which names its cache, or a person's who
+  // says so, may be for one that does.
+  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
+    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
+  );
   return {
     [ADAPTER_PATH_ENV]: adapter,
     ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...(own && !elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
     ...(await cacheHostEnv(projectDir, adapter, run)),
   };

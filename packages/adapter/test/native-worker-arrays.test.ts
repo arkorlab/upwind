@@ -87,9 +87,7 @@ describe('retained Worker array capability escapes', () => {
     const { tree, bindings } = inspect(source);
 
     expect(capability(source)).toBe(true);
-    expect(
-      retainedWorkerCapabilityNodes(tree, bindings, undefined, { nodeTarget: true }),
-    ).not.toStrictEqual([]);
+    expect(retainedWorkerCapabilityNodes(tree, bindings)).not.toStrictEqual([]);
     expect(dynamicNodeClosureRefusal('/project/array.mjs', source)).toBe(
       'an unproved Node Worker native-child closure',
     );
@@ -184,46 +182,17 @@ describe('retained Worker array capability escapes', () => {
     expect(retainedWorkerCapabilityNodes(tree, bindings, new Set([declaration]))).toStrictEqual([]);
   });
 
-  it('preserves handled Worker-only fallbacks alongside ordinary arrays', () => {
+  it('refuses a constructor whose failure is caught, alongside ordinary arrays', () => {
     const source = `${IMPORT}const values=[1,2];function start(){try{return new Worker(${CHILD});}catch{return values;}}`;
-    const { tree, bindings } = inspect(source);
-    const constructor = selectedNode(tree, 'NewExpression');
 
-    expect(
-      retainedWorkerCapabilityNodes(tree, bindings, undefined, {
-        nodeTarget: false,
-        guards: new Map([[constructor.start, 'plain']]),
-      }),
-    ).toStrictEqual([]);
-    expect(
-      retainedWorkerCapabilityNodes(tree, bindings, undefined, { nodeTarget: true }),
-    ).not.toStrictEqual([]);
+    expect(capability(source)).toBe(true);
   });
 
-  it.each(['const holders=[{get holder(){return threads;}}];', 'const holders=[()=>threads];'])(
-    'preserves the existing Worker-only direct namespace return inside an array: %s',
-    (use) => {
-      const { tree, bindings } = inspect(`import threads from 'node:worker_threads';${use}`);
-
-      expect(
-        retainedWorkerCapabilityNodes(tree, bindings, undefined, { nodeTarget: false }),
-      ).toStrictEqual([]);
-      expect(
-        retainedWorkerCapabilityNodes(tree, bindings, undefined, { nodeTarget: true }),
-      ).not.toStrictEqual([]);
-    },
-  );
-
-  it('preserves ordinary namespace returns only for the Worker target', () => {
-    const { tree, bindings } = inspect(
-      "import threads from 'node:worker_threads';const values=[threads.threadId];function get(){return threads;}",
-    );
-
-    expect(
-      retainedWorkerCapabilityNodes(tree, bindings, undefined, { nodeTarget: false }),
-    ).toStrictEqual([]);
-    expect(
-      retainedWorkerCapabilityNodes(tree, bindings, undefined, { nodeTarget: true }),
-    ).not.toStrictEqual([]);
+  it.each([
+    'const holders=[{get holder(){return threads;}}];',
+    'const holders=[()=>threads];',
+    'const values=[threads.threadId];function get(){return threads;}',
+  ])('refuses the namespace itself returned beside an array or inside one: %s', (use) => {
+    expect(capability(`import threads from 'node:worker_threads';${use}`)).toBe(true);
   });
 });
