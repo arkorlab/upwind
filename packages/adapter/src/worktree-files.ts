@@ -20,7 +20,7 @@ import { type BuildContext, orDefault } from './collect.ts';
 /**
  * What another checkout of the repository keeps from build to build, for the first build of a new
  * worktree to start from: the compiled server files (`kept-files.ts`), and TypeScript's record of
- * its last type check.
+ * its last type check (`type-check.ts`).
  *
  * A coding agent is given a worktree of its own (`git worktree add`), which has the source of the
  * branch and nothing that was built of it: its first build compiles the whole application, as the
@@ -154,7 +154,7 @@ function latestOf(distDir: string, { own, writtenMs }: Taking): Kept | undefined
   return latest;
 }
 
-function takeLatest(distDir: string, taking: Taking): void {
+export function takeLatest(distDir: string, taking: Taking): void {
   const { own, take, starts, without } = taking;
   if (existsSync(own)) return;
   try {
@@ -176,7 +176,7 @@ function takeLatest(distDir: string, taking: Taking): void {
 }
 
 /** Whether the project has a new worktree start from what another checkout keeps. */
-function startsFromAnother(config: Pick<BuildContext['config'], 'experimental'>): boolean {
+export function startsFromAnother(config: Pick<BuildContext['config'], 'experimental'>): boolean {
   const experimental = orDefault<BuildContext['config']['experimental'] | undefined>(
     config.experimental,
     undefined,
@@ -199,32 +199,5 @@ export function takeFilesOfAnotherCheckout({
     take: linkAll,
     starts: 'starts from the server files compiled in',
     without: 'compiles every server file itself, as those of another checkout could not be taken',
-  });
-}
-
-/** Where Next.js has TypeScript keep its record of a type check, in the build's directory. */
-const TYPE_CHECK = path.join('cache', '.tsbuildinfo');
-
-/**
- * Has the type check of a new worktree start from that of another checkout as well. Next.js keeps
- * TypeScript's record of it beside Turbopack's cache and takes the cache alone, so the first build of
- * a worktree checked every type again, of every package too: 11 seconds of 29, in a chat
- * application, that are 4 with the record.
- */
-export function takeTypeCheckOfAnotherCheckout(
-  config: Pick<BuildContext['config'], 'experimental' | 'typescript'>,
-  distDir: string,
-): void {
-  if (!startsFromAnother(config) || config.typescript.ignoreBuildErrors === true) return;
-  takeLatest(distDir, {
-    own: path.join(distDir, TYPE_CHECK),
-    writtenMs: (at) => statSync(at, { throwIfNoEntry: false })?.mtimeMs,
-    // Not linked: TypeScript writes its next record over this one, which would be over theirs. As it
-    // does so over there this moment, this is the beginning of one, and it takes none that is cut off.
-    take: (from, to) => {
-      copyFileSync(from, to, constants.COPYFILE_FICLONE);
-    },
-    starts: 'starts from the type check kept in',
-    without: 'checks the types of every file, as the check of another checkout could not be taken',
   });
 }

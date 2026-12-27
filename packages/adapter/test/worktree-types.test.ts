@@ -1,5 +1,15 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -10,15 +20,35 @@ import { beginBuild, type BuildConfig } from '../src/build-config.ts';
 import { git, repository } from './checkouts.ts';
 
 /**
- * The type check of a new worktree's first build starts from TypeScript's record of one in another
- * checkout of the repository, where the project has Next.js start from its cache.
+ * What the type check of a build starts from: TypeScript's record of the one before it, while that
+ * holds, and in a new worktree the record of another checkout of the repository, where the project
+ * has Next.js start from its cache.
  */
 
 const RECORD = '.next/cache/.tsbuildinfo';
 const HOUR_MS = 3_600_000;
 const SEEDED = { experimental: { turbopackSeedCacheFromWorktree: true }, typescript: {} };
+const ALONE = { experimental: {}, typescript: {} };
 
-const SOURCES = {
+const OPTIONS = {
+  module: 'esnext',
+  moduleResolution: 'bundler',
+  incremental: true,
+  noLib: true,
+  types: [],
+};
+
+function tsconfig(options: Readonly<Record<string, unknown>> = {}, rest = {}): string {
+  return JSON.stringify({
+    ...rest,
+    compilerOptions: { ...OPTIONS, ...options },
+    include: ['*.ts'],
+  });
+}
+
+const APP = {
+  'package.json': '{ "name": "shop", "private": true }',
+  'tsconfig.json': tsconfig(),
   // What TypeScript has to know of the language, in place of its own megabytes of it.
   'globals.d.ts': `interface Array<T> {}
 interface Boolean {}
@@ -35,18 +65,21 @@ interface String {}
   'cart.ts': "import { price } from './price';\nexport const total: number = price;\n",
   'about.ts': "export const about: string = 'us';\n",
 };
+const SOURCES = Object.keys(APP).filter((name) => name.endsWith('.ts'));
+const NOT_A_NUMBER = "Type 'string' is not assignable to type 'number'.";
 
 /** Checks a project's types as Next.js has TypeScript do it, and says which files that came to look at. */
 function check(project: string): { readonly looked: Set<string>; readonly errors: string[] } {
+  const { fileNames, options } = typescript.parseJsonConfigFileContent(
+    typescript.readConfigFile(path.join(project, 'tsconfig.json'), (file) =>
+      typescript.sys.readFile(file),
+    ).config,
+    typescript.sys,
+    project,
+  );
   const program = typescript.createIncrementalProgram({
-    rootNames: Object.keys(SOURCES).map((name) => path.join(project, name)),
-    options: {
-      noEmit: true,
-      noLib: true,
-      types: [],
-      incremental: true,
-      tsBuildInfoFile: path.join(project, RECORD),
-    },
+    rootNames: fileNames,
+    options: { ...options, noEmit: true, tsBuildInfoFile: path.join(project, RECORD) },
   });
   const looked = new Set<string>();
   const errors: string[] = [];
@@ -63,16 +96,22 @@ function check(project: string): { readonly looked: Set<string>; readonly errors
 }
 
 /** The start of a production build of a project with this `next.config`. */
-function build(project: string, config: unknown = SEEDED): void {
+function begin(project: string, config: unknown = SEEDED): void {
   // Each is a build of its own, which another process would run.
   vi.stubEnv('UPWIND_BUILD_BEGUN', '');
   beginBuild(config as BuildConfig, project);
 }
 
-/** Has `project` hold the record of a check, made `hours` ago. */
+/** A build, as far as types go. */
+function build(project: string, config: unknown = SEEDED): ReturnType<typeof check> {
+  begin(project, config);
+  return check(project);
+}
+
+/** Has `project` hold the record of a check that a build made `hours` ago. */
 async function recordIn(project: string, text: string, hours: number): Promise<void> {
+  begin(project);
   const file = path.join(project, RECORD);
-  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, text);
   const written = new Date(Date.now() - hours * HOUR_MS);
   await utimes(file, written, written);
@@ -81,7 +120,104 @@ async function recordIn(project: string, text: string, hours: number): Promise<v
 const recordOf = async (project: string): Promise<string> =>
   readFile(path.join(project, RECORD), 'utf8');
 
-describe('the type check of another checkout', () => {
+/** Writes these files in `project`; a value that starts with `->` is a link, as an install makes it. */
+async function put(project: string, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(project, name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await rm(file, { force: true });
+    await (text.startsWith('->') ? symlink(text.slice(2), file) : writeFile(file, text));
+  }
+}
+
+/**
+ * An import that the configuration leads to `count.ts`, and one that leads to `label.ts`: a file that
+ * refers to both is not looked at again as the first is led to the second.
+ */
+const COUNT = 'export const unit: number = 1;\n';
+const LABEL = "export const unit: string = 'one';\n";
+const importing = (unit: string, count: string, label: string): string => {
+  return `import { unit } from '${unit}';
+import '${count}';
+import '${label}';
+export const units: number = unit;
+`;
+};
+const BESIDE = {
+  'count.ts': COUNT,
+  'label.ts': LABEL,
+  'units.ts': importing('#unit', './count', './label'),
+};
+
+/** What a build says of a worktree that takes the record of `project`. */
+function startsFrom(project: string): string {
+  return `@stayingupwind/adapter: this worktree starts from the type check kept in ${path.join(project, RECORD)}`;
+}
+
+/** What says where an import leads: what every checkout has of it, and what one then has in its place. */
+interface Place {
+  readonly place: string;
+  readonly before: Readonly<Record<string, string>>;
+  readonly after: Readonly<Record<string, string>>;
+}
+
+const ALIAS: Place = {
+  place: 'an alias of `tsconfig.json`',
+  before: { ...BESIDE, 'tsconfig.json': tsconfig({ paths: { '#unit': ['./count.ts'] } }) },
+  after: { 'tsconfig.json': tsconfig({ paths: { '#unit': ['./label.ts'] } }) },
+};
+
+const PLACES: readonly Place[] = [
+  ALIAS,
+  {
+    place: 'an alias of what `tsconfig.json` extends',
+    before: {
+      ...BESIDE,
+      'tsconfig.json': tsconfig({}, { extends: './config/base' }),
+      'config/base.json': '{ "extends": ["../config/paths.json"] } // The rest.',
+      'config/paths.json': '{ "compilerOptions": { "paths": { "#unit": ["../count.ts"] } } }',
+    },
+    after: {
+      'config/paths.json': '{ "compilerOptions": { "paths": { "#unit": ["../label.ts"] } } }',
+    },
+  },
+  {
+    place: 'the `imports` of `package.json`',
+    before: { ...BESIDE, 'package.json': '{ "imports": { "#unit": "./count.ts" } }' },
+    after: { 'package.json': '{ "imports": { "#unit": "./label.ts" } }' },
+  },
+  {
+    place: 'the `exports` of a package of the repository',
+    before: {
+      'units.ts': importing('@shop/units', '@shop/units/count', '@shop/units/label'),
+      'packages/units/count.ts': COUNT,
+      'packages/units/label.ts': LABEL,
+      'packages/units/package.json':
+        '{ "exports": { ".": "./count.ts", "./count": "./count.ts", "./label": "./label.ts" } }',
+      'node_modules/@shop/units': '->../../packages/units',
+    },
+    after: {
+      'packages/units/package.json':
+        '{ "exports": { ".": "./label.ts", "./count": "./count.ts", "./label": "./label.ts" } }',
+    },
+  },
+  {
+    place: 'the name a package is installed by',
+    before: {
+      'units.ts': importing('unit', 'count', 'label'),
+      'node_modules/.pnpm/count@1/node_modules/count/index.d.ts':
+        'export declare const unit: number;',
+      'node_modules/.pnpm/label@1/node_modules/label/index.d.ts':
+        'export declare const unit: string;',
+      'node_modules/count': '->.pnpm/count@1/node_modules/count',
+      'node_modules/label': '->.pnpm/label@1/node_modules/label',
+      'node_modules/unit': '->.pnpm/count@1/node_modules/count',
+    },
+    after: { 'node_modules/unit': '->.pnpm/label@1/node_modules/label' },
+  },
+];
+
+describe('the type check of a build', () => {
   let root: string;
   let main: string;
   const said: string[] = [];
@@ -96,7 +232,7 @@ describe('the type check of another checkout', () => {
         said.push(line);
       });
     }
-    await repository(main, SOURCES);
+    await repository(main, APP);
   });
 
   afterEach(async () => {
@@ -113,45 +249,42 @@ describe('the type check of another checkout', () => {
   }
 
   it('leaves that of a new worktree with what is different there', async () => {
-    expect(check(main)).toStrictEqual({ looked: new Set(Object.keys(SOURCES)), errors: [] });
+    expect(build(main)).toStrictEqual({ looked: new Set(SOURCES), errors: [] });
 
     const agent = worktree('agent');
-    await writeFile(path.join(agent, 'price.ts'), "export const price: string = '1';\n");
+    await put(agent, { 'price.ts': "export const price: string = '1';\n" });
     const before = await recordOf(main);
-    build(agent);
 
-    expect(said).toStrictEqual([
-      `@stayingupwind/adapter: this worktree starts from the type check kept in ${path.join(main, RECORD)}`,
-    ]);
-    expect(check(agent)).toStrictEqual({
+    expect(build(agent)).toStrictEqual({
       looked: new Set(['cart.ts', 'price.ts']),
-      errors: ["Type 'string' is not assignable to type 'number'."],
+      errors: [NOT_A_NUMBER],
     });
+    expect(said).toStrictEqual([startsFrom(main)]);
 
     // The record of the worktree is one of its own: writing it wrote nothing over there.
     await expect(recordOf(main)).resolves.toBe(before);
     await expect(recordOf(agent)).resolves.not.toBe(before);
   });
 
-  it('is that of the checkout which made one last, whichever it is', async () => {
+  it('starts from the record of the checkout that made one last, whichever it is', async () => {
     const [first, second, third] = [worktree('first'), worktree('second'), worktree('third')];
     await recordIn(main, 'of main', 3);
     await recordIn(first, 'of first', 1);
-    build(second);
+    begin(second);
 
     await expect(recordOf(second)).resolves.toBe('of first');
 
     // The second only took one: the main checkout has made another since the first did.
     await recordIn(main, 'of main again', 0.5);
-    build(third);
+    begin(third);
 
     await expect(recordOf(third)).resolves.toBe('of main again');
   });
 
-  it('is as old where it was taken as where it was made', async () => {
+  it('has a record as old where it was taken as where it was made', async () => {
     await recordIn(main, 'of main', 3);
     const agent = worktree('agent');
-    build(agent);
+    begin(agent);
     const [there, here] = await Promise.all(
       [main, agent].map((project) => stat(path.join(project, RECORD))),
     );
@@ -160,48 +293,125 @@ describe('the type check of another checkout', () => {
   });
 
   it.each([
-    ['did not say so', { experimental: {}, typescript: {} }],
+    ['did not say so', ALONE],
     ['checks no types as it builds', { ...SEEDED, typescript: { ignoreBuildErrors: true } }],
-  ])('is not taken where the project %s', async (_, config) => {
+  ])('takes no record where the project %s', async (_, config) => {
     await recordIn(main, 'of main', 1);
     const agent = worktree('agent');
-    build(agent, config);
+    begin(agent, config);
 
     expect(existsSync(path.join(agent, RECORD))).toBe(false);
     expect(said).toStrictEqual([]);
   });
 
-  it('is not taken where the worktree has made one, or where there is none', async () => {
+  it('takes no record where the worktree has made one, or where there is none', async () => {
     const agent = worktree('agent');
-    build(agent);
+    begin(agent);
 
-    expect(existsSync(path.join(agent, '.next'))).toBe(false);
+    expect(existsSync(path.join(agent, RECORD))).toBe(false);
 
     await recordIn(main, 'of main', 1);
-    await recordIn(agent, 'its own', 2);
-    build(agent);
+    await put(agent, { [RECORD]: 'its own' });
+    begin(agent);
 
     await expect(recordOf(agent)).resolves.toBe('its own');
     expect(said).toStrictEqual([]);
   });
 
-  it('is made anew where the record was cut off as it was taken', async () => {
-    check(main);
+  it('looks at everything where the record was cut off as it was taken', async () => {
+    build(main);
     const whole = await recordOf(main);
-    await recordIn(main, whole.slice(0, whole.length / 2), 1);
-    const agent = worktree('agent');
-    build(agent);
+    await put(main, { [RECORD]: whole.slice(0, whole.length / 2) });
 
-    expect(check(agent)).toStrictEqual({ looked: new Set(Object.keys(SOURCES)), errors: [] });
+    expect(build(worktree('agent'))).toStrictEqual({ looked: new Set(SOURCES), errors: [] });
+    expect(said).toStrictEqual([startsFrom(main)]);
   });
 
-  it('does not fail the build where it cannot be taken', async () => {
+  it('does not fail the build where the record cannot be taken', async () => {
     await recordIn(main, 'of main', 1);
     const agent = worktree('agent');
     await writeFile(path.join(agent, '.next'), 'not a directory');
-    build(agent);
+    begin(agent);
 
     expect(said).toHaveLength(1);
     expect(said[0]).toMatch(/this worktree checks the types of every file, .*ENOTDIR/u);
+  });
+
+  describe('where an import has come to lead to another file', () => {
+    it.each(PLACES)(
+      'finds the type error by $place in a new worktree',
+      async ({ before, after }) => {
+        const agent = worktree('agent');
+        await put(main, before);
+        await put(agent, { ...before, ...after });
+
+        expect(build(main).errors).toStrictEqual([]);
+        expect(build(agent).errors).toStrictEqual([NOT_A_NUMBER]);
+        expect(said).toStrictEqual([]);
+      },
+    );
+
+    it.each(PLACES)(
+      'finds the type error by $place in the same checkout',
+      async ({ before, after }) => {
+        await put(main, before);
+
+        expect(build(main, ALONE).errors).toStrictEqual([]);
+
+        await put(main, after);
+
+        expect(build(main, ALONE).errors).toStrictEqual([NOT_A_NUMBER]);
+      },
+    );
+
+    it('takes the record of a checkout that says the same, and is not the last', async () => {
+      const { before, after } = ALIAS;
+      const [first, second] = [worktree('first'), worktree('second')];
+      await put(main, before);
+      await put(first, { ...before, ...after });
+      await put(second, before);
+      build(main);
+      build(first);
+
+      expect(build(second)).toStrictEqual({ looked: new Set(), errors: [] });
+      expect(said).toStrictEqual([startsFrom(main)]);
+    });
+  });
+
+  it('starts from a record where the configuration differs in what leads no import', async () => {
+    build(main);
+    const agent = worktree('agent');
+    await put(agent, {
+      'package.json': '{ "name": "shop", "version": "2.0.0", "dependencies": { "zod": "^4" } }',
+      'node_modules/.pnpm/zod@4.0.0/node_modules/zod/index.d.ts': 'export {};',
+      'node_modules/zod': '->.pnpm/zod@4.0.0/node_modules/zod',
+    });
+
+    expect(build(agent)).toStrictEqual({ looked: new Set(), errors: [] });
+    expect(said).toStrictEqual([startsFrom(main)]);
+  });
+
+  it('leaves alone a record that says nothing of its configuration, but for other checkouts', () => {
+    const agent = worktree('agent');
+    check(main);
+
+    expect(build(main, ALONE).looked).toStrictEqual(new Set());
+    expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
+    expect(said).toStrictEqual([]);
+
+    // Where they may take it, it is made anew once, and says so from then on.
+    expect(build(main).looked).toStrictEqual(new Set(SOURCES));
+    expect(build(main).looked).toStrictEqual(new Set());
+  });
+
+  it('leaves the check to TypeScript where the configuration cannot be read whole', async () => {
+    build(main);
+    await put(main, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
+    const agent = worktree('agent');
+    await put(agent, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
+
+    expect(build(main).looked).toStrictEqual(new Set());
+    expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
+    expect(said).toStrictEqual([]);
   });
 });

@@ -10,7 +10,7 @@ import { refusePublicDistDir } from './build-paths.ts';
 import { orDefault } from './collect.ts';
 import { keepMapsThrough } from './kept-maps.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import { takeTypeCheckOfAnotherCheckout } from './worktree-files.ts';
+import { beginTypeCheck } from './type-check.ts';
 
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
@@ -132,5 +132,5 @@ export function beginBuild(config: BuildConfig, projectDir: string): void {
   if (process.env[BEGUN_ENV] === distDir) return;
   process.env[BEGUN_ENV] = distDir;
   noteStart(config, distDir);
-  takeTypeCheckOfAnotherCheckout(config, distDir);
+  beginTypeCheck(config, projectDir, distDir);
 }
