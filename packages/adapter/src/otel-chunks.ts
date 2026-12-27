@@ -27,11 +27,11 @@ import { VENDORED_OTEL_API } from './patches/vendored-otel.ts';
  * provider the application's instrumentation registers is the one every copy reads: one copy
  * answers as the copies did, and is the only one a Function compiles as it starts.
  *
- * Which modules those are is read off the tracer as Turbopack wrote it, before anything is bundled
- * (`tracerApiModules`): its `try` and its `catch`, each the require of one module by its id, then
- * what it takes of the one it got. A module is rewritten only where it is in a chunk's table under
- * that id alone, and carries the key the API keeps its state under — a copy of the API, whole. A
- * build whose tracer reads otherwise, or that Turbopack did not minify, keeps its copies.
+ * Which modules those are is read off the tracer as Turbopack wrote it, before any of them is
+ * rewritten (`tracerApiModules`): its `try` and its `catch`, each the require of one module by its
+ * id, then what it takes of the one it got. A module is rewritten only where it is in a chunk's
+ * table under that id alone, and carries the key the API keeps its state under — a copy of the API,
+ * whole. A build whose tracer reads otherwise, or that Turbopack did not minify, keeps its copies.
  */
 
 /** A module Turbopack wrote for the server, by the path the bundler read it at. */
@@ -212,19 +212,20 @@ export function apiFactories(
 }
 
 /**
- * The plugin, for the Functions' bundles: the modules read off `chunks` as the build starts, and
- * every copy of them made the external as each chunk is loaded.
+ * The plugin, for the Functions' bundles: the modules read off `chunks` once, for the first chunk
+ * that may hold a copy, and every copy of them made the external as each chunk is loaded. One plugin
+ * loads a Function's chunks, however many bundles they are compiled in (`compiled-files.ts`): read as
+ * each of those starts, every chunk of the build would be read again for each.
  */
 export function otelChunksPlugin(chunks: readonly string[]): Plugin {
-  let modules: ReadonlySet<number> = new Set();
+  let tracer: Promise<ReadonlySet<number>> | undefined;
   return {
     name: 'arkor-otel-chunks',
-    async buildStart() {
-      modules = await tracerApiModules(chunks);
-    },
     transform: {
       filter: { id: SERVER_CHUNK, code: GLOBAL_KEY },
-      handler(code) {
+      async handler(code) {
+        tracer ??= tracerApiModules(chunks);
+        const modules = await tracer;
         const factories = modules.size === 0 ? [] : apiFactories(code, modules);
         if (factories.length === 0) {
           return null;

@@ -6,6 +6,7 @@ import { Label } from '@/components/brand/label.tsx';
 import { BesideField, Crest, Ripples } from '@/components/brand/sand.tsx';
 import { cx } from '@/components/docs/cx.ts';
 import { GitHubMark, Icon } from '@/components/docs/icon.tsx';
+import { JsonLd } from '@/components/json-ld.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
@@ -23,6 +24,7 @@ import { avatarPath, profileUrl, sentUrl } from '@/lib/community.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import { COMMUNITY_PATH, DISCORD_URL, NEW_ISSUE_URL, REPOSITORY_URL } from '@/lib/site.ts';
+import { communityStructuredData } from '@/lib/structured-data.ts';
 
 import styles from '@/components/community/community.module.css';
 
@@ -299,7 +301,8 @@ export async function generateMetadata(props: {
     title: meta.title,
     description: meta.description,
     siteName: site.siteName,
-    imageAlt: site.ogImageAlt,
+    imagePath: `${COMMUNITY_PATH}/opengraph-image`,
+    imageAlt: meta.imageAlt,
   });
 }
 
@@ -311,6 +314,13 @@ export default async function Community(props: {
   const words = COMMUNITY_COPY[locale];
   return (
     <div data-opens-on-field className={cx(styles['page'], 'bg-bg')}>
+      <JsonLd
+        data={communityStructuredData({
+          locale,
+          name: words.title.join(locale === 'en' ? ' ' : ''),
+          description: fill(words.lead, { count: PEOPLE.length }),
+        })}
+      />
       <div className="bg-field">
         <SiteHeader locale={locale} copy={copy} />
       </div>

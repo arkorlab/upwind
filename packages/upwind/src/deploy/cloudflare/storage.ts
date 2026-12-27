@@ -29,6 +29,20 @@ export async function listKvNamespaces(scope: AccountScope): Promise<readonly Kv
   });
 }
 
+/** The namespace of that id, or nothing where the account has none. */
+export async function getKvNamespace(
+  scope: AccountScope,
+  id: string,
+): Promise<KvNamespace | undefined> {
+  const answer = await unlessMissing(
+    scope.client.request<KvNamespace>(
+      'GET',
+      `${account(scope)}/storage/kv/namespaces/${encodeURIComponent(id)}`,
+    ),
+  );
+  return answer?.result;
+}
+
 export async function createKvNamespace(scope: AccountScope, title: string): Promise<KvNamespace> {
   const answer = await scope.client.request<KvNamespace>(
     'POST',
@@ -53,12 +67,20 @@ export interface R2Bucket {
   readonly creation_date?: string;
 }
 
-/** The bucket of that name, or nothing where the account has none. */
-export async function getBucket(scope: AccountScope, name: string): Promise<R2Bucket | undefined> {
+/**
+ * The bucket of that name, or nothing where the account has none. A bucket made in a jurisdiction is
+ * found only where that jurisdiction is asked for: elsewhere the account has none of its name.
+ */
+export async function getBucket(
+  scope: AccountScope,
+  name: string,
+  jurisdiction?: string,
+): Promise<R2Bucket | undefined> {
   const answer = await unlessMissing(
     scope.client.request<R2Bucket>(
       'GET',
       `${account(scope)}/r2/buckets/${encodeURIComponent(name)}`,
+      jurisdiction === undefined ? {} : { headers: { 'cf-r2-jurisdiction': jurisdiction } },
     ),
   );
   return answer?.result;
@@ -142,6 +164,20 @@ export async function findD1Database(
     query: { name },
   });
   return found.find((database) => database.name === name);
+}
+
+/** The database of that id, or nothing where the account has none. */
+export async function getD1Database(
+  scope: AccountScope,
+  uuid: string,
+): Promise<D1Database | undefined> {
+  const answer = await unlessMissing(
+    scope.client.request<D1Database>(
+      'GET',
+      `${account(scope)}/d1/database/${encodeURIComponent(uuid)}`,
+    ),
+  );
+  return answer?.result;
 }
 
 export async function createD1Database(scope: AccountScope, name: string): Promise<D1Database> {

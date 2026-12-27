@@ -4,7 +4,6 @@ import { realpath } from 'node:fs/promises';
 import type { Node } from '@oxc-project/types';
 import type { OutputChunk, Plugin } from 'rolldown';
 
-import { parseChunk } from './chunk-ast.ts';
 import { AuditError } from './dependencies.ts';
 import { nativeOperationGuards } from './dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
@@ -21,7 +20,8 @@ import { isLoweredBeforeAnalysis, nativeSourceAnalysis } from './native-source-p
 import { mayHoldNativeOperation } from './native-source-scan.ts';
 import {
   assertRetainedNativeWorkerCapability,
-  type ParsedChunk,
+  renderedBundle,
+  renderedFile,
 } from './native-worker-retained.ts';
 import { mayUseNodeWorker, nativeWorkerEdit, type NativeWorkerSite } from './native-worker.ts';
 
@@ -161,7 +161,8 @@ export function nativeLoadsPlugin(
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
-  retained(chunk: OutputChunk): Promise<readonly NativeLoad[]>;
+  /** Those the Function's code keeps: in `chunk`, and in the files compiled apart from it. */
+  retained(chunk: OutputChunk, apart?: readonly string[]): Promise<readonly NativeLoad[]>;
 } {
   const candidates = traces.some((trace) =>
     Object.values(trace.assets).some((file) => file.endsWith('.node')),
@@ -270,25 +271,20 @@ export function nativeLoadsPlugin(
         return { code: applyEdits(analysis.code, edits), moduleType: 'js' };
       },
     },
-    async retained(chunk) {
-      // Markers are written by the transform above, which runs only when some trace offers a
-      // binary. Where none does, a marker in the chunk is one the application spelled itself, and
-      // the chunk says so in as many letters: Rolldown writes an identifier out decoded, however
-      // its source escaped it. A chunk without those letters has no marker to find, and is not
-      // parsed to learn it; what is left to ask of it then is asked of its text first.
-      const marked = chunk.code.includes(MARKER) || chunk.code.includes(CHILD_MARKER);
-      if (!candidates && !marked) return [];
-      let parsed: ParsedChunk | undefined;
-      const parse = (): ParsedChunk => {
-        if (parsed === undefined) {
-          const program = parseChunk(chunk.code);
-          parsed = { program, tree: walk(program) };
-        }
-        return parsed;
-      };
-      const retained = marked ? await retainedLoads(parse().tree) : [];
+    async retained(chunk, apart = []) {
+      const retained: NativeLoad[] = [];
+      const texts = [renderedBundle(chunk), ...apart.map((code) => renderedFile(code))];
+      for (const { code, parsed } of texts) {
+        // Markers are written by the transform above, which runs only when some trace offers a
+        // binary. Where none does, a marker in the code is one the application spelled itself, and
+        // the code says so in as many letters: Rolldown writes an identifier out decoded, however
+        // its source escaped it. Code without those letters has no marker to find, and is not
+        // parsed to learn it; what is left to ask of it then is asked of its text first.
+        if (code.includes(MARKER) || code.includes(CHILD_MARKER))
+          retained.push(...(await retainedLoads(parsed().tree)));
+      }
       if (candidates && !isPlacementSignal(options, retained))
-        await assertRetainedNativeWorkerCapability(chunk, parse, {
+        await assertRetainedNativeWorkerCapability(chunk, texts, {
           traces,
           nodeTarget: options.nodeTarget === true,
         });

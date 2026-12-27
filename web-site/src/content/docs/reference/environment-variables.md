@@ -7,7 +7,7 @@ sidebar: Environment variables
 This page lists every environment variable that `upwind`, `create-upwind` and the `@stayingupwind/*` packages read or set. For how to give your own app variables and secrets, see [Environment variables](/docs/develop/environment-variables). An empty value counts as unset unless a row says otherwise.
 
 :::note
-Storage is reached by **binding name**, not by environment variable. `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2` are the names of the storage `upwind dev` and `upwind build` give a project (renamed `__upwind_default_<name>` if a binding of your own has that name); read them with the [SDK](/docs/reference/sdk), not `process.env`.
+Storage is reached by **binding name**, not by environment variable. `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2` are the default names of the storage `upwind dev` and `upwind build` give a project (renamed `__upwind_default_<name>` if a binding of your own has that name); read them with the [SDK](/docs/reference/sdk), not `process.env`.
 :::
 
 ## Variables you set

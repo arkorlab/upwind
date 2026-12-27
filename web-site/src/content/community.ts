@@ -186,7 +186,12 @@ export const REVIEWS = {
 };
 
 export interface CommunityCopy {
-  readonly meta: { readonly title: string; readonly description: string };
+  readonly meta: {
+    readonly title: string;
+    readonly description: string;
+    /** What the card that a link to the page unfurls into shows. */
+    readonly imageAlt: string;
+  };
   /** On the vertical label: the page by the name the header calls it. */
   readonly label: string;
   /** Broken where it is meant to break. */
@@ -221,6 +226,7 @@ export const COMMUNITY_COPY: Readonly<Record<Locale, CommunityCopy>> = {
       title: 'Community · Upwind',
       description:
         'The people who build Upwind with pull requests and bug reports, and how to join them on GitHub and Discord.',
+      imageAlt: 'The people behind Upwind, by their pictures on GitHub',
     },
     label: 'Community',
     title: ['The people', 'behind Upwind'],
@@ -257,6 +263,7 @@ export const COMMUNITY_COPY: Readonly<Record<Locale, CommunityCopy>> = {
       title: 'コミュニティ · Upwind',
       description:
         'プルリクエストや不具合の報告でUpwindをつくっている人たちを紹介します。GitHubとDiscordから、誰でも参加できます。',
+      imageAlt: 'Upwindをつくる人たちの、GitHubのアイコン',
     },
     label: 'コミュニティ',
     title: ['Upwindを', 'つくる人たち'],
