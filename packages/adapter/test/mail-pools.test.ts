@@ -44,53 +44,53 @@ export async function route(pathname) {
 
 const REQUESTS = 4;
 
-describe.each([
-  // As it is since release 10, an ES module or a CommonJS one, and as it was before.
-  ...PIPELINES.map((pipeline) => ({ pipeline, name: 'nodemailer' })),
-  { pipeline: 'app bundle' as const, name: 'nodemailer-9' },
-])('$name with a pool, in the $pipeline', { timeout: REQUEST_TIMEOUT_MS }, ({ pipeline, name }) => {
-  let server: SmtpWire | undefined;
-  let application: RunningApplication | undefined;
+describe.each(PIPELINES)(
+  'nodemailer with a pool, in the %s',
+  { timeout: REQUEST_TIMEOUT_MS },
+  (pipeline) => {
+    let server: SmtpWire | undefined;
+    let application: RunningApplication | undefined;
 
-  beforeAll(async () => {
-    server = await startSmtpWire();
-    application = await startApplication(pipeline, {
-      source: APPLICATION,
-      drivers: { nodemailer: name },
-      servers: { __SMTP_URL__: `smtp://127.0.0.1:${String(server.port)}` },
+    beforeAll(async () => {
+      server = await startSmtpWire();
+      application = await startApplication(pipeline, {
+        source: APPLICATION,
+        drivers: { nodemailer: 'nodemailer' },
+        servers: { __SMTP_URL__: `smtp://127.0.0.1:${String(server.port)}` },
+      });
     });
-  });
 
-  afterAll(async () => {
-    await application?.close();
-    await server?.close();
-  });
+    afterAll(async () => {
+      await application?.close();
+      await server?.close();
+    });
 
-  async function get(pathname: string): Promise<Answer> {
-    if (application === undefined) throw new Error('no application');
-    return await application.get(pathname);
-  }
+    async function get(pathname: string): Promise<Answer> {
+      if (application === undefined) throw new Error('no application');
+      return await application.get(pathname);
+    }
 
-  it('sends the messages of each request over connections of its own, in turn and at once', async () => {
-    const inTurn = [await get('/first'), await get('/second')];
-    const atOnce = await Promise.all(Array.from({ length: REQUESTS }, () => get('/at-once')));
-    const requests = [inTurn, atOnce].flat();
+    it('sends the messages of each request over connections of its own, in turn and at once', async () => {
+      const inTurn = [await get('/first'), await get('/second')];
+      const atOnce = await Promise.all(Array.from({ length: REQUESTS }, () => get('/at-once')));
+      const requests = [inTurn, atOnce].flat();
 
-    expect(requests).toStrictEqual(
-      requests.map(() => ({ status: 200, body: ['250 taken', '250 taken'] })),
-    );
+      expect(requests).toStrictEqual(
+        requests.map(() => ({ status: 200, body: ['250 taken', '250 taken'] })),
+      );
 
-    const messages = server?.messages ?? [];
+      const messages = server?.messages ?? [];
 
-    expect(messages).toHaveLength(2 * requests.length);
-    expect(new Set(messages.map(({ connection }) => connection)).size).toBe(messages.length);
-  });
+      expect(messages).toHaveLength(2 * requests.length);
+      expect(new Set(messages.map(({ connection }) => connection)).size).toBe(messages.length);
+    });
 
-  it('serves the rest of it: the check of the server, and what the application listens to', async () => {
-    await expect(get('/verify')).resolves.toStrictEqual({ status: 200, body: true });
+    it('serves the rest of it: the check of the server, and what the application listens to', async () => {
+      await expect(get('/verify')).resolves.toStrictEqual({ status: 200, body: true });
 
-    const { body } = await get('/heard');
+      const { body } = await get('/heard');
 
-    expect(new Set(body as string[])).toStrictEqual(new Set(['idle']));
-  });
-});
+      expect(new Set(body as string[])).toStrictEqual(new Set(['idle']));
+    });
+  },
+);

@@ -81,7 +81,6 @@
     "next-16-5-2": "npm:next@16.5.2",
     "next-16-5-3": "npm:next@16.5.3",
     "nodemailer": "catalog:",
-    "nodemailer-9": "npm:nodemailer@9.1.1",
     "pg": "catalog:",
     "postgres": "catalog:",
     "postgres-4": "npm:postgres@4.3.0",

@@ -521,9 +521,6 @@ importers:
       nodemailer:
         specifier: 'catalog:'
         version: 10.6.7
-      nodemailer-9:
-        specifier: npm:nodemailer@9.1.1
-        version: nodemailer@9.1.1
       pg:
         specifier: 'catalog:'
         version: 8.23.1
@@ -4779,10 +4776,6 @@ packages:
     resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
     engines: {node: '>=20.0.0'}
 
-  nodemailer@9.1.1:
-    resolution: {integrity: sha512-izw9mVKFix6YSnC9eLgV6g1opl9DUlRio9ZNcq+Wu9Ujn2UwF+8Nl0B8nz22kEC+CTZCvinkxwJ0DeFbb6NwcQ==}
-    engines: {node: '>=6.0.0'}
-
   object-assign@4.1.1:
     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
     engines: {node: '>=0.10.0'}
@@ -8355,8 +8348,6 @@ snapshots:
   node-releases@2.0.60: {}
 
   nodemailer@10.6.7: {}
-
-  nodemailer@9.1.1: {}
 
   object-assign@4.1.1: {}
 

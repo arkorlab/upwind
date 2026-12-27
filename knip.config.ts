@@ -40,7 +40,6 @@ const config: KnipConfig = {
         'mariadb',
         'mysql2',
         'nodemailer',
-        'nodemailer-9',
         'pg',
         'postgres',
         'postgres-4',

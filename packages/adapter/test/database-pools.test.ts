@@ -432,16 +432,18 @@ async function writeFiles(
   }
 }
 
+function saying(marker: string): string {
+  return `export default function postgres() { return '${marker}'; }\n`;
+}
+
 /** postgres.js of the release given, installed at `owner`: each build says which it is. */
 async function installRelease(owner: string, version: string): Promise<void> {
   // Where the release has the build it publishes for Workers, and what is there besides in 4.x.
   const workers = version.startsWith('3.') ? 'cf/src/index.js' : 'src/cf.js';
-  const says = (marker: string): string =>
-    `export default function postgres() { return ${JSON.stringify(marker)}; }\n`;
   const files = {
-    'src/index.js': says(`the Node.js build of ${version}`),
+    'src/index.js': saying(`the Node.js build of ${version}`),
     'src/types.js': 'export function Types() {}\n',
-    [workers]: says(`the Workers build of ${version}`),
+    [workers]: saying(`the Workers build of ${version}`),
     'package.json': JSON.stringify({
       name: 'postgres',
       version,
@@ -517,6 +519,28 @@ describe('databasePoolsPlugin', () => {
     expect(code).toContain('the Workers build of 3.4.9');
     expect(code).toContain('the Workers build of 4.3.0');
     expect(code).not.toContain('the Node.js build');
+  });
+});
+
+describe('a driver whose earlier releases have their files elsewhere', () => {
+  it.each([
+    ['mariadb', 'lib/pool.js', 'scopedMariadbPool'],
+    ['nodemailer', 'lib/smtp-pool/index.js', 'scopedMailPool'],
+    ['undici', 'lib/client.js', 'fetchingUndiciClient'],
+    ['undici', 'lib/fetch/index.js', 'observedStream'],
+  ])('is served as the present one is: %s/%s', async (name, file, scoped) => {
+    const directory = `node_modules/${name}`;
+    const code = await bundled({
+      [`${directory}/package.json`]: JSON.stringify({ name }),
+      [`${directory}/${file}`]: 'module.exports = () => new ReadableStream({});\n',
+      // What undici's client is given of undici's own.
+      [`${directory}/lib/core/errors.js`]: 'exports.errors = true;\n',
+      [`${directory}/lib/core/request.js`]: 'exports.request = true;\n',
+      [`${directory}/lib/core/symbols.js`]: 'exports.symbols = true;\n',
+      'entry.js': `export { default } from '${name}/${file}';\n`,
+    });
+
+    expect(code).toContain(scoped);
   });
 });
 
