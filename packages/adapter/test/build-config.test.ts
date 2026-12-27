@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BuildConfig, renderInOneProcessForStorage } from '../src/build-config.ts';
 
-/** What Next.js is left to render with, where a config with this count was handed over. */
-function processes(cpus: number | undefined): number | undefined {
+/** What a version of Next.js is left to render with, where it handed a config with this count over. */
+function processes(cpus: number | undefined, nextVersion = '16.5.3'): number | undefined {
   const config = { experimental: { cpus } } as BuildConfig;
-  renderInOneProcessForStorage(config);
+  renderInOneProcessForStorage(config, nextVersion);
   return config.experimental.cpus;
 }
 
@@ -27,23 +27,27 @@ describe('the processes a build with local storage renders in', () => {
   });
 
   it.each([
-    ['from 16.5.0 on, the CPUs it may use', 3],
-    ['before that, those of the machine', 15],
-    ['nothing', undefined],
-  ])('is one, where Next.js counted %s', (_counted, cpus) => {
-    expect(processes(cpus)).toBe(1);
+    ['the CPUs it may use', '16.5.3', 3],
+    ['the CPUs of the machine', '16.4.5', 15],
+    ['the ones or the others', '16.5.0-canary.7', 3],
+    ['the ones or the others', '16.5.0-canary.7', 15],
+    ['nothing', '16.5.3', undefined],
+  ])('is one, where Next.js counts %s (%s, %s)', (_counted, version, cpus) => {
+    expect(processes(cpus, version)).toBe(1);
   });
 
   it('is one where one is what Next.js counted too, and would go by the free memory instead', () => {
     vi.spyOn(os, 'availableParallelism').mockReturnValue(2);
     const config = { experimental: { cpus: 1, memoryBasedWorkersCount: true } } as BuildConfig;
-    renderInOneProcessForStorage(config);
+    renderInOneProcessForStorage(config, '16.5.3');
 
     expect(config.experimental).toStrictEqual({ cpus: 1, memoryBasedWorkersCount: false });
   });
 
-  it('is as many as the project chose', () => {
+  it('is as many as the project chose, be it what another version would have counted', () => {
     expect(processes(2)).toBe(2);
+    expect(processes(15)).toBe(15);
+    expect(processes(3, '16.4.5')).toBe(3);
   });
 
   it('is judged by the count CircleCI declares, as Next.js takes it', () => {

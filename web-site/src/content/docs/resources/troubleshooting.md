@@ -285,7 +285,7 @@ The same message names `kv`, `blob`, `durableObject` or `ai` for the other kinds
 
 **Fix.** Run the project's `dev` and `build` scripts, which run `upwind`. For tests, give the code under test its storage another way, such as an injected client. For `upwind build`, also check that `@stayingupwind/sdk` is installed in the project: a build publishes storage only when the SDK can be resolved from the project.
 
-**In a container or a CI job that may use only some of its machine's CPUs**, a build can fail like this although storage did start. From Next.js 16.5 on, such a build renders its pages in several processes, which it says as `Generating static pages using 2 workers`, and only one of them can have the storage. Set `experimental: { cpus: 1 }` in `next.config`. The next release does so itself :badge[Next release]{tone="next"}.
+**In a container or a CI job that may use only some of its machine's CPUs**, a build can fail like this although storage did start. From Next.js 16.5 on, such a build renders its pages in several processes, which it says as `Generating static pages using 2 workers`, and only one of them can have the storage. Set `experimental: { cpus: 1, memoryBasedWorkersCount: false }` in `next.config`. The next release does so itself :badge[Next release]{tone="next"}.
 
 ### No storage of that kind, or more than one
 
