@@ -28,15 +28,7 @@ Upwind takes the output of the `next build` you already run, through Next.js's o
 
 ## Why Upwind
 
-**It behaves as Next.js does.** Next.js has its own tests for a deployment, and Upwind fails none of them. The same tests and the same apps, with each tool:
-
-|                                        | Upwind     | OpenNext | vinext |
-| -------------------------------------- | ---------- | -------- | ------ |
-| Next.js's own deployment tests, failed | **0**      | 1,109    | 1,147  |
-| Cache Components checks, passed        | **4 of 4** | 3 of 4   | 3 of 4 |
-| Clean build of the same small app      | **2.9 s**  | 9.1 s    | 4.4 s  |
-
-<sub>Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2 and vinext 1.4.9, on 2026-12-25 and 2026-12-26. [How each was measured](https://upwind.surf/docs/resources/comparison)</sub>
+We run Next.js’s deployment tests nightly on local workerd and Node.js. [See what the results measure](https://upwind.surf/docs/resources/comparison#nextjss-own-tests).
 
 - **It is your own `next build`.** Next.js hands the adapter what it built, through an interface it made for that. `upwind dev` runs your project's own Next.js dev server, and nothing in your pages imports Upwind.
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends a page's prerendered shell from storage at once, and a Function streams the rest. `"use cache"` holds, and `revalidateTag` replaces it. [Run the example](https://upwind.surf/docs/deploy/cache-components)

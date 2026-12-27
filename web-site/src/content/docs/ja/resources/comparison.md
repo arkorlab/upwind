@@ -4,15 +4,7 @@ description: Next.js を Cloudflare Workers で動かす 3 つの方法を、Nex
 sidebar: OpenNext・vinext との比較
 ---
 
-3 つはいずれも、Next.js アプリを Cloudflare Workers で動かします。**Next.js に最も忠実なのは Upwind です。** Next.js 自身のデプロイ用テストで 1 件も失敗せず、Cache Components の 4 つの確認すべてに合格した唯一のツールで、ビルドも最短です。
-
-|                                                                 | Upwind          | OpenNext 1.21.2 | vinext 1.4.9 |
-| --------------------------------------------------------------- | --------------- | --------------- | ------------ |
-| [Next.js 自身のデプロイ用テスト](#nextjss-own-tests)の失敗      | **0 件**        | 1,109 件        | 1,147 件     |
-| [Cache Components](#cache-components) の確認に合格              | **4 つ中 4 つ** | 4 つ中 3 つ     | 4 つ中 3 つ  |
-| 同じ小さなアプリの[クリーンビルド](#build-time-and-upload-size) | **2.9 秒**      | 9.1 秒          | 4.4 秒       |
-
-この違いは、何がビルドを行うかから生まれます。
+3 製品をローカルの workerd で検証しました。実行方法が異なるため、結果を読む際には[テストの判定](#nextjss-own-tests)、[キャッシュの観測条件](#cache-components)、[ビルドの計測範囲](#build-time-and-upload-size)をご確認ください。
 
 - **Upwind** はアプリ自身の `next build` を実行し、その出力を Next.js の Adapter API から受け取ります。
 - **OpenNext** はアプリ自身の `next build` を実行し、その後で standalone 出力を Workers 用に変換します。
@@ -24,8 +16,6 @@ Upwind は私たちが開発しています。ほかのプロジェクトにつ�
 
 | 状況                                                                                          | 最初の候補                                                                                                  |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| アプリを Workers でも Next.js と同じように動かしたい                                          | Upwind。[Next.js 自身のテストで失敗 0 件](#nextjss-own-tests)                                               |
-| Cache Components を使っている、または使う予定がある                                           | Upwind。[すべての確認に合格したのは Upwind だけです](#cache-components)                                     |
 | Vercel を使っていて、費用を抑えたい、または拠点の多い Cloudflare のネットワークから配信したい | Upwind。[移行で得られること](#from-vercel-to-cloudflare)                                                    |
 | 1 つのアプリを、Workers でも自前の Node.js サーバーでも動かしたい                             | Upwind。[Node.js 向けのターゲット](/docs/deploy/node)                                                       |
 | Next.js 15 を使っていて、まだアップグレードできない                                           | [OpenNext](https://opennext.js.org/cloudflare)                                                              |
@@ -62,44 +52,46 @@ Upwind を使うと、Vercel で動いている Next.js アプリを、アプリ
 
 ### Next.js 自身のテスト
 
-**Upwind の失敗は 0 件でした。** Next.js には、デプロイしたアプリのビルドと動作が正しいかを細部まで調べるテストスイートがあります。2026-12-25 と 2026-12-26 に、Next.js 16.5.3 のスイートを 3 つすべてで実行しました。テストファイルは 1,288 個で、Next.js 自身がデプロイ環境ではスキップするものを除くと 4,905 ケースです。
+2026-12-25〜26 に Next.js 16.5.3 のデプロイ用テストを Node.js 24 とローカルの workerd で実行しました。1,288 ファイルで、pending を除く同じ 4,905 ケースを登録しました。以下は当時の Jest の記録です。
 
-| ケースの結果       | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
-| ------------------ | ------------ | --------------- | ------------ |
-| 成功               | 4,786        | 3,715           | 3,674        |
-| 失敗               | 0            | 1,109           | 1,147 ¹      |
-| どちらにも数えない | 119          | 81              | 84           |
+| Jest    | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
+| ------- | -----------: | --------------: | -----------: |
+| passed  |        4,776 |           3,713 |        3,670 |
+| failed  |          129 |           1,192 |        1,235 |
+| pending |        6,161 |           6,161 |        6,161 |
 
-- ¹ このうち 1 件は私たちの設定が原因で、修正後は成功しています。
+[Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983) · [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) · [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)
 
-Upwind ではこのスイートを毎晩実行し、見つかった問題を修正しています。ほかの 2 つの失敗には、Cache Components とプリフェッチに関するものが多くあります。OpenNext では、[まだ対応していない](https://opennext.js.org/cloudflare/get-started) Edge ランタイムに関するものもあります。ツールがビルドまたは配信できなかったアプリでは、そのアプリの全ケースが失敗に含まれます。該当するテストファイルは OpenNext で 108 個、vinext で 38 個です。
+失敗数から製品の不具合数は分かりません。ビルド中断、Vercel 固有の検査、テスト本体が成功すると失敗扱いになる期待失敗を含みます。合格数にも空のテストが含まれます。以前の「失敗 0 件」は判定に誤りがあったため撤回しました。たとえば `/_error` の 404 を確認するテストで、期待を満たした OpenNext と vinext を失敗、満たさなかった Upwind を成功としていました。
 
-**実行方法。** 3 つとも私たちが設定し、Node.js 24 と workerd を使って、各ツールのローカルの実行環境でアプリを配信しました。「どちらにも数えない」は、Vercel のインフラを必要とするケースや、環境またはテスト自体が原因で成功しないケースです。[理由を付けた一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)を公開しています。「成功」には、Next.js がデプロイ環境では失敗すると見込んでいて、実際には通ったケースを含みます（Upwind 10 件、OpenNext 6 件、vinext 7 件）。実行結果は [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043)、[vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096) のすべてを公開しています。[実行に使ったツール](https://github.com/arkorlab/upwind/tree/main/tools/deploy-tests#to-compare-with)はリポジトリーにあります。
+Upwind はこのスイートを使って継続的に開発しています。3 製品の設定は当方が用意しました。OpenNext の型検査と静的ファイルの設定、vinext のプレビュー環境変数を修正した[対象実行](https://github.com/arkorlab/upwind/actions/runs/52055572662)（[vinext](https://github.com/arkorlab/upwind/actions/runs/51758237948)）は上表に合算していません。
 
 ### Cache Components
 
-**4 項目すべてに合格したのは、3 つのうち Upwind だけでした。** 2026-12-26 に、Cache Components を使う小さなアプリをビルドし、ローカルで配信した結果です。
+2026-12-26 の小規模なアプリで観測した結果です。Cache Components 全体の互換性までは分かりません。
 
-| 確認項目                         | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
-| -------------------------------- | ------------ | --------------- | ------------ |
-| 静的シェルが先に届く             | 合格         | 合格 ²          | 不合格 ³     |
-| 動的な内容がストリーミングされる | 合格         | 合格 ²          | 合格         |
-| `"use cache"` が保持される       | 合格         | 合格 ²          | 合格         |
-| タグによる再検証                 | 合格         | 不合格          | 合格         |
+| 確認項目                         | Upwind 0.9.0 | OpenNext 1.21.2       | vinext 1.4.9 |
+| -------------------------------- | ------------ | --------------------- | ------------ |
+| 静的シェルが先に届く             | 合格         | 合格 ²                | 合格 ³       |
+| 動的な内容がストリーミングされる | 合格         | 合格 ²                | 合格         |
+| `"use cache"` が保持される       | 合格         | 合格 ²                | 合格         |
+| タグ再検証後に更新を観測         | はい         | 20 秒以内に観測できず | はい         |
 
 - ² `next.config` に `experimental.maxPostponedStateSize: '25mb'` を設定した結果です。設定しないと 4 項目すべてが不合格でした。
-- ³ vinext はシェルをビルド時ではなくリクエスト時にレンダリングします。
+- ³ vinext での到着時刻はシェルが 12 ms、動的部分が 409 ms と 1,610 ms でした。キャッシュ値の生成時刻だけでは HTML の生成時刻は分かりません。
+
+元の検査は途中で読み取りを終了しました。20 秒はこの検査の観測期間です。
 
 ### ビルド時間とアップロードサイズ
 
-**Upwind のビルドは、OpenNext の 3 分の 1、vinext の 3 分の 2 の時間で終わりました。** 2026-12-26 に 1 台の Linux マシンで、Cache Components を使わない小さなアプリをビルドした、5 回の中央値です。このアプリでは 3 つともすべての確認に合格しました。
+Linux 上の小規模アプリで各 5 回計測した旧手順の中央値です。Upwind はプレビュー用ビルドで、OpenNext のみ Wrangler の dry-run を加えています。デプロイ完了までの所要時間は比較できません。
 
 | ツール                         | クリーンビルド | 1 ファイル変更後 | メモリーのピーク | アップロードする Worker のモジュール |
 | ------------------------------ | -------------- | ---------------- | ---------------- | ------------------------------------ |
 | `next build`（アダプターなし） | 2.0 秒         | 0.7 秒           | 574 MiB          | なし                                 |
-| Upwind 0.9.0                   | 2.9 秒         | 1.7 秒           | 861 MiB          | 5.66 MiB                             |
-| vinext 1.4.9                   | 4.4 秒         | 3.1 秒           | 1,069 MiB        | 3.28 MiB                             |
-| OpenNext 1.21.2 ⁴              | 9.1 秒         | 7.7 秒           | 1,253 MiB        | 6.28 MiB（minify すると 4.30 MiB）   |
+| Upwind 0.9.0                   | 2.872 秒       | 1.7 秒           | 861 MiB          | 5.66 MiB                             |
+| vinext 1.4.9                   | 4.355 秒       | 3.1 秒           | 1,069 MiB        | 3.28 MiB                             |
+| OpenNext 1.21.2 ⁴              | 9.048 秒       | 7.7 秒           | 1,253 MiB        | 6.28 MiB（minify 後 4.30 MiB）       |
 
 - ⁴ Worker を作る Wrangler の工程（1.2 秒）を含みます。
 

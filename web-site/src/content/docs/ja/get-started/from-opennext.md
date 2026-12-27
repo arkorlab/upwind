@@ -6,8 +6,7 @@ sidebar: OpenNext から移行
 
 OpenNext のデプロイを動かしたまま、ブランチで Upwind に移行できます。アプリ自身の `next build` を使う点は同じで、変わるのはその先です。OpenNext は出力を後から変換しますが、Upwind は Next.js から直接受け取ります。
 
-- **Next.js のとおりに動きます。** Upwind は Next.js 自身のデプロイ用テストで 1 件も失敗しません。OpenNext 1.21.2 の失敗は [1,109 件](/docs/resources/comparison#nextjss-own-tests)で、Cache Components とプリフェッチに関するものが多くあります。
-- **ビルドは 3 分の 1 の時間で終わります。** 同じアプリのクリーンビルドは、[OpenNext の 9.1 秒に対して 2.9 秒](/docs/resources/comparison#build-time-and-upload-size)でした。
+- Next.js のデプロイテストをローカルの workerd と Node.js で毎晩実行しています。[検証範囲と結果](/docs/resources/comparison#nextjss-own-tests)をご覧ください。
 - **新しいデプロイは、確認に通ってから切り替わります。** `upwind rollback` で以前のデプロイに戻せます。
 
 変更が必要な箇所は `upwind migrate` が見つけ、`getCloudflareContext()` の呼び出しは SDK に置き換えます。引き継ぎたいデータは自分でコピーします。

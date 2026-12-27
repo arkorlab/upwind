@@ -4,15 +4,7 @@ description: Three ways to run Next.js on Cloudflare Workers, with the results o
 sidebar: Compared with OpenNext and vinext
 ---
 
-All three run a Next.js app on Cloudflare Workers. **Upwind stays closest to Next.js:** it fails none of Next.js's own deployment tests, it is the only one that passes all four of our Cache Components checks, and its build is the shortest.
-
-|                                                                  | Upwind     | OpenNext 1.21.2 | vinext 1.4.9 |
-| ---------------------------------------------------------------- | ---------- | --------------- | ------------ |
-| [Next.js's own deployment tests](#nextjss-own-tests), failed     | **0**      | 1,109           | 1,147        |
-| [Cache Components](#cache-components), checks passed             | **4 of 4** | 3 of 4          | 3 of 4       |
-| [Clean build](#build-time-and-upload-size) of the same small app | **2.9 s**  | 9.1 s           | 4.4 s        |
-
-The difference comes from what does the building:
+We tested three ways to run Next.js on Workers using local workerd. Read the [test verdicts](#nextjss-own-tests), [cache observations](#cache-components) and [build boundaries](#build-time-and-upload-size) in light of how each tool works.
 
 - **Upwind** runs your own `next build`, and Next.js hands it the output through its Adapter API.
 - **OpenNext** runs your own `next build`, and then converts the standalone output for Workers.
@@ -24,8 +16,6 @@ Upwind is ours. Facts about the other projects come from their own packages and 
 
 | Your situation                                                                       | Start with                                                                                                         |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| You want your app to do on Workers what it does with Next.js                         | Upwind. [No failure in Next.js's own tests](#nextjss-own-tests)                                                    |
-| You use Cache Components, or are about to                                            | Upwind. [The only one that passes every check](#cache-components)                                                  |
 | You are on Vercel, and want to pay less or to serve from Cloudflare's larger network | Upwind. [What you gain](#from-vercel-to-cloudflare)                                                                |
 | You want one app for Workers and for a Node.js server of your own                    | Upwind. [The Node.js target](/docs/deploy/node)                                                                    |
 | You are on Next.js 15 and cannot upgrade yet                                         | [OpenNext](https://opennext.js.org/cloudflare)                                                                     |
@@ -62,44 +52,46 @@ Upwind takes the Next.js app you run on Vercel to Cloudflare Workers, with your 
 
 ### Next.js's own tests
 
-**Upwind failed none of them.** Next.js keeps a suite that checks in detail whether an app builds and behaves in a deployment as it should. On 2026-12-25 and 2026-12-26 we ran the one of Next.js 16.5.3 against all three: 1,288 test files, and 4,905 cases after those that Next.js itself skips for deployments.
+On December 25–26, 2026 we ran the Next.js 16.5.3 deployment suite on Node.js 24 and local workerd. All three registered the same 4,905 non-pending cases across 1,288 files. These are the historical Jest results.
 
-| Result of a case      | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
-| --------------------- | ------------ | --------------- | ------------ |
-| Passed                | 4,786        | 3,715           | 3,674        |
-| Failed                | 0            | 1,109           | 1,147 ¹      |
-| Not counted as either | 119          | 81              | 84           |
+| Jest    | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
+| ------- | -----------: | --------------: | -----------: |
+| passed  |        4,776 |           3,713 |        3,670 |
+| failed  |          129 |           1,192 |        1,235 |
+| pending |        6,161 |           6,161 |        6,161 |
 
-- ¹ One of these came from our setup, and passes now that we have corrected it.
+[Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983) · [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) · [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)
 
-We run the suite against Upwind every night, and fix what it finds. Many failures of the other two are in Cache Components and prefetching and, for OpenNext, in the Edge runtime, which it [does not support yet](https://opennext.js.org/cloudflare/get-started). They include every case of an app that the tool could not build or serve: 108 test files with OpenNext, and 38 with vinext.
+A failed result can reflect a blocked build, a Vercel-specific check or an expected failure whose body succeeded. Passes include empty callbacks. We withdrew our zero-failure claim after finding a scoring error. For example, OpenNext and vinext satisfied the 404 assertion for `/_error`, but we marked both as failures and gave Upwind credit when its test body failed.
 
-**How we ran it.** We set up all three ourselves, and each tool's own local runtime served the apps, on Node.js 24 and workerd. "Not counted" are cases that need Vercel's infrastructure, or that the environment or the test itself prevents: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). "Passed" includes the cases that Next.js expects to fail when deployed and that passed all the same: 10 for Upwind, 6 for OpenNext and 7 for vinext. The runs are public: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983), [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) and [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096). [The tool that ran them](https://github.com/arkorlab/upwind/tree/main/tools/deploy-tests#to-compare-with) is in our repository.
+We develop Upwind against this suite and configured all three tools ourselves. Separate checks after correcting [OpenNext type checking and asset routing](https://github.com/arkorlab/upwind/actions/runs/52055572662) and [vinext preview variables](https://github.com/arkorlab/upwind/actions/runs/51758237948) are outside these historical totals.
 
 ### Cache Components
 
-**Upwind is the only one of the three that passed all four checks.** We built a small app with Cache Components on 2026-12-26, and served it locally:
+These observations cover one small app on December 26, 2026. They establish no general compatibility guarantee.
 
-| Check                      | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
-| -------------------------- | ------------ | --------------- | ------------ |
-| Static shell arrives first | pass         | pass ²          | fail ³       |
-| Dynamic content streams    | pass         | pass ²          | pass         |
-| `"use cache"` holds        | pass         | pass ²          | pass         |
-| Revalidation by tag        | pass         | fail            | pass         |
+| Check                                  | Upwind 0.9.0 | OpenNext 1.21.2    | vinext 1.4.9 |
+| -------------------------------------- | ------------ | ------------------ | ------------ |
+| Shell arrives before dynamic content   | pass         | pass ²             | pass ³       |
+| Dynamic content streams                | pass         | pass ²             | pass         |
+| `"use cache"` holds                    | pass         | pass ²             | pass         |
+| Change observed after tag revalidation | yes          | unseen within 20 s | yes          |
 
 - ² With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. Without it, all four checks failed.
-- ³ vinext renders the shell on request, not in the build.
+- ³ On vinext the shell arrived at 12 ms and the dynamic parts at 409 and 1,610 ms. A cached value’s timestamp cannot establish when HTML was generated.
+
+The original probe stopped reading responses early. The 20 seconds were an observation window chosen for this probe.
 
 ### Build time and upload size
 
-**Upwind built in a third of OpenNext's time, and two thirds of vinext's.** These are builds of a small app without Cache Components, the median of five on one Linux machine, on 2026-12-26. All three passed every check on that app.
+Historical medians of five runs on a small Linux fixture. Upwind produced a preview build. Only OpenNext included a Wrangler dry run. These timings cannot establish which deploys fastest.
 
 | Tool                          | Clean build | After one file changed | Peak memory | Worker modules to upload    |
 | ----------------------------- | ----------- | ---------------------- | ----------- | --------------------------- |
 | `next build`, with no adapter | 2.0 s       | 0.7 s                  | 574 MiB     | none                        |
-| Upwind 0.9.0                  | 2.9 s       | 1.7 s                  | 861 MiB     | 5.66 MiB                    |
-| vinext 1.4.9                  | 4.4 s       | 3.1 s                  | 1,069 MiB   | 3.28 MiB                    |
-| OpenNext 1.21.2 ⁴             | 9.1 s       | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
+| Upwind 0.9.0                  | 2.872 s     | 1.7 s                  | 861 MiB     | 5.66 MiB                    |
+| vinext 1.4.9                  | 4.355 s     | 3.1 s                  | 1,069 MiB   | 3.28 MiB                    |
+| OpenNext 1.21.2 ⁴             | 9.048 s     | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
 
 - ⁴ Including the Wrangler step that makes its Worker, 1.2 s.
 

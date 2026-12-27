@@ -1,6 +1,6 @@
 ---
 title: Next.js support
-description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and fails none of Next.js's own deployment tests. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
+description: Supported Next.js versions, features, limitations and how to interpret deployment tests.
 sidebar: Next.js support
 ---
 
@@ -52,14 +52,9 @@ You do not import anything from Upwind for any of these. Your code stays Next.js
 
 ## Held to Next.js's own tests
 
-Next.js has a test suite for deployments, which checks in detail that an app behaves as it does on Vercel. We run all of it against Upwind every night, on both of its targets. **Upwind fails none of it:**
+We run Next.js’s deployment tests nightly on local workerd and Node.js. [See what the results measure](/docs/resources/comparison#nextjss-own-tests).
 
-| Served by                                                              | Passed | Failed | Not counted |
-| ---------------------------------------------------------------------- | ------ | ------ | ----------- |
-| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,786  | 0      | 119         |
-| Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,803  | 0      | 102         |
-
-These are the results of Upwind 0.9.0 with Next.js 16.5.3, on 2026-12-26: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
+Run logs for 0.9.0 — [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) · [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688)
 
 ## Which Next.js
 

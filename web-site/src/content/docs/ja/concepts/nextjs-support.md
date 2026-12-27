@@ -1,6 +1,6 @@
 ---
 title: Next.js の対応状況
-description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストで 1 件も失敗しません。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
+description: Next.js の対応バージョン、機能、制約、デプロイテストの読み方。
 sidebar: Next.js の対応状況
 ---
 
@@ -52,14 +52,9 @@ sidebar: Next.js の対応状況
 
 ## Next.js 自身のテストで確かめています
 
-Next.js には、デプロイしたアプリが Vercel 上と同じように動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲットの両方で毎晩実行しています。**Upwind は 1 件も失敗しません。**
+Next.js のデプロイテストをローカルの workerd と Node.js で毎晩実行しています。[検証範囲と結果](/docs/resources/comparison#nextjss-own-tests)をご覧ください。
 
-| 配信方法                                                              | 合格  | 失敗 | 集計の対象外 |
-| --------------------------------------------------------------------- | ----- | ---- | ------------ |
-| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,786 | 0    | 119          |
-| Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,803 | 0    | 102          |
-
-Upwind 0.9.0 と Next.js 16.5.3 を組み合わせた、2026-12-26 の結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
+0.9.0 の実行記録 — [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) · [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688)
 
 ## 対応する Next.js のバージョン
 

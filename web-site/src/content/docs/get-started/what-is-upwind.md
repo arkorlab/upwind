@@ -8,7 +8,7 @@ Upwind runs the Next.js app you already have on Cloudflare Workers, or on a Node
 
 ## Why Upwind
 
-- **It behaves as Next.js does.** Upwind fails none of Next.js's own deployment tests: all 4,786 cases it is judged on pass, on Next.js 16.5.3. In the same suite OpenNext fails 1,109 and vinext 1,147. We run it every night. [The results](/docs/resources/comparison#nextjss-own-tests)
+- We run Next.js’s deployment tests nightly on local workerd and Node.js. [See what the results measure](/docs/resources/comparison#nextjss-own-tests).
 - **It is your own `next build`.** No fork, no wrapper API and no reimplementation. Next.js hands the adapter what it built, through an interface it made for that, and `upwind dev` runs your project's own Next.js dev server.
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends a page's prerendered shell from storage at once, and a Function streams the rest. `"use cache"` holds, and `revalidateTag` replaces it. [Try the example](/docs/deploy/cache-components)
 - **It costs less than Vercel Pro, on a larger network.** Cloudflare's Workers Paid starts at $5 a month for the whole account and does not charge for data transfer. Vercel Pro starts at $20, and each additional paid seat is $20 more. Cloudflare's network is in more than 330 cities, Vercel's CDN in 94. [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare)

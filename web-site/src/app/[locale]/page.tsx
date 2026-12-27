@@ -206,9 +206,7 @@ function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
                   </Link>
                 </th>
                 {row.figures.map((figure, index) => (
-                  <td key={PROOF_TOOLS[index]}>
-                    {row.id === 'build' ? proof.seconds.replace('{n}', figure) : figure}
-                  </td>
+                  <td key={PROOF_TOOLS[index]}>{figure}</td>
                 ))}
               </tr>
             ))}

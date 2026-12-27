@@ -14,8 +14,8 @@ Upwind is the open-source Next.js adapter. It takes what your own `next build` w
 ## Why Upwind
 
 ::::cards
-:::card{title="Fails none of Next.js’s own tests" href="/docs/resources/comparison#nextjss-own-tests"}
-All 4,786 deployment test cases it is judged on pass. In the same suite, OpenNext fails 1,109 and vinext 1,147.
+:::card{title="Reading the deployment tests" href="/docs/resources/comparison#nextjss-own-tests"}
+The results include blocked builds and checks that depend on a specific hosting environment.
 :::
 
 :::card{title="Your own Next.js, unchanged" href="/docs/get-started/what-is-upwind"}

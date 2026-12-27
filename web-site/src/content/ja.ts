@@ -44,7 +44,7 @@ export const ja = {
       '`next build`、Cache Components、ストリーミングはそのまま使えます。',
     ],
     builtOn: 'Next.js公式のAdapter APIで動きます。',
-    badge: 'Next.js自身のデプロイテストに、1件も失敗していません',
+    badge: 'Next.js のテストを毎晩実行',
   },
   why: {
     title: 'なぜ Upwind か',
@@ -73,15 +73,14 @@ export const ja = {
     fromOpennext: 'OpenNext から移行する',
   },
   proof: {
-    title: 'Next.jsのとおりに動きます。',
-    body: 'Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind はそのうち 4,786\u00a0件に合格し、1\u00a0件も失敗しません。',
-    measure: '測ったもの',
+    title: 'デプロイテストの記録',
+    body: 'ローカルの workerd での過去の Jest 集計です。合格には空のテストが、失敗にはビルド中断や設定ミス、テスト本体が成功した期待失敗が含まれます。',
+    measure: 'Jest の判定',
     rows: {
-      tests: 'Next.js 自身のテスト（失敗）',
-      cache: 'Cache Components の確認（合格）',
-      build: '同じアプリのビルド時間',
+      passed: '合格',
+      failed: '失敗',
+      pending: '保留',
     },
-    seconds: '{n} 秒',
     report: '測り方と結果を見る',
     daily: {
       title: '毎晩テストしています。',

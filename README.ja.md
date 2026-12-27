@@ -28,15 +28,7 @@
 
 ## Upwind を選ぶ理由
 
-**Next.js のとおりに動きます。** Next.js には、デプロイ先での動作を確かめる自身のテストがあります。Upwind は 1 件も失敗しません。3 つのツールを、同じテストと同じアプリで比べました。
-
-|                                    | Upwind          | OpenNext    | vinext      |
-| ---------------------------------- | --------------- | ----------- | ----------- |
-| Next.js 自身のデプロイテストの失敗 | **0 件**        | 1,109 件    | 1,147 件    |
-| Cache Components の確認に合格      | **4 つ中 4 つ** | 4 つ中 3 つ | 4 つ中 3 つ |
-| 同じ小さなアプリのクリーンビルド   | **2.9 秒**      | 9.1 秒      | 4.4 秒      |
-
-<sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9（2026-12-25、2026-12-26）。[測り方と結果](https://upwind.surf/ja/docs/resources/comparison)</sub>
+Next.js のデプロイテストをローカルの workerd と Node.js で毎晩実行しています。[検証範囲と結果](https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests)をご覧ください。
 
 - **ビルドするのは、いつもの `next build` です。** Next.js が、そのために用意したインターフェースを通じて、ビルド結果をアダプターに渡します。`upwind dev` で動くのも、プロジェクトの Next.js の開発サーバーです。ページのコードは Upwind を読み込みません。
 - **Cache Components と Partial Prerendering が Workers で動きます。** エッジがプリレンダリング済みのシェルをストレージからすぐに送り、残りを Function がストリーミングします。`"use cache"` の内容は保持され、`revalidateTag` で新しくなります。[サンプルを試す](https://upwind.surf/ja/docs/deploy/cache-components)
