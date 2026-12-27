@@ -1001,8 +1001,9 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
 A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
-it, and until Sequelize has the connection it asks for: it learns a server's version first, on a
-connection that is in no pool, and keeps the answer for every request.
+it; until MongoDB's client has done what it was asked, in a session of the application's as well; and
+until Sequelize has the connection it asks for: it learns a server's version first, on a connection
+that is in no pool, and keeps the answer for every request.
 
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2` and `nodemailer` out of the server chunks as it
 does `postgres`; the rest are on Next.js's own list. Two more things are changed as they are loaded:

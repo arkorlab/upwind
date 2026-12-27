@@ -6,7 +6,7 @@ import { lastingAnswer } from './postgres-answers.ts';
 export { scopedIoredis } from './ioredis-clients.ts';
 export { lastingMailer, scopedMailPool } from './mail-pools.ts';
 export { scopedMariadbPool } from './mariadb-pools.ts';
-export { bulkTopology, scopedMongoClient } from './mongo-clients.ts';
+export { bulkTopology, lastingOperation, scopedMongoClient } from './mongo-clients.ts';
 export { scopedMysqlPool } from './mysql-pools.ts';
 export { scopedRedis } from './redis-clients.ts';
 export { observedStream } from './observed-streams.ts';

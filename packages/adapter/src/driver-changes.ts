@@ -75,6 +75,10 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ],
   ['mongodb/lib/mongo_client.js', serving('exports.MongoClient', 'scopedMongoClient')],
   [
+    'mongodb/lib/operations/execute_operation.js',
+    serving('exports.executeOperation', 'lastingOperation'),
+  ],
+  [
     // `mysql2` reads rows with code it makes from strings, unless told not to, and Workers refuse
     // that: "Code generation from strings disallowed for this context".
     'mysql2/lib/connection_config.js',
@@ -110,6 +114,7 @@ const PRISMA_CLIENT =
 export const CHANGED_FILES = [
   /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
+  /[\\/]operations[\\/]execute_operation\.js$/u,
   /[\\/]abstract[\\/]connection-manager\.js$/u,
   /[\\/]lib[\\/](?:core[\\/]connect|(?:dispatcher[\\/])?client|(?:web[\\/])?fetch[\\/]index)\.js$/u,
   PRISMA_CLIENT,
