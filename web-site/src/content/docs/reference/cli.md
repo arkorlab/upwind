@@ -58,7 +58,7 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, every command but `telemetry` stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
+On a Node.js older than 24.10, every command but `telemetry` stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`. :badge[Next release]{tone="next"} `upwind build` [on Vercel](#on-vercel) runs on the older one too. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
 
 **The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
@@ -363,7 +363,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - files of the project are newer than the build (`the build is older than N files of the project (…)`);
 - a Function was built without the runtime cache's host, so every cache read is a miss;
 - `deploy.storage` names storage: the preview binds stores of its own, empty as it starts and gone when it stops;
-- `deploy.bindings` names resources: they are bound only once deployed, and the preview puts nothing in their place;
+- `deploy.bindings` names resources: they are bound only once deployed, and the preview puts nothing in their place. :badge[Next release]{tone="next"} In place of a KV namespace, an R2 bucket or a D1 database it binds an empty one, and says so;
 - the build declares cron jobs and `--crons` was not given;
 - `--crons` was given and there are no jobs;
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;

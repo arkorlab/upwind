@@ -200,6 +200,72 @@ export function paintDust(
   }
 }
 
+/**
+ * A dune of exactly `count` grains, one for each thing that was counted.
+ *
+ * It is one ridge of the ripples: a hard crest, and sand that thins out below it. No two grains touch,
+ * so each can be told from the next.
+ */
+export function paintDune(
+  { data, width }: Pixels,
+  {
+    colour,
+    grain,
+    count,
+    left,
+    right,
+    top,
+    foot,
+    seed = 7,
+  }: {
+    readonly colour: Colour;
+    readonly grain: number;
+    readonly count: number;
+    /** The box the dune stands in, in pixels: its crest reaches `top`, and no grain lies below `foot`. */
+    readonly left: number;
+    readonly right: number;
+    readonly top: number;
+    readonly foot: number;
+    readonly seed?: number;
+  },
+): void {
+  const ink = pack(colour);
+  const random = randomFrom(seed);
+  const rise = foot - top;
+  // The windward side is the long one.
+  const crestAt = left + (right - left) * 0.76;
+  const tone = (x: number, y: number): number => {
+    const windward = x < crestAt;
+    const share = windward ? (x - left) / (crestAt - left) : (right - x) / (right - crestAt);
+    const below = y - (foot - rise * share ** (windward ? 1.5 : 1.2));
+    return below < 0
+      ? 0
+      : Math.exp(-below / (rise * 0.4)) * ease((foot - y) / (rise * 0.4)) * ease(share * 5);
+  };
+  const isFree = (x: number, y: number): boolean => {
+    for (let row = y - 1; row <= y + grain; row += 1) {
+      for (let column = x - 1; column <= x + grain; column += 1) {
+        if (data[row * width + column] === ink) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  let lying = 0;
+  for (let thrown = 0; lying < count; thrown += 1) {
+    if (thrown > count * 1000) {
+      throw new Error(`a dune of ${right - left} × ${rise} has no room for ${count} grains`);
+    }
+    const x = Math.floor(left + random() * (right - left - grain));
+    const y = Math.floor(top + random() * (rise - grain));
+    if (random() < tone(x, y) && isFree(x, y)) {
+      fillGrain(data, width, foot, x, y, grain, ink);
+      lying += 1;
+    }
+  }
+}
+
 /** A photograph of a print, as sand: `tone` is 0 for paper and 1 for ink. */
 export function paintPrint(
   { data, width, height: rows }: Pixels,

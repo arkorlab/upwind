@@ -486,13 +486,27 @@ the two checks described under "Which Next.js" below, and recorded per build in
 | `@opentelemetry/api`, `next/dist/compiled/@opentelemetry/api`                                                                                                              | each resolves to the app's own copy where it installed one, and to Next.js's where it did not (`vendoredOtelPlugin`); for Next.js's, the app's own is looked for from Next.js's package, whoever asks                                                                                                                                                                                                            | Next.js prefers the app's and falls back to its own inside a `try`, which a bundler cannot see: bundling both carried the API twice, and bundling only the app's left an external the Function cannot load. The page runtime's own require of Next.js's copy (16.4) keeps nothing of what it returns. The chunks below ask for Next.js's copy from the build's output, where a strict install that has the API only as Next.js's peer has none to find                                                                                                                                                                                                                                            |
 | the OpenTelemetry API in `.next/server/chunks/**`: the copies Next.js's tracer, compiled into the chunks, requires in its `try` and its `catch`                            | each becomes an external of `next/dist/compiled/@opentelemetry/api`, as Turbopack writes one, where a chunk's table installs it under its id alone and it carries the key the API keeps its state under (`otel-chunks.ts`)                                                                                                                                                                                       | Turbopack compiles the tracer into the chunks of every layer that reaches it and bundles both requires there: each layer held a copy of each beside the one Next.js's server is bundled with, seven of the API in the minimal fixture's app Function. The API keeps its state on a global, so one copy answers as the copies did                                                                                                                                                                                                                                                                                                                                                                  |
 | `next/dist/server/patch-error-inspect.js`                                                                                                                                  | its top-level `require` of `next/dist/compiled/source-map` becomes a read on first use (`lazy-source-map` patch)                                                                                                                                                                                                                                                                                                 | the library maps an error's frames through a source map, and the Function carries none of its maps, yet it was evaluated at every start. Every read of the library has to be of `SourceMapConsumer`, or the build fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| the `AsyncLocalStorage` banner                                                                                                                                             | `globalThis.AsyncLocalStorage ??= require('node:async_hooks').AsyncLocalStorage` is the first line of `app.cjs`, and of `edge.cjs`                                                                                                                                                                                                                                                                               | Next.js's storages read the global once, at module evaluation, and settle for a fake without it; a bundle without the banner fails every render                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| the `AsyncLocalStorage` banner                                                                                                                                             | `globalThis.AsyncLocalStorage ??= require('node:async_hooks').AsyncLocalStorage` runs before any module of `app.cjs`, and of `edge.cjs`                                                                                                                                                                                                                                                                          | Next.js's storages read the global once, at module evaluation, and settle for a fake without it; a bundle without the banner fails every render                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `path.resolve` of a relative path, and `path.relative` and `url.pathToFileURL`, which ask it                                                                               | starts from `process.cwd()`: each bundle begins by replacing the method on `node:path`, unless one before it has, and an ES module the Function links takes the names it imports of `node:path` from that object (`working-directory.ts`)                                                                                                                                                                        | workerd starts from `/`, and has the project's files at `/bundle`, where its own `process.cwd()` and `node:fs` start: `readFileSync(path.resolve('content/a.md'))` read a path the Function has nothing at                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `.next/server/edge/chunks/**`, the chunks of an entrypoint on the edge runtime                                                                                             | evaluated, in the order `assets` lists them, by the thunk in `edge.cjs` that the route's first request calls; the handler is then read from `globalThis._ENTRIES[entryKey]`                                                                                                                                                                                                                                      | the documented way to invoke one (Adapters, "Invoking Entrypoints"). Their chunk loader reads no file at run time (`loadChunkCached` throws), so evaluating the chunks is the whole of loading an entry; their Turbopack runtime's `import()`, `require.resolve` and kept loader are recorded and allowed                                                                                                                                                                                                                                                                                                                                                                                         |
 | Node built-ins                                                                                                                                                             | `node:*` and the bare names are left to the deployment runtime; a built-in outside the list in `dependencies.ts` fails the build, but for `process`, which is outside it and allowed in the linked ES modules alone (`LINKED_ESM_BUILTINS`; `linked-externals.ts`)                                                                                                                                               | under `nodejs_compat` every built-in import resolves (the unimplemented ones as stubs that throw when used), so the list is what is known to be reached only where it works. `process` is not on it because the app bundle is handed the global instead and never leaves the import to the runtime; the linked ES modules are bundled without that, and the deployment runtime answers their `import` of it, and the `require` of a CommonJS module bundled into one, with the same global (`test/linked-process-audit.test.ts`)                                                                                                                                                                  |
 | `*.json` under `.next/` and `.next/server/`, `BUILD_ID`, each route's `react-loadable-manifest.json` and `*_client-reference-manifest.js` (as `.json`)                     | shipped as text modules of the app Function under their `.next/...` names; the runtime mounts them at `/bundle/...`. The middleware Function carries none                                                                                                                                                                                                                                                        | excluded rather than listed (`*.nft.json` are the only files known to be of no use): a manifest Next.js reads without a fallback that a list left out fails every route. Only a route module reads one: the middleware module and its hook open none                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 The app module (`app.cjs`) is bundled by Rolldown, as one CommonJS module with the patches applied
 as each file is loaded — 5% smaller than esbuild made it from the same graph, and built sooner.
+What `next build` wrote for the server is compiled before that bundle, each file on its own and
+8 MiB of them at a time, by the same plugins and with the same options (`compiled-files.ts`).
+Rolldown holds the syntax tree of a whole bundle until it is written, and parses what it wrote once
+more to minify it: about eighty bytes of memory for each byte of code. An application's own code is
+most of a large Function, which had to be bundled whole before anything knew its size, to be split
+or refused for it: at 127 MiB that took the adapter 11 GiB, and takes it 1.7 GiB this way. Such a
+file is CommonJS, and shares with the rest of the Function only what it requires. So its text goes
+into `app.cjs` as a function, in a list at the head of the module, and the bundle after the list
+holds in its place a module that calls it, with a function for each module the file asks for:
+Next.js's and React's files and the packages are bundled once for them all, as they were. An ES
+module, a file Rolldown gives a helper to, one that begins with a hashbang and one that does not
+compile are left to the bundle. So are the middleware's Function and the edge bundle, whole.
+
 The runtime module (`index.mjs`) is Rolldown's as well, for the `workerd` and
 `worker` conditions, and so is the edge bundle (`edge.cjs`), where a build produced one. An import
 that Rolldown cannot resolve, in the runtime or in the cache host it bundles, fails the build: the
@@ -543,7 +557,7 @@ what it says of it.
 And the copies of the OpenTelemetry API that Turbopack bundled into the chunks, each layer's own
 beside Next.js's, which Next.js's tracer requires in its `try` and its `catch`, become externals of
 `next/dist/compiled/@opentelemetry/api`, and so the one copy Next.js's server is bundled with
-(`otel-chunks.ts`). Which modules those are is read off the tracer before anything is bundled: its
+(`otel-chunks.ts`). Which modules those are is read off the tracer before any is rewritten: its
 `try` and its `catch`, each the require of one module by its id, then the six members it takes of
 what it got. A module is rewritten where a chunk's table installs it under that id alone and it
 carries the key the API keeps its state under; a build whose tracer reads otherwise keeps its
@@ -579,7 +593,8 @@ own that the code does not guard; a guarded one fails in the Function into its o
 does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
 `protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
 fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
-upload. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
+upload, and names the five largest of its modules and of the files and packages its code was bundled
+from. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
 of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
 `<link>/core/deep` — because workerd also mounts every module of a Worker under `/bundle` as a file
 system, which cannot hold a file that is a directory too, and then answers every read there with an
@@ -907,28 +922,29 @@ at module scope, as both drivers document, and one isolate serves many requests,
 application would fail on its second request. A Function built for Cloudflare serves each request
 from a client of its own instead:
 
-- **`modifyConfig`** adds `postgres` to `serverExternalPackages` where the project neither lists
-  it already nor transpiles it (Next.js refuses a package listed both ways). `pg` is on Next.js's
-  own list. Each chunk then names the package to the runtime, as `pg` already is, and the Function
-  bundles what it names (`linked-externals.ts`). Turbopack links each copy it resolves under a name
-  of its own, a workspace package's copy included, so the bundler decides per copy, whatever the
-  project directory installs. webpack leaves a package out only where the project directory
-  resolves the same copy, and bundles any other copy into the chunks, where it is served as it
-  is.
+- **`modifyConfig`** adds `postgres` and `@neondatabase/serverless` to `serverExternalPackages`,
+  each where the project neither lists it already nor transpiles it (Next.js refuses a package
+  listed both ways). `pg` is on Next.js's own list. Each chunk then names the package to the
+  runtime, as `pg` already is, and the Function bundles what it names (`linked-externals.ts`).
+  Turbopack links each copy it resolves under a name of its own, a workspace package's copy
+  included, so the bundler decides per copy, whatever the project directory installs. webpack leaves
+  a package out only where the project directory resolves the same copy, and bundles any other copy
+  into the chunks, where it is served as it is.
 - **The Function's bundler** — the app bundle's and the linked modules' — resolves each driver's
   entry to a module of its own (`database-pools.ts`), whatever names it: `require`, `import()`, or
   Turbopack's `<name>-<hash>` link. It hands the application the driver from
   `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
-  request, and `pg` with a `Pool` that is.
-- **Only these two packages resolve through their `workerd` export:** postgres.js to the build it
+  request, and `pg` with a `Pool` that is. Neon's driver, which makes its `Pool` on the one of `pg`,
+  is handed over with a `Pool` served by the same class.
+- **Only two packages resolve through their `workerd` export:** postgres.js to the build it
   publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
   and whose default export is an empty module. Adding the condition for every package would change
   what everything else resolves to.
-- **postgres.js's Workers polyfills are its own but three** (`postgresPolyfills`): `process`, whose
-  `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`, …)
-  are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on, which
-  postgres.js then uses without it under `sslmode=prefer`, and which the build's own socket would
-  leave unread until the connection timed out.
+- **The Workers polyfills of postgres.js 3 are its own but three** (`postgresPolyfills`): `process`,
+  whose `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`,
+  …) are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on,
+  which postgres.js then uses without it under `sslmode=prefer`, and which the build's own socket
+  would leave unread until the connection timed out.
 
 What the runtime does with them is in `packages/runtime/src/database-pools.ts`: a client keeps the
 one the application made as a template, and a request is served by a client made from its options
@@ -937,26 +953,38 @@ the first time the request uses one, kept by the request's context
 request that made it, the template is used. A request's client is never ended: work `after()` runs
 may still be using it, and workerd closes what the request opened. A `pg` pool's options are copied
 when the application constructs it, as `pg` copies them, so a request's pool connects where the
-application's would even if the object it passed changes later. postgres.js shares the template's
-parsed options, so what an ORM changed on it holds, and the array types its first connection
-fetched are not fetched again, except in a request that calls `reserve()`: from then on, each
-connection that request opens, the reservation's and any ordinary one after it, fetches them
-again, one more round trip each. postgres.js hands a reservation a connection only once that
-connection has fetched them, and the connection opened for one can still be starting when another
-frees up and takes the reservation. A method read off the client is a function that asks for the
-request's client when it is called, since postgres.js makes its methods as closures over the client
-they belong to, and constructs what that client's is, so a class hung on it (`sql.PostgresError`)
-is still one to `new` and to extend.
+application's would even if the object it passed changes later. What a package on top puts on a pool
+it has made, as `@vercel/postgres` does with a `Client` of its own, a request's pool has as well.
+postgres.js 3 shares the template's parsed options, so what an ORM changed on it holds, and the
+array types its first connection fetched are not fetched again, except in a request that calls
+`reserve()`: from then on, each connection that request opens, the reservation's and any ordinary
+one after it, fetches them again, one more round trip each. postgres.js hands a reservation a
+connection only once that connection has fetched them, and the connection opened for one can still
+be starting when another frees up and takes the reservation. A method read off the client is a
+function that asks for the request's client when it is called, since postgres.js makes its methods
+as closures over the client they belong to, and constructs what that client's is, so a class hung on
+it (`sql.PostgresError`) is still one to `new` and to extend.
 
-Only postgres.js 3.x is served so. 4.x keeps what it learns of the database's types in each client,
-so a client made per request would not see the parsers an ORM set on the application's; it
-resolves as it would without the adapter.
+A request lasts until what it has begun with its client is done (`per-request.ts`). In Node.js an
+answer ends none of it: a row that is being written is written, and a client that is connecting is
+connected for the requests after it. On workerd both would end with the request, and a promise of
+either that the application keeps at module scope (`const ready = client.connect()`) would never
+settle: every later request failed with "This promise was created by a request that has since ended,
+so it can never settle". So once a request is answered, or its visitor has left, the runtime looks at
+its client, and keeps the request going (`waitUntil`, for the 30 seconds Workers allow) while a
+connection of it is in use or being made. A request whose client is idle by then ends at once.
+
+postgres.js 4 keeps what it learns of the database's types in each client. The requests' clients
+share one set of them, made with the `Types` of the module next to its Workers build: it takes over
+the parsers an ORM sets on the application's client, and the first request that needs the database's
+own types completes it for the others.
 
 `next dev`, the prerendering in `next build`, the `node` target and native Node Functions run the
-drivers as they are. A project that uses neither driver gets the same bundle as before.
-`test/database-pools.test.ts` runs both drivers, with Drizzle over each, in workerd against a
-PostgreSQL wire server in the test process, bundled both ways a build carries them: into the
-app bundle, and as the linked ES modules a Turbopack chunk imports.
+drivers as they are. A project that uses none of them gets the same bundle as before.
+`test/database-pools.test.ts`, `test/database-postgres-4.test.ts` and `test/database-neon.test.ts` run
+the drivers, with Drizzle over them, in workerd against a PostgreSQL wire server in the test process,
+bundled both ways a build carries them: into the app bundle, and as the linked ES modules a Turbopack
+chunk imports.
 
 ## Redis clients
 
@@ -1003,6 +1031,68 @@ directory does not resolve into the chunks, where it is served as it is: the one
 brings, under pnpm, unless the project depends on `@redis/client` as well. The same suite runs 4.7,
 5.12 and 6.4 in workerd against a Redis wire server in the test process.
 
+## Clients of MySQL, MongoDB, `ioredis` and mail servers
+
+The other clients an application makes once are served one per request too. The class a package
+makes them of is in one of its files, which the bundler changes as it loads it (`driver-changes.ts`),
+so whatever is made on the package takes the class that is served: Drizzle, Kysely, TypeORM,
+Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
+
+| Package          | What is served per request                                                   | In the runtime       |
+| ---------------- | ---------------------------------------------------------------------------- | -------------------- |
+| `mysql2`         | `Pool`                                                                       | `mysql-pools.ts`     |
+| `mariadb`        | The pool that its promise API, its callback API and its clusters are made on | `mariadb-pools.ts`   |
+| `mongodb`        | `MongoClient`, which has a topology of its own in each request               | `mongo-clients.ts`   |
+| `ioredis`        | `Redis` and `Cluster`                                                        | `ioredis-clients.ts` |
+| `sequelize-pool` | `Pool`, where Sequelize keeps its connections to any database                | `sequelize-pools.ts` |
+| `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
+
+A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
+it; until MongoDB's client has done what it was asked, in a session of the application's as well; and
+until Sequelize has the connection it asks for: it learns a server's version first, on a connection
+that is in no pool, and keeps the answer for every request.
+
+`modifyConfig` leaves `ioredis`, `mariadb`, `mysql2`, `nodemailer` and `sequelize` out of the server
+chunks as it does `postgres`; `mongodb` is on Next.js's own list. Two more things are changed as they
+are loaded:
+
+- **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
+  otherwise, which Workers refuse.
+- **Prisma's client for Workers sends the queries it has gathered from a microtask.** It did from a
+  timer, which belongs to the request that set it: the queries of other requests went out from there,
+  and their transactions waited for them without end. That client is what a schema with
+  `runtime = "workerd"` generates.
+
+What these packages find different on Workers, the runtime answers:
+
+- **Encrypted connections** (`tls-connections.ts`). workerd checks a server's certificate itself, for
+  the host the connection was made to, and refuses a client that asks for a weaker check, or names the
+  server once more as it turns a connection to TLS. Such a client is given the connection with
+  workerd's check left in. It connects to a server whose certificate workerd takes, and to no other. One
+  with a check of its own that looks at the certificate, to pin it, is still refused: workerd gives it
+  none to look at.
+- **Hosts a client has looked up itself** (`named-hosts.ts`), as `nodemailer` does since release 10. The
+  connection is made by the name, so that the certificate is checked for it, where `node:dns` gave the
+  address for that name. The client's own choice of another address, or its refusal of one, stands: its
+  `lookup` is asked for every address, as Node.js asks it, and the first is taken. The service records
+  behind a `mongodb+srv` address name its servers as they do on Node.js, without the dot workerd leaves at
+  the end.
+- **Arguments a call leaves out** (`builtin-arguments.ts`), as Node.js lets it. `mariadb` signs in with a
+  `buffer.utf8Write()` that names no length, and code that encrypts a text often names no encoding.
+- **A server that does not answer** (`connecting-sockets.ts`, and `pg-sockets.ts` for the socket `pg` has
+  for Workers). A client gives up a connection that takes longer to be made than its `connectTimeout`, and
+  waits to hear that it is closed. workerd says so once the attempt has ended, which with such a server is
+  never. It is said at once, with the error the connection was given up for, as on Node.js.
+
+A module of Workers, such as `cloudflare:sockets`, is `undefined` to a `require` at the compatibility
+date a Function is built for, and `app.cjs` is CommonJS. There `workersModulesPlugin` asks `process`
+for it instead, which postgres.js 4 makes its sockets with.
+
+`test/database-clients.test.ts` and `test/mail-pools.test.ts` run each package in workerd against a
+server of its protocol in the test process, for requests in turn and at once,
+`test/unfinished-work.test.ts` for requests that are answered before their clients are done, and
+`test/silent-servers.test.ts` against a server that says nothing.
+
 ## MCP route handlers
 
 On Cloudflare, `@next/mcp` validates tool schemas with the MCP SDK's Workers validator. The SDK's
@@ -1027,6 +1117,40 @@ takes the Workers validator instead (`mcp-server.ts`):
 package as it is. With `next build --webpack`, Next.js leaves a package out only where the project
 directory resolves the same copy, so where only `@next/mcp` resolves the server package (as pnpm
 installs it), the package is bundled into the chunks with Ajv.
+
+## Versions 14 and 15 of `got`
+
+`got` 14 and 15 ask through `http2-wrapper` 2, which reaches, as it is loaded, for a class Node.js keeps
+to itself: `new TLSSocket(…)._handle._parentWrap.constructor`. workerd's handle has no `_parentWrap`,
+so every route that imported `got` answered 500: "Cannot read properties of undefined (reading
+'constructor')". The Function's bundler, the app bundle's and the linked modules', has the package
+read the class only where it is (`http2-wrapper.ts`). A request through an HTTP/2 proxy is all that
+uses it. The adapter's suite loads the published package in workerd.
+
+## The npm package `undici`
+
+`undici` speaks HTTP over connections it opens and keeps itself. On Workers a connection belongs to the
+request that opened it, so a pool served the first request and no other; over HTTPS none was made at all;
+and Cloudflare [opens none to its own addresses](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/),
+where every site it proxies is.
+
+The Function's bundler has undici's `Client` ask with Workers' `fetch` instead (`driver-changes.ts`, and
+`undici-clients.ts` in the runtime). Everything undici has sends with that class: its agents and pools, its
+interceptors, its own `fetch` and its `WebSocket`. They are undici's own, and so are the errors, the events
+and the time allowed for the headers and for each part of the body. `modifyConfig` leaves `undici` out of
+the server chunks, as it does the clients of databases.
+
+- **What `fetch` cannot ask** goes over a connection of undici's, of the request that asks: a tunnel
+  (`CONNECT`), a request to a proxy, and an upgrade to a protocol other than WebSocket. So does a request
+  to a server that the application finds or checks in a way of its own: by a `connect` function, a
+  `lookup`, a `socketPath`, a certificate it pins (`checkServerIdentity`), or an address that
+  `interceptors.dns` has from elsewhere than the name server.
+- **Options of the connections** (`connections`, `pipelining`, `connect.timeout`, `connect.ca`) have nothing
+  to act on: Workers look after the connections of `fetch`.
+- **undici's own `fetch`** asks `node:stream` about the body of each answer, which does not know Workers' web
+  streams. It is given streams that answer (`observed-streams.ts`).
+
+`test/undici-clients.test.ts` runs releases 6, 7 and 8 in workerd against a server in the test process.
 
 ## Python Functions
 

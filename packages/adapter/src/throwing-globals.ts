@@ -26,30 +26,37 @@ const GLOBAL_BINDING = '__upwindGlobalObject';
 
 const GLOBAL_MODULE = '\0upwind:global-object';
 
-/** For `transform.define`: each throwing global, as a property of the global object. */
-export const THROWING_GLOBALS: Readonly<Record<string, string>> = {
-  decodeURI: `(0, ${GLOBAL_BINDING}.decodeURI)`,
-  decodeURIComponent: `(0, ${GLOBAL_BINDING}.decodeURIComponent)`,
-  encodeURI: `(0, ${GLOBAL_BINDING}.encodeURI)`,
-  encodeURIComponent: `(0, ${GLOBAL_BINDING}.encodeURIComponent)`,
-  'String.fromCodePoint': `${GLOBAL_BINDING}.String.fromCodePoint`,
-};
+/**
+ * The global object's binding, which is the name every call site spells, as the bundle keeps names:
+ * one no module's own code uses, which Rolldown would otherwise rename where they meet. (Named `g`,
+ * it renamed the `g` of Turbopack's edge runtime to `g$24`, a loader the audit no longer knew.)
+ */
+export const GLOBAL_NAME = 'upwindGlobal';
+
+/** For `transform.define`: each throwing global, as a property of the global object at `binding`. */
+export function throwingGlobals(binding: string): Readonly<Record<string, string>> {
+  return {
+    decodeURI: `(0, ${binding}.decodeURI)`,
+    decodeURIComponent: `(0, ${binding}.decodeURIComponent)`,
+    encodeURI: `(0, ${binding}.encodeURI)`,
+    encodeURIComponent: `(0, ${binding}.encodeURIComponent)`,
+    'String.fromCodePoint': `${binding}.String.fromCodePoint`,
+  };
+}
+
+/** The same, at the binding `GLOBAL_OBJECT` injects. */
+export const THROWING_GLOBALS = throwingGlobals(GLOBAL_BINDING);
 
 /** For `transform.inject`: the global object those definitions read the globals off. */
 export const GLOBAL_OBJECT: Readonly<Record<string, [string, string]>> = {
-  [GLOBAL_BINDING]: [GLOBAL_MODULE, 'upwindGlobal'],
+  [GLOBAL_BINDING]: [GLOBAL_MODULE, GLOBAL_NAME],
 };
 
-/**
- * The module the global object is injected from; first among a bundle's plugins. Its binding is the
- * name every call site spells, as the bundle keeps names: one no module's own code uses, which
- * Rolldown would otherwise rename where they meet. (Named `g`, it renamed the `g` of Turbopack's edge
- * runtime to `g$24`, a loader the audit no longer knew.)
- */
+/** The module the global object is injected from; first among a bundle's plugins. */
 export function globalObjectPlugin(): Plugin {
   return {
     name: 'upwind-global-object',
     resolveId: (source) => (source === GLOBAL_MODULE ? source : null),
-    load: (id) => (id === GLOBAL_MODULE ? 'export const upwindGlobal = globalThis;' : null),
+    load: (id) => (id === GLOBAL_MODULE ? `export const ${GLOBAL_NAME} = globalThis;` : null),
   };
 }

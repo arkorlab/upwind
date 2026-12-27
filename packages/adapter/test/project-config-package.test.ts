@@ -57,8 +57,8 @@ describe('the published project configuration loader', () => {
     const root = await installedPackage();
     await writeFile(
       path.join(root, 'smoke.mjs'),
-      `import { findProjectConfigFile, readProjectConfigFile } from '@stayingupwind/adapter/project-config';
-console.log(JSON.stringify({ file: await findProjectConfigFile('.'), result: await readProjectConfigFile('.') }));`,
+      `import { findProjectConfigFile, readProjectConfig, readProjectConfigFile } from '@stayingupwind/adapter/project-config';
+console.log(JSON.stringify({ file: await findProjectConfigFile('.'), result: await readProjectConfigFile('.'), forTheCommand: typeof readProjectConfig }));`,
     );
     const { stdout } = await execFile(process.execPath, ['smoke.mjs'], {
       cwd: root,
@@ -68,6 +68,8 @@ console.log(JSON.stringify({ file: await findProjectConfigFile('.'), result: awa
     expect(JSON.parse(stdout)).toStrictEqual({
       file: 'upwind.json',
       result: { file: 'upwind.json', value: { custom: { enabled: true } } },
+      // Not declared: the `upwind` command of the same version reads a `deploy` section with it.
+      forTheCommand: 'function',
     });
 
     await writeFile(

@@ -71,10 +71,10 @@ Most readers hand the work to a coding agent, and read as little as they can. A 
 
 ## Pictures
 
-One template, `upwind/card.ts`, draws the Open Graph cards, the README's banners and releases. Change the template, never a picture.
+`upwind/card.ts` draws the Open Graph cards, the README's banners and releases, and `upwind/tally.ts` the README's test results. Change the template, never a picture.
 
 ```bash
-node scripts/brand/render.mjs        # banners and icons, in place
+node scripts/brand/render.mjs        # the README's pictures and the icons, in place
 node scripts/brand/render.mjs release --version 0.8.0 \
   --en "Migrate, inspect,|deploy." --ja "移行し、確かめ、|デプロイする。"
 ```
@@ -82,6 +82,8 @@ node scripts/brand/render.mjs release --version 0.8.0 \
 Add `--print great-wave` or `--print ejiri` for a release that should carry a print. Both are public domain, from The Metropolitan Museum of Art's Open Access collection, _The Great Wave off Kanagawa_ and _Ejiri in Suruga Province_.
 
 **A page's own card.** Where a link is posted, the card is all of the page that most people see. A page with a picture of its own to show has a card that shows it, beside the page's own headline; every other page has the site's. The build draws them all (`lib/share-card.ts`). On the community page's card its people stand as they do on the page: a checkerboard from the right edge, the empty place in the lower right corner, and towards the words an edge that runs at 45°. The headline is two short lines, set larger than the site's, so that it holds its own beside pictures this loud. The squares get smaller as people join, and past 28 the card shows the first 28 on the page (decided 2026-12-27).
+
+**The test results are counted in sand.** The README's picture has one grain for each of Next.js's own deployment tests that failed, so Upwind's column is bare and the other two have a dune each. No two grains touch, and there is no other sand in it: a grain that stood for nothing would make decoration of the rest. The figures are the ones the landing page shows (`lib/landing.ts`), so after changing them there, draw the picture again (decided 2026-12-27: a table gives the numbers, and the sand shows how far apart they are).
 
 ## Checking
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -128,6 +128,7 @@ describe('a module of a CommonJS bundle', () => {
 
   async function functionOf(
     given: Pick<BuildFunctionInput, 'kind' | 'entries' | 'edgeEntries'>,
+    bundler: 'turbopack' | 'webpack' = 'turbopack',
   ): Promise<string> {
     const outDir = path.join(project, '.arkor');
     const distDir = path.join(project, '.next');
@@ -136,7 +137,14 @@ describe('a module of a CommonJS bundle', () => {
     await buildFunction({
       projectDir: project,
       outDir,
-      patch: { projectDir: project, distDir, chunks: [], instrumentation: undefined, wasm: [] },
+      patch: {
+        projectDir: project,
+        distDir,
+        chunks: [],
+        bundler,
+        instrumentation: undefined,
+        wasm: [],
+      },
       wasm: new WasmCollector(),
       manifests: [],
       runtimeManifest: '{}',
@@ -177,6 +185,27 @@ describe('a module of a CommonJS bundle', () => {
       expect(loaded.sloppy.seen()).toStrictEqual(SLOPPY);
     },
   );
+
+  /** As webpack's entrypoints are, and every server chunk: apart from the packages they load. */
+  it('is as strict as it says it is where it is compiled apart from the bundle', async () => {
+    const entries = [
+      { id: '/strict', filePath: await route('strict.js') },
+      { id: '/sloppy', filePath: await write('.next/server/sloppy.js', SEEN) },
+    ];
+    const work = await functionOf({ kind: 'app', entries, edgeEntries: [] }, 'webpack');
+    const file = `${work}-app.cjs`;
+
+    const { entries: loaded } = load(file) as {
+      entries: Record<string, () => Seen & { strict: Seen; sloppy: Seen }>;
+    };
+    const strict = loaded['/strict']!();
+
+    await expect(readFile(file, 'utf8')).resolves.toContain('(function(exports,module');
+    expect(strict.seen()).toStrictEqual(STRICT);
+    expect(strict.strict.seen()).toStrictEqual(STRICT);
+    expect(strict.sloppy.seen()).toStrictEqual(SLOPPY);
+    expect(loaded['/sloppy']!().seen()).toStrictEqual(SLOPPY);
+  });
 
   it('is as strict as it says it is in the edge bundle of a Function', async () => {
     const [strict, sloppy] = ['strict', 'sloppy'].map((name) => {
@@ -293,6 +322,7 @@ describe('the plugins of a bundle', () => {
       'upwind-global-object',
       'upwind-database-pools',
       'upwind-mcp-server',
+      'arkor-http2-wrapper',
       'arkor-page-runtime-react',
       'arkor-patches',
       'arkor-source-maps',
@@ -305,6 +335,7 @@ describe('the plugins of a bundle', () => {
       'arkor-shared-runtime',
       'arkor-styled-jsx',
       'arkor-externals',
+      'arkor-workers-modules',
       'arkor-linked-imports',
       'arkor-mangle-packages',
       'arkor-strict-modules',

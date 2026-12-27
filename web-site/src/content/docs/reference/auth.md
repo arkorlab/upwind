@@ -151,6 +151,8 @@ export const dynamic = 'force-dynamic';
 export const { GET, POST } = toNextHandler(config);
 ```
 
+:badge[Next release]{tone="next"} The route sets no `dynamic`, which Next.js refuses in a project with `cacheComponents: true`, and replaces the one above where nobody has changed it. With 0.9.0, delete that line there.
+
 Warnings the CLI prints, and keeps going:
 
 | Message                                                                                                                                                                                         | When                                                                                                                          |

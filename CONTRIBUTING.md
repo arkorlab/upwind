@@ -54,6 +54,8 @@ upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
 ├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
+├── benchmarks/    # builds measured by hand, on one machine: beside other adapters', and of very large
+│                   #   applications
 ├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
 ├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
 │                   #   the CLI, and served at upwind.surf/SKILL.md
@@ -95,9 +97,9 @@ upwind/
 The packages under `packages/` are what a release publishes, and all of them move together — all
 but a package whose manifest says `private`, which a release leaves out until it is ready to be
 published for the first time.
-The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/` and `web-site/` are not —
-and the fixtures are deliberately outside the pnpm workspace, since a workspace package would be
-pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
+The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/`, `benchmarks/` and `web-site/` are
+not — and the fixtures are deliberately outside the pnpm workspace, since a workspace package would
+be pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
 
 The site is outside it for a reason of its own: it depends on the _published_ `upwind` and
 `@stayingupwind/adapter`, so what serves upwind.surf is a release rather than whatever is

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { holdRequest, perRequest } from './per-request.ts';
+import { holdRequest, lasting, perRequest } from './per-request.ts';
 
 /**
  * The client an application makes once with `createClient` of `redis` (`@redis/client`), or the pool
@@ -151,7 +151,10 @@ class Session {
     void connected.catch(() => {
       // The client emits why it could not connect, and refuses the commands that wait on it.
     });
-    if (this.#up !== true) {
+    if (client === this.template) {
+      // The application may wait for this one in every request to come, whatever this one answers.
+      holdRequest(Promise.allSettled([connected]));
+    } else if (this.#up !== true) {
       holdRequest(Promise.race([Promise.allSettled([connected]), elapsed(LEARNING_MS)]));
     }
   }
@@ -302,7 +305,8 @@ class Facade {
     if (CLOSING.has(key)) this.#session.close();
     if (key === 'select' || key === 'SELECT') return this.#select(client, key, args);
     const result = invoke(client, key, args);
-    return VIEWS.has(key) ? this.#view(key, args, result as RedisClient) : result;
+    if (VIEWS.has(key)) return this.#view(key, args, result as RedisClient);
+    return result instanceof Promise ? lasting(result) : result;
   }
 
   /** Answers with a promise, or to a callback where the client is one of `legacyMode`. */

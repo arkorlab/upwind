@@ -11,7 +11,7 @@ import { shippedStackScripts } from '../deploy/shipped.ts';
 import { recordStage } from '../diagnostics.ts';
 import { setJson, toJson } from '../output.ts';
 import { ageOf, buildToServe } from '../preview/build.ts';
-import { storageOf } from '../preview/command.ts';
+import { storageOf, storesOf } from '../preview/command.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
@@ -117,7 +117,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(settings.storage),
+    reserved: reservedNames(storesOf(settings)),
   });
   const progress = progressOf();
   const stackOptions: StackOptions = {
@@ -126,7 +126,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     env: Object.fromEntries(secrets),
     hostnames: settings.hostnames,
     cspNonce: settings.cspNonce,
-    storage: storageOf(settings.storage),
+    storage: storageOf(storesOf(settings)),
     images: settings.images,
     scripts: await shippedStackScripts(),
     log: (message) => {
