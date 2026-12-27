@@ -1,11 +1,13 @@
 /* eslint-disable unicorn/no-keyword-prefix -- `className` is the field Cloudflare and Wrangler name a Durable Object's class by (`class_name`). */
 /* eslint-disable sonarjs/no-duplicate-string -- each kind is Cloudflare's word for it, written once as a type and once in each place it is told apart. */
 import {
+  formatResourcesManifest,
   type PublishedResourceType,
   RESOURCES_MANIFEST_BINDING,
   type ResourceManifestEntry,
 } from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
+import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { CloudflareApiError, listPages } from './cloudflare/client.ts';
 import type { WorkerBinding } from './cloudflare/form.ts';
@@ -155,10 +157,24 @@ const PUBLISHED_TYPES: Readonly<Partial<Record<ExistingBindingKind, PublishedRes
   'durable-object': 'durable_object_namespace',
 };
 
-/** The binding as the manifest lists it for the SDK to find by name; nothing for one it cannot. */
-export function publishedAs({ name, type }: ExistingBinding): ResourceManifestEntry | undefined {
-  const published = PUBLISHED_TYPES[type];
-  return published === undefined ? undefined : { name, type: published };
+/**
+ * The manifest every Function is given: what the SDK finds by name of `deploy.storage` and of
+ * `deploy.bindings`, as text. Nothing where it would find none.
+ */
+export function resourcesManifestOf(
+  storage: readonly StorageBinding[],
+  bindings: readonly ExistingBinding[],
+): string | undefined {
+  const listed: ResourceManifestEntry[] = [
+    ...storage.map(({ name, kind }) => ({ name, type: STORE_TYPES[kind] })),
+    ...bindings.flatMap(({ name, type }) => {
+      const published = PUBLISHED_TYPES[type];
+      return published === undefined ? [] : [{ name, type: published }];
+    }),
+  ];
+  return listed.length === 0
+    ? undefined
+    : formatResourcesManifest(listed.toSorted((a, b) => compareCodeUnits(a.name, b.name)));
 }
 
 /** Whether the binding is to a store: what `deploy.storage` makes, already on the account. */

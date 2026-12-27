@@ -7,22 +7,16 @@ import {
   type DeploymentBundle,
   type WorkerFunctionSpec as FunctionSpec,
 } from '@stayingupwind/core/bundle';
-import {
-  formatResourcesManifest,
-  type ResourceManifestEntry,
-  RESOURCES_MANIFEST_BINDING,
-} from '@stayingupwind/core/paas';
+import { RESOURCES_MANIFEST_BINDING } from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-proxy';
-import { compareCodeUnits } from '@stayingupwind/core/util';
 import { functionBindings } from '@stayingupwind/deploy/bindings';
 import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
-import { type ExistingBinding, publishedAs, uploadBindingOf } from './existing-bindings.ts';
+import { type ExistingBinding, resourcesManifestOf, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
 import { workerCliFunction } from './preflight.ts';
-import { STORE_TYPES } from './store-kinds.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
 import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 
@@ -97,23 +91,17 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
             token,
           },
   });
-  const listed: ResourceManifestEntry[] = [
-    ...stores.storage.map((store) => ({ name: store.binding, type: STORE_TYPES[store.kind] })),
-    ...(input.bindings ?? []).flatMap((binding) => publishedAs(binding) ?? []),
-  ].toSorted((a, b) => compareCodeUnits(a.name, b.name));
+  const manifest = resourcesManifestOf(
+    stores.storage.map(({ binding: name, kind }) => ({ name, kind })),
+    input.bindings ?? [],
+  );
   return [
     ...[...input.secrets].map((secret) => secretBinding(secret)),
     ...stores.storage.map((store) => storageBinding(store)),
     ...(input.bindings ?? []).map((binding) => uploadBindingOf(binding)),
-    ...(listed.length === 0
+    ...(manifest === undefined
       ? []
-      : [
-          {
-            type: 'plain_text',
-            name: RESOURCES_MANIFEST_BINDING,
-            text: formatResourcesManifest(listed),
-          } as const,
-        ]),
+      : [{ type: 'plain_text', name: RESOURCES_MANIFEST_BINDING, text: manifest } as const]),
     ...bound.text.map((binding): WorkerBinding => {
       return {
         type: binding.secret ? 'secret_text' : 'plain_text',
