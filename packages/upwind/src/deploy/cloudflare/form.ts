@@ -45,8 +45,7 @@ export type WorkerBinding =
     }
   | { readonly type: 'kv_namespace'; readonly name: string; readonly namespace_id: string }
   | { readonly type: 'r2_bucket'; readonly name: string; readonly bucket_name: string }
-  // `id`, not the reference's `database_id`: what the upload is sent by every tool that sends one.
-  | { readonly type: 'd1'; readonly name: string; readonly id: string }
+  | { readonly type: 'd1'; readonly name: string; readonly database_id: string }
   | {
       readonly type: 'durable_object_namespace';
       readonly name: string;
