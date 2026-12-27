@@ -10,7 +10,12 @@ import { releaseStream } from '@stayingupwind/core/util';
 
 import { edgeJudgesHeaderRules, isRouteParameterKey, stripPlatformHeaders } from './incoming.ts';
 import { internalPathname, localeRedirectFor } from './locale-paths.ts';
-import { escapedNameOf, namesWithSpellings, withoutTrailingSlash } from './name-spellings.ts';
+import {
+  escapedNameOf,
+  namesClass,
+  namesWithSpellings,
+  withoutTrailingSlash,
+} from './name-spellings.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
@@ -328,11 +333,6 @@ export function pathnamesFor(store: Store, url: URL): string[] {
     : [...names, url.pathname];
 }
 
-/** A route's own name in brackets (`/[id]`), which only a dynamic route resolves to. */
-function isTemplate(pathname: string): boolean {
-  return pathname.includes('[');
-}
-
 /**
  * The route a rewrite landed on, where `@next/routing` let a dynamic route claim a page of the
  * build's own.
@@ -360,8 +360,8 @@ export function landedRoute(
   const spelled = withoutTrailingSlash(target.pathname);
   const page = escapedNameOf(store, spelled) ?? spelled;
   if (
-    !isTemplate(route) ||
-    isTemplate(page) ||
+    !namesClass(store, route) ||
+    namesClass(store, page) ||
     (entrypointKindOf(store, page) === undefined && !store.staticFiles.has(page))
   ) {
     return { route, target };

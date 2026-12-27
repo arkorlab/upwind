@@ -9,6 +9,7 @@ import { type AppReading, kindsOf, type LocaleReading, localizedRoutes } from '.
 import {
   escapedNameOf,
   isPublicFile,
+  namesOf,
   namesWithSpellings,
   withoutTrailingSlash,
 } from './name-spellings.ts';
@@ -146,18 +147,6 @@ function namedBy(store: Store, name: string): Named {
   return kind === undefined && (isPublicFile(store, name) || isImageOptimizerName(config, name))
     ? 'file'
     : 'page';
-}
-
-/** Each store's names as they are looked up here, once each (`namesOf`). */
-const nameSets = new WeakMap<Store, ReadonlySet<string>>();
-
-function namesOf(store: Store): ReadonlySet<string> {
-  let names = nameSets.get(store);
-  if (names === undefined) {
-    names = new Set(store.pathnames);
-    nameSets.set(store, names);
-  }
-  return names;
 }
 
 /** The name the build gave what a path spells, taken as it is: with whatever locale it has. */

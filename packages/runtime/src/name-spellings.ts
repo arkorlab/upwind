@@ -38,6 +38,19 @@ const OUTPUT_SUFFIX = /\.(?:rsc|json)$/u;
 /** What marks a segment an interception route takes over (`/feed/(..)photo/[id]`). */
 const INTERCEPTION_MARKERS = /\/(?:\(\.{1,3}\))+/gu;
 
+/** Each store's names, to look one up in (`namesOf`). */
+const nameSets = new WeakMap<Store, ReadonlySet<string>>();
+
+/** The names a store's router resolves exactly (`Store.pathnames`). */
+export function namesOf(store: Store): ReadonlySet<string> {
+  let names = nameSets.get(store);
+  if (names === undefined) {
+    names = new Set(store.pathnames);
+    nameSets.set(store, names);
+  }
+  return names;
+}
+
 /** Each store's router's prefix (`routerPrefix`). */
 const routerPrefixes = new WeakMap<Store, SpelledPrefix | undefined>();
 
@@ -269,7 +282,7 @@ function slashedNameOf(store: Store, pathname: string): string | undefined {
     return undefined;
   }
   const name = withoutTrailingSlash(pathname);
-  return store.pathnames.includes(name) ? name : escapedNameOf(store, name);
+  return namesOf(store).has(name) && !namesClass(store, name) ? name : escapedNameOf(store, name);
 }
 
 /**
@@ -278,12 +291,13 @@ function slashedNameOf(store: Store, pathname: string): string | undefined {
  * the pathname is a name itself.
  */
 function unescapedFileOf(store: Store, pathname: string): string | undefined {
+  const names = namesOf(store);
   const prefix = routerPrefix(store);
   const name = encodedNameOf(pathname, prefix?.basePath);
   return name !== undefined &&
     spellsPrefixOf(prefix, pathname, name) &&
-    store.pathnames.includes(name) &&
-    !store.pathnames.includes(pathname) &&
+    names.has(name) &&
+    !names.has(pathname) &&
     isPublicFile(store, name)
     ? name
     : undefined;
@@ -297,16 +311,23 @@ export function isPublicFile(store: Store, name: string): boolean {
   );
 }
 
-/** The name `escapedNameOf` finds a pathname with an escape in it under. */
+/**
+ * The name `escapedNameOf` finds a pathname with an escape in it under. None of a class, which no path
+ * names (`namesClass`): `/blog/%5Bslug%5D` asks for the page of the value `[slug]`, which the route's
+ * pattern takes. Handed that spelling as a name, the router found the class by it and took no value
+ * off the path, and the page was answered 404 (`butForOwnName`).
+ */
 function decodedNameOf(store: Store, pathname: string): string | undefined {
-  const has = (name: string): boolean => store.pathnames.includes(name);
+  const names = namesOf(store);
   const file = fileReadings(pathname).find(
-    (name) => isPublicFile(store, name) && has(name) && asksFor(store, pathname, name),
+    (name) => isPublicFile(store, name) && names.has(name) && asksFor(store, pathname, name),
   );
   if (file !== undefined) {
     return file === pathname ? undefined : file;
   }
-  return has(pathname) ? undefined : namedBy(store, pathname, has);
+  return names.has(pathname)
+    ? undefined
+    : namedBy(store, pathname, (name) => names.has(name) && !namesClass(store, name));
 }
 
 /** What the build named, by kind: the names a file of `public/` is told apart from (`isEscapedFile`). */
@@ -378,23 +399,7 @@ export function namesWithSpellings(store: Store): string[] {
 /** Each of the router's names and their escaped spellings (`namesWithSpellings`), to the name it spells. */
 export function nameOfEach(store: Store): ReadonlyMap<string, string> {
   const offered = new Map(store.pathnames.map((name) => [name, name] as const));
-  // A dynamic route's own name — its entrypoint's, `[` and all — is no path anything is asked for
-  // or rewritten to. A page whose value holds a bracket (`/blog/[post3]`, which `getStaticPaths`
-  // and `generateStaticParams` may name) is a name like any other, and so is one whose value is
-  // spelled as its own placeholder, which shares the template's name (`/blog/[post]` of
-  // `/blog/[post]`): the build says it is a page and not the class (`standsForClass`).
-  // A class a prerender stands for — a narrower class the build named by name
-  // (`/shop/t1/[item]` of `/shop/[team]/[item]`) — is no page either.
-  const pages = new Set<string>();
-  const classes = new Set<string>();
-  // Read off the store's own index of them, which every store has.
-  for (const prerender of store.prerendersByPathname.values()) {
-    (standsForClass(prerender) ? classes : pages).add(prerender.pathname);
-  }
   const entrypoints = new Set(store.manifest.entrypoints.map((entry) => entry.pathname));
-  const templates = new Set(
-    [...entrypoints, ...classes].filter((pathname) => isTemplate(pathname) && !pages.has(pathname)),
-  );
   const named = { entrypoints, prerenders: store.prerendersByPathname, files: store.staticFiles };
   // The image endpoints are the paths the configuration spells, a URL's spelling already; they are
   // classified by those spellings alone (`imageOptimizerNames`), and an escape of one names nothing.
@@ -404,11 +409,12 @@ export function nameOfEach(store: Store): ReadonlyMap<string, string> {
     if (!offered.has(spelling)) offered.set(spelling, name);
   };
   for (const name of store.pathnames) {
-    // A file of `public/` is named as a URL spells it already (`/foo%20bar.txt`), and an escape of
-    // that spelling (`/foo%2520bar.txt`) is the file's name escaped twice, which names no file.
+    // No path names a class. A file of `public/` is named as a URL spells it already
+    // (`/foo%20bar.txt`), and an escape of that spelling (`/foo%2520bar.txt`) is the file's name
+    // escaped twice, which names no file.
     if (
       isImageOptimizerName(config, name) ||
-      templates.has(withoutTrailingSlash(name)) ||
+      namesClass(store, name) ||
       isEscapedFile(named, name)
     ) {
       continue;
@@ -438,23 +444,26 @@ export function nameOfEach(store: Store): ReadonlyMap<string, string> {
 /** What a URL writes as it is, and no encoder escapes: a name of these alone is spelled one way. */
 const UNRESERVED = /^[\w./~-]*$/u;
 
-/** A segment as each encoder writes it, in uppercase hex and in lowercase (`spellingsOf`). */
+/** The ways a value is written into a path: as a URL writes it, and as each encoder escapes data. */
 function encodingsOf(segment: string, asUrl: string): string[] {
   const escaped = encodeURIComponent(segment);
-  const strictly = escaped.replaceAll(SUB_DELIMITERS, (character) => percentOf(character));
-  const written = [asUrl, escaped, strictly];
-  const lowered = written.map((way) =>
+  return [asUrl, escaped, escaped.replaceAll(SUB_DELIMITERS, (character) => percentOf(character))];
+}
+
+/** Each way of writing a segment with its hex in uppercase, as the encoders write it, and in lowercase. */
+function inEitherCase(ways: readonly string[]): string[] {
+  const lowered = ways.map((way) =>
     way.replaceAll(UPPERCASE_ESCAPE, (escape) => escape.toLowerCase()),
   );
-  return [...written, ...lowered];
+  return [...ways, ...lowered];
 }
 
 /**
  * The other spellings a name is resolved by (`asksFor`): of a page of its own, the path a URL writes
  * its name as. Of a member or a file, each segment a request may spell otherwise as a URL writes it,
  * as `encodeURIComponent` does, and as RFC 3986 escapes data — `!`, `'`, `(`, `)` and `*` as well,
- * which that leaves be (`/docs/rock%27n` for `/docs/rock'n`) — each in uppercase hex, as the encoders
- * write it, and in lowercase, which a destination may be written in as readily
+ * which that leaves be (`/docs/rock%27n` for `/docs/rock'n`). Each in uppercase hex, as the encoders
+ * write it, and in lowercase, which a request that a rewrite takes a value from may write as readily
  * (`/docs/%e8%a8%98%e4%ba%8b` for `/docs/記事`): the router compares the path it ended on with each
  * name as it is. An escape of a character no encoder escapes (`%65` for `e`), or hex of mixed case,
  * is none of these; a destination written so is offered as it is written. Nor is one that writes the
@@ -475,11 +484,15 @@ function spellingsOf(store: Store, name: string): string[] {
   }
   const file = isPublicFile(store, name);
   const valued = file ? (at: number) => at > 0 : valuedSegments(store, name);
+  const lead = store.manifest.config.basePath.split('/').length;
   let encodings: string[][];
   try {
     encodings = segments.map((segment, at) => {
       const own = written[at] ?? '';
-      return valued(at) ? encodingsOf(segment, own) : [own];
+      if (at < lead) {
+        return [own];
+      }
+      return inEitherCase(valued(at) ? encodingsOf(segment, own) : [own, own, own]);
     });
   } catch {
     // A name no URL can spell — a lone surrogate in it — is offered as it is and nothing more.

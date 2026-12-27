@@ -7,7 +7,7 @@ import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgedRedirects, edgeJudgesHeaderRules } from './incoming.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
-import { escapedNameOf, namesClass } from './name-spellings.ts';
+import { namesClass } from './name-spellings.ts';
 import { withLocationSettled } from './redirect-locations.ts';
 import { withRequestQueryPassed, withRequestQuerySent } from './redirect-query.ts';
 import { endedBody } from './request-body.ts';
@@ -71,7 +71,7 @@ function butForOwnName(store: Store, routed: ResolveRoutesResult): ResolveRoutes
   if (
     resolvedPathname === undefined ||
     routeMatches !== undefined ||
-    !namesClass(store, escapedNameOf(store, resolvedPathname) ?? resolvedPathname)
+    !namesClass(store, resolvedPathname)
   ) {
     return routed;
   }
