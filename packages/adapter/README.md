@@ -1021,7 +1021,8 @@ What these packages find different on Workers, the runtime answers:
   server once more as it turns a connection to TLS. Such a client is given the connection with
   workerd's check left in. It connects to a server whose certificate workerd takes, and to no other.
 - **Hosts a client has looked up itself** (`named-hosts.ts`), as `nodemailer` does since release 10. The
-  connection is made by the name, so that the certificate is checked for it.
+  connection is made by the name, so that the certificate is checked for it. The service records behind a
+  `mongodb+srv` address name its servers as they do on Node.js, without the dot workerd leaves at the end.
 - **Arguments a call leaves out** (`builtin-arguments.ts`), as Node.js lets it. `mariadb` signs in with a
   `buffer.utf8Write()` that names no length, and code that encrypts a text often names no encoding.
 - **A server that does not answer** (`connecting-sockets.ts`, and `pg-sockets.ts` for the socket `pg` has
