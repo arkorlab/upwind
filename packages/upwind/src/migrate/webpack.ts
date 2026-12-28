@@ -48,16 +48,30 @@ function outsideSubstitutions(source: string): string {
   return closing.length === 0 ? words + script.slice(start) : '';
 }
 
+interface ScriptWord {
+  readonly value: string;
+  /** Where the value begins, inside any quotes, in the joined command. */
+  readonly start: number;
+}
+
+function argument(part: string, value: string, end: number): ScriptWord {
+  const unquoted = part === value;
+  return { value, start: end - value.length - (unquoted ? 0 : 1) };
+}
+
+export function joinedScript(script: string): string {
+  return script.replaceAll(/\\\r?\n/gu, '').trim();
+}
+
 /**
  * Read the literal words of simple package scripts without running them. A quoted flag is still a
- * flag, and a quoted directory can contain spaces and command separators. Drop a continued newline
- * before reading words. Leave scripts with unfinished quotes or mixed quoting to the person.
+ * flag, and a quoted directory can contain spaces and command separators. Leave scripts with
+ * unfinished quotes or mixed quoting to the person.
  */
-export function scriptCommands(script: string): string[][] {
-  const source = script.replaceAll(/\\\r?\n/gu, '').trim();
+export function scriptCommands(source: string): ScriptWord[][] {
   const parts = /#.*|'([^']*)'|"([^"]*)"|[^\s&;|()<>'"]+|[<>&]+|[\s;|()]/gu;
-  const commands: string[][] = [];
-  let words: string[] = [];
+  const commands: ScriptWord[][] = [];
+  let words: ScriptWord[] = [];
   let end = 0;
   let separated = true;
   let redirect = false;
@@ -75,7 +89,7 @@ export function scriptCommands(script: string): string[][] {
         return [];
       }
       if (!redirect) {
-        words.push(single ?? double ?? part);
+        words.push(argument(part, single ?? double ?? part, end));
       }
       redirect = false;
       separated = false;
@@ -93,7 +107,8 @@ export function scriptCommands(script: string): string[][] {
  * stops a Turbopack build of a `next.config` with a `webpack` function.
  */
 export function buildsWithWebpack(script = ''): boolean {
-  return scriptCommands(outsideSubstitutions(script)).some((words) => {
+  return scriptCommands(joinedScript(outsideSubstitutions(script))).some((command) => {
+    const words = command.map((word) => word.value);
     const build = words.findIndex((word, at) => BUILDER.test(word) && words[at + 1] === 'build');
     if (build === -1) {
       return false;

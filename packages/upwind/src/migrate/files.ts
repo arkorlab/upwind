@@ -1,6 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { type FileHandle, lstat, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  type FileHandle,
+  link,
+  lstat,
+  mkdtemp,
+  open,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -162,5 +174,44 @@ export async function replaceWhole(file: string, text: string): Promise<void> {
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
+  }
+}
+
+/**
+ * Undo a write only if the file we take out of the way is still ours. Checking at the original
+ * path and then renaming over it (or unlinking it) would discard a save between those operations.
+ * A hard link publishes a complete file only into an empty slot, even if an editor saves again.
+ */
+export async function restoreWhole(
+  file: string,
+  edit: { readonly before: string | undefined; readonly after: string },
+): Promise<'restored' | 'changed' | { readonly recovery: string }> {
+  const dir = await mkdtemp(path.join(path.dirname(file), '.upwind-migrate-'));
+  const held = path.join(dir, 'saved');
+  const original = path.join(dir, 'original');
+  let retained = false;
+  try {
+    // On a filesystem without hard links, leave the file in place and report the failed undo.
+    await link(file, original);
+    await unlink(original);
+    if (edit.before !== undefined) await writeFile(original, edit.before, { flag: 'wx' });
+    await rename(file, held);
+    const ours = (await readText(held)) === edit.after;
+    try {
+      if (!ours) await link(held, file);
+      else if (edit.before !== undefined) await link(original, file);
+    } catch {
+      // Keep both copies. Point to the displaced save, or the pre-migration original if
+      // it was our own edit that we moved and could not undo.
+      retained = true;
+      return { recovery: ours ? original : held };
+    }
+    await unlink(held);
+    return ours ? 'restored' : 'changed';
+  } finally {
+    if (!retained) {
+      await rm(original, { force: true });
+      await rmdir(dir);
+    }
   }
 }

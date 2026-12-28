@@ -53,6 +53,8 @@ export interface ApiMessage {
 export class CloudflareApiError extends Error {
   readonly status: number;
   readonly codes: readonly number[];
+  /** A single reason for a refusal, before formatting, and the server clock for any deadline in it. */
+  readonly refusal: { readonly message: string; readonly date: string | null } | undefined;
   /** Whether an attempt before the last may have been made, for all that the last was refused. */
   readonly unsettled: boolean;
 
@@ -61,6 +63,7 @@ export class CloudflareApiError extends Error {
     options: ErrorOptions & {
       readonly status: number;
       readonly codes: readonly number[];
+      readonly refusal?: CloudflareApiError['refusal'];
       readonly unsettled?: boolean | undefined;
     },
   ) {
@@ -68,6 +71,7 @@ export class CloudflareApiError extends Error {
     this.name = 'CloudflareApiError';
     this.status = options.status;
     this.codes = options.codes;
+    this.refusal = options.refusal;
     this.unsettled = options.unsettled ?? false;
   }
 
@@ -195,15 +199,26 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function describe(
-  method: string,
-  path: string,
-  status: number,
-  errors: readonly ApiMessage[],
-): string {
+function apiError(
+  operation: string,
+  response: Response,
+  envelope: Envelope | undefined,
+  unsettled: boolean,
+): CloudflareApiError {
+  const errors = envelope?.errors ?? [];
+  const { status } = response;
   const said = errors.map((error) => `${error.message} (${error.code})`).join('; ');
-  const answered = `Cloudflare answered ${method} ${path} with ${status}`;
-  return said === '' ? answered : `${answered}: ${said}`;
+  const answered = `Cloudflare answered ${operation} with ${status}`;
+  const single = envelope?.success === false && errors.length === 1 ? errors[0] : undefined;
+  return new CloudflareApiError(said === '' ? answered : `${answered}: ${said}`, {
+    status,
+    codes: errors.map((error) => error.code),
+    refusal:
+      single === undefined
+        ? undefined
+        : { message: single.message, date: response.headers.get('date') },
+    unsettled,
+  });
 }
 
 /**
@@ -331,13 +346,8 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
     ): Promise<Answer<T>> {
       const { response, unsettled } = await exchange(method, path, request);
       const envelope = await envelopeOf(response);
-      const errors = envelope?.errors ?? [];
       if (!response.ok || envelope?.success !== true) {
-        throw new CloudflareApiError(describe(method, path, response.status, errors), {
-          status: response.status,
-          codes: errors.map((error) => error.code),
-          unsettled,
-        });
+        throw apiError(`${method} ${path}`, response, envelope, unsettled);
       }
       return { result: envelope.result as T, resultInfo: envelope.result_info };
     },
@@ -354,12 +364,7 @@ export function createCloudflareClient(options: CloudflareClientOptions): Cloudf
       }
       if (!response.ok) {
         const envelope = await envelopeOf(response);
-        const errors = envelope?.errors ?? [];
-        throw new CloudflareApiError(describe(method, path, response.status, errors), {
-          status: response.status,
-          codes: errors.map((error) => error.code),
-          unsettled,
-        });
+        throw apiError(`${method} ${path}`, response, envelope, unsettled);
       }
       return response;
     },

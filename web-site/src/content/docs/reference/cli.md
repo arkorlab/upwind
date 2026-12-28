@@ -127,6 +127,8 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 
 Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (including a symbolic link), or a change detected during the initial check of all files. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
+:badge[Next release]{tone="next"} If the build script names a subdirectory, as in `next build site` or `next build .\site`, `migrate` looks for Wrangler configuration in `site` first. It checks the package root only if the site has no Wrangler file. An unreadable or invalid file stops the migration. The suggested bindings go in the site's Upwind configuration either way.
+
 `upwind deploy --dry-run` is another check, for later. The two differ in what they run and touch:
 
 |                       | `upwind migrate --dry-run` | [`upwind deploy --dry-run`](#upwind-deploy)                                                                                                                                                                                                                                                                                                                                                                 |
@@ -142,7 +144,9 @@ The JSON report says what follows, so that a script or a coding agent does not h
 - `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
 - `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
 - `manual` lists the steps left to you, and `changes` each file with its diff.
-- `applied` is true only when the entire set of edits was written. Through 0.10.0, earlier edits remain on disk if a write fails. :badge[Next release]{tone="next"} On a write failure, `migrate` tries to undo its earlier edits, leaving any file changed in the meantime alone. Check `written` for files it could not restore, review their diffs and run `migrate --dry-run` again.
+- `applied` is true only when the entire set of edits was written. Through 0.10.0, earlier edits remain on disk if a write fails.
+- :badge[Next release]{tone="next"} After a write failure, `migrate` tries to undo earlier edits without overwriting later saves. Check `written` for files it could not restore. On a filesystem without hard links, it leaves those edits in place.
+- :badge[Next release]{tone="next"} If `migrate` keeps a copy, for example when you save a file during the restore, `recovery` maps the original path to the saved copy's path. Both paths are relative to the project directory. Review the copies and merge any changes you need before running `upwind migrate --dry-run` again.
 - `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
 
 | `code`                 | It stopped because                                                                                                                                                   |

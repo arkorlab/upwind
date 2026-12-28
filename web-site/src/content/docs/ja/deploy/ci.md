@@ -326,7 +326,8 @@ CI でビルドする場合は、[CI でビルドする](#build-in-ci)と同じ�
 | `the bundle in <dir> is <deployment>, and the deploy build note names …`                      | ビルドからデプロイまでの間に `.arkor/` が再ビルドされています。ダウンロードした成果物をそのままデプロイしてください。                                                                       |
 | deploy ジョブで `@stayingupwind/adapter is not installed in <dir>…`                           | deploy ジョブでプロジェクトの依存パッケージがインストールされていません。スクリプトを無効にしてインストールしてください。                                                                   |
 | `deploy.secrets names X, which neither the environment nor an --env-file sets…`               | リポジトリーまたは環境のシークレットから `X` をステップの `env` に追加してください。                                                                                                        |
-| `could not acquire the project lock …`                                                        | 別の実行がロックを保持しているか、キャンセル後にロックが残っています。待つか、[復旧手順](/docs/deploy/deployments#one-command-at-a-time) に従ってください。                                 |
+| `could not acquire the project lock … same-name recreation is blocked until …`                | 指定の時刻を過ぎてから再試行してください。バケットを削除する必要はありません。                                                                                                              |
+| `could not acquire the project lock …`（その他の場合）                                        | 実行中のコマンドが終わってから再試行します。それでもロックが残る場合だけ[復旧手順](/docs/deploy/deployments#one-command-at-a-time)に従ってください。                                        |
 | `pnpm/action-setup` がバージョンを要求して失敗する                                            | `version` を指定するか、package.json に `packageManager` フィールドを追加してください。                                                                                                     |
 | `upwind preview --check` が CI でだけ失敗する                                                 | 出力にある失敗したパスを確認してください。実際のシークレットや外部サービスを必要とするルートには、チェック用に仮の値が必要な場合があります。                                                |
 

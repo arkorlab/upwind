@@ -63,9 +63,9 @@ my-app
 carries no copy of one: `upwind dev` resolves Next.js _from the project_ and refuses to start without
 it. An application upwind can run is one that has Next.js of its own, which is what this writes.
 
-**Keep `upwind` and `@stayingupwind/adapter` at the same version.** The next release of
+**Keep `upwind` and `@stayingupwind/adapter` at the same version.** Since 0.11.0,
 `create-upwind` pins both to its exact version, as `upwind migrate` does. Through 0.10.0 the
-generator uses caret ranges. Commit the lockfile and update both packages together.
+generator used caret ranges. Commit the lockfile and update both packages together.
 
 **The adapter is named twice, on purpose.** `package.json` runs builds through `upwind build`, which
 names the adapter in the environment; and `next.config.ts` names it too, so a plain `next build` —

@@ -24,6 +24,8 @@ catalog:
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
   '@cloudflare/workers-types': 5.20261113.1
+  # The adapter's suite highlights in workerd with Code Hike's embedded Oniguruma. Tests only.
+  '@code-hike/lighter': 1.0.1
   '@eslint/js': 10.0.1
   # What the adapter reads a build's source maps with: `sourcemap-codec` for a map's mappings as
   # numbers and back (`projectOnly`), `trace-mapping` for the index maps Turbopack writes when debug
@@ -51,7 +53,7 @@ catalog:
   mariadb: 3.5.6
   mongodb: 8.0.0
   mysql2: 3.27.0
-  nodemailer: 10.6.7
+  nodemailer: 10.6.11
   pg: 8.23.1
   postgres: 3.4.9
   redis: 6.4.0
@@ -74,7 +76,7 @@ catalog:
   # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
   # (`http2-wrapper.ts`). Tests only.
   http2-wrapper: 2.2.1
-  '@types/node': 24.19.2
+  '@types/node': 24.19.5
   '@types/ws': 8.18.2
   ws: 8.23.4
   socket.io: 4.8.4

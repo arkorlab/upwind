@@ -15,7 +15,7 @@ import {
 import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
-import { buildDirectory } from './scripts.ts';
+import { simpleBuild } from './scripts.ts';
 import { sourceFilesWith } from './source-files.ts';
 import { nextFacts, nodeFacts } from './support.ts';
 import { namesSecret } from './upwind-config.ts';
@@ -252,13 +252,15 @@ async function siteOf(
   readonly site: string;
   readonly issue: string | undefined;
 }> {
-  const named = buildDirectory(scripts['build'] ?? '') ?? '.';
+  const build = simpleBuild(scripts['build'] ?? '');
+  const named = build?.directory ?? '.';
+  if (build?.issue !== undefined) {
+    return { directory: named, site: projectDir, issue: build.issue };
+  }
   const directory = path.posix.normalize(named).replace(/\/$/u, '') || '.';
   const site = path.resolve(projectDir, directory);
   const relative = path.relative(root, site).split(path.sep).join('/');
-  const issue = path.isAbsolute(named)
-    ? 'it is an absolute path'
-    : await directoryIssue(root, relative);
+  const issue = await directoryIssue(root, relative);
 
   return { directory, site, issue };
 }
