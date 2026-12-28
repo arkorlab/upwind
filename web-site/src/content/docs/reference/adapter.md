@@ -164,7 +164,7 @@ export default createAdapter({ plugins: [headers] });
 
 Give each plugin a nonblank `name`. The `modifyConfig` hook is optional. Each time Next.js loads the config, Upwind runs the hooks in registration order, awaiting each one. Edit the normalized config in place. Each hook sees the same object and its return value is ignored. If a hook throws or rejects, Upwind names the plugin and stops there.
 
-The read-only `context` gives you Next.js's `phase` and `nextVersion`, the absolute `projectDir` and the selected `target` (`cloudflare` or `node`). Upwind then checks the edited config and applies its own settings, including the `/__upwind` reservation in development. Plugins stay out of the deployed Functions.
+The read-only `context` gives you Next.js's `phase` and `nextVersion`, the absolute `projectDir` and the selected `target` (`cloudflare` or `node`). Upwind then checks the edited config and applies its own settings. When `upwind dev` supplies `UPWIND_DEV_ADDRESS`, the adapter reserves `/__upwind` ahead of plugin rewrites. Plain `next dev` leaves the rewrites alone when that variable is unset. Plugins stay out of the deployed Functions.
 
 Set `distDir`, `basePath` and `adapterPath` in `next.config`. By the time hooks run, Next.js has checked the output directory, derived the development and asset paths and loaded the adapter. These settings and the derived `distDirRoot` are read-only. Changing them in a hook fails the config load.
 

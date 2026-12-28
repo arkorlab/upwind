@@ -55,6 +55,15 @@ export function checkedPlugins(value: unknown): readonly UpwindPlugin[] {
   });
 }
 
+/** A plugin can reject with any value, including one whose string conversion throws. */
+function failureDetail(error: unknown): string {
+  try {
+    return String(error instanceof Error ? error.message : error);
+  } catch {
+    return 'unprintable error';
+  }
+}
+
 export async function applyConfigPlugins(
   plugins: readonly UpwindPlugin[],
   config: NextConfig,
@@ -63,6 +72,7 @@ export async function applyConfigPlugins(
   Object.freeze(context);
   const paths = FIXED_PATHS.map((key) => [key, config[key]] as const);
   for (const plugin of plugins) {
+    const { name } = plugin;
     try {
       await plugin.modifyConfig?.(config, context);
       for (const [key, original] of paths) {
@@ -74,12 +84,9 @@ export async function applyConfigPlugins(
         }
       }
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `@stayingupwind/adapter: plugin "${plugin.name}" failed in modifyConfig: ${detail}`,
-        {
-          cause: error,
-        },
+        `@stayingupwind/adapter: plugin "${name}" failed in modifyConfig: ${failureDetail(error)}`,
+        { cause: error },
       );
     }
   }

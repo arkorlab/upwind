@@ -141,6 +141,18 @@ describe('adapter plugins', () => {
     expect(later).not.toHaveBeenCalled();
   });
 
+  it('preserves the plugin name and cause even when the rejection cannot be printed', async () => {
+    const cause: unknown = Object.create(null);
+    const adapter = createAdapter({
+      plugins: [{ name: 'broken', modifyConfig: vi.fn().mockRejectedValue(cause) }],
+    });
+
+    await expect(adapter.modifyConfig?.({} as Config, BUILD)).rejects.toMatchObject({
+      message: '@stayingupwind/adapter: plugin "broken" failed in modifyConfig: unprintable error',
+      cause,
+    });
+  });
+
   it.each([
     { plugins: {}, message: 'plugins must be an array' },
     { plugins: [null], message: 'plugins[0] needs a name' },

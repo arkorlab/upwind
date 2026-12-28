@@ -164,7 +164,7 @@ export default createAdapter({ plugins: [headers] });
 
 `name` には空白だけではない名前を指定します。`modifyConfig` は省略できます。Next.js が設定を読み込むたびに、Upwind は各フックを登録順に呼び出し、返された Promise の完了を待ちます。フックは Next.js が正規化した同じ設定オブジェクトを直接変更します。戻り値で設定を置き換えることはできません。フックが失敗すると、Upwind はプラグイン名を示してそこで処理を止めます。
 
-読み取り専用の `context` には、Next.js の `phase` と `nextVersion`、プロジェクトの絶対パス `projectDir`、選択された `target`（`cloudflare` または `node`）が入ります。Upwind はフックの実行後に設定を検査し、開発時の `/__upwind` の予約などを適用します。プラグイン自体は配信用の Function に含まれません。
+読み取り専用の `context` には、Next.js の `phase` と `nextVersion`、プロジェクトの絶対パス `projectDir`、選択された `target`（`cloudflare` または `node`）が入ります。Upwind はフックの実行後に設定を検査し、独自の設定を適用します。`upwind dev` が `UPWIND_DEV_ADDRESS` を設定すると、プラグインの書き換え規則より先に `/__upwind` が予約されます。この変数を設定せずに `next dev` を実行した場合は、書き換え規則がそのまま使われます。プラグイン自体は配信用の Function に含まれません。
 
 `distDir`、`basePath`、`adapterPath` は `next.config` で指定してください。フックが呼ばれる時点で Next.js は出力先の検査、開発用ディレクトリーやアセットのパスの決定、アダプターの読み込みを終えています。これらの設定と、Next.js が `distDir` から決める `distDirRoot` は読み取り専用です。フックで変更するとエラーになります。
 
