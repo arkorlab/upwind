@@ -6,7 +6,6 @@ import { ciOf, note } from '@stayingupwind/telemetry';
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
 import type { Blocker } from '../migrate/blockers.ts';
-import { buildDirectory } from '../migrate/edits.ts';
 import { replaceWhole } from '../migrate/files.ts';
 import { changesOf, type MigrationPlan, readPlan } from '../migrate/plan.ts';
 import { type ProjectFacts, readProject } from '../migrate/project.ts';
@@ -209,7 +208,7 @@ async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
   }
   report.changes = changesOf(planned.plan);
   report.manual = [...planned.left, ...besideBuild(inCopy)];
-  const site = path.resolve(app, buildDirectory(inCopy.scripts['build'] ?? '') ?? '.');
+  const site = path.resolve(app, inCopy.buildDirectory);
   if (!isInside(path.relative(scratch.copy, site))) {
     throw new Error(`the build script, \`${inCopy.scripts['build'] ?? ''}\`, builds outside it`);
   }
@@ -285,14 +284,9 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
   }
 }
 
-/** A command of the app's, with the directory it is of where that is not the app's own. */
-function ofBuilt({ app, built: dir }: Copied, command: string): string {
-  return dir === app ? command : `${command} ${shellPath(path.relative(app, dir))}`;
-}
-
 async function built(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
-  const shown = ofBuilt(copy, checksInApp(copy.facts.manager.name)[1]);
+  const shown = checksInApp(copy.facts.manager.name, copy.facts.buildDirectory)[1];
   const ended = await step(trial, copy, {
     name: 'build',
     shown,
@@ -348,7 +342,7 @@ interface CheckJson {
 
 async function checked(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
-  const shown = ofBuilt(copy, checksInApp(copy.facts.manager.name)[2]);
+  const shown = checksInApp(copy.facts.manager.name, copy.facts.buildDirectory)[2];
   const ended = await step(trial, copy, {
     name: 'check',
     shown,
@@ -360,7 +354,14 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
   });
   const result = resultIn(ended.stdout);
   const { build, failures, deployChecks, ...rest } = (result ?? {}) as CheckJson;
-  if (build === undefined) {
+  if (
+    build === undefined ||
+    !Number.isSafeInteger(build.judged) ||
+    !Number.isSafeInteger(build.passed) ||
+    build.passed < 0 ||
+    build.passed > build.judged ||
+    ended.stopped !== undefined
+  ) {
     // It judged nothing: the build is there, and could not be served here.
     const failed = { stage: 'check-unfinished', command: shown, minutes: CHECK_MINUTES };
     const { stop } = failureOf(trial, copy.scratch, failed, ended);
@@ -371,6 +372,9 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
     ...(failures ?? []),
     ...paths.map(({ path: asked, reason = 'failed' }) => ({ path: asked, reason })),
   ];
+  if (build.passed < build.judged && failures?.length !== build.judged - build.passed) {
+    failed.push({ path: shown, reason: 'preview did not list every failed check' });
+  }
   if (ended.exitCode !== 0 && failed.length === 0) {
     // It failed at something it lists no path for, which is never taken for a pass.
     failed.push({ path: shown, reason: errorIn(result) ?? `exited ${String(ended.exitCode)}` });

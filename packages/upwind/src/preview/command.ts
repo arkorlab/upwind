@@ -396,13 +396,9 @@ async function check(
     const onDemand = await checkOnDemand(stack);
     progress.stop();
     const { notAsked } = onDemand;
-    const unloaded = unloadedOf(
-      onDemand.failures,
-      unboundOf(settings.bindings).map(({ name }) => name),
-    );
-    const checked = build.checked + onDemand.checked - unloaded.notJudged.length;
-    const failures = [...build.failures, ...unloaded.failures];
-    const skipped = [...build.skipped, ...unloaded.notJudged];
+    const checked = build.checked + onDemand.checked;
+    const failures = [...build.failures, ...unloadedOf(onDemand.failures)];
+    const { skipped } = build;
     const pathFailures = paths.filter((result) => !result.ok).length;
     note({
       checked,
