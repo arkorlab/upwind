@@ -281,3 +281,132 @@ describe('what a route past the code budget takes in', () => {
     ).toBe(false);
   });
 });
+
+/** `count` routes of `own` KiB each, which all need the same `shared` KiB besides. */
+function sharing(
+  count: number,
+  own: number,
+  shared: number,
+): Pick<PlanInput, 'units' | 'items' | 'base'> {
+  const ids = Array.from({ length: count }, (_, at) => `/r${String(at).padStart(2, '0')}`);
+  return {
+    units: ids.map((id) => unit([id], [id, 'shared'])),
+    items: new Map([
+      ...ids.map((id) => [id, code(own * KIB)] as const),
+      ['shared', code(shared * KIB)],
+    ]),
+    base: { bytes: 60 * KIB, codeBytes: 60 * KIB },
+  };
+}
+
+function heaviest(plan: PlanInput): number {
+  return Math.max(...planFunctions(plan).map((planned) => planned.bytes)) / KIB;
+}
+
+describe('what a Function may weigh at all', () => {
+  const budget = { maxBytes: 400 * KIB, maxCodeBytes: 400 * KIB };
+
+  it('is what a plan holds to where no route is within the size budget', () => {
+    const routes = input({ ...sharing(6, 50, 350), budget });
+
+    // One Function that holds them all, of 710 KiB, is all there is without it.
+    expect(planFunctions(routes)).toHaveLength(1);
+
+    // Three routes to a Function, 560 KiB, which leaves some of the limit for what the plan misjudged.
+    const limited = { ...routes, limitBytes: 600 * KIB };
+
+    expect(planFunctions(limited)).toHaveLength(2);
+    expect(heaviest(limited)).toBe(560);
+    expect(planFunctions({ ...routes, limitBytes: 560 * KIB })).toHaveLength(3);
+  });
+
+  it('is held to even with nothing to spare, by routes that are each that large', () => {
+    const routes = input({ ...sharing(6, 50, 350), budget, limitBytes: 470 * KIB });
+
+    // Each route alone is 460, past what a plan would leave and within the limit.
+    expect(planFunctions(routes)).toHaveLength(6);
+    expect(heaviest(routes)).toBe(460);
+  });
+
+  it('is what the last merges hold to, of more routes than there may be Functions', () => {
+    const routes = input({
+      ...sharing(40, 100, 0),
+      budget: { maxBytes: 10_000 * KIB, maxCodeBytes: 170 * KIB },
+      limitBytes: 280 * KIB,
+    });
+
+    expect(planFunctions(routes)).toHaveLength(MAX_APP_FUNCTIONS);
+    expect(heaviest(routes)).toBe(260);
+    // Past it as well where that alone would leave too many: the build is refused for a Function of
+    // a size, which says more than one refused for their number.
+    expect(planFunctions({ ...routes, limitBytes: 170 * KIB })).toHaveLength(MAX_APP_FUNCTIONS);
+  });
+
+  it('is what the last merge may fill, where only that leaves few enough Functions', () => {
+    // One route too many, and beside 540 KiB in every Function no two fit within what a plan leaves
+    // of 640 but the two of 45: 630. The cheapest merge otherwise is one of those with its neighbor.
+    const own = new Map([
+      ['/a/light', code(45 * KIB)],
+      ['/a/next-to-it', code(60 * KIB)],
+      ['/b/light', code(45 * KIB)],
+      ...Array.from(
+        { length: MAX_APP_FUNCTIONS - 2 },
+        (_, at) => [`/c${String(at)}`, code(60 * KIB)] as const,
+      ),
+    ]);
+    const routes = input({
+      units: [...own.keys()].map((id) => unit([id], [id])),
+      items: own,
+      base: { bytes: 540 * KIB, codeBytes: 540 * KIB },
+      budget,
+      aims: true,
+      limitBytes: 640 * KIB,
+    });
+
+    expect(planFunctions(routes)).toHaveLength(MAX_APP_FUNCTIONS);
+    expect(heaviest(routes)).toBe(630);
+  });
+});
+
+describe('budgets that are only aims', () => {
+  const budget = { maxBytes: 400 * KIB, maxCodeBytes: 400 * KIB };
+
+  it('leave as much room as half of them beside what the routes share', () => {
+    const routes = input({ ...sharing(12, 30, 300), budget });
+
+    // Beside 360 KiB that each Function carries, only one route of 30 fits within 400.
+    expect(planFunctions(routes)).toHaveLength(12);
+
+    const aimed = { ...routes, aims: true };
+
+    // What one such route weighs in all, 390, and 200 more: room for seven of them.
+    expect(planFunctions(aimed)).toHaveLength(2);
+    expect(heaviest(aimed)).toBe(60 + 300 + 7 * 30);
+  });
+
+  it('are the budgets as given where the routes share little', () => {
+    const routes = input({ ...sharing(40, 20, 100), budget });
+
+    expect(planFunctions({ ...routes, aims: true })).toStrictEqual(planFunctions(routes));
+  });
+
+  it('go by the ordinary route, and not by the few that are lighter or heavier', () => {
+    const { units, items, base } = sharing(12, 30, 300);
+    const others = [unit(['/health'], ['health']), unit(['/report'], ['report'])];
+    const weights = new Map([...items, ['health', code(KIB)], ['report', code(900 * KIB)]]);
+    const routes = input({ units: [...units, ...others], items: weights, base, budget });
+    const plan = planFunctions({ ...routes, aims: true });
+
+    // `/health` is with one of the others in either plan, and `/report` by itself.
+    expect(planFunctions(routes)).toHaveLength(13);
+    expect(plan).toHaveLength(3);
+    expect(plan.find((planned) => planned.ids.includes('/report'))?.ids).toStrictEqual(['/report']);
+  });
+
+  it('never go past what a Function may weigh', () => {
+    const routes = input({ ...sharing(12, 30, 300), budget, aims: true, limitBytes: 510 * KIB });
+
+    expect(planFunctions(routes)).toHaveLength(3);
+    expect(heaviest(routes)).toBe(480);
+  });
+});

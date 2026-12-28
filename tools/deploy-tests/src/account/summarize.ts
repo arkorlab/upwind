@@ -11,7 +11,8 @@ import { type AccountShard, type Expected, type ShardResults, summarize } from '
  * Sums what the shards of a run on a Cloudflare account kept, downloaded into `--dir`, into the
  * job's summary (`summary.ts`), and fails where the run itself did not do what it was to.
  *
- *   MATRIX=… UPWIND_COMMIT=… NEXTJS_REF=… node src/account/summarize.ts --dir <directory>
+ *   MATRIX=… UPWIND_COMMIT=… NEXTJS_REF=… FUNCTION_LIMIT_BYTES=… \
+ *     node src/account/summarize.ts --dir <directory>
  */
 
 const { values } = parseArgs({ options: { dir: { type: 'string' } } });
@@ -58,8 +59,11 @@ const kept = files
 // Of a shard that was run again, its last attempt.
 const shards = new Map(kept.map((shard) => [`${shard.adapter} ${String(shard.shard)}`, shard]));
 const images = 'no image optimization';
+const MIB = 1_048_576;
+const limit = process.env['FUNCTION_LIMIT_BYTES'] ?? '';
+const held = limit === '' ? '' : `; no Function over ${String(Number(limit) / MIB)} MiB`;
 const { text, problems } = summarize([...shards.values()], expected, {
-  upwind: `this checkout, \`${process.env['UPWIND_COMMIT'] ?? '?'}\`, by \`upwind deploy\`; ${images}`,
+  upwind: `this checkout, \`${process.env['UPWIND_COMMIT'] ?? '?'}\`, by \`upwind deploy\`${held}; ${images}`,
   opennext: `${packages('opennext', ['@opennextjs/cloudflare', 'wrangler'])}; R2 for cached pages, Durable Objects for the queue and the tags; ${images}`,
   vinext: `${packages('vinext', ['vinext', '@vinext/cloudflare', 'cf'])}; KV for cached data; ${images}`,
 });

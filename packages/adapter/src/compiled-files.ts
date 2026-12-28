@@ -1,6 +1,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { Program } from '@oxc-project/types';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import {
   type InputOptions,
@@ -11,6 +12,7 @@ import {
   RolldownMagicString,
 } from 'rolldown';
 
+import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { bundled, type DependencyInput } from './dependencies.ts';
 import { type DynamicLoad, dynamicLoadsInChunk } from './dynamic-loads.ts';
@@ -347,6 +349,16 @@ function standInFor(place: number, requests: readonly Request[]): string {
   return `${FILES}[${String(place)}].call(exports,exports,module${handed});\n`;
 }
 
+/** Whether `code` is what the bundle holds in place of a file. */
+export function isStandIn(code: string): boolean {
+  return code.startsWith(`${FILES}[`);
+}
+
+/** The syntax of a file's text, which as a function's body may return, and by itself is no program. */
+export function syntaxOf({ code }: Pick<CompiledFile, 'code'>): Program {
+  return parseChunk(`(function(exports,module){${code}\n})();`);
+}
+
 /** The modules of the bundle the files of a batch ask for, by the marker each stands as. */
 class Requests {
   readonly #ids = new Map<string, number>();
@@ -489,7 +501,7 @@ async function compileFiles(
       requests: asked,
       input: bundled(file, own[1]),
       dynamicLoads: dynamicLoadsInChunk(chunk),
-      forbidden: forbiddenInChunks([chunk]),
+      forbidden: [...forbiddenInChunks([chunk]).keys()],
       namesDeclarations: namesDeclaration(chunk.code),
       asked: requests.askedBy(file),
     });

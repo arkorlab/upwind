@@ -1,17 +1,21 @@
 # upwind
 
-**Run your Next.js app on your own Cloudflare account, or on any Node.js server.**
+**Deploy your existing Next.js app to Cloudflare Workers or Node.js.** Built on the official Next.js
+Adapter API, Upwind keeps your `next build`, Cache Components and streaming.
 
-Upwind is an open-source Next.js deployment adapter by [Arkor](https://www.arkor.dev/), and this package
-is its command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
+Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), and this package is its
+command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
-- **It behaves as Next.js does.** Next.js has its own tests for a deployment. On Next.js 16.5.3, Upwind
-  fails none of them, OpenNext 1,109 and vinext 1,147.
+- **It behaves as Next.js does.** Next.js ships its own test suite for deployments. On Next.js 16.5.3,
+  Upwind passes 4,786 of the tests and fails none. OpenNext fails 1,109, and vinext 1,147.
   [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
   [Run the example](https://upwind.surf/docs/deploy/cache-components)
+- **It handles the Worker size limit.** An app too large for one Worker is split across several as you
+  deploy it, with nothing to configure and no change to your code.
+  [Large applications](https://upwind.surf/docs/develop/large-apps)
 - **It costs less than Vercel Pro, on a larger network.** Workers Paid starts at $5 a month for the whole
   account, with no charge for data transfer. Vercel Pro starts at $20.
 - **Your code stays as it is.** Nothing in your pages imports Upwind, and leaving takes one diff.
@@ -38,9 +42,10 @@ the local Workers runtime. None of this needs a Cloudflare account. **For a new 
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
 ```
 
-Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command. Until the user
-agrees to more, try it on a copy with `upwind try`, ask which app when there are several, do not upgrade
-Next.js, and run nothing with `deploy` in it, `--dry-run` included.
+Agents: read [SKILL.md](https://upwind.surf/SKILL.md) before the first command, and work on the user's
+app. When in doubt, run only `npx --yes upwind@latest migrate <app> --dry-run --json`, which reads the app
+and writes nothing. Ask which app when there are several, do not upgrade Next.js, and run nothing with
+`deploy` in it, `--dry-run` included.
 
 [Documentation](https://upwind.surf/docs) ·
 [Add Upwind to an existing app](https://upwind.surf/docs/get-started/existing-app) ·
@@ -65,7 +70,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
 ```
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -158,7 +163,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -223,6 +228,11 @@ way. A build whose environment names an adapter (`NEXT_ADAPTER_PATH`) or a host
 (`UPWIND_CACHE_HOST_MODULE`) of its own is left as the environment says, and one whose adapter is of
 another version than `upwind` is built without the host, and says so: the host is `upwind`'s own,
 made for the runtime of its version.
+
+A build with this command's host in it is one this command serves, and is split across Functions
+where a deploy's would be ([below](#upwind-deploy)), so that `upwind preview` runs what
+`upwind deploy` makes. One that names an adapter or a host of its own is served by whoever named it,
+and is split only as that adapter's `functions.split` says.
 
 ### Experimental Bun builds
 
@@ -461,6 +471,14 @@ proposal and remain untouched.
   storage published while pages prerender: a deployment's pages are never rendered from a
   development database. `--build-only` builds and stops, for a job that holds no credentials;
   `--prebuilt` deploys what that build left, in a job that does.
+- **An app too large for one Worker becomes several.** The project says nothing for it: an app that
+  is over the limit in one Function, its largest prerendered pages left out of it, is built as
+  several, each with routes that share their code. The build says why and how many, and the plan
+  names each Worker and its size. `functions.split` in the project's configuration says otherwise:
+  `true` splits past 40 MiB in all or 20 MiB of code, for Functions that start faster;
+  `{ "maxMiB": 30, "maxCodeMiB": 15 }` past sizes of the project's own; and `false` never does. An
+  app no split brings within the limit fails its build, which says which routes are in the way and
+  what they need. See [how the adapter groups routes](../adapter/README.md#a-large-application-split-across-functions).
 - **Credentials come from the environment, never a flag.** `CLOUDFLARE_API_TOKEN`, and
   `CLOUDFLARE_ACCOUNT_ID` where the token reaches more than one account. They are taken out of the
   environment before the project's configuration or its build runs, so neither is handed them, and
@@ -730,7 +748,8 @@ and asks nothing.
 | `-h`, `--help`, `--help-all`, `-v`, `--version`                                       | all                                                             |
 | `--`                                                                                  | all but `telemetry`                                             |
 
-`--` ends the options: everything after it is the directory, even `--help`.
+`--` ends the options: everything after it is the directory, even `--help`. A directory that is not
+there is refused by its path: nothing is made there, and no login is looked for.
 
 `upwind try` finds out whether an existing app works with upwind, on a copy of its current commit: it
 makes `migrate`'s changes there, installs, builds, checks and reports, and deletes the copy. The

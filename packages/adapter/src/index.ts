@@ -17,7 +17,7 @@ import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
-import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
+import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
@@ -28,6 +28,7 @@ import {
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
+import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
 import { bundleRouting } from './bundle-routing.ts';
@@ -53,7 +54,15 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
-import { dependencyRecord } from './function-report.ts';
+import {
+  buildSplitBudget,
+  checkSplitOptions,
+  type FunctionRoutingOptions,
+  functionsHost,
+  hostLimit,
+  unsplitBy,
+} from './function-options.ts';
+import { dependencyRecord, reportSplit } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
@@ -71,6 +80,7 @@ import { posixOutputNames } from './output-names.ts';
 import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
@@ -80,12 +90,6 @@ import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import {
-  buildSplitBudget,
-  checkSplitOptions,
-  type FunctionRoutingOptions,
-  isolateWasmRoutes,
-} from './split.ts';
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
@@ -310,10 +314,13 @@ async function onBuildComplete(
     hasGoProxy,
     pythonRoutes: python !== undefined,
     ...collected,
-    isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
+    prerendered: await prerenderedEntries(collected.routes, prerenders, ctx.distDir),
+    ...functionsHost(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
+    limitBytes: hostLimit(options),
+    unsplit: unsplitBy(options, projectConfig),
     rustStatusFiles,
     staticBlobs: await staticBlobsOf([...shippedStatic, ...fallbackFiles], outDir),
     files,
@@ -420,6 +427,7 @@ async function onBuildComplete(
   );
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
+  reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
 }
@@ -652,18 +660,21 @@ export interface AdapterOptions {
    *
    * A host with split routing places a mixed application's Rust and Go routes in separate Workers.
    * `split` additionally lets a large application run as several Workers by size: the build makes
-   * the one Function and weighs it, and when it is past `maxMiB` — or its code is past
-   * `maxCodeMiB`, which is what a Function's start is spent compiling — it plans the routes into as
-   * few Functions as fit those budgets, putting routes that share their code together, and builds
-   * each with its own routes (`split.ts`, `plan.ts`). A bundle split this way is version 2, places
-   * each entrypoint in its Function, and carries the Functions after the first in
-   * `functions.split`.
+   * the one Function and weighs it, and where it is to be split it plans the routes into as few
+   * Functions as fit the budgets — `maxMiB`, and `maxCodeMiB` of code, which is what a Function's
+   * start is spent compiling — putting routes that share their code together, and builds each with
+   * its own routes (`split.ts`, `plan.ts`). A bundle split this way places each entrypoint in its
+   * Function, and carries the Functions after the first in `functions.split`.
+   *
+   * Which applications those are is `projects`: `all` that are past the budgets, those of them that
+   * ask (`opted-in`), or every one that asks and, of the others, those no Worker would take whole
+   * (`over-limit`), which is what `upwind deploy` does.
    *
    * **Only for a host that can route between them**: it has to send each request to the Function
    * its route is in — the manifest's tables say which (`functionFor`) — and follow a Function that
    * answers `421` with another's name (`MISDIRECTED_STATUS`), sending the request on with the
    * `x-arkor-routed` it was answered with and the body it got back. A project can turn the split
-   * off, or tighten the budgets, in its own configuration file (`functions.split`).
+   * off, or name budgets of its own, in its own configuration file (`functions.split`).
    */
   readonly functions?: FunctionRoutingOptions | undefined;
 }
@@ -720,7 +731,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     );
   }
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
-  checkSplitOptions(options.functions?.split, options.unshippedPrerenderBodies?.limitBytes);
+  checkSplitOptions(options.functions?.split, hostLimit(options));
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { sha256Hex } from '@stayingupwind/core/artifact';
+import type { FunctionModule } from '@stayingupwind/core/bundle';
 import { EMBEDDED_WASM_GLOBAL } from '@stayingupwind/core/embedded-wasm';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 
@@ -32,7 +33,8 @@ import { webpackRustAssetDigest } from './rust-routes/webpack-assets.ts';
  *   `?module` import the app bundler resolved itself (`@vercel/og`'s, for one).
  *
  * WebAssembly a package carries in its own JavaScript is a module of the Function's all the same, and
- * published by its digest for the runtime to answer with (`embedded-wasm.ts`).
+ * published by its digest for the runtime to answer with (`embedded-wasm.ts`). So is one in a file the
+ * Function reads, beside the file itself: what reads it may have it compiled, or send it to a browser.
  *
  * The same bytes reached twice are one module with two names: the file is content-addressed, so
  * two outputs that bundle the same WebAssembly ship it once.
@@ -51,6 +53,24 @@ export interface WasmModule {
   readonly globals: readonly string[];
   /** Taken out of the code of a package, whose stand-in names it by its digest. */
   readonly embedded?: true | undefined;
+  /** The files the Function reads that are this module, by the names it holds them under. */
+  readonly files?: readonly string[] | undefined;
+}
+
+/** One as a Function carries it: stored, with what it is carried for. */
+export interface CarriedWasm extends Omit<WasmModule, 'bytes'> {
+  readonly module: FunctionModule;
+}
+
+/** The modules of `wasm` that something reads still, in a Function without the files `left`. */
+export function readWithout<T extends Omit<WasmModule, 'bytes'>>(
+  wasm: readonly T[],
+  left: ReadonlySet<string>,
+): T[] {
+  return wasm.filter(
+    ({ globals, embedded, files = [] }) =>
+      globals.length > 0 || embedded === true || files.some((name) => !left.has(name)),
+  );
 }
 
 /** The name `wasm.mjs` publishes a module under for the Node.js runtime and for `?module`. */
@@ -83,7 +103,10 @@ export interface WasmChunk {
  * read, never what a trace merely mentioned.
  */
 export class WasmCollector {
-  readonly #bySha = new Map<string, { bytes: Uint8Array; globals: string[]; embedded?: true }>();
+  readonly #bySha = new Map<
+    string,
+    { bytes: Uint8Array<ArrayBuffer>; globals: string[]; files: string[]; embedded?: true }
+  >();
   readonly #byFile = new Map<string, string>();
 
   /** Read `filePath` and remember its bytes; the digest names it everywhere from here on. */
@@ -97,7 +120,7 @@ export class WasmCollector {
     const sha256 = await sha256Hex(bytes);
     this.#byFile.set(resolved, sha256);
     if (!this.#bySha.has(sha256)) {
-      this.#bySha.set(sha256, { bytes, globals: [] });
+      this.#bySha.set(sha256, { bytes, globals: [], files: [] });
     }
     return sha256;
   }
@@ -107,10 +130,21 @@ export class WasmCollector {
    * is in the bundle it was taken out of. The digest names it as it would a file's, so the same module
    * reached both ways is one module.
    */
-  embed(sha256: string, bytes: Uint8Array): void {
-    const entry = this.#bySha.get(sha256) ?? { bytes, globals: [] };
+  embed(sha256: string, bytes: Uint8Array<ArrayBuffer>): void {
+    const entry = this.#bySha.get(sha256) ?? { bytes, globals: [], files: [] };
     entry.embedded = true;
     this.#bySha.set(sha256, entry);
+  }
+
+  /**
+   * Ship the module `filePath` is, where it is one after all, beside the file, which the Function
+   * holds as `name`: whoever reads the file may have it compiled.
+   */
+  async read(filePath: string, name: string): Promise<void> {
+    const entry = this.#bySha.get(await this.offer(filePath));
+    if (entry !== undefined && WebAssembly.validate(entry.bytes)) {
+      entry.files.push(name);
+    }
   }
 
   /** Name a module the Function publishes: this is what makes it ship. */
@@ -136,10 +170,18 @@ export class WasmCollector {
 
   /** The modules that ship: every one something reads, in a stable order. */
   get modules(): WasmModule[] {
-    return [...this.#bySha]
-      .filter(([, entry]) => entry.globals.length > 0 || entry.embedded === true)
-      .map(([sha256, entry]) => ({ ...entry, sha256, globals: [...entry.globals] }))
-      .toSorted((left, right) => compareCodeUnits(left.sha256, right.sha256));
+    const known = [...this.#bySha].map(([sha256, { bytes, globals, files, embedded }]) => {
+      return {
+        sha256,
+        bytes,
+        globals: [...globals],
+        ...(embedded === true && { embedded }),
+        ...(files.length > 0 && { files: [...files] }),
+      };
+    });
+    return readWithout<WasmModule>(known, new Set()).toSorted((left, right) =>
+      compareCodeUnits(left.sha256, right.sha256),
+    );
   }
 
   /**
@@ -161,13 +203,13 @@ export class WasmCollector {
  * carries any is known once the code is bundled, and the runtime, which imports this, is bundled
  * alongside.
  */
-export function wasmEntrySource(modules: readonly WasmModule[]): string {
+export function wasmEntrySource(modules: readonly Omit<WasmModule, 'bytes'>[]): string {
   const lines = modules.flatMap((module, index) => {
     const local = `wasm${index}`;
     return [
       `import ${local} from './${wasmModuleName(module.sha256)}';`,
       ...module.globals.map((global) => `globalThis.${global} ??= ${local};`),
-      ...(module.embedded === true
+      ...(module.embedded === true || module.files !== undefined
         ? [`(globalThis.${EMBEDDED_WASM_GLOBAL} ??= new Map()).set('${module.sha256}', ${local});`]
         : []),
     ];
@@ -178,7 +220,7 @@ export function wasmEntrySource(modules: readonly WasmModule[]): string {
     '// Cloudflare compiled each of these when the Function was uploaded, so every name below is',
     "// already a `WebAssembly.Module`. `wasm_*` is what Turbopack's edge runtime reads;",
     "// `__arkorWasm_*` is what the Node.js runtime's patched loader and a `?module` import read;",
-    `// \`${EMBEDDED_WASM_GLOBAL}\` is what a package that carries its own is answered from.`,
+    `// \`${EMBEDDED_WASM_GLOBAL}\` is what a package that carries or reads its own is answered from.`,
     ...lines,
     '',
   ].join('\n');
@@ -244,7 +286,7 @@ export async function collectWasm(
   const emitted = new Map<string, { filePath: string; sha256: string }>();
   for (const filePath of nodeFiles) {
     const sha256 = await collector.offer(filePath);
-    if (inside(distDir, filePath)) {
+    if (inside(distDir, filePath) && !inside(path.join(distDir, 'server', 'assets'), filePath)) {
       collector.publish(sha256, arkorWasmGlobal(sha256));
       const webpackDigest = filePath.endsWith('.wasm.bin')
         ? webpackRustAssetDigest(distDir, filePath)

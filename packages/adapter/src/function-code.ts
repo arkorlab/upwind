@@ -1,5 +1,5 @@
 import { constants } from 'node:buffer';
-import { writeFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { FunctionModule, SourceMapRef } from '@stayingupwind/core/bundle';
@@ -18,7 +18,7 @@ import {
   type Reports,
 } from './compiled-files.ts';
 import { composedMap } from './composed-map.ts';
-import { bundled, type RecordedTrace } from './dependencies.ts';
+import { bundled, noteImporter, type RecordedTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
 import { carried } from './embedded-wasm.ts';
@@ -28,8 +28,16 @@ import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
 import { KeptFiles, type Reported } from './kept-files.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
-import { type NativeLoad, nativeLoadsPlugin } from './native-loads.ts';
+import {
+  bothUses,
+  certainFailures,
+  type NativeAddons,
+  nativeAddons,
+  nativeStandIns,
+  type NativeUse,
+} from './native-packages.ts';
 import { tracerApiModulesOnce } from './otel-chunks.ts';
+import { packageFiles, packagesNamed, type PackageWeight } from './package-files.ts';
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import { FUNCTION_BANNER, type PatchContext } from './patches/index.ts';
@@ -41,8 +49,9 @@ import {
   SOURCE_MAP_SUFFIX,
   sourcemapOutput,
 } from './source-maps.ts';
-import { namesDeclaration } from './stray-declarations.ts';
-import { WASM_ENTRY_MODULE, type WasmCollector, wasmEntrySource, wasmModuleName } from './wasm.ts';
+import { carriedFiles, namesDeclaration } from './stray-declarations.ts';
+import type { TracedFile } from './traced-files.ts';
+import { type CarriedWasm, type WasmCollector, wasmModuleName } from './wasm.ts';
 
 /**
  * What a Function is given beside its code: data that goes into modules of its own, where the runtime
@@ -73,10 +82,17 @@ export interface FunctionCode {
   readonly edge: CodeBundle | undefined;
   /** The packages the chunks import from `.next/node_modules`. */
   readonly linked: CodeBundle | undefined;
-  readonly native: readonly NativeLoad[];
-  /** The WebAssembly its bundles read, after the module that publishes it to them. */
-  readonly wasm: readonly FunctionModule[];
+  /** The native addons its packages need. */
+  readonly native: NativeUse;
+  /** The WebAssembly its bundles and its packages read. */
+  readonly wasm: readonly CarriedWasm[];
   readonly sourceMaps: SourceMapRef[];
+  /** What it reads through `node:fs`: the application's files, and then its packages'. */
+  readonly files: readonly FunctionModule[];
+  /** The files its packages read from their own directories (`package-files.ts`). */
+  readonly packageFiles: readonly TracedFile[];
+  /** The packages whose files are left out, being too much for a Function. */
+  readonly tooLarge: readonly PackageWeight[];
 }
 
 /**
@@ -110,7 +126,9 @@ async function bundleApp(
   trace: RecordedTrace;
   namesDeclarations: boolean;
   linked: ReadonlySet<string>;
-  native: readonly NativeLoad[];
+  /** The packages its code has a path into (`package-files.ts`). */
+  named: ReadonlySet<string>;
+  native: NativeUse;
 }> {
   const entryFile = path.join(workDir, `${nameOf(input)}-entry.cjs`);
   const outFile = path.join(workDir, `${nameOf(input)}-${APP_MODULE}`);
@@ -118,42 +136,47 @@ async function bundleApp(
     entryFile,
     appEntrySource(input.entries, buildPaths(input.projectDir, input.patch.distDir)),
   );
+  const addons = nativeAddons(input.entryTraces ?? [], input.projectDir);
   // The middleware's Function, with the page runtime as React alone where that is enough.
-  const native = nativeLoadsPlugin(input.entryTraces ?? [], {
-    placementProbe: input.kind === 'app',
-  });
   const { chunk, sinks, apart } =
     input.kind === 'middleware'
       ? await withPageRuntimeAsReact(
-          (reactOnly) => writeAppBundle(input, entryFile, outFile, { reactOnly, native }),
+          (reactOnly) => writeAppBundle(input, entryFile, outFile, { reactOnly, addons }),
           input.patch.chunks,
         )
-      : await writeAppBundle(input, entryFile, outFile, { reactOnly: false, native });
+      : await writeAppBundle(input, entryFile, outFile, { reactOnly: false, addons });
+  const native = addons.use();
+  await appendFile(outFile, nativeStandIns(native, chunk.fileName));
   // The bundle lists a file compiled apart by what stands in for it: what it is of the Function is
   // what it was compiled to.
   const compiled = new Map(apart.map((file) => [file.file, file]));
-  const forbidden = new Set(apart.flatMap((file) => file.forbidden));
-  for (const each of forbiddenInChunks([chunk])) forbidden.add(each);
+  const forbidden = forbiddenInChunks([chunk]);
+  for (const { file, forbidden: patterns } of apart) {
+    for (const pattern of patterns) {
+      forbidden.set(pattern, [...(forbidden.get(pattern) ?? []), file]);
+    }
+  }
   return {
     outFile,
     trace: {
       inputs: Object.entries(chunk.modules).map(
         ([file, module]) => compiled.get(file)?.input ?? bundled(file, module),
       ),
-      externals: [...sinks.externals],
+      externals: [...sinks.externals.keys()],
+      unresolved: [...sinks.unresolved.keys()],
+      atStart: chunk.imports,
+      importers: new Map([sinks.externals, sinks.unresolved].flatMap((asked) => [...asked])),
       patches: sinks.patches,
       stubs: sinks.stubs,
       wasmModules: sinks.wasm,
       ...carried(input.wasm, sinks.embedded),
       dynamicLoads: [...apart.flatMap((file) => file.dynamicLoads), ...dynamicLoadsInChunk(chunk)],
-      forbidden: [...forbidden],
+      forbidden,
     },
     namesDeclarations: namesDeclaration(chunk.code) || apart.some((file) => file.namesDeclarations),
     linked: sinks.linked,
-    native: await native.retained(
-      chunk,
-      apart.map(({ code }) => code),
-    ),
+    named: new Set([chunk, ...apart].flatMap(({ code }) => [...packagesNamed(code)])),
+    native,
   };
 }
 
@@ -174,21 +197,22 @@ async function writeAppBundle(
   input: FunctionCodeInput,
   entryFile: string,
   outFile: string,
-  options: { readonly reactOnly: boolean; readonly native: ReturnType<typeof nativeLoadsPlugin> },
+  options: { readonly reactOnly: boolean; readonly addons: NativeAddons },
 ): Promise<{
   readonly chunk: OutputChunk;
   readonly apart: readonly CompiledFile[];
   readonly sinks: AppBundleSinks;
   readonly pageRuntime: readonly PageRuntimeRequire[];
 }> {
-  const { reactOnly, native } = options;
+  const { reactOnly, addons } = options;
   const { patch } = input;
   const maps = carriesMaps(input.sourceMaps);
-  const byFile: ReportedByFile = { linked: [], read: [], unresolved: [] };
+  const byFile: ReportedByFile = { inspected: new Set(), linked: [], read: [], unresolved: [] };
   const sinks: AppBundleSinks = {
     patches: [],
     stubs: [],
-    externals: new Set(),
+    externals: new Map(),
+    unresolved: new Map(),
     wasm: [],
     embedded: [],
     linked: new Set(),
@@ -202,7 +226,9 @@ async function writeAppBundle(
     {
       patch,
       otelModules,
-      nativeCapabilities: native.plugin,
+      repoRoot: input.repoRoot,
+      files: input.files,
+      native: addons.plugins,
       wasm: input.wasm,
       ...(maps && { sourceMaps: true, keptMaps: input.keptMaps }),
       ...(input.kind === 'workflow' && { workflowFunction: true }),
@@ -231,7 +257,7 @@ async function writeAppBundle(
       bundleOptions.transform,
       compiledFor(input),
       mapped,
-      native.analyses,
+      addons.analyses,
     ]),
     otelModules,
     mapOf: async (file, source) => (maps ? inputMapOf(file, source, input.keptMaps) : undefined),
@@ -242,13 +268,17 @@ async function writeAppBundle(
     {
       input: bundleOptions,
       output: { ...written, dir: path.dirname(outFile) },
-      reports: reportsIn(sinks, byFile, native.analysed),
+      reports: reportsIn(sinks, byFile, addons.analysed),
       kept,
     },
   );
   await using bundle = await rolldown({
     ...bundleOptions,
-    plugins: [files.plugin, bundleOptions.plugins],
+    plugins: [
+      files.plugin,
+      bundleOptions.plugins,
+      addons.reading((chunk) => files.askedForBy(chunk).map(([, file]) => file)),
+    ],
   });
   const { output } = await bundle.generate({
     ...written,
@@ -313,7 +343,9 @@ function reportsIn(
       forgetIn(sinks.embedded, file);
     },
     isWhole: (file) =>
-      !analysed.has(file) && idsOf(file, 'read').every((field) => inTheKey.has(field)),
+      !analysed.has(file) &&
+      !byFile.inspected.has(file) &&
+      idsOf(file, 'read').every((field) => inTheKey.has(field)),
     of(file) {
       const patches = sinks.patches.filter((applied) => applied.file === file);
       return {
@@ -329,7 +361,7 @@ function reportsIn(
         sinks.embedded.push({ file, sha256, bytes: new Uint8Array(Buffer.from(base64, 'base64')) });
       }
       for (const id of linked) sinks.linked.add(id);
-      for (const id of unresolved) sinks.externals.add(id);
+      for (const id of unresolved) noteImporter(sinks.unresolved, id, file);
     },
   };
 }
@@ -350,28 +382,17 @@ async function linkedModules(
   );
 }
 
-/**
- * The WebAssembly the bundles read, as modules of the Function's, after the one that publishes it
- * (`wasmEntrySource`): stored, and not kept in memory for every Function of a build that splits its
- * routes.
- */
-async function wasmModules(blobStore: BlobStore, wasm: WasmCollector): Promise<FunctionModule[]> {
-  const read = wasm.modules;
-  const modules: FunctionModule[] = [
-    {
-      name: WASM_ENTRY_MODULE,
-      type: 'esm',
-      blob: await blobStore.putText(wasmEntrySource(read), 'text/javascript'),
-    },
-  ];
-  for (const module of read) {
-    modules.push({
-      name: wasmModuleName(module.sha256),
-      type: 'wasm',
-      blob: await blobStore.put(module.bytes, 'application/wasm'),
-    });
-  }
-  return modules;
+/** The WebAssembly a Function reads: stored, and not kept in memory for every Function of a split build. */
+async function carriedWasm(blobStore: BlobStore, wasm: WasmCollector): Promise<CarriedWasm[]> {
+  return Promise.all(
+    wasm.modules.map(async ({ bytes, ...read }) => {
+      const blob = await blobStore.put(bytes, 'application/wasm');
+      return {
+        ...read,
+        module: { name: wasmModuleName(read.sha256), type: 'wasm' as const, blob },
+      };
+    }),
+  );
 }
 
 /** The maps of a Function's own code, as the host asked for them: none, whole, or the project's. */
@@ -395,6 +416,20 @@ async function builtSourceMaps(
     built.name,
     { app: built.app, edge: built.edge },
     project,
+  );
+}
+
+/** The files a Function reads, as modules beside its code, and compiled as well where one is WebAssembly. */
+async function dataModules(
+  { blobStore, wasm }: Pick<FunctionCodeInput, 'blobStore' | 'wasm'>,
+  files: readonly TracedFile[],
+): Promise<FunctionModule[]> {
+  return Promise.all(
+    files.map(async ({ name, filePath }) => {
+      if (filePath.endsWith('.wasm')) await wasm.read(filePath, name);
+      const blob = await blobStore.putFile(filePath, contentTypeFor(filePath));
+      return { name, type: 'data' as const, blob };
+    }),
   );
 }
 
@@ -423,13 +458,13 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
   // What the chunks import from `.next/node_modules`, named only once the app bundle has run.
   const linked = await bundleLinkedExternals({
     projectDir: input.projectDir,
-    repoRoot: input.repoRoot,
     files: input.files,
     distDir,
     workDir,
     kind: name,
     ids: app.linked,
     wasm: input.wasm,
+    traces: input.entryTraces ?? [],
   });
   const registered = async (
     module: string,
@@ -438,15 +473,29 @@ async function bundleCode(input: FunctionCodeInput, workDir: string): Promise<Fu
     const blob = await blobStore.putFile(outFile, contentTypeFor(outFile));
     return { modules: [{ name: module, type: 'commonjs', blob }], trace, namesDeclarations };
   };
+  const own = carriedFiles(input, [app, edge, linked]);
+  // A file that the application reads as well is among its own already.
+  const read = new Set(own.map((file) => file.name));
+  const found = packageFiles(
+    input.entryTraces ?? [],
+    new Set([app.named, linked?.named ?? []].flatMap((each) => [...each])),
+    { projectDir: input.projectDir, paths: buildPaths(input.projectDir, distDir) },
+  );
+  const beside = found.files.filter((file) => !read.has(file.name));
+  const files = await dataModules(input, [...own, ...beside]);
+  const native = bothUses(app.native, linked?.native);
   return {
     app: await registered(names.app, app),
     edge: edge === undefined ? undefined : await registered(names.edge, edge),
     linked: linked && { ...linked, modules: await linkedModules(blobStore, linked) },
-    native: app.native,
-    wasm: await wasmModules(blobStore, input.wasm),
+    native,
+    files,
+    packageFiles: beside,
+    tooLarge: found.tooLarge,
+    wasm: await carriedWasm(blobStore, input.wasm),
     // A Function whose routes go to a Container instead is uploaded nowhere, and has no use for maps.
     sourceMaps:
-      app.native.length > 0
+      certainFailures(native, input.prerendered).length > 0
         ? []
         : await builtSourceMaps(input, { name, app: app.outFile, edge: edge?.outFile }),
   };
@@ -461,6 +510,7 @@ const SAID_BY_THE_REST = [
   'bundled',
   'entryTraces',
   'keptMaps',
+  'prerendered',
   'wasm',
 ] as const satisfies readonly (keyof FunctionCodeInput)[];
 const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_THE_REST].flat());
@@ -469,7 +519,7 @@ const NOT_IN_THE_KEY: ReadonlySet<string> = new Set([BESIDE_THE_CODE, SAID_BY_TH
  * What tells the code of one Function of a build from another's: its routes, by the ids of their
  * traces, and every field of its input that is not named above, so that one added later is in it.
  * What JSON leaves out says no more: a `Map` and a `Set` of the patches' context are read out of the
- * chunks, which it does not, and the strays (`FilesRead`) are data, whatever the code is.
+ * chunks, which it does not, and the strays (`FilesRead`) out of the traces of those routes.
  */
 function codeKey(input: BuildFunctionInput): string {
   const fields = Object.entries(input).filter(([field]) => !NOT_IN_THE_KEY.has(field));
