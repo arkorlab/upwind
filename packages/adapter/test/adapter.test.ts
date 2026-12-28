@@ -275,6 +275,10 @@ describe('projectDirOf', () => {
     try {
       expect(projectDirOf(dev)).toBe(dir);
       expect(projectDirOf({ ...dev, nextVersion: '16.3.0', projectDir: '/other' })).toBe('/other');
+
+      vi.stubEnv('UPWIND_PROJECT_DIR', undefined);
+
+      expect(projectDirOf(dev)).toBe(process.cwd());
     } finally {
       vi.unstubAllEnvs();
     }

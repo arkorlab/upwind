@@ -168,6 +168,8 @@ export default createAdapter({ plugins: [headers] });
 
 `distDir`、`basePath`、`adapterPath` は `next.config` で指定してください。フックが呼ばれる時点で Next.js は出力先の検査、開発用ディレクトリーやアセットのパスの決定、アダプターの読み込みを終えています。これらの設定と、Next.js が `distDir` から決める `distDirRoot` は読み取り専用です。フックで変更するとエラーになります。
 
+Next.js 16.3 以降では、Next.js が `projectDir` を渡します。16.2 では、ビルド時は Next.js が記録したディレクトリーを使い、`upwind dev` は起動時にアプリの絶対パスを `UPWIND_PROJECT_DIR` で渡します。16.2 の開発サーバーを別のツールで起動する場合は、この変数に対象アプリの絶対パスを指定するか、変数を解除してアプリのディレクトリーで実行してください。絶対パスの指定がなければ、作業ディレクトリーが使われます。
+
 ### target
 
 `'node'` は Function の代わりに単独で動作する Node.js サーバーを `.arkor/node/` にビルドします。[Node.js ターゲット](#the-nodejs-target)を参照してください。オプションと `UPWIND_BUILD_TARGET` を両方設定する場合は同じ値を指定する必要があります。`upwind build --target=node` はこの環境変数を設定します。

@@ -168,6 +168,8 @@ The read-only `context` gives you Next.js's `phase` and `nextVersion`, the absol
 
 Set `distDir`, `basePath` and `adapterPath` in `next.config`. By the time hooks run, Next.js has checked the output directory, derived the development and asset paths and loaded the adapter. These settings and the derived `distDirRoot` are read-only. Changing them in a hook fails the config load.
 
+Next.js supplies `projectDir` from 16.3 onward. On 16.2 the adapter uses the directory recorded by `next build`, and `upwind dev` sets `UPWIND_PROJECT_DIR` to the app's absolute path during startup. If you start the 16.2 dev server another way, set that variable to the app's absolute path or unset it and start in the app directory. Without an absolute path, the adapter falls back to the working directory.
+
 ### target
 
 `'node'` builds a self-contained Node.js server in `.arkor/node/` instead of Functions; see [The Node.js target](#the-nodejs-target). When both the option and `UPWIND_BUILD_TARGET` are set they must agree. `upwind build --target=node` sets the variable.

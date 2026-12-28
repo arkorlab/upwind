@@ -22,6 +22,7 @@ type NextConfig = Omit<Config, FixedPath> & Readonly<Pick<Config, FixedPath>>;
 export interface UpwindPluginContext {
   readonly phase: Parameters<ModifyConfig>[1]['phase'];
   readonly nextVersion: string;
+  /** Next.js 16.2 dev uses an absolute UPWIND_PROJECT_DIR from the launcher or falls back to cwd. */
   readonly projectDir: string;
   readonly target: RuntimeTarget;
 }
