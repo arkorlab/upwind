@@ -12,12 +12,17 @@ import {
   RolldownMagicString,
 } from 'rolldown';
 
+import type { Recalled } from './build-cache.ts';
+import { countServerFile } from './build-notes.ts';
 import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { bundled, type DependencyInput } from './dependencies.ts';
 import { type DynamicLoad, dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { isUnder } from './fs.ts';
+import type { Ask, Asked, KeptFile, KeptFiles, Reported, Resolution } from './kept-files.ts';
 import type { PatchContext } from './patches/index.ts';
+import { ROUTE_RUNTIME } from './route-runtimes.ts';
 import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_NAME, throwingGlobals } from './throwing-globals.ts';
 
@@ -42,6 +47,9 @@ import { GLOBAL_NAME, throwingGlobals } from './throwing-globals.ts';
  * A file that cannot be compiled so — an ES module, one Rolldown gives a helper of its own, or one
  * that begins with a hashbang — is left to the bundle, as is one that does not compile: the bundle
  * then fails as it always did, with its own message.
+ *
+ * And being compiled by itself, a file is compiled once: what it came to is kept for the builds after
+ * this one, which compile what has changed since (`kept-files.ts`).
  */
 
 /**
@@ -86,6 +94,8 @@ export interface CompiledFile {
   readonly forbidden: readonly string[];
   /** Whether it names a declaration file (`namesDeclaration`). */
   readonly namesDeclarations: boolean;
+  /** Every module it asked for, what the bundle provides and what is left to the runtime. */
+  readonly asked: readonly Asked[];
 }
 
 /** A file compiled on its own, after its place among those that may be (`FilesApart`). */
@@ -102,8 +112,25 @@ interface Waiting {
 export interface CompileOptions {
   readonly input: InputOptions;
   readonly output: OutputOptions;
-  /** Forgets what was reported of a file as it was compiled: it is compiled again, and reported so. */
-  readonly forget: (file: string) => void;
+  readonly reports: Reports;
+  /** The files as an earlier build compiled them. */
+  readonly kept: KeptFiles;
+}
+
+/** What the plugins report of a file as it is compiled, which is a part of what compiling it does. */
+export interface Reports {
+  /** Forgets what was reported of a file: it is compiled again, and reported so. */
+  forget(file: string): void;
+  /**
+   * Whether what a file is kept under is all that it was compiled from: not where a patch read more
+   * of the build, or the analysis for native addons more of the disk, which the next build could not
+   * tell is as it was.
+   */
+  readonly isWhole: (file: string) => boolean;
+  /** What was reported of a file. */
+  of(file: string): Reported;
+  /** Reports of a file what was reported of it as it was compiled before. */
+  again(file: string, reported: Reported): void;
 }
 
 /**
@@ -120,15 +147,22 @@ export function apartFrom(patch: PatchContext, entries: readonly string[]): stri
     .toSorted((a, b) => compareCodeUnits(a, b));
 }
 
-/** Each of `files` as the bundler names it, which reads through a symbolic link to the build. */
-async function realFiles(files: readonly string[], distDir: string): Promise<string[]> {
-  let real = distDir;
+/** The build's directory as the bundler names what is in it: it reads through a symbolic link. */
+async function realDirectory(distDir: string): Promise<string> {
   try {
-    real = await realpath(distDir);
+    return await realpath(distDir);
   } catch {
     // No such directory: the files are named as they were given, and the bundler says what is missing.
+    return distDir;
   }
-  return files.map((file) => path.join(real, path.relative(distDir, file)));
+}
+
+/** One of the files compiled apart. */
+interface FileApart {
+  /** Its place among them, which is what it is called by in the module written. */
+  readonly place: number;
+  /** Its path in the build, the same wherever the build is. */
+  readonly name: string;
 }
 
 /** The files of a Function compiled apart, as the bundle comes to load them. */
@@ -138,19 +172,64 @@ export class FilesApart {
     distDir: string,
     options: CompileOptions,
   ): Promise<FilesApart> {
-    return new FilesApart(await realFiles(files, distDir), options);
+    const real = await realDirectory(distDir);
+    // A runtime of Next.js's is elsewhere, and named as the bundler names it already.
+    const names = files.map((file) => path.relative(isUnder(distDir, file) ? distDir : real, file));
+    return new FilesApart(
+      new Map(names.map((name, place) => [path.join(real, name), { place, name }])),
+      options,
+    );
   }
 
-  /** Each file by its place among them, which is what it is called by in the module written. */
-  readonly #places: ReadonlyMap<string, number>;
+  /** Each of them, by its path as the bundler has it. */
+  readonly #files: ReadonlyMap<string, FileApart>;
   readonly #options: CompileOptions;
   readonly #compiled = new Map<number, CompiledFile>();
   readonly #queue: Waiting[] = [];
+  /** What is being compiled before the bundle has asked for it. */
+  readonly #begun = new Map<string, Promise<void>>();
   #working = false;
 
-  private constructor(files: readonly string[], options: CompileOptions) {
-    this.#places = new Map(files.map((file, at) => [file, at]));
+  private constructor(files: ReadonlyMap<string, FileApart>, options: CompileOptions) {
+    this.#files = files;
     this.#options = options;
+  }
+
+  /** What a file compiles to: as an earlier build found it, or as this one does, and keeps it. */
+  async #compiledFrom(file: string, name: string, ask: Ask): Promise<CompiledFile | undefined> {
+    const { kept, reports } = this.#options;
+    await this.#begun.get(file);
+    const { answer, keep } = await kept.lookUp(file, name, ask);
+    // Next.js's own runtimes are compiled so too, and are none of the build's files.
+    if (!ROUTE_RUNTIME.test(file)) {
+      countServerFile(name, answer === undefined ? 'compiled' : 'reused');
+    }
+    if (answer !== undefined) {
+      reports.again(file, answer.reported);
+      return asCompiled(file, answer);
+    }
+    const compiled = await this.#compile(file);
+    if (compiled !== undefined && reports.isWhole(file)) {
+      keep?.(asKept(compiled, reports.of(file)));
+    }
+    return compiled;
+  }
+
+  async #compileAhead(files: readonly string[], options: CompileOptions): Promise<void> {
+    const { kept, reports } = options;
+    const missing = new Map<string, Recalled<KeptFile>['keep']>();
+    for (const file of files) {
+      const { answer, keep } = await kept.find(file, this.#files.get(file)?.name ?? '');
+      if (answer === undefined) missing.set(file, keep);
+    }
+    if (missing.size === 0) return;
+    // One that does not compile is left for the bundle to ask for, and to say what is wrong with it.
+    const compiled = await compileEach([...missing.keys()], options);
+    for (const [file, own] of compiled) {
+      const answer = asKept(own, reports.of(file));
+      kept.have(file, answer);
+      if (reports.isWhole(file)) missing.get(file)?.(answer);
+    }
   }
 
   async #compile(file: string): Promise<CompiledFile | undefined> {
@@ -169,10 +248,11 @@ export class FilesApart {
   async #work(): Promise<void> {
     this.#working = true;
     for (let batch = this.#nextBatch(); batch.length > 0; batch = this.#nextBatch()) {
-      const compiled = await this.#compileBatch(batch.map(({ file }) => file));
+      const files = batch.map(({ file }) => file);
+      const compiled = await compileEach(files, this.#options);
       for (const { file, answer } of batch) {
         const own = compiled.get(file);
-        if (own === undefined) this.#options.forget(file);
+        if (own === undefined) this.#options.reports.forget(file);
         answer(own);
       }
     }
@@ -190,23 +270,19 @@ export class FilesApart {
   }
 
   /**
-   * What the files of a batch compile to. Where one does not compile, it alone is left to the bundle,
-   * which says what is wrong with it as it always has: the rest are compiled one by one, for which of
-   * them it is, and so what the module is written as, not to depend on what waited with it.
+   * Begins with these, which the bundle is expected to ask for, where no earlier build has kept them:
+   * it asks for a file only once it has come to what requires it. They are compiled as in a build
+   * before this one, and kept so, and nothing of a file that is never asked for is reported: `ahead`
+   * is what they are compiled with, and what is reported of them there.
    */
-  async #compileBatch(files: readonly string[]): Promise<ReadonlyMap<string, CompiledFile>> {
-    try {
-      return await compileFiles(files, this.#options);
-    } catch {
-      const compiled = new Map<string, CompiledFile>();
-      if (files.length === 1) return compiled;
-      for (const file of files) this.#options.forget(file);
-      for (const file of files) {
-        const own = (await this.#compileBatch([file])).get(file);
-        if (own !== undefined) compiled.set(file, own);
-      }
-      return compiled;
-    }
+  async startWith(
+    files: readonly string[],
+    ahead: Pick<CompileOptions, 'input' | 'reports'>,
+  ): Promise<void> {
+    const known = files.filter((file) => this.#files.has(file));
+    const begun = this.#compileAhead(known, { ...this.#options, ...ahead });
+    for (const file of known) this.#begun.set(file, begun);
+    await begun;
   }
 
   /** What the bundle written as `chunk` asks for of the files, in the order the module lists them. */
@@ -221,20 +297,70 @@ export class FilesApart {
    * so that no other loads a file it will not hold: every one of them has it as it is compiled.
    */
   get plugin(): Plugin {
+    const load = async (
+      id: string,
+      ask: Ask,
+    ): Promise<{ code: string; moduleType: 'js' } | null> => {
+      const file = this.#files.get(id);
+      if (file === undefined) return null;
+      const compiled = await this.#compiledFrom(id, file.name, ask);
+      if (compiled === undefined) return null;
+      this.#compiled.set(file.place, compiled);
+      return { code: standInFor(file.place, compiled.requests), moduleType: 'js' };
+    };
     return {
       name: 'upwind-files-apart',
       load: {
-        filter: { id: SERVER_FILE },
-        handler: async (id) => {
-          const place = this.#places.get(id);
-          const compiled = place === undefined ? undefined : await this.#compile(id);
-          if (place === undefined || compiled === undefined) return null;
-          this.#compiled.set(place, compiled);
-          return { code: standInFor(place, compiled.requests), moduleType: 'js' };
+        filter: { id: [SERVER_FILE, ROUTE_RUNTIME] },
+        handler(id) {
+          return load(id, async ({ kind, specifier }, file) =>
+            // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
+            resolutionOf(await this.resolve(specifier, file, { kind })),
+          );
         },
       },
     };
   }
+}
+
+/** A file as it is kept, which is without what this build says of it: where it is. */
+function asKept(compiled: CompiledFile, reported: Reported): KeptFile {
+  const { code, map, requests, input, dynamicLoads, forbidden, namesDeclarations, asked } =
+    compiled;
+  return {
+    code,
+    map,
+    requests,
+    bytes: input.bytes,
+    dynamicLoads: dynamicLoads.map(({ line, text, guarded }) => ({ line, text, guarded })),
+    forbidden,
+    namesDeclarations,
+    asked,
+    reported,
+  };
+}
+
+function asCompiled(file: string, kept: KeptFile): CompiledFile {
+  const { bytes, dynamicLoads, code, map, requests, forbidden, namesDeclarations, asked } = kept;
+  return {
+    file,
+    code,
+    map,
+    requests,
+    input: { file, bytes },
+    dynamicLoads: dynamicLoads.map((load) => ({ ...load, file })),
+    forbidden,
+    namesDeclarations,
+    asked,
+  };
+}
+
+/** What the bundle's answer to a request comes to, for the file that asked. */
+function resolutionOf(
+  resolved: { readonly id: string; readonly external: unknown } | null,
+): Resolution {
+  if (resolved === null) return 'nowhere';
+  return resolved.external === false ? 'bundle' : `runtime:${resolved.id}`;
 }
 
 /**
@@ -265,6 +391,8 @@ class Requests {
   readonly #requests: Request[] = [];
   /** What each file asks for, in the order its text does, whichever files it is compiled with. */
   readonly #ofFile = new Map<string, readonly Request[]>();
+  /** Every request of each file, the ones the bundle does not provide among them. */
+  readonly #asked = new Map<string, Map<string, Asked>>();
   /** The files that ask for a module in a way no call of a function can. */
   readonly #unsupported = new Set<string>();
 
@@ -279,9 +407,20 @@ class Requests {
     return `${REQUEST_MARKER}${String(id)}__`;
   }
 
+  #note(file: string, asked: Asked): void {
+    const ofFile = this.#asked.get(file) ?? new Map<string, Asked>();
+    this.#asked.set(file, ofFile.set(JSON.stringify([asked.kind, asked.specifier]), asked));
+  }
+
   /** What `file` asks the bundle for; nothing where it cannot ask for it from outside the bundle. */
   of(file: string): readonly Request[] | undefined {
     return this.#unsupported.has(file) ? undefined : (this.#ofFile.get(file) ?? []);
+  }
+
+  /** Every module `file` asked for, in an order of their own: they are resolved side by side. */
+  askedBy(file: string): Asked[] {
+    const asked = [...(this.#asked.get(file) ?? new Map<string, Asked>())];
+    return asked.toSorted(([a], [b]) => compareCodeUnits(a, b)).map(([, each]) => each);
   }
 
   /**
@@ -292,6 +431,7 @@ class Requests {
    */
   get resolving(): Plugin {
     const marker = this.#marker.bind(this);
+    const note = this.#note.bind(this);
     const unsupported = this.#unsupported;
     return {
       name: 'upwind-file-requests',
@@ -307,6 +447,7 @@ class Requests {
         }
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
         const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+        note(importer, { kind, specifier: source, became: resolutionOf(resolved) });
         if (resolved?.external !== false) return null;
         return {
           id: marker(kind === 'dynamic-import' ? 'import' : 'require', source),
@@ -388,9 +529,33 @@ async function compileFiles(
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: [...forbiddenInChunks([chunk]).keys()],
       namesDeclarations: namesDeclaration(chunk.code),
+      asked: requests.askedBy(file),
     });
   }
   return compiled;
+}
+
+/**
+ * What the files of a batch compile to. Where one does not compile, it alone is left to the bundle,
+ * which says what is wrong with it as it always has: the rest are compiled one by one, for which of
+ * them it is, and so what the module is written as, not to depend on what waited with it.
+ */
+async function compileEach(
+  files: readonly string[],
+  options: CompileOptions,
+): Promise<ReadonlyMap<string, CompiledFile>> {
+  try {
+    return await compileFiles(files, options);
+  } catch {
+    const compiled = new Map<string, CompiledFile>();
+    if (files.length === 1) return compiled;
+    for (const file of files) options.reports.forget(file);
+    for (const file of files) {
+      const own = (await compileEach([file], options)).get(file);
+      if (own !== undefined) compiled.set(file, own);
+    }
+    return compiled;
+  }
 }
 
 /** A piece of the module as it is written, and the map of it, where it has one. */

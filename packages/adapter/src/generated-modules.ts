@@ -44,6 +44,8 @@ export function generatedModulesPlugin(has: {
   edge: boolean;
   cacheHostModule: string | undefined;
   requireBundleBlobReader?: boolean | undefined;
+  /** Whether the bundle is one an earlier build made, and looked into: none of it is loaded then. */
+  isKept?: (() => boolean) | undefined;
 }): Plugin {
   const required = has.requireBundleBlobReader === true;
   let resolvedHost: string | undefined;
@@ -80,7 +82,7 @@ export function generatedModulesPlugin(has: {
       return Object.hasOwn(stubs, id) ? stubs[id] : null;
     },
     buildEnd(error) {
-      if (error !== undefined || !required) return;
+      if (error !== undefined || !required || has.isKept?.() === true) return;
       if (resolvedHost === undefined) throw new Error(READER_EXPORT_ERROR);
       // eslint-disable-next-line unicorn/no-this-outside-of-class -- Rolldown supplies its parsed module information here.
       const host = this.getModuleInfo(resolvedHost);

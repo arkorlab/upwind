@@ -26,6 +26,9 @@ export interface BuildOptions {
   readonly target?: 'cloudflare' | 'node' | undefined;
   /** Build with webpack, as `next build --webpack` does: Next.js's own default is Turbopack. */
   readonly webpack?: boolean | undefined;
+  /** Say what each part of the build took, and not only the whole. */
+  readonly report?: boolean | undefined;
+  readonly json?: boolean | undefined;
 }
 
 /** What `upwind build` was asked for: an answer about itself, or a build of this directory. */
@@ -54,6 +57,8 @@ export function parseBuildRequest(args: readonly string[]): BuildRequest {
       projectDir: path.resolve(positionals[0] ?? '.'),
       ...(target !== undefined && { target }),
       ...(given.flag('webpack') && { webpack: true }),
+      ...(given.flag('report') && { report: true }),
+      ...(given.flag('json') && { json: true }),
     },
   };
 }

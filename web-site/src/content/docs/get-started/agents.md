@@ -198,6 +198,35 @@ What an agent should know about these endpoints:
 - **One dev server per project.** The project's local storage, `.upwind/`, belongs to one process at a time. A second `upwind dev` of the same project — or an `upwind build` while a dev server runs — still runs, but publishes no storage and says so; see [Troubleshooting](/docs/resources/troubleshooting). Stop the first server before starting another, and before building.
 - **Stopping.** `upwind dev` is a supervisor and a child. Ctrl-C, or a `SIGINT`/`SIGTERM` to the process the agent started, stops both.
 
+## Run several agents at once
+
+Two agents in one directory edit each other's files, and share one `.next` and one local database. Give each a Git worktree of its own, a second directory of the same repository:
+
+```sh
+git worktree add ../my-app-login -b fix-login
+```
+
+Install the packages there, as in any new checkout. Then:
+
+- **What Git does not track is not there.** That is `.env.local`, most of all. Copy the values that development needs, and none of production's.
+- **Local storage is the agent's own, and starts empty.** `.upwind/` is in the worktree, so no agent reads or breaks another's data. [Create your tables](/docs/storage/database#create-your-tables) in each.
+- **The second dev server takes the next port**, as [above](#know-where-the-port-is). Have each agent read the address, and not assume `3000`.
+- **The first build can start from yours.** With one line of `next.config`, a new worktree [takes what another checkout compiled](/docs/develop/build-performance#start-a-new-worktree-from-another-checkout), instead of compiling the whole application again.
+- **Builds at the same time each take their memory.** [What four at once were measured to hold](/docs/develop/build-performance#several-changes) says how much to plan for. What yours takes is in [the last line of every build](/docs/develop/build-performance#see-what-a-build-took) :badge[Next release]{tone="next"}.
+
+When the branch is pushed, `git worktree remove ../my-app-login` deletes the directory, with its builds and its local data.
+
+:::prompt{title="Set this project up for several agents at once" description="Paste into a coding agent in your Upwind project. It has new worktrees start from what another checkout compiled, writes the rules down for the agents that come after it, and tries one."}
+Set this Upwind project up so that several coding agents can work on it at once, each in a Git worktree of its own. Follow https://upwind.surf/docs/get-started/agents#run-several-agents-at-once.
+
+1. Check that `.gitignore` has `.next`, `.arkor`, `.upwind` and `.env*.local`, and add what is missing.
+2. Ask me whether any checkout of this repository on this machine holds code we do not trust, such as a pull request from somebody we do not know. If none does, and the project's Next.js is 16.3 or newer, add `turbopackSeedCacheFromWorktree: true` to `experimental` in `next.config`, beside what is there. Change nothing else in that file.
+3. Add a section named "Worktrees" to AGENTS.md, outside every `<!-- BEGIN:… -->` / `<!-- END:… -->` block. It says: work in a worktree of your own (`git worktree add ../<project>-<branch> -b <branch>`); install the packages there with this project's package manager; copy the development values of `.env.local` and never a production secret; read the dev server's address from its output or from `/__upwind`; run one build at a time in a worktree; remove the worktree when its branch is pushed.
+4. Try it: run the `build` script here, make a worktree, install there, run the `build` script there, and compare how long the two took. Then remove that worktree and its branch.
+
+Do not commit, and do not change application code. Report the files you changed, and the times of the two builds.
+:::
+
 ## `AGENTS.md` in your project
 
 A project made by `create-upwind` starts with the `AGENTS.md` that `create-next-app` writes, word for word. It tells an agent that this Next.js is newer than the one it learned, and to read the guides in `node_modules/next/dist/docs/` before it writes code. From Next.js 16.5, a second block asks it to follow the upgrade reminders the Next.js CLI prints.
@@ -235,6 +264,10 @@ Everything `upwind dev` does, its flags, and how it restarts.
 
 :::card{title="The front door" href="/docs/concepts/front-door"}
 What `/__upwind` answers, to whom, and why it is reserved twice.
+:::
+
+:::card{title="Build performance" href="/docs/develop/build-performance"}
+What an agent's repeated builds reuse, and how CI keeps it.
 :::
 
 :::card{title="Release status" href="/docs/resources/release-status"}

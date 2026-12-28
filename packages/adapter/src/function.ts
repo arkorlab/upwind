@@ -12,7 +12,7 @@ import {
 } from '@stayingupwind/core/bundle';
 
 import { blobModuleName, type BlobStore, contentTypeFor } from './blobs.ts';
-import { buildCache } from './build-cache.ts';
+import { buildCache, COMPILED_FILES } from './build-cache.ts';
 import { functionWarnings } from './build-warnings.ts';
 import {
   auditTracedFiles,
@@ -52,10 +52,10 @@ import {
 } from './native-packages.ts';
 import { modulesOf, withRoom } from './package-files.ts';
 import {
-  type AppliedPatch,
   OG_FONT_FILE,
   OG_FONT_MODULE,
   type PatchContext,
+  type RecordedPatch,
 } from './patches/index.ts';
 import type { PrerenderedEntries } from './prerendered-entries.ts';
 import { bundleRuntimeModule } from './runtime-bundle.ts';
@@ -212,6 +212,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     cacheHostModule: input.cacheHostModule,
     requireBundleBlobReader: input.requireBundleBlobReader,
     cache: buildCache(input.patch.distDir),
+    distDir: input.patch.distDir,
   });
   return outFile;
 }
@@ -257,7 +258,7 @@ const OG_FONT_PATCH = 'vercel-og-font';
  * own directory is what keeps the two in step: the font that travels is the one that library
  * would have read.
  */
-async function ogFallbackFont(applied: readonly AppliedPatch[]): Promise<Uint8Array | undefined> {
+async function ogFallbackFont(applied: readonly RecordedPatch[]): Promise<Uint8Array | undefined> {
   const patched = applied.find((item) => item.patch === OG_FONT_PATCH);
   if (patched === undefined) {
     return undefined;
@@ -280,7 +281,7 @@ async function ogFallbackFont(applied: readonly AppliedPatch[]): Promise<Uint8Ar
 function auditWasmLoader(
   kind: string,
   patch: PatchContext,
-  applied: readonly AppliedPatch[],
+  applied: readonly RecordedPatch[],
 ): void {
   if (patch.wasm.length === 0) {
     return;
@@ -435,7 +436,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
   const size: FunctionWeight =
     input.deferSizeAudit === true || bytes > MAX_FUNCTION_BYTES
       ? { bytes }
-      : await functionSize(input.outDir, modules);
+      : await functionSize(input.outDir, modules, buildCache(distDir, COMPILED_FILES));
   const recorded: BuiltFunction['dependencies'] = {
     ...functionDependencies(input.projectDir, distDir, app.trace, { modules, size }),
     ...(edge !== undefined && {

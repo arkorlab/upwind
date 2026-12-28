@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { DURABLE_OBJECT_EXPORT } from '../../core/src/bundle/durable-objects.ts';
 import { prepareLocalContainers } from '../src/resources/local-containers.ts';
 import type { LocalDurableObject } from '../src/resources/local-objects.ts';
-import { localRuntimeOptions } from '../src/resources/local.ts';
+import { runtimeOptions } from '../src/resources/local-runtime-options.ts';
 
 const TIMEOUT_MS = 120_000;
 const SOURCE = `import {DurableObject} from 'cloudflare:workers';
@@ -74,17 +74,17 @@ describe.skipIf(process.env['UPWIND_CONTAINER_INTEGRATION'] !== '1')(
           expect(objects).toHaveLength(1);
 
           runtime = new Miniflare({
-            ...localRuntimeOptions(
-              project,
-              [{ name: 'COMPUTE', type: 'durable_object_namespace' }],
+            ...runtimeOptions(project, {
+              entries: [{ name: 'COMPUTE', type: 'durable_object_namespace' }],
               objects,
-              {
+              ai: {
                 entries: [],
                 dispose: async () => {
                   /* The fixture allocates no remote AI session. */
                 },
               },
-            ),
+              workflows: [],
+            }),
             log: new Log(LogLevel.DEBUG),
           });
           const namespace = await runtime.getDurableObjectNamespace('COMPUTE', 'upwind-local');

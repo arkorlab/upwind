@@ -8,14 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppFunctions, appFunctionsOf, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
+import { buildCache, COMPILED_FILES } from '../src/build-cache.ts';
 import type { BuildContext, RouteCode, ShippedBlob } from '../src/collect.ts';
 import { AuditError, MAX_FUNCTION_BYTES } from '../src/dependencies.ts';
+import { functionSize, SLICE_BYTES, slicesOf } from '../src/function-size.ts';
 import type { RuntimeBundleInput } from '../src/runtime-bundle.ts';
 
 /**
  * What a build compresses to say how large its Functions are: the ones it uploads, once each. Only
  * the runtime, which is not the question, is replaced: the layouts are laid out, built, weighed and
- * chosen as a build does it, and each stream opened is counted by what went through it.
+ * chosen as a build does it, and whatever is compressed is counted.
  */
 
 vi.mock(import('../src/runtime-bundle.ts'), () => {
@@ -26,28 +28,23 @@ vi.mock(import('../src/runtime-bundle.ts'), () => {
   };
 });
 
-/** The bytes that went through each gzip stream the build opened, in the order it opened them. */
+/** The bytes of each slice the build compressed, in the order it began them. */
 const compressed = vi.hoisted((): number[] => []);
-/** How many of those streams had something in them at once. */
-const streams = vi.hoisted(() => ({ open: 0, most: 0 }));
+/** How many of them were being compressed at once. */
+const slices = vi.hoisted(() => ({ open: 0, most: 0 }));
 
 vi.mock(import('node:zlib'), async (importOriginal) => {
   const actual = await importOriginal();
-  return {
-    ...actual,
-    createGzip: (options) => {
-      const stream = actual.createGzip(options);
-      streams.open += 1;
-      streams.most = Math.max(streams.most, streams.open);
-      stream.once('end', () => {
-        streams.open -= 1;
-      });
-      stream.once('close', () => {
-        compressed.push(stream.bytesWritten);
-      });
-      return stream;
-    },
+  const gzip = (slice: Buffer, done: (error: Error | null, result: Buffer) => void): void => {
+    compressed.push(slice.byteLength);
+    slices.open += 1;
+    slices.most = Math.max(slices.most, slices.open);
+    actual.gzip(slice, (error, result) => {
+      slices.open -= 1;
+      done(error, result);
+    });
   };
+  return { ...actual, gzip: gzip as typeof actual.gzip };
 });
 
 const KIB = 1024;
@@ -100,7 +97,7 @@ describe('the compressed size a build records', () => {
     small = await shipped(new TextEncoder().encode('<p>small</p>'));
     large = [await shipped(pageBody(1)), await shipped(pageBody(2)), await shipped(pageBody(3))];
     compressed.length = 0;
-    streams.most = 0;
+    slices.most = 0;
     vi.spyOn(console, 'log').mockImplementation(vi.fn());
     vi.spyOn(console, 'warn').mockImplementation(vi.fn());
   });
@@ -213,7 +210,7 @@ describe('the compressed size a build records', () => {
     expect(functions.built.length).toBeGreaterThan(1);
     expect(compressed).toHaveLength(functions.built.length);
     // Each holds a module of its Function at a time, which may be tens of megabytes.
-    expect(streams.most).toBe(1);
+    expect(slices.most).toBe(1);
   });
 
   it('is worked out for no Function past the limit, which says what it is made of instead', async () => {
@@ -249,5 +246,97 @@ describe('the compressed size a build records', () => {
 
     expect(only(held).size).toStrictEqual(only(weighedFirst).size);
     expect(held).toStrictEqual(weighedFirst);
+  });
+});
+
+describe('the slices a large Function is compressed in', () => {
+  /** As the module of a bundle is: one route after another, each a text of its own. */
+  const code = Buffer.concat(Array.from({ length: 100 }, (_, at) => pageBody(at + 1)));
+  const runtime = Buffer.from('export default {};\n');
+  let directory: string;
+
+  beforeEach(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'upwind-function-slices-'));
+    compressed.length = 0;
+    slices.most = 0;
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  async function modulesOf(...contents: readonly Buffer[]): Promise<FunctionModule[]> {
+    const blobs = new BlobStore(directory);
+    await blobs.init();
+    const modules: FunctionModule[] = [];
+    for (const bytes of contents) {
+      const blob = await blobs.put(bytes, 'text/javascript');
+      modules.push({ name: `${modules.length}.cjs`, type: 'commonjs', blob });
+    }
+    return modules;
+  }
+
+  const cache = (): ReturnType<typeof buildCache> => buildCache(directory, COMPILED_FILES);
+
+  it('hold all of it, in order, and are about as long as each other', () => {
+    const cut = [...slicesOf([runtime, code, runtime])];
+
+    expect(cut.length).toBeGreaterThan(3);
+    expect(Buffer.concat(cut).equals(Buffer.concat([runtime, code, runtime]))).toBe(true);
+
+    const lengths = cut.slice(0, -1).map((slice) => slice.byteLength);
+
+    expect(Math.min(...lengths)).toBeGreaterThanOrEqual(SLICE_BYTES);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(2 * SLICE_BYTES);
+  });
+
+  it('say of it what one stream would, within a hundredth', async () => {
+    const { bytes, gzipBytes } = await functionSize(directory, await modulesOf(runtime, code));
+    const upload = Buffer.concat([runtime, code]);
+    const whole = gzipSync(upload).byteLength;
+
+    expect(bytes).toBe(upload.byteLength);
+    expect(Math.abs(gzipBytes / whole - 1)).toBeLessThan(0.01);
+    // The thread pool has four threads, and more slices than that would only be held.
+    expect(slices.most).toBe(4);
+  });
+
+  it('are compressed again only around an edit', async () => {
+    const before = await functionSize(directory, await modulesOf(runtime, code), cache());
+    const all = compressed.splice(0);
+
+    await expect(
+      functionSize(directory, await modulesOf(runtime, code), cache()),
+    ).resolves.toStrictEqual(before);
+    expect(compressed).toStrictEqual([]);
+
+    // Longer than what was there, so that everything after it is somewhere else than it was.
+    const middle = Math.floor(code.byteLength / 2);
+    const edit = Buffer.from('/* another heading */');
+    const edited = Buffer.concat([code.subarray(0, middle), edit, code.subarray(middle)]);
+    const after = await functionSize(directory, await modulesOf(runtime, edited), cache());
+    const again = compressed.splice(0);
+
+    expect(all.length).toBeGreaterThan(3);
+    expect(again.length).toBeGreaterThan(0);
+    expect(again.length).toBeLessThanOrEqual(2);
+    await expect(functionSize(directory, await modulesOf(runtime, edited))).resolves.toStrictEqual(
+      after,
+    );
+  });
+
+  it('end somewhere in a file that is all of one byte', () => {
+    const cut = [...slicesOf([Buffer.alloc(5 * SLICE_BYTES, 'x')])];
+
+    expect(cut.map((slice) => slice.byteLength / SLICE_BYTES)).toStrictEqual([2, 2, 1]);
+  });
+
+  it('fail the build where one of them cannot be read', async () => {
+    const modules = await modulesOf(runtime, code);
+    await rm(path.join(directory, 'blobs'), { recursive: true });
+
+    await expect(functionSize(directory, modules)).rejects.toThrow(
+      '@stayingupwind/adapter: could not measure the Function',
+    );
   });
 });

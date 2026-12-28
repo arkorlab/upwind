@@ -21,12 +21,13 @@ import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
+  beginBuild,
   type BuildConfig,
   configureBuildSourceMaps,
   configureBunWorkers,
-  refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
+import { noteServerFiles } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -356,6 +357,9 @@ async function onBuildComplete(
     split: functions.built.length > 1,
     distDir: ctx.distDir,
   });
+  // Here, where the middleware's Function and the workflow's are made as well: a page's edit leaves
+  // the files of all of them as they were.
+  noteServerFiles();
   const sourceMaps = [
     ...clientMaps,
     ...functions.built.flatMap((each) => each.built.sourceMaps),
@@ -765,7 +769,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
-        refusePublicBuild(config, projectDir);
+        beginBuild(config, projectDir);
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
