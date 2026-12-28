@@ -63,7 +63,8 @@ const config: KnipConfig = {
     'packages/core': {},
     'packages/host': {},
     'packages/deploy': {},
-    'packages/workflow': {},
+    // The Workers pool loads the dispatch handler and Durable Objects by this entrypoint.
+    'packages/workflow': { entry: ['test/workers/main.ts'] },
     'packages/cache': {
       // The native file-safety regression creates a FIFO with the host's own utility.
       ignoreBinaries: ['mkfifo'],
