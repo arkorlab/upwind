@@ -74,7 +74,7 @@ catalog:
   # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
   # (`http2-wrapper.ts`). Tests only.
   http2-wrapper: 2.2.1
-  '@types/node': 24.19.2
+  '@types/node': 24.19.5
   '@types/ws': 8.18.2
   ws: 8.23.4
   socket.io: 4.8.4
