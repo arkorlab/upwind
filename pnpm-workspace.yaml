@@ -51,7 +51,7 @@ catalog:
   mariadb: 3.5.6
   mongodb: 8.0.0
   mysql2: 3.27.0
-  nodemailer: 10.6.7
+  nodemailer: 10.6.11
   pg: 8.23.1
   postgres: 3.4.9
   redis: 6.4.0
