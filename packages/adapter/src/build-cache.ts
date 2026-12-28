@@ -185,7 +185,17 @@ function prune(directory: string, shelf: Shelf, now: number): void {
     if (!file.name.endsWith(WRITING)) entries.push({ at, bytes, usedMs });
     else if (now - usedMs > WRITING_DAYS * DAY_MS) discard(at);
   }
-  for (const { at } of shelf.expired(entries, now)) discard(at);
+  const expired = shelf.expired(entries, now);
+  if (expired.length === 0) return;
+  // The directory goes on saying when a file was last put into it, not that some are gone: a new
+  // worktree starts from the checkout that compiled something last (`worktree-files.ts`).
+  const { atime, mtime } = statSync(directory);
+  for (const { at } of expired) discard(at);
+  try {
+    utimesSync(directory, atime, mtime);
+  } catch {
+    // Not to be written to, as nothing in it was to be removed: what it holds is read all the same.
+  }
 }
 
 function read(file: string, key: string): Entry | undefined {
@@ -221,13 +231,18 @@ function write(file: string, entry: Entry): void {
   }
 }
 
+/** Where the builds of `distDir` keep what is on this shelf. */
+export function shelfDirectory(distDir: string, shelf: Shelf): string {
+  return path.join(distDir, DIRECTORY, shelf.directory);
+}
+
 /**
  * The cache of the build whose output is `distDir`, or one that keeps nothing where there is no
  * such directory to keep it under, or where the adapter's code, which every key names, cannot be
  * read.
  */
 export function buildCache(distDir: string, shelf = ANSWERS): BuildCache {
-  const directory = path.join(distDir, DIRECTORY, shelf.directory);
+  const directory = shelfDirectory(distDir, shelf);
   let adapter: string;
   try {
     if (!statSync(distDir).isDirectory()) return NO_CACHE;

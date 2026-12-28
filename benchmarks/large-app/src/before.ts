@@ -21,6 +21,7 @@ export type Before = (typeof BEFORE)[number];
 const CACHE = path.join('.next', 'cache');
 /** What the documentation has a CI job keep (`develop/build-performance`), and nothing beside it. */
 const RESTORED = ['turbopack', 'upwind', '.tsbuildinfo'].map((name) => path.join(CACHE, name));
+const EDITED = /<main(?: data-edited="(?<at>\d+)[^"]*")?/u;
 const BUILT = ['.arkor', '.upwind', '.next', HANDED_FILE];
 
 export function beforeOf(value: string): Before {
@@ -50,15 +51,24 @@ function restore(appDir: string): void {
   rmSync(saved, { recursive: true });
 }
 
-/** Changes what the first route renders, to something no build before has compiled. */
-function edit(appDir: string): void {
-  const route = path.join(appDir, 'app', 'r0000', 'page.js');
+/** The page of the route at `place`, where the application has as many. */
+export function routePage(appDir: string, place: number): string {
+  return path.join(appDir, 'app', `r${String(place).padStart(4, '0')}`, 'page.js');
+}
+
+/**
+ * Changes what a route renders, the first one or that at `place`, to something no build before has
+ * compiled, and says what.
+ */
+export function edit(appDir: string, place = 0): string {
+  const route = routePage(appDir, place);
   const page = existsSync(route) ? route : path.join(appDir, 'app', 'page.js');
-  const edited = readFileSync(page, 'utf8').replace(
-    /<main(?: data-edited="\d+")?/u,
-    `<main data-edited="${String(Date.now())}"`,
-  );
-  writeFileSync(page, edited);
+  const text = readFileSync(page, 'utf8');
+  const before = Number(EDITED.exec(text)?.groups?.['at'] ?? 0);
+  // With the place in it: checkouts that build at once are edited within the same millisecond.
+  const at = `${String(Math.max(Date.now(), before + 1))}-${String(place)}`;
+  writeFileSync(page, text.replace(EDITED, `<main data-edited="${at}"`));
+  return at;
 }
 
 /**

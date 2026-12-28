@@ -1,9 +1,9 @@
 ---
 title: Build performance
-description: What `upwind build` reuses of the build before it, how to keep that between CI runs without publishing old data or sharing secrets, and what builds were measured to take in time, CPU and memory.
+description: What `upwind build` reuses of the build before it, how to have a new Git worktree and a CI run start from it without publishing old data or sharing secrets, and what builds were measured to take in time, CPU and memory.
 ---
 
-A project is built many times for each time it is released: for every push to a pull request, for every preview, and by every coding agent that checks its own work. Most of those builds compile an application that has hardly changed. This page says what a build reuses of the one before it, how to keep that between CI runs, and how much time, CPU and memory to plan for.
+A project is built many times for each time it is released: for every push to a pull request, for every preview, and by every coding agent that checks its own work. Most of those builds compile an application that has hardly changed. This page says what a build reuses of the one before it, how to have a new worktree and a CI run start from that, and how much time, CPU and memory to plan for.
 
 :::prompt{title="Have this project's builds reuse their work" description="Paste into a coding agent in your Upwind project. It measures a repeated build, adds the cache step to your CI, and reports what it changed."}
 Make the repeated builds of this Upwind project reuse what the build before them compiled. Follow https://upwind.surf/docs/develop/build-performance.
@@ -47,6 +47,37 @@ An entry that cannot be read, because the disk was full or the build was stopped
 ### How much room it takes
 
 Upwind's part is about as large as your server code: 15 MiB for the 13 MiB application measured below, and 2 MiB of that once a CI has compressed it. What no build has asked for in the three days before the last one is deleted, as Turbopack deletes its own, and so is the oldest of anything past 1 GiB.
+
+## Start a new worktree from another checkout
+
+A coding agent is often given a Git worktree of its own: `git worktree add` makes another directory with the source of a branch, and no `.next`. Its first build compiles the whole application, which the checkout beside it had compiled already. One line of `next.config` has it start from there:
+
+```ts title="next.config.ts" {7}
+import { createRequire } from 'node:module';
+
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter'),
+  experimental: { turbopackSeedCacheFromWorktree: true },
+};
+
+export default config;
+```
+
+[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part follows the same option :badge[Next release]{tone="next"}, and the build says where it took it from.
+
+- **Once.** Only a worktree that has no cache takes one. From then on, each has its own.
+- **From the checkout that compiled something last**, the main one or another worktree, and in a monorepo from the same project there.
+- **By the rules above.** What the branch changed is compiled again, and so is what a new version of a package changes. The build writes the same code as one from nothing.
+- **Linked, not copied.** The files take no more room until a build writes new ones.
+- **Nothing else comes along:** no output, no data that pages fetched, no local database of `.upwind/`.
+
+A clone and a submodule start from nothing, because Git does not know them as checkouts of one repository.
+
+:::caution
+**Only where you trust the code in every checkout.** What a build in one of them compiled is in what the next new worktree builds, and a program that runs in one can write what it likes there. Do not turn it on where one of them holds a pull request from somebody you do not know, and another deploys.
+:::
 
 ## Keep it between CI runs
 
@@ -105,6 +136,28 @@ Four builds of each kind, and eight of an edited page, the two versions in turns
 - **What is left of a repeated build** is starting Next.js, loading each route to read its configuration, prerendering the pages and putting the Function together. That is done every time, because nothing says beforehand that its result is still right.
 - **Your application will differ.** Run your build twice, and look at the second.
 
+### Several changes
+
+The same application, as a repository whose main checkout has been built once. Every change is made in a new Git worktree, edits a route of its own, and is built there. A number counts all of the builds together: the median of three rounds, with the range in brackets.
+
+| The builds                                      | Upwind       | A new worktree starts from | Time            | CPU time        | Peak memory             |
+| ----------------------------------------------- | ------------ | -------------------------- | --------------- | --------------- | ----------------------- |
+| Ten changes, one after another, each built once | 0.9.0        | Nothing                    | 136 s (136–154) | 395 s (394–413) | 2,073 MiB (2,027–2,239) |
+| Ten changes, one after another, each built once | 0.9.0        | Another checkout           | 65 s (64–69)    | 117 s (116–124) | 2,019 MiB (1,987–2,026) |
+| Ten changes, one after another, each built once | Next release | Nothing                    | 121 s (117–128) | 395 s (383–411) | 1,519 MiB (1,477–1,526) |
+| Ten changes, one after another, each built once | Next release | Another checkout           | 38 s (35–38)    | 75 s (70–76)    | 877 MiB (861–878)       |
+| Four at the same time, each built three times   | 0.9.0        | Nothing                    | 67 s (66–67)    | 261 s (258–261) | 7,673 MiB (7,670–7,790) |
+| Four at the same time, each built three times   | 0.9.0        | Another checkout           | 34 s (33–34)    | 131 s (127–132) | 7,429 MiB (7,408–7,613) |
+| Four at the same time, each built three times   | Next release | Nothing                    | 60 s (56–61)    | 233 s (219–238) | 5,443 MiB (5,420–5,632) |
+| Four at the same time, each built three times   | Next release | Another checkout           | 21 s (19–21)    | 78 s (71–80)    | 3,105 MiB (3,102–3,194) |
+
+Measured on the day, the machine and the versions of the table above, the two versions in turns. None of the 264 builds failed, and each held its own change and no other's.
+
+- **To start from another checkout** saves the most, and Next.js's own option does most of it. It works in 0.9.0 too: ten changes took 117 seconds of CPU time in place of 395.
+- **From there to the next release** is Upwind's part, which takes the same ten changes to 75 seconds.
+- **Plan memory for every build that runs at the same time.** Each of the four held about 1.9 GiB in 0.9.0. In the next release that is 1.3 GiB, and 0.8 GiB where the worktrees start from another checkout.
+- **It takes less of the disk.** Ten worktrees left 0.9 GiB there, and 1.4 GiB where each started from nothing.
+
 To measure an application of another size or shape, or another version, use [`benchmarks/large-app`](https://github.com/arkorlab/upwind/tree/main/benchmarks/large-app), which made this table.
 
 ## When a build does not reuse anything
@@ -113,7 +166,7 @@ To measure an application of another size or shape, or another version, use [`be
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Every build takes as long as the first                      | `.next` does not outlive the build. A `clean` step or `rm -rf .next` in the script removes it, a container starts without it, or a CI job does not restore it. Next.js before 16.3 keeps nothing of a Turbopack build unless `experimental.turbopackFileSystemCacheForBuild` is on |
 | The first build after an upgrade takes as long as a new one | Turbopack keeps a cache for each version of Next.js, and Upwind compiles again for a new version of itself, its bundler or Node.js. The build after that is quick again                                                                                                            |
-| A new checkout or `git worktree` takes as long as a new one | Its `.next` is its own                                                                                                                                                                                                                                                             |
+| A new clone or `git worktree` takes as long as a new one    | Its `.next` is its own. A worktree can [start from another's](#start-a-new-worktree-from-another-checkout)                                                                                                                                                                         |
 | Your CI restores the cache, and saves none                  | The key was used before. Put the commit in it, as above                                                                                                                                                                                                                            |
 
 A variable that is different in every run, such as a commit or a build number, throws nothing away. Only the files that read it are compiled again. The same goes for `headers` and `env` in `next.config`.

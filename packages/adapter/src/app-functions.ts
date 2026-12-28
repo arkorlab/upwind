@@ -57,6 +57,7 @@ import { type FilesRead, filesReadBy, withFiles } from './stray-declarations.ts'
 import { inlineAssetFiles } from './traced-files.ts';
 import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
 import { collectWasm, type WasmChunk } from './wasm.ts';
+import { takeFilesOfAnotherCheckout } from './worktree-files.ts';
 
 /**
  * Building a deployment's Functions out of what the build collected: the app Function holding every
@@ -472,6 +473,8 @@ export async function appFunctionsOf<
   runtimeManifest: M,
   budget: SplitBudget | undefined,
 ): Promise<AppFunctions<M>> {
+  // Before the first Function of the build looks for what an earlier build compiled.
+  takeFilesOfAnotherCheckout(context.ctx);
   const known = new Set(context.routes.map((route) => route.id));
   const bundled: BundledCode = new Map();
   const functions = await withinTheLimit<AppFunctions<M>>(context, {
