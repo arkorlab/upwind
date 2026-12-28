@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { escapedPathOf, requestPathOf } from '../src/manifest/built-names.ts';
-import { isExactPathname } from '../src/manifest/dynamic.ts';
 import {
   buildProjectManifest,
   computeManifestId,
@@ -13,6 +12,7 @@ import {
   staticFileKey,
   staticFileStatus,
 } from '../src/manifest/manifest.ts';
+import { isExactPathname } from '../src/manifest/page-keys.ts';
 import {
   type DynamicRoute,
   MANIFEST_SCHEMA_VERSION,
@@ -327,8 +327,8 @@ describe('findRouteEntry', () => {
   });
 
   /**
-   * Next.js finds a page of its own decoded whole, ahead of any dynamic route (`getItem`), and a
-   * member of a dynamic route by its value, a delimiter in it escaped (`escapePathDelimiters`):
+   * A page of its own is found decoded whole, ahead of any dynamic route (`getItem`), and a member of
+   * a dynamic route by its value, a delimiter in it escaped (`escapePathDelimiters`):
    * `/a%2Fb` is the member whose value is `a/b`, which a request may spell `%2f` as well. Decoded
    * whole for a member, an escaped slash was a separator, and `/a%2Fb` was looked up as `/a/b` — a
    * member of another route — and an escaped escape (`/a%252Fb`, the value `a%2Fb`) as `a/b`.
@@ -346,9 +346,9 @@ describe('findRouteEntry', () => {
   });
 
   /**
-   * A page no dynamic route could take for a member is found decoded whole, as Next.js finds it,
-   * and ahead of a member named as the request spells it: Next.js's filesystem check asks for the
-   * page before any dynamic route asks for the member.
+   * A page no dynamic route could take for a member is found decoded whole, and ahead of a member
+   * named as the request spells it, as Next.js's filesystem check asks for the page before any
+   * dynamic route asks for the member.
    */
   it('finds a page of its own decoded whole, where no dynamic route reads it as a member', () => {
     const manifest = withDynamic([named('/api/a/b')], [{ sourceRegex: '^/api/([^/]+?)(?:/)?$' }]);
@@ -364,8 +364,8 @@ describe('findRouteEntry', () => {
 
   /**
    * A page of its own that a catch-all's pattern also matches is listed as one (`filesystemPages`)
-   * and found decoded whole ahead of the catch-all, as Next.js finds it; unlisted, it is taken for a
-   * member of the catch-all, which no escaped slash names.
+   * and found decoded whole ahead of the catch-all; unlisted, it is taken for a member of the
+   * catch-all, which no escaped slash names.
    */
   it('finds a page a catch-all also matches decoded whole, where it is listed as its own', () => {
     const catchAll = [{ sourceRegex: '^/docs/(.+?)(?:/)?$' }];
@@ -396,6 +396,59 @@ describe('findRouteEntry', () => {
     expect(findRouteEntry(earlier, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
     expect(findRouteEntry(earlier, '/a%2Fb')?.pathname).toBe('/a%2Fb');
     expect(findRouteEntry(earlier, '/a%2fb')).toBeUndefined();
+  });
+});
+
+/**
+ * A manifest that says which segments its build writes out (`spelledSegments`) is of a build whose
+ * router reads a path as it is written: a page answers the path a URL gives it, and a member that
+ * path with its value escaped as an encoder escapes one. Any other spelling is the Function's.
+ */
+describe('a manifest that tells a page from another spelling of it', () => {
+  const CLASS = [{ sourceRegex: '^/docs/([^/]+?)(?:/)?$' }];
+
+  /** The manifest `withDynamic` makes of a few pages, saying what its build writes out. */
+  function telling(spelledSegments: readonly string[] | undefined) {
+    return buildProjectManifest({
+      projectId: 'site1',
+      runId: 'run1',
+      generatedAt: OBSERVED_AT,
+      originHost: 'example.com',
+      deployment: { assetSetHash: 'h', observedAt: OBSERVED_AT },
+      routes: ['/dashboard', '/@team/a+b', '/docs/a%2Fb', '/docs/a/b'].map((name) => named(name)),
+      app: APP,
+      dynamicRoutes: CLASS,
+      filesystemPages: [],
+      spelledSegments,
+    });
+  }
+
+  it('answers a page by the path a URL gives it, and a value however it is encoded', () => {
+    const manifest = telling(['@team']);
+    const found = (path: string): string | undefined => findRouteEntry(manifest, path)?.pathname;
+
+    expect(found('/dashboard')).toBe('/dashboard');
+    expect(found('/%64ashboard')).toBeUndefined();
+    expect(found('/@team/a%2Bb')).toBe('/@team/a+b');
+    expect(found('/%40team/a%2Bb')).toBeUndefined();
+    expect(found('/docs%2Fa%2Fb')).toBeUndefined();
+  });
+
+  /** The path asks for the value `a/b`, whose member the page of its own hides from the edge. */
+  it('answers no page of its own a path names by an escaped slash', () => {
+    expect(findRouteEntry(telling([]), '/docs/a%2Fb')).toBeUndefined();
+    expect(findRouteEntry(telling(undefined), '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
+  });
+
+  it('publishes the segments, though there are none, and nothing where they are unsaid', () => {
+    const [some, none, unsaid] = [['@team'], [], undefined].map((spelledSegments) =>
+      parseProjectManifest(serializeManifest(telling(spelledSegments))),
+    );
+
+    expect(some?.spelledSegments).toStrictEqual(['@team']);
+    expect(none?.spelledSegments).toStrictEqual([]);
+    expect(unsaid).toBeDefined();
+    expect(unsaid).not.toHaveProperty('spelledSegments');
   });
 });
 

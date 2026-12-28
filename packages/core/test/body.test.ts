@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { type BoundedBody, readBodyPrefix, readBoundedBody } from '../src/util/body.ts';
+import { type BoundedBody, peekBody, readBodyPrefix, readBoundedBody } from '../src/util/body.ts';
 import { encodeUtf8 } from '../src/util/bytes.ts';
 
 const READ_TIMEOUT_MS = 500;
@@ -285,4 +285,164 @@ describe('readBoundedBody', () => {
       ).rejects.toThrow('timed out');
     },
   );
+});
+
+/** The size of the buffer workerd reads a body's next bytes into, however few there are. */
+const READ_BUFFER_BYTES = 4096;
+
+/** The bytes as a runtime hands them over: each chunk a view of a buffer larger than it. */
+function viewsOf(whole: Uint8Array, sizes: readonly number[]): Uint8Array[] {
+  const chunks: Uint8Array[] = [];
+  let at = 0;
+  while (at < whole.byteLength) {
+    const bytes = whole.subarray(at, at + (sizes[chunks.length % sizes.length] ?? 1));
+    const buffer = new Uint8Array(Math.max(READ_BUFFER_BYTES, bytes.byteLength) + 1);
+    buffer.set(bytes, 1);
+    chunks.push(buffer.subarray(1, 1 + bytes.byteLength));
+    at += bytes.byteLength;
+  }
+  return chunks;
+}
+
+async function chunksOf(body: ReadableStream<Uint8Array> | null): Promise<Uint8Array[]> {
+  const chunks: Uint8Array[] = [];
+  const reader = body?.getReader();
+  for (let next = await reader?.read(); next?.done === false; next = await reader?.read()) {
+    chunks.push(next.value);
+  }
+  return chunks;
+}
+
+/** The readers that hand on what they held, whose hold can be weighed by what comes of it. */
+const HANDING_ON = {
+  readBoundedBody: async (body: ReadableStream<Uint8Array>, bytes: number) => {
+    const read = await readBoundedBody(body, {
+      limit: bytes - 1,
+      stallMs: READ_TIMEOUT_MS,
+      budgetMs: READ_BUDGET_MS,
+    });
+    return chunksOf(read.kind === 'over-limit' ? read.body : null);
+  },
+  peekBody: async (body: ReadableStream<Uint8Array>, bytes: number) =>
+    chunksOf((await peekBody(body, bytes, READ_BUDGET_MS)).body),
+};
+
+describe.each(Object.entries(HANDING_ON))('what %s holds of a body', (_name, handedOn) => {
+  /** Counted by its bytes, a body sent a byte at a time held four thousand times its length. */
+  it.each([
+    { sent: 'a byte at a time', sizes: [1] },
+    { sent: 'a byte between large chunks', sizes: [1, READ_BUFFER_BYTES] },
+    { sent: 'in chunks a third of their buffers', sizes: [1400] },
+  ])('is about twice its bytes at the most, sent $sent', async ({ sizes }) => {
+    const whole = Uint8Array.from({ length: 20_000 }, (_byte, index) => index % 251);
+
+    const chunks = await handedOn(chunkedStream(viewsOf(whole, sizes)), whole.byteLength);
+    const weight = chunks.reduce((sum, chunk) => sum + chunk.buffer.byteLength, 0);
+
+    expect(chunks.length).toBeLessThan(20);
+    expect(weight).toBeLessThan(2.1 * whole.byteLength);
+    await expect(new Blob(chunks as BlobPart[]).bytes()).resolves.toStrictEqual(whole);
+  });
+
+  it('is its chunks as they came, where they fill their buffers', async () => {
+    const chunks = Array.from({ length: 10 }, () => new Uint8Array(READ_BUFFER_BYTES));
+    const sent = new Set<Uint8Array>(chunks);
+
+    const same = await handedOn(chunkedStream(chunks), chunks.length * READ_BUFFER_BYTES);
+
+    expect(same).toHaveLength(chunks.length);
+    expect(same.every((chunk) => sent.has(chunk))).toBe(true);
+  });
+});
+
+/** A body of ten bytes, and then nothing until `end` is called. */
+function pausingBody() {
+  const cancel = vi.fn<() => void>();
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(10));
+    },
+    async pull(controller) {
+      await promise;
+      controller.close();
+    },
+    cancel,
+  });
+  return {
+    body,
+    cancel,
+    end: () => {
+      resolve(undefined);
+    },
+  };
+}
+
+describe('a bounded read whose caller is asked whether it goes on', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const waits = { stallMs: READ_BUDGET_MS, budgetMs: READ_BUDGET_MS };
+
+  it('fails, and lets go of the body, once the caller says no', async () => {
+    vi.useFakeTimers();
+    const { body, cancel } = pausingBody();
+    const goesOn = vi.fn<(byteLength: number) => boolean>(() => false).mockReturnValueOnce(true);
+    const outcome = Promise.allSettled([readBoundedBody(body, { limit: 100, ...waits, goesOn })]);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(goesOn).toHaveBeenCalledWith(10);
+    expect(cancel).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(outcome).resolves.toMatchObject([
+      { status: 'rejected', reason: { message: 'the read was called off' } },
+    ]);
+    expect(goesOn).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([100, 5])(
+    'is asked nothing once it is over, whichever way: a limit of %d',
+    async (limit) => {
+      vi.useFakeTimers();
+      const { body, end } = pausingBody();
+      const goesOn = vi.fn<(byteLength: number) => boolean>(() => true);
+      const read = readBoundedBody(body, { limit, ...waits, goesOn });
+      end();
+      await vi.advanceTimersByTimeAsync(0);
+      await releaseRest(await read);
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(goesOn).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('a body of small chunks among large', () => {
+  const whole = Uint8Array.from({ length: 300_000 }, (_byte, index) => (index * 7919) % 251);
+  const sizes = [1, 1, 3, 1, 9000, 1, 1, 2, 700, 1, 40_000];
+
+  it('is read whole, byte for byte', async () => {
+    const body = chunkedStream(viewsOf(whole, sizes));
+
+    await expect(
+      readBoundedBody(body, {
+        limit: whole.byteLength,
+        stallMs: READ_TIMEOUT_MS,
+        budgetMs: READ_BUDGET_MS,
+      }),
+    ).resolves.toStrictEqual({ kind: 'complete', bytes: whole });
+  });
+
+  it('is read to its limit, byte for byte', async () => {
+    const body = chunkedStream(viewsOf(whole, sizes));
+
+    await expect(
+      readBodyPrefix(body, { limit: 200_000, timeoutMs: READ_BUDGET_MS }),
+    ).resolves.toStrictEqual(whole.slice(0, 200_000));
+  });
 });

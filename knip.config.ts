@@ -18,26 +18,45 @@ const config: KnipConfig = {
       // CI invokes the pinned official native fixture control directly.
       entry: ['tools/native-addon-next-ci.mts'],
     },
-    // The native server and the Rust route's Webpack loader are loaded by generated paths.
-    // The PostgreSQL drivers and Redis clients in `test/database-pools.test.ts`, and shiki's engine
-    // in `test/embedded-wasm.test.ts`, are imported by the application each suite writes, not by a
-    // module of its own. `test/published-types.ts` is read by `tsc` alone: it holds the main entry's
-    // declarations to the sources.
+    // The native server, the Rust route's Webpack loader and the module that makes its instances are
+    // loaded by generated paths.
+    // The database drivers `test/database-*.test.ts` bundle, the mailer of `test/mail-pools.test.ts`
+    // and shiki's engine in `test/embedded-wasm.test.ts` are imported by the applications these
+    // write, not by a module of their own, and `test/http2-wrapper.test.ts` bundles its package from
+    // where it is installed. `test/published-types.ts` is read by `tsc` alone: it holds the main
+    // entry's declarations to the sources.
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
+        'src/rust-routes/instances.mjs',
         'src/rust-routes/webpack-wasm-loader.mjs',
         'test/published-types.ts',
       ],
       ignoreDependencies: [
+        '@neondatabase/serverless',
         '@shikijs/engine-oniguruma',
         'arkor',
+        'bluebird',
         'drizzle-orm',
+        'es6-promise',
+        'http2-wrapper',
+        'ioredis',
+        'mariadb',
+        'mysql2',
+        'nodemailer',
         'pg',
         'postgres',
+        'postgres-4',
         'redis',
         'redis-4',
         'redis-5',
+        'rsvp',
+        'sequelize-pool',
+        'tarn',
+        'undici',
+        'undici-6',
+        'undici-7',
+        'ws-7',
       ],
     },
     // Three entry points, and `exports` names the `dist` they are built into — the same arrangement

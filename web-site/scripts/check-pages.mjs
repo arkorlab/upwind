@@ -20,8 +20,10 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright-core';
 
+import { wallOf } from '../src/brand/upwind/card.ts';
 import { THEME_CHANGED, THEME_STORAGE_KEY } from '../src/components/docs/theme.ts';
 import { CHECK_COPY } from '../src/content/check.ts';
+import { PEOPLE } from '../src/content/community.ts';
 import { docsChrome } from '../src/lib/docs/chrome.ts';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -831,7 +833,7 @@ async function run(origin) {
 
     // 16: three columns beside the row's name did not fit 320px in English, and the page clips.
     for (const locale of LOCALES) {
-      await check(`${locale} 320px: the comparison's last column is on the screen`, () =>
+      await check(`${locale} 320px: the comparison fits, with no tool's name on two lines`, () =>
         on(`/${locale}`, 320, async (page) => {
           const seen = await page.evaluate(() => {
             const table = document.querySelector('#proof table');
@@ -841,6 +843,14 @@ async function run(origin) {
               last: Math.round(last.right),
               box: Math.round(box.getBoundingClientRect().right),
               scrolls: box.scrollWidth > box.clientWidth,
+              // Japanese may break anywhere on this page: a name in its column stood as "OpenNe/xt".
+              broken: [...table.querySelectorAll('thead th:not(:first-child)')]
+                .filter((name) => {
+                  const text = document.createRange();
+                  text.selectNodeContents(name);
+                  return text.getClientRects().length > 1;
+                })
+                .map((name) => name.textContent),
               note: Math.round(
                 Math.max(
                   ...[...document.querySelectorAll('#proof li')].map(
@@ -852,6 +862,7 @@ async function run(origin) {
           });
           assert.ok(seen.box <= 320 && seen.note <= 320, JSON.stringify(seen));
           assert.ok(seen.last <= seen.box || seen.scrolls, JSON.stringify(seen));
+          assert.deepEqual(seen.broken, [], JSON.stringify(seen));
 
           // A clipped header can hide the entire theme switch without widening the document.
           const session = await page.context().newCDPSession(page);
@@ -910,6 +921,231 @@ async function run(origin) {
         }
       }),
     );
+
+    // 18: the community page is one grid of words and faces. The title ran over a face at 1200px, the
+    // label lay over the text on a phone, the Japanese buttons took two rows where one was meant, a
+    // long name broke before its last letter on a tablet and a verb before its last two, and what was
+    // said of somebody stood beside another person's face.
+    for (const [width, size] of [
+      [320, 16],
+      [390, 16],
+      [640, 16],
+      [768, 16],
+      [1200, 16],
+      [1920, 16],
+      [320, 32],
+      [390, 32],
+      [1200, 32],
+    ]) {
+      for (const locale of LOCALES) {
+        await check(
+          `${locale} ${width}px, text at ${size}px: nothing on the community page lies over a word`,
+          () =>
+            on(
+              `/${locale}/community`,
+              width,
+              async (page) => {
+                const seen = await page.evaluate(() => {
+                  const box = (element, around = 0) => {
+                    const { left, right, top, bottom } = element.getBoundingClientRect();
+                    return {
+                      left: left - around,
+                      right: right + around,
+                      top: top - around,
+                      bottom: bottom + around,
+                    };
+                  };
+                  const words = [];
+                  const texts = document.createTreeWalker(
+                    document.querySelector('main'),
+                    NodeFilter.SHOW_TEXT,
+                  );
+                  while (texts.nextNode()) {
+                    const { currentNode: text } = texts;
+                    if (text.parentElement.closest('.brand-label') === null) {
+                      const range = document.createRange();
+                      range.selectNodeContents(text);
+                      for (const line of range.getClientRects()) {
+                        // A glyph may reach a pixel past its line; its neighbour is further away.
+                        if (line.width > 2) {
+                          words.push({ text: text.data, box: line });
+                        }
+                      }
+                    }
+                  }
+                  const things = [
+                    // The label's outline stands outside its box.
+                    ['the label', box(document.querySelector('main .brand-label'), 3)],
+                    ...[...document.querySelectorAll('main li > :first-child:not(a[href^="/"])')]
+                      .filter((element) => element.querySelector('img, canvas') !== null)
+                      .map((element) => [
+                        element.getAttribute('href') ?? 'the empty place',
+                        box(element),
+                      ]),
+                  ];
+                  const over = [];
+                  for (const { text, box: word } of words) {
+                    for (const [name, thing] of things) {
+                      if (
+                        word.right > thing.left + 1 &&
+                        word.left < thing.right - 1 &&
+                        word.bottom > thing.top + 1 &&
+                        word.top < thing.bottom - 1
+                      ) {
+                        over.push(`${name} and “${text.slice(0, 30)}”`);
+                      }
+                    }
+                  }
+                  // How many letters stand on the last line of a sentence.
+                  const tail = ({ lastChild: text }) => {
+                    const range = document.createRange();
+                    const line = (index) => {
+                      range.setStart(text, index);
+                      range.setEnd(text, index + 1);
+                      return range.getBoundingClientRect().top;
+                    };
+                    let count = 1;
+                    while (
+                      count < text.length &&
+                      line(text.length - 1 - count) === line(text.length - 1)
+                    ) {
+                      count += 1;
+                    }
+                    return count;
+                  };
+                  const people = [
+                    ...document.querySelectorAll('[data-track-placement="community_people"] > li'),
+                  ].map(({ children: [face, said] }) => ({
+                    name: said.firstElementChild.textContent,
+                    lines: said.firstElementChild.firstChild.getClientRects?.().length ?? 1,
+                    tail: tail(said.children[1]),
+                    face: box(face),
+                    said: box(said),
+                  }));
+                  const near = (a, b) => Math.abs(a - b) <= 1;
+                  const apart = people
+                    .filter(
+                      ({ face, said }) =>
+                        said.top < face.top - 1 ||
+                        said.bottom > face.bottom + 1 ||
+                        !(near(said.left, face.right) || near(said.right, face.left)),
+                    )
+                    .map(({ name }) => name);
+                  // Two faces may meet at a corner, and share no side.
+                  const touching = people.flatMap(({ name, face }, index) =>
+                    people
+                      .slice(index + 1)
+                      .filter(({ face: other }) => {
+                        const across =
+                          Math.min(face.right, other.right) - Math.max(face.left, other.left);
+                        const down =
+                          Math.min(face.bottom, other.bottom) - Math.max(face.top, other.top);
+                        return across >= -1 && down >= -1 && (across > 1 || down > 1);
+                      })
+                      .map((other) => `${name} and ${other.name}`),
+                  );
+                  const buttons = [
+                    ...document.querySelectorAll('[data-track-placement="community_top"] a'),
+                  ].map((button) => button.getBoundingClientRect().top);
+                  return {
+                    faces: things.length - 1,
+                    over,
+                    apart,
+                    touching,
+                    broken: people.filter(({ lines }) => lines > 1).map(({ name }) => name),
+                    cut: people.filter(({ tail: letters }) => letters < 3).map(({ name }) => name),
+                    outside: words
+                      .filter(({ box: word }) => word.left < 0 || word.right > innerWidth)
+                      .map(({ text }) => text.slice(0, 30)),
+                    rows: new Set(buttons).size,
+                  };
+                });
+                assert.ok(seen.faces > 1, JSON.stringify(seen));
+                assert.deepEqual(seen.over, []);
+                assert.deepEqual(seen.apart, [], 'words that do not stand beside their own face');
+                assert.deepEqual(seen.touching, [], 'faces that share a side');
+                assert.deepEqual(seen.outside, []);
+                if (size === 16) {
+                  assert.deepEqual(seen.broken, [], 'names that take more than one line');
+                }
+                // An English sentence may end in code and its full stop, which are two texts.
+                if (size === 16 && locale === 'ja') {
+                  assert.deepEqual(seen.cut, [], 'sentences whose last letters are a line');
+                }
+                if (width >= 1200) {
+                  assert.equal(seen.rows, 1, 'the two buttons stand under each other');
+                }
+              },
+              { css: `html{font-size:${size}px}` },
+            ),
+        );
+      }
+    }
+
+    await check(
+      'ja 1440px: every person on the community page has a picture, served from here',
+      () =>
+        on('/ja/community', 1440, async (page) => {
+          const pictures = await page.locator('main li img').all();
+          assert.ok(pictures.length > 0);
+          for (const picture of pictures) {
+            await picture.scrollIntoViewIfNeeded();
+            const source = await picture.evaluate(async (image) => {
+              await image.decode();
+              return image.currentSrc;
+            });
+            assert.equal(new URL(source).origin, origin);
+          }
+        }),
+    );
+
+    // 19: a card stands on no page, so a broken one is first seen by whoever a link was sent to. This
+    // one was once left out of the build: a Function drew it instead, without the fonts, and said 500.
+    for (const locale of LOCALES) {
+      await check(`${locale}: a link to the community page unfurls into the people on it`, () =>
+        on(`/${locale}/community`, 1280, async (page) => {
+          const { bytes, ...card } = await page.evaluate(
+            async (places) => {
+              const { content } = document.querySelector('meta[property="og:image"]');
+              const { pathname } = new URL(content);
+              const file = await (await fetch(pathname)).blob();
+              const picture = await createImageBitmap(file);
+              const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+              context.drawImage(picture, 0, 0);
+              return {
+                bytes: file.size,
+                pathname,
+                size: [picture.width, picture.height],
+                bare: places.filter(({ x, y, side }) => {
+                  const { data } = context.getImageData(x, y, side, side);
+                  return new Set(new Uint32Array(data.buffer)).size === 1;
+                }),
+              };
+            },
+            wallOf(PEOPLE.length + 1, 1200, 630),
+          );
+          assert.deepEqual(card, {
+            pathname: `${locale === 'ja' ? '/ja' : ''}/community/opengraph-image`,
+            size: [1200, 630],
+            bare: [],
+          });
+          // WhatsApp asks for less than 600 KB of the picture beside a link.
+          assert.ok(bytes < 600_000, `the card weighs ${bytes} bytes`);
+        }),
+      );
+    }
+
+    // 20: the middleware passes over a path with a dot in it, and a Function drew a card for each. The
+    // first way to stop that also took the English cards from the build's files, and they said 500.
+    await check('a card is a picture in both languages, and in no other', async () => {
+      for (const card of ['/opengraph-image', '/community/opengraph-image']) {
+        for (const pathname of [card, `/ja${card}`]) {
+          const { status, headers } = await fetch(`${origin}${pathname}`);
+          assert.deepEqual([status, headers.get('content-type')], [200, 'image/png'], pathname);
+        }
+        assert.equal((await fetch(`${origin}/x.1${card}`)).status, 404, `/x.1${card}`);
+      }
+    });
   } finally {
     await browser.close();
   }

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  UPWIND_BUILD_NODE_CONTAINERS_ENV,
+  UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
@@ -23,6 +25,7 @@ import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
 import { noteFailedBuild } from './failed.ts';
+import { isVercelsOwnBuild } from './vercel.ts';
 
 /**
  * `upwind build` — the project's own `next build`, with the adapter named.
@@ -147,30 +150,6 @@ function bunPreload(adapterEnv: Readonly<Record<string, string>>): string[] {
 }
 
 /**
- * A build on Vercel, where the one thing this command adds is the one thing not to do.
- *
- * Vercel sets `VERCEL` on every build it runs, and a build there is Vercel's. An adapter named in it
- * takes the deployment over: `next build` writes a bundle under `.arkor/`, which Vercel does not
- * read — and on the Next.js this repository builds against, 16.3, it stops writing the file traces
- * Vercel's own build does (`next-server.js.nft.json` and `next-minimal-server.js.nft.json` are
- * absent from `.next/` when an adapter is named, and written when none is). So on Vercel this
- * command is the project's own `next build` and nothing else: no adapter, and no storage published
- * for one (`storageEnv`).
- *
- * `NEXT_ADAPTER_PATH` still wins, for the build that means it. A job that runs on Vercel to produce
- * a bundle rather than a Vercel deployment names the adapter in the environment and gets one, which
- * is the same sentence this command has always honoured.
- */
-function isVercelsOwnBuild(): boolean {
-  const named = process.env[ADAPTER_PATH_ENV];
-  if (named !== undefined && named !== '') {
-    return false;
-  }
-  const vercel = process.env['VERCEL'];
-  return vercel !== undefined && vercel !== '';
-}
-
-/**
  * The target a build was asked for, for its telemetry: one of the two there are, `default` where none
  * was asked for, and `other` for anything else — `UPWIND_BUILD_TARGET` is read before the adapter
  * refuses what it does not know, and what it said is not reported.
@@ -255,6 +234,52 @@ export async function cacheHostEnv(
   };
 }
 
+/**
+ * Whether the adapter a run names is the project's own, by the file each resolves to: a package
+ * manager's store, a workspace or a link gives one file more than one path.
+ */
+function isOwnAdapter(projectDir: string, adapter: string): boolean {
+  const own = resolveFromProject(projectDir, ADAPTER_PACKAGE);
+  return own !== undefined && resolveFromProject(projectDir, adapter) === own;
+}
+
+/**
+ * What the project's own adapter is told of where a build's Functions run, which is where this
+ * command deploys or previews them. Both send a request to the app Function that holds its route
+ * (`UPWIND_BUILD_SPLIT_ROUTING_ENV`), so Go and Rust handlers can have Workers of their own.
+ *
+ * And routes may be split by size (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`) in a build that is this
+ * command's to serve: any of `upwind deploy`, whichever way the adapter was named, and one of
+ * `upwind build` that names no cache host but this command's own (`cacheHost`), which `upwind
+ * preview` runs. A host that runs `upwind build` with an adapter or a cache host of its own serves
+ * the bundle itself, and says in `functions.split` what it takes.
+ *
+ * Neither starts a Node Container (`UPWIND_BUILD_NODE_CONTAINERS_ENV`). Another host's build, which
+ * names its cache, or a person's who says so, may be for one that does.
+ */
+function hostEnv(
+  projectDir: string,
+  adapter: string,
+  run: BuildRun,
+  cacheHost: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const named = run.extraEnv?.[ADAPTER_PATH_ENV];
+  const own =
+    run.forDeploy === true
+      ? isOwnAdapter(projectDir, named ?? adapter)
+      : named === undefined && (process.env[ADAPTER_PATH_ENV] ?? '') === '';
+  if (!own) return {};
+  const serves = run.forDeploy === true || cacheHost[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined;
+  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
+    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
+  );
+  return {
+    [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1',
+    ...(serves && { [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '1' }),
+    ...(!elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
+  };
+}
+
 async function buildAdapterEnv(
   projectDir: string,
   adapter: string | undefined,
@@ -263,14 +288,12 @@ async function buildAdapterEnv(
 ): Promise<Record<string, string>> {
   if (adapter === undefined) return { [ADAPTER_PATH_ENV]: '' };
   if (native) return { [ADAPTER_PATH_ENV]: adapter };
-  // The CLI's Workers deploy and preview both route to the owning app Function.
-  const own =
-    (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
+  const cacheHost = await cacheHostEnv(projectDir, adapter, run);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
+    ...hostEnv(projectDir, adapter, run, cacheHost),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
-    ...(await cacheHostEnv(projectDir, adapter, run)),
+    ...cacheHost,
   };
 }
 
@@ -379,6 +402,9 @@ async function runNextBuild(
     cwd: options.projectDir,
     env: {
       ...inherited,
+      // Said of this build or of none: one started from within another's, of a second application in
+      // the repository say, would otherwise inherit what was said of the first.
+      [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '',
       ...adapterEnv,
       ...authEnv,
       ...run.extraEnv,

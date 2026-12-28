@@ -12,13 +12,15 @@ import {
   PREFETCH_SERVICE_BINDING,
 } from '@stayingupwind/host/bindings';
 import { PREFETCH_DEPLOYMENT_ENTRYPOINT } from '@stayingupwind/host/prefetch-audit';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import type { AccountScope } from '../../src/deploy/cloudflare/workers.ts';
 import { type FunctionsInput, uploadFunctions } from '../../src/deploy/functions.ts';
 import { functionScripts, projectNames } from '../../src/deploy/names.ts';
 import { BUNDLE_PATH, workerCliFunction } from '../../src/deploy/preflight.ts';
+import { projectLockBucket, withProjectLock } from '../../src/deploy/project-lock.ts';
+import { errorIdentifier } from '../../src/diagnostics.ts';
 import { bundleOf, deployableFunction, functionOf, moduleOf, projectDir } from './bundle.ts';
 import { type FakeCloudflare, type FakeVersion, fakeCloudflare } from './fake-cloudflare.ts';
 
@@ -126,7 +128,28 @@ async function uploadedApp(): Promise<{
   return { input, version: newest(fake, app?.scriptName ?? '') };
 }
 
+/** What an upload of the build is thrown where Cloudflare refuses the Function of that name. */
+async function refusedFor(
+  name: string,
+  error: { readonly code: number; readonly message: string },
+): Promise<unknown> {
+  const fake = fakeCloudflare();
+  const { input } = build();
+  const script = functionScripts(NAMES.project, input.bundle).find((each) => each.name === name);
+  const put = { method: 'PUT', path: `/workers/scripts/${script?.scriptName ?? ''}` };
+  fake.fail(put, 400, { error });
+  try {
+    return await uploadFunctions({ ...input, scope: scopeOf(fake) });
+  } catch (error_) {
+    return error_;
+  }
+}
+
 describe("a deployment's Functions", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it.each([false, true])(
     'uploads the Go guest before its callers (conditional: %s)',
     async (conditional) => {
@@ -174,7 +197,8 @@ describe("a deployment's Functions", () => {
       expect(version.metadata).toMatchObject({
         main_module: 'index.mjs',
         compatibility_date: '2026-09-15',
-        compatibility_flags: ['nodejs_compat'],
+        // The build's own, and the one no Function goes without (below).
+        compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
         annotations: { 'workers/tag': input.bundle.deploymentId },
         observability: { enabled: true },
       });
@@ -183,6 +207,35 @@ describe("a deployment's Functions", () => {
 
     expect(newest(fake, scripts[0] ?? '').modules).toStrictEqual(['index.mjs', 'chunk.js']);
   });
+
+  it.each([
+    { says: 'none', flags: [], uploaded: ['global_fetch_strictly_public'] },
+    {
+      says: 'the ones the adapter writes',
+      flags: ['nodejs_compat', 'global_fetch_strictly_public', 'enable_request_signal'],
+      uploaded: ['nodejs_compat', 'global_fetch_strictly_public', 'enable_request_signal'],
+    },
+  ] as const)(
+    'are each uploaded with the flag that sends a fetch out the front door, once: $says',
+    async ({ flags, uploaded }) => {
+      const { input } = build();
+      const fake = fakeCloudflare();
+      const built = workerCliFunction(input.bundle.functions.app);
+      const spec = { ...built, compatibilityFlags: [...flags] };
+      const bundle: DeploymentBundle = {
+        ...input.bundle,
+        middleware: { runtime: 'go', matchers: [] },
+        functions: { app: spec, split: { 'app-2': spec }, middleware: spec, goProxy: spec },
+      };
+
+      const scripts = await uploadFunctions({ ...input, bundle, scope: scopeOf(fake) });
+
+      expect(scripts).toHaveLength(4);
+      expect(
+        scripts.map((name) => newest(fake, name).metadata['compatibility_flags']),
+      ).toStrictEqual(scripts.map(() => uploaded));
+    },
+  );
 
   it('are each bound to the cache and its read gateway, with the token to their scope', async () => {
     const { input, version } = await uploadedApp();
@@ -232,7 +285,11 @@ describe("a deployment's Functions", () => {
       name: 'SESSIONS',
       namespace_id: 'kv-sessions',
     });
-    expect(named(version, 'DB')).toStrictEqual({ type: 'd1', name: 'DB', id: 'd1-db' });
+    expect(named(version, 'DB')).toStrictEqual({
+      type: 'd1',
+      name: 'DB',
+      database_id: 'd1-db',
+    });
     expect(named(version, 'FILES')).toStrictEqual({
       type: 'r2_bucket',
       name: 'FILES',
@@ -305,6 +362,65 @@ describe("a deployment's Functions", () => {
     expect(when).toBeLessThanOrEqual(4);
     expect(made()).toBe(when);
   });
+
+  it('say what to do where Cloudflare finds that one takes too long to start', async () => {
+    const error = { code: 10_021, message: 'Script startup exceeded CPU time limit' };
+    const refused = await refusedFor('app-2', error);
+
+    expect(refused).toMatchObject({
+      message: expect.stringContaining(
+        "time limit (10021). A Worker has 1 second to start in, and most of a start is spent compiling its code. For Workers with less code each, set functions.split in the project's configuration to true",
+      ) as string,
+    });
+    expect(errorIdentifier(refused)).toBe('cloudflare-api-10021');
+  });
+
+  it('say only what Cloudflare said where a split would not help', async () => {
+    const tooLong = { code: 10_021, message: 'Script startup exceeded CPU time limit' };
+    const broken = { code: 10_021, message: 'Uncaught ReferenceError: window is not defined' };
+
+    await expect(refusedFor('middleware', tooLong)).resolves.toMatchObject({
+      message: expect.stringMatching(/time limit \(10021\)$/u) as string,
+    });
+    await expect(refusedFor('app', broken)).resolves.toMatchObject({
+      message: expect.stringMatching(/is not defined \(10021\)$/u) as string,
+    });
+  });
+
+  it.each([
+    ['its answer was lost', 0],
+    ['Cloudflare failed it', 502],
+  ])(
+    "are each uploaded again under the project's lock where %s, which is left unlocked",
+    async (_, status) => {
+      const fake = fakeCloudflare();
+      const { input } = build();
+      const failed = new Set<string>();
+      const scope = scopeOf({
+        ...fake,
+        fetch: async (asked, init) => {
+          const request = new Request(asked, init);
+          const response = await fake.fetch(request);
+          if (request.method !== 'PUT' || failed.has(request.url)) return response;
+          // It was made all the same: the same upload finds the Worker as it left it.
+          failed.add(request.url);
+          if (status === 0) throw new Error('read ECONNRESET');
+          return new Response(null, { status });
+        },
+      });
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // Told that an answer was lost.
+      });
+
+      const uploaded = await withProjectLock(scope, NAMES, ({ scope: locked }) =>
+        uploadFunctions({ ...input, scope: locked }),
+      );
+
+      expect(uploaded).toHaveLength(3);
+      expect(failed.size).toBe(3);
+      expect(fake.buckets.has(projectLockBucket(NAMES))).toBe(false);
+    },
+  );
 
   it('are not uploaded, nor made, where a module is not the blob its bundle names', async () => {
     const fake = fakeCloudflare();

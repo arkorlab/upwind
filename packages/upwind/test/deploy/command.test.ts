@@ -151,6 +151,19 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors).toStrictEqual([]);
   });
 
+  it('names each Worker of an application split across several, with its size', async () => {
+    const { dir, deploymentId } = await builtProject({ functions: 3 });
+    const script = `shop-${deploymentLabel(deploymentId)}`;
+
+    await expect(runDeploy(optionsFor(dir), undefined)).resolves.toBe(0);
+    expect(printed.slice(1, 5)).toStrictEqual([
+      '  this deployment: 3 Workers of its own, its routes split across 3',
+      `    app as ${script}-app, 0.0 MiB`,
+      `    app-2 as ${script}-app-2, 0.0 MiB`,
+      `    app-3 as ${script}-app-3, 0.0 MiB`,
+    ]);
+  });
+
   it('says how many cron jobs it would schedule, on how many triggers', async () => {
     const { dir } = await builtProject({
       crons: [
@@ -453,8 +466,8 @@ describe('`upwind deploy --dry-run`', () => {
       client: createCloudflareClient({ apiToken: 'token', fetch: fake.fetch }),
       accountId: 'account-1',
     };
-    const account = await readAccount(scope, names);
     const settings = await readDeploySettings(dir);
+    const account = await readAccount(scope, names, settings);
     const secrets = new Map<string, string>();
     const plan = await preflight({ projectDir: dir, settings, secrets });
     // A caller's valid earlier snapshot must not authorize provisioning against the changed account.

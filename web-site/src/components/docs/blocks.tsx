@@ -111,7 +111,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        'mx-0.5 inline-flex w-fit items-center rounded-ui border-ui border-line bg-bg px-1.5 align-[0.1em] text-ui-caption font-medium whitespace-nowrap',
+        'mx-0.5 inline-flex w-fit items-center rounded-ui border-ui border-line bg-bg px-1.5 align-[0.1em] text-ui-caption font-medium tracking-normal whitespace-nowrap',
         BADGE_TONES[tone] ?? BADGE_TONES['neutral'],
       )}
     >

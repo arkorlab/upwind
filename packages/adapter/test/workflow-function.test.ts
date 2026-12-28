@@ -40,13 +40,20 @@ describe('the Function a workflow runs in', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  /** The Function of a build whose flow route is this source. */
-  async function built(source: string) {
+  /** The Function of a build whose flow route is this source, with these files in its trace. */
+  async function built(source: string, traced: Readonly<Record<string, string>> = {}) {
     const [distDir, outDir] = [path.join(directory, '.next'), path.join(directory, '.arkor')];
     const filePath = path.join(distDir, 'server/app/flow/route.js');
     await mkdir(path.dirname(filePath), { recursive: true });
     await writeFile(path.join(directory, 'package.json'), '{"name":"workflow-function-fixture"}\n');
     await writeFile(filePath, source);
+    const assets = Object.fromEntries(
+      Object.keys(traced).map((name) => [name, path.join(directory, name)]),
+    );
+    for (const [name, contents] of Object.entries(traced)) {
+      await mkdir(path.dirname(assets[name]!), { recursive: true });
+      await writeFile(assets[name]!, contents);
+    }
     const blobs = new BlobStore(outDir);
     await blobs.init();
     const outputs = {
@@ -63,7 +70,7 @@ describe('the Function a workflow runs in', () => {
       pathname: WORKFLOW_FLOW_PATH,
       filePath,
       runtime: 'nodejs',
-      assets: {},
+      assets,
       config: {},
     } as unknown as WorkflowBuild['flow'];
     const context: FunctionsContext = {
@@ -90,11 +97,14 @@ describe('the Function a workflow runs in', () => {
       routes: [],
       shipped: [],
       staticBlobs: [],
-      files: { app: [], middleware: [] },
+      files: { app: { files: [] }, middleware: { files: [] } },
       workflowSdk: true,
       previewData: false,
     };
-    const input: WorkflowFunctionInput = { runtimeManifest: { routing: {} }, files: [] };
+    const input: WorkflowFunctionInput = {
+      runtimeManifest: { routing: {} },
+      files: { files: [] },
+    };
     return buildWorkflowFunction({ flow, sdk: '5.5.0', outputs, hosts: [] }, context, input);
   }
 
@@ -106,9 +116,23 @@ describe('the Function a workflow runs in', () => {
     expect(workflow?.spec.modules.map(({ type }) => type)).toContain('wasm');
   });
 
+  it('carries the files its packages read', async () => {
+    const workflow = await built(
+      `exports.engine = '${ENGINE}'; exports.words = require('words');`,
+      {
+        'node_modules/words/index.js': "module.exports = __dirname + '/words.dat';",
+        'node_modules/words/words.dat': 'one two',
+      },
+    );
+
+    expect(workflow?.spec.modules).toContainEqual(
+      expect.objectContaining({ name: 'node_modules/words/words.dat', type: 'data' }),
+    );
+  });
+
   it('is not built of an SDK whose engine is not found in it, which could run nothing', async () => {
     await expect(built('module.exports = { engine: undefined };')).rejects.toThrow(
-      '@stayingupwind/adapter: found no WebAssembly in `workflow` 5.5.0',
+      '@stayingupwind/adapter: `workflow` 5.5.0 loads the engine it runs workflows on in a way this release of Upwind does not know',
     );
   });
 });

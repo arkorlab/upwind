@@ -14,8 +14,9 @@ import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
 
 import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
-import { cronProblems } from './crons.ts';
-import { isHostBound, reservedNames } from './env.ts';
+import { cronProblems, cronSecretProblem } from './crons.ts';
+import { isHostBound, MAX_VARIABLE_BYTES, reservedNames } from './env.ts';
+import { resourcesManifestOf } from './existing-bindings.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
 import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
 import { CRON_SECRET } from './workers/protocol.ts';
@@ -88,10 +89,15 @@ const CACHE_HOST_MARK = 'upwind-cache-host-artifacts-v1';
  */
 export const AUTH_SECRETS = ['AUTH_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_SECRETS'];
 
+/** One of the deployment's Functions, and what it weighs as its Worker is held to a limit: unpacked. */
+export interface WeighedScript extends FunctionScript {
+  readonly bytes: number;
+}
+
 export interface Preflight {
   readonly bundleDir: string;
   readonly bundle: DeploymentBundle;
-  readonly functions: readonly FunctionScript[];
+  readonly functions: readonly WeighedScript[];
   /**
    * Workers the project holds at most, at a deploy's peak: its own, and the Functions of each kept
    * deployment, the live one, and the one being deployed.
@@ -144,6 +150,15 @@ function functionBytes(input: FunctionSpec): number {
     total += module.blob.byteLength;
   }
   return total;
+}
+
+/** Every Function of the build that becomes a Worker, by the name it has in the bundle. */
+function functionSpecs(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
+  const { middleware, goProxy } = bundle.functions;
+  const specs = new Map<string, FunctionSpec>(appFunctions(bundle));
+  if (middleware !== undefined) specs.set('middleware', middleware);
+  if (goProxy !== undefined) specs.set('goProxy', goProxy);
+  return specs;
 }
 
 /** Whether any module of the Function carries the cache host's mark. */
@@ -238,19 +253,21 @@ function beyondLimits(bundle: DeploymentBundle, input: CheckInput): string[] {
   ) {
     problems.push(`Go Proxy requires the reserved binding ${GO_PROXY_BINDING}`);
   }
-  const variables =
-    HOST_VARIABLES + input.secrets.size + (input.settings.storage.length > 0 ? 1 : 0);
+  // One variable more where there is anything for the SDK to find by name (`functions.ts`).
+  const manifest = resourcesManifestOf(input.settings.storage, input.settings.bindings);
+  const variables = HOST_VARIABLES + input.secrets.size + (manifest === undefined ? 0 : 1);
   if (variables > MAX_WORKER_VARIABLES) {
     problems.push(
       `each Function would hold ${variables} variables and secrets, over the ${MAX_WORKER_VARIABLES} a Worker may on Workers Paid`,
     );
   }
-  const specs: (readonly [string, FunctionSpec])[] = [...appFunctions(bundle)];
-  if (bundle.functions.middleware !== undefined) {
-    specs.push(['middleware', bundle.functions.middleware]);
+  const listed = Buffer.byteLength(manifest ?? '', 'utf8');
+  if (listed > MAX_VARIABLE_BYTES) {
+    problems.push(
+      `the names of deploy.storage and deploy.bindings come to ${listed} bytes in the list every Function is given of them, over the ${MAX_VARIABLE_BYTES} a Worker's variable may hold; bind fewer, or give them shorter names`,
+    );
   }
-  if (bundle.functions.goProxy !== undefined) specs.push(['goProxy', bundle.functions.goProxy]);
-  for (const [name, candidate] of specs) {
+  for (const [name, candidate] of functionSpecs(bundle)) {
     const spec = workerCliFunction(candidate);
     if (spec.modules.some((module) => module.name === METADATA_PART)) {
       problems.push(
@@ -283,8 +300,9 @@ async function wrongAtRuntime(bundleDir: string, bundle: DeploymentBundle): Prom
 /**
  * What may be wrong at runtime, where only the project's code knows whether it is: a sign-in with
  * no secret in the environment, which is right where the project's auth configuration names its
- * own; and cron jobs sent with no secret, which is right where their routes check none. An empty
- * value is no secret, as the auth package and Vercel read it.
+ * own; and cron jobs sent with no secret, or with one a header does not carry as it is written,
+ * which is right where their routes check none. An empty value is no secret, as the auth package
+ * and Vercel read it.
  */
 function mayBeWrong(input: CheckInput, bundle: DeploymentBundle): string[] {
   const warnings: string[] = [];
@@ -295,10 +313,15 @@ function mayBeWrong(input: CheckInput, bundle: DeploymentBundle): string[] {
       `the project signs users in, and none of ${AUTH_SECRETS.join(', ')} is among the secrets with a value; unless its auth configuration names its secret itself, sign-in will refuse to answer — name one in deploy.secrets or an --env-file`,
     );
   }
-  if ((bundle.crons?.length ?? 0) > 0 && (input.secrets.get(CRON_SECRET) ?? '') === '') {
-    warnings.push(
-      `the project declares cron jobs, and ${CRON_SECRET} is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name ${CRON_SECRET} in deploy.secrets`,
-    );
+  if ((bundle.crons?.length ?? 0) > 0) {
+    const secret = input.secrets.get(CRON_SECRET) ?? '';
+    const problem =
+      secret === ''
+        ? `the project declares cron jobs, and ${CRON_SECRET} is not among the secrets with a value, so they are sent with no Authorization header; a route that checks it answers them 401 — name ${CRON_SECRET} in deploy.secrets`
+        : cronSecretProblem(secret);
+    if (problem !== undefined) {
+      warnings.push(problem);
+    }
   }
   return warnings;
 }
@@ -332,7 +355,11 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
     ...beyondLimits(bundle, input),
     ...(await wrongAtRuntime(bundleDir, bundle)),
   );
-  const functions = functionScripts(settings.project, bundle);
+  const specs = functionSpecs(bundle);
+  const functions = functionScripts(settings.project, bundle).map((script) => {
+    const spec = specs.get(script.name);
+    return { ...script, bytes: spec === undefined ? 0 : functionBytes(spec) };
+  });
   // At a deploy's peak: the deployments kept and the live one are all still there while the new
   // one's Functions are uploaded, and the oldest of them go only once the new one is live.
   const projectedWorkers = functions.length * (settings.keep + 2) + PROJECT_WORKERS;

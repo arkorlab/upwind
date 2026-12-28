@@ -6,7 +6,8 @@ import type { Locale } from '@/i18n/locales.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
 import { loadDocsPage } from '@/lib/docs/registry.ts';
 import { FOOTER_GROUPS } from '@/lib/landing.ts';
-import { LICENSE_MIT_URL, NPM_URL, REPOSITORY_URL } from '@/lib/site.ts';
+import { localePath } from '@/lib/routes.ts';
+import { COMMUNITY_PATH, LICENSE_MIT_URL, NPM_URL, REPOSITORY_URL } from '@/lib/site.ts';
 
 import { Prose } from './prose.tsx';
 
@@ -47,7 +48,9 @@ export async function SiteFooter({
     >
       <nav
         aria-label={copy.footer.docs}
-        className="grid grid-cols-2 gap-x-8 gap-y-10 wide:grid-cols-4"
+        // A phone's column was a letter too narrow for the longest Japanese names, which left that letter
+        // on a line of its own: each is set to its own width, and what still does not fit is halved.
+        className="grid grid-cols-2 gap-x-4 gap-y-10 text-balance [word-break:normal] sm:gap-x-8 wide:grid-cols-4 [&:lang(ja)]:[font-feature-settings:'palt']"
       >
         {groups.map(({ id, pages }) => (
           <div key={id}>
@@ -74,6 +77,9 @@ export async function SiteFooter({
         <p className="flex flex-wrap gap-x-6 gap-y-2 font-medium">
           <Link href={docsHref(locale, '')} className={FOOTER_LINK}>
             {copy.footer.docs}
+          </Link>
+          <Link href={localePath(locale, COMMUNITY_PATH)} className={FOOTER_LINK}>
+            {copy.nav.community}
           </Link>
           <a href={REPOSITORY_URL} className={FOOTER_LINK}>
             {copy.footer.repository}

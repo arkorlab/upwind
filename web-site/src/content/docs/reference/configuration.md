@@ -78,14 +78,14 @@ For example:
 
 ## Top-level keys
 
-| Key                    | Type                                                  | Default       | Constraints                                                                                        |
-| ---------------------- | ----------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------- |
-| `crons`                | `{ path: string; schedule: string }[]`                | `[]`          | At most 100 jobs; see [`crons`](#crons)                                                            |
-| `deploy`               | object                                                | none          | See [`deploy`](#deploy)                                                                            |
-| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | host's choice | See [`functions.split`](#functionssplit)                                                           |
-| `rootRewriteHint`      | `string`                                              | none          | See [`rootRewriteHint`](#rootrewritehint)                                                          |
-| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none          | See [`documentRewriteHint`](#documentrewritehint)                                                  |
-| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none          | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
+| Key                    | Type                                                  | Default   | Constraints                                                                                        |
+| ---------------------- | ----------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- |
+| `crons`                | `{ path: string; schedule: string }[]`                | `[]`      | At most 100 jobs; see [`crons`](#crons)                                                            |
+| `deploy`               | object                                                | none      | See [`deploy`](#deploy)                                                                            |
+| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | automatic | See [`functions.split`](#functionssplit)                                                           |
+| `rootRewriteHint`      | `string`                                              | none      | See [`rootRewriteHint`](#rootrewritehint)                                                          |
+| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none      | See [`documentRewriteHint`](#documentrewritehint)                                                  |
+| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none      | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
 
 Only `crons` is read from `vercel.json`.
 
@@ -93,17 +93,18 @@ Only `crons` is read from `vercel.json`.
 
 The cron jobs of the deployment. Each job is an HTTP `GET` of a path of your app, sent on a schedule. The dialect is the one Vercel's cron jobs accept, so a `vercel.json` you already have works unchanged. See [Scheduled work](/docs/storage/scheduled-work) for how they are delivered.
 
-| Field      | Type   | Constraints                                                                                                     |
-| ---------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. |
-| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                             |
+| Field      | Type   | Constraints                                                                                                                                                                |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | string | 1–512 characters. Starts with `/`, then printable ASCII only (`!` to `~`, no spaces). Must not start with `//`. :badge[Next release]{tone="next"} No `\` before the query. |
+| `schedule` | string | Five fields separated by spaces, in UTC. See below.                                                                                                                        |
 
-| Rule                                     | Error message                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------ |
-| Path does not start with `/`             | `expected a path beginning with "/"`                                           |
-| Path starts with `//`                    | `expected a path, not a protocol-relative URL`                                 |
-| The same path twice on the same schedule | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
-| More than 100 jobs                       | `Too big: expected array to have <=100 items` (at `crons`)                     |
+| Rule                                                              | Error message                                                                  |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Path does not start with `/`                                      | `expected a path beginning with "/"`                                           |
+| Path starts with `//`                                             | `expected a path, not a protocol-relative URL`                                 |
+| :badge[Next release]{tone="next"} Path has a `\` before its query | `expected no "\" in the path, which a URL reads as "/"`                        |
+| The same path twice on the same schedule                          | `<path> is scheduled twice on "<schedule>"` (at `crons.<index>` of the second) |
+| More than 100 jobs                                                | `Too big: expected array to have <=100 items` (at `crons`)                     |
 
 ### Schedule syntax
 
@@ -163,6 +164,14 @@ If `deploy.name` is absent, the name comes from the package name: the scope is d
 the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter
 ```
 
+With no scope in it, one name can be two packages': `@acme/web` and `@other/web` are both `web`. :badge[Next release]{tone="next"} A deploy records the package's whole name on the account, and `upwind deploy`, `rollback` and `destroy` of another package that comes to the same name are refused before anything changes:
+
+```console nocopy
+the project web was last deployed by the package @acme/web, and this is the package @other/web, whose name comes to the same project name; set deploy.name in upwind.config.ts: to another name, to make this package a project of its own, or to 'web', to go on with that project, as after renaming its package
+```
+
+`deploy.name` settles it. Where it is set, the project is the one it names, whichever package deployed it last, and the plan says which that was if it is another one. Up to 0.9.0 nothing is recorded or checked, so set `deploy.name` in every package whose name another one may share.
+
 ### Secrets
 
 Every name in `secrets` must have a value, either in the deploy's environment (which wins) or in an `--env-file`. A name that has neither stops the deploy:
@@ -173,7 +182,7 @@ deploy.secrets names STRIPE_KEY, which neither the environment nor an --env-file
 
 A secret is refused if:
 
-- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`);
+- it is a Cloudflare credential (any name starting with `CLOUDFLARE_`, or one of `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN`, `CF_EMAIL`; :badge[Next release]{tone="next"} or `CF_PAGES_UPLOAD_JWT`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` or `WRANGLER_CF_AUTHORIZATION_TOKEN`);
 - it has a name the deployment binds itself: `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_DEPLOYMENT_ID`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, or one of your `storage` or `bindings` names;
 - its name is not a valid Worker variable name (`^[A-Za-z_]\w{0,127}$`);
 - its value is over 5120 bytes.
@@ -182,13 +191,16 @@ A secret is refused if:
 
 Each entry of `bindings` refers to a resource that is already on the account. A deploy binds it to every Function and never creates, changes or deletes it. Each kind takes only the identifiers that Cloudflare's Workers API takes for it, and any other key is an error, so a Wrangler entry cannot be passed through as it is.
 
-| `type`                 | Fields                                                                                 |
-| ---------------------- | -------------------------------------------------------------------------------------- |
-| `hyperdrive`           | `id`: 32 lowercase hexadecimal digits                                                  |
-| `service`              | `service`: a Worker name; `entrypoint`: an exported name, optional                     |
-| `durable-object`       | `className`: the class another Worker exports; `scriptName`: that Worker's name        |
-| `secrets-store-secret` | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-` |
-| `images`               | none                                                                                   |
+| `type`                                 | Fields                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `kv` :badge[Next release]{tone="next"} | `id`: 32 lowercase hexadecimal digits                                                     |
+| `r2` :badge[Next release]{tone="next"} | `bucket`: a bucket's name; `jurisdiction`: the one it was made in, such as `eu`, optional |
+| `d1` :badge[Next release]{tone="next"} | `id`: a UUID, in lowercase                                                                |
+| `hyperdrive`                           | `id`: 32 lowercase hexadecimal digits                                                     |
+| `service`                              | `service`: a Worker name; `entrypoint`: an exported name, optional                        |
+| `durable-object`                       | `className`: the class another Worker exports; `scriptName`: that Worker's name           |
+| `secrets-store-secret`                 | `storeId`: 32 lowercase hexadecimal digits; `secretName`: letters, digits, `_` and `-`    |
+| `images`                               | none                                                                                      |
 
 [Deploy to Cloudflare](/docs/deploy/cloudflare#resources-already-on-your-account) says what a deploy checks, the permissions it needs, and what is not supported yet.
 
@@ -238,21 +250,23 @@ export default {
 
 ## functions.split
 
-Controls whether a large app is split across several app Functions, each holding some of the routes. **A split happens only when the host asks for it** with `createAdapter({ functions: { split } })`. A project can turn it off or tighten the host's budgets, but never loosen them. See [Large apps](/docs/develop/large-apps).
+Controls whether a large app is split across several app Functions, each holding some of the routes, and into what sizes. See [Large apps](/docs/develop/large-apps).
 
-| Value                      | Effect                                                                            |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| absent                     | The host decides. A host with `projects: 'opted-in'` does not split this project. |
-| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.         |
-| `true`                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
-| `{ maxMiB?, maxCodeMiB? }` | Split with budgets that are the smaller of yours and the host's.                  |
+| Value                      | With `upwind deploy` and `upwind build` :badge[Next release]{tone="next"}                                                                                      | On a host with its own `createAdapter({ functions: { split } })`                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| absent                     | Split only an app that is over the limit even without its largest prerendered pages. The limit is 64 MiB, or less where `UPWIND_FUNCTION_LIMIT_BYTES` says so. | The host decides. A host with `projects: 'opted-in'` does not split this project. |
+| `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.                                                                                      | The same.                                                                         |
+| `true`                     | Split past 40 MiB, or past 20 MiB of code.                                                                                                                     | Split with the host's budgets. Needed when the host uses `projects: 'opted-in'`.  |
+| `{ maxMiB?, maxCodeMiB? }` | Split past sizes of your own. A field left out is 40 or 20, and `maxMiB` is never more than the limit.                                                         | Split with budgets that are the smaller of yours and the host's.                  |
 
 | Field        | Type   | Constraints    | Description                                                              |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
 | `maxMiB`     | number | greater than 0 | The most a Function should weigh, in MiB.                                |
 | `maxCodeMiB` | number | greater than 0 | The most code a Function should carry, in MiB (what its start compiles). |
 
-The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. The Upwind CLI configures no split budgets.
+The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. Up to 0.10.0, `upwind build` and `upwind deploy` are such hosts.
+
+On a host with `projects: 'over-limit'`, each value does what the table says of `upwind deploy`, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }

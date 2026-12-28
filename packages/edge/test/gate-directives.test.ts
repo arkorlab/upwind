@@ -1076,6 +1076,25 @@ describe('a shell its gate answers with', () => {
   });
 
   /**
+   * A path the edge finds as a page of its own is asked of the class's gate where the Function may
+   * read it as the class's (`gateFor`), and the class's shell is no document of the page.
+   */
+  it('takes a page of its own for no route but its own', async () => {
+    const site = await seedSite({ document: pprDocument(), ...GATED });
+    const exact = '/posts/new';
+    const classless = classlessManifest(cachedManifest(site.manifest, false), true);
+    const manifest = {
+      ...exactManifest(classless, exact),
+      filesystemPages: { [exact]: true as const },
+    };
+    const request = { headers: new Headers(), url: new URL('https://example.com/posts/n%65w') };
+    const unproved = 'route-not-proved';
+
+    expect(gatedEntryOf(manifest, request, { route: POST, unproved })).toBeUndefined();
+    expect(gatedEntryOf(manifest, request, { route: exact, unproved })?.pathname).toBe(exact);
+  });
+
+  /**
    * A page Next.js resolves exactly that the build made no shell of is served the gate's shell as
    * its own route — ahead of a gated class its pattern matches too, as Next.js resolves it.
    */

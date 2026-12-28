@@ -50,7 +50,12 @@ export async function scopeOf(
   if (credentials === undefined) {
     return undefined;
   }
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
+  const client = createCloudflareClient({
+    apiToken: credentials.apiToken,
+    fetch: io.fetch,
+    now: io.now,
+    sleep: io.sleep,
+  });
   return {
     client,
     accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),

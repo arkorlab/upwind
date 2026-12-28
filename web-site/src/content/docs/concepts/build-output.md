@@ -22,7 +22,7 @@ The schema behind everything here is [`packages/core/src/bundle/schema.ts`](http
 - **A build that fails before the adapter runs leaves the previous `.arkor/` as it was**, `bundle.json` included: a type error or a failed prerender stops `next build` before it calls the adapter. Judge a build by its exit status, not by whether `bundle.json` exists.
 - **It is always at the project root**, beside `next.config`, whatever `distDir` is set to. A `distDir` outside the project works too: the Function carries that build's files under `.upwind-build/`. Only a `distDir` that is the project directory itself, or an ancestor of it, or that is in `public/`, fails the build.
 - **A build that fails in the adapter can leave a partial directory**, with `blobs/` and a `work/` directory but no `bundle.json`. The adapter removes `work/` only when it finishes. Treat a directory without `bundle.json` as no build at all.
-- **Add it to `.gitignore`.** `create-upwind` already does, along with `.upwind/`. A build is reproducible from source; the directory is an artefact to upload or keep in CI, not to commit.
+- **Add it to `.gitignore`.** `create-upwind` already does, along with `.upwind/`. A build is reproducible from source; the directory is an artefact to upload or keep in CI, not to commit. :badge[Next release]{tone="next"} `.arkor/` and `.upwind/` each hold a `.gitignore` of their own that leaves out all they hold, so neither shows up in Git where your own file names neither. With 0.9.0, [a missing line changes what Tailwind CSS builds](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses).
 
 ## Versioning: `v`
 
@@ -61,7 +61,7 @@ Even versions are split bundles, and only split bundles use them. Versions `3` t
 | `projectDir`         | string          | The project directory relative to the repository root (`apps/site`), or `""` at the root                                                                                                     |
 | `generatedAt`        | string          | ISO 8601 time the bundle was written                                                                                                                                                         |
 | `config`             | object          | The parts of `next.config` the runtime and edge need (below)                                                                                                                                 |
-| `routing`            | object          | Next.js's route table, verbatim (below)                                                                                                                                                      |
+| `routing`            | object          | Next.js's route table (below)                                                                                                                                                                |
 | `bypassToken`        | string          | The value a `__prerender_bypass` cookie carries in Draft Mode; such a request is rendered, never answered from the build or the cache                                                        |
 | `entrypoints`        | array           | Every route that runs code (below)                                                                                                                                                           |
 | `sourcePages`        | array           | `{ id, sourcePage }` for each entrypoint: the file in your source tree it came from, route groups and parallel slots included. For tools; left out of the Function's copy                    |
@@ -97,7 +97,7 @@ The resolved values of `next.config` that something at request time reads. Field
 
 ### `routing`
 
-The route table `next build` hands the adapter, verbatim, so the runtime resolves a URL exactly as Next.js would. Each phase is an array of rules:
+The route table `next build` hands the adapter, so the runtime resolves a URL as Next.js would. Each phase is an array of rules:
 
 | Phase                | When it runs                                                                        |
 | -------------------- | ----------------------------------------------------------------------------------- |
@@ -109,7 +109,7 @@ The route table `next build` hands the adapter, verbatim, so the runtime resolve
 | `onMatch`            | Headers added once a route matched, such as `cache-control` on `/_next/static`      |
 | `fallback`           | `rewrites.fallback`                                                                 |
 
-A rule is `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }`. `status` is between 200 and 599. `has` and `missing` are conditions on headers, cookies, the query or the host.
+A rule is `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }`. `status` is between 200 and 599. `has` and `missing` are conditions on headers, cookies, the query or the host. The bundle keeps every field as Next.js wrote it, but for the `value` of a condition. :badge[Next release]{tone="next"} That one is closed at both ends (`^…$`), which is how Next.js's own server reads it, in every phase but `middlewareMatchers`.
 
 `shouldNormalizeNextData` says whether `/_next/data/…` URLs are normalized. `rsc` names the headers and suffixes of React Server Components requests: `header`, `varyHeader`, `prefetchHeader`, `didPostponeHeader`, `contentTypeHeader`, `suffix`, `prefetchSuffix`, `prefetchSegmentHeader`, `prefetchSegmentSuffix` and `prefetchSegmentDirSuffix`.
 
@@ -161,7 +161,7 @@ A shell's `body` and `postponed` come from the same build, which is what makes s
 
 ### `staticFiles`
 
-Every file the edge serves as it is: `/_next/static/…`, everything in `public/`, and the small files Next.js emits (such as the error documents, and `favicon.ico` when the app has one).
+Every file the edge serves as it is: `/_next/static/…`, the files in `public/`, and the small files Next.js emits (such as the error documents, and `favicon.ico` when the app has one).
 
 | Field       | What it is                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------- |
@@ -169,7 +169,9 @@ Every file the edge serves as it is: `/_next/static/…`, everything in `public/
 | `blob`      | The bytes, as a blob reference                                                                                |
 | `immutable` | `true` when Next.js named the file by its content, so it can be cached forever and shared between deployments |
 
-The output named `/index` (the Pages Router's home page) is offered under `/` as well. The edge serves every static file from storage. The `app` Function also carries `/404` and `/500`, to answer its own misses, and any other file outside `/_next/` of at most 256 KiB, because a middleware rewrite can land on one.
+A file in `public/` whose own name starts with a dot, such as `public/.env` or `public/.DS_Store`, is not one of them :badge[Next release]{tone="next"}. `next start` answers an error for such a file, so a deployment does not serve it either, and the build says which ones it found. The name of a directory does not matter: `public/.well-known/security.txt` is served. Version 0.9.0 serves every file in `public/`.
+
+The output named `/index` (the Pages Router's home page) is offered under `/` as well. The edge serves every static file from storage. The `app` Function also carries `/404` and `/500`, to answer its own misses, and any other file outside `/_next/` of at most 256 KiB, because a middleware rewrite can land on one. :badge[Next release]{tone="next"} A larger file that a rewrite of `next.config` may lead to is not in the Function, which reads it from storage when a request asks for it, up to 32 MiB.
 
 ### `functions`
 
@@ -307,7 +309,7 @@ The modules of an app Function:
 
 The `middleware` Function has the same entry and runtime, carries your middleware, and carries no manifests and only the head of the runtime manifest. Each `durableObjects` Function is your class, built from your source, with `durable-object.mjs` as its `mainModule`.
 
-A Function may weigh at most **64 MiB uncompressed**; past that, the build fails and names the five largest modules:
+A Function may weigh at most **64 MiB uncompressed**. An app past that is [split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. Where no split helps, the build fails and [says which routes do not fit](/docs/develop/large-apps#when-an-app-cannot-be-split). A Function that is built and comes out past the limit fails it too, with its five largest modules:
 
 ```txt
 @stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
@@ -330,26 +332,27 @@ A bundle with native Functions cannot also carry Durable Objects, Cloudflare Wor
 
 ## `dependencies.json`
 
-What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and what each was expected to weigh.
+What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and, for a split by size, what each was expected to weigh and the sizes to aim for (`budget`), as they were before Upwind [raised them](/docs/develop/large-apps#what-each-function-aims-for) for routes that share a lot of code. `asOne` is what the one Function weighed that the split was planned from: without the Go and Rust routes, which have Functions of their own, and without any page bodies left out before that :badge[Next release]{tone="next"}.
 
-| Field                                | What it is                                                                                                                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `modules`                            | `{ name, type, bytes }` for each module of the Function                                                                                                                              |
-| `size`                               | `{ bytes, gzipBytes }`. `bytes` is what the 64 MiB limit measures                                                                                                                    |
-| `buildOutput`                        | `{ file, bytes }` for each file bundled from `.next/`                                                                                                                                |
-| `packages`                           | For each package bundled from `node_modules`, `{ files, bytes }`                                                                                                                     |
-| `other`                              | Other bundled files: the generated entry, the stubs                                                                                                                                  |
-| `externals`                          | Specifiers left to the Function's own resolver: Node.js built-ins                                                                                                                    |
-| `stubs`                              | Specifiers resolved to an empty module (`require-in-the-middle`, for example)                                                                                                        |
-| `patches`                            | `{ patch, file, edits, notes }` for each rewrite of Next.js's code                                                                                                                   |
-| `dynamicRequires`                    | `require` or `import()` calls the bundler could not follow. An unguarded one fails the build, except the few the adapter knows to be safe, such as the Turbopack runtime's own loads |
-| `guardedRequires`                    | Of those, the loads inside a `try` whose `catch` handles the failure. Recorded, not refused                                                                                          |
-| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under. :badge[Next release]{tone="next"} Also what packages carry in their code                       |
-| `unresolved`                         | Specifiers no module was found for, among packages the runtime imports lazily. Recorded, not refused                                                                                 |
-| `edge`                               | The same record for the Function's edge bundle                                                                                                                                       |
-| `linked`                             | The same record for the packages linked as ES modules                                                                                                                                |
+| Field                                | What it is                                                                                                                                                                                                                                                           |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `modules`                            | `{ name, type, bytes }` for each module of the Function                                                                                                                                                                                                              |
+| `size`                               | `{ bytes, gzipBytes }`. `bytes` is what the 64 MiB limit measures                                                                                                                                                                                                    |
+| `buildOutput`                        | `{ file, bytes }` for each file bundled from `.next/`                                                                                                                                                                                                                |
+| `packages`                           | For each package bundled from `node_modules`, `{ files, bytes }`                                                                                                                                                                                                     |
+| `other`                              | Other bundled files: the generated entry, the stubs                                                                                                                                                                                                                  |
+| `externals`                          | Specifiers left to the Function's own resolver: Node.js built-ins                                                                                                                                                                                                    |
+| `stubs`                              | Specifiers resolved to an empty module (`require-in-the-middle`, for example)                                                                                                                                                                                        |
+| `patches`                            | `{ patch, file, edits, notes }` for each rewrite of Next.js's code                                                                                                                                                                                                   |
+| `dynamicRequires`                    | `require` or `import()` calls the bundler could not follow. An unguarded one fails the build, except the few the adapter knows to be safe, such as the Turbopack runtime's own loads. :badge[Next release]{tone="next"} One in a package is among `warnings` instead |
+| `guardedRequires`                    | Of those, the loads inside a `try` whose `catch` handles the failure. Recorded, not refused                                                                                                                                                                          |
+| `wasmModules`, `compiledWasmModules` | WebAssembly the bundle imported, and the global or module name it is published under. :badge[Next release]{tone="next"} Also what packages carry in their code                                                                                                       |
+| `unresolved`                         | Specifiers no module was found for, among packages the runtime imports lazily. Recorded, not refused. :badge[Next release]{tone="next"} Any package's, unless the Function imports it as it starts                                                                   |
+| `warnings`                           | :badge[Next release]{tone="next"} What a route fails on if it gets there: `{ package, what, at, entries, instead }` for each. The build prints the same [as it ends](/docs/develop/npm-packages#a-build-that-goes-on)                                                |
+| `edge`                               | The same record for the Function's edge bundle                                                                                                                                                                                                                       |
+| `linked`                             | The same record for the packages linked as ES modules                                                                                                                                                                                                                |
 
-When a build grows, `dependencies.json` is where you find out what is heavy. A build that fails the size audit stops before it writes `dependencies.json`, which is why the error names the largest modules itself.
+When a build grows, `dependencies.json` is where you find out what is heavy. A build that is too large stops before it writes `dependencies.json`, which is why the error names what is large itself.
 
 ## Limits
 
@@ -444,7 +447,7 @@ Build this project and report what the Upwind adapter produced. Change no files.
 1. Run the project's `build` script with the package manager it already uses. It runs `upwind build` (or `next build` with the adapter named in `next.config`). If the build fails, stop and report the error message in full.
 2. Confirm that `.arkor/bundle.json` exists. If `.arkor/` has a `work/` directory and no `bundle.json`, the build did not finish: report that.
 3. With `jq`, report from `.arkor/bundle.json`: `v`, `nextVersion`, `deploymentId`; the number of `entrypoints` by `kind` and which ones have `runtime` set; the number of `prerenders` and how many have `routeType` `shell`; the number of `staticFiles` and how many are `immutable`; the keys of `functions`; and `crons` if present.
-4. From `.arkor/dependencies.json`, report each Function's `size.bytes` and `size.gzipBytes`, the ten heaviest entries of `app.packages` by `bytes`, and any `dynamicRequires` or `guardedRequires`.
+4. From `.arkor/dependencies.json`, report each Function's `size.bytes` and `size.gzipBytes`, the ten heaviest entries of `app.packages` by `bytes`, and any `warnings`, `dynamicRequires` or `guardedRequires`.
 5. List every warning the build printed that starts with `@stayingupwind/adapter:` or `upwind:`.
 
 Do not edit any source file, `next.config`, or anything under `.arkor/`. Summarise the findings in a short table, and point out anything that looks large or unexpected.

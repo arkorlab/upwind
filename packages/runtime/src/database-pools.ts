@@ -1,18 +1,33 @@
 import { Buffer } from 'node:buffer';
 
 import { perRequest } from './per-request.ts';
+import { lastingAnswer } from './postgres-answers.ts';
 
+export { scopedBluebirdQueue } from './bluebird-queue.ts';
+export { scopedIoredis } from './ioredis-clients.ts';
+export { lastingMailer, scopedMailPool } from './mail-pools.ts';
+export { scopedMariadbPool } from './mariadb-pools.ts';
+export { bulkTopology, lastingOperation, scopedMongoClient } from './mongo-clients.ts';
+export { scopedMysqlPool } from './mysql-pools.ts';
 export { scopedRedis } from './redis-clients.ts';
+export { observedStream } from './observed-streams.ts';
+export { scopedCloudflareSocket } from './pg-sockets.ts';
+export { lastingConnections, scopedSequelizePool } from './sequelize-pools.ts';
+export { scopedTarnPool } from './tarn-pools.ts';
+export { fetchingUndiciClient, knownConnectors } from './undici-clients.ts';
 
 /**
- * The PostgreSQL clients an application creates once, at module scope, served one per request.
+ * The database clients an application creates once, at module scope, served one per request: those
+ * of PostgreSQL here, those of MySQL, MongoDB and Redis in the modules this one exports from, and
+ * the pool `nodemailer` keeps its connections to a mail server in. So are two things that are no
+ * database's: the client of `undici`, and the queue Bluebird keeps the callbacks of its promises in.
  *
  * workerd ties every socket to the request that opened it: a connection opened while one request
  * was served cannot be read or written while another is, and the second request that reaches a
  * pooled connection fails with "Cannot perform I/O on behalf of a different request". On Node.js,
- * and so on Vercel, the same module-scope client is the documented way to use `postgres` and `pg`,
- * and one isolate here serves many requests, so an application written for either fails on its
- * second request.
+ * and so on Vercel, the same module-scope client is the documented way to use every one of these
+ * drivers, and one isolate here serves many requests, so an application written for either fails on
+ * its second request.
  *
  * The build resolves each driver to a module that hands the application this module's client in
  * place of the one it created (`databasePoolsPlugin` in the adapter). That client keeps the one the
@@ -37,7 +52,23 @@ interface PostgresOptions {
   readonly shared?: {
     readonly typeArrayMap?: Readonly<Record<string, unknown>>;
   };
+  /** Since 4.0: a client's own types, and what its parsers and serializers are kept in. */
+  readonly shared_types?: PostgresTypes;
+  readonly parsers?: Readonly<Record<string, unknown>>;
+  readonly serializers?: Readonly<Record<string, unknown>>;
 }
+
+/** The types of a `postgres` 4 client: how values are read and written, by what PostgreSQL has. */
+interface PostgresTypes {
+  readonly parsers: Record<string, unknown>;
+  readonly serializers: Record<string, unknown>;
+  /** Whether the application named a type of its own, which only the database can look up. */
+  readonly named: boolean;
+  /** Asks the database, by the connection `run` is of, for the types an application defined. */
+  readonly load: (run: unknown) => Promise<unknown>;
+}
+
+type MakePostgresTypes = (options: PostgresOptions) => PostgresTypes;
 
 /** A `postgres` client: a tagged template, with the methods and fields hung on it. */
 type PostgresClient = Callable & {
@@ -85,7 +116,7 @@ function forwarding<T extends Callable>(current: () => T): T {
   // function's `prototype` is one), and is constructible, which an arrow function is not.
   const target = forwarded.bind(undefined) as unknown as T;
   return new Proxy(target, {
-    apply: (_target, self, args): unknown => Reflect.apply(current(), self, args),
+    apply: (_target, self, args): unknown => lastingAnswer(Reflect.apply(current(), self, args)),
     construct: (_target, args, derived): Record<PropertyKey, unknown> => {
       /** A class, as far as a Proxy over one constructs it. */
       type Constructible = new (...args: unknown[]) => Record<PropertyKey, unknown>;
@@ -139,20 +170,64 @@ function requestClient(factory: PostgresFactory, template: PostgresClient): Post
 }
 
 /**
+ * The same for postgres.js 4, where the types are not in a client's options but its own. The
+ * requests' clients share one set, which takes over what an ORM changed on the template's, and
+ * which the first of them to need it completes with the types of the database: only that one pays
+ * the round trip.
+ */
+function requestClients(
+  factory: PostgresFactory,
+  { options }: PostgresClient,
+  makeTypes: MakePostgresTypes,
+): () => PostgresClient {
+  const types = makeTypes(options);
+  let loaded = false;
+  const load = async (run: unknown): Promise<unknown> => {
+    const answer = await types.load(run);
+    loaded = true;
+    return answer;
+  };
+  return () => {
+    Object.assign(types.parsers, options.parsers);
+    Object.assign(types.serializers, options.serializers);
+    const known = loaded && !types.named;
+    return factory({
+      ...options,
+      fetch_types: options.fetch_types === true && !known,
+      parameters: {},
+      shared: { ...options.shared, retries: 0 },
+      shared_types: { ...types, load },
+    });
+  };
+}
+
+/**
  * The `postgres` default export, as the application imports it: the factory makes the client the
  * application asked for, as the template of a client served per request, and keeps every helper
- * of the factory (`postgres.PostgresError`, `postgres.toCamel`, `postgres.BigInt`, …).
+ * of the factory (`postgres.PostgresError`, `postgres.toCamel`, `postgres.BigInt`, …). `makeTypes`
+ * is what release 4 makes the types of a client with.
  */
-export function scopedPostgres<T extends PostgresFactory>(factory: T): T {
+export function scopedPostgres<T extends PostgresFactory>(
+  factory: T,
+  makeTypes?: MakePostgresTypes,
+): T {
   function postgres(...args: unknown[]): PostgresClient {
     const template = factory(...args);
-    return forwarding(perRequest(template, () => requestClient(factory, template)));
+    const create =
+      makeTypes === undefined
+        ? () => requestClient(factory, template)
+        : requestClients(factory, template, makeTypes);
+    return forwarding(perRequest(template, create));
   }
   return Object.assign(postgres, factory);
 }
 
 /** What this module needs of a `pg` Pool: a class whose instances emit events. */
 interface PgPool {
+  /** The class of its clients: `@vercel/postgres` puts one of its own on a pool it has made. */
+  Client?: unknown;
+  /** Neon's, once something other than its errors is listened to: it asks nothing by `fetch` then. */
+  hasFetchUnsupportedListeners?: boolean;
   query(...args: unknown[]): unknown;
   connect(...args: unknown[]): unknown;
   end(...args: unknown[]): unknown;
@@ -209,26 +284,41 @@ function capturedArgs(args: readonly unknown[]): unknown[] {
   return [copy, ...rest];
 }
 
+/** What an application, or a package on top, has put on its pool since it made it. */
+function madeUp(own: PgPool): Partial<PgPool> {
+  const { Client, hasFetchUnsupportedListeners } = own;
+  return {
+    ...(Client !== undefined && { Client }),
+    ...(hasFetchUnsupportedListeners !== undefined && { hasFetchUnsupportedListeners }),
+  };
+}
+
+/** Whether a pool has a connection in use, waited for or being made. */
+function isInUse({ totalCount, idleCount, waitingCount }: PgPool): boolean {
+  return totalCount > idleCount || waitingCount > 0;
+}
+
 /**
- * `pg.Pool`, served per request. A subclass, so that `instanceof Pool` holds for a pool the
- * application made (Drizzle's transactions ask), and so that a pool used outside a request is
- * the pool it always was. A request's pool is a `pg` Pool of its own, made with the arguments the
- * application gave, as they were when it constructed its pool; what it emits — `error`,
- * `connect`, `acquire`, `release`, `remove` — is emitted by the application's pool, where its
- * listeners are; whether it is `ending` or `ended` is read from the pool `end()` ended.
+ * `pg.Pool`, and the one of Neon's driver, which is made on it: served per request. A subclass, so
+ * that `instanceof Pool` holds for a pool the application made (Drizzle's transactions ask), and so
+ * that a pool used outside a request is the pool it always was. A request's pool is one of its own,
+ * made with the arguments the application gave, as they were when it constructed its pool; what it
+ * emits — `error`, `connect`, `acquire`, `release`, `remove` — is emitted by the application's pool,
+ * where its listeners are; whether it is `ending` or `ended` is read from the pool `end()` ended.
  */
-function scopedPool(RealPool: PgPoolClass): PgPoolClass {
+export function scopedPgPool(RealPool: PgPoolClass): PgPoolClass {
   return class Pool extends RealPool {
     readonly #current: () => PgPool;
 
     constructor(...args: unknown[]) {
       super(...args);
       const captured = capturedArgs(args);
-      this.#current = perRequest<PgPool>(this, () => {
-        const pool = new RealPool(...captured);
+      const create = (): PgPool => {
+        const pool = Object.assign(new RealPool(...captured), madeUp(this));
         pool.emit = (event, ...values) => this.emit(event, ...values);
         return pool;
-      });
+      };
+      this.#current = perRequest<PgPool>(this, create, isInUse);
     }
 
     /** The pool a call is served by; this one while `pg`'s constructor is still running. */
@@ -292,17 +382,20 @@ function scopedPool(RealPool: PgPoolClass): PgPoolClass {
 }
 
 /**
- * The `pg` module, as the application requires it: everything as it is, but `Pool`. A `Client`
- * the application connects at module scope is its own to scope, as it is on any runtime where a
- * connection outlives the request.
+ * The `pg` module, as the application requires it, or Neon's driver: everything as it is, but
+ * `Pool`. A `Client` the application connects at module scope is its own to scope, as it is on any
+ * runtime where a connection outlives the request.
  */
 export function scopedPg<T extends PgModule>(pg: T): T {
-  const scoped = Object.create(
-    Reflect.getPrototypeOf(pg),
-    Object.getOwnPropertyDescriptors(pg),
-  ) as T;
-  scoped.Pool = scopedPool(pg.Pool);
-  return scoped;
+  return Object.create(Reflect.getPrototypeOf(pg), {
+    ...Object.getOwnPropertyDescriptors(pg),
+    Pool: {
+      value: scopedPgPool(pg.Pool),
+      configurable: true,
+      enumerable: true,
+      writable: true,
+    },
+  }) as T;
 }
 
 /**

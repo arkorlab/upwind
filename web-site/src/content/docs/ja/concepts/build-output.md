@@ -22,7 +22,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 - **アダプターの実行前にビルドが失敗すると、前回の `.arkor/` がそのまま残ります。** `bundle.json` も残ります。型エラーやプリレンダリングの失敗で、アダプターを呼び出す前に `next build` が停止するためです。ビルドの成否は終了ステータスで判断してください。`bundle.json` の有無だけでは判別できません。
 - **場所は常にプロジェクトのルート**で、`next.config` と同じ階層です。`distDir` の設定には左右されません。`distDir` がプロジェクト外にあってもビルドできます。その場合、Function はビルドのファイルを `.upwind-build/` の下に含めます。ビルドに失敗するのは、`distDir` がプロジェクトディレクトリー自体かその親ディレクトリーである場合と、`public/` の中にある場合だけです。
 - **アダプターの処理中にビルドが失敗すると、不完全なディレクトリーが残ることがあります。** `blobs/` と `work/` があるのに `bundle.json` がない状態です。アダプターは処理が完了したときだけ `work/` を削除します。`bundle.json` がない場合はビルドされていないものとして扱ってください。
-- **`.gitignore` に追加してください。** `create-upwind` では `.upwind/` とともに追加済みです。ビルドはソースから再現できるので、このディレクトリーはアップロードするか CI で保管し、コミットには含めません。
+- **`.gitignore` に追加してください。** `create-upwind` では `.upwind/` とともに追加済みです。ビルドはソースから再現できるので、このディレクトリーはアップロードするか CI で保管し、コミットには含めません。:badge[次のリリース]{tone="next"} `.arkor/` と `.upwind/` は、それぞれ中身をすべて除外する `.gitignore` を自分で持ちます。プロジェクトの `.gitignore` に書かれていなくても、Git には表れません。0.9.0 では、[行が抜けていると Tailwind CSS の出力が変わります](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses)。
 
 ## バージョン管理と `v`
 
@@ -61,7 +61,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `projectDir`         | string              | リポジトリーのルートからのプロジェクトディレクトリーの相対パス（`apps/site`）。ルートなら `""`                                                                                            |
 | `generatedAt`        | string              | バンドルを書き出した日時（ISO 8601）                                                                                                                                                      |
 | `config`             | object              | ランタイムとエッジが必要とする `next.config` の一部（後述）                                                                                                                               |
-| `routing`            | object              | Next.js のルートテーブルをそのまま収録（後述）                                                                                                                                            |
+| `routing`            | object              | Next.js のルートテーブル（後述）                                                                                                                                                          |
 | `bypassToken`        | string              | ドラフトモード時の `__prerender_bypass` Cookie の値。このリクエストは必ずレンダリングされ、ビルド成果物やキャッシュからは返さない                                                         |
 | `entrypoints`        | array               | コードを実行する全ルート（後述）                                                                                                                                                          |
 | `sourcePages`        | array               | エントリーポイントごとの `{ id, sourcePage }`。元のソースファイルをルートグループと並列スロットを含めて記録。ツール向けで Function 内のコピーからは除外                                   |
@@ -97,7 +97,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 
 ### `routing`
 
-`next build` がアダプターに渡したルートテーブルをそのまま収録します。これにより、ランタイムは Next.js とまったく同じ方法で URL を解決します。各フェーズはルールの配列です。
+`next build` がアダプターに渡したルートテーブルを収録します。これにより、ランタイムは Next.js と同じ方法で URL を解決します。各フェーズはルールの配列です。
 
 | フェーズ             | 実行のタイミングと内容                                                               |
 | -------------------- | ------------------------------------------------------------------------------------ |
@@ -109,7 +109,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、条件の `value` を除くすべてのフィールドを Next.js が書き出したまま保持します。:badge[次のリリース]{tone="next"} `middlewareMatchers` 以外のフェーズでは、`value` の両端を閉じます（`^…$`）。Next.js 自身のサーバーが解釈する形です。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 
@@ -161,7 +161,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 
 ### `staticFiles`
 
-エッジがそのまま配信する全ファイルです。`/_next/static/…`、`public/` 内の全ファイル、Next.js が出力する小さなファイル（エラードキュメントや、アプリにあれば `favicon.ico` など）を含みます。
+エッジがそのまま配信する全ファイルです。`/_next/static/…`、`public/` のファイル、Next.js が出力する小さなファイル（エラードキュメントや、アプリにあれば `favicon.ico` など）を含みます。
 
 | フィールド  | 内容                                                                                                  |
 | ----------- | ----------------------------------------------------------------------------------------------------- |
@@ -169,7 +169,9 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `blob`      | ファイルのバイト列への blob 参照                                                                      |
 | `immutable` | Next.js が内容に基づいてファイル名を決めた場合は `true`。無期限にキャッシュでき、デプロイ間で共有可能 |
 
-`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。
+`public/` のファイルのうち、`public/.env` や `public/.DS_Store` のようにファイル名自体がドットで始まるものは含みません :badge[次のリリース]{tone="next"}。`next start` もこのようなファイルにはエラーを返すため、デプロイでも配信せず、該当するファイルをビルド時に表示します。ディレクトリー名は関係なく、`public/.well-known/security.txt` は配信されます。0.9.0 では `public/` の全ファイルを配信します。
+
+`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。:badge[次のリリース]{tone="next"} `next.config` のリライト先になりうる、より大きなファイルは Function に含めず、リクエストを受けたときにストレージから読みます（最大 32 MiB）。
 
 ### `functions`
 
@@ -307,7 +309,7 @@ app Function に含まれるモジュールは次のとおりです。
 
 `middleware` Function は同じエントリーとランタイムを使い、アプリのミドルウェアを含みます。各種マニフェストは持たず、ランタイムマニフェストの先頭部分だけを保持します。各 `durableObjects` Function はアプリのソースからビルドしたクラスで、`durable-object.mjs` を `mainModule` とします。
 
-Function の上限は**非圧縮で 64 MiB** です。超過するとビルドが失敗し、サイズの大きい順に上位 5 つのモジュールが表示されます。
+Function の上限は**非圧縮で 64 MiB** です。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"}。分割しても収まらない場合、ビルドは失敗し、[収まらないルートが表示されます](/docs/develop/large-apps#when-an-app-cannot-be-split)。ビルドした Function が上限を超えた場合も失敗し、サイズの大きい順に上位 5 つのモジュールが表示されます。
 
 ```txt
 @stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
@@ -330,26 +332,27 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 
 ## `dependencies.json`
 
-各 Function の構成をレビューするための情報です。キーは `app`、`app-2` など、`middleware`、そのほかビルドで作った各 Function の名前です。分割ビルドでは `plan` も加わり、各 Function に含まれるルートと予想サイズが記録されます。
+各 Function の構成をレビューするための情報です。キーは `app`、`app-2` など、`middleware`、そのほかビルドで作った各 Function の名前です。分割ビルドでは `plan` も加わり、各 Function に含まれるルートが記録されます。サイズによる分割なら、各 Function の予想サイズと、目標のサイズ（`budget`）も入ります。`budget` は、多くのコードを共有するルートのために[引き上げる](/docs/develop/large-apps#what-each-function-aims-for)前の値です。`asOne` は、分割計画のもとになった 1 つの Function のサイズです。専用の Function に入る Go と Rust のルートと、計画の前に外したページ本文は含みません :badge[次のリリース]{tone="next"}。
 
-| フィールド                           | 内容                                                                                                                                                                                      |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `modules`                            | Function のモジュールごとの `{ name, type, bytes }`                                                                                                                                       |
-| `size`                               | `{ bytes, gzipBytes }`。64 MiB の上限判定に使うのは `bytes`                                                                                                                               |
-| `buildOutput`                        | `{ file, bytes }`。`.next/` からバンドルしたファイルごとに記録                                                                                                                            |
-| `packages`                           | `node_modules` からバンドルしたパッケージごとの `{ files, bytes }`                                                                                                                        |
-| `other`                              | その他の同梱ファイル。生成したエントリーやスタブ                                                                                                                                          |
-| `externals`                          | Function 自身のリゾルバーに委ねる指定子。Node.js 組み込みモジュール                                                                                                                       |
-| `stubs`                              | 空のモジュールに解決される指定子（`require-in-the-middle` など）                                                                                                                          |
-| `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`                                                                                                                          |
-| `dynamicRequires`                    | バンドラーが追跡できなかった `require` や `import()` の呼び出し。エラー処理がない場合はビルドが失敗するが、Turbopack ランタイム自身の読み込みなどアダプターが安全と把握している一部は例外 |
-| `guardedRequires`                    | 上記のうち、`try` 内にあり `catch` で失敗を処理する読み込み。記録のみで拒否はしない                                                                                                       |
-| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも記録                                         |
-| `unresolved`                         | ランタイムが遅延インポートするパッケージのうち、該当モジュールが見つからなかった指定子。記録のみで拒否はしない                                                                            |
-| `edge`                               | Function のエッジ向けバンドルについての同じ記録                                                                                                                                           |
-| `linked`                             | ES モジュールとしてリンクしたパッケージについての同じ記録                                                                                                                                 |
+| フィールド                           | 内容                                                                                                                                                                                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `modules`                            | Function のモジュールごとの `{ name, type, bytes }`                                                                                                                                                                                                                                   |
+| `size`                               | `{ bytes, gzipBytes }`。64 MiB の上限判定に使うのは `bytes`                                                                                                                                                                                                                           |
+| `buildOutput`                        | `{ file, bytes }`。`.next/` からバンドルしたファイルごとに記録                                                                                                                                                                                                                        |
+| `packages`                           | `node_modules` からバンドルしたパッケージごとの `{ files, bytes }`                                                                                                                                                                                                                    |
+| `other`                              | その他の同梱ファイル。生成したエントリーやスタブ                                                                                                                                                                                                                                      |
+| `externals`                          | Function 自身のリゾルバーに委ねる指定子。Node.js 組み込みモジュール                                                                                                                                                                                                                   |
+| `stubs`                              | 空のモジュールに解決される指定子（`require-in-the-middle` など）                                                                                                                                                                                                                      |
+| `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`                                                                                                                                                                                                                      |
+| `dynamicRequires`                    | バンドラーが追跡できなかった `require` や `import()` の呼び出し。エラー処理がない場合はビルドが失敗するが、Turbopack ランタイム自身の読み込みなどアダプターが安全と把握している一部は例外。:badge[次のリリース]{tone="next"} パッケージ内の呼び出しは、失敗させずに `warnings` に記録 |
+| `guardedRequires`                    | 上記のうち、`try` 内にあり `catch` で失敗を処理する読み込み。記録のみで拒否はしない                                                                                                                                                                                                   |
+| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも記録                                                                                                                                     |
+| `unresolved`                         | ランタイムが遅延インポートするパッケージのうち、該当モジュールが見つからなかった指定子。記録のみで拒否はしない。:badge[次のリリース]{tone="next"} 起動時にインポートするものを除き、どのパッケージのものも記録                                                                        |
+| `warnings`                           | :badge[次のリリース]{tone="next"} ルートがそこまで進むと失敗するもの。1 件ごとに `{ package, what, at, entries, instead }`。[ビルドの最後](/docs/develop/npm-packages#a-build-that-goes-on)にも同じ内容を表示                                                                         |
+| `edge`                               | Function のエッジ向けバンドルについての同じ記録                                                                                                                                                                                                                                       |
+| `linked`                             | ES モジュールとしてリンクしたパッケージについての同じ記録                                                                                                                                                                                                                             |
 
-ビルド成果物が大きくなったら `dependencies.json` で原因を調べられます。サイズ検査に失敗した場合は `dependencies.json` を書き出す前にビルドが止まるので、エラー自体にサイズの大きいモジュール名が表示されます。
+ビルド成果物が大きくなったら `dependencies.json` で原因を調べられます。大きすぎるビルドは `dependencies.json` を書き出す前に止まるので、何が大きいかはエラー自体に表示されます。
 
 ## 上限
 
@@ -444,7 +447,7 @@ file .arkor/blobs/$sha
 1. プロジェクトの `build` スクリプトを既存のパッケージマネージャーで実行してください。`upwind build`（または `next build` を `next.config` でアダプターを指定して実行）に相当します。ビルドが失敗した場合はそこで止め、エラーメッセージを全文報告してください。
 2. `.arkor/bundle.json` の存在を確認してください。`.arkor/` に `work/` ディレクトリーがあるのに `bundle.json` がない場合、ビルドが完了していないことを報告してください。
 3. `jq` で `.arkor/bundle.json` を読み、次の項目を報告してください。`v`、`nextVersion`、`deploymentId` の値、`entrypoints` の `kind` 別の件数と `runtime` が設定されているもの、`prerenders` の総数と `routeType` が `shell` の件数、`staticFiles` の総数と `immutable` の件数、`functions` のキー、存在すれば `crons` も含めてください。
-4. `.arkor/dependencies.json` から、各 Function の `size.bytes` と `size.gzipBytes`、`app.packages` のうち `bytes` が大きい上位 10 件、`dynamicRequires` と `guardedRequires` があればその内容を報告してください。
+4. `.arkor/dependencies.json` から、各 Function の `size.bytes` と `size.gzipBytes`、`app.packages` のうち `bytes` が大きい上位 10 件、`warnings`、`dynamicRequires`、`guardedRequires` があればその内容を報告してください。
 5. ビルド中に表示された `@stayingupwind/adapter:` または `upwind:` で始まる警告をすべて列挙してください。
 
 ソースファイル、`next.config`、`.arkor/` 配下のファイルは編集しないでください。結果を短い表にまとめ、大きすぎるものや予想外のものを指摘してください。

@@ -522,6 +522,110 @@ function discardedTag(): Response {
   });
 }
 
+/** Lets the request on, with a cookie and a header of its own. */
+function markingVisitor(): Response {
+  return new Response(null, {
+    headers: {
+      'x-middleware-next': '1',
+      'x-set-by': 'middleware',
+      'set-cookie': 'mw=1; Path=/',
+    },
+  });
+}
+
+/**
+ * Next.js answers a redirect of `next.config` before it runs the middleware, which never hears of
+ * the request: the Function gives the redirect, and nothing the middleware would answer, or lay on
+ * what it lets through, may reach the client in its place or along with it.
+ */
+describe('a redirect of `next.config`', () => {
+  /** As a build's manifest carries one: the rule that sets the `Location` it answers with. */
+  const REDIRECT: HeaderRule = { sourceRegex: '^/old$', headers: { Location: '/new' } };
+
+  /** What a visitor of `path` is answered, how often the middleware ran, and what the Function was asked. */
+  async function asked(
+    path: string,
+    rule: HeaderRule,
+    middleware: () => Response,
+    headers: Readonly<Record<string, string>> = {},
+  ) {
+    const handed: Headers[] = [];
+    let ran = 0;
+    const response = await throughMiddleware(
+      path,
+      {
+        completeRouting: true,
+        headerRules: [rule],
+        middleware: () => {
+          ran += 1;
+          return middleware();
+        },
+        application: (request) => {
+          handed.push(request.headers);
+          return new Response(null, { status: 307, headers: { location: '/new' } });
+        },
+      },
+      { headers },
+    );
+    return { response, ran, handed };
+  }
+
+  it.each([
+    ['answers itself', 'a navigation', { middleware: refusal, rule: REDIRECT, headers: {} }],
+    ['marks it', 'a navigation', { middleware: markingVisitor, rule: REDIRECT, headers: {} }],
+    [
+      'answers itself',
+      'the client router’s prefetch of a segment',
+      {
+        middleware: refusal,
+        rule: REDIRECT,
+        headers: { rsc: '1', 'next-router-segment-prefetch': '/_tree', 'sec-fetch-dest': 'empty' },
+      },
+    ],
+    [
+      'answers itself',
+      'a navigation, by a manifest that says no phase of its rules,',
+      { middleware: refusal, rule: { ...REDIRECT, phase: undefined }, headers: {} },
+    ],
+  ] as const)(
+    'is given without the middleware that %s, to %s',
+    async (_does, _asker, { middleware, rule, headers }) => {
+      const { response, ran, handed } = await asked('/old', rule, middleware, headers);
+
+      expect({
+        status: response.status,
+        location: response.headers.get('location'),
+        setBy: response.headers.get('x-set-by'),
+        cookies: response.headers.getSetCookie(),
+        edge: response.headers.get('x-arkor-edge'),
+        ran,
+      }).toStrictEqual({
+        status: 307,
+        location: '/new',
+        setBy: null,
+        cookies: [],
+        edge: 'passthrough;reason=reserved',
+        ran: 0,
+      });
+      // Handed on as it came: the Function judges the rules itself, the redirect among them.
+      expect(handed.map((sent) => sent.get(HEADER_RULES_JUDGED_HEADER))).toStrictEqual([null]);
+    },
+  );
+
+  it.each<[string, string, HeaderRule]>([
+    ['another path', '/', REDIRECT],
+    [
+      'a request its conditions leave out',
+      '/old',
+      { ...REDIRECT, has: [{ type: 'cookie', key: 'moved', value: '^1$' }] },
+    ],
+  ])('leaves the middleware %s', async (_case, path, rule) => {
+    const { response, ran, handed } = await asked(path, rule, refusal);
+
+    expect([response.status, ran, handed.length]).toStrictEqual([401, 1, 0]);
+  });
+});
+
 describe('connection semantics across middleware consumers', () => {
   it.each([
     ['if-match', 200],

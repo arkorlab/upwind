@@ -4,7 +4,6 @@ import type { Node } from '@oxc-project/types';
 import type { OutputChunk } from 'rolldown';
 
 import { AuditError } from './dependencies.ts';
-import { nativeOperationGuards } from './dynamic-loads.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
 import { nativeBindings } from './native-ast.ts';
 import { ownedNativeFiles } from './native-ownership.ts';
@@ -46,9 +45,9 @@ export interface ParsedChunk {
 export async function assertRetainedNativeWorkerCapability(
   chunk: OutputChunk,
   parsed: () => ParsedChunk,
-  options: { readonly traces: readonly NativeAddonEntryTrace[]; readonly nodeTarget: boolean },
+  traces: readonly NativeAddonEntryTrace[],
 ): Promise<void> {
-  if (!(await retainedNativeSource(chunk, options.traces))) return;
+  if (!(await retainedNativeSource(chunk, traces))) return;
   // A route's own entry owns every binary its trace lists, and Next.js lists `sharp`'s beside any
   // route that draws an image with `next/og`, which loads none of it. Such a chunk gets here with
   // nothing native in it and, usually, no Worker started in it either: its text says so, and where
@@ -58,12 +57,7 @@ export async function assertRetainedNativeWorkerCapability(
   if (program.type !== 'Program') throw new AuditError('Invalid retained native Worker program');
   if (!mayUseNodeWorker(tree)) return;
   const bindings = nativeBindings(program);
-  const guards = options.nodeTarget ? undefined : nativeOperationGuards(program);
-  if (
-    retainedWorkerCapabilityNodes(tree, bindings, renderedWorkerRequires(chunk, tree, bindings), {
-      guards,
-      nodeTarget: options.nodeTarget,
-    }).length > 0
-  )
+  const requires = renderedWorkerRequires(chunk, tree, bindings);
+  if (retainedWorkerCapabilityNodes(tree, bindings, requires).length > 0)
     throw new AuditError('A retained Node Worker has unclassified owned native child dependencies');
 }

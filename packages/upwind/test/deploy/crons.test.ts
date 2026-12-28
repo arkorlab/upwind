@@ -4,6 +4,7 @@ import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import type { AccountScope } from '../../src/deploy/cloudflare/workers.ts';
 import {
   cronProblems,
+  cronSecretProblem,
   cronTableOf,
   cronTableParts,
   scheduleCrons,
@@ -92,6 +93,29 @@ describe("a deployment's cron jobs, in the parts the edge holds them in", () => 
     expect(cronProblems([{ path: '/api/tick', schedule }], NOW_MS)).toStrictEqual([
       expect.stringMatching(/is over the 5000 bytes/u),
     ]);
+  });
+});
+
+describe("the secret a deployment's cron jobs are sent with", () => {
+  it.each([undefined, '', 's'.repeat(32), 'a phrase, with spaces', ' and one before it'])(
+    'is sent as it is written: %j',
+    (secret) => {
+      expect(cronSecretProblem(secret)).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['a line break after it', 'part-1\n'],
+    ['a space after it', 'part-1 '],
+    ['a line break in it', 'part-1\npart-2'],
+    ['a null in it', 'part-1\0part-2'],
+    ['a control character in it', 'part-1\u{1}part-2'],
+    ['a character beyond ASCII in it', 'part-1\u{E9}part-2'],
+  ])('is not with %s, which is said without it', (_, secret) => {
+    const problem = cronSecretProblem(secret);
+
+    expect(problem).toMatch(/^CRON_SECRET holds what a header does not carry as it is written/u);
+    expect(problem).not.toContain('part-');
   });
 });
 

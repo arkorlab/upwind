@@ -142,7 +142,7 @@ function writtenObjects(target: Node): readonly Node[] {
   return result;
 }
 
-export function workerSelectionWasMutated(
+function workerSelectionWasMutated(
   tree: readonly Node[],
   origin: ScalarContext['origin'],
 ): boolean {

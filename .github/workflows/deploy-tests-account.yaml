@@ -60,6 +60,10 @@ on:
         description: 'Jobs at once, 1 to 8: they share what a run may ask of the API'
         default: '4'
         type: string
+      functionLimit:
+        description: 'The most a Function of upwind may be, in MiB, 1 to 64: an application over it is split. Empty is the 64 of Cloudflare'
+        default: ''
+        type: string
 
 permissions: {}
 
@@ -87,6 +91,7 @@ jobs:
       job-budget: ${{ steps.plan.outputs.job-budget }}
       nextjs: ${{ steps.plan.outputs.nextjs }}
       tests: ${{ steps.plan.outputs.tests }}
+      function-limit: ${{ steps.plan.outputs.function-limit }}
       started-at: ${{ steps.plan.outputs.started-at }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,6 +111,7 @@ jobs:
           SHARDS: ${{ inputs.shards }}
           ONLY: ${{ inputs.only }}
           PARALLEL: ${{ inputs.parallel }}
+          FUNCTION_LIMIT: ${{ inputs.functionLimit }}
         run: node tools/deploy-tests/src/account/write-plan.ts
 
   # What a run of a day ago or more left, where its own clean-up was cut off. Before anything asks
@@ -188,6 +194,7 @@ jobs:
       SUITE: /srv/deploy-tests/adapter/tools/deploy-tests/scripts/account-suite.sh
       # What the suite is told, all of it named again where it crosses to the suite's user.
       ADAPTER_TEST_ADAPTER: ${{ matrix.adapter }}
+      ADAPTER_TEST_FUNCTION_LIMIT_BYTES: ${{ needs.plan.outputs.function-limit }}
       TESTS: ${{ needs.plan.outputs.tests }}
       SHARD: ${{ matrix.shard }}
       TOTAL: ${{ needs.plan.outputs.total }}
@@ -360,4 +367,5 @@ jobs:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           UPWIND_COMMIT: ${{ github.sha }}
           NEXTJS_REF: ${{ needs.plan.outputs.nextjs }}
+          FUNCTION_LIMIT_BYTES: ${{ needs.plan.outputs.function-limit }}
         run: node tools/deploy-tests/src/account/summarize.ts --dir "$RUNNER_TEMP/account-results"

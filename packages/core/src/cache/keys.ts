@@ -47,7 +47,13 @@ export const IMPLICIT_TAG_PREFIX = '_N_T_';
 export function sharedShellTagOf(entryId: string): string {
   return `${IMPLICIT_TAG_PREFIX}upwind:shared-shell:${entryId}`;
 }
-/** Next.js's own limit on a tag's length (`NEXT_CACHE_TAG_MAX_LENGTH`). */
+/**
+ * The longest a tag may be at a host, in UTF-16 code units: what Next.js holds a tag to that an
+ * application gives (`NEXT_CACHE_TAG_MAX_LENGTH`), before it percent-encodes it. It hands a cache
+ * longer ones all the same — such a tag once encoded, and the one it derives from the path of a
+ * request, which it bounds nowhere (`revalidatePath` alone takes no path past
+ * `NEXT_CACHE_SOFT_TAG_MAX_LENGTH`, 1,024) — and a host keeps those under a digest (`long-tags.ts`).
+ */
 export const MAX_TAG_LENGTH = 256;
 /**
  * How many tags one call may name: Next.js's `NEXT_CACHE_TAG_MAX_ITEMS`, which `validateTags`

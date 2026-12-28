@@ -33,7 +33,8 @@ export interface PreviewSettings {
   readonly images: boolean;
   /**
    * `deploy.bindings`: resources a deployment's Functions are bound to on the account, which a
-   * preview reaches none of and binds nothing in place of.
+   * preview reaches none of. In place of a KV namespace, an R2 bucket and a D1 database it binds an
+   * empty store of its own, as for `storage`; in place of any other, nothing.
    */
   readonly bindings: readonly ExistingBinding[];
 }

@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -14,9 +14,10 @@ import {
   travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
+import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
-import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
+import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
@@ -27,14 +28,15 @@ import {
   renderInOneProcessForStorage,
 } from './build-config.ts';
 import { assertBuildPaths } from './build-paths.ts';
+import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
+import { bundleRouting } from './bundle-routing.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
 import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
-  bundleRouting,
   bypassTokenOf,
   deploymentId,
   imagesConfig,
@@ -52,7 +54,15 @@ import {
 import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
-import { dependencyRecord } from './function-report.ts';
+import {
+  buildSplitBudget,
+  checkSplitOptions,
+  type FunctionRoutingOptions,
+  functionsHost,
+  hostLimit,
+  unsplitBy,
+} from './function-options.ts';
+import { dependencyRecord, reportSplit } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
@@ -67,8 +77,10 @@ import { collectManifests } from './manifests.ts';
 import { externalizeMcpServer } from './mcp-server.ts';
 import { publishNativeBuildTarget, runtimeTargetOf, type RuntimeTarget } from './native/target.ts';
 import { posixOutputNames } from './output-names.ts';
+import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
@@ -78,16 +90,10 @@ import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
-import {
-  buildSplitBudget,
-  checkSplitOptions,
-  type FunctionRoutingOptions,
-  isolateWasmRoutes,
-} from './split.ts';
 import { staticBlobsOf } from './static-blobs.ts';
 import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
-import { type TracedFile, tracedFiles } from './traced-files.ts';
+import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
@@ -136,9 +142,9 @@ function filesRead(
     readonly exported: boolean;
   },
 ): {
-  readonly app: readonly TracedFile[];
-  readonly middleware: readonly TracedFile[];
-  readonly workflow: readonly TracedFile[];
+  readonly app: FilesRead;
+  readonly middleware: FilesRead;
+  readonly workflow: FilesRead;
 } {
   const own = build.middleware === undefined ? [] : [build.middleware];
   const hook = [{ assets: build.hookAssets }];
@@ -146,27 +152,11 @@ function filesRead(
   const { appPages, appRoutes, pages, pagesApi } = outputs;
   return {
     app: build.exported
-      ? []
-      : tracedFiles(
-          [...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook],
-          ctx.projectDir,
-          ctx.distDir,
-          ctx.repoRoot,
-        ),
-    middleware: tracedFiles([...own, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
-    workflow:
-      flow === undefined
-        ? []
-        : tracedFiles([flow, ...hook], ctx.projectDir, ctx.distDir, ctx.repoRoot),
+      ? { files: [] }
+      : filesReadBy([...appPages, ...appRoutes, ...pages, ...pagesApi, ...own, ...hook], ctx),
+    middleware: filesReadBy([...own, ...hook], ctx),
+    workflow: flow === undefined ? { files: [] } : filesReadBy([flow, ...hook], ctx),
   };
-}
-
-/** The build's own directory, emptied: what this build writes is all that is ever in it. */
-async function emptyOutDir(projectDir: string): Promise<string> {
-  const outDir = path.join(projectDir, OUT_DIR_NAME);
-  await rm(outDir, { recursive: true, force: true });
-  await mkdir(outDir, { recursive: true });
-  return outDir;
 }
 
 async function onBuildComplete(
@@ -185,7 +175,7 @@ async function onBuildComplete(
   // So are the gates the environment declares, which a build that cannot read them must not leave
   // out of what it writes.
   const gates = declaredGates();
-  const outDir = await emptyOutDir(ctx.projectDir);
+  const outDir = await emptied(path.join(ctx.projectDir, OUT_DIR_NAME));
   const blobs = new BlobStore(outDir);
   await blobs.init();
 
@@ -247,10 +237,12 @@ async function onBuildComplete(
   const hasGoProxy = middleware?.runtime === 'go';
   const matchers = middlewareMatchers(middleware);
   const bypassToken = bypassTokenOf(ctx.outputs);
+  const config = bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders);
   const placement = await middlewarePlacement(middleware, collected.goProxy, matchers, {
     outDir,
     distDir: ctx.distDir,
     bypassToken,
+    locales: matcherLocalesOfConfig(config),
     registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
@@ -280,7 +272,7 @@ async function onBuildComplete(
     deploymentId: id,
     nextVersion: ctx.nextVersion,
     buildId: ctx.buildId,
-    config: bundleConfig(ctx.config, await imagesConfig(ctx), botPrerenders),
+    config,
     routing,
     ...(bypassToken !== undefined && { bypassToken }),
     entrypoints: withPythonRoutes(entrypoints, python, { prerenders, files: allFiles }),
@@ -292,7 +284,7 @@ async function onBuildComplete(
       ...rewriteTargetFiles(
         staticFiles.filter((file) => !shippedStatic.includes(file)),
         routing,
-        ctx.config.basePath,
+        config,
       ),
     ],
   };
@@ -322,10 +314,13 @@ async function onBuildComplete(
     hasGoProxy,
     pythonRoutes: python !== undefined,
     ...collected,
-    isolateWasmRoutes: isolateWasmRoutes(options.functions, projectConfig.split),
+    prerendered: await prerenderedEntries(collected.routes, prerenders, ctx.distDir),
+    ...functionsHost(options.functions, projectConfig.split),
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
+    limitBytes: hostLimit(options),
+    unsplit: unsplitBy(options, projectConfig),
     rustStatusFiles,
     staticBlobs: await staticBlobsOf([...shippedStatic, ...fallbackFiles], outDir),
     files,
@@ -432,6 +427,7 @@ async function onBuildComplete(
   );
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
+  reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
 }
@@ -664,18 +660,21 @@ export interface AdapterOptions {
    *
    * A host with split routing places a mixed application's Rust and Go routes in separate Workers.
    * `split` additionally lets a large application run as several Workers by size: the build makes
-   * the one Function and weighs it, and when it is past `maxMiB` — or its code is past
-   * `maxCodeMiB`, which is what a Function's start is spent compiling — it plans the routes into as
-   * few Functions as fit those budgets, putting routes that share their code together, and builds
-   * each with its own routes (`split.ts`, `plan.ts`). A bundle split this way is version 2, places
-   * each entrypoint in its Function, and carries the Functions after the first in
-   * `functions.split`.
+   * the one Function and weighs it, and where it is to be split it plans the routes into as few
+   * Functions as fit the budgets — `maxMiB`, and `maxCodeMiB` of code, which is what a Function's
+   * start is spent compiling — putting routes that share their code together, and builds each with
+   * its own routes (`split.ts`, `plan.ts`). A bundle split this way places each entrypoint in its
+   * Function, and carries the Functions after the first in `functions.split`.
+   *
+   * Which applications those are is `projects`: `all` that are past the budgets, those of them that
+   * ask (`opted-in`), or every one that asks and, of the others, those no Worker would take whole
+   * (`over-limit`), which is what `upwind deploy` does.
    *
    * **Only for a host that can route between them**: it has to send each request to the Function
    * its route is in — the manifest's tables say which (`functionFor`) — and follow a Function that
    * answers `421` with another's name (`MISDIRECTED_STATUS`), sending the request on with the
    * `x-arkor-routed` it was answered with and the body it got back. A project can turn the split
-   * off, or tighten the budgets, in its own configuration file (`functions.split`).
+   * off, or name budgets of its own, in its own configuration file (`functions.split`).
    */
   readonly functions?: FunctionRoutingOptions | undefined;
 }
@@ -732,7 +731,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     );
   }
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
-  checkSplitOptions(options.functions?.split, options.unshippedPrerenderBodies?.limitBytes);
+  checkSplitOptions(options.functions?.split, hostLimit(options));
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
@@ -780,7 +779,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
           checkCustomWebpackChunks(config);
-          renderInOneProcessForStorage(config);
+          renderInOneProcessForStorage(config, context.nextVersion);
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
@@ -799,6 +798,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           );
         }
       }
+      // Once all that this writes there has been, and before Next.js compiles the app.
+      await leaveOwnDirectoriesOut(projectDir);
       return config;
     },
     async onBuildComplete(handed) {

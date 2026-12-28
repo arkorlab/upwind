@@ -1,5 +1,5 @@
 ---
-title: Upwind, OpenNext and vinext compared
+title: Upwind vs OpenNext vs vinext
 description: Three ways to run Next.js on Cloudflare Workers, with the results of Next.js's own deployment tests, Cache Components checks and build times for each, what you gain over Vercel, and how to choose.
 sidebar: Compared with OpenNext and vinext
 ---
@@ -20,6 +20,12 @@ The difference comes from what does the building:
 
 Upwind is ours. Facts about the other projects come from their own packages and documentation, [linked below](#sources), as they were on 2026-12-26.
 
+## OpenNext or vinext?
+
+Between those two, OpenNext keeps your own `next build` and also takes Next.js 15. vinext builds in half the time and uploads less, and replaces `next build` with its own implementation on Vite. On Next.js's own tests they are close: 1,109 failures and 1,147.
+
+**Upwind does not make you pick one half.** It keeps your own `next build`, as OpenNext does, it builds faster than vinext, and it fails none of those tests. For an app on Next.js 16.2 or later, start with Upwind.
+
 ## Which one to choose
 
 | Your situation                                                                       | Start with                                                                                                         |
@@ -31,7 +37,7 @@ Upwind is ours. Facts about the other projects come from their own packages and 
 | You are on Next.js 15 and cannot upgrade yet                                         | [OpenNext](https://opennext.js.org/cloudflare)                                                                     |
 | You want to build with Vite rather than with `next build`                            | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/), which Cloudflare recommends |
 
-Upwind takes Next.js 16.2 and later 16.x. Data you already have in KV, R2 or D1 is [copied into the stores a deploy makes, or reached over a service binding](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database).
+Upwind takes Next.js 16.2 and later 16.x. :badge[Next release]{tone="next"} It binds [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), with their data. With 0.9.0, that data is [copied into the stores a deploy makes, or reached over a service binding](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database).
 
 ## From Vercel to Cloudflare
 
@@ -44,19 +50,19 @@ Upwind takes the Next.js app you run on Vercel to Cloudflare Workers, with your 
 
 ## Side by side
 
-|                            | Upwind 0.9.0                                                        | OpenNext (`@opennextjs/cloudflare` 1.21.2)                                                                                         | vinext 1.4.9                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Build**                  | Your `next build`                                                   | Your `next build`, then a conversion step                                                                                          | Vite. `next` need not be installed                                                                                      |
-| **Connects to Next.js by** | The Adapter API                                                     | The standalone output                                                                                                              | Its own implementation of the API                                                                                       |
-| **Next.js versions**       | `>=16.2.0 <17`                                                      | `>=15.5.31 <16` or `>=16.5.2`                                                                                                      | Targets 16.x                                                                                                            |
-| **Bundler**                | Turbopack. Webpack is experimental for server-rendered routes       | That of your `next build`                                                                                                          | Vite 8                                                                                                                  |
-| **Cache Components**       | Supported. [An example to run](/docs/deploy/cache-components)       | Its build warns that they are "not fully supported on Cloudflare yet"; Cloudflare's guide lists PPR and `"use cache"` as supported | Incomplete, by its own README: `"use cache"` is "partially implemented"                                                 |
-| **Storage in your code**   | `@stayingupwind/sdk` for D1, KV and R2, which `upwind deploy` makes | `getCloudflareContext()`                                                                                                           | `import { env } from 'cloudflare:workers'`                                                                              |
-| **Existing KV, R2 and D1** | Copied in, or reached over a service binding                        | Bound through your Wrangler configuration                                                                                          | Bound through your Cloudflare configuration                                                                             |
-| **Runs on**                | Cloudflare Workers, Node.js, and hosts that take the bundle         | Cloudflare Workers. OpenNext has separate adapters for other platforms                                                             | Cloudflare Workers and Node.js; others through Nitro                                                                    |
-| **Made by**                | Arkor                                                               | The OpenNext project                                                                                                               | Cloudflare                                                                                                              |
-| **Release**                | 0.x                                                                 | 1.x                                                                                                                                | 1.x, and "in beta" in [Cloudflare's guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/) |
-| **License**                | MIT or Apache-2.0                                                   | MIT                                                                                                                                | MIT                                                                                                                     |
+|                            | Upwind 0.9.0                                                                                                    | OpenNext (`@opennextjs/cloudflare` 1.21.2)                                                                                         | vinext 1.4.9                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Build**                  | Your `next build`                                                                                               | Your `next build`, then a conversion step                                                                                          | Vite. `next` need not be installed                                                                                      |
+| **Connects to Next.js by** | The Adapter API                                                                                                 | The standalone output                                                                                                              | Its own implementation of the API                                                                                       |
+| **Next.js versions**       | `>=16.2.0 <17`                                                                                                  | `>=15.5.31 <16` or `>=16.5.2`                                                                                                      | Targets 16.x                                                                                                            |
+| **Bundler**                | Turbopack. Webpack is experimental for server-rendered routes                                                   | That of your `next build`                                                                                                          | Vite 8                                                                                                                  |
+| **Cache Components**       | Supported. [An example to run](/docs/deploy/cache-components)                                                   | Its build warns that they are "not fully supported on Cloudflare yet"; Cloudflare's guide lists PPR and `"use cache"` as supported | Incomplete, by its own README: `"use cache"` is "partially implemented"                                                 |
+| **Storage in your code**   | `@stayingupwind/sdk` for D1, KV and R2, which `upwind deploy` makes                                             | `getCloudflareContext()`                                                                                                           | `import { env } from 'cloudflare:workers'`                                                                              |
+| **Existing KV, R2 and D1** | Copied in, or reached over a service binding. :badge[Next release]{tone="next"} Bound through `deploy.bindings` | Bound through your Wrangler configuration                                                                                          | Bound through your Cloudflare configuration                                                                             |
+| **Runs on**                | Cloudflare Workers, Node.js, and hosts that take the bundle                                                     | Cloudflare Workers. OpenNext has separate adapters for other platforms                                                             | Cloudflare Workers and Node.js; others through Nitro                                                                    |
+| **Made by**                | Arkor                                                                                                           | The OpenNext project                                                                                                               | Cloudflare                                                                                                              |
+| **Release**                | 0.x                                                                                                             | 1.x                                                                                                                                | 1.x, and "in beta" in [Cloudflare's guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/) |
+| **License**                | MIT or Apache-2.0                                                                                               | MIT                                                                                                                                | MIT                                                                                                                     |
 
 ## What we measured
 
@@ -113,7 +119,7 @@ We run the suite against Upwind every night, and fix what it finds. Many failure
 npx upwind@latest try
 ```
 
-If you use OpenNext today, see [Move from OpenNext](/docs/get-started/from-opennext). If you are on Vercel, you can [keep deploying there](/docs/deploy/vercel) from the same repository while you test.
+If you use one of the others today, see [Move from OpenNext](/docs/get-started/from-opennext) or [Move from vinext](/docs/get-started/from-vinext). If you are on Vercel, you can [keep deploying there](/docs/deploy/vercel) from the same repository while you test.
 
 :::prompt{title="Compare the options for this app" description="Paste into a coding agent in your Next.js app. It reads the app, tries it with Upwind on a temporary copy, and recommends one of the options, without changing anything."}
 Tell me which way of running this Next.js app on Cloudflare Workers fits it best: Upwind, OpenNext (`@opennextjs/cloudflare`) or vinext. Do not change any file of the app, install anything into it or deploy.

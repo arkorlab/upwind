@@ -33,6 +33,7 @@ const GROUPS = [
       'get-started/quick-start',
       'get-started/existing-app',
       'get-started/from-opennext',
+      'get-started/from-vinext',
       'get-started/agents',
       'get-started/client-projects',
     ],
@@ -59,6 +60,7 @@ const GROUPS = [
       'develop/configuration',
       'develop/environment-variables',
       'develop/runtimes',
+      'develop/npm-packages',
       'develop/websockets',
       'develop/rust',
       'develop/go',
@@ -76,6 +78,7 @@ const GROUPS = [
     pages: [
       'storage/overview',
       'storage/database',
+      'storage/external-databases',
       'storage/kv',
       'storage/blob',
       'storage/auth',

@@ -18,6 +18,7 @@ Vercel sets the `VERCEL` environment variable in its builds. When `VERCEL` is se
 - **names no adapter.** It runs your project's own `next build` with `NEXT_ADAPTER_PATH` set to empty, so a `.env` file cannot name one either.
 - **publishes no storage.** Nothing is bound for the build's prerendering to read.
 - **still prepares authentication.** A project that signs users in with `@stayingupwind/auth` still gets its route written before Next.js reads `app`, so the application is the same wherever it is built.
+- :badge[Next release]{tone="next"} **runs on the Node.js of your Vercel project**, 22 included. 0.9.0 stops there on a Node.js older than 24.10: [set 24.x in `package.json`](/docs/resources/troubleshooting#nodejs-is-too-old).
 - **says so**, in one line:
 
 ```text nocopy
@@ -143,6 +144,7 @@ Your Next.js code — pages, route handlers, Server Actions, `proxy.ts`, ISR —
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `VERCEL=1 pnpm build` leaves no `.next/next-server.js.nft.json` | `next.config` names the adapter unconditionally, so the build is still Upwind's. Make it [conditional](#make-nextconfig-conditional).   |
 | The build log has no `VERCEL is set…` line                      | Vercel ran `next build` directly rather than your `build` script, or `NEXT_ADAPTER_PATH` is set in the project's environment variables. |
+| `upwind 0.9.0 runs on Node.js 24.10 and later…`                 | The Vercel project builds with an older Node.js. [Set 24.x in `package.json`](/docs/resources/troubleshooting#nodejs-is-too-old).       |
 | `` `db` found no storage published in this run… `` on Vercel    | Upwind storage does not exist on Vercel. Use a database client of your own there.                                                       |
 | Sign-in answers 500 on Vercel                                   | Set `AUTH_SECRET`, and `database` in your auth config.                                                                                  |
 | A cron job runs on Cloudflare but not on Vercel, or the reverse | Declare it in both `vercel.json` and your Upwind config.                                                                                |

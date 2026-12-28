@@ -8,7 +8,7 @@ import type { ForwardingContext } from '@stayingupwind/core/request';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import { replayedDocumentHeaders } from '../src/handlers/document-headers.ts';
+import { replayedDocumentHeaders } from '../src/handlers/document-replay.ts';
 import { handlePassthrough } from '../src/handlers/passthrough.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -374,6 +374,7 @@ describe('captured policies at the composed document boundary', () => {
     const headers = replayedDocumentHeaders(
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
+      SCOPE,
     );
 
     expect(headers.get('content-security-policy')).toBe(`${policy} ${source}`);
@@ -389,6 +390,7 @@ describe('captured policies at the composed document boundary', () => {
     const headers = replayedDocumentHeaders(
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
+      SCOPE,
     );
 
     expect(headers.get('content-security-policy-report-only')).toBe(policy);

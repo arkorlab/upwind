@@ -28,9 +28,10 @@ import {
  * A login's token lasts an hour or so, and a build can take longer than that, so the token is asked
  * for before each request rather than once (`renewing`). What that brings with it is decided here:
  *
- * - A renewal that fails fails the request it was for, as a request that does not reach Cloudflare
- *   fails it; the steps after it are left as any failed request leaves them, and said as such. It is
- *   one more way for a request to fail, once an hour at most, not a step of its own between two.
+ * - A renewal that fails is tried again for as long as a request that does not reach Cloudflare is,
+ *   and then fails the request it was for the same (`cloudflare/client.ts`): the steps after it are
+ *   left as any failed request leaves them, and said as such. It is one more way for a request to
+ *   fail, once an hour at most, not a step of its own between two.
  * - The renewed token is written back, as the CLI writes its own: a refresh token is good for one
  *   renewal, and one kept from the CLI would log the CLI out. The write is no more coordinated with
  *   a CLI run at the same moment than two runs of that CLI are with each other.

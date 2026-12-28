@@ -1,7 +1,7 @@
 # web-site
 
-[upwind.surf](https://upwind.surf) serves the homepage and documentation
-in English at `/` and `/docs`, and in Japanese at `/ja` and `/ja/docs`.
+[upwind.surf](https://upwind.surf) serves the homepage, the community page and the documentation
+in English at `/`, `/community` and `/docs`, and in Japanese at `/ja`, `/ja/community` and `/ja/docs`.
 
 A Next.js application of its own: written by `create-upwind`, built by `upwind build`, and served
 from the deployment bundle that build writes. That is the point of it being here — the adapter the
@@ -30,19 +30,20 @@ formats these files with the repository's settings, and sorts the Tailwind class
 
 | Path                 | What it holds                                                                                                                                                                                                   |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/[locale]/`  | The root layout, the landing page and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them                                                              |
+| `src/app/[locale]/`  | The root layout, the landing page, the community page (`community/`) and the documentation (`docs/`). The segment is the language, and `generateStaticParams` prerenders both of them                           |
+| `src/app/community/` | The pictures of the people on the community page: fetched from GitHub while the site is built, and served from here                                                                                             |
 | `src/app/docs/`      | What the documentation serves beside its pages: each page's Markdown copy, and the search index of each language                                                                                                |
 | `src/app/llms*.txt/` | The index of the documentation and the whole of it as one text, for coding agents, in each language                                                                                                             |
 | `src/middleware.ts`  | The Function that runs for every page request: `/en/…` → the bare path (recording the choice), `/ja/…` as it stands, and a bare path to one of them                                                             |
 | `src/lib/analytics/` | PostHog: who is measured, the events and their names, and the browser side that starts it (see [Analytics](#analytics))                                                                                         |
 | `src/app/wind/`      | The analytics relay to PostHog, and the region check the browser asks before starting anything                                                                                                                  |
-| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, and the documentation's Markdown in `docs/`                                                                             |
+| `src/content/`       | Every word on the screen: one interface, two dictionaries the type holds to each other, the people on the community page (`community.ts`), and the documentation's Markdown in `docs/`                          |
 | `src/i18n/`          | The locales, `Accept-Language` negotiation, and the narrowing of the `[locale]` segment                                                                                                                         |
-| `src/lib/`           | The site's own facts (`site.ts`), locale paths, and the metadata every page is built from                                                                                                                       |
+| `src/lib/`           | The site's own facts (`site.ts`), locale paths, the metadata every page is built from, and what draws the Open Graph cards (`share-card.ts`)                                                                    |
 | `src/brand/`         | The design: its rules (`README.md`), the tokens, and what is Upwind's own (`upwind/`): the mark, the boundary, the sand, the card                                                                               |
 | `src/lib/docs/`      | The documentation's pages, their order in the sidebar, their paths, and the search                                                                                                                              |
 | `src/components/`    | The header, the footer, the language switch, and the backtick-to-`<code>` renderer; the documentation's own parts in `docs/`                                                                                    |
-| `src/app/sitemap.ts` | The landing page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                                                                                |
+| `src/app/sitemap.ts` | The landing page, the community page and every documentation page with their hreflang alternates; `robots.ts` beside it names the sitemap absolutely                                                            |
 | `public/`            | The Agent Skill at `/SKILL.md` and the index an installer finds it by: copies of `skills/` at the repository's root, written by `scripts/skill.mjs`                                                             |
 | `scripts/`           | The adapter the build uses (`site-adapter.mjs`), CI's checks of it and of the built middleware, in `docs/` what compiles and checks the Markdown, and in `brand/` what draws the pictures and checks the design |
 
@@ -71,6 +72,11 @@ Tailwind finds the utilities it must generate by reading these files as text. Wr
 names: a name assembled with interpolation is one it cannot see, and the rule is silently never
 emitted.
 
+The people on the community page are `PEOPLE` in `src/content/community.ts`, which says who belongs
+there. An entry is all it takes to add somebody: the build fetches the picture, for the page and for
+the card a link to it unfurls into. Deleting the entry takes the person off both, so do it the day
+somebody asks. An app where the link was posted earlier may go on showing its copy of the card.
+
 The package table is `PACKAGES` in `src/lib/site.ts`, and it follows **npm**, not `packages/`: this
 site is deployed when a change lands on `main`, and a package the repository has but a release has
 not published yet would be a row linking to a 404. The row goes in after that release has published
@@ -79,7 +85,7 @@ edit: no sentence counts the packages.
 
 ## Analytics
 
-The landing page and the documentation are measured with [PostHog](https://posthog.com), following
+The landing page, the community page and the documentation are measured with [PostHog](https://posthog.com), following
 its [product analytics best practices](https://posthog.com/docs/product-analytics/best-practices).
 Everything is under `src/lib/analytics/`, started from `src/instrumentation-client.ts`.
 
@@ -154,7 +160,7 @@ What is captured:
 | `landing:faq_toggle`                                                                                                              | Which of the landing page's questions are opened, by their fixed ids                                                            |
 | `site:check_mode_switch`                                                                                                          | Who turns the check panel to the commands or back, on the landing page or in the documentation                                  |
 | `site:agent_link_click`                                                                                                           | Which agent a prompt was opened in, and from where; not whether it opened or was sent                                           |
-| `site:outbound_link_click`                                                                                                        | Who left for GitHub, npm or an assistant, and from where                                                                        |
+| `site:outbound_link_click`                                                                                                        | Who left for GitHub, Discord, npm or an assistant, and from where                                                               |
 | `site:internal_link_click`                                                                                                        | Which control readers navigate with: header, sidebar, pager, TOC                                                                |
 | `site:language_switch_click`, `site:not_found_view`                                                                               | Language changes; broken links                                                                                                  |
 | `docs:search_*`                                                                                                                   | How much readers search, how often it finds nothing, the result chosen                                                          |
@@ -162,7 +168,7 @@ What is captured:
 | `docs:article_end_view`                                                                                                           | Whether a page is read to the end                                                                                               |
 | `docs:tab_click`, `docs:theme_toggle_click`, `docs:mobile_nav_view`, `docs:page_actions_view`                                     | How the documentation's controls are used                                                                                       |
 
-Every event also carries `site_area` (`landing`, `docs`, `other`), `site_locale` and, on a
+Every event also carries `site_area` (`landing`, `community`, `docs`, `other`), `site_locale` and, on a
 documentation page, `docs_slug`.
 
 A copy on the landing page says where it was made, in `prompt_source`: `hero` for the panel, its
@@ -209,7 +215,7 @@ is past it leaves out of the Function as many page bodies of 128 KiB to 32 MiB a
 Run `pnpm exec upwind preview --check` to test the resulting bundle locally.
 
 The canonical host is `upwind.surf`, without `www`, so every absolute URL the site emits —
-canonical, hreflang, the sitemap, the Open Graph card — names it (`src/lib/site.ts`). Sending the
+canonical, hreflang, the sitemap, the Open Graph cards — names it (`src/lib/site.ts`). Sending the
 site's other names there — `www.upwind.surf`, and `stayingupwind.com`, where it was before — is the
 host's to do: nothing in this application redirects by host name.
 

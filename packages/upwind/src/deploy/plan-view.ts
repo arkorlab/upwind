@@ -1,5 +1,7 @@
+import { appFunctions } from '@stayingupwind/core/bundle';
+
 import { type JsonValue, toJson } from '../output.ts';
-import type { AccountView } from './account.ts';
+import type { AccountView, LiveShare } from './account.ts';
 import type { DeploySettings } from './config.ts';
 import { NO_CREDENTIALS } from './credentials.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
@@ -21,6 +23,8 @@ import { projectLockBucket } from './project-lock.ts';
  * and no plan's allowance it has not checked: the only limits it gives are those a deploy holds
  * itself to, and says so.
  */
+
+const MIB = 1_048_576;
 
 function line(text: string): void {
   console.log(`  ${text}`);
@@ -148,6 +152,11 @@ function ownStorageThere(settings: DeploySettings, account: AccountView): Set<st
   return there;
 }
 
+/** The versions the edge gives any traffic to; one that is only being checked has none. */
+function liveNow(account: AccountView): readonly LiveShare[] {
+  return account.live?.versions.filter((share) => share.percentage > 0) ?? [];
+}
+
 /** What the plan says, as a `--json` result carries it. */
 export function planJson(input: {
   readonly plan: Preflight;
@@ -161,9 +170,18 @@ export function planJson(input: {
   const storage = ownStorage(settings);
   return {
     project: settings.project,
+    package: settings.packageName,
     deploymentId: plan.bundle.deploymentId,
     accountRead: account !== undefined,
-    functions: plan.functions.map((script) => ({ name: script.name, worker: script.scriptName })),
+    // What this deploy would replace, and whose; `null` where the account does not say whose.
+    ...(account !== undefined && {
+      live: toJson(liveNow(account)),
+      lastDeployedBy: account.owner?.package ?? null,
+    }),
+    functions: plan.functions.map((script) => {
+      const { name, scriptName: worker, bytes } = script;
+      return { name, worker, bytes };
+    }),
     projectWorkers: ownWorkers(settings),
     keep: settings.keep,
     workers: {
@@ -208,8 +226,17 @@ function describeWorkers(
 ): void {
   const functions = plan.functions.length;
   const kept = plural(settings.keep, 'deployment', 'deployments');
+  const split = appFunctions(plan.bundle).length;
   if (functions === 0) {
     line('this deployment: no Function — the build is served from its files alone');
+  } else if (split > 1) {
+    // One to a line, with its size: there may be thirty, and the size is what they are several for.
+    line(
+      `this deployment: ${workers(functions)} of its own, its routes split across ${String(split)}`,
+    );
+    for (const { name, scriptName, bytes } of plan.functions) {
+      line(`  ${name} as ${scriptName}, ${(bytes / MIB).toFixed(1)} MiB`);
+    }
   } else {
     const each = plan.functions.map((script) => `${script.name} as ${script.scriptName}`);
     line(`this deployment: ${workers(functions)} of its own — ${each.join(', ')}`);
@@ -287,14 +314,22 @@ function describeAccount(plan: Preflight, settings: DeploySettings, account: Acc
   line(
     `account ${account.accountId}: ${account.workers} Workers, ${account.projectWorkers.length} of them this project's; with this project's at most, ${Math.max(peak, steady)} of ${MAX_ACCOUNT_WORKERS}`,
   );
-  const shares = account.live?.versions.map(
-    (share) => `${share.version_id} at ${String(share.percentage)}%`,
-  );
+  // Which deployment, by its id: what is live is what this deploy replaces, and a person whose
+  // package shares its name with another's sees there that something of the project is.
+  const live = liveNow(account).map((share) => {
+    const version = `version ${share.versionId} at ${String(share.percentage)}%`;
+    return share.deploymentId === undefined
+      ? `${version}, which no upwind deploy tagged`
+      : `${share.deploymentId} (${version})`;
+  });
   line(
-    shares === undefined
+    live.length === 0
       ? 'live: nothing yet; this would be the first deployment'
-      : `live: ${shares.join(', ')}`,
+      : `live: ${live.join('; ')}`,
   );
+  if (account.takenOver !== undefined) {
+    line(account.takenOver);
+  }
 }
 
 /** Print the plan: what this deployment would make, keep and reach. */

@@ -35,11 +35,15 @@ export function classifyOutbound(url: URL): {
       return { target: 'github_repository' };
     }
     if (!path.startsWith(`${REPOSITORY_PATH}/`)) {
-      return { target: 'github_other' };
+      // One segment is an account: somebody on the community page. Which one is not said.
+      return { target: /^\/[^/]+$/u.test(path) ? 'github_profile' : 'github_other' };
     }
     const rest = path.slice(REPOSITORY_PATH.length + 1);
     if (rest === 'issues' || rest.startsWith('issues/')) {
       return { target: 'github_issues' };
+    }
+    if (rest === 'pulls' || rest.startsWith('pull/')) {
+      return { target: 'github_pull_requests' };
     }
     if (rest.endsWith('/CONTRIBUTING.md')) {
       return { target: 'github_contributing' };
@@ -60,6 +64,9 @@ export function classifyOutbound(url: URL): {
     return name === undefined
       ? { target: 'npm_other' }
       : { target: 'npm_package', packageName: decodeURIComponent(name) };
+  }
+  if (host === 'discord.gg' || host === 'discord.com') {
+    return { target: 'discord' };
   }
   if (host === 'claude.ai') {
     return { target: 'claude' };

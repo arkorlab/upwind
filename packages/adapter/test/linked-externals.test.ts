@@ -11,6 +11,7 @@ import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
   bundleLinkedExternals,
+  linkedImportsIn,
   linkedImportsPlugin,
   linkedModuleBanner,
   linkedModuleName,
@@ -127,6 +128,7 @@ async function served(
     }),
   );
   runtimes.push(runtime);
+  await runtime.ready;
   const response = await runtime.dispatchFetch('https://linked.test/', {
     signal: AbortSignal.timeout(5000),
   });
@@ -151,6 +153,19 @@ async function inWorker(files: Emitted, withFallback: boolean): Promise<unknown>
   );
 }
 
+/** What the modules of `emitted` say of themselves: where the packages are installed, in the Function. */
+function saidBy(id: string): Readonly<Record<string, unknown>> {
+  const packages = '/bundle/.next/node_modules';
+  return {
+    marker: '日本語 😀',
+    filename: `${packages}/value.cjs`,
+    dirname: packages,
+    bound: { filename: 'local-file', dirname: 'local-dir' },
+    sharedUrl: `file://${packages}/shared.mjs`,
+    url: `file://${packages}/${id}/index.js`,
+  };
+}
+
 describe('linked external module URLs', () => {
   afterEach(disposed);
 
@@ -168,29 +183,12 @@ describe('linked external module URLs', () => {
 
     await expect(inWorker(files, false)).resolves.toStrictEqual({ error: 'ERR_INVALID_ARG_VALUE' });
 
-    const sharedUrl = pathToFileURL(path.posix.join('/bundle', sharedFile.name), {
-      windows: false,
-    }).href;
-    const filename = path.posix.join('/bundle', sharedFile.name);
-    const dirname = path.posix.dirname(filename);
-
-    await expect(inWorker(files, true)).resolves.toStrictEqual(
-      IDS.map((id) => {
-        return {
-          marker: '日本語 😀',
-          filename,
-          dirname,
-          bound: { filename: 'local-file', dirname: 'local-dir' },
-          sharedUrl,
-          url: `file:///bundle/${linkedModuleName(id)}`,
-        };
-      }),
-    );
+    await expect(inWorker(files, true)).resolves.toStrictEqual(IDS.map((id) => saidBy(id)));
   }, 20_000);
 
-  it('preserves native module URLs when Node supplies them', async () => {
+  it('says the same of its modules where the registry supplies URLs of its own', async () => {
     const files = await emitted();
-    // Each module at the path its name makes, as a registry that supplies URLs holds them.
+    // Each module at the path its name makes, as such a registry holds them.
     const named = await mkdtemp(path.join(tmpdir(), 'upwind-linked-named-'));
     roots.push(named);
     await writeFile(path.join(named, 'package.json'), '{"type":"module"}');
@@ -199,21 +197,11 @@ describe('linked external module URLs', () => {
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, file.contents);
     }
-    const first = files.find((file) => file.name === linkedModuleName(String(IDS[0])));
-    const shared = files.find((file) => file.name.startsWith('__linked/'));
-    assert.ok(first !== undefined && shared !== undefined);
-    const sharedFile = path.join(named, shared.name);
-    const nativeUrl = pathToFileURL(path.join(named, first.name)).href;
-    const loaded: unknown = await import(nativeUrl);
+    const [id = ''] = IDS;
+    const first = path.join(named, linkedModuleName(id));
+    const loaded = (await import(pathToFileURL(first).href)) as Record<string, unknown>;
 
-    expect(loaded).toMatchObject({
-      marker: '日本語 😀',
-      filename: sharedFile,
-      dirname: path.dirname(sharedFile),
-      bound: { filename: 'local-file', dirname: 'local-dir' },
-      sharedUrl: pathToFileURL(sharedFile).href,
-      url: nativeUrl,
-    });
+    expect({ ...loaded }).toStrictEqual(saidBy(id));
   });
 
   it.each([
@@ -446,6 +434,30 @@ export function Auth({ method, require = null, load }) {
     expect(linked?.trace.dynamicLoads.map((load) => load.text)).toStrictEqual(['import(method)']);
   });
 
+  it('says whether it names a declaration file, for the Function to carry them', async () => {
+    const dir = await project();
+    const linked = async () => {
+      return bundleLinkedExternals({
+        projectDir: dir,
+        files: [],
+        distDir: path.join(dir, '.next'),
+        workDir: path.join(dir, 'work'),
+        kind: 'app',
+        ids: [ID],
+        wasm: new WasmCollector(),
+      });
+    };
+
+    await expect(linked()).resolves.toHaveProperty('namesDeclarations', false);
+
+    await writeFile(
+      path.join(dir, 'node_modules', 'esm-package2', 'correct.js'),
+      "export const isDeclaration = (name) => name.endsWith('.d.mts');\n",
+    );
+
+    await expect(linked()).resolves.toHaveProperty('namesDeclarations', true);
+  });
+
   /** Rolldown writes `createRequire` by its own name, whatever the module imports it as. */
   it('loads by a `require` it makes with `createRequire`, imported under another name', async () => {
     const dir = await project();
@@ -518,6 +530,14 @@ describe('the names a chunk imports linked packages by', () => {
     );
 
     expect(names).toStrictEqual([ID, '@scope/pkg-0123456789abcdef']);
+  });
+
+  it('are read in a moment off a chunk that holds a long word, an image written as text', () => {
+    // Every character of the word began another search of the rest of it: 19 seconds for this one,
+    // of a plan that reads every chunk of an application too large for one Function.
+    const image = 'ab01'.repeat(50_000);
+
+    expect(linkedImportsIn(`var i="${image}";a.y("${ID}");`)).toStrictEqual([ID]);
   });
 
   it('name a linked package imported whole by the module it is carried as', async () => {
