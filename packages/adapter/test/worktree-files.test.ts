@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
   mkdir,
@@ -19,11 +18,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCache, COMPILED_FILES } from '../src/build-cache.ts';
 import type { BuildContext } from '../src/collect.ts';
 import { takeFilesOfAnotherCheckout } from '../src/worktree-files.ts';
+import { git, repository } from './checkouts.ts';
 
 /**
  * The first build of a new worktree starts from what another checkout of the repository compiled,
- * where the project has Next.js do the same with its own cache. The repositories here are Git's own:
- * where it writes what it knows of its worktrees is what the code under test reads.
+ * where the project has Next.js do the same with its own cache.
  */
 
 const FILES = '.next/cache/upwind/files';
@@ -32,26 +31,6 @@ const FIVE_DAYS = 120;
 const SEEDED: { readonly turbopackSeedCacheFromWorktree?: boolean } = {
   turbopackSeedCacheFromWorktree: true,
 };
-
-/** Runs Git as it is where nothing is configured: the tests' repositories are nobody's. */
-function git(directory: string, ...args: readonly string[]): void {
-  const settings = ['user.name=test', 'user.email=test@example.com', 'protocol.file.allow=always'];
-  // eslint-disable-next-line sonarjs/no-os-command-from-path -- the developer's own Git
-  execFileSync('git', [...settings.flatMap((setting) => ['-c', setting]), ...args], {
-    cwd: directory,
-    stdio: 'pipe',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-  });
-}
-
-/** A repository with one commit. */
-async function repository(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true });
-  git(directory, 'init', '--quiet', '--initial-branch=main');
-  await writeFile(path.join(directory, 'package.json'), '{}');
-  git(directory, 'add', '.');
-  git(directory, 'commit', '--quiet', '--message=app');
-}
 
 /** Has `project` hold these files as a build left them, `hours` ago. */
 async function compiledIn(project: string, names: readonly string[], hours = 0): Promise<void> {

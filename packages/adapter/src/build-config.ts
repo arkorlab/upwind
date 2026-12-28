@@ -10,6 +10,7 @@ import { refusePublicDistDir } from './build-paths.ts';
 import { orDefault } from './collect.ts';
 import { keepMapsThrough } from './kept-maps.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
+import { beginTypeCheck } from './type-check.ts';
 
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
@@ -125,10 +126,11 @@ const BEGUN_ENV = 'UPWIND_BUILD_BEGUN';
  * What comes before everything else of a production build. A build in the served `public/` is refused
  * before it empties the directory and writes to it.
  */
-export function beginBuild(config: BuildConfig, projectDir: string): void {
+export function beginBuild(config: BuildConfig, projectDir: string): (() => void) | undefined {
   const distDir = buildDirOf(config, projectDir);
   refusePublicDistDir(projectDir, distDir);
-  if (process.env[BEGUN_ENV] === distDir) return;
+  if (process.env[BEGUN_ENV] === distDir) return undefined;
   process.env[BEGUN_ENV] = distDir;
   noteStart(config, distDir);
+  return beginTypeCheck(config, projectDir, distDir);
 }
