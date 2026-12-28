@@ -467,7 +467,9 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     expect(failed).toMatchObject({ stage: 'install-failed', verified: [] });
     expect(failed.writtenByInstall).toStrictEqual(report.writtenByInstall);
+  });
 
+  it('reports a plain installation without claiming any workspace edits', async () => {
     const plain = await tried(repository(COMMITTED), standIn({}));
 
     expect(plain.verified?.[0]).toBe('`pnpm install` ends well');
