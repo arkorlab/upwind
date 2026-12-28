@@ -417,7 +417,7 @@ describe('the type check of a build', () => {
       const agent = worktree('agent');
       await Promise.all([main, agent].map(async (checkout) => put(checkout, files)));
 
-      expect(build(main).looked).toStrictEqual(new Set(['units.ts', 'count.ts']));
+      expect(build(main).looked).toStrictEqual(new Set(['count.ts', 'units.ts']));
       expect(build(agent)).toStrictEqual({ looked: new Set(), errors: [] });
       expect(said).toStrictEqual([startsFrom(main)]);
     });
