@@ -162,12 +162,22 @@ test('comparing Next.js and Upwind explains which command to run', () => {
   }
 });
 
-test('an explicit vinext comparison still finds the adapters even when it names next dev', () => {
+test('comparing adapters takes precedence over a mention of Next.js or next dev', () => {
   for (const [locale, query] of [
     ['en', 'compare vinext with next dev'],
     ['ja', 'ヴィネクストと next dev の違い'],
+    ['en', 'compare Upwind and OpenNext for Next.js'],
+    ['en', 'upwind dev vs open next'],
+    ['ja', 'Next.js で Upwind と OpenNext を比較'],
+    ['ja', 'オープンネクストと next dev の違い'],
   ]) {
     assert.equal(top(locale, query, 1)[0], 'resources/comparison', query);
+  }
+  for (const [locale, query] of [
+    ['en', 'migrate a Next.js app from OpenNext'],
+    ['ja', 'オープンネクストから移行'],
+  ]) {
+    assert.equal(top(locale, query, 1)[0], 'get-started/from-opennext', query);
   }
 });
 
