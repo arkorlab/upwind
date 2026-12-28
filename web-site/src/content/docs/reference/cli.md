@@ -248,16 +248,18 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 Runs the project's own `next build` with the deployment adapter named. The adapter writes the deployment bundle under `.arkor/`. See [Build output](/docs/concepts/build-output) for what is in it.
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>]
+upwind build [directory] [--target <cloudflare|node>] [--report] [--json]
 ```
 
 ### Options
 
-| Option              | Type                   | Default      | Description                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| Option                                       | Type                   | Default      | Description                                                                                                                     |
+| -------------------------------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>`                          | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| `--report` :badge[Next release]{tone="next"} | boolean                | off          | Print the time, CPU time and memory of each part of the build.                                                                  |
+| `--json` :badge[Next release]{tone="next"}   | boolean                | off          | Print one JSON result on stdout, and everything else on stderr.                                                                 |
 
-Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
+Any other `--target` is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
 
 ### What it does
 
@@ -283,6 +285,26 @@ A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and 
 
 If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`. An app too large for one Function is then not split either :badge[Next release]{tone="next"}.
 
+### What it says at the end :badge[Next release]{tone="next"}
+
+Every build that ends well ends with what it took, and what it found of an earlier build:
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+CPU time and memory are those of all the build's processes together. They are read from `/proc`, so only a build on Linux says them. `--report` adds a line for each part of the build, which [Build performance](/docs/develop/build-performance#see-what-a-build-took) explains. `upwind deploy` ends its build with the same sentence.
+
+**`--json`.** The object has, besides `command`, `ok` and `exitCode`:
+
+| Field                                                         | What it has                                                                                                                                                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`, `report.cpuMs`, `report.peakMemoryBytes` | The whole build. The last two are missing where the system does not tell                                                                                                                      |
+| `report.phases`                                               | The same three for each part, and its `name`: `compile`, `types`, `page-data`, `prerender` or `adapter`                                                                                       |
+| `report.reused`                                               | `nextCache`: whether Next.js's bundler started from a cache, left out where it keeps none. `serverFiles` of `allServerFiles`: how many the adapter took as an earlier build had compiled them |
+| `report.before`                                               | What the build before took                                                                                                                                                                    |
+| `error.message`                                               | Of a build that the system killed: that it did, and the memory there is                                                                                                                       |
+
 ### On Vercel
 
 When `VERCEL` is set and not empty and `NEXT_ADAPTER_PATH` is not set (and the target is not `node`), `upwind build` names no adapter and publishes no storage. It runs `next build` with `NEXT_ADAPTER_PATH=''` and prints:
@@ -295,7 +317,7 @@ See [Deploy to Vercel](/docs/deploy/vercel).
 
 ### Exit codes
 
-`upwind build` exits with the build's own exit code. If the build was killed by a signal, it exits `1`. A missing `next` or adapter also exits `1`.
+`upwind build` exits with the build's own exit code. If the build was killed by a signal, it exits `1`, and says so where [memory ran out](/docs/resources/troubleshooting#the-build-was-killed) :badge[Next release]{tone="next"}. A missing `next` or adapter also exits `1`.
 
 ### Examples
 

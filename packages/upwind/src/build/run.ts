@@ -19,13 +19,16 @@ import { cacheHostModuleFor } from '../deploy/cache-host.ts';
 import { shippedCacheHost } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
-import { jsonOutput } from '../output.ts';
+import { finishJson, jsonOutput, setJson, toJson } from '../output.ts';
 import { resolveFromProject } from '../resolve-from-project.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
 import type { BuildOptions } from './args.ts';
 import { noteFailedBuild } from './failed.ts';
+import { memoryHere } from './killed.ts';
+import { sentenceOf, tableOf } from './report-text.ts';
 import { isVercelsOwnBuild } from './vercel.ts';
+import { BuildWatch, type EndedBuild } from './watch.ts';
 
 /**
  * `upwind build` — the project's own `next build`, with the adapter named.
@@ -183,12 +186,17 @@ export interface BuildRun {
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
   const startedAt = Date.now();
-  const code = await spawnBuild(options);
-  if (code === 0) {
+  const { exitCode, report, killed } = await watchedBuild(options, {});
+  if (options.report === true) {
+    console.log(tableOf(report, options.projectDir, memoryHere()));
+  }
+  if (exitCode === 0) {
     // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
     await noteBuildOutput(options.projectDir, startedAt);
   }
-  process.exit(code);
+  setJson({ report: toJson(report) });
+  await finishJson(exitCode, killed === undefined ? undefined : new Error(killed));
+  process.exit(exitCode);
 }
 
 /**
@@ -300,18 +308,27 @@ async function buildAdapterEnv(
 /** The file descriptor of this process's stderr, which a child given it writes to as well. */
 const STDERR_FD = 2;
 
-/**
- * The project's own `next build`, with the adapter named; what it exits with. One that fails, or
- * that never starts, is noted beside the bundle an earlier build left.
- */
+/** The project's own `next build`, with the adapter named; what it exits with. */
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
+  const { exitCode } = await watchedBuild(options, run);
+  return exitCode;
+}
+
+/**
+ * The same, with what the build took, which it says once it has ended. One that fails, or that never
+ * starts, is noted beside the bundle an earlier build left.
+ */
+async function watchedBuild(options: BuildOptions, run: BuildRun): Promise<EndedBuild> {
   const writes = { bundle: false };
   try {
-    const exitCode = await runNextBuild(options, run, writes);
+    const ended = await runNextBuild(options, run, writes);
+    const { exitCode, report, killed } = ended;
+    if (exitCode === 0) console.log(sentenceOf(report));
+    if (killed !== undefined) console.error(killed);
     if (exitCode !== 0 && writes.bundle) {
       await noteFailedBuild(options.projectDir);
     }
-    return exitCode;
+    return ended;
   } catch (error) {
     if (writes.bundle) {
       await noteFailedBuild(options.projectDir);
@@ -325,7 +342,7 @@ async function runNextBuild(
   options: BuildOptions,
   run: BuildRun,
   writes: { bundle: boolean },
-): Promise<number> {
+): Promise<EndedBuild> {
   const inherited = run.env ?? process.env;
   const target =
     options.target ?? run.extraEnv?.['UPWIND_BUILD_TARGET'] ?? inherited['UPWIND_BUILD_TARGET'];
@@ -397,6 +414,7 @@ async function runNextBuild(
     has_node_options: (inherited['NODE_OPTIONS'] ?? '').trim() !== '',
   });
   const nextStartedAt = Date.now();
+  const watch = new BuildWatch();
   // Use the same runtime as the CLI, without a shebang, a PATH lookup or a shell.
   const child = spawn(process.execPath, [...preload, command, 'build', options.projectDir], {
     cwd: options.projectDir,
@@ -407,6 +425,7 @@ async function runNextBuild(
       [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '',
       ...adapterEnv,
       ...authEnv,
+      ...watch.env,
       ...run.extraEnv,
       ...(options.target !== undefined && { UPWIND_BUILD_TARGET: options.target }),
     },
@@ -427,19 +446,20 @@ async function runNextBuild(
   };
   process.on('SIGINT', onInterrupt);
   process.on('SIGTERM', onTerminate);
+  let ended: EndedBuild;
   try {
     // `events.once` rejects if the child emits `error` instead: a command that never started is a
     // failure of this one.
     await once(child, 'exit');
-    note({
-      next_build_ms: Date.now() - nextStartedAt,
-      next_build_exit_code: child.exitCode,
-      next_build_signal: child.signalCode,
-    });
-    // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
-    return child.exitCode ?? 1;
   } finally {
     process.off('SIGINT', onInterrupt);
     process.off('SIGTERM', onTerminate);
+    ended = watch.end(child);
   }
+  note({
+    next_build_ms: Date.now() - nextStartedAt,
+    next_build_exit_code: child.exitCode,
+    next_build_signal: child.signalCode,
+  });
+  return ended;
 }

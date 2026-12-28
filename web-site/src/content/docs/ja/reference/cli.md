@@ -248,16 +248,18 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 デプロイアダプターを指定し、プロジェクトの `next build` を実行します。アダプターは `.arkor/` 配下にデプロイ用バンドルを書き出します。内容は[ビルド出力](/docs/concepts/build-output)を参照してください。
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>]
+upwind build [directory] [--target <cloudflare|node>] [--report] [--json]
 ```
 
 ### オプション
 
-| オプション          | 型                     | デフォルト   | 説明                                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| オプション                                   | 型                     | デフォルト   | 説明                                                                                                                                     |
+| -------------------------------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>`                          | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| `--report` :badge[次のリリース]{tone="next"} | boolean                | オフ         | ビルドの段階ごとに、時間、CPU 時間、メモリを表示する                                                                                     |
+| `--json` :badge[次のリリース]{tone="next"}   | boolean                | オフ         | 結果を 1 つの JSON で標準出力に表示し、ほかはすべて標準エラー出力に表示する                                                              |
 
-ほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
+`--target` にほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
 
 ### 処理内容
 
@@ -283,6 +285,26 @@ upwind build [directory] [--target <cloudflare|node>]
 
 アダプターと CLI のバージョンが異なる場合はキャッシュホストを除外し、CLI が `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。この場合、1 つの Function に収まらないアプリの分割も行いません :badge[次のリリース]{tone="next"}。
 
+### 最後に表示する内容 :badge[次のリリース]{tone="next"}
+
+成功したビルドは、かかった時間と資源、以前のビルドから使い回したものを最後に表示します。
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+CPU 時間とメモリは、ビルドのすべてのプロセスの合計です。`/proc` から読むため、表示するのは Linux でのビルドだけです。`--report` を付けると段階ごとの行が加わります。読み方は[ビルドのパフォーマンス](/docs/develop/build-performance#see-what-a-build-took)を参照してください。`upwind deploy` のビルドも同じ文で終わります。
+
+**`--json`。** `command`、`ok`、`exitCode` に加えて、次の項目があります。
+
+| 項目                                                          | 内容                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`、`report.cpuMs`、`report.peakMemoryBytes` | ビルド全体の値。後の 2 つは、システムから調べられない場合は省略                                                                                                                                                                     |
+| `report.phases`                                               | 段階ごとの同じ 3 つの値と、その名前 `name`（`compile`、`types`、`page-data`、`prerender`、`adapter`）                                                                                                                               |
+| `report.reused`                                               | `nextCache` は、Next.js のバンドラーがキャッシュから始められたかどうか（キャッシュを残さない設定では、この項目がない）。`serverFiles` は、`allServerFiles` 個のうち、以前のビルドがコンパイルしたものをアダプターがそのまま使った数 |
+| `report.before`                                               | 直前のビルドの値                                                                                                                                                                                                                    |
+| `error.message`                                               | システムがビルドを強制終了させた場合に、そのことと、使えるメモリの量                                                                                                                                                                |
+
 ### Vercel での動作
 
 `VERCEL` に空でない値があり、`NEXT_ADAPTER_PATH` が未設定で、ターゲットが `node` 以外の場合、`upwind build` はアダプターを指定せず、ストレージも公開しません。`NEXT_ADAPTER_PATH=''` を指定して `next build` を実行し、次のように表示します。
@@ -295,7 +317,7 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 
 ### 終了コード
 
-`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` です。`next` またはアダプターがない場合も `1` で終了します。
+`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` で、[メモリが足りなくなった](/docs/resources/troubleshooting#the-build-was-killed)場合はそのことを表示します :badge[次のリリース]{tone="next"}。`next` またはアダプターがない場合も `1` で終了します。
 
 ### 使用例
 

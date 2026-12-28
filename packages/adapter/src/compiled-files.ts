@@ -13,6 +13,7 @@ import {
 } from 'rolldown';
 
 import type { Recalled } from './build-cache.ts';
+import { countServerFile } from './build-notes.ts';
 import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { bundled, type DependencyInput } from './dependencies.ts';
@@ -199,6 +200,10 @@ export class FilesApart {
     const { kept, reports } = this.#options;
     await this.#begun.get(file);
     const { answer, keep } = await kept.lookUp(file, name, ask);
+    // Next.js's own runtimes are compiled so too, and are none of the build's files.
+    if (!ROUTE_RUNTIME.test(file)) {
+      countServerFile(name, answer === undefined ? 'compiled' : 'reused');
+    }
     if (answer !== undefined) {
       reports.again(file, answer.reported);
       return asCompiled(file, answer);

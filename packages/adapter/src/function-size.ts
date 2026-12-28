@@ -12,6 +12,7 @@ import {
 
 import type { AppFunctions } from './app-functions.ts';
 import { buildCache, type BuildCache, COMPILED_FILES } from './build-cache.ts';
+import type { BuildContext } from './collect.ts';
 import type { FunctionSize } from './dependencies.ts';
 import type { BuiltFunction } from './function.ts';
 
@@ -146,11 +147,11 @@ export async function functionSize(
  * times.
  */
 export async function withCompressedSizes(
-  { outDir, distDir }: { readonly outDir: string; readonly distDir: string },
+  { outDir, ctx }: { readonly outDir: string; readonly ctx: Pick<BuildContext, 'distDir'> },
   built: AppFunctions<unknown>['built'],
 ): Promise<AppFunctions<unknown>['built']> {
   // Beside the compiled files: a slice changes when one of them does, and is of use for as long.
-  const cache = buildCache(distDir, COMPILED_FILES);
+  const cache = buildCache(ctx.distDir, COMPILED_FILES);
   const sized: AppFunctions<unknown>['built'][number][] = [];
   for (const each of built) {
     const { spec, dependencies } = each.built;
