@@ -10,6 +10,11 @@ export const WEBPACK_FLAG = '--webpack';
 /** `next` or `upwind` as a script runs it: by its name, or by a path to it. */
 const BUILDER = /(?:^|[/\\])(?:next|upwind)$/u;
 
+/** An unquoted descriptor immediately before a redirection, as in `2>>log`. */
+function descriptor(part: string, next: string): boolean {
+  return (next === '>' || next === '<') && /^\d+$/u.test(part);
+}
+
 /**
  * Read the literal words of simple package scripts without running them. A quoted flag is still a
  * flag, and a quoted directory can contain spaces and command separators. Drop a continued newline
@@ -17,27 +22,35 @@ const BUILDER = /(?:^|[/\\])(?:next|upwind)$/u;
  */
 export function scriptCommands(script: string): string[][] {
   const source = script.replaceAll(/\\\r?\n/gu, '').trim();
-  const parts = /[ \t]+|[&;|\r\n]+|'([^']*)'|"([^"]*)"|[^\s&;|'"]+/gu;
+  const parts = /[ \t]+|#[^\r\n]*|[<>&]+|[;|()\r\n]+|'([^']*)'|"([^"]*)"|[^\s&;|()<>'"]+/gu;
   const commands: string[][] = [];
   let words: string[] = [];
   let end = 0;
   let separated = true;
+  let redirect = false;
   for (const [part, single, double] of source.matchAll(parts)) {
     end += part.length;
-    if (/^[&;|\r\n]/u.test(part)) {
+    if (/^&?[<>]/u.test(part)) {
+      // The shell consumes the next word even where it touches the operator: `>build.log`.
+      redirect = true;
+    } else if (/^[&;|()\r\n]/u.test(part)) {
       commands.push(words);
       words = [];
-    } else if (!/^[ \t]/u.test(part)) {
+      redirect = false;
+    } else if (!/^[ \t#]/u.test(part) && !descriptor(part, source.charAt(end))) {
       if (!separated) {
         return [];
       }
-      words.push(single ?? double ?? part);
+      if (!redirect) {
+        words.push(single ?? double ?? part);
+      }
+      redirect = false;
       separated = false;
       continue;
     }
     separated = true;
   }
-  return end === source.length ? [...commands, words] : [];
+  return end === source.length && !redirect ? [...commands, words] : [];
 }
 
 /**
@@ -49,6 +62,11 @@ export function scriptCommands(script: string): string[][] {
 export function buildsWithWebpack(script = ''): boolean {
   return scriptCommands(script).some((words) => {
     const build = words.findIndex((word, at) => BUILDER.test(word) && words[at + 1] === 'build');
-    return build !== -1 && words.includes(WEBPACK_FLAG, build + 2);
+    if (build === -1) {
+      return false;
+    }
+    const options = words.indexOf('--', build + 2);
+    const flag = words.indexOf(WEBPACK_FLAG, build + 2);
+    return flag !== -1 && (options === -1 || flag < options);
   });
 }

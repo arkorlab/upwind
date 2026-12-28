@@ -687,6 +687,8 @@ describe('an app that is built with webpack', () => {
       'next build --webpack',
       "next build '--webpack'",
       'upwind build "--webpack"',
+      '(next build --webpack)',
+      'next build --webpack>build.log',
       'upwind build --webpack',
       'next build site --webpack',
       'dotenv -- next build --webpack',
@@ -699,6 +701,9 @@ describe('an app that is built with webpack', () => {
       'next build',
       'upwind build',
       'next build --webpack-stats',
+      'next build # --webpack',
+      'next build -- --webpack',
+      'next build > --webpack',
       'next build "site --webpack app"',
       'next build\necho --webpack',
       'next dev --webpack && next build',
@@ -744,6 +749,21 @@ describe('an app that is built with webpack', () => {
     expect(out).toContain("pnpm upwind preview --check 'my site & docs'");
     expect(out).toContain("pnpm upwind deploy --dry-run --webpack 'my site & docs'");
     expect(buildDirectory("upwind build '--webpack'")).toBeUndefined();
+  });
+
+  it('keeps redirection targets out of the build, preview and deployment plan', async () => {
+    const dir = written(builtWith('next build --webpack >build.log'));
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(read(dir, 'package.json')).toContain('"build": "upwind build --webpack >build.log"');
+    expect(out).toContain('  pnpm upwind build --webpack\n');
+    expect(out).toContain('  pnpm upwind preview --check\n');
+    expect(out).toContain('pnpm upwind deploy --dry-run --webpack — ');
+    expect(buildDirectory('next build site --webpack 2>> "build log"')).toBe('site');
+    expect(buildDirectory('next build --webpack ">build.log"')).toBe('>build.log');
   });
 
   it('leaves the checks of an app built with Turbopack as they were', async () => {
