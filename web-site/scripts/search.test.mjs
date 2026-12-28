@@ -138,7 +138,12 @@ test('dev commands and pasted startup messages lead to the relevant checks', () 
     ' To use this directory, set `turbopack.root` in your Next.js config.';
   for (const locale of ['en', 'ja']) {
     const first = (query) => search(indexes[locale], query)[0]?.id;
-    for (const query of [log, 'upwind dev vs next dev', 'next dev との違い']) {
+    for (const query of [
+      log,
+      'upwind dev vs next dev',
+      'how to open Next.js with upwind dev vs next dev',
+      'next dev との違い',
+    ]) {
       assert.equal(first(query), 'how-to-tell-upwind-is-running', query);
     }
     assert.equal(first('/_upwind'), '__upwind');
@@ -165,6 +170,7 @@ test('comparing Next.js and Upwind explains which command to run', () => {
 test('comparing adapters takes precedence over a mention of Next.js or next dev', () => {
   for (const [locale, query] of [
     ['en', 'compare vinext with next dev'],
+    ['en', 'vinext or next dev'],
     ['ja', 'ヴィネクストと next dev の違い'],
     ['en', 'compare Upwind and OpenNext for Next.js'],
     ['en', 'upwind dev vs open next'],
@@ -175,6 +181,8 @@ test('comparing adapters takes precedence over a mention of Next.js or next dev'
   }
   for (const [locale, query] of [
     ['en', 'migrate a Next.js app from OpenNext'],
+    ['en', 'migrate from OpenNext config differences'],
+    ['ja', 'OpenNextから移行するときの設定の違い'],
     ['ja', 'オープンネクストから移行'],
   ]) {
     assert.equal(top(locale, query, 1)[0], 'get-started/from-opennext', query);

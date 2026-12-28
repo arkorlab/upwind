@@ -86,7 +86,10 @@ const PAID_PLAN: readonly string[] = ['workers paid', 'paid plan', '有料プラ
 // A reader comparing adapters can name Next.js as the framework or next dev as a command.
 const DEV_COMMAND = /\b(?:upwind|next) dev\b/u;
 const NEXT_AND_UPWIND = /^(?=.*\bnext\b)(?=.*\bupwind\b)/u;
-const OTHER_ADAPTER = /vinext|ヴィネクスト|open ?next|オープンネクスト/u;
+// “open Next.js” and “open next dev” describe an action, not the OpenNext adapter.
+const OPEN_NEXT = /opennext|open next\b(?!\.js\b| dev\b)|オープンネクスト/u;
+const OTHER_ADAPTER = new RegExp(`vinext|ヴィネクスト|${OPEN_NEXT.source}`, 'u');
+const MIGRATION = /\bmigrat(?:e|ing|ion)\b|移行|乗り換え/u;
 const COMPARISON = ['compare', 'comparison', 'versus', '比較', '違い'];
 const DIRECT_COMPARISON = [...COMPARISON, 'difference', 'vs'];
 
@@ -185,7 +188,14 @@ const INTENTS: readonly {
   },
   {
     phrases: ['opennext', 'オープンネクスト', 'open next'],
+    about: OPEN_NEXT,
     unless: new RegExp([...COMPARISON, 'difference', '\\bvs\\b'].join('|'), 'u'),
+    slug: 'get-started/from-opennext',
+  },
+  {
+    // A migration question can include “configuration differences”.
+    phrases: ['migrate', 'migrating', 'migration', '移行', '乗り換え'],
+    about: OPEN_NEXT,
     slug: 'get-started/from-opennext',
   },
   {
@@ -227,11 +237,20 @@ const INTENTS: readonly {
   {
     phrases: DIRECT_COMPARISON,
     about: OTHER_ADAPTER,
+    unless: MIGRATION,
     slug: 'resources/comparison',
   },
   {
-    phrases: ['vinext', 'ヴィネクスト', ...COMPARISON],
-    unless: new RegExp(`${DEV_COMMAND.source}|${NEXT_AND_UPWIND.source}`, 'u'),
+    phrases: ['vinext', 'ヴィネクスト'],
+    unless: MIGRATION,
+    slug: 'resources/comparison',
+  },
+  {
+    phrases: COMPARISON,
+    unless: new RegExp(
+      `${DEV_COMMAND.source}|${NEXT_AND_UPWIND.source}|${OTHER_ADAPTER.source}`,
+      'u',
+    ),
     slug: 'resources/comparison',
   },
   {
