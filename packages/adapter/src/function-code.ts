@@ -327,8 +327,8 @@ function reportsIn(
   byFile: ReportedByFile,
   analysed: ReadonlySet<string>,
 ): Reports {
-  const inTheKey: ReadonlySet<string> = new Set(READ_BY_CHUNK_PATCHES);
-  const idsOf = (file: string, kind: keyof ReportedByFile): string[] => {
+  const inTheKey: ReadonlySet<string> = new Set([...READ_BY_CHUNK_PATCHES, 'bundler']);
+  const idsOf = (file: string, kind: Exclude<keyof ReportedByFile, 'inspected'>): string[] => {
     const own = byFile[kind].filter((each) => each.file === file);
     return [...new Set(own.map(({ id }) => id))];
   };
@@ -342,10 +342,13 @@ function reportsIn(
       forgetIn(sinks.patches, file);
       forgetIn(sinks.embedded, file);
     },
-    isWhole: (file) =>
-      !analysed.has(file) &&
-      !byFile.inspected.has(file) &&
-      idsOf(file, 'read').every((field) => inTheKey.has(field)),
+    isWhole(file) {
+      return (
+        !analysed.has(file) &&
+        !byFile.inspected.has(file) &&
+        idsOf(file, 'read').every((field) => inTheKey.has(field))
+      );
+    },
     of(file) {
       const patches = sinks.patches.filter((applied) => applied.file === file);
       return {
