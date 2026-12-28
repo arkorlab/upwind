@@ -60,6 +60,7 @@ describe('the generated auth route', () => {
 
   it.each([
     ['auth.ts', 'route.ts'],
+    ['auth.mts', 'route.ts'],
     ['auth.mjs', 'route.js'],
   ])('is written for a project with an %s, as a %s', async (config, route) => {
     await writeFile(
@@ -71,6 +72,46 @@ describe('the generated auth route', () => {
     await expect(readFile(routeFile(route), 'utf8')).resolves.toContain(
       "from '@stayingupwind/auth/next'",
     );
+  });
+
+  it('keeps the generated import in step with renames to and from .mts', async () => {
+    const ts = path.join(dir, 'auth.ts');
+    const mts = path.join(dir, 'auth.mts');
+    await writeFile(ts, "import '@stayingupwind/auth';");
+    await prepareAuth(dir);
+    const original = await readFile(routeFile(), 'utf8');
+
+    await rename(ts, mts);
+    await prepareAuth(dir);
+    const generated = await readFile(routeFile(), 'utf8');
+
+    expect(generated).toContain("import * as config from '../../../../auth.mts';");
+    expect(generated).toContain('// @ts-ignore TS5097');
+
+    await rename(mts, ts);
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(original);
+
+    await rename(ts, mts);
+    await prepareAuth(dir);
+    await rm(mts);
+    await prepareAuth(dir);
+
+    expect(existsSync(routeFile())).toBe(false);
+  });
+
+  it('leaves a modified .mts route alone after the config changes', async () => {
+    const mts = path.join(dir, 'auth.mts');
+    await writeFile(mts, "import '@stayingupwind/auth';");
+    await prepareAuth(dir);
+    const edited = `${await readFile(routeFile(), 'utf8')}export const maxDuration = 30;\n`;
+    await writeFile(routeFile(), edited);
+
+    await rename(mts, path.join(dir, 'auth.ts'));
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
   });
 
   /**
