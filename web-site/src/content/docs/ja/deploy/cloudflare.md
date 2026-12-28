@@ -373,7 +373,7 @@ pnpm exec upwind deploy --env-file .env.production
 | env ファイルに `__proto__` の行を含めない                                                                                                                                                                                                      | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
 | Function あたり最大 128 変数。デプロイがバインドする 4 個とシークレットに加え、`deploy.storage` に指定があるか、:badge[次のリリース]{tone="next"} `deploy.bindings` にストア、Worker、Durable Object のいずれかがあれば、さらに 1 個を数えます | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
 
-デプロイ自体が使うバインディング名は `ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、`NEXT_DEPLOYMENT_ID` と、`deploy.storage` のバインディング名です。:badge[次のリリース]{tone="next"} `UPWIND_WORKFLOW_RUN`、`UPWIND_WORKFLOW_HOOK_TOKEN`、`UPWIND_WORKFLOW_PROJECT` も使います。
+デプロイ自体が使うバインディング名は `ARKOR_CACHE`、`ARKOR_CACHE_READ`、`ARKOR_CACHE_GATEWAY_URL`、`ARKOR_CACHE_READ_GATEWAY_URL`、`ARKOR_CACHE_TOKEN`、`ARKOR_RUNTIME`、`ARKOR_PREFETCH`、`ARKOR_RESOURCE_CHANGES`、`ARKOR_RESOURCES`、`NEXT_PRIVATE_RESPONSE_CACHE_TTL`、`NEXT_DEPLOYMENT_ID` と、`deploy.storage` のバインディング名です。:badge[次のリリース]{tone="next"} ビルドにワークフローの Function が含まれる場合に限り、`UPWIND_WORKFLOW_RUN`、`UPWIND_WORKFLOW_HOOK_TOKEN`、`UPWIND_WORKFLOW_PROJECT` も使います。
 
 **シークレットの新しい値が Function に反映されるのは新規デプロイ時だけです**。シークレットはデプロイごとに Function と一緒にアップロードします。`upwind deploy` を再実行して新しくビルドしてください。公開中のビルドを `--prebuilt` で再デプロイしても値は変わりません。ロールバック先のデプロイは当時の値を保持しています。
 

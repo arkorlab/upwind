@@ -16,7 +16,7 @@ import { WORKFLOW_RUN_BINDING } from '@stayingupwind/workflow/protocol';
 import { authLayout } from '../auth/layout.ts';
 import type { DeploySettings } from './config.ts';
 import { cronProblems, cronSecretProblem } from './crons.ts';
-import { isHostBound, MAX_VARIABLE_BYTES, reservedNames } from './env.ts';
+import { isHostBound, MAX_VARIABLE_BYTES, reservedNames, workflowNames } from './env.ts';
 import { resourcesManifestOf } from './existing-bindings.ts';
 import { type FunctionScript, functionScripts } from './names.ts';
 import type { planOwnedDurableObjects } from './owned-durable-object-plan.ts';
@@ -213,7 +213,7 @@ interface CheckInput {
 
 /** Yield only binding names; never read or copy secret values. */
 function* previewReservedBindings(input: CheckInput, bundle: DeploymentBundle) {
-  yield* reservedNames(input.settings.storage);
+  yield* reservedNames(input.settings.storage, bundle);
   for (const { name } of input.settings.bindings) {
     yield name;
   }
@@ -262,6 +262,17 @@ function clashing(settings: DeploySettings): string[] {
     : [
         `deploy.storage names ${taken.join(', ')}, which the host binds in every Function itself; give the storage another name`,
       ];
+}
+
+/** The build determines whether every Function needs the Workflow SDK's namespaces. */
+function workflowClashes(bundle: DeploymentBundle, { settings, secrets }: CheckInput): string[] {
+  const bindings = [...settings.storage, ...settings.bindings];
+  return workflowNames(bundle)
+    .filter((name) => secrets.has(name) || bindings.some((binding) => binding.name === name))
+    .map(
+      (name) =>
+        `the Workflow SDK requires the reserved binding ${name}; rename the secret or binding`,
+    );
 }
 
 /** More variables than one of the Functions may hold, or a list of its stores longer than one may be. */
@@ -390,6 +401,7 @@ export async function preflight(input: CheckInput): Promise<Preflight> {
     ...(ownedPlan?.status === 'invalid' ? ownedPlan.problems : []),
     ...cronProblems(bundle.crons, input.now?.() ?? Date.now()),
     ...clashing(settings),
+    ...workflowClashes(bundle, input),
     ...beyondLimits(bundle, input),
     ...(await wrongAtRuntime(bundleDir, bundle)),
   );

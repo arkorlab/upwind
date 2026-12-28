@@ -497,7 +497,7 @@ async function previewWith(
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(storesOf(settings)),
+    reserved: reservedNames(storesOf(settings), build.bundle),
   });
   const crons = cronsToFire(options, build, secrets);
   const unsent = cronSecretProblem(crons?.secret);

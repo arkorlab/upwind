@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
+import type { DeploymentBundle } from '@stayingupwind/core/bundle';
 import {
   RESOURCE_CHANGES_SERVICE_BINDING,
   RESOURCES_MANIFEST_BINDING,
@@ -56,7 +57,6 @@ const HOST_NAMES: readonly string[] = [
   PREFETCH_SERVICE_BINDING,
   RESOURCE_CHANGES_SERVICE_BINDING,
   RESOURCES_MANIFEST_BINDING,
-  ...Object.keys(WORKFLOW_NAMESPACE_CLASSES),
 ];
 
 /** Whether every Function is given a binding of that name by the host. */
@@ -64,9 +64,20 @@ export function isHostBound(name: string): boolean {
   return HOST_NAMES.includes(name);
 }
 
-/** The names a secret may not have: the host's, and the storage bindings the project asked for. */
-export function reservedNames(storage: readonly { readonly name: string }[]): ReadonlySet<string> {
+/** The World binds these namespaces only when the build has a workflow Function (`functions.ts`). */
+export function workflowNames(bundle: DeploymentBundle): string[] {
+  return bundle.functions.workflow === undefined ? [] : Object.keys(WORKFLOW_NAMESPACE_CLASSES);
+}
+
+/** Before building, only the host's fixed names and the project's storage are known. */
+export function reservedNames(
+  storage: readonly { readonly name: string }[],
+  bundle?: DeploymentBundle,
+): ReadonlySet<string> {
   const names = new Set(HOST_NAMES);
+  if (bundle !== undefined) {
+    for (const name of workflowNames(bundle)) names.add(name);
+  }
   for (const binding of storage) {
     names.add(binding.name);
   }

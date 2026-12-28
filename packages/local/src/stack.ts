@@ -117,7 +117,6 @@ const HOST_NAMES: readonly string[] = [
   RESOURCE_CHANGES_SERVICE_BINDING,
   RESOURCES_MANIFEST_BINDING,
   LOCAL_PORT_BINDING,
-  ...Object.keys(WORKFLOW_NAMESPACE_CLASSES),
 ];
 /** Where the edge reads its pointer in `EDGE_STATE`. */
 const POINTER_KEY = 'pointer';
@@ -474,6 +473,9 @@ export async function startStack(options: StackOptions): Promise<ServedStack | L
   // gateways' URLs beside their bindings would give the runtime a second way to the cache, and a
   // receiver of storage changes the stack binds none of would be a string the runtime calls.
   const reserved = new Set(HOST_NAMES);
+  if (bundle.functions.workflow !== undefined) {
+    for (const name of Object.keys(WORKFLOW_NAMESPACE_CLASSES)) reserved.add(name);
+  }
   for (const { name } of bound.text) {
     reserved.add(name);
   }

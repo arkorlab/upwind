@@ -180,6 +180,32 @@ describe('checking a build before a deploy', () => {
     expect(plan.projectedWorkers).toBe(2 * 7 + 5 + 2);
   });
 
+  it('reserves the three namespace names only for a build with a workflow Function', async () => {
+    const dir = projectDir();
+    const app = deployableFunction(dir);
+    const settings: DeploySettings = {
+      ...SETTINGS,
+      storage: [{ name: 'UPWIND_WORKFLOW_PROJECT', kind: 'kv' }],
+      bindings: [{ name: 'UPWIND_WORKFLOW_HOOK_TOKEN', type: 'service', service: 'hooks' }],
+    };
+    const secrets = new Map([['UPWIND_WORKFLOW_RUN', 'scheduled']]);
+    const check = () => preflight({ projectDir: dir, settings, secrets });
+    writeBundle(dir, bundleOf(app));
+
+    expect((await check()).problems).toStrictEqual([]);
+
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    writeBundle(dir, bundleOf(app, { functions: { app, workflow: workflowFunction }, workflow }));
+    const plan = await check();
+
+    expect(plan.problems).toStrictEqual([
+      expect.stringContaining('UPWIND_WORKFLOW_RUN'),
+      expect.stringContaining('UPWIND_WORKFLOW_HOOK_TOKEN'),
+      expect.stringContaining('UPWIND_WORKFLOW_PROJECT'),
+    ]);
+    expect(plan.problems.join(' ')).not.toContain('scheduled');
+  });
+
   it('refuses workflows built without the World a deployment runs them on', async () => {
     const dir = projectDir();
     const app = deployableFunction(dir);
