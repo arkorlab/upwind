@@ -260,6 +260,35 @@ describe('create-upwind and its repository', () => {
     60_000,
   );
 
+  it('explains how to resume or migrate without changing an existing app', () => {
+    const target = writtenApp();
+    const run = create(['app', '--use-bun', '--skip-install']);
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('rerun just the install');
+    expect(run.stderr).toContain('/docs/get-started/existing-app');
+    expect(readFileSync(path.join(target, 'package.json'), 'utf8')).toBe('{"name":"app"}\n');
+    expect(existsSync(path.join(target, 'app'))).toBe(false);
+  });
+
+  it.each([
+    ['npm', 'npm run', '-- --check'],
+    ['bun', 'bun run', '--check'],
+    ['pnpm', 'pnpm', '--check'],
+    ['yarn', 'yarn', '--check'],
+  ])(
+    'gives the %s commands for both ways of previewing the build',
+    (manager, run, flag) => {
+      const result = create(['app', '--no-git', '--skip-install', `--use-${manager}`]);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`${run} dev\n\nNext.js serves the app. Open /__upwind`);
+      expect(result.stdout).toContain(`${run} build\n  ${run} preview\n`);
+      expect(result.stdout).toContain(`${run} preview ${flag}`);
+    },
+    60_000,
+  );
+
   it('makes none with --no-git, and commits at once with --skip-install', () => {
     const none = create(['none', '--no-git', '--skip-install', '--use-pnpm']);
     const now = create(['now', '--skip-install', '--use-pnpm']);

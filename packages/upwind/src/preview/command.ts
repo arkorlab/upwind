@@ -296,6 +296,7 @@ async function serve(
   try {
     signals?.serving();
     console.log(`upwind: serving ${stack.deploymentId} at ${stack.url.href} (Ctrl-C to stop)`);
+    console.log('  Local Workers runtime (workerd). Rebuild to see changes.');
     fired = crons === undefined ? undefined : firingCrons(stack.url, crons);
     const checked = warnOfChecks(stack.url, settings.checks, asking.signal);
     io.serving?.(stack);

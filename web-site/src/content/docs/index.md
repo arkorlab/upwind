@@ -11,6 +11,8 @@ Upwind is the open-source Next.js adapter. It takes what your own `next build` w
 ::button[Create a new app]{href="/docs/get-started/quick-start"}
 :::
 
+Your pages should look the same as under `next dev`. [Check that Upwind is running](/docs/develop/dev-server#how-to-tell-upwind-is-running) at the `/__upwind` URL printed at startup.
+
 ## Why Upwind
 
 ::::cards
@@ -43,11 +45,9 @@ A D1 database, a KV namespace and an R2 bucket, run locally on the runtime a dep
 
 ::diagram{name="architecture" alt="upwind build runs your next build with the adapter, which writes the .arkor/ bundle; a host's edge then serves static files and prerendered shells from storage, and sends middleware and rendering to the Functions."}
 
-Upwind sits in three places, and nowhere else:
-
-- **In development**, a front door on the same port as `next dev` answers Upwind's own `/__upwind` paths and hands every other request to your Next.js dev server. [The dev server](/docs/develop/dev-server)
-- **At build time**, the adapter runs inside your `next build` and writes the bundle. It calls no service and needs no account. [How it works](/docs/concepts/how-it-works)
-- **At request time**, an edge serves files and prerendered shells from storage, and sends what has to run to the Functions built from `@stayingupwind/runtime`. [Requests](/docs/concepts/requests)
+- [`upwind dev`](/docs/develop/dev-server) starts local storage and reports its status at `/__upwind`. Next.js still renders your pages and serves the files under `/_next`.
+- [`upwind build`](/docs/concepts/how-it-works) runs your own `next build`. The adapter writes the deployment bundle to `.arkor/`.
+- [`upwind preview`](/docs/deploy/preview) serves that bundle on the Workers runtime on your machine. The edge serves static files and sends [middleware and rendering](/docs/concepts/requests) to the Functions. You can try all three commands without a Cloudflare account.
 
 The build is one directory, `.arkor/`: a versioned `bundle.json`, every static file and prerender under a name made from its content, and the Functions that run your code. `upwind deploy` puts it on Cloudflare Workers, [`upwind build --target=node`](/docs/deploy/node) makes a Node.js server, and a host that implements the bundle's published schema can serve it too. One of them is [Arkor](https://www.arkor.dev/hosting), which hosts it for you.
 

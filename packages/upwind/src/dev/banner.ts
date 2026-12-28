@@ -1,13 +1,18 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
 import { SECURITY_RELEASE_URL, securityFloorOf } from '@stayingupwind/core/next';
 import { UPWIND_INTERNAL_PREFIX } from '@stayingupwind/core/paas';
 
+import { isVercelsOwnBuild } from '../build/vercel.ts';
+import { localChecks } from '../local-checks.ts';
 import { type DevSession, readyInMs } from './session.ts';
 
 /**
  * What a run says about itself.
  *
  * `next dev` prints its own banner from the parent process this one replaces, so nothing would print
- * it here. Two lines rather than one, at the two moments a developer is waiting for: the address as
+ * it here. Print at the two moments a developer is waiting for: the address as
  * soon as it is bound — `/__upwind` answers from that moment, before a single module is compiled —
  * and how long Next.js took once it is ready.
  *
@@ -20,7 +25,8 @@ export function printListening(session: DevSession): void {
   console.log('');
   console.log(`  upwind${version} dev`);
   console.log(`  - Local:     ${session.address ?? ''}`);
-  console.log(`  - Internal:  ${session.address ?? ''}${UPWIND_INTERNAL_PREFIX}`);
+  console.log(`  - Status:    ${session.address ?? ''}${UPWIND_INTERNAL_PREFIX}`);
+  console.log('  - Server:    Next.js serves pages and /_next in development');
   console.log('');
 }
 
@@ -30,6 +36,23 @@ export function printReady(session: DevSession): void {
   const next = session.nextVersion === undefined ? 'Next.js' : `Next.js ${session.nextVersion}`;
   console.log(`  ✓ ${next} ready${took}`);
   printSecurityNotice(session.nextVersion);
+  // A Node.js or Vercel build could leave preview serving an old Workers bundle.
+  if (
+    session.adapterPath !== undefined &&
+    process.env['UPWIND_BUILD_TARGET'] !== 'node' &&
+    !isVercelsOwnBuild()
+  ) {
+    const { build, check, preview } = localChecks(session.projectDir);
+    // Returning to dev after a build is a good time to show how to open that build.
+    // Preview itself checks the bundle and warns if the sources have changed since.
+    if (existsSync(path.join(session.projectDir, '.arkor/bundle.json'))) {
+      console.log(
+        `  Preview the last Workers build locally: ${preview} (rebuild to include edits)`,
+      );
+    } else {
+      console.log(`  Test on Workers locally: ${build} && ${check}`);
+    }
+  }
 }
 
 /**

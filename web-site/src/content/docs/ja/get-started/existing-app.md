@@ -6,6 +6,8 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 
 既存の Next.js アプリに Upwind を追加します。作業は開発依存関係 2 つ、スクリプト 2 つ、`next.config` の 1 行、`.gitignore` の 2 行だけです。ページ、ルート、コンポーネントは変更しません。完了すると、`upwind dev` がフロントドアの後ろでアプリを配信し、`upwind build` でも CI からの通常の `next build` でも、毎回デプロイ用バンドル `.arkor/` が生成されます。新しくアプリを作る場合は[クイックスタート](/docs/get-started/quick-start)をご覧ください。
 
+すでに導入した場合は、[開発サーバーとビルドの動作を確認します](#check-that-it-works)。`upwind try` だけを実行した場合、変更は一時コピーにしか加わっていません。
+
 **クライアント案件での利用を検討中ですか？** [クライアント案件で Upwind を評価する](/docs/get-started/client-projects)に、エージェントに渡す読み取り専用の依頼文と、発注元に見せる 1 ページのメモがあります。
 
 ## 変わる行のすべて
@@ -23,8 +25,8 @@ description: CLI とアダプターをインストールし、スクリプト 2 
    "devDependencies": {
 -    "typescript": "^5.9.0"
 +    "typescript": "^5.9.0",
-+    "upwind": "0.9.0",
-+    "@stayingupwind/adapter": "0.9.0"
++    "upwind": "0.10.0",
++    "@stayingupwind/adapter": "0.10.0"
    }
 ```
 
@@ -69,7 +71,7 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。npm パッケージもそのまま使えます。ネイティブアドオンが必要な一部のパッケージには、[代わりに使えるもの](/docs/develop/npm-packages#native-addons)があります。
 
 :::note[セキュリティー修正が含まれる Next.js のバージョン]
-Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.9.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
+Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.10.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
 :::
 
 :::prompt{title="このアプリで Upwind を試す（コピーを使用）" description="アプリのディレクトリーで作業するコーディングエージェントに貼り付けてください。一時的なコピーでインストール、ビルド、チェックを行います。その際にアプリのコードを実行しますが、元のプロジェクトは変更しません。"}
@@ -143,7 +145,8 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
 2. Next.js や Node.js のバージョン、またはワークスペースのルートであることを理由に何も変更しなかったと表示された場合は、作業を止めて表示内容を知らせてください。
 3. 同じ空のディレクトリーから `--dry-run` の代わりに `--apply` を付けて再実行する前に、私に確認してください。コマンドの質問に自分で答えないでください。このプロジェクトを信頼しているかどうかも私に確認してください。その後のインストールとチェックは、プロジェクトの `.npmrc` を使い、プロジェクトのコードを実行するためです。
 4. 私が両方に同意し、変更が書き込まれたら、残された手順のうちインストールやビルドに必要なものを行い、最後に示されたチェックを順番に実行して、それぞれの結果を報告してください。`upwind deploy --dry-run` は Cloudflare の認証情報を読み取ることがあるため、私がデプロイを依頼しない限り実行しないでください。
-5. 私が依頼しない限り、チェックを通すためにアプリのコードを変更しないでください。
+5. ビルドと `upwind preview --check` の結果を分けて報告し、未検証のルートも示してください。このアプリで開発サーバーの状態を `/__upwind` で見る手順と、ビルドを手元の Workers で開くコマンドを教えてください。
+6. 私が依頼しない限り、チェックを通すためにアプリのコードを変更しないでください。
 :::
 
 ## Upwind を追加する
@@ -246,7 +249,7 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.9.0 dev
+     upwind 0.10.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -255,23 +258,33 @@ npm がプロジェクトの `.npmrc` を読み取らないように、プロジ
      ✓ Next.js 16.5.3 ready in 971ms
    ```
 
-   アプリのアドレスは以前と同じです。確認する項目は[動作確認](#check-that-it-works)をご覧ください。
+   `Local` の URL でアプリを開き、続けて [`/__upwind` で起動状況を確認します](#check-that-it-works)。`Applying modifyConfig from upwind` は Next.js がアダプターを読み込んだというログです。[`turbopack.root` の警告](/docs/resources/troubleshooting#the-turbopackroot-warning)とは別です。
 
-6. ビルドする
+6. Ctrl-C で開発サーバーを停止してビルドする
 
    ::pm{type="run" script="build"}
 
    通常の `.next/` に加えて `.arkor/` が生成されます。失敗したら[ビルドに失敗した場合](#if-the-build-fails)をご覧ください。
+
+7. Workers での動作を手元で試す
+
+   ::pm{type="exec" cmd="upwind preview"}
+
+   [プレビュー](/docs/deploy/preview)の URL でアプリを開きます。`next start` が配信するのは通常の Next.js ビルドです。`upwind preview` は `.arkor/` を手元の Workers ランタイムで配信します。Cloudflare アカウントは不要です。
+
+   `proxy.ts` や `middleware.ts` があれば、[マッチャー](/docs/concepts/requests#middleware)の対象の URL と対象外の URL を 1 つずつ開きます。たとえば、ログイン前に会員用ページだけがログイン画面にリダイレクトされるか確かめます。
 :::::
 
 ## 動作確認
 
 ### 開発サーバー
 
+`next dev` と同じ HTML や `/_next/static/…` が表示されるのは正常です。`adapterPath` を設定すると `next dev` でもアダプターのログが出ます。[Upwind の開発サーバー](/docs/develop/dev-server#how-to-tell-upwind-is-running)を確認するときは、プレビューが動いていれば Ctrl-C で止めて、`dev` スクリプトを実行します。以下の `3000` は実際に表示されたポートに置き換えてください。
+
 `/__upwind/health` は Next.js の準備が整うと `200` を、起動中は `503` を返します。スクリプトや CI ジョブで起動を待つのに使えます。
 
 ```sh
-until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
+curl -i http://localhost:3000/__upwind/health
 ```
 
 `/__upwind` は現在の実行状況を示します。`adapter` に注目してください。`upwind dev` がプロジェクトから解決したアダプターのパスが入り、見つからなければ `null` になります。
@@ -279,7 +292,7 @@ until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

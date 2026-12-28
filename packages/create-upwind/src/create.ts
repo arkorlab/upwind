@@ -54,7 +54,16 @@ function refuseConflicts(target: string, conflicts: readonly string[]): never {
   const shown = conflicts.slice(0, CONFLICTS_SHOWN).join(', ');
   const rest =
     conflicts.length > CONFLICTS_SHOWN ? `, and ${conflicts.length - CONFLICTS_SHOWN} more` : '';
-  throw new Error(`${target} already has something in it (${shown}${rest})`);
+  const advice = ['Choose an empty directory for a new app. No files were changed.'];
+  if (conflicts.includes('package.json')) {
+    advice.push(
+      'If the last install failed, fix the error and rerun just the install in that directory with the same package manager.',
+      'To add Upwind to an existing Next.js app, see https://upwind.surf/docs/get-started/existing-app',
+    );
+  }
+  throw new Error(
+    [`${target} already has something in it (${shown}${rest})`, ...advice].join('\n'),
+  );
 }
 
 /** The POSIX word formatter keeps paths beginning with a dash out of option parsing. */
@@ -115,11 +124,13 @@ function printNextSteps(options: {
   }
   console.log(`  ${dev}`);
   console.log('');
+  console.log('Next.js serves the app. Open /__upwind on the same port for Upwind’s status.');
+  console.log('');
+  console.log('To try the app on Workers locally, stop the dev server and run:');
+  console.log(`  ${runCommand(manager, 'build')}`);
+  console.log(`  ${runCommand(manager, 'preview')}`);
   console.log(
-    `\`${dev}\` runs upwind in front of the project's own Next.js, and /__upwind is answered by`,
-  );
-  console.log(
-    `upwind itself. \`${runCommand(manager, 'build')}\` writes the deployment bundle under .arkor/.`,
+    `For an automated check instead, run \`${runCommand(manager, 'preview', '--check')}\` after the build.`,
   );
 }
 
@@ -267,7 +278,9 @@ function printUnfinished(options: {
     console.error(line);
   }
   console.error('');
-  console.error('To finish, fix what the install said above, then run:');
+  console.error(
+    'Fix the install error above, then resume here without running create-upwind again:',
+  );
   const where = path.relative(process.cwd(), target);
   if (where !== '') {
     console.error(`  ${directoryCommand(where)}`);

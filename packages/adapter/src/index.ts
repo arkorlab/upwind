@@ -26,7 +26,7 @@ import {
   configureBunWorkers,
   renderInOneProcessForStorage,
 } from './build-config.ts';
-import { noteServerFiles } from './build-notes.ts';
+import { noteServerFiles, noteWorkersBundle } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -423,6 +423,7 @@ async function onBuildComplete(
   console.log(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
+  noteWorkersBundle();
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);

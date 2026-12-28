@@ -11,6 +11,8 @@ Upwind はオープンソースの Next.js アダプターです。いつもの 
 ::button[新しいアプリを作成する]{href="/docs/get-started/quick-start"}
 :::
 
+導入後もページは `next dev` と同じように表示されます。[Upwind が動いているか確かめる](/docs/develop/dev-server#how-to-tell-upwind-is-running)には、起動時に表示される `/__upwind` を開きます。
+
 ## Upwind を選ぶ理由
 
 ::::cards
@@ -43,11 +45,9 @@ D1 データベース、KV 名前空間、R2 バケットが、デプロイ先�
 
 ::diagram{name="architecture" alt="upwind build がアダプターを組み込んで next build を実行し、アダプターが .arkor/ にバンドルを生成します。ホストのエッジは静的ファイルとプリレンダリング済みのシェルをストレージから配信し、ミドルウェアの処理とレンダリングを Function に渡します。"}
 
-Upwind が関わるのは次の 3 か所だけです。
-
-- **開発時**は、`next dev` と同じポートで待ち受けるフロントドアが Upwind 専用の `/__upwind` 以下のリクエストに応答し、それ以外はすべて Next.js 開発サーバーに渡します。[開発サーバー](/docs/develop/dev-server)
-- **ビルド時**は、`next build` の中でアダプターが動き、バンドルを書き出します。外部サービスへの接続もアカウントも不要です。[Upwind の仕組み](/docs/concepts/how-it-works)
-- **リクエスト時**は、エッジがファイルとプリレンダリング済みのシェルをストレージから配信し、コードの実行が必要な処理は `@stayingupwind/runtime` からビルドした Function に渡します。[リクエストの処理](/docs/concepts/requests)
+- [`upwind dev`](/docs/develop/dev-server) で開発中は、Upwind がローカルストレージを用意し、`/__upwind` で起動状況を返します。ページの描画や `/_next` 配下のファイルの配信は引き続き Next.js が担当します。
+- [`upwind build`](/docs/concepts/how-it-works) を実行すると、`next build` の中でアダプターが動き、デプロイ用バンドルを `.arkor/` に書き出します。
+- [`upwind preview`](/docs/deploy/preview) では、そのバンドルを手元の Workers ランタイムで試せます。エッジが静的ファイルを配信し、[ミドルウェアやレンダリング](/docs/concepts/requests)を Function に渡します。ここまで Cloudflare アカウントは不要です。
 
 ビルド結果は 1 つのディレクトリー `.arkor/` にまとまります。中身は、バージョン付きの `bundle.json`、内容から名前が決まる静的ファイルとプリレンダリング結果、コードを実行する Function です。`upwind deploy` はこれを Cloudflare Workers にデプロイします。[`upwind build --target=node`](/docs/deploy/node) では Node.js サーバーができます。バンドルの公開スキーマを実装したホストでも配信できます。その 1 つの [Arkor](https://www.arkor.dev/hosting) に、ホスティングを任せることもできます。
 

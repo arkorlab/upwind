@@ -477,6 +477,7 @@ describe('a preview around its stack', () => {
       },
     );
 
+    expect(out).toContain('log:   Local Workers runtime (workerd). Rebuild to see changes.');
     expect(local.started.map((options) => options.backstage)).toStrictEqual([true, undefined]);
   });
 

@@ -69,17 +69,36 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
+In the next release, the banner labels the status URL `Status` (`Internal` in 0.10.0).
+
 ```
-  upwind 0.10.0 dev
+  upwind <version> dev
   - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+  - Status:    http://127.0.0.1:3000/__upwind
+  - Server:    Next.js serves pages and /_next in development
 
+  Applying modifyConfig from upwind
+  Upwind adapter reserved /__upwind in Next.js dev routing
   ✓ Next.js 16.5.3 ready in 1127ms
+  Test on Workers locally: pnpm upwind build && pnpm upwind preview --check
 ```
 
-A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
-`next dev` there is no edge. `upwind dev` is that front door locally: it holds the port, answers
-`/__upwind` itself, and hands every other request to Next.js.
+Open the `/__upwind` URL above to check that Upwind is running. Look for `"ready": true` and
+the version of Next.js. The adapter path is the one the CLI suggested to Next.js. An `adapterPath`
+in `next.config` takes precedence. `Applying modifyConfig from upwind` means Next.js is loading the
+Upwind adapter. Under `upwind dev` the adapter reserves `/__upwind` in the dev server's routing.
+
+Next.js still renders your pages, serves `/_next` and handles Fast Refresh. Stop the dev server
+and run these commands to test the deployment bundle in the local Workers runtime without deploying.
+
+```bash
+pnpm upwind build
+pnpm upwind preview --check
+```
+
+To try the build in a browser, run `pnpm upwind preview` and open the URL it prints.
+When you start dev again with a bundle in `.arkor/`, the banner shows how to preview that
+last build. Rebuild to include changes made since.
 
 ## What it wraps
 

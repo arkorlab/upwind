@@ -12,12 +12,12 @@ This guide creates a new Next.js 16 app with Upwind already wired in, runs and b
 - **No account**, until you deploy. Creating, running, building and previewing an app needs no account and no credentials. `create-upwind` and `upwind` send [anonymous usage data](/docs/reference/environment-variables#telemetry) unless you turn it off, for example with `UPWIND_TELEMETRY_DISABLED=1`.
 
 :::prompt{title="Create an Upwind app and check it works" description="Paste into a coding agent in the folder where the new app should go."}
-Create a new Next.js app wired to Upwind 0.9.0 and check that it works.
+Create a new Next.js app wired to Upwind and check that it works.
 
 1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24.10 or later; stop and tell me if it is not.
-2. Start the dev server with the `dev` script in the background, wait until `http://localhost:3000/__upwind/health` answers 200, then fetch `http://localhost:3000/` and confirm it answers 200. Stop the dev server.
-3. Run the `build` script and confirm that `.arkor/bundle.json` exists.
-4. Summarise what was created, which versions of `next`, `upwind` and `@stayingupwind/adapter` were installed, and anything the build warned about.
+2. In the new app, start the `dev` script in the background. At the address it prints, wait up to 120 seconds for `/__upwind/health` to return 200. Confirm that `projectDir` at `/__upwind` points to this app and that `/` returns 200. Always stop the server you started.
+3. Run the `build` script. Once it produces `.arkor/bundle.json`, run the project's own `upwind preview --check`. Do not sign in or deploy.
+4. Report the installed versions of `next`, `upwind` and `@stayingupwind/adapter`, what worked in Next.js development and on local Workers, any warnings and what went untested. Give me the command to preview the build in a browser.
 :::
 
 ## Create and run an app
@@ -33,11 +33,12 @@ Create a new Next.js app wired to Upwind 0.9.0 and check that it works.
 
    ```sh
    cd my-app
-   pnpm dev
    ```
 
+   ::pm{type="run" script="dev"}
+
    ```console nocopy
-     upwind 0.9.0 dev
+     upwind 0.10.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -46,30 +47,28 @@ Create a new Next.js app wired to Upwind 0.9.0 and check that it works.
      ✓ Next.js 16.5.3 ready in 1188ms
    ```
 
-   `pnpm dev` runs `upwind dev`, which starts **your project's own Next.js dev server** — the same Turbopack, Fast Refresh and error overlay — behind a thin front door on the same port. "Applying modifyConfig from upwind" is Next.js loading the adapter that `next.config.ts` names.
+   The `dev` script runs `upwind dev`. `Applying modifyConfig from upwind` is expected. Next.js is calling the adapter's configuration hook. If you see a [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning), check the directory on its first line.
 
 3. Open the app
 
-   Open [http://localhost:3000](http://localhost:3000) and edit `app/page.tsx`. The page updates as you save, exactly as it does under `next dev`.
+   Open the `Local` URL ([http://127.0.0.1:3000](http://127.0.0.1:3000) here) and edit `app/page.tsx`. Next.js still renders your pages, so the page updates as you save and you still see `/_next/static/…` in DevTools.
 
-4. Look behind the front door
+4. Check that Upwind is running
 
-   Open [http://localhost:3000/\_\_upwind](http://localhost:3000/__upwind). Upwind answers this path itself, never your app, so it responds even while the app compiles or fails to compile. It shows the versions in use, the address, the project directory and the adapter it resolved.
-
-   `/__upwind/health` answers `200` once Next.js is ready and `503` until then — useful for a script that waits for the server:
+   Open the printed URL ending in [`/__upwind`](http://127.0.0.1:3000/__upwind) (two underscores). Upwind answers directly with JSON. Look for `"ready": true` and a path in `adapter`. If the port differs from `3000`, use the printed port in this example too.
 
    ```sh
-   until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
+   curl -i http://127.0.0.1:3000/__upwind/health
    ```
+
+   This returns `503` while Next.js starts and `200` once it is ready. See [how to check the server and the adapter separately](/docs/develop/dev-server#how-to-tell-upwind-is-running).
 :::
 
 ## Build the deployment bundle
 
-Stop the dev server, and build:
+Stop the dev server with Ctrl-C, then run the build script.
 
-```sh
-pnpm build
-```
+::pm{type="run" script="build"}
 
 ```console nocopy
 ▲ Next.js 16.5.3 (Turbopack)
@@ -80,7 +79,7 @@ pnpm build
 @stayingupwind/adapter: wrote .arkor/bundle.json (8 prerenders, 12 static files, 45 blobs)
 ```
 
-`pnpm build` runs `upwind build`, which runs your own `next build` with the adapter plugged in. Alongside the usual `.next/`, the adapter writes the deployment bundle. Your app's server code becomes an `app` Function, and a `middleware` Function too when the app has a `proxy.ts` or `middleware.ts`:
+The `build` script runs `upwind build`, which runs your own `next build` with the adapter plugged in. Alongside the usual `.next/`, the adapter writes the deployment bundle. Your app's server code becomes an `app` Function, and a `middleware` Function too when the app has a `proxy.ts` or `middleware.ts`:
 
 ```text title=".arkor/"
 .arkor/
@@ -95,13 +94,19 @@ That directory is the whole deployment: it is what a host uploads and serves. [B
 The new app's `next.config.ts` sets `adapterPath`, so a `next build` started by anything that has never heard of Upwind — a CI step, a script — writes `.arkor/` too. `upwind build` sets the same adapter in the environment, so it needs nothing from that file. `upwind build` also names Upwind's runtime cache, which only matters once the bundle is served by `upwind preview` or `upwind deploy`.
 :::
 
-## Put it on Cloudflare
+## Try the build locally
 
-See the build as a deployment first. [`upwind preview`](/docs/deploy/preview) serves `.arkor/` on your machine, on Cloudflare's own runtime, with the edge and the cache a deployment has:
+[`upwind preview`](/docs/deploy/preview) serves the build in `.arkor/` on the Workers runtime on your machine. No Cloudflare account is needed.
 
 ::pm{type="run" script="preview"}
 
-Then log in to your Cloudflare account, and deploy:
+Open the URL it prints. To see an edit, stop the preview with Ctrl-C, build again and restart the preview. For a check without a browser, use `--check`. It prints the results and exits.
+
+::pm{type="run" script="preview" args="--check"}
+
+## Put it on Cloudflare
+
+When you want to publish, log in to your Cloudflare account and deploy.
 
 ```sh
 npx wrangler login
@@ -131,8 +136,8 @@ my-app
 └── README.md
 ```
 
-- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.3` for `next` in 0.9.0.
-- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.9.0`), so what scaffolds the project and what runs it start out as the same release.
+- `next`, `react` and `react-dom` are the app's own dependencies, as `^` ranges from the versions `create-upwind` was released with — `^16.5.3` for `next` in 0.10.0.
+- `upwind` and `@stayingupwind/adapter` are dev dependencies at `create-upwind`'s own version (`^0.10.0`), so what scaffolds the project and what runs it start out as the same release.
 - There is no ESLint, no `src/` directory and no component library.
 - There is no `start` script, on purpose: a Cloudflare deployment needs no server of yours. See [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script)
 

@@ -137,7 +137,7 @@ cd my-app
 npm run dev
 ```
 
-TypeScript と Tailwind CSS を使う Next.js 16 のアプリができます。`npm run dev` で動くのはプロジェクトの `next dev` で、データベース、キーバリューストア、バケットもすぐに使えます。[クイックスタート](https://upwind.surf/ja/docs/get-started/quick-start)
+TypeScript と Tailwind CSS を使う Next.js 16 のアプリができます。ページを描画するのはいつもの Next.js です。`npm run dev` が表示する `/__upwind` の URL で Upwind の起動状況を確認できます。手元の Workers で試すには、開発サーバーを停止し、`npm run build`、`npm run preview` の順に実行します。[クイックスタート](https://upwind.surf/ja/docs/get-started/quick-start)
 
 ## デプロイする
 

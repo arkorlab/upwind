@@ -19,6 +19,7 @@ import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
 import { shippedCacheHost, shippedWorkflowWorld } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
+import { localChecks } from '../local-checks.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
 import { finishJson, jsonOutput, setJson, toJson } from '../output.ts';
 import { resolveFromProject } from '../resolve-from-project.ts';
@@ -187,11 +188,16 @@ export interface BuildRun {
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
   const startedAt = Date.now();
-  const { exitCode, report, killed } = await watchedBuild(options, {});
+  const { exitCode, report, killed, workersBundle } = await watchedBuild(options, {});
   if (options.report === true) {
     console.log(tableOf(report, options.projectDir, memoryHere()));
   }
   if (exitCode === 0) {
+    if (workersBundle === true && !jsonOutput()) {
+      console.log(
+        `upwind: preview this build on Workers locally with \`${localChecks(options.projectDir).preview}\``,
+      );
+    }
     // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
     await noteBuildOutput(options.projectDir, startedAt);
   }

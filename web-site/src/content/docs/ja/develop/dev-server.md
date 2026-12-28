@@ -4,9 +4,17 @@ sidebar: 開発サーバー
 description: '`upwind dev` でアプリを実行します。`/__upwind` に応答するフロントドアの後ろでプロジェクト自身の `next dev` が動き、`.upwind/` 配下にローカルストレージが用意されます。'
 ---
 
-`upwind dev` は、プロジェクト自身の Next.js 開発サーバーを、同じポートで待ち受ける小さなフロントドアの後ろで実行します。Turbopack、Fast Refresh、エラーオーバーレイ、リクエストログは `next dev` と同じです。フロントドアは Upwind 独自の `/__upwind` 配下のパスに応答し、プロジェクトのローカルストレージを起動します。ほかのリクエストはすべて Next.js に渡ります。ここではコマンドの全オプション、出力、ディスクに保存されるデータ、スクリプトから起動を待つ方法を説明します。
+`upwind dev` は、プロジェクトの Next.js 開発サーバーと同じポートでリクエストを受け付けます。Upwind がローカルストレージを起動し、`/__upwind` でサーバーの状態を返します。Turbopack、Fast Refresh、エラーオーバーレイは `next dev` と同じです。
 
 ::diagram{name="development" alt="upwind dev がポートを確保し、/__upwind と /__upwind/health に自ら応答します。ほかのリクエストと WebSocket へのアップグレードは、同じプロセス内で動くプロジェクトの Next.js 開発サーバーに渡します。"}
+
+## Upwind が動いているか確かめる
+
+`upwind dev` でも、ページを描画するのはいつもの Next.js です。開発者ツールで JavaScript や CSS の URL が `/_next/static/…` のままでも正常です。
+
+1. **開発サーバーを確認します。** 起動時に表示された `/__upwind`（アンダースコアは 2 つ）の URL を開きます。Upwind が返す JSON で `"ready": true` になったら、`Local` の URL でアプリも開いてください。
+2. **アダプターを確認します。** `Applying modifyConfig from upwind` は、Next.js が Upwind の設定処理を呼び出したというログです。`next.config` に `adapterPath` があれば、通常の `next dev` でも表示されます。Upwind の開発サーバーを起動するには `upwind dev` を使います。[`turbopack.root` の警告](/docs/resources/troubleshooting#the-turbopackroot-warning)は別のメッセージです。
+3. **デプロイ前に確認します。** Ctrl-C で停止し、`upwind build` で `.arkor/bundle.json` を生成します。続けて [`upwind preview`](/docs/deploy/preview) を実行すると、ビルドしたアプリを手元の Workers ランタイムで試せます。Cloudflare アカウントは不要です。
 
 ## 始める前に
 
@@ -35,7 +43,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -44,7 +52,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
   ✓ Next.js 16.5.3 ready in 971ms
 ```
 
-最初の 3 行はポートを確保した直後、Next.js が何かをコンパイルする前に表示されます。続く 2 行は Next.js 自身が `next.config` を読み込むときの出力です。Next.js の準備が整うと `✓ Next.js … ready` の行が続きます。それまでの間もサーバーはすでに待ち受けており、`/__upwind` にはすぐに応答します。ほかのリクエストは Next.js の準備が整うまで待ってから処理されます。Next.js の起動に失敗すると、待機中のリクエストには `500 Internal Server Error` を返します。
+2 つの URL はポートを確保した直後、Next.js が何かをコンパイルする前に表示されます。次に、Next.js が `next.config` を読み込むときのログが表示されます。Next.js の準備が整うと `✓ Next.js … ready` の行が続きます。それまでの間もサーバーはすでに待ち受けており、`/__upwind` にはすぐに応答します。ほかのリクエストは Next.js の準備が整うまで待ってから処理されます。Next.js の起動に失敗すると、待機中のリクエストには `500 Internal Server Error` を返します。
 
 Ctrl-C でサーバーを止めると、終了コード `0` で終了します。
 
@@ -136,7 +144,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -147,7 +155,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 
 - **バージョンの行**は Upwind 自身のバージョンです。
 - **Local** は開くアドレスです。ワイルドカードにバインドすると `localhost` と表示されます。
-- **Internal** は同じアドレスの `/__upwind` エンドポイントです。
+- **Internal** は同じアドレスの `/__upwind` エンドポイントです。 :badge[次のリリース]{tone="next"} 表示名が **Status** に変わります。
 - **途中の行**は Next.js 自身が `next.config` を読み込むときの出力です（最初の行はアダプターの `modifyConfig`）。
 - **Ready** はプロジェクトの Next.js のバージョンと、起動から準備完了までの時間です。
 
@@ -165,7 +173,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

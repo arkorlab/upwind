@@ -142,6 +142,19 @@ Vercel では、`package.json` でバージョンを指定します。Vercel は
 
 ## 開発サーバーの起動時
 
+### `turbopack.root` の警告が出る
+
+```text nocopy
+Warning: Next.js ignored … because …
+ To use this directory, set `turbopack.root` in your Next.js config.
+```
+
+**原因。** Next.js が親ディレクトリーでロックファイルやワークスペースの設定を見つけました。そこをルートにすると Git リポジトリーの範囲を超えるか、ホームディレクトリーを含むため、候補から外したという警告です。続けて表示されることがある `Applying modifyConfig from upwind` は、Next.js がアダプターを読み込んだことを示す通常のログです。
+
+**対処法。** まず 1 行目のパスを確認します。アプリと無関係なら、設定の変更もロックファイルの削除も不要です。
+
+共有パッケージを読み込めない場合は、アプリとそのパッケージを含む最も近い共通の親ディレクトリーを絶対パスで [`turbopack.root`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory) に指定します。ホームディレクトリー全体を指定すると監視対象が広がります。`next.config` の既存の `turbopack` 設定は残し、`outputFileTracingRoot` も指定している場合は両者を同じパスにそろえてください。再起動後に共有パッケージを使うページを開いて確認します。
+
 ### Next.js がインストールされていない
 
 ```text nocopy

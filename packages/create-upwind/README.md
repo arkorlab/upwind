@@ -5,13 +5,23 @@
 ```bash
 pnpm create upwind my-app      # or: npm create upwind@latest, yarn create upwind, bun create upwind
 cd my-app
-pnpm dev                       # http://localhost:3000
+pnpm dev                       # Open the printed /__upwind URL for server status
 ```
 
 It writes a Next.js 16 app with the App Router, TypeScript and Tailwind CSS 4, wired to
 [Upwind](https://upwind.surf), installs it and makes the first commit. `pnpm dev` is your own `next dev`,
 with a database, a key-value store and a bucket already running. `pnpm build` is your own `next build`,
 `pnpm preview` serves the build as a deployment does, and `pnpm upwind deploy` puts it on Cloudflare.
+
+To try the build on Workers locally, stop the dev server and run:
+
+```bash
+pnpm build
+pnpm preview
+```
+
+Open the URL it prints. For an automated check, use `pnpm preview --check` after the build.
+Neither preview needs a Cloudflare account.
 
 [Quick start](https://upwind.surf/docs/get-started/quick-start) ·
 [What Upwind is](https://upwind.surf/docs/get-started/what-is-upwind) ·

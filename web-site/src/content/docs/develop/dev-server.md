@@ -4,9 +4,17 @@ sidebar: Dev server
 description: Run your app with `upwind dev` — the project's own `next dev` behind a front door that answers `/__upwind`, with local storage under `.upwind/`.
 ---
 
-`upwind dev` runs your project's own Next.js development server — the same Turbopack, Fast Refresh, error overlay and request log as `next dev` — behind a small front door on the same port. The front door answers Upwind's own `/__upwind` paths and starts the project's local storage. Every other request goes to Next.js. This page covers every option of the command, what it prints, what it keeps on disk, and how to wait for it from a script.
+`upwind dev` runs your project's own Next.js development server behind a small front door on the same port. Upwind starts local storage and reports the server's status at `/__upwind`. You keep the same Turbopack, Fast Refresh and error overlay as `next dev`.
 
 ::diagram{name="development" alt="upwind dev holds the port; it answers /__upwind and /__upwind/health itself and hands every other request, and WebSocket upgrades, to the project's Next.js dev server running in the same process."}
+
+## How to tell Upwind is running
+
+Next.js still renders your pages under `upwind dev`. The scripts and styles you see in DevTools still load from `/_next/static/…`.
+
+1. **Check the server.** Open the URL ending in `/__upwind` (two underscores) printed at startup. Upwind answers it with JSON. Once you see `"ready": true`, open the app at the `Local` URL too.
+2. **Check the adapter.** `Applying modifyConfig from upwind` means Next.js called Upwind's configuration hook. Even a plain `next dev` can print it when `next.config` sets `adapterPath`. Use `upwind dev` to start Upwind's server. The [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning) is separate.
+3. **Check the deployment locally.** Stop the server with Ctrl-C. Run `upwind build` to write `.arkor/bundle.json`, then [`upwind preview`](/docs/deploy/preview) to serve the build on the Workers runtime on your machine. No Cloudflare account is needed.
 
 ## Before you begin
 
@@ -35,7 +43,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -44,7 +52,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
   ✓ Next.js 16.5.3 ready in 971ms
 ```
 
-The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The two lines after them are Next.js's own, printed as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
+The two addresses are printed as soon as the port is bound, before Next.js has compiled anything. Next.js then prints its own messages as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
 
 Stop the server with Ctrl-C. It exits with code `0`.
 
@@ -136,7 +144,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -147,7 +155,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 
 - **The version line** is Upwind's own version.
 - **Local** is the address to open. A wildcard bind is shown as `localhost`.
-- **Internal** is the `/__upwind` endpoint on the same address.
+- **Internal** is the `/__upwind` endpoint on the same address. :badge[Next release]{tone="next"} This line is labeled **Status**.
 - **The lines between** are Next.js's own, as it loads `next.config` (the first is the adapter's `modifyConfig`).
 - **Ready** is the project's Next.js version and the time from start to ready.
 
@@ -165,7 +173,7 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

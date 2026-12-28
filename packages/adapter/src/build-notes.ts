@@ -13,6 +13,11 @@ import type { BuildConfig } from './build-config.ts';
  * be known, so that a build that is killed has said what it could.
  */
 
+/** Only this build can say it wrote the bundle. An earlier one may still be on disk. */
+export function noteWorkersBundle(): void {
+  note({ workersBundle: true });
+}
+
 /** Where Turbopack keeps its caches in the build's directory, one to a version of Next.js. */
 const CACHES = path.join('cache', 'turbopack');
 

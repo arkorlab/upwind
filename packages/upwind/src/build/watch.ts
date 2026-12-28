@@ -11,6 +11,7 @@ import { BuildUsage } from './usage.ts';
 export interface EndedBuild {
   readonly exitCode: number;
   readonly report: BuildReport;
+  readonly workersBundle?: boolean;
   /** What to say of one that was ended, and so could not say anything itself. */
   readonly killed?: string | undefined;
 }
@@ -23,16 +24,19 @@ export class BuildWatch {
   readonly #usage = BuildUsage.watch();
 
   /** What is known of the build: how long it took, and what else can be read of it. */
-  #report(failed: boolean): BuildReport {
+  #result(failed: boolean): Pick<EndedBuild, 'report' | 'workersBundle'> {
     const toMs = Date.now();
     try {
       // Before anything else that may not be readable: their file is not to be left behind.
       const notes = this.#notes?.take() ?? {};
       const moments = this.#usage?.stop();
-      return reportOf({ fromMs: this.#fromMs, toMs, moments, notes, failed });
+      return {
+        report: reportOf({ fromMs: this.#fromMs, toMs, moments, notes, failed }),
+        ...(!failed && notes.workersBundle === true && { workersBundle: true }),
+      };
     } catch {
       // A file or a directory that this may not read: not a reason for a build that went well to fail.
-      return { durationMs: toMs - this.#fromMs, phases: [] };
+      return { report: { durationMs: toMs - this.#fromMs, phases: [] } };
     }
   }
 
@@ -47,7 +51,7 @@ export class BuildWatch {
     return {
       // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
       exitCode: exitCode ?? 1,
-      report: this.#report(failed),
+      ...this.#result(failed),
       ...(failed && { killed: whyKilled(signalCode, this.#kills, memoryKills()) }),
     };
   }

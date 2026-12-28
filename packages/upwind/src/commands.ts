@@ -90,10 +90,10 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     name: 'dev',
     section: 'Develop',
     summary: 'Start the development server',
-    description: "Run your app's Next.js development server, with upwind in front of it.",
+    description: 'Run the Next.js development server with local Upwind bindings.',
     usage: ['upwind dev [directory] [options]'],
     examples: [
-      ['upwind dev', 'Start on http://localhost:3000'],
+      ['upwind dev', 'Start on http://127.0.0.1:3000'],
       ['upwind dev -p 4000', 'Start on another port'],
     ],
     options: [
@@ -111,7 +111,10 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         advanced: true,
       },
     ],
-    notes: ['upwind answers /__upwind itself, with what it knows of the run.'],
+    notes: [
+      'Next.js serves pages and /_next. Open /__upwind for Upwind status.',
+      'Run `upwind build` then `upwind preview --check` to test on Workers locally.',
+    ],
     docs: docsOf('dev'),
   },
   {

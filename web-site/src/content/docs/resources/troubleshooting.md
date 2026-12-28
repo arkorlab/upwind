@@ -142,6 +142,19 @@ On Vercel, set the version in `package.json`, which Vercel reads before the Node
 
 ## Starting the dev server
 
+### The `turbopack.root` warning
+
+```text nocopy
+Warning: Next.js ignored … because …
+ To use this directory, set `turbopack.root` in your Next.js config.
+```
+
+**Cause.** Next.js found a lockfile or workspace marker in a parent directory. It skipped that directory because using it as the root would go outside the Git repository or include your home directory. The separate `Applying modifyConfig from upwind` line is normal. It means Next.js loaded the adapter.
+
+**Fix.** Check the path on the first line. If it is unrelated to your app, leave the config and lockfiles alone.
+
+If Turbopack cannot resolve a shared package, set [`turbopack.root`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory) to the absolute path of the nearest directory containing both the app and that package. Avoid watching your entire home directory. Keep the other `turbopack` options in `next.config`. If you also set `outputFileTracingRoot`, use the same path for both. Restart and open a page that imports the package.
+
 ### Next.js is not installed
 
 ```text nocopy
