@@ -41,7 +41,11 @@ function cachesIn(distDir: string): string[] {
  */
 export function noteStart(config: BuildConfig, distDir: string): void {
   const { turbopackFileSystemCacheForBuild: cached } = config.experimental;
-  note({ distDir, ...(cached === true && { caches: cachesIn(distDir) }) });
+  // Next.js sets the cache option by default even under --webpack. Only Turbopack
+  // reads the directory, which can still be there from a build with another bundler.
+  const turbopack =
+    (process.env['TURBOPACK'] ?? '') !== '' && (process.env['NEXT_RSPACK'] ?? '') === '';
+  note({ distDir, ...(turbopack && cached === true && { caches: cachesIn(distDir) }) });
 }
 
 /** The server files of this build, by whether it compiled them or took them of an earlier one. */
