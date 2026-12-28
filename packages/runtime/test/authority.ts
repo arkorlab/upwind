@@ -26,12 +26,12 @@ import type { FetchLike } from '../src/cache/host.ts';
  * delivery record the gateway serves for the entry, and nothing else. What the runtime asked of
  * it is kept, so a test can say what was uploaded, committed or given up.
  *
- * The real `apps/cache` Worker is what the Workers-side suites run against, with a fixture's
- * build; this is for what those builds cannot be made to render.
+ * The real one is `packages/cache`'s, which its own suites run; this is for what the runtime asks
+ * of it.
  */
 
 const LEASE_MS = 60_000;
-/** What the gateway lets an artifact hold, as `apps/cache/wrangler.jsonc` deploys it. */
+/** What the gateway lets an artifact hold (`DEFAULT_CACHE_VARS`, in `packages/cache/src/env.ts`). */
 const MAX_ARTIFACT_BYTES = 26_214_400;
 const ROLES_OF_THE_BODY: ReadonlySet<string> = new Set(['html', 'route-body']);
 
@@ -79,8 +79,8 @@ function answer(result: unknown): Response {
 export interface FakeAuthorityOptions {
   /**
    * Keep what a commit publishes beside its document in the record — its postponed state, its
-   * payload and its segments — as the gateway lays a commit out for the edge and the Worker to read
-   * (`apps/cache`). Off unless asked for: a record of a commit is its document alone otherwise.
+   * payload and its segments — as the gateway lays a commit out for the edge and the Worker to
+   * read. Off unless asked for: a record of a commit is its document alone otherwise.
    */
   readonly keepOutputs?: boolean | undefined;
   /**
