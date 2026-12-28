@@ -1,32 +1,64 @@
-import { scriptCommands, WEBPACK_FLAG } from './webpack.ts';
+import { joinedScript, scriptCommands, WEBPACK_FLAG } from './webpack.ts';
+
+interface SimpleBuild {
+  readonly directory?: string;
+  readonly script: string;
+  readonly issue?: string;
+}
 
 /** A literal project path and the one bundler flag the CLI accepts. Never run the script. */
-function simpleBuild(script: string): { directory?: string } | undefined {
-  const [words, more] = scriptCommands(script);
+export function simpleBuild(script: string): SimpleBuild | undefined {
+  const source = joinedScript(script);
+  const [words, more] = scriptCommands(source);
   if (
     more !== undefined ||
-    words?.[1] !== 'build' ||
+    words?.[1]?.value !== 'build' ||
     !/^(?:next|upwind)[\t ]+build\b/u.test(script.trim())
   ) {
     return undefined;
   }
-  const args = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
-  if (args.length === 0) return {};
-  const [directory] = args;
-  if (directory === undefined || args.length !== 1 || directory.startsWith('-')) return undefined;
-  return /^[\p{L}\p{M}\p{N}_./@+ &<>()#,;='-]+$/u.test(directory) ? { directory } : undefined;
+  const args = words.slice(2).filter((word) => word.value !== WEBPACK_FLAG);
+  if (args.length === 0) return { script };
+  const [word] = args;
+  if (word === undefined || word.value.startsWith('-')) return undefined;
+  const { value, start } = word;
+  const directory = value.replaceAll('\\', '/');
+  // A checkout may move between Windows and POSIX. Never let a drive or UNC path become
+  // a subdirectory, or let a shell escape turn into a different directory on the other host.
+  if (/^[A-Za-z]:/u.test(directory) || directory.startsWith('/')) {
+    return { directory, script, issue: 'it is an absolute or drive-qualified path' };
+  }
+  const literal = /^[\p{L}\p{M}\p{N}_./@+ &<>()#,;='-]+$/u.test(directory);
+  if (directory === value) return literal && args.length === 1 ? { directory, script } : undefined;
+  const end = start + value.length;
+  if (
+    !literal ||
+    args.length !== 1 ||
+    /\\[^\p{L}\p{M}\p{N}_.@+-]/u.test(value) ||
+    (value.endsWith('\\') && end !== source.length)
+  ) {
+    return { directory, script, issue: 'use a literal relative path with forward slashes' };
+  }
+  // Normalize only this argument. A redirect or comment can repeat its text.
+  return { directory, script: source.slice(0, start) + directory + source.slice(end) };
 }
 
 /** The directory the build script builds, where it names one: `site`, of `next build site`. */
 export function buildDirectory(script: string): string | undefined {
-  return simpleBuild(script)?.directory;
+  const build = simpleBuild(script);
+  return build?.issue === undefined ? build?.directory : undefined;
 }
 
 /** A build script is never run as a shell command by try, even when it starts with upwind. */
 function buildScript(script: string): { readonly script: string } | { readonly manual: string } {
   const trimmed = script.trim();
-  if (simpleBuild(trimmed) !== undefined) {
-    return { script: trimmed.startsWith('next') ? trimmed.replace(/^next/u, 'upwind') : script };
+  const build = simpleBuild(script);
+  if (build !== undefined && build.issue === undefined) {
+    return {
+      script: trimmed.startsWith('next')
+        ? build.script.trim().replace(/^next/u, 'upwind')
+        : build.script,
+    };
   }
   const flag = /^next\s+build\s+(-\S+)/u.exec(trimmed)?.[1];
   if (flag !== undefined) {
