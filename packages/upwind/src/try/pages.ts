@@ -1,5 +1,6 @@
 import type { Environment } from './environment.ts';
-import { run } from './programs.ts';
+import { run, type Ended } from './programs.ts';
+import { errorIn, resultIn } from './results.ts';
 
 /**
  * The pages a run asks of the copy's build, each through `upwind inspect`: what `preview --check`
@@ -69,27 +70,18 @@ function verdictOf(outcome: string, asked: boolean): AskedPage['verdict'] {
   return absent && !asked ? 'unseen' : 'failed';
 }
 
-/** The JSON object a command of this CLI printed; nothing where it printed none. */
-export function resultIn(stdout: string): Readonly<Record<string, unknown>> | undefined {
-  try {
-    return JSON.parse(stdout) as Readonly<Record<string, unknown>>;
-  } catch {
-    return undefined;
-  }
-}
-
-/** What a result says went wrong, where it says. */
-export function errorIn(result: Readonly<Record<string, unknown>> | undefined): string | undefined {
-  const error = result?.['error'] as { readonly message?: unknown } | undefined;
-  return typeof error?.message === 'string' ? error.message : undefined;
-}
-
 function worstAnswerOf(received: unknown): Answer | undefined {
   if (!Array.isArray(received) || received.length !== 2) return undefined;
   return received
     .map((value) => answerOf(value))
     .map((answer) => ({ ...answer, outcome: answer.outcome ?? 'unanswered' }))
     .toSorted((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome))[0];
+}
+
+function stoppedWhy(ended: Ended): string | undefined {
+  return ended.stopped === 'timed-out'
+    ? `inspect timed out after ${String(PAGE_MS)} ms`
+    : ended.stopped;
 }
 
 /** Ask one page of the build in `app`; `asked` where the person named it. */
@@ -115,8 +107,7 @@ export async function askPage(input: {
   const result = resultIn(ended.stdout);
   const worst = worstAnswerOf(result?.['answers']);
   const route = result?.['matchedRoute'];
-  const stopped =
-    ended.stopped === 'timed-out' ? `inspect timed out after ${String(PAGE_MS)} ms` : ended.stopped;
+  const stopped = stoppedWhy(ended);
   const incomplete =
     stopped !== undefined || (ended.exitCode !== 0 && worst?.outcome === 'answered');
   const outcome = incomplete ? 'unanswered' : (worst?.outcome ?? 'unanswered');

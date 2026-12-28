@@ -453,9 +453,10 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const report = await tried(repository(COMMITTED), standIn({ install }));
 
     expect(report.verdict).toBe('works');
-    expect(report.verified?.[0]).toMatch(
-      /^`pnpm install --config\.strictDepBuilds=false` ends well — without .* pnpm 11 and later stop it/u,
+    expect(report.verified?.[0]).toContain(
+      '`pnpm install --config.strictDepBuilds=false` ends well — without ',
     );
+    expect(report.verified?.[0]).toContain(' pnpm 11 and later stop it');
     expect(report.writtenByInstall?.map(({ file }) => file)).toStrictEqual(['pnpm-workspace.yaml']);
     expect(report.writtenByInstall?.[0]?.what[0]).toContain('- upwind@0.8.0');
 

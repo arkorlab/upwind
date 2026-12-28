@@ -293,10 +293,7 @@ export function encodedCookieMatch(
     return { raw, whole: [0, raw.length], groups };
   }
   const positions = rawPositions(raw, decoded);
-  const wire = ([start, finish]: Span): Span => [
-    positions[start] ?? 0,
-    positions[finish] ?? raw.length,
-  ];
+  const wire = ([from, to]: Span): Span => [positions[from] ?? 0, positions[to] ?? raw.length];
   // Unmatched optional groups are absent even when the RegExp typings say otherwise.
   const named: Record<string, Span | undefined> = indices.groups ?? {};
   for (const [name, span] of Object.entries(named)) {

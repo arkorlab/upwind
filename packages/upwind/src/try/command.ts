@@ -26,9 +26,10 @@ import {
   writtenBy,
 } from './install.ts';
 import { exitCodeOf, interrupts } from './interrupts.ts';
-import { askPage, errorIn, resultIn } from './pages.ts';
+import { askPage } from './pages.ts';
 import { type Ended, run } from './programs.ts';
 import { type Report, sayReport, setReport, type Step, type Stop } from './report.ts';
+import { checkIn, errorIn, resultIn } from './results.ts';
 import { keepScratch, makeScratch, removeScratch, type Scratch } from './scratch.ts';
 import { type Chosen, copySource, fingerprint, isInside, type Source } from './source.ts';
 
@@ -331,15 +332,6 @@ function withoutValues({ options, report }: Trial, asks: string): Partial<Stop> 
       };
 }
 
-interface CheckJson {
-  readonly build?: { readonly judged: number; readonly passed: number };
-  readonly failures?: { path: string; reason: string }[];
-  readonly notJudged?: { path: string; reason: string }[];
-  readonly notAsked?: { path: string; reason: string }[];
-  readonly deployChecks?: { path: string; ok: boolean; reason?: string }[];
-  readonly warnings?: string[];
-}
-
 async function checked(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
   const shown = checksInApp(copy.facts.manager.name, copy.facts.buildDirectory)[2];
@@ -353,20 +345,14 @@ async function checked(trial: Trial, copy: Copied): Promise<void> {
     timeoutMs: CHECK_MINUTES * MINUTE,
   });
   const result = resultIn(ended.stdout);
-  const { build, failures, deployChecks, ...rest } = (result ?? {}) as CheckJson;
-  if (
-    build === undefined ||
-    !Number.isSafeInteger(build.judged) ||
-    !Number.isSafeInteger(build.passed) ||
-    build.passed < 0 ||
-    build.passed > build.judged ||
-    ended.stopped !== undefined
-  ) {
+  const check = checkIn(result);
+  if (check === undefined || ended.stopped !== undefined) {
     // It judged nothing: the build is there, and could not be served here.
     const failed = { stage: 'check-unfinished', command: shown, minutes: CHECK_MINUTES };
     const { stop } = failureOf(trial, copy.scratch, failed, ended);
     throw new StoppedError({ ...stop, message: errorIn(result) ?? stop.message });
   }
+  const { build, failures, deployChecks, ...rest } = check;
   const paths = (deployChecks ?? []).filter(({ ok }) => !ok);
   const failed = [
     ...(failures ?? []),
