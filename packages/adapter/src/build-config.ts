@@ -126,11 +126,11 @@ const BEGUN_ENV = 'UPWIND_BUILD_BEGUN';
  * What comes before everything else of a production build. A build in the served `public/` is refused
  * before it empties the directory and writes to it.
  */
-export function beginBuild(config: BuildConfig, projectDir: string): void {
+export function beginBuild(config: BuildConfig, projectDir: string): (() => void) | undefined {
   const distDir = buildDirOf(config, projectDir);
   refusePublicDistDir(projectDir, distDir);
-  if (process.env[BEGUN_ENV] === distDir) return;
+  if (process.env[BEGUN_ENV] === distDir) return undefined;
   process.env[BEGUN_ENV] = distDir;
   noteStart(config, distDir);
-  beginTypeCheck(config, projectDir, distDir);
+  return beginTypeCheck(config, projectDir, distDir);
 }

@@ -730,6 +730,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
   // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
   const capabilities = declaredCapabilities();
+  let finishTypeCheck: (() => void) | undefined;
   return {
     name: 'upwind',
     // Asked once by Next.js 16.5, after `modifyConfig` and before it writes the outputs, and read
@@ -758,7 +759,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
-        beginBuild(config, projectDir);
+        finishTypeCheck = beginBuild(config, projectDir) ?? finishTypeCheck;
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
@@ -799,6 +800,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       // First, before anything that can throw: what was declared is this build's alone, and is
       // forgotten here whatever becomes of the build. It reads no output name but in a warning.
       const botPrerenders = capabilities.botPrerendersOf(handed);
+      finishTypeCheck?.();
+      finishTypeCheck = undefined;
       // A Windows build hands some output names over `\`-separated; everything below reads `/`.
       const ctx = {
         ...handed,

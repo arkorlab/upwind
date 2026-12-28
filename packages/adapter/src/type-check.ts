@@ -241,6 +241,13 @@ function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tscon
     ([file, text]) => [placeOf(file), text],
   );
   const packages = linkedFrom(above);
+  // Keep the inputs seen at the start of this build. A package edited while TypeScript runs
+  // must not give an earlier check the fingerprint of the new configuration.
+  const manifests = new Map<string, unknown>();
+  const manifestOf = (directory: string): unknown => {
+    if (!manifests.has(directory)) manifests.set(directory, exportsOf(directory));
+    return manifests.get(directory);
+  };
 
   return (record) => {
     const directories = new Set<string>();
@@ -250,7 +257,7 @@ function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tscon
       .map(([directory, links]) => {
         return {
           at: placeOf(directory),
-          exports: exportsOf(directory),
+          exports: manifestOf(directory),
           links: links.map(([name, target]) => [name, placeOf(target)]),
         };
       })
@@ -294,16 +301,20 @@ function takeRecord(distDir: string, record: string, sayingOf: Saying): string |
  * (`experimental.turbopackSeedCacheFromWorktree`), takes that cache alone: every type was checked
  * again, of every package too, which is 11 seconds of 29 in a chat application, and 4 with a record.
  * So where the project has set that, the record comes along.
+ *
+ * The returned function finishes the note once TypeScript has written its new record. A first build
+ * has no file list at the start, and a later one may have added a relative import into a package
+ * that no workspace link names. Only the new record tells us to include that package.
  */
 export function beginTypeCheck(
   config: Pick<BuildContext['config'], 'experimental' | 'typescript'>,
   projectDir: string,
   distDir: string,
-): void {
+): (() => void) | undefined {
   const { ignoreBuildErrors, tsconfigPath } = orDefault<
     Partial<BuildContext['config']['typescript']>
   >(config.typescript, {});
-  if (ignoreBuildErrors === true) return;
+  if (ignoreBuildErrors === true) return undefined;
   const record = path.join(distDir, RECORD);
   const note = noteOf(record);
   try {
@@ -316,9 +327,22 @@ export function beginTypeCheck(
     }
     const taken = startsFromAnother(config) ? takeRecord(distDir, record, sayingOf) : undefined;
     mkdirSync(path.dirname(note), { recursive: true });
-    writeFileSync(note, taken ?? now);
+    const initial = taken ?? now;
+    writeFileSync(note, initial);
+    const before = writtenMs(record);
+    return () => {
+      try {
+        const after = writtenMs(record);
+        if (after === undefined || after === before) return;
+        const finished = sayingOf(record);
+        if (finished !== initial) writeFileSync(note, finished);
+      } catch {
+        discard(note);
+      }
+    };
   } catch {
     // Where imports lead cannot be told, or not be noted: the check is TypeScript's own affair.
     discard(note);
+    return undefined;
   }
 }

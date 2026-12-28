@@ -96,22 +96,18 @@ function check(project: string): { readonly looked: Set<string>; readonly errors
 }
 
 /** The start of a production build of a project with this `next.config`. */
-function begin(project: string, config: unknown = SEEDED): void {
+function begin(project: string, config: unknown = SEEDED): (() => void) | undefined {
   // Each is a build of its own, which another process would run.
   vi.stubEnv('UPWIND_BUILD_BEGUN', '');
-  beginBuild(config as BuildConfig, project);
+  return beginBuild(config as BuildConfig, project);
 }
 
 /** A build, as far as types go. */
 function build(project: string, config: unknown = SEEDED): ReturnType<typeof check> {
-  begin(project, config);
-  return check(project);
-}
-
-/** Two builds: what the packages say that files came to be in is known from the second on. */
-function buildTwice(project: string, config: unknown = SEEDED): ReturnType<typeof check> {
-  build(project, config);
-  return build(project, config);
+  const finish = begin(project, config);
+  const result = check(project);
+  finish?.();
+  return result;
 }
 
 /** Has `project` hold the record of a check that a build made `hours` ago. */
@@ -379,7 +375,7 @@ describe('the type check of a build', () => {
         await put(main, before);
         await put(agent, { ...before, ...after });
 
-        expect(buildTwice(main).errors).toStrictEqual([]);
+        expect(build(main).errors).toStrictEqual([]);
         expect(build(agent).errors).toStrictEqual([NOT_A_NUMBER]);
         expect(said).toStrictEqual([]);
       },
@@ -390,9 +386,9 @@ describe('the type check of a build', () => {
       async ({ before }) => {
         const agent = worktree('agent');
         await Promise.all([main, agent].map(async (checkout) => put(checkout, before)));
-        buildTwice(main);
+        build(main);
 
-        expect(buildTwice(agent)).toStrictEqual({ looked: new Set(), errors: [] });
+        expect(build(agent)).toStrictEqual({ looked: new Set(), errors: [] });
         expect(said).toStrictEqual([startsFrom(main)]);
       },
     );
@@ -402,7 +398,7 @@ describe('the type check of a build', () => {
       async ({ before, after }) => {
         await put(main, before);
 
-        expect(buildTwice(main, ALONE).errors).toStrictEqual([]);
+        expect(build(main, ALONE).errors).toStrictEqual([]);
         expect(build(main, ALONE).looked).toStrictEqual(new Set());
 
         await put(main, after);
@@ -411,11 +407,19 @@ describe('the type check of a build', () => {
       },
     );
 
-    it('knows of a package that has a link from the first build on', async () => {
-      await put(main, LINKED.before);
-      build(main, ALONE);
+    it('includes a new, unlinked package in the record as soon as it is checked', async () => {
+      const files = {
+        'units.ts': "import './packages/units/src/count';\n",
+        'packages/units/src/count.ts': COUNT,
+        'packages/units/package.json': '{ "name": "units" }',
+      };
+      build(main);
+      const agent = worktree('agent');
+      await Promise.all([main, agent].map(async (checkout) => put(checkout, files)));
 
-      expect(build(main, ALONE).looked).toStrictEqual(new Set());
+      expect(build(main).looked).toStrictEqual(new Set(['units.ts', 'count.ts']));
+      expect(build(agent)).toStrictEqual({ looked: new Set(), errors: [] });
+      expect(said).toStrictEqual([startsFrom(main)]);
     });
 
     it('takes the record of a checkout that says the same, and is not the last', async () => {
