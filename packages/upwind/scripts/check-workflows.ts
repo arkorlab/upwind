@@ -89,7 +89,7 @@ export async function startRun(
   return (body as { readonly runId: string }).runId;
 }
 
-async function statusOf(site: URL, runId: string): Promise<string> {
+export async function statusOf(site: URL, runId: string): Promise<string> {
   const { body } = await get(site, `/api/runs/${runId}`);
   return (body as { readonly status: string }).status;
 }

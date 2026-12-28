@@ -586,6 +586,6 @@ export async function runRollback(
         await session.close();
       }
     },
-    { fetch: io.fetch },
+    io,
   );
 }

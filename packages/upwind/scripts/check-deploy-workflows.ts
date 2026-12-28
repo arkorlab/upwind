@@ -11,6 +11,7 @@ import {
   resume,
   running,
   startRun,
+  statusOf,
 } from './check-workflows.ts';
 
 /**
@@ -45,8 +46,8 @@ interface Project {
   readonly workers: () => Promise<ReadonlySet<string>>;
 }
 
-/** Long enough that a run started before a deploy sleeps while the deploy switches the site. */
-const ASLEEP_SECONDS = 45;
+/** Allow a minute for R2 to release the lock name before the next deploy can start. */
+const ASLEEP_SECONDS = 105;
 
 /** The roles of the Functions a deployment still has. */
 async function rolesOf(project: Project, build: Build): Promise<string[]> {
@@ -79,6 +80,7 @@ export async function workflowScenario(project: Project): Promise<void> {
 
   deploy(w2);
   await expectServing(w2);
+  assert.equal(await statusOf(site, asleep), 'running', 'the nap ended before the switch to w2');
   await expectWorkflows(site, w2.deploymentId);
   await expectValue(site, asleep, onW1);
   say('a run that slept across a deploy finished on the deployment it began on');

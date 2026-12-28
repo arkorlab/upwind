@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OWNER_KEY, readAccount } from '../../src/deploy/account.ts';
 import type { DeployOptions } from '../../src/deploy/args.ts';
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
-import { runDeploy } from '../../src/deploy/command.ts';
+import { type DeployIo, runDeploy } from '../../src/deploy/command.ts';
 import { readDeploySettings } from '../../src/deploy/config.ts';
 import { deployToAccount } from '../../src/deploy/deploy-run.ts';
 import { runDeployments } from '../../src/deploy/deployments.ts';
@@ -122,6 +122,16 @@ function optionsFor(dir: string, overrides: Partial<DeployOptions> = {}): Deploy
     resetCacheKey: false,
     ...overrides,
   };
+}
+
+function mutatingCommands(dir: string) {
+  const credentials = { apiToken: 'token', accountId: 'account-1' };
+  return [
+    (io: DeployIo) => runDeploy(optionsFor(dir, { dryRun: false }), credentials, io),
+    (io: DeployIo) => runRollback({ projectDir: dir, to: undefined }, credentials, io),
+    (io: DeployIo) =>
+      runDestroy({ projectDir: dir, yes: true, includeStorage: true }, credentials, io),
+  ];
 }
 
 describe('`upwind deploy --dry-run`', () => {
@@ -495,16 +505,10 @@ describe('`upwind deploy --dry-run`', () => {
     const fake = fakeCloudflare();
     const bucket = projectLockBucket(projectNames('shop'));
     fake.buckets.set(bucket, new Map());
-    const credentials = { apiToken: 'token', accountId: 'account-1' };
-    const commands = [
-      () => runDeploy(optionsFor(dir, { dryRun: false }), credentials, fake),
-      () => runRollback({ projectDir: dir, to: undefined }, credentials, fake),
-      () => runDestroy({ projectDir: dir, yes: true, includeStorage: true }, credentials, fake),
-    ];
-    for (const command of commands) {
+    for (const command of mutatingCommands(dir)) {
       const from = fake.requests.length;
 
-      await expect(command()).rejects.toThrow(/could not acquire the project lock/u);
+      await expect(command(fake)).rejects.toThrow(/could not acquire the project lock/u);
       expect(
         fake.requests.slice(from).map(({ method, path: pathname }) => ({ method, path: pathname })),
       ).toStrictEqual([{ method: 'POST', path: '/accounts/account-1/r2/buckets' }]);
@@ -513,6 +517,36 @@ describe('`upwind deploy --dry-run`', () => {
     expect([...fake.buckets.keys()]).toStrictEqual([bucket]);
     expect(fake.kv.size).toBe(0);
     expect(fake.scripts.size).toBe(0);
+  });
+
+  it('waits for the lock name in every mutating command and respects a host that takes it first', async () => {
+    const { dir } = await builtProject();
+    const bucket = projectLockBucket(projectNames('shop'));
+    const create = { method: 'POST', path: '/accounts/account-1/r2/buckets' };
+    vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    for (const command of mutatingCommands(dir)) {
+      const fake = fakeCloudflare();
+      fake.fail(create, 409, {
+        error: {
+          code: 10_073,
+          message:
+            'Bucket was deleted at 2026-12-26T16:07:31.433Z; same-name recreation is blocked until 2026-12-26T16:08:31.433Z',
+        },
+      });
+      let time = Date.parse('2026-12-26T16:07:33.433Z');
+      const sleep = vi.fn((ms: number) => {
+        time += ms;
+        fake.buckets.set(bucket, new Map());
+        return Promise.resolve();
+      });
+
+      await expect(command({ fetch: fake.fetch, now: () => time, sleep })).rejects.toThrow(
+        /could not acquire the project lock/u,
+      );
+      expect(sleep).toHaveBeenCalledExactlyOnceWith(58_000);
+      expect(fake.requests).toMatchObject([create, create]);
+      expect(fake.buckets.has(bucket)).toBe(true);
+    }
   });
 
   it('keeps planning and listing read-only while a project lock is held', async () => {

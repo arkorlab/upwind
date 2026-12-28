@@ -342,7 +342,7 @@ export async function deployToAccount(
       }
       return deployWhileLocked({ ...input, account, scope: held.scope, fetch: held.fetch });
     },
-    { fetch: input.fetch },
+    input,
   );
 }
 
