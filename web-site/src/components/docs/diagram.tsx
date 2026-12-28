@@ -261,8 +261,6 @@ const DIAGRAMS: Record<string, (props: DrawingProps) => ReactNode> = {
   development: Development,
 };
 
-export const DIAGRAM_NAMES: readonly string[] = Object.keys(DIAGRAMS);
-
 export function Diagram({
   locale,
   name,
