@@ -189,7 +189,7 @@ Where your SDK version provides these APIs, Upwind’s World supports them too.
 
 - **`experimental_lock()` and `experimental_rateLimit()`.** This World runs at spec version 8. Rate limits require 10 and locks require 11.
 - **Webhooks below a `basePath` or a route prefix.** The SDK leaves the prefix out of `webhook.url`, and that address answers 404. Build it yourself from your site, the prefix, `/.well-known/workflow/v1/webhook/` and `webhook.token`.
-- **`next build --webpack` on its own.** It compiles workflows but does not include Upwind’s World. Use `upwind build` or `upwind deploy`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
+- **`next build --webpack` on its own.** It compiles workflows but does not include Upwind’s World. To build with webpack and include the World, use `upwind build --webpack` or `upwind deploy --webpack`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
 
 Nothing falls back to something weaker: no run is ever kept in memory alone.
 
