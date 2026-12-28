@@ -1,3 +1,4 @@
+import { equalBytes } from '@stayingupwind/core/util';
 import { runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,6 +35,13 @@ async function readAll(runId: string, name: string, startIndex?: number): Promis
 /** Bytes that differ from one place to the next, so that a part out of its order shows. */
 function pattern(length: number): Uint8Array {
   return Uint8Array.from({ length }, (_, index) => (index * 31 + Math.trunc(index / 256)) % 256);
+}
+
+/** Vitest walks a typed array as millions of properties, past the test timeout for these writes. */
+function expectBytes(actual: Uint8Array, expected: Uint8Array): void {
+  expect(actual).toBeInstanceOf(Uint8Array);
+  expect(actual).toHaveLength(expected.length);
+  expect(equalBytes(actual, expected)).toBe(true);
 }
 
 /** How many rows the run's streams take, each of which is paid for as it is written. */
@@ -123,12 +131,14 @@ describe('a run’s stream', () => {
     const last = await world.streams.getChunks(runId, 'out', { cursor: '6' });
 
     expect(last.data.map(({ index }) => index)).toStrictEqual([6, 7]);
-    expect(last.data[0]?.data).toStrictEqual(large);
+
+    expectBytes(last.data[0]!.data, large);
 
     const read = await new Response(await world.streams.get(runId, 'out', 6)).bytes();
 
     expect(read).toHaveLength(large.length + 3);
-    expect(read.subarray(0, large.length)).toStrictEqual(large);
+
+    expectBytes(read.subarray(0, large.length), large);
   });
 
   it('keeps in one row what one write brought, each chunk under an index of its own', async () => {
@@ -171,12 +181,16 @@ describe('a run’s stream', () => {
 
     const { data } = await world.streams.getChunks(runId, 'out');
 
-    expect(data).toStrictEqual(chunks.map((chunk, index) => ({ index, data: chunk })));
+    expect(data).toStrictEqual(
+      chunks.map((_, index) => ({ index, data: expect.any(Uint8Array) as Uint8Array })),
+    );
 
-    for (const from of chunks.keys()) {
+    for (const [from, chunk] of chunks.entries()) {
+      expectBytes(data[from]!.data, chunk);
+
       const read = await new Response(await world.streams.get(runId, 'out', from)).bytes();
 
-      expect(read).toStrictEqual(await new Blob(chunks.slice(from)).bytes());
+      expectBytes(read, await new Blob(chunks.slice(from)).bytes());
     }
   });
 
