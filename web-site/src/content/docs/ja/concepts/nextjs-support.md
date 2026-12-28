@@ -118,6 +118,7 @@ Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的�
 - 静的エクスポート。
 - Next.js の既定の Node.js ルートランタイム上の SSR と Partial Prerendering のページ。プリレンダリング済みシェルの配信と動的部分の再開も含みます。
 - Rust ルートハンドラー。
+- :badge[次のリリース]{tone="next"} `next/og` の画像。ルートハンドラー、`opengraph-image` ファイル、Pages Router の API ルート、`proxy.ts` のいずれにも対応します。0.10.0 以前では、これらを含むアプリの webpack ビルドは `a load the bundler could not follow: sharp/dist/libvips.mjs` または `yoga.wasm is imported as WebAssembly but no output's trace named it` で失敗します。
 
 使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
 
@@ -315,6 +316,7 @@ canary は、最終的にどのリリースになる場合でも次のマイナ�
 | `turbopack-root`                     | ビルド出力                                                | Turbopack ランタイムに Function 内での位置を伝え、URL で参照されたファイルを `/bundle` 配下で解決                                                              |
 | `wasm-loader`、`runtime-wasm-loader` | ビルド出力                                                | ディスクから読む代わりに Function 内の WebAssembly を読み込む。`wasm-loader` は 16.3 以降、`runtime-wasm-loader` は 16.2 用                                    |
 | `vercel-og`                          | ビルド出力                                                | `next/og` の参照先を `@vercel/og` のエッジ向けビルドに変更                                                                                                     |
+| `vercel-og-webpack`                  | ビルド出力                                                | webpack ビルドに同じ処理を適用。webpack はこのインポートを、画像を描く各ファイルに書き出す :badge[次のリリース]{tone="next"}                                   |
 | `workflow-quickjs-modules`           | ビルド出力                                                | エンジンの WebAssembly がパッケージのファイルになった Workflow SDK 5.12 以降に、アップロード時にコンパイルしたエンジンを渡す :badge[次のリリース]{tone="next"} |
 | `vercel-og-image-response`           | モジュール                                                | アプリ自身の `@vercel/og` インポートにも同じ処理を適用。Cache Components の分岐は除外                                                                          |
 | `vercel-og-font`                     | 同梱パッケージ                                            | フォールバック用フォントを Function から読み込む                                                                                                               |

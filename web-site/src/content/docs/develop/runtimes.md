@@ -101,7 +101,7 @@ const config: NextConfig = {
 - **pnpm's links are followed.** A package pnpm keeps in its store and links into `node_modules` is held at `node_modules/<name>`, and its dependencies where TypeScript's upward walk finds them.
 - **Only what the trace lists is held.** Nothing is added that the trace did not name.
 - **A package's `.d.mts` and `.d.cts` files are held only if something may read them.** :badge[Next release]{tone="next"} Next.js also lists them for routes that never open one, and for a Node.js route that imports a `.wasm` file, or one written in Rust, it lists those of every installed package. They are held when one of your patterns reaches them, or when your server code names a declaration file, such as `index.d.cts`. Version 0.9.0 holds them all, and an npm alias among them (`"zod-v3": "npm:zod@^3"`) fails the build.
-- **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases installed with pnpm, and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all fifteen cases.
+- **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases installed with pnpm, and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all sixteen cases.
 
 ## The edge runtime
 
@@ -266,12 +266,12 @@ Every bundle of a Function (`app.cjs`, `edge.cjs`) is held to the same rules.
 
 ### Size limit
 
-| Limit                    | Value                                                                                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan.                                                           |
-| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04. |
+| Limit                    | Value                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A Function, uncompressed | **64 MiB** — Cloudflare's limit on every plan. An app past it [is split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. |
+| Compressed size          | Informational only. Cloudflare removed its 3 MB (Free) and 10 MB (Paid) compressed limits on 2026-09-04.                                             |
 
-Over the limit, the build fails and names the five largest modules:
+Where no split brings the app within the limit, the build fails and [names the routes that do not fit](/docs/develop/large-apps#when-an-app-cannot-be-split) :badge[Next release]{tone="next"}. Without a split, as in 0.10.0 and earlier, it names the five largest modules:
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …

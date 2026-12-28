@@ -29,6 +29,8 @@ an App Router handler and a Pages API handler that each load a lazy server chunk
 Two visitors receive the build's shell bytes followed by HTML containing their own request header.
 During the first request, the dynamic component waits for a fetch that the test intercepts.
 The test reads the complete shell from the response stream before letting the fetch return.
+It then asks for an image from `next/og`, which has to come back as a PNG: Webpack writes the
+library's import into the route's own file and traces one of its two WebAssembly modules.
 
 The `next-websocket` fixture answers upgrades from Route Handlers — `WebSocketPair`, `ws`, Socket.IO
 and a Durable Object — behind a `proxy.js` and a rewrite. The checks open each socket in Miniflare
@@ -104,8 +106,9 @@ the catalog's single Next.js — the one thing the matrix exists to look past.
 package, which is far cheaper and covers most of the same ground. Two things are only reachable
 from a real build:
 
-- the seven patches that rewrite what `next build` **writes** rather than what Next.js ships —
-  `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, the two that are the
+- the eight patches that rewrite what `next build` **writes** rather than what Next.js ships —
+  `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, `vercel-og-webpack` (the
+  same import where webpack writes it, in a route's own file), the two that are the
   Turbopack WebAssembly loader in the two shapes a supported version can hold it (`wasm-loader`
   from 16.3, `runtime-wasm-loader` in 16.2), and `workflow-quickjs-modules`, which hands the
   Workflow SDK its engine where the SDK reads it from files (5.12 and later). No reading of a

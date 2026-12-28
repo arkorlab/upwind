@@ -215,28 +215,26 @@ export function noteImporter(
 const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
 
 /**
- * The package a `node_modules` path belongs to: the innermost `node_modules/<name>`, which in pnpm's
- * store (`node_modules/.pnpm/<name>@<version>/node_modules/<name>/…`) is the package's own as well.
+ * Where the package a file belongs to is installed: the innermost `node_modules/<name>` on its path,
+ * which in pnpm's store (`node_modules/.pnpm/<name>@<version>/node_modules/<name>/…`) is the package's
+ * own as well. Nothing is split or joined for it: a trace may name 70,000 files (`swept-traces.ts`).
  */
-export function packageOf(file: string): string | undefined {
+export function packageRootOf(file: string): string | undefined {
   const at = file.lastIndexOf(NODE_MODULES);
   if (at === -1) {
     return undefined;
   }
-  const inside = file.slice(at + NODE_MODULES.length).split(path.sep);
-  const [head, second] = inside;
-  if (head === undefined) {
-    return undefined;
-  }
-  return second !== undefined && head.startsWith('@') ? `${head}/${second}` : head;
+  const name = at + NODE_MODULES.length;
+  const first = file.indexOf(path.sep, name);
+  const end = first !== -1 && file.charAt(name) === '@' ? file.indexOf(path.sep, first + 1) : first;
+  return end === -1 ? file : file.slice(0, end);
 }
 
-/** Where the package a file belongs to is installed (`packageOf`). */
-export function packageRootOf(file: string): string | undefined {
-  const name = packageOf(file);
-  return name === undefined
-    ? undefined
-    : file.slice(0, file.lastIndexOf(NODE_MODULES) + NODE_MODULES.length + name.length);
+/** The package a `node_modules` path belongs to, by its name (`packageRootOf`). */
+export function packageOf(file: string): string | undefined {
+  return packageRootOf(file)
+    ?.slice(file.lastIndexOf(NODE_MODULES) + NODE_MODULES.length)
+    .replace(path.sep, '/');
 }
 
 /**
@@ -305,9 +303,11 @@ export const MAX_FUNCTION_BYTES = RAW_LIMIT_MIB * MIB;
 const MIB_DIGITS = 1;
 /** Enough to show where the room went without printing the whole record. */
 const HEAVIEST = 5;
-const LARGE_APPS_DOC = 'https://upwind.surf/docs/develop/large-apps';
+/** The last line of every error about a size. */
+export const HOW_TO_FIT =
+  'How to make a Function smaller, and when its routes can be split: https://upwind.surf/docs/develop/large-apps';
 
-function mib(bytes: number): string {
+export function mib(bytes: number): string {
   return `${(bytes / MIB).toFixed(MIB_DIGITS)} MiB`;
 }
 
@@ -508,11 +508,15 @@ export function auditTracedFiles(
  * build throws here, before that file is written, so in exactly the case where the breakdown is
  * wanted there would be none to read. Beside them are the many that are small each and heavy
  * together, and the heaviest of what the code was bundled from, since all the code of an application
- * is one module, whose name says nothing of what makes it large.
+ * is one module, whose name says nothing of what makes it large. Where the routes were planned into
+ * Functions, `holds` says which are in this one and why they were not divided further.
  */
 export function auditFunctionSize(
   kind: string,
-  upload: FunctionUpload & { readonly contents?: CodeContents | undefined },
+  upload: FunctionUpload & {
+    readonly contents?: CodeContents | undefined;
+    readonly holds?: string | undefined;
+  },
   deferred = false,
 ): void {
   // A Function the caller is still weighing (`deferSizeAudit`) is held to the limit once it is final.
@@ -531,7 +535,8 @@ export function auditFunctionSize(
             `Its code is ${String(parts.length)} built files and packages, the largest of them ${heaviest(parts)}`,
           ]
         : []),
-      `How to make a Function smaller, and when its routes can be split: ${LARGE_APPS_DOC}`,
+      ...(upload.holds === undefined ? [] : [upload.holds]),
+      HOW_TO_FIT,
     ].join('\n'),
   );
 }

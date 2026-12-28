@@ -10,6 +10,8 @@ import { functionWorker } from './function-worker.ts';
 const HTTP_OK = 200;
 const TIMEOUT_MS = 30_000;
 const HELD_VISITOR = 'first-visitor';
+/** What every PNG starts with. */
+const PNG_SIGNATURE = Buffer.from('\u{89}PNG\r\n\u{1A}\n', 'latin1');
 
 /** The continuation cannot complete before its fetch returns. Read the built shell while it waits. */
 async function heldPage(
@@ -72,7 +74,24 @@ async function heldPage(
   }
 }
 
-/** Request the uploaded module layout in workerd, including a lazy chunk and two PPR resumes. */
+/**
+ * The image `next/og` draws, from the edge build of the library and the two WebAssembly modules the
+ * Function carries for it. A build that left either module out has no image to answer with.
+ */
+async function imageHolds(runtime: Miniflare): Promise<void> {
+  const response = await runtime.dispatchFetch('http://webpack.test/api/og', {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  assert.equal(response.status, HTTP_OK, '/api/og');
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  const image = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual(image.subarray(0, PNG_SIGNATURE.length), PNG_SIGNATURE, 'next/og image');
+}
+
+/**
+ * Request the uploaded module layout in workerd, including a lazy chunk, two PPR resumes and an
+ * image from `next/og`.
+ */
 export async function webpackHolds(
   bundle: DeploymentBundle,
   _dependencies: unknown,
@@ -136,6 +155,7 @@ export async function webpackHolds(
         'Pages API import()',
       );
     }
+    await imageHolds(runtime);
     return [];
   } finally {
     await runtime.dispose();

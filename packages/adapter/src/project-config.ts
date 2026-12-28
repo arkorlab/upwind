@@ -72,7 +72,8 @@ export function configFileOrder(hostConfigFiles: readonly string[] = []): readon
 /**
  * What a project asks of how its routes are spread across Functions (`AdapterOptions.functions`):
  * `false` keeps every route in one, whatever it weighs; `true` asks for the split on the host's
- * budgets; an object asks for it on budgets of its own, which can only be tighter than the host's.
+ * budgets; an object asks for it on budgets of its own, within what the host allows
+ * (`SplitOptions.projects`). Left out, the host decides.
  */
 export type ProjectSplit =
   | boolean

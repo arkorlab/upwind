@@ -48,9 +48,13 @@ export function outcomeOf(
 ): Outcome {
   if (run.stopped !== undefined) return 'stopped by this harness';
   if (run.exitCode === 0) return 'built';
-  if (/server bundle is [\d.]+ MiB, over the [\d.]+ MiB limit/u.test(log)) {
-    return 'refused: over the size limit';
-  }
+  // One Function, or an application that no split brings within the limit (`plan-refusal.ts`). Not a
+  // build that says it would be over and splits: what ends that one is something else.
+  const isTooLarge =
+    /server bundle is [\d.]+ MiB, over the [\d.]+ MiB limit|do(?:es)? not fit in (?:a Worker|\d+ Workers)|no split of the routes brings/u.test(
+      log,
+    );
+  if (isTooLarge) return 'refused: over the size limit';
   const isOutOfMemory =
     /JavaScript heap out of memory|Allocation failed|memory allocation of \d+ bytes failed/u.test(
       log,

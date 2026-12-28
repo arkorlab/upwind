@@ -86,7 +86,7 @@ This is where the bundle is made. In order, the adapter:
 3. **Chooses the deployment id.** It uses `NEXT_DEPLOYMENT_ID` when set, and fails the build if that is not a deployment id (`dpl_…`). Otherwise it generates one and warns that assets will not carry it.
 4. **Collects the app**: every entrypoint, prerender, static file, the `public/` directory, Next.js's manifests, and the bodies of prerendered pages.
 5. **Writes every file as a blob** under `.arkor/blobs/`, named by the SHA-256 of its bytes.
-6. **Builds the Functions**: an `app` Function always, a `middleware` Function when the app has a `proxy.ts` or `middleware.ts`, a `workflow` Function when it uses the Workflow SDK, a `goProxy` Function when a [Go Proxy](/docs/develop/go-proxy) has a matcher with conditions, one Function per Durable Object class the host registered, and further app Functions when the host allows a large app to be split. [Python Functions](/docs/develop/runtimes#python-functions) are not bundled: they are packed into an archive for the host's container.
+6. **Builds the Functions**: an `app` Function always, a `middleware` Function when the app has a `proxy.ts` or `middleware.ts`, a `workflow` Function when it uses the Workflow SDK, a `goProxy` Function when a [Go Proxy](/docs/develop/go-proxy) has a matcher with conditions, one Function per Durable Object class the host registered, and further app Functions when the app is [too large for one](/docs/develop/large-apps). [Python Functions](/docs/develop/runtimes#python-functions) are not bundled: they are packed into an archive for the host's container.
 7. **Audits each Function** (below) and fails the build on anything a Function could not run.
 8. **Writes `bundle.json`** — after checking it against the bundle schema in `@stayingupwind/core` — and `dependencies.json`.
 9. **Reports** what it wrote:
@@ -118,7 +118,7 @@ The adapter fails the build when a Function would fail later:
 
 - **Code it cannot run.** A `require("vm")` or `runInNewContext`, a Node.js built-in outside the list the runtime provides under `nodejs_compat`, a module the bundler cannot resolve, or an unguarded dynamic `require` of something the bundle left out. A dynamic load inside a `try` whose `catch` handles the failure is allowed and listed as `guardedRequires`.
 - **A native addon a route cannot do without.** :badge[Next release]{tone="next"} The message names the package, the routes and what to use in its place: see [npm packages](/docs/develop/npm-packages#native-addons).
-- **A Function that is too large.** More than 64 MiB uncompressed fails the build and names the largest modules. A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages) of the Function. The gzip size is reported in `dependencies.json` for information.
+- **A Function that is too large.** More than 64 MiB uncompressed fails the build, and the error names what is large. A build run by `upwind build` or `upwind deploy` first [leaves its largest prerendered pages out](/docs/develop/large-apps#large-prerendered-pages) of the Function, and then [splits the app's routes across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. The gzip size is reported in `dependencies.json` for information.
 - **Files that clash.** A file your app reads at run time under a name the Function already uses for a module of its own, such as `runtime.json`.
 - **A `distDir` that cannot be deployed.** One in `public/`, which would be served with the build's server code and keys, or one that is the project directory itself or an ancestor of it. A `distDir` outside the project is fine: the Function carries it [under `.upwind-build/`](/docs/concepts/build-output).
 
@@ -142,13 +142,13 @@ Every Function is built for the compatibility date `2026-09-15` with the flags `
 
 The runtime routes each request with Next.js's own `@next/routing`, using the route table from the build. Then it decides how to answer: render the page, resume a prerendered shell, regenerate a stale entry, or run only the middleware. [How a request is served](/docs/concepts/requests) follows a request through it.
 
-| Function                     | When the build makes it                                                   | What it runs                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `app`                        | Always                                                                    | Every page, route handler and API route; the middleware too, for requests the edge hands over whole |
-| `middleware`                 | When there is a `proxy.ts` or `middleware.ts`                             | The middleware alone, so an edge can run it before waking the app                                   |
-| `app-2`, `app-3`, …          | When the host allows splitting, and the app is past the host's budget     | A share of the routes, grouped by the code they share                                               |
-| `workflow`                   | When the app uses the Workflow SDK (`workflow` 5.x)                       | The app's workflows and steps, on the SDK's QuickJS engine                                          |
-| One per Durable Object class | When the host registered classes with `createAdapter({ durableObjects })` | The class, built from your source                                                                   |
+| Function                     | When the build makes it                                                                                                     | What it runs                                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `app`                        | Always                                                                                                                      | Every page, route handler and API route; the middleware too, for requests the edge hands over whole |
+| `middleware`                 | When there is a `proxy.ts` or `middleware.ts`                                                                               | The middleware alone, so an edge can run it before waking the app                                   |
+| `app-2`, `app-3`, …          | When the app is [split](/docs/develop/large-apps): too large for one Function, or past a budget the project or the host set | A share of the routes, grouped by the code they share                                               |
+| `workflow`                   | When the app uses the Workflow SDK (`workflow` 5.x)                                                                         | The app's workflows and steps, on the SDK's QuickJS engine                                          |
+| One per Durable Object class | When the host registered classes with `createAdapter({ durableObjects })`                                                   | The class, built from your source                                                                   |
 
 ## The edge
 

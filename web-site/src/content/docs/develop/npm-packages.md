@@ -105,7 +105,7 @@ const config: NextConfig = {
 };
 ```
 
-A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build leaves them out and says which package's they are.
+A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build [splits the app](/docs/develop/large-apps) to make room for them. Files that still do not fit are left out, and the build says which package's they are.
 
 ## Native addons
 
