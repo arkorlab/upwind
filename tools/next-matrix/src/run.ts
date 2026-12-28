@@ -25,6 +25,7 @@ import { largePrerenderHolds } from './large-prerender.ts';
 import { prerenderOnDemandHolds } from './prerender-on-demand.ts';
 import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
+import { ssh2Holds } from './ssh2.ts';
 import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
 import { webpackHolds } from './webpack.ts';
@@ -323,6 +324,8 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-workflow-latest': workflowHolds,
   'next-use-cache-concurrency': useCacheConcurrencyHolds,
   'next-prerender-on-demand': prerenderOnDemandHolds,
+  'next-ssh2': ssh2Holds,
+  'next-ssh2-webpack': ssh2Holds,
 };
 
 /**
@@ -544,7 +547,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
         `${JSON.stringify({ private: true, workspaces: [fixture.name] }, null, 2)}\n`,
       );
     }
-    await run(process.execPath, [await npmCli(), 'install', '--no-audit', '--no-fund'], installDir);
+    const installArgs = [await npmCli(), 'install', '--no-audit', '--no-fund'];
+    if (fixture.ignoreScripts === true) installArgs.push('--ignore-scripts');
+    await run(process.execPath, installArgs, installDir);
     // The Go Proxy fixtures import the SDK as 16.5.1 names it, and still build with the releases
     // before it, which name it `next/go`.
     await importInstalledGoSdk(app, installDir);
