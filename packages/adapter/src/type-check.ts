@@ -251,15 +251,16 @@ function lookAhead(start: string, built: string, scopes: Map<string, Scope>, fir
     const next: string[] = [];
     for (const directory of level) {
       const entries = scanDirectory(directory, scopes);
-      if (left === 0) continue;
-      const children = entries
-        .filter((name) => first || name !== NODE_MODULES)
-        .filter((name) => name === '.pnpm' || !name.startsWith('.'))
-        .map((name) => path.join(directory, name))
-        .filter((child) => child !== built)
-        .slice(0, left);
-      next.push(...children);
-      left -= children.length;
+      if (left > 0) {
+        const children = entries
+          .filter((name) => first || name !== NODE_MODULES)
+          .filter((name) => name === '.pnpm' || !name.startsWith('.'))
+          .map((name) => path.join(directory, name))
+          .filter((child) => child !== built)
+          .slice(0, left);
+        next.push(...children);
+        left -= children.length;
+      }
     }
     level = next;
   }
@@ -311,13 +312,11 @@ function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tscon
     const said = [...directories]
       .map((directory) => {
         const scope = read(directory);
+        const links = usedLinks(scope.links, directories);
         return {
           at: placeOf(directory),
           exports: scope.exports,
-          links: usedLinks(scope.links, directories).map(([name, target]) => [
-            name,
-            placeOf(target),
-          ]),
+          links: links.map(([name, target]) => [name, placeOf(target)]),
         };
       })
       .filter(({ exports, links }) => exports !== undefined || links.length > 0)
