@@ -15,6 +15,34 @@ function descriptor(part: string, next: string | undefined): boolean {
   return (next === '>' || next === '<') && /^\d+$/u.test(part);
 }
 
+/** The matching quote or parenthesis, including those nested inside a substitution. */
+function delimiter(part: string, closing: string[]): void {
+  const end = closing.at(-1);
+  if (part === end) closing.pop();
+  else if (part === '$(' || (part === '(' && end === ')')) closing.push(')');
+  else if (part === '`' || (part === '"' && end === ')')) closing.push(part);
+}
+
+/**
+ * A command substitution is part of an argument. Its own separators and flags say nothing about
+ * the surrounding build. Keep its place without evaluating it or guessing the directory it names.
+ */
+function outsideSubstitutions(script: string): string {
+  const closing: string[] = [];
+  let words = '';
+  let start = 0;
+  for (const match of script.matchAll(/\\.|'[^']*'|\$\(|["()`]/gu)) {
+    const outside = closing.length === 0;
+    delimiter(match[0], closing);
+    if (outside && closing.length > 0) {
+      words += `${script.slice(start, match.index)}argument`;
+    } else if (!outside && closing.length === 0) {
+      start = match.index + 1;
+    }
+  }
+  return closing.length === 0 ? words + script.slice(start) : '';
+}
+
 /**
  * Read the literal words of simple package scripts without running them. A quoted flag is still a
  * flag, and a quoted directory can contain spaces and command separators. Drop a continued newline
@@ -60,7 +88,7 @@ export function scriptCommands(script: string): string[][] {
  * stops a Turbopack build of a `next.config` with a `webpack` function.
  */
 export function buildsWithWebpack(script = ''): boolean {
-  return scriptCommands(script).some((words) => {
+  return scriptCommands(outsideSubstitutions(script)).some((words) => {
     const build = words.findIndex((word, at) => BUILDER.test(word) && words[at + 1] === 'build');
     if (build === -1) {
       return false;

@@ -682,6 +682,21 @@ describe('an app that is built with webpack', () => {
     expect(buildDirectory(script)).toBeUndefined();
   });
 
+  it('keeps the flag outside a command substitution without inventing a literal directory', () => {
+    for (const script of [
+      'next build $(pwd) --webpack',
+      'next build "$(dirname "$(pwd)")" --webpack',
+      'upwind build `pwd` --webpack',
+    ]) {
+      expect(buildsWithWebpack(script)).toBe(true);
+      expect(buildDirectory(script)).toBeUndefined();
+    }
+
+    expect(buildsWithWebpack('next build $(echo --webpack)')).toBe(false);
+    expect(buildsWithWebpack('echo $(next build --webpack) && next build')).toBe(false);
+    expect(buildsWithWebpack('next build $(pwd) && echo --webpack')).toBe(false);
+  });
+
   it('tells a webpack build from the script, wrapped or not, and from no other flag', () => {
     for (const script of [
       'next build --webpack',

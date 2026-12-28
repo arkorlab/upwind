@@ -110,7 +110,9 @@ export function buildDirectory(script: string): string | undefined {
   }
   // A word after another option might be its value. Only --webpack is known to take none.
   const [dir, other] = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
-  return other === undefined && dir?.startsWith('-') === false ? dir : undefined;
+  // A shell expression cannot be handed to the build as a literal path.
+  if (other !== undefined || dir === undefined || dir.startsWith('-')) return undefined;
+  return dir.includes('$(') || dir.includes('`') ? undefined : dir;
 }
 
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */
