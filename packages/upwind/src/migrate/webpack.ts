@@ -11,7 +11,7 @@ export const WEBPACK_FLAG = '--webpack';
 const BUILDER = /(?:^|[/\\])(?:next|upwind)$/u;
 
 /** An unquoted descriptor immediately before a redirection, as in `2>>log`. */
-function descriptor(part: string, next: string): boolean {
+function descriptor(part: string, next: string | undefined): boolean {
   return (next === '>' || next === '<') && /^\d+$/u.test(part);
 }
 
@@ -22,7 +22,7 @@ function descriptor(part: string, next: string): boolean {
  */
 export function scriptCommands(script: string): string[][] {
   const source = script.replaceAll(/\\\r?\n/gu, '').trim();
-  const parts = /[ \t]+|#[^\r\n]*|[<>&]+|[;|()\r\n]+|'([^']*)'|"([^"]*)"|[^\s&;|()<>'"]+/gu;
+  const parts = /#.*|'([^']*)'|"([^"]*)"|[^\s&;|()<>'"]+|[<>&]+|[\s;|()]/gu;
   const commands: string[][] = [];
   let words: string[] = [];
   let end = 0;
@@ -37,7 +37,7 @@ export function scriptCommands(script: string): string[][] {
       commands.push(words);
       words = [];
       redirect = false;
-    } else if (!/^[ \t#]/u.test(part) && !descriptor(part, source.charAt(end))) {
+    } else if (!/^[ \t#]/u.test(part) && !descriptor(part, source[end])) {
       if (!separated) {
         return [];
       }
