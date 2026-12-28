@@ -7,6 +7,7 @@ import type { Plugin } from 'rolldown';
 import { buildPaths } from '../build-paths.ts';
 import { jsLiteral } from '../codegen.ts';
 import { arkorWasmGlobal, type WasmCollector } from '../wasm.ts';
+import { isVmTheSdks } from '../workflow-vm.ts';
 import {
   isStubbedModule,
   NODE_MODULE_MODULE,
@@ -116,8 +117,13 @@ const STUB_ID_PREFIX = 'arkor-stub:';
 
 /** What a Function stubs beyond what every Function does (`stubPlugin`). */
 export interface StubOptions {
-  /** The workflow Function, whose server chunks' `node:vm` is stubbed (`isWorkflowVmImport`). */
+  /** The workflow Function, whose server modules' `node:vm` is stubbed whoever imports it. */
   readonly workflowFunction?: boolean | undefined;
+  /**
+   * The files of the build that hold this Function's code: in any but the workflow one, their
+   * `node:vm` is stubbed where the Workflow SDK alone imports it (`isVmTheSdks`).
+   */
+  readonly serverFiles?: readonly string[] | undefined;
   /**
    * Whether a request may carry preview data this build signed: true where the build has a Pages
    * Router route, which is what sets it. False, the library that verifies it is not carried
@@ -145,22 +151,24 @@ function publishedName(source: string, importer: string | undefined): string {
  * optional module of a feature the platform does not run resolves to one that says so; a module
  * workerd cannot load resolves to the adapter's own copy, and `node:process`, which its `require`
  * has not always found, to the global it is — and `node:module` to workerd's own, with a
- * `createRequire` whose `require` is handed it too (`loader-hooks.ts`). In the workflow Function alone, `node:vm` as
- * the server chunks import it resolves to a module that throws when called; in a build with no
- * Pages Router route, so does the library that verifies preview data.
+ * `createRequire` whose `require` is handed it too (`loader-hooks.ts`). Where the Workflow SDK's
+ * runtime is, `node:vm` as the server's modules import it resolves to a module that throws when
+ * called (`vmStubs`); in a build with no Pages Router route, so does the library that verifies
+ * preview data.
  */
 export function stubPlugin(
   onStubbed?: (specifier: string) => void,
   options: StubOptions = {},
 ): Plugin {
-  const { workflowFunction = false, previewData = true } = options;
+  const { previewData = true } = options;
+  const stubsVm = vmStubs(options);
   return {
     name: 'arkor-stubs',
     resolveId: {
       filter: {
         id: /^(?:require|import)-in-the-middle|^critters$|compiled\/(?:raw-body|ws|jsonwebtoken|fast-jwt)$|\/fast-response\.external(?:\.js)?$|^(?:node:)?(?:module|process|vm)$/u,
       },
-      handler(imported, importer) {
+      async handler(imported, importer) {
         // What a stub requires is the module it stands in front of: the `node:module` stub's own
         // require of `node:module` is workerd's, not the stub again.
         if (importer?.startsWith(STUB_ID_PREFIX) === true) {
@@ -169,7 +177,7 @@ export function stubPlugin(
         const source = publishedName(imported, importer);
         if (
           !isStubbedModule(source) &&
-          !(workflowFunction && isWorkflowVmImport(source, importer)) &&
+          !(await stubsVm(source, importer)) &&
           (previewData || !PREVIEW_DATA_MODULE.test(source))
         ) {
           return null;
@@ -186,19 +194,37 @@ export function stubPlugin(
   };
 }
 
-/** A module Turbopack wrote for the server: the application's own code and what it bundled. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
+/**
+ * A module the build wrote for the server: the application's own code and what it bundled, in a chunk
+ * or, where webpack has a package that one route or the instrumentation hook alone asks for, in that
+ * one's own file.
+ */
+const SERVER_MODULE = /[/\\]server[/\\](?:(?:app|chunks|pages)[/\\]|instrumentation\.js$)/u;
 
 /**
- * `node:vm`, as the server chunks import it — stubbed (`NODE_VM_SOURCE` in `loader-hooks.ts`) in
- * the workflow Function, whose chunks are the Workflow SDK's flow route: the SDK imports it for an
- * engine it does not run there, and calls nothing of it. Only there, and only for those chunks:
- * the application's and the middleware's Functions — where `start()` and the rest of the SDK's
- * client import no `node:vm` — still leave it to the audit, which says that no Worker runs it, and
- * refuses Next.js's own modules reaching for it anywhere.
+ * Whether `node:vm`, as a module of the server's imports it, is stubbed (`NODE_VM_SOURCE` in
+ * `loader-hooks.ts`): the Workflow SDK's runtime imports it for an engine it does not run here, and
+ * calls nothing of it. In the workflow Function, whose modules are the SDK's flow route, it is.
+ * In the application's and the middleware's it is where the SDK alone imports it, which is what an
+ * application that calls `getWorld()` has. Any other use of it is left to the audit, which reports
+ * it and refuses Next.js's own modules reaching for it anywhere.
  */
-function isWorkflowVmImport(source: string, importer: string | undefined): boolean {
-  return importer !== undefined && NODE_VM_MODULE.test(source) && SERVER_CHUNK.test(importer);
+function vmStubs({
+  workflowFunction = false,
+  serverFiles = [],
+}: StubOptions): (source: string, importer: string | undefined) => Promise<boolean> {
+  let sdksAlone: Promise<boolean> | undefined;
+  return async (source, importer) => {
+    if (importer === undefined || !NODE_VM_MODULE.test(source) || !SERVER_MODULE.test(importer)) {
+      return false;
+    }
+    if (workflowFunction) {
+      return true;
+    }
+    // One answer for the Function: one use of it that is not the SDK's is enough to refuse it all.
+    sdksAlone ??= isVmTheSdks(serverFiles);
+    return sdksAlone;
+  };
 }
 
 /**

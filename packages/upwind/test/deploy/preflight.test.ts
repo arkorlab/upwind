@@ -12,6 +12,7 @@ import {
   functionOf,
   moduleOf,
   projectDir,
+  workflowsOf,
   writeBundle,
 } from './bundle.ts';
 
@@ -163,23 +164,111 @@ describe('checking a build before a deploy', () => {
     );
   });
 
-  it('refuses workflows and a module the upload keeps for itself, and takes cron jobs', async () => {
+  it('takes workflows, whose Function and World are Workers more', async () => {
     const dir = projectDir();
     const app = deployableFunction(dir);
-    const workflow = functionOf([...app.modules, moduleOf(dir, 'metadata', 'text', '{}')]);
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    writeBundle(dir, bundleOf(app, { functions: { app, workflow: workflowFunction }, workflow }));
+    const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
+
+    expect(plan.problems).toStrictEqual([]);
+    expect(plan.functions.map(({ name, bytes }) => [name, bytes])).toStrictEqual([
+      ['app', app.modules[0]?.blob.byteLength],
+      ['workflow', workflowFunction.modules[0]?.blob.byteLength],
+    ]);
+    // Two Functions for each of seven deployments; five Workers of its own, and the World's two.
+    expect(plan.projectedWorkers).toBe(2 * 7 + 5 + 2);
+  });
+
+  it('reserves the three namespace names only for a build with a workflow Function', async () => {
+    const dir = projectDir();
+    const app = deployableFunction(dir);
+    const settings: DeploySettings = {
+      ...SETTINGS,
+      storage: [{ name: 'UPWIND_WORKFLOW_PROJECT', kind: 'kv' }],
+      bindings: [{ name: 'UPWIND_WORKFLOW_HOOK_TOKEN', type: 'service', service: 'hooks' }],
+    };
+    const secrets = new Map([['UPWIND_WORKFLOW_RUN', 'scheduled']]);
+    const check = () => preflight({ projectDir: dir, settings, secrets });
+    writeBundle(dir, bundleOf(app));
+
+    expect((await check()).problems).toStrictEqual([]);
+
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    writeBundle(dir, bundleOf(app, { functions: { app, workflow: workflowFunction }, workflow }));
+    const plan = await check();
+
+    expect(plan.problems).toStrictEqual([
+      expect.stringContaining('UPWIND_WORKFLOW_RUN'),
+      expect.stringContaining('UPWIND_WORKFLOW_HOOK_TOKEN'),
+      expect.stringContaining('UPWIND_WORKFLOW_PROJECT'),
+    ]);
+    expect(plan.problems.join(' ')).not.toContain('scheduled');
+  });
+
+  it('refuses workflows built without the World a deployment runs them on', async () => {
+    const dir = projectDir();
+    const app = deployableFunction(dir);
+    const plain = functionOf([moduleOf(dir, 'index.mjs', 'esm', 'export default {}; // wf')]);
+    const { workflow } = workflowsOf(dir);
+    writeBundle(dir, bundleOf(app, { functions: { app, workflow: plain }, workflow }));
+    const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
+
+    expect(plan.problems).toStrictEqual([
+      expect.stringMatching(/the workflow Function was built without the runtime cache's host/u),
+      expect.stringMatching(/built without the World a deployment runs it on/u),
+    ]);
+  });
+
+  it('counts the one variable more the workflow Function is given', async () => {
+    const dir = projectDir();
+    const app = deployableFunction(dir);
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    writeBundle(dir, bundleOf(app, { functions: { app, workflow: workflowFunction }, workflow }));
+    // With the four every Function has, 128 for each of them, and one more for the workflow Function.
+    const secrets = new Map(Array.from({ length: 124 }, (_, index) => [`S_${String(index)}`, 's']));
+    const problems = async (): Promise<readonly string[]> =>
+      (await preflight({ projectDir: dir, settings: SETTINGS, secrets })).problems;
+
+    await expect(problems()).resolves.toStrictEqual([
+      expect.stringMatching(/^the workflow Function would hold 129 variables and secrets/u),
+    ]);
+
+    // One of them is the variable: it is not given another.
+    secrets.delete('S_0');
+    secrets.set('VERCEL_URL', 'shop.example.com');
+
+    await expect(problems()).resolves.toStrictEqual([]);
+
+    secrets.set('S_0', 's');
+
+    await expect(problems()).resolves.toStrictEqual([
+      expect.stringMatching(/^each Function would hold 129 variables and secrets/u),
+    ]);
+  });
+
+  it('refuses a module the upload keeps for itself, in any of the Functions, and takes cron jobs', async () => {
+    const dir = projectDir();
+    const app = deployableFunction(dir);
+    const kept = moduleOf(dir, 'metadata', 'text', '{}');
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    const functions = {
+      app: functionOf([...app.modules, kept]),
+      workflow: functionOf([...workflowFunction.modules, kept]),
+    };
     writeBundle(
       dir,
-      bundleOf(workflow, {
-        functions: { app: workflow, workflow: app },
-        workflow: { route: '/.well-known/workflow/v1/flow', sdk: '4.0.0' },
+      bundleOf(app, {
+        functions,
+        workflow,
         crons: [{ path: '/api/tick', schedule: '0 * * * *' }],
       }),
     );
     const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
 
     expect(plan.problems).toStrictEqual([
-      expect.stringMatching(/runs workflows/u),
-      expect.stringMatching(/module called `metadata`/u),
+      expect.stringMatching(/the app Function has a module called `metadata`/u),
+      expect.stringMatching(/the workflow Function has a module called `metadata`/u),
     ]);
   });
 

@@ -1,6 +1,7 @@
 import {
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
 } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +9,7 @@ import type { BuildOptions } from '../../src/build/args.ts';
 import type { BuildRun } from '../../src/build/run.ts';
 import { buildForDeploy, readBuildNote } from '../../src/deploy/build.ts';
 import { runDeploy } from '../../src/deploy/command.ts';
-import { cacheHostEntry } from '../../src/deploy/shipped.ts';
+import { cacheHostEntry, workflowWorldEntry } from '../../src/deploy/shipped.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import { bundleOf, deployableFunction, projectDir, writeBundle } from './bundle.ts';
 import { projectWith } from './project.ts';
@@ -60,7 +61,7 @@ describe("a deploy's build", () => {
     vi.restoreAllMocks();
   });
 
-  it("builds the deployment it chose, with the runtime cache's host in every Function", async () => {
+  it("builds the deployment it chose, with the runtime cache's host and the workflow World's client in every Function", async () => {
     const dir = await project();
     const built = await buildForDeploy(dir);
     const deploymentId = 'deploymentId' in built ? built.deploymentId : undefined;
@@ -73,6 +74,7 @@ describe("a deploy's build", () => {
         extraEnv: {
           NEXT_DEPLOYMENT_ID: deploymentId,
           [UPWIND_CACHE_HOST_MODULE_ENV]: cacheHostEntry(),
+          [UPWIND_WORKFLOW_WORLD_MODULE_ENV]: workflowWorldEntry(),
           [UPWIND_UNSHIPPED_OUTPUTS_ENV]: 'prefetch-segments',
         },
       },

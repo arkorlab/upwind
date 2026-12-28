@@ -252,6 +252,11 @@ function workerOf(binding: ExistingBinding): string | undefined {
   return binding.type === 'durable-object' ? binding.scriptName : undefined;
 }
 
+/** Why a binding to a Worker of the project's own is refused. */
+function ownWorkerProblem(binding: string, worker: string, names: ProjectNames): string {
+  return `deploy.bindings.${binding} names ${worker}, a Worker upwind deploy makes and replaces for ${names.project}; bind a Worker of your own`;
+}
+
 /**
  * Why the bindings cannot be bound as they are, from the settings alone; nothing where they can. A
  * name another binding of the deployment has — the host's, the storage's, a secret's, Go Proxy's —
@@ -289,9 +294,7 @@ export function bindingProblems(input: {
       continue;
     }
     if (internal.has(worker) || deploymentOfScript(names.project, worker) !== undefined) {
-      problems.push(
-        `deploy.bindings.${name} names ${worker}, a Worker upwind deploy makes and replaces for ${names.project}; bind a Worker of your own`,
-      );
+      problems.push(ownWorkerProblem(name, worker, names));
     } else if (binding.type === 'durable-object' && worker === names.edge) {
       problems.push(
         `deploy.bindings.${name} names a Durable Object of ${worker}, which defines none of the application's`,
@@ -299,6 +302,25 @@ export function bindingProblems(input: {
     }
   }
   return problems;
+}
+
+/**
+ * A binding to one of the two Workers the project's workflows run on, by the Workers of the account
+ * that are the project's: a project has them from its first build that uses workflows on, and until
+ * then a Worker of either name is the account's to bind.
+ */
+export function ownWorldProblems(
+  bindings: readonly ExistingBinding[],
+  names: ProjectNames,
+  projectWorkers: readonly string[],
+): string[] {
+  const world = new Set([names.workflow, names.workflowDispatch]);
+  return bindings.flatMap((binding) => {
+    const worker = workerOf(binding);
+    return worker !== undefined && world.has(worker) && projectWorkers.includes(worker)
+      ? [ownWorkerProblem(binding.name, worker, names)]
+      : [];
+  });
 }
 
 /**

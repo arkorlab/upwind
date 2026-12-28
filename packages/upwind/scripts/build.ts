@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   const shipped = await writeShipped(path.join(OUT_DIR, 'shipped'));
   const preview = Object.keys(shipped.preview ?? {}).join(', ');
   console.log(
-    `dist/shipped: ${Object.keys(shipped.workers).join(', ')}, the cache host, and a preview's ${preview}`,
+    `dist/shipped: ${Object.keys(shipped.workers).join(', ')}, the cache host, the workflow World's client, and a preview's ${preview}`,
   );
   // The Skill of the release it ships with, readable without a network, and where `npx skills sync`
   // looks for the Skills of a project's dependencies.

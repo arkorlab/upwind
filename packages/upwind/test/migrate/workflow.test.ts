@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ownVersion } from '../../src/manifest.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
-import { lineDiff } from '../../src/migrate/edits.ts';
 import * as files from '../../src/migrate/files.ts';
+import { lineDiff } from '../../src/migrate/line-diff.ts';
 import * as output from '../../src/output.ts';
 import { PLAIN, written } from './fixtures.ts';
 

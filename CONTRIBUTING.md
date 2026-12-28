@@ -45,6 +45,8 @@ upwind/
 │   │              #   its scope, the gateways in front of it, and the client a Function reaches it with
 │   ├── edge/      # @stayingupwind/edge — the edge in front of a deployment: shell-first documents,
 │   │              #   the build's files and images, prefetch segments, middleware, the cache's reads
+│   ├── workflow/  # @stayingupwind/workflow — the World a self-hosted project runs the Workflow SDK
+│   │              #   on: its runs, their queue and their streams, in Durable Objects
 │   ├── local/     # @stayingupwind/local — a build served on one machine as it is served deployed:
 │   │              #   the edge, the runtime cache and the build's Functions under Miniflare
 │   ├── upwind/    # upwind — the CLI; `upwind dev` runs a Next.js dev server behind its own door
@@ -129,6 +131,7 @@ pnpm check:deploy-tests    # the deploy-mode hooks, against a host that is not o
 pnpm check:durable-objects # native namespaces, SQLite storage and source isolation, without a build
 pnpm check:cloudflare-workflows
                            # native steps, events and storage, without credentials or a build
+pnpm check:workflow-world  # the Workflow SDK's own suite, on the World a deployment keeps its runs in
 pnpm check:ai              # the inference contract and local AI isolation, without a remote call
 pnpm check:agent-rules     # the agent rules `create-upwind` writes are still Next.js's own
 pnpm check:vocabulary      # the packages that serve and deploy a deployment name no host's own parts

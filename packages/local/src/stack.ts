@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { STANDALONE_NAMING } from '@stayingupwind/cache/standalone/naming';
 import {
@@ -44,8 +43,11 @@ import {
 } from '@stayingupwind/host/delivery';
 import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 import { kvPolicyKey } from '@stayingupwind/host/storage';
+import {
+  WORKFLOW_NAMESPACE_CLASSES,
+  WORKFLOW_PROJECT_BINDING,
+} from '@stayingupwind/workflow/protocol';
 
-import { assertHostOnly, bundleWorker, type BundleWorkerOptions } from './bundle.ts';
 import { deploymentFunctions, type FunctionStores } from './functions.ts';
 import { gateServices, type LocalGate } from './gates.ts';
 import {
@@ -56,15 +58,18 @@ import {
 } from './miniflare.ts';
 import { type Loopback, loopbackFor } from './ports.ts';
 import { LOCAL_PORT_BINDING, requestedRuntimePort, runtimePortBinding } from './runtime-port.ts';
+import { bundleStackScripts, type StackScripts } from './stack-scripts.ts';
 import { agentTarget } from './target.ts';
 import { BACKSTAGE_ENTRYPOINT } from './workers/protocol.ts';
+import { WORLD_OBJECTS, WORLD_WORKERS, worldWorkers } from './workflow-world.ts';
 
 /**
  * A build served on this machine as it is served deployed: the standalone edge in front, the
- * runtime cache's authority and read gateway, the prefetch Worker, and the build's Functions bound
- * as a deploy binds them — all under one Miniflare, over stores the stack alone holds, gone when it
- * is disposed. The build is deployed to it by the same assembly whatever deploys it uses
- * (`deployBundle`), so the manifest the edge serves by is the one a deployment of it would have.
+ * runtime cache's authority and read gateway, the prefetch Worker, the Workflow SDK's World where the
+ * build uses the SDK (`workflow-world.ts`), and the build's Functions bound as a deploy binds them —
+ * all under one Miniflare, over stores the stack alone holds, gone when it is disposed. The build is
+ * deployed to it by the same assembly whatever deploys it uses (`deployBundle`), so the manifest the
+ * edge serves by is the one a deployment of it would have.
  */
 
 /** The Workers of a stack, by the name each runs as. */
@@ -247,63 +252,6 @@ export interface LocalStack extends ServedStack {
    * what is asked there is resolved against it (`new URL('trace/<id>', backstage)`).
    */
   readonly backstage: URL;
-}
-
-function local(file: string): string {
-  return fileURLToPath(new URL(file, import.meta.url));
-}
-
-function resolved(specifier: string): string {
-  return fileURLToPath(import.meta.resolve(specifier));
-}
-
-/** A Worker's script, refused if it bundles anything but upwind's own and its dependencies. */
-async function scriptOf(entry: string, options?: BundleWorkerOptions): Promise<string> {
-  const worker = await bundleWorker(entry, options);
-  assertHostOnly(worker);
-  return worker.script;
-}
-
-/**
- * How the cache's three Workers are bundled: as whatever deploys uploads them, minified with their
- * names kept (`bundleWorker`), so that a stack runs the bytes a deployment runs rather than the
- * same sources bundled another way.
- */
-const AS_DEPLOYED: BundleWorkerOptions = { minify: true };
-
-/**
- * The stack's own Workers, each one ES module: what runs beside the build's Functions. All six or
- * none, since each is found where upwind's sources are, and a command run from anywhere else has
- * none of them to bundle.
- */
-export interface StackScripts {
-  readonly edge: string;
-  readonly cache: string;
-  readonly cacheRead: string;
-  readonly prefetch: string;
-  readonly agent: string;
-  readonly outbound: string;
-}
-
-/**
- * The stack's own Workers, bundled from upwind's sources as `startStack` bundles them when it is
- * given none — for a command that ships them bundled, to run once where it is built.
- *
- * The cache's three are the ones a deployment runs, and are bundled as it runs them
- * (`AS_DEPLOYED`). The edge, the agent and the router are a stack's alone: uploaded nowhere, so
- * nothing is gained by their being smaller, and left as they were written for whoever reads a
- * failure of one on the machine it ran on.
- */
-export async function bundleStackScripts(): Promise<StackScripts> {
-  const [edge, cache, cacheRead, prefetch, agent, outbound] = await Promise.all([
-    scriptOf(local('workers/edge.ts')),
-    scriptOf(resolved('@stayingupwind/cache/standalone/worker'), AS_DEPLOYED),
-    scriptOf(resolved('@stayingupwind/cache/standalone/read-worker'), AS_DEPLOYED),
-    scriptOf(resolved('@stayingupwind/cache/prefetch-worker'), AS_DEPLOYED),
-    scriptOf(local('workers/agent.ts')),
-    scriptOf(local('workers/outbound.ts')),
-  ]);
-  return { edge, cache, cacheRead, prefetch, agent, outbound };
 }
 
 function scriptWorker(name: string, script: string): LocalWorker {
@@ -503,7 +451,7 @@ export async function startStack(options: StackOptions): Promise<ServedStack | L
   const agentToken = freshToken();
   const backstageToken = options.backstage === true ? freshToken() : undefined;
   const token = await signCacheToken(cacheTokenKey, deploymentId, STANDALONE_NAMING);
-  const { edge, cache, cacheRead, prefetch, agent, outbound } =
+  const { edge, cache, cacheRead, prefetch, workflow, workflowDispatch, agent, outbound } =
     options.scripts ?? (await bundleStackScripts());
   const bound = functionBindings({
     deploymentId,
@@ -525,6 +473,9 @@ export async function startStack(options: StackOptions): Promise<ServedStack | L
   // gateways' URLs beside their bindings would give the runtime a second way to the cache, and a
   // receiver of storage changes the stack binds none of would be a string the runtime calls.
   const reserved = new Set(HOST_NAMES);
+  if (bundle.functions.workflow !== undefined) {
+    for (const name of Object.keys(WORKFLOW_NAMESPACE_CLASSES)) reserved.add(name);
+  }
   for (const { name } of bound.text) {
     reserved.add(name);
   }
@@ -614,8 +565,27 @@ export async function startStack(options: StackOptions): Promise<ServedStack | L
         kvNamespaces: { EDGE_STATE: STORES.edgeState },
         r2Buckets: { ARTIFACTS: STORES.artifacts },
         services: { CACHE_CONTROL: { name: WORKERS.cache, entrypoint: 'CacheControl' } },
+        ...(functions.workflow !== undefined && {
+          durableObjects: Object.fromEntries(
+            Object.entries(WORLD_OBJECTS).filter(([name]) => name === WORKFLOW_PROJECT_BINDING),
+          ),
+        }),
         socket: {},
       },
+      ...(functions.workflow === undefined
+        ? []
+        : worldWorkers(
+            {
+              world: scriptWorker(WORLD_WORKERS.world, workflow),
+              dispatcher: scriptWorker(WORLD_WORKERS.dispatcher, workflowDispatch),
+            },
+            {
+              project: PROJECT_ID,
+              deploymentId,
+              workflow: functions.workflow,
+              origin: `http://${HOSTNAME}:${String(socket.port)}/`,
+            },
+          )),
       // What each Function fetches itself, the site's own pages among it, through the router.
       ...functions.workers.map((worker) => ({ ...worker, outbound: WORKERS.outbound })),
       ...(functions.backgroundWorkers ?? []).map((worker) => {
@@ -679,6 +649,10 @@ export async function startStack(options: StackOptions): Promise<ServedStack | L
       throw new Error(
         `the cache signed ${deploymentId}'s token otherwise than its Functions were given it`,
       );
+    }
+    // Before a visitor can ask for the site: its first request may start a run.
+    if (functions.workflow !== undefined) {
+      await target.openToRuns(deploymentId);
     }
     await target.edgeState.put(POINTER_KEY, JSON.stringify(pointer));
     const served = await running.url(WORKERS.edge);

@@ -541,6 +541,7 @@ async function agentInput(
     retires: [],
     existing: new Set(),
     withCache: false,
+    withWorld: false,
     ...live.io,
   };
 }

@@ -528,6 +528,27 @@ describe('the server files an earlier build compiled', () => {
     });
   });
 
+  it('rechecks the Workflow SDK’s shared node:vm import when another chunk starts using it', async () => {
+    const sdk = {
+      'vm.js': 'module.exports=[81543,(a,b,c)=>{b.exports=a.x("node:vm",()=>require("node:vm"))}];',
+      'registry.js':
+        'module.exports=[29868,a=>{"use strict";var b=a.i(81543);a.s(["r",0,n=>new b.Script("globalThis.__private_workflows?.get("+n+")")])}];',
+    };
+    const application = {
+      ...sdk,
+      'templates.js':
+        'module.exports=[555,(a,b,c)=>{let d=a.r(81543);b.exports=e=>new d.Script(e).runInThisContext()}];',
+    };
+    const first = await build(sdk);
+    const changed = await build(application);
+    const cold = await buildFromNothing(application);
+
+    expect(first.record.stubs).toContain('node:vm');
+    expect(changed.record.externals).toContain('node:vm');
+    expect(changed.compiled).toContain('vm.js');
+    expect(functionOf(changed)).toStrictEqual(functionOf(cold));
+  });
+
   it('rechecks bundled package loaders whose targets can appear between builds', async () => {
     const chunks = {
       'loads.js': `const m = { get url() { return a.F("node_modules/counter/index.js") } };

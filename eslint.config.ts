@@ -72,6 +72,10 @@ const RUNTIME_NEUTRAL_FILES = [
   'packages/local/src/workers/**/*.ts',
   // The Workers `upwind deploy` puts on an account; the command around them runs under Node.
   'packages/upwind/src/deploy/workers/**/*.ts',
+  // A Worker's, and a Function's: the World's objects, and the client a Function reaches them with.
+  // What the client keeps for as long as one delivery takes it keeps in the one built-in for that,
+  // which a Function has, and says so.
+  'packages/workflow/**/*.ts',
   'packages/sdk/src/**/*.ts',
 ];
 /** The suites, and what they share, wherever a package or a tool keeps them. */
@@ -582,7 +586,7 @@ export default defineConfig([
   // as by the specifiers above, as they are wherever they are developed beside a host.
   {
     files: [
-      'packages/{cache,deploy,edge,host}/**/*.ts',
+      'packages/{cache,deploy,edge,host,workflow}/**/*.ts',
       'packages/local/src/workers/**/*.ts',
       'packages/upwind/src/deploy/workers/**/*.ts',
     ],
@@ -627,13 +631,17 @@ export default defineConfig([
       'packages/edge/src/{blob,standalone}/worker.ts',
       'packages/local/src/workers/{agent,edge,outbound}.ts',
       'packages/upwind/src/deploy/workers/{agent,edge}.ts',
+      'packages/workflow/src/{dispatcher,worker}.ts',
     ],
     rules: { 'import-x/no-default-export': 'off' },
   },
 
   // A Worker's logger writes each line to the console, which is where a Worker's logs are read.
   {
-    files: ['packages/cache/src/logger.ts', 'packages/edge/src/{blob,observability}/logger.ts'],
+    files: [
+      'packages/{cache,workflow}/src/logger.ts',
+      'packages/edge/src/{blob,observability}/logger.ts',
+    ],
     rules: { 'no-console': 'off' },
   },
 

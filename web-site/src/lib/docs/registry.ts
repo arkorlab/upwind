@@ -162,6 +162,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/storage/ai.md'),
     ja: async () => import('@/content/docs/ja/storage/ai.md'),
   },
+  'storage/workflow-sdk': {
+    en: async () => import('@/content/docs/storage/workflow-sdk.md'),
+    ja: async () => import('@/content/docs/ja/storage/workflow-sdk.md'),
+  },
   'storage/workflows': {
     en: async () => import('@/content/docs/storage/workflows.md'),
     ja: async () => import('@/content/docs/ja/storage/workflows.md'),

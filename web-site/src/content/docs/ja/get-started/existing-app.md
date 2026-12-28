@@ -8,6 +8,52 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 
 **クライアント案件での利用を検討中ですか？** [クライアント案件で Upwind を評価する](/docs/get-started/client-projects)に、エージェントに渡す読み取り専用の依頼文と、発注元に見せる 1 ページのメモがあります。
 
+## 変わる行のすべて
+
+小さなアプリで `upwind migrate` が変更したのは、次の行だけです。**やめるときは、同じ行を元に戻します。**
+
+```diff title="package.json"
+   "scripts": {
+-    "dev": "next dev",
+-    "build": "next build",
++    "dev": "upwind dev",
++    "build": "upwind build",
+     "start": "next start"
+   },
+   "devDependencies": {
+-    "typescript": "^5.9.0"
++    "typescript": "^5.9.0",
++    "upwind": "0.9.0",
++    "@stayingupwind/adapter": "0.9.0"
+   }
+```
+
+```diff title="next.config.ts"
++import { createRequire } from 'node:module';
+ import type { NextConfig } from 'next';
+
+ const nextConfig: NextConfig = {
++  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+   reactStrictMode: true,
+ };
+```
+
+```diff title=".gitignore"
++# the deployment bundle a build writes
++/.arkor/
++# this machine's own copy of the project's storage
++/.upwind/
+```
+
+|                                                                              | 導入するとき                                                                | やめるとき                                                               |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| ページ、ルート、コンポーネント                                               | 変更なし                                                                    | 変更なし                                                                 |
+| 上の行                                                                       | [コマンド 1 つ](#let-upwind-migrate-do-it)か、[手作業](#add-upwind)で加える | [同じ差分を逆に当てる](#remove-upwind)                                   |
+| ビルド                                                                       | アプリ自身の `next build` が、バンドルも書き出す                            | アプリ自身の `next build`                                                |
+| Vercel にデプロイしている場合                                                | [同じコミットをこれまでどおりビルドする](#deploy-on-vercel-too)             | 戻すものはない                                                           |
+| [ワークフロー](/docs/storage/workflow-sdk) :badge[次のリリース]{tone="next"} | コードの変更なし                                                            | コードの変更なし                                                         |
+| データ                                                                       | 自分のアカウントかサーバーに置く                                            | [自分で削除](/docs/deploy/deployments#destroy-a-project)しないかぎり残る |
+
 ## 始める前に
 
 次の条件を満たさないと、この後の手順で失敗することがあります。先に確認しておきましょう。
@@ -69,7 +115,7 @@ npx upwind@latest migrate --dry-run
 変更するのは次のものだけで、それ以外はコメントや書式も含めてそのまま残します。
 
 - `package.json` では、`upwind` と `@stayingupwind/adapter` を CLI と同じバージョンで厳密に指定して追加し、`dev` と `build` スクリプトの `next dev` と `next build` を置き換えます。`upwind` が受け付けないフラグ、ラッパー（`dotenv -- next dev`）、2 つ目のコマンドを含むスクリプトは変更せず、必要な手順を示します。
-- `next.config.*` では、[`next.config` の設定](#configure-nextconfig)にある `adapterPath` の行を追加します。対象は、設定がファイルの最上位にある 1 つのオブジェクトとして見つかる場合です。`export default { … }`、`module.exports = { … }`、または 1 つのオブジェクトとして宣言してエクスポートした `const` が該当します。ラップされた設定、計算で作られた設定、別のオブジェクトを展開している設定（展開元の `adapterPath` が優先されます）は変更せず、追加すべき行を示します。`{` と同じ行に設定を書いているオブジェクトも同様です。`vercel.json` や `.vercel/` がある場合は、Vercel が従来どおりにビルドできるよう、この行を追加しません。追加する場合も、[Vercel にもデプロイする](#deploy-on-vercel-too)と同じく、`VERCEL` が未設定のときだけアダプターを指定する形にします。Vercel の設定をすべてダッシュボードで行っているプロジェクトには、どちらのファイルもないためです。
+- `next.config.*` では、[`next.config` の設定](#configure-nextconfig)にある `adapterPath` の行を追加します。対象は、設定がファイルの最上位にある 1 つのオブジェクトとして見つかる場合です。`export default { … }`、`module.exports = { … }`、または 1 つのオブジェクトとして宣言してエクスポートした `const` が該当します。ラップされた設定、計算で作られた設定、別のオブジェクトを展開している設定（展開元の `adapterPath` が優先されます）は変更せず、追加すべき行を示します。`{` と同じ行に設定を書いているオブジェクトも同様です。:badge[次のリリース]{tone="next"} Workflow SDK の `withWorkflow(…)` がラップする設定には、その中に行を追加します。`vercel.json` や `.vercel/` がある場合は、Vercel が従来どおりにビルドできるよう、この行を追加しません。追加する場合も、[Vercel にもデプロイする](#deploy-on-vercel-too)と同じく、`VERCEL` が未設定のときだけアダプターを指定する形にします。Vercel の設定をすべてダッシュボードで行っているプロジェクトには、どちらのファイルもないためです。
 - `.gitignore` には `/.arkor/` と `/.upwind/` を追加します。
 
 Next.js や Node.js は更新しません。Upwind が対応しないバージョンであればその旨を示し、何も変更しません。独自の Next.js を持たないワークスペースのルートで実行すると、実行すべきアプリを示します。アプリはフォルダー名に関係なく 4 階層下まで探し、ワークスペースではないフォルダーの下にあるアプリも見つけます。インストール前は、Next.js のバージョンをロックファイル（npm、pnpm、Yarn、Bun）から読み取り、`catalog:` はロックファイルまたはカタログから解決します。ロックファイルがない状態の `latest` のように判断できないバージョンは、対応しているとは見なしません。先にインストールするよう示して停止します。確認を求めている間に変更されたファイルには書き込みません。0.10.0 以前では、途中で失敗しても書き込み済みの変更は残ります。表示されたファイルを確認し、もう一度実行してください。変更後のプロジェクトでもう一度実行しても、何も変更しません。

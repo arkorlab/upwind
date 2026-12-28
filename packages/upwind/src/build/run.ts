@@ -11,12 +11,13 @@ import {
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
 } from '@stayingupwind/core/paas';
 import { note } from '@stayingupwind/telemetry';
 
 import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
-import { shippedCacheHost } from '../deploy/shipped.ts';
+import { shippedCacheHost, shippedWorkflowWorld } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
 import { finishJson, jsonOutput, setJson, toJson } from '../output.ts';
@@ -205,6 +206,10 @@ export async function runBuild(options: BuildOptions): Promise<never> {
  * deploy` — it reads and writes that cache; where none is, it does nothing (`createCacheHost`
  * answers no cache), so the bundle a host without a cache serves is what it was.
  *
+ * And beside it the World the Workflow SDK runs on in those same two, for the adapter to register in a
+ * project that uses the SDK; it writes nothing of it in any other. A host that names a World of its
+ * own keeps it.
+ *
  * Nothing where the adapter is not the project's own — one `NEXT_ADAPTER_PATH` names reads no
  * environment and names its own host — nor where a host is named already, by the environment or by
  * the run itself (`upwind deploy`'s build, `run.extraEnv`). Nor, said, where the adapter is of
@@ -235,10 +240,12 @@ export async function cacheHostEnv(
     return {};
   }
   const host = await cacheHostModuleFor(await shippedCacheHost(), projectDir, adapter);
+  const world = (run.env ?? process.env)[UPWIND_WORKFLOW_WORLD_MODULE_ENV] ?? '';
   return {
     [UPWIND_CACHE_HOST_MODULE_ENV]: host,
     // A config-only native selection may remove this auto-host before workers inherit it.
     UPWIND_BUILD_CACHE_HOST_MODULE: host,
+    [UPWIND_WORKFLOW_WORLD_MODULE_ENV]: world === '' ? await shippedWorkflowWorld() : world,
   };
 }
 

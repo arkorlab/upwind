@@ -63,6 +63,20 @@ describe("a deployment's secrets", () => {
     ).rejects.toThrow(/binds for itself/u);
   });
 
+  it('keeps workflow namespace names until the build shows whether they are needed', async () => {
+    const secrets = await readSecrets({
+      files: [file('UPWIND_WORKFLOW_RUN=scheduled\n')],
+      names: ['UPWIND_WORKFLOW_PROJECT'],
+      env: { UPWIND_WORKFLOW_PROJECT: 'shop' },
+      reserved: NONE,
+    });
+
+    expect(Object.fromEntries(secrets)).toStrictEqual({
+      UPWIND_WORKFLOW_RUN: 'scheduled',
+      UPWIND_WORKFLOW_PROJECT: 'shop',
+    });
+  });
+
   it('refuse a value over what a Worker holds, and a declaration of __proto__', async () => {
     await expect(
       readSecrets({

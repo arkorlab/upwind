@@ -403,10 +403,15 @@ describe('uncertain writes keep project exclusion', () => {
       expect(fake.buckets.has(BUCKET)).toBe(true);
     });
 
-    it('is made again for a seed of the cache', async () => {
+    it.each([
+      ['a seed of the cache', AGENT_PATHS.seedScope],
+      ['the World told that runs may start on a deployment', AGENT_PATHS.registerDeployment],
+      ['the World told which deployment is live', AGENT_PATHS.makeDeploymentLive],
+      ['the World told that no more runs may start on one', AGENT_PATHS.retireDeployment],
+    ])('is made again for %s', async (_, route) => {
       const { fake, send, attempts } = answered([failed, taken]);
 
-      await underLock(send, (agent) => agent.call('POST', AGENT_PATHS.seedScope, { body: '{}' }));
+      await underLock(send, (agent) => agent.call('POST', route, { body: '{}' }));
 
       expect(attempts()).toBe(2);
       expect(fake.buckets.has(BUCKET)).toBe(false);

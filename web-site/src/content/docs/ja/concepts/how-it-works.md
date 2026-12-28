@@ -71,7 +71,7 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 - **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/external-databases)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。:badge[次のリリース]{tone="next"} `@neondatabase/serverless`、`ioredis`、`mariadb`、`mysql2`、`nodemailer`、`redis`、`@redis/client`、`sequelize`、`undici` も追加し、[これらのクライアント](/docs/storage/external-databases#what-works)もリクエストごとに動作するようにします。`bluebird`、`es6-promise`、`rsvp` も追加し、これらの Promise のコールバックが、処理中のリクエストの中で実行されるようにします。[SSH 接続](/docs/develop/runtimes#ssh-connections-with-ssh2)のために、`ssh2` も追加します。
 - **ソースマップ。** ホストが要求した場合、`productionBrowserSourceMaps` と `experimental.serverSourceMaps` を有効にします。デプロイ時にソースが公開されないよう、後で `.map` ファイルをすべて静的ファイルから除外します。
 - **クライアントの計測コード。** ホストが渡した場合、ビルド成果物に書き込み、Next.js の `instrumentationClientInject` で指定します（Next.js 16.3 以降）。
-- **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。
+- **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。:badge[次のリリース]{tone="next"} `upwind build` は、代わりに [Upwind の World](/docs/storage/workflow-sdk) を使います。
 
 また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルは配信されるためです。
 

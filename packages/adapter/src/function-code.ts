@@ -210,6 +210,8 @@ async function writeAppBundle(
   const maps = carriesMaps(input.sourceMaps);
   const otelModules = tracerApiModulesOnce(patch.chunks);
   const pageRuntime: PageRuntimeRequire[] = [];
+  const entries = input.entries.map(({ filePath }) => filePath);
+  const serverFiles = apartFrom(patch, entries);
   /** The options of a bundle of this code, with what its plugins report kept to itself. */
   const compiling = () => {
     const byFile: ReportedByFile = { inspected: new Set(), linked: [], read: [], unresolved: [] };
@@ -232,6 +234,9 @@ async function writeAppBundle(
       wasm: input.wasm,
       ...(maps && { sourceMaps: true, keptMaps: input.keptMaps }),
       ...(input.kind === 'workflow' && { workflowFunction: true }),
+      // With webpack, the project's own hook is a file with code in it as well.
+      serverFiles:
+        patch.instrumentation === undefined ? serverFiles : [...serverFiles, patch.instrumentation],
       ...(input.previewData === false && { previewData: false }),
       ...(reactOnly && { pageRuntime }),
     };
@@ -252,7 +257,6 @@ async function writeAppBundle(
     comments: { legal: false },
     ...sourcemapOutput(maps),
   } as const satisfies OutputOptions;
-  const entries = input.entries.map(({ filePath }) => filePath);
   // Where a map's sources are is written from where the map is.
   const mapped = maps && path.relative(path.dirname(outFile), patch.distDir);
   const kept = new KeptFiles(buildCache(patch.distDir, COMPILED_FILES), {
@@ -269,7 +273,7 @@ async function writeAppBundle(
   });
   const runtimes = tracedRuntimes(input.entryTraces ?? []);
   const files = await FilesApart.of(
-    input.kind === 'middleware' ? [] : [...apartFrom(patch, entries), ...runtimes],
+    input.kind === 'middleware' ? [] : [...serverFiles, ...runtimes],
     patch.distDir,
     {
       input: bundleOptions,

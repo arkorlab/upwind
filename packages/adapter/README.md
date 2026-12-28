@@ -1560,16 +1560,25 @@ The webhook route the SDK generates stays an application route.
   SDK start out with their modules, as its `setPrecompiledQuickJSModules()` would leave it. A build
   that finds no engine for the workflow Function fails, saying so: no workflow would run there. In
   that Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a
-  module that throws if it ever is; the application's and the middleware's Functions still refuse it
-  at build time.
+  module that throws if it ever is. So it does in the application's and the middleware's Functions
+  where the SDK alone imports it, which is what an application that calls `getWorld()`, from
+  `workflow/runtime`, has it do (`workflow-vm.ts`). Any other import of it there still fails the
+  build.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
-  both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
-  Function. An alias the project set itself is left as it is.
+  both to modules that refuse (`turbopack.resolveAlias`, and `resolve.alias` where the build is
+  Webpack's), which keeps about a megabyte out of every Function. An alias the project set itself is
+  left as it is.
+- **`ws` goes on without its accelerators.** Under Webpack `withWorkflow` leaves `bufferutil` and
+  `utf-8-validate` to be required as the code runs. `ws` requires each in a `try` and does without
+  it, so where neither is installed a Function may miss both.
 - **The World is the host's.** `createAdapter({ workflowWorldModule })` names a module exporting
   `createWorld()`, which the adapter registers from the instrumentation hook, before any route
   runs, where the SDK looks for its World. A build without one warns: every run would fail where it
-  starts, unless the project's own hook calls `setWorld()`.
+  starts, unless the project's own hook calls `setWorld()`. The default export takes the module from
+  `UPWIND_WORKFLOW_WORLD_MODULE`, where `upwind build` and `upwind deploy` name theirs
+  (`packages/workflow`). With that one, a project whose `WORKFLOW_TARGET_WORLD` names a World of its
+  own is refused: it would be passed over with nothing said, and the runs it holds would never go on.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 

@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "check:cloudflare-workflows": "node packages/upwind/scripts/check-cloudflare-workflows.ts",
     "check:durable-objects": "node packages/upwind/scripts/check-durable-objects.ts",
+    "check:workflow-world": "node packages/upwind/scripts/check-workflow-world.ts",
     "check:agent-rules": "node packages/create-upwind/scripts/check-agent-rules.ts",
     "check:vocabulary": "node tools/vocabulary/src/main.ts",
     "check:patches": "node packages/adapter/scripts/check-patches.ts",

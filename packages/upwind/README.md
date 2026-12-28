@@ -416,6 +416,9 @@ nothing, so a change is seen once the project is built again, and it deploys not
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
+- **The Workflow SDK's runs go on as they do deployed**, on the World a deployment keeps them in
+  (`packages/workflow`), here under Miniflare: steps, sleeps, retries, hooks and streams. They last
+  until the preview stops.
 - **Native Cloudflare Workflows run from the build's artifacts**, with their own execution Workers
   and the project's declared KV, R2 and D1 stores. Instance operations use the SDK; state lasts until
   the preview stops. Builds without these Workflows keep the existing delivery stack.
@@ -525,8 +528,9 @@ proposal and remain untouched.
   `--dry-run` needs neither: without one it says the account was not read, and with one it reads
   the account, and changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
-  the five Workers every deployment shares, what this deploy creates, the deployments kept to roll
-  back to, and the most the project holds at a switch — estimates where the account was not read.
+  the five Workers every deployment shares (seven where the application uses the Workflow SDK), what
+  this deploy creates, the deployments kept to roll back to, and the most the project holds at a
+  switch — estimates where the account was not read.
 - **The result leads with the URL, the time it took and each check**, then what the cleanup did,
   and tells apart a new deployment live, one live already, one not switched to, and one switched to
   and not confirmed (exit `3`). `deploy.checks` takes `{ path, expect: [200] }` beside a path, for a
@@ -558,14 +562,15 @@ export default {
 
 For a project named `shop`, the account holds:
 
-|                                                     | What it is                                                                                                                                                                                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `shop-edge`                                         | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`. |
-| `shop-<deployment>-app`, `-app-2`…, `-mw`           | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                       |
-| `shop-cache`, `shop-cache-read`, `shop-prefetch`    | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                |
-| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes. |
-| `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
-| `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
+|                                                                   | What it is                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shop-edge`                                                       | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`.                          |
+| `shop-<deployment>-app`, `-app-2`…, `-mw`                         | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                                                |
+| `shop-cache`, `shop-cache-read`, `shop-prefetch`                  | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                                         |
+| `shop-agent`                                                      | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes.                          |
+| `shop-workflow`, `shop-workflow-dispatch`, `shop-<deployment>-wf` | For an application that uses the Workflow SDK alone. The World its runs are kept in, in Durable Objects, across deployments; what hands their messages to the deployment each began on; and each deployment's workflow Function. Reached by service bindings alone. |
+| `upwind:shop:edge-state`, `upwind:shop:cache-state`               | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                                              |
+| `shop-artifacts`                                                  | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                                              |
 
 A Worker is the project's only where a deploy uploaded one of its versions, each of which it tags.
 One under a name above that no deploy did, as a Worker of your own may be once a destroy has freed
@@ -590,6 +595,7 @@ nothing, so a new secret's value reaches the Functions with a new build.
 Once a deployment is live, a deploy keeps it, every deployment the edge's traffic is with, and the
 newest `deploy.keep` others (`--keep`, for one run) whose version of the edge can still be given
 the traffic again; the rest lose their Functions, and their scope of the runtime cache. One whose
+workflow runs have not all ended keeps the Function they run on until they have. One whose
 version of the edge this version of upwind cannot read, as a newer one may make it, is left as it
 is, and said. Cloudflare keeps the newest hundred versions of the edge for a deployment to choose
 among, so nothing older can be gone back to, whatever is kept. Every deployment's files stay in the
@@ -599,7 +605,8 @@ The token needs, on the account: **Workers Scripts: Edit**, **Workers KV Storage
 R2 Storage: Edit**, and **D1: Edit** where `deploy.storage` names a database. A custom domain is
 attached to `shop-edge` by hand, in Cloudflare, and named in `deploy.hostnames`.
 
-`upwind destroy --yes` deletes everything a deploy made for the project, its edge first. The storage
+`upwind destroy --yes` deletes everything a deploy made for the project, its edge first, and every
+run of its workflows with it, finished or not. The storage
 `deploy.storage` names holds the application's data, and is deleted only with `--include-storage`.
 
 ### Cron jobs
@@ -638,11 +645,12 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 - **`upwind deployments`** lists the project's deployments, the one deployed most recently first: the
   live one, one held at none of the traffic while a run checks it, those kept — their edge version
-  and Functions still there, so a rollback tries them — those whose Functions are gone, those
-  deployed before the runtime cache's key was reset (`key reset`), and those a newer version of
-  upwind made that this one cannot read (`unreadable`). It reads the Workers API alone and changes
-  nothing on the account, so a deployment it lists as kept may still be refused by a rollback, for a
-  bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
+  and Functions still there, so a rollback tries them — those whose Functions are gone, or gone but
+  for the one that finishes their workflow runs (`runs left`), those deployed before the runtime
+  cache's key was reset (`key reset`), and those a newer version of upwind made that this one cannot
+  read (`unreadable`). It reads the Workers API alone and changes nothing on the account, so a
+  deployment it lists as kept may still be refused by a rollback, for a bundle the bucket no longer
+  keeps or a cache scope a stopped cleanup retired.
 - **`upwind rollback`** gives the edge's traffic back to an older deployment — one first deployed
   before the live one, the one live most recently among those first, or the one `--to` names. Run
   again, it goes further back: a deployment gone back to is no newer for it. One that cannot be
@@ -676,9 +684,10 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   A request that breaks off before Cloudflare has all of it is no such request: it was not made, so it
   is made again on a new connection, for at least two minutes, and never keeps the lock.
   What a deployment is staged with, its files, its Functions and its cache's seeds, leaves the same
-  made twice as once. So it is made again where its answer is lost, and where it is a `500`, which a
-  first deploy can meet while the Workers and stores it just made are not there yet. Once it is taken
-  the lock is released as usual; if it never is, the lock is kept.
+  made twice as once, and so does telling the World of the project's workflows of a deployment. So
+  each is made again where its answer is lost, and where it is a `500`, which a first deploy can meet
+  while the Workers and stores it just made are not there yet. Once it is taken the lock is released
+  as usual; if it never is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete

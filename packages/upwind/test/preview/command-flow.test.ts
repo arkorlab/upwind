@@ -23,6 +23,7 @@ import {
   functionOf,
   moduleOf,
   projectDir,
+  workflowsOf,
   writeBundle,
 } from '../deploy/bundle.ts';
 import { projectWith } from '../deploy/project.ts';
@@ -404,6 +405,23 @@ describe('a preview around its stack', () => {
     // Nothing is missing here that a deployment has, so what fails is the build's own.
     expect(out).toContain('error: upwind: /api/orders: answered 500 to OPTIONS: TypeError');
     expect(out.join('\n')).not.toContain('are bound only once deployed');
+  });
+
+  it('reserves a workflow namespace name only when the preview needs it', async () => {
+    const dir = await project({ file: undefined });
+    const envFile = path.join(dir, 'preview.env');
+    writeFileSync(envFile, 'UPWIND_WORKFLOW_RUN=scheduled\n');
+    const options = checking(dir, [envFile]);
+
+    await expect(runPreview(options)).resolves.toBe(0);
+    expect(local.started[0]?.env).toMatchObject({ UPWIND_WORKFLOW_RUN: 'scheduled' });
+
+    const app = deployableFunction(dir);
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    writeBundle(dir, bundleOf(app, { functions: { app, workflow: workflowFunction }, workflow }));
+
+    await expect(runPreview(options)).rejects.toThrow(/UPWIND_WORKFLOW_RUN/u);
+    expect(local.started).toHaveLength(1);
   });
 
   it('refuses a secret under the name of a store the account holds', async () => {

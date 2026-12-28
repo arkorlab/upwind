@@ -49,11 +49,10 @@ export interface AppBundleContext {
   readonly sourceMaps?: boolean | undefined;
   /** Where to find a chunk's map that a hook took away (`kept-maps.ts`). */
   readonly keptMaps?: KeptMaps | undefined;
-  /**
-   * Whether this is the workflow Function: the one Function the Workflow SDK's engine is in, and the
-   * one whose `node:vm` import is stubbed (`workflow.ts`).
-   */
+  /** Whether this is the workflow Function, which the Workflow SDK's flow route is in (`workflow.ts`). */
   readonly workflowFunction?: boolean | undefined;
+  /** The files of the build that hold this Function's code (`StubOptions.serverFiles`). */
+  readonly serverFiles?: readonly string[] | undefined;
   /** Whether a request may carry preview data this build signed (`StubOptions.previewData`). */
   readonly previewData?: boolean | undefined;
   /**
@@ -155,6 +154,7 @@ export function appBundlePlugins(
       },
       {
         workflowFunction: context.workflowFunction === true,
+        serverFiles: context.serverFiles,
         previewData: context.previewData !== false,
       },
     ),

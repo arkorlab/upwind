@@ -184,6 +184,8 @@ jobs:
       # Native namespaces, SQLite storage, workflows and capability isolation, all local.
       - run: pnpm check:durable-objects
       - run: pnpm check:cloudflare-workflows
+      # The Workflow SDK's own suite, installed from npm, on the World a deployment keeps its runs in.
+      - run: pnpm check:workflow-world
       - run: pnpm check:ai
 
   # Preserve the existing check name and require success from every independent gate.
@@ -500,7 +502,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
 
-  # `upwind preview` as it is installed: the packages packed, a copy of the deploy fixture installed
+  # `upwind preview` as it is installed: the packages packed, a copy of each deploy fixture installed
   # from the packs and built with `upwind build`, and the command run from that copy — the stack's
   # Workers the ones it ships, not bundled from this repository's sources.
   preview:

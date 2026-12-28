@@ -12,7 +12,7 @@ import type { AccountScope, ScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import { type CronTable, holdCrons, rollbackCronSecret, rollbackCrons } from './crons.ts';
-import { narrowReach, report, siteOf } from './deploy-run.ts';
+import { narrowReach, originHostOf, report, siteOf } from './deploy-run.ts';
 import { uploadEdgeVersion } from './edge-version.ts';
 import {
   cacheKeyMadeAt,
@@ -28,10 +28,15 @@ import { bundleIn, carriedOver } from './kept-bundle.ts';
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
 import { publishPointer } from './pointer.ts';
 import { withProjectLock } from './project-lock.ts';
-import { refuseMissingGoProxy, refuseUnboundGates } from './rollback-bundles.ts';
+import {
+  refuseMissingGoProxy,
+  refuseMissingWorkflow,
+  refuseUnboundGates,
+} from './rollback-bundles.ts';
 import { shippedWorkers } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
 import { type RemoteTarget, storedTarget } from './target.ts';
+import { type WorkflowWorld, workflowWorld } from './workflow-world.ts';
 
 /**
  * `upwind rollback`: the edge's traffic given back to an older deployment.
@@ -53,6 +58,9 @@ import { type RemoteTarget, storedTarget } from './target.ts';
  * It is staged through the deploy agent, uploaded with a key of the rollback's own as a deploy
  * uploads it: a deploy of the project running at the same time loses the agent, and stops. One
  * deploy or rollback of a project runs at a time.
+ *
+ * A deployment with workflows is let start runs again first (`workflow-world.ts`), and the runs of
+ * the one rolled back from go on where they are: on its workflow Function, which a rollback leaves.
  *
  * Then the same check-then-switch a deploy makes (`activate.ts`): the version given a share of none
  * beside the live one, asked by name whether it answers as its deployment, each of the project's
@@ -102,6 +110,8 @@ interface Served {
   readonly manifestId: string;
   /** The deployment's cron jobs, which the edge fires once its version has the traffic. */
   readonly crons: CronTable;
+  /** The World of the project's workflows, told of the deployment once it is live. */
+  readonly world: WorkflowWorld;
 }
 
 function warn(text: string): void {
@@ -277,6 +287,7 @@ interface Restaging {
   readonly stores: ProjectStores;
   readonly site: { readonly hostnames: readonly string[] };
   readonly target: RemoteTarget;
+  readonly world: WorkflowWorld;
   readonly deploymentId: string;
   /** The live deployment's bundle, whose files stay served; nothing where none is carried over. */
   readonly previous: DeploymentBundle | undefined;
@@ -300,6 +311,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
   }
   refuseUnboundGates(kept.bundle);
   refuseMissingGoProxy(kept.bundle, names.project, account.projectWorkers);
+  refuseMissingWorkflow(kept.bundle, names, account.projectWorkers);
   const app = appRuntimeOf(names.project, kept.bundle);
   const staged = await stageDeployment(target, {
     bundle: kept.bundle,
@@ -307,7 +319,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     ...(previous !== undefined && { previous }),
     projectId: names.project,
     runId: createId('run'),
-    originHost: settings.hostnames[0] ?? `${names.edge}.${account.subdomain}.workers.dev`,
+    originHost: originHostOf(settings, names, account.subdomain),
     environment: 'production',
     owner: scope.accountId,
     app,
@@ -321,9 +333,11 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     now: input.io.now,
     sleep: input.io.sleep,
   });
+  // A deploy that set about taking the deployment down, and stopped, had the World close it to runs.
+  await input.world.open(kept.bundle, account.projectWorkers);
   const scripts = await shippedWorkers();
   const crons = rollbackCrons(kept.bundle.crons, input.cronSecret);
-  const edge = await uploadEdgeVersion({
+  const { versionId } = await uploadEdgeVersion({
     goRoutes:
       kept.bundle.middleware?.runtime === 'go' ||
       kept.bundle.entrypoints.some((entry) => entry.runtime === 'go'),
@@ -342,7 +356,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     sleep: input.io.sleep,
     now: input.io.now,
   });
-  return { versionId: edge.versionId, manifestId: staged.manifestId, crons: crons.crons };
+  return { versionId, manifestId: staged.manifestId, crons: crons.crons, world: input.world };
 }
 
 function messageOf(deploymentId: string): string {
@@ -505,6 +519,7 @@ export async function runRollback(
         const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
         if (switched) {
           await narrowReach(scope, names.edge, reach);
+          await served.world.tellLive(deploymentId);
         }
         const scheduled =
           !switched || (await holdCrons(scope, names.edge, served.crons, deploymentId));
@@ -516,11 +531,15 @@ export async function runRollback(
         console.error(`upwind: ${String(unusable)}`);
         return 1;
       }
+      const scripts = await shippedWorkers();
+      const existing = new Set(account.projectWorkers);
+      const originHost = originHostOf(settings, names, subdomain);
+      const shared = { scope, names, scripts, originHost, existing };
       const session = await openAgent({
         scope,
         names,
         stores,
-        script: (await shippedWorkers()).agent,
+        script: scripts.agent,
         subdomain,
         mode: 'deploy',
         // Those it may still try, the one it tries first the first of them; a rollback deletes none.
@@ -528,8 +547,9 @@ export async function runRollback(
           .slice(choice.found.next - 1)
           .map((candidate) => candidate.deploymentId),
         retires: [],
-        existing: new Set(account.projectWorkers),
+        existing,
         withCache: true,
+        withWorld: existing.has(names.workflow),
         fetch: lockedIo.fetch,
         sleep: lockedIo.sleep,
         now: lockedIo.now,
@@ -553,6 +573,7 @@ export async function runRollback(
             stores,
             site,
             target,
+            world: workflowWorld({ ...shared, agent: session.client }),
             previous,
             reach,
             io: lockedIo,

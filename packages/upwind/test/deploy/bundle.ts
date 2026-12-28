@@ -9,6 +9,7 @@ import type {
   WorkerFunctionSpec,
 } from '@stayingupwind/core/bundle';
 import { createId } from '@stayingupwind/core/util';
+import { WORKFLOW_RUN_BINDING } from '@stayingupwind/workflow/protocol';
 
 /**
  * A project directory with a build in it: `.arkor/bundle.json` and the blobs its Functions'
@@ -58,6 +59,20 @@ export function deployableFunction(dir: string): WorkerFunctionSpec {
   return functionOf([
     moduleOf(dir, 'index.mjs', 'esm', `${CACHE_HOST_SOURCE}\nexport default {};`),
   ]);
+}
+
+/** What a build that uses the Workflow SDK has beside its app: a workflow Function, and its route. */
+export function workflowsOf(dir: string): {
+  readonly function: WorkerFunctionSpec;
+  readonly workflow: NonNullable<DeploymentBundle['workflow']>;
+} {
+  const world = `const run = env => env.${WORKFLOW_RUN_BINDING};`;
+  return {
+    function: functionOf([
+      moduleOf(dir, 'index.mjs', 'esm', `${CACHE_HOST_SOURCE}\n${world}\nexport default {};`),
+    ]),
+    workflow: { route: '/.well-known/workflow/v1/flow', sdk: '5.13.2' },
+  };
 }
 
 /** A build of one page, as its bundle reads, with whatever the test changes. */

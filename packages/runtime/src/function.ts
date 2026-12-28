@@ -33,6 +33,7 @@ import {
 import { resourceWarmOf, warmResourceRoute } from './resource-warm.ts';
 import { withInvalidatedTags } from './serve.ts';
 import { getStore } from './store.ts';
+import { atFlowRoute } from './workflow.ts';
 
 /**
  * Entry of a deployment's Function. The adapter bundles this file, with `arkor:app` resolved to the
@@ -69,6 +70,15 @@ function appNextVersion(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The request as this Function answers it: the workflow Function's is a delivery, at its one route. */
+function asked(request: Request): Request {
+  if (__ARKOR_FUNCTION_KIND__ !== 'workflow') {
+    return request;
+  }
+  const [flow] = getStore().manifest.entrypoints;
+  return flow === undefined ? request : atFlowRoute(request, flow.pathname);
 }
 
 function hostFor(env: unknown): {
@@ -124,7 +134,7 @@ function failureBody(reference: string): string {
  * one to see in the log.
  */
 async function answered(
-  request: Request,
+  given: Request,
   env: unknown,
   waitUntil: (promise: Promise<unknown>) => void,
   props?: unknown,
@@ -137,6 +147,7 @@ async function answered(
     // its service bindings back out of here, for the clients it makes of them.
     publishFunctionEnv(env);
     const { blobs, runtime } = hostFor(env);
+    const request = asked(given);
     return await withRequestContext(
       { headers: plainHeaders(request.headers), url: publicUrl(request), waitUntil, afterResponse },
       async () => {
