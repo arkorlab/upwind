@@ -5,13 +5,20 @@ import path from 'node:path';
 import type { FunctionModule, SourceMapRef } from '@stayingupwind/core/bundle';
 import { type OutputChunk, type OutputOptions, rolldown } from 'rolldown';
 
-import { type AppBundleSinks, appBundleOptions } from './app-bundle.ts';
+import { type AppBundleSinks, appBundleOptions, type ReportedByFile } from './app-bundle.ts';
 import { appEntrySource } from './app-entry.ts';
 import { type BlobStore, contentTypeFor } from './blobs.ts';
+import { buildCache, COMPILED_FILES } from './build-cache.ts';
 import { buildPaths } from './build-paths.ts';
-import { apartFrom, assembled, type CompiledFile, FilesApart } from './compiled-files.ts';
+import {
+  apartFrom,
+  assembled,
+  type CompiledFile,
+  FilesApart,
+  type Reports,
+} from './compiled-files.ts';
 import { composedMap } from './composed-map.ts';
-import { bundled, type BundleTrace } from './dependencies.ts';
+import { bundled, noteImporter, type RecordedTrace } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { bundleEdge } from './edge.ts';
 import { carried } from './embedded-wasm.ts';
@@ -19,6 +26,7 @@ import { forbiddenInChunks } from './forbidden-code.ts';
 import { uncompressedBytes } from './function-size.ts';
 import type { BuildFunctionInput } from './function.ts';
 import { APP_MODULE } from './generated-modules.ts';
+import { KeptFiles, type Reported } from './kept-files.ts';
 import { bundleLinkedExternals, type LinkedExternals } from './linked-externals.ts';
 import {
   bothUses,
@@ -28,14 +36,16 @@ import {
   nativeStandIns,
   type NativeUse,
 } from './native-packages.ts';
+import { tracerApiModulesOnce } from './otel-chunks.ts';
 import { packageFiles, packagesNamed, type PackageWeight } from './package-files.ts';
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
-import { FUNCTION_BANNER } from './patches/index.ts';
+import { FUNCTION_BANNER, type PatchContext } from './patches/index.ts';
 import {
   carriesMaps,
   codeModules,
   functionSourceMaps,
+  inputMapOf,
   SOURCE_MAP_SUFFIX,
   sourcemapOutput,
 } from './source-maps.ts';
@@ -61,7 +71,7 @@ type FunctionCodeInput = Omit<BuildFunctionInput, (typeof BESIDE_THE_CODE)[numbe
 /** One bundle of a Function's code: the modules it is uploaded as, and what went into it. */
 interface CodeBundle {
   readonly modules: readonly FunctionModule[];
-  readonly trace: BundleTrace;
+  readonly trace: RecordedTrace;
   /** Whether it names a declaration file, which the strays of a trace are for (`carriedFiles`). */
   readonly namesDeclarations: boolean;
 }
@@ -113,7 +123,7 @@ async function bundleApp(
   workDir: string,
 ): Promise<{
   outFile: string;
-  trace: BundleTrace;
+  trace: RecordedTrace;
   namesDeclarations: boolean;
   linked: ReadonlySet<string>;
   /** The packages its code has a path into (`package-files.ts`). */
@@ -196,6 +206,8 @@ async function writeAppBundle(
 }> {
   const { reactOnly, addons } = options;
   const { patch } = input;
+  const maps = carriesMaps(input.sourceMaps);
+  const byFile: ReportedByFile = { inspected: new Set(), linked: [], read: [], unresolved: [] };
   const sinks: AppBundleSinks = {
     patches: [],
     stubs: [],
@@ -204,18 +216,21 @@ async function writeAppBundle(
     wasm: [],
     embedded: [],
     linked: new Set(),
+    byFile,
   };
+  const otelModules = tracerApiModulesOnce(patch.chunks);
   const pageRuntime: PageRuntimeRequire[] = [];
   const bundleOptions = appBundleOptions(
     input.projectDir,
     entryFile,
     {
       patch,
+      otelModules,
       repoRoot: input.repoRoot,
       files: input.files,
       native: addons.plugins,
       wasm: input.wasm,
-      ...(carriesMaps(input.sourceMaps) && { sourceMaps: true, keptMaps: input.keptMaps }),
+      ...(maps && { sourceMaps: true, keptMaps: input.keptMaps }),
       ...(input.kind === 'workflow' && { workflowFunction: true }),
       ...(input.previewData === false && { previewData: false }),
       ...(reactOnly && { pageRuntime }),
@@ -230,19 +245,31 @@ async function writeAppBundle(
     minify: { compress: true, mangle: false, codegen: { removeWhitespace: true } },
     charset: 'ascii',
     comments: { legal: false },
-    ...sourcemapOutput(carriesMaps(input.sourceMaps)),
+    ...sourcemapOutput(maps),
   } as const satisfies OutputOptions;
   const entries = input.entries.map(({ filePath }) => filePath);
+  // Where a map's sources are is written from where the map is.
+  const mapped = maps && path.relative(path.dirname(outFile), patch.distDir);
+  const kept = new KeptFiles(buildCache(patch.distDir, COMPILED_FILES), {
+    distDir: patch.distDir,
+    options: JSON.stringify([
+      written,
+      bundleOptions.transform,
+      compiledFor(input),
+      mapped,
+      addons.analyses,
+    ]),
+    otelModules,
+    mapOf: async (file, source) => (maps ? inputMapOf(file, source, input.keptMaps) : undefined),
+  });
   const files = await FilesApart.of(
     input.kind === 'middleware' ? [] : apartFrom(patch, entries),
     patch.distDir,
     {
       input: bundleOptions,
       output: { ...written, dir: path.dirname(outFile) },
-      forget(file) {
-        forgetIn(sinks.patches, file);
-        forgetIn(sinks.embedded, file);
-      },
+      reports: reportsIn(sinks, byFile, addons.analysed),
+      kept,
     },
   );
   await using bundle = await rolldown({
@@ -274,11 +301,69 @@ async function writeAppBundle(
     outFile,
     pieces.map(({ text }) => text),
   );
-  const map = carriesMaps(input.sourceMaps)
-    ? composedMap(pieces, path.basename(outFile))
-    : undefined;
+  const map = maps ? composedMap(pieces, path.basename(outFile)) : undefined;
   if (map !== undefined) await writeFile(`${outFile}${SOURCE_MAP_SUFFIX}`, map);
   return { chunk, apart: compiled.map(([, file]) => file), sinks, pageRuntime };
+}
+
+/**
+ * What of the build's context the patches of a server file read, beside the file: the WebAssembly
+ * its loader may be asked for, and the engine a workflow Function carries. It is in the name a
+ * compiled file is kept under (`compiledFor`).
+ */
+const READ_BY_CHUNK_PATCHES = [
+  'wasm',
+  'workflowEngine',
+] as const satisfies readonly (keyof PatchContext)[];
+
+/** What, beside the bundler's own options, the server files of a Function are compiled for. */
+function compiledFor({ kind, patch, previewData }: FunctionCodeInput): unknown {
+  return [kind, previewData, patch.bundler, ...READ_BY_CHUNK_PATCHES.map((field) => patch[field])];
+}
+
+/** What the plugins reported of each file into `sinks`, for the files compiled apart. */
+function reportsIn(
+  sinks: AppBundleSinks,
+  byFile: ReportedByFile,
+  analysed: ReadonlySet<string>,
+): Reports {
+  const inTheKey: ReadonlySet<string> = new Set([...READ_BY_CHUNK_PATCHES, 'bundler']);
+  const idsOf = (file: string, kind: Exclude<keyof ReportedByFile, 'inspected'>): string[] => {
+    const own = byFile[kind].filter((each) => each.file === file);
+    return [...new Set(own.map(({ id }) => id))];
+  };
+  const embeddedIn = (file: string): Reported['embedded'] => {
+    return sinks.embedded
+      .filter((each) => each.file === file)
+      .map(({ sha256, bytes }) => ({ sha256, base64: Buffer.from(bytes).toString('base64') }));
+  };
+  return {
+    forget(file) {
+      forgetIn(sinks.patches, file);
+      forgetIn(sinks.embedded, file);
+    },
+    isWhole(file) {
+      if (analysed.has(file) || byFile.inspected.has(file)) return false;
+      return idsOf(file, 'read').every((field) => inTheKey.has(field));
+    },
+    of(file) {
+      const patches = sinks.patches.filter((applied) => applied.file === file);
+      return {
+        patches: patches.map(({ patch, result: { edits, notes } }) => ({ patch, edits, notes })),
+        embedded: embeddedIn(file),
+        linked: idsOf(file, 'linked'),
+        unresolved: idsOf(file, 'unresolved'),
+      };
+    },
+    again(file, { patches, embedded, linked, unresolved }) {
+      for (const { patch, ...result } of patches) sinks.patches.push({ patch, file, result });
+      for (const { sha256, base64 } of embedded) {
+        sinks.embedded.push({ file, sha256, bytes: new Uint8Array(Buffer.from(base64, 'base64')) });
+      }
+      for (const id of linked) sinks.linked.add(id);
+      for (const id of unresolved) noteImporter(sinks.unresolved, id, file);
+    },
+  };
 }
 
 /** The packages the chunks import from `.next/node_modules`, as modules of the Function's. */

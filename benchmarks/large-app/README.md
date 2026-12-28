@@ -1,8 +1,9 @@
 # Very large applications
 
 Writes a Next.js application of the size and shape you ask for, builds it with Upwind, and measures
-the build: how long each part of it took, how much memory its processes held, how much JavaScript
-came of it, and whether the result answers every route correctly.
+the build: how long each part of it took, how much memory its processes held and how much processor
+time they used, how much JavaScript came of it, and whether the result answers every route correctly.
+It measures a build from nothing, and the builds that come after one.
 
 It exists because of builds that ran out of memory on applications nobody here can have: a few
 hundred megabytes of server code, in one Function. An application of nearly empty pages does not
@@ -48,6 +49,24 @@ output and a sample of every process's memory each 50 ms, both written while the
 build that dies leaves them.
 
 To compare two versions, build them in turns, on one machine with nothing else running on it.
+
+### Builds after the first
+
+A project is built once from nothing and many times after that. `--after` says what each build finds:
+
+```sh
+node src/measure.ts ~/large-app --out ~/large-app-results --runs 4                   # nothing
+node src/measure.ts ~/large-app --out ~/large-app-results --runs 4 --after build     # the last build, and no change
+node src/measure.ts ~/large-app --out ~/large-app-results --runs 8 --after edit      # and one page edited
+node src/measure.ts ~/large-app --out ~/large-app-results --runs 4 --after restore   # what a CI job restores, and one page edited
+node src/table.ts ~/large-app-results
+```
+
+`edit` changes what the first route renders, each time to something no build has seen. `restore`
+leaves of `.next` the three paths that
+[the documentation](https://upwind.surf/docs/develop/build-performance#keep-it-between-ci-runs) has a
+CI job keep, and takes away the rest. It does not count the restoring itself, and the files are still
+in the system's memory, as they are not on a new machine.
 
 ### This checkout in place of a release
 
@@ -100,16 +119,17 @@ The same options write the same files, byte for byte.
 
 ### The build
 
-| Option                           | What it does                                                                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--bundler turbopack\|webpack`   | `upwind build`, or `next build --webpack` with the adapter named in `NEXT_ADAPTER_PATH`.                         |
-| `--runs 3`, `--label x`          | How many builds, and what to call them in the results: by default, the version of `upwind` that ran.             |
-| `--stop-above-mib 12000`         | Ends a build that holds more than this. By default, 85% of the machine's memory.                                 |
-| `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                  |
-| `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.        |
-| `--wrap 'systemd-run --scope …'` | A command to start the build with, such as one that limits its memory.                                           |
-| `--saved`                        | The adapter alone, as `upwind build` runs it, on a build kept by `saved.ts` (below), whichever bundler made it.  |
-| `--split-mib 40`                 | With `--saved`: the adapter as a host configures it that takes several Functions, each of at most this many MiB. |
+| Option                           | What it does                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--after nothing`                | What each build finds: `nothing`, the last `build`, that and an `edit`, or what a CI job would `restore`.                                  |
+| `--bundler turbopack\|webpack`   | `upwind build`, or `next build --webpack` with the adapter named in `NEXT_ADAPTER_PATH`.                                                   |
+| `--runs 3`, `--label x`          | How many builds, and what to call them in the results: by default, the version of `upwind` that ran.                                       |
+| `--stop-above-mib 12000`         | Ends a build that holds more than this. By default, 85% of the machine's memory.                                                           |
+| `--timeout-minutes 30`           | Ends a build that takes longer.                                                                                                            |
+| `--node-options='…'`             | `NODE_OPTIONS` for the build. The shell's own are left out: a raised heap limit changes what is measured.                                  |
+| `--wrap 'systemd-run --scope …'` | A command to start the build with, such as one that limits its memory.                                                                     |
+| `--saved`                        | The adapter alone, on a build kept by `saved.ts` (below), whichever bundler made it. `--after build` leaves it what it compiled last time. |
+| `--split-mib 40`                 | With `--saved`: the adapter as a host configures it that takes several Functions, each of at most this many MiB.                           |
 
 A build this ends is reported as `stopped by this harness`, which is neither a success nor a failure
 of the build.

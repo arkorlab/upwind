@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { AppOptions } from './app.ts';
+import type { Before } from './before.ts';
 import type { WatchedRun } from './watched.ts';
 
 const MIB = 1024 ** 2;
@@ -18,6 +19,10 @@ export interface Measured extends Pick<
   WatchedRun,
   'bundledBytes' | 'peak' | 'phaseMs' | 'phasePeak' | 'wallMs'
 > {
+  /** Left out by a harness that did not count it yet. */
+  readonly cpuMs?: number | undefined;
+  readonly phaseCpuMs?: WatchedRun['phaseCpuMs'] | undefined;
+  readonly after?: Before | undefined;
   readonly label: string;
   /** The packages that ran, each with a digest of its files. */
   readonly installed: Readonly<Record<string, { readonly version: string; readonly dist: string }>>;
@@ -40,6 +45,8 @@ const HEADINGS = [
   'of the adapter, MiB',
   'Adapter, s',
   'Total, s',
+  'CPU of the adapter, s',
+  'CPU, s',
   'Result',
 ];
 
@@ -56,11 +63,21 @@ export function spread(values: readonly number[], digits: number): string {
   return `${written(median)} (${written(least)}–${written(most)})`;
 }
 
-/** What was run: a whole build, unless it says otherwise. */
-function build({ bundler, saved, splitMib }: Measured): string {
-  if (saved !== true) return bundler;
-  const split = splitMib === undefined ? '' : `, split at ${splitMib} MiB`;
-  return `${bundler} (adapter alone${split})`;
+const CAME_AFTER: Readonly<Record<Before, readonly string[]>> = {
+  nothing: [],
+  build: ['nothing changed'],
+  edit: ['a page edited'],
+  restore: ['a page edited', 'CI cache'],
+};
+
+/** What was run: a whole build that found nothing of another, unless it says otherwise. */
+function build({ after = 'nothing', bundler, saved, splitMib }: Measured): string {
+  const said = [
+    ...(saved === true ? ['adapter alone'] : []),
+    ...(splitMib === undefined ? [] : [`split at ${splitMib} MiB`]),
+    ...CAME_AFTER[after],
+  ];
+  return said.length === 0 ? bundler : `${bundler} (${said.join(', ')})`;
 }
 
 function results(runs: readonly Measured[]): string {
@@ -105,6 +122,14 @@ export function rows(measured: readonly Measured[]): string[][] {
       ),
       spread(
         runs.map(({ wallMs }) => wallMs / SECOND),
+        1,
+      ),
+      spread(
+        known(runs.map(({ phaseCpuMs }) => phaseCpuMs?.adapter)).map((ms) => ms / SECOND),
+        1,
+      ),
+      spread(
+        known(runs.map(({ cpuMs }) => cpuMs)).map((ms) => ms / SECOND),
         1,
       ),
       results(runs),

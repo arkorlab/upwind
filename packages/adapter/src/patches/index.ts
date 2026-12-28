@@ -32,6 +32,7 @@ export {
   type AppliedPatch,
   externalsPlugin,
   patchesPlugin,
+  type RecordedPatch,
   stubPlugin,
   sharedRuntimePlugin,
   styledJsxPlugin,

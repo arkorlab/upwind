@@ -551,6 +551,21 @@ Next.js's and React's files and the packages are bundled once for them all, as t
 module, a file Rolldown gives a helper to, one that begins with a hashbang and one that does not
 compile are left to the bundle. So are the middleware's Function and the edge bundle, whole.
 
+What such a file compiled to is kept for the builds after it (`kept-files.ts`), in
+`<distDir>/cache/upwind/files`, beside what Next.js keeps of its own work. Next.js writes anew only
+the files of what was edited, so the next build compiles those and takes the others as they are: the
+parsing, the rewriting and the minifying of most of a Function are not done again, nor is the memory
+for them asked for. An entry is found by everything its file was compiled from: its text and its
+map, its name, the options, the versions of this package, of Rolldown and of Node.js, and what the
+state of the patches decided. What a file requires is not in its text: each request is asked of the
+resolver again, as compiling the file would ask it, and an entry one of whose requests is answered
+otherwise than it was is compiled again. That is also what tells the build of the packages, the
+WebAssembly and the externals the file brought, which the audits below read. A file that loads a
+native addon is not kept: what becomes of it is read off the binaries beside it. An entry that
+cannot be read, or written, costs a compilation and nothing else. The first Function of a build that
+writes one drops the entries no build has asked for in the three days before the last one, and the
+oldest past 1 GiB.
+
 The runtime module (`index.mjs`) is Rolldown's as well, for the `workerd` and
 `worker` conditions, and so is the edge bundle (`edge.cjs`), where a build produced one. An import
 that Rolldown cannot resolve, in the runtime or in the cache host it bundles, fails the build: the

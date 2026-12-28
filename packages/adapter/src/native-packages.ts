@@ -464,6 +464,9 @@ export function nativeRefusal(kind: string, packages: readonly NativePackage[]):
 
 /** What finds the addons in a Worker's bundle. */
 export interface NativeAddons {
+  /** A server file that was analysed against the current traces cannot be reused as-is. */
+  readonly analyses: boolean;
+  readonly analysed: ReadonlySet<string>;
   /**
    * What goes first into the bundle, to find the loads in each module and stand in for them, and as
    * much into each that compiles files of it apart (`compiled-files.ts`).
@@ -485,6 +488,8 @@ export function nativeAddons(
   const analysis = nativeLoadsPlugin(traces, { projectDir });
   let found: NativeUse = { packages: [], sites: new Map() };
   return {
+    analyses: analysis.analyses,
+    analysed: analysis.analysed,
     plugins: [analysis.plugin, nativeStubsPlugin()],
     reading: (apart = () => []) => {
       return {
