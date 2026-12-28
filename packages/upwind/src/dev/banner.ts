@@ -6,6 +6,7 @@ import { UPWIND_INTERNAL_PREFIX } from '@stayingupwind/core/paas';
 
 import { isVercelsOwnBuild } from '../build/vercel.ts';
 import { localChecks } from '../local-checks.ts';
+import { terminal, type Terminal } from '../terminal.ts';
 import type { DevTarget } from './next-startup.ts';
 import { type DevSession, readyInMs } from './session.ts';
 
@@ -21,27 +22,58 @@ import { type DevSession, readyInMs } from './session.ts';
  * vulnerabilities in it.
  */
 
-export function printListening(session: DevSession, remoteAi = false): void {
+export function printListening(
+  session: DevSession,
+  remoteAi = false,
+  restarted = false,
+  screen = terminal(),
+): void {
+  const address = session.address ?? '';
+  if (restarted && screen.interactive) {
+    console.log(screen.row('Local', address, true));
+    return;
+  }
+  const status = address + UPWIND_INTERNAL_PREFIX;
   const version = session.upwindVersion === undefined ? '' : ` ${session.upwindVersion}`;
   console.log('');
-  console.log(`  upwind${version} dev`);
-  console.log('  Starting the same Next.js server you get with `next dev`.');
-  console.log('  Upwind adds local storage in .upwind/. Nothing gets deployed.');
-  if (remoteAi) {
-    console.log('  With --remote-ai, Workers AI requests use your Cloudflare account.');
+  if (screen.interactive) {
+    console.log(screen.heading('upwind dev') + screen.dim(version));
+    console.log('');
+    console.log(screen.row('Local', address, true));
+    console.log(screen.row('Status', status));
+    console.log('');
+  } else {
+    console.log(`  upwind${version} dev`);
   }
-  console.log('');
-  console.log(`  - Local:     ${session.address ?? ''}`);
-  console.log(`  - Status:    ${session.address ?? ''}${UPWIND_INTERNAL_PREFIX}`);
+  console.log(screen.indent('Same Next.js server as `next dev`.'));
+  console.log(screen.indent('Upwind adds local storage in .upwind/. Nothing gets deployed.'));
+  if (remoteAi) {
+    console.log(
+      screen.indent('With --remote-ai, Workers AI requests use your Cloudflare account.'),
+    );
+  }
+  if (!screen.interactive) {
+    console.log('');
+    console.log(`  - Local:     ${address}`);
+    console.log(`  - Status:    ${status}`);
+  }
   console.log('');
 }
 
-export function printReady(session: DevSession, target: DevTarget): void {
+export function printReady(
+  session: DevSession,
+  target: DevTarget,
+  restarted = false,
+  screen = terminal(),
+): void {
   const elapsed = readyInMs(session);
   const took = elapsed === undefined ? '' : ` in ${elapsed}ms`;
   const next = session.nextVersion === undefined ? 'Next.js' : `Next.js ${session.nextVersion}`;
-  console.log(`  ✓ ${next} ready${took}`);
+  const ready = screen.bold(`✓ ${next} ready`);
+  console.log(`  ${ready}${took}`);
   printSecurityNotice(session.nextVersion);
+  // A config save restarts the worker. Keep the current URL and readiness, skip the tour.
+  if (restarted && screen.interactive) return;
   // A Node.js or Vercel build could leave preview serving an old Workers bundle.
   if (
     target === 'cloudflare' &&
@@ -49,16 +81,24 @@ export function printReady(session: DevSession, target: DevTarget): void {
     process.env['UPWIND_BUILD_TARGET'] !== 'node' &&
     !isVercelsOwnBuild()
   ) {
-    const { build, check, preview } = localChecks(session.projectDir);
-    // Returning to dev after a build is a good time to show how to open that build.
-    // Preview itself checks the bundle and warns if the sources have changed since.
-    if (existsSync(path.join(session.projectDir, '.arkor/bundle.json'))) {
-      console.log('  Want to try the last Workers build locally? Stop dev with Ctrl-C and run');
-      console.log(`    ${preview}`);
-    } else {
-      console.log('  Want to test on Workers locally? Stop dev with Ctrl-C and run');
-      console.log(`    ${build} && ${check}`);
-    }
+    showNextStep(session.projectDir, screen);
+  }
+}
+
+const COMMAND_INDENT = '  '.repeat(2);
+
+function showNextStep(projectDir: string, screen: Terminal): void {
+  const { build, check, preview } = localChecks(projectDir);
+  const previous = existsSync(path.join(projectDir, '.arkor/bundle.json'));
+  if (screen.interactive) console.log('');
+  const action = previous ? 'Try your last Workers build locally' : 'Test on Workers locally';
+  console.log(screen.indent(`${action} after Ctrl-C`));
+  const command = previous ? preview : `${build} && ${check}`;
+  const split =
+    !previous && screen.interactive && command.length + COMMAND_INDENT.length > screen.width;
+  const lines = split ? [build, check] : [command];
+  for (const line of lines) {
+    console.log(`${COMMAND_INDENT}${screen.cyan(line)}`);
   }
 }
 

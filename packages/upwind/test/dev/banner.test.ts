@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { printListening, printReady } from '../../src/dev/banner.ts';
 import { createSession } from '../../src/dev/session.ts';
 import { localChecks } from '../../src/local-checks.ts';
+import { terminal } from '../../src/terminal.ts';
 
 function session() {
   return createSession({
@@ -34,9 +35,7 @@ describe('the dev banner', () => {
     printListening(run);
 
     expect(log).toHaveBeenCalledWith('  - Status:    http://127.0.0.1:3001/__upwind');
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining('same Next.js server you get with `next dev`'),
-    );
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('Same Next.js server as `next dev`'));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('local storage in .upwind/'));
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('--remote-ai'));
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('preview'));
@@ -46,6 +45,33 @@ describe('the dev banner', () => {
 
     expect(log).toHaveBeenCalledWith('  ✓ Next.js ready in 100ms');
     expect(log).toHaveBeenCalledWith('    pnpm upwind build && pnpm upwind preview --check');
+  });
+
+  it('leads with the URL and keeps the introduction out of config restarts', () => {
+    const log = vi.spyOn(console, 'log').mockReturnValue();
+    const screen = terminal({ isTTY: true, columns: 40 }, { NO_COLOR: '1' });
+    vi.stubEnv('VERCEL', undefined);
+    vi.stubEnv('UPWIND_BUILD_TARGET', undefined);
+    vi.stubEnv('npm_config_user_agent', 'pnpm/12.18.0');
+    const run = session();
+    run.address = 'http://127.0.0.1:3001';
+    run.adapterPath = '/app/adapter';
+    printListening(run, false, false, screen);
+    printReady(run, 'cloudflare', false, screen);
+    const first = log.mock.calls.flat().join('\n');
+
+    expect(first).toContain('🐬 upwind dev');
+    expect(first.indexOf(run.address)).toBeLessThan(first.indexOf('next dev'));
+    expect(first).toContain('pnpm upwind build\n    pnpm upwind preview --check');
+    expect(first).not.toContain('\u{1B}');
+    expect(first.split('\n').every((line) => line.length <= 40)).toBe(true);
+
+    log.mockClear();
+    printListening(run, false, true, screen);
+    printReady(run, 'cloudflare', true, screen);
+    const again = log.mock.calls.flat().join('\n');
+
+    expect(again).toBe(`  Local   ${run.address}\n  ✓ Next.js ready`);
   });
 
   it('calls out requests that can use a real Cloudflare account', () => {

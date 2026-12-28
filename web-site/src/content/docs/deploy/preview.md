@@ -39,6 +39,8 @@ Do not deploy anything or change the Upwind config. Report the number of checks 
    upwind: serving dpl_4fJq8ZrT2mKx9WbN3cYhV at http://localhost:3000/ (Ctrl-C to stop)
    ```
 
+   :badge[Next release]{tone="next"} In a terminal, open the URL beside **Local**. **Build** identifies the version you’re previewing. Piped output keeps the one-line format above.
+
 3. Open the site
 
    Open [http://localhost:3000](http://localhost:3000). Change something, and you must run the build again to see it: a preview serves the build, not your sources.

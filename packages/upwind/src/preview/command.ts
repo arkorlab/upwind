@@ -13,7 +13,7 @@ import {
   startStack,
   type StackOptions,
 } from '@stayingupwind/local';
-import { ciOf, isVersion, note } from '@stayingupwind/telemetry';
+import { isVersion, note } from '@stayingupwind/telemetry';
 
 import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
@@ -27,11 +27,12 @@ import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
 import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
+import { terminal } from '../terminal.ts';
 import type { PreviewOptions } from './args.ts';
 import { ageOf, type Build, buildToServe } from './build.ts';
 import { checkedPaths, failedChecks } from './checks.ts';
 import { type RunningCronJobs, startCronJobs } from './crons.ts';
-import { drawsInPlace, type Progress, startProgress } from './progress.ts';
+import { type Progress, stderrProgress } from './progress.ts';
 import { type PreviewSettings, readPreviewSettings } from './settings.ts';
 import { unloadedOf } from './unloaded.ts';
 
@@ -295,9 +296,22 @@ async function serve(
   let fired: RunningCronJobs | undefined;
   try {
     signals?.serving();
-    console.log(`upwind: serving ${stack.deploymentId} at ${stack.url.href} (Ctrl-C to stop)`);
-    console.log('  Open that URL to try your build on local Workers (workerd).');
-    console.log('  Made changes? Rebuild and restart the preview to see them.');
+    const screen = terminal();
+    if (screen.interactive) {
+      console.log('');
+      console.log(screen.heading('upwind preview'));
+      console.log('');
+      console.log(screen.row('Local', stack.url.href, true));
+      console.log(screen.dim(screen.row('Build', stack.deploymentId)));
+      console.log('');
+      console.log(screen.indent('Running on local Workers. Ctrl-C to stop.'));
+      console.log(screen.indent('Made changes? Rebuild and restart the preview.'));
+    } else {
+      // Consumers of the piped output read the URL from this line.
+      console.log(`upwind: serving ${stack.deploymentId} at ${stack.url.href} (Ctrl-C to stop)`);
+      console.log('  Open that URL to try your build on local Workers (workerd).');
+      console.log('  Made changes? Rebuild and restart the preview to see them.');
+    }
     fired = crons === undefined ? undefined : firingCrons(stack.url, crons);
     const checked = warnOfChecks(stack.url, settings.checks, asking.signal);
     io.serving?.(stack);
@@ -356,9 +370,24 @@ function sayChecked(input: {
     console.error(`upwind: ${asked}: ${reason}`);
   }
   const took = Math.round(input.progress.elapsedMs() / MS_PER_SECOND);
-  console.log(
-    `upwind: Checked ${input.deploymentId} locally in ${String(took)} s. No links followed.`,
-  );
+  const screen = terminal();
+  if (
+    screen.interactive &&
+    checked > 0 &&
+    failures.length === 0 &&
+    skipped.length === 0 &&
+    notAsked.length === 0 &&
+    paths.every((path) => path.ok)
+  ) {
+    console.log('');
+    console.log(screen.heading(`Local checks passed in ${String(took)} s.`));
+    const detail = screen.indent(`${input.deploymentId} · No links followed.`);
+    console.log(screen.dim(detail));
+  } else {
+    console.log(
+      `upwind: Checked ${input.deploymentId} locally in ${String(took)} s. No links followed.`,
+    );
+  }
   console.log(`  Build checks    ${counts(checked, failures.length, skipped.length)}`);
   if (checked === 0) {
     console.log(
@@ -462,23 +491,9 @@ async function check(
   }
 }
 
-/** A check's progress, on stderr: in place on a terminal, a line a phase anywhere else. */
-function progressOf(options: PreviewOptions): Progress | undefined {
-  if (!options.check) {
-    return undefined;
-  }
-  const inPlace = drawsInPlace(process.stderr, ciOf(process.env).isCi);
-  return startProgress({
-    isTTY: inPlace,
-    write: (text) => {
-      process.stderr.write(text);
-    },
-  });
-}
-
 /** What `upwind preview` exits with. */
 export async function runPreview(options: PreviewOptions, io: PreviewIo = {}): Promise<number> {
-  const progress = progressOf(options);
+  const progress = options.check ? stderrProgress() : undefined;
   try {
     return await previewWith(options, io, progress);
   } finally {

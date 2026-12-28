@@ -157,7 +157,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 
 - **The version line** is Upwind's own version.
 - **Local** is the address to open. A wildcard bind is shown as `localhost`.
-- **Internal** is the `/__upwind` endpoint on the same address. :badge[Next release]{tone="next"} This line is labeled **Status**.
+- **Internal** is the `/__upwind` endpoint on the same address. :badge[Next release]{tone="next"} Look for **Local** and **Status** at the top of your terminal. If a config change restarts the server, Upwind repeats the local URL and skips the introduction.
 - **The lines between** are Next.js's own, as it loads `next.config` (the first is the adapter's `modifyConfig`).
 - **Ready** is the project's Next.js version and the time from start to ready.
 

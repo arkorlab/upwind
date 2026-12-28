@@ -1,10 +1,15 @@
 import type { DeployOptions, DestroyOptions, RollbackOptions } from './deploy/args.ts';
 import { jsonOutput } from './output.ts';
 import type { PreviewOptions } from './preview/args.ts';
+import { terminal } from './terminal.ts';
 
 /** Keep guidance off stdout so a pipe still gets just the command's output. */
 export function explain(...lines: string[]): void {
-  if (!jsonOutput()) {
+  if (jsonOutput()) return;
+  const screen = terminal(process.stderr);
+  if (screen.interactive) {
+    console.error(lines.map((line) => screen.indent(line)).join('\n'));
+  } else {
     console.error(`upwind: ${lines.join('\n        ')}`);
   }
 }

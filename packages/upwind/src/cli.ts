@@ -483,10 +483,11 @@ async function dev(rest: readonly string[], argv: readonly string[]): Promise<vo
     // either of them spawns — inherits this environment, and an `upwind dev` started from inside it
     // would take itself for a worker of a supervisor that is not watching, on a port it was not asked
     // for.
+    const restarted = process.env[WORKER_PORT_ENV] !== undefined;
     Reflect.deleteProperty(process.env, WORKER_ENV);
     Reflect.deleteProperty(process.env, WORKER_PORT_ENV);
     const { serveDev } = await import('./dev/serve.ts');
-    await serveDev(request.options);
+    await serveDev(request.options, restarted);
     return;
   }
   noteProject(request.options.projectDir);

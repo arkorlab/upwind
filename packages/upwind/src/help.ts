@@ -26,6 +26,7 @@ import {
   type Style,
   styleFor,
 } from './help/render.ts';
+import { terminal } from './terminal.ts';
 
 /** How short a word may be and still be matched to one meant: shorter ones match too much. */
 const SHORTEST_MATCHED = 3;
@@ -150,7 +151,12 @@ export function renderHelp(command: string | undefined, style: Style, all = fals
 
 /** The help, styled for this process's stdout and environment. */
 export function helpText(command?: string, all = false): string {
-  return renderHelp(command, styleFor(process.stdout, process.env), all);
+  const style = styleFor(process.stdout, process.env);
+  if (command === undefined) {
+    const page = topPage(all);
+    return renderPage({ ...page, description: terminal().mark + page.description }, style);
+  }
+  return renderHelp(command, style, all);
 }
 
 /** Every command `upwind` takes, aliases among them, in the order the help lists them. */

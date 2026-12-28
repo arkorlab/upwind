@@ -110,7 +110,11 @@ describe('what a command will do before it gets to work', () => {
   it('leaves the human introduction out of a JSON check', () => {
     const result = run(['preview', '--check', '--json', projectDir()]);
 
-    expect(JSON.parse(result.stdout)).toMatchObject({ command: 'preview', ok: false });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      command: 'preview',
+      ok: false,
+      diagnostics: { stage: 'no-build', next: 'upwind build' },
+    });
     expect(result.stderr).not.toContain('check it, then exit');
   });
 

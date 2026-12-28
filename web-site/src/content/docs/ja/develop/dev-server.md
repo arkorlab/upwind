@@ -157,7 +157,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 
 - **バージョンの行**は Upwind 自身のバージョンです。
 - **Local** は開くアドレスです。ワイルドカードにバインドすると `localhost` と表示されます。
-- **Internal** は同じアドレスの `/__upwind` エンドポイントです。 :badge[次のリリース]{tone="next"} 表示名が **Status** に変わります。
+- **Internal** は同じアドレスの `/__upwind` エンドポイントです。 :badge[次のリリース]{tone="next"} 表示名が **Status** に変わります。ターミナルでは **Local** と **Status** が先に表示され、設定変更による再起動時は案内を省いて **Local** を再表示します。
 - **途中の行**は Next.js 自身が `next.config` を読み込むときの出力です（最初の行はアダプターの `modifyConfig`）。
 - **Ready** はプロジェクトの Next.js のバージョンと、起動から準備完了までの時間です。
 

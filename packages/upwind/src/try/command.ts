@@ -13,7 +13,7 @@ import { shellPath } from '../migrate/shell.ts';
 import { checksInApp } from '../migrate/steps.ts';
 import { buildsWithWebpack } from '../migrate/webpack.ts';
 import { setJson, toJson } from '../output.ts';
-import type { Progress } from '../preview/progress.ts';
+import { type Progress, stderrProgress } from '../preview/progress.ts';
 import type { TryOptions } from './args.ts';
 import { childEnvironment, type Environment, variablesOf, writeVariables } from './environment.ts';
 import { excerptOf, excerptsOf } from './excerpt.ts';
@@ -30,7 +30,6 @@ import { exitCodeOf, interrupts } from './interrupts.ts';
 import { askPage } from './pages.ts';
 import { type Ended, run } from './programs.ts';
 import {
-  progressOf,
   type Report,
   sayPlan,
   sayReport,
@@ -500,7 +499,7 @@ export async function runTry(
 ): Promise<number> {
   let scratch: Scratch | undefined;
   const stopping = interrupts(() => scratch?.root);
-  const progress = progressOf();
+  const progress = stderrProgress();
   const report: Report = {
     verdict: 'stopped',
     app: path.relative(process.cwd(), options.projectDir) || '.',

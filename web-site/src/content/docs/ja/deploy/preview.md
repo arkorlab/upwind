@@ -39,6 +39,8 @@ sidebar: プレビュー
    upwind: serving dpl_4fJq8ZrT2mKx9WbN3cYhV at http://localhost:3000/ (Ctrl-C to stop)
    ```
 
+   :badge[次のリリース]{tone="next"} ターミナルでは **Local** に開く URL、**Build** にビルド ID が表示されます。出力をパイプに渡すと、上の 1 行形式のままです。
+
 3. サイトを開く
 
    [http://localhost:3000](http://localhost:3000) を開きます。プレビューはビルド結果を配信するので、ソースの変更を反映するにはビルドを再実行してください。

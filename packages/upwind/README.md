@@ -71,22 +71,28 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
-In the next release, the banner labels the status URL `Status` (`Internal` in 0.10.0).
+In the next release, look for **Local** to open your app and **Status** to check Upwind
+(`Internal` in 0.10.0). Here's what a first run looks like in an interactive terminal.
 
-```
-  upwind <version> dev
-  Starting the same Next.js server you get with `next dev`.
+```text
+  🐬 upwind dev <version>
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
   Upwind adds local storage in .upwind/. Nothing gets deployed.
 
-  - Local:     http://127.0.0.1:3000
-  - Status:    http://127.0.0.1:3000/__upwind
-
   Applying modifyConfig from upwind
-  Next.js loaded Upwind. We handle /__upwind. Next.js still serves your pages and /_next.
+  Upwind handles /__upwind. Next.js serves your pages and /_next.
   ✓ Next.js 16.5.3 ready in 1127ms
-  Want to test on Workers locally? Stop dev with Ctrl-C and run
+
+  Test on Workers locally after Ctrl-C
     pnpm upwind build && pnpm upwind preview --check
 ```
+
+When a config change restarts the server, you'll see the current URL and readiness again.
+Upwind skips the introduction and the suggested commands on these restarts.
 
 Open the `/__upwind` URL above to check that Upwind is running. Look for `"ready": true` and
 the version of Next.js. The adapter path is the one the CLI suggested to Next.js. An `adapterPath`

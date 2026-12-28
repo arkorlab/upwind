@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -98,6 +99,31 @@ function create(
     env: { ...process.env, ...extra },
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** Simulate a terminal without inheriting a CI provider or the test runner's colour settings. */
+function inTerminal(env: NodeJS.ProcessEnv) {
+  const init = `Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    await import(${JSON.stringify(pathToFileURL(CLI).href)});`;
+  return spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '--eval',
+      init,
+      '--',
+      CLI,
+      'app',
+      '--no-git',
+      '--skip-install',
+      '--use-pnpm',
+    ],
+    {
+      cwd: at.root,
+      encoding: 'utf8',
+      env: { TERM: 'xterm', LANG: 'C.UTF-8', UPWIND_TELEMETRY_DISABLED: '1', ...env },
+    },
+  );
 }
 
 describe('the repository', () => {
@@ -218,6 +244,44 @@ describe('create-upwind and its repository', () => {
     rmSync(at.root, { recursive: true, force: true });
   });
 
+  it('marks success once and separates the dev commands from the optional preview', () => {
+    const result = inTerminal({ FORCE_COLOR: '1' });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout.split('🐬')).toHaveLength(2);
+    expect(result.stdout).toContain('\u{1B}[1m🐬 Created app.');
+    expect(result.stdout).toContain('\u{1B}[36mpnpm dev');
+    expect(result.stdout).toContain('Try Workers locally');
+    expect(result.stdout).toContain('pnpm preview --check');
+  });
+
+  it('keeps the heading and copyable commands with NO_COLOR', () => {
+    const result = inTerminal({ NO_COLOR: '1' });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('🐬 Created app.');
+    expect(result.stdout).not.toContain('\u{1B}');
+    expect(result.stdout).toContain('  pnpm install\n  pnpm dev\n');
+  });
+
+  it.each([{ CI: '1' }, { TERM: 'dumb' }, { LC_ALL: 'C' }, { LC_CTYPE: 'en_US.ISO-8859-1' }])(
+    'leaves out the dolphin for %j',
+    (env) => {
+      const result = inTerminal(env);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('🐬');
+    },
+  );
+
+  it('does not celebrate a failed run in a terminal', () => {
+    writtenApp();
+    const result = inTerminal({ NO_COLOR: '1' });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).not.toContain('🐬');
+  });
+
   it.runIf(POSIX)(
     'starts it before the install, and commits the lockfile the install wrote',
     () => {
@@ -285,6 +349,7 @@ describe('create-upwind and its repository', () => {
       const result = create(['app', '--no-git', '--skip-install', `--use-${manager}`]);
 
       expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('🐬');
       expect(result.stdout).not.toContain("If you're outside a Git repo");
       expect(result.stdout).not.toContain('Installing dependencies');
       expect(result.stdout).toContain(

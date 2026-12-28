@@ -5,7 +5,7 @@ import {
   type StackOptions,
   BROWSER_NAVIGATION,
 } from '@stayingupwind/local';
-import { ciOf, note } from '@stayingupwind/telemetry';
+import { note } from '@stayingupwind/telemetry';
 
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
@@ -13,7 +13,7 @@ import { recordStage } from '../diagnostics.ts';
 import { setJson, toJson } from '../output.ts';
 import { ageOf, buildToServe } from '../preview/build.ts';
 import { storageOf, storesOf } from '../preview/command.ts';
-import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
+import { stderrProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
 import {
@@ -76,15 +76,6 @@ async function ask(
   }
 }
 
-function progressOf(): Progress {
-  return startProgress({
-    isTTY: drawsInPlace(process.stderr, ciOf(process.env).isCi),
-    write: (text) => {
-      process.stderr.write(text);
-    },
-  });
-}
-
 /** How the answers fail, where any does: none came, or one came that is no page served well. */
 function failureOf(answers: readonly (InspectedAnswer | string)[]): string | undefined {
   if (answers.some((answer) => typeof answer === 'string')) {
@@ -143,7 +134,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     env: process.env,
     reserved: reservedNames(storesOf(settings), build.bundle),
   });
-  const progress = progressOf();
+  const progress = stderrProgress();
   const stackOptions: StackOptions = {
     bundleDir: build.bundleDir,
     port: 0,

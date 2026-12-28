@@ -1,8 +1,6 @@
-import { ciOf } from '@stayingupwind/telemetry';
-
 import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
-import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
+import type { Progress } from '../preview/progress.ts';
 import { printable } from '../printable.ts';
 import type { TryOptions } from './args.ts';
 import type { AskedPage } from './pages.ts';
@@ -23,15 +21,6 @@ export interface Step {
   readonly ms: number;
   /** What the command as the project has it would do otherwise. */
   readonly note?: string | undefined;
-}
-
-export function progressOf(): Progress {
-  return startProgress({
-    isTTY: drawsInPlace(process.stderr, ciOf(process.env).isCi),
-    write: (text) => {
-      process.stderr.write(text);
-    },
-  });
 }
 
 export const STEP_LABELS: Readonly<Record<Step['name'], string>> = {

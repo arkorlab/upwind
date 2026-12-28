@@ -26,6 +26,7 @@ import { finishJson, jsonOutput, setJson, toJson } from '../output.ts';
 import { resolveFromProject } from '../resolve-from-project.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
+import { terminal } from '../terminal.ts';
 import type { BuildOptions } from './args.ts';
 import { noteFailedBuild } from './failed.ts';
 import { memoryHere } from './killed.ts';
@@ -222,9 +223,16 @@ export async function runBuild(options: BuildOptions): Promise<never> {
   }
   if (exitCode === 0) {
     if (workersBundle === true && !jsonOutput()) {
-      console.log(
-        `upwind: Your Workers build is ready. Try it locally with \`${localChecks(options.projectDir).preview}\``,
-      );
+      const screen = terminal();
+      const { preview } = localChecks(options.projectDir);
+      if (screen.interactive) {
+        console.log('');
+        console.log(screen.heading('Your Workers build is ready.'));
+        console.log('  Try it locally');
+        console.log(`    ${screen.cyan(preview)}`);
+      } else {
+        console.log(`upwind: Your Workers build is ready. Try it locally with \`${preview}\``);
+      }
     }
     // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
     await noteBuildOutput(options.projectDir, startedAt);
