@@ -1,4 +1,3 @@
-import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -11,7 +10,7 @@ import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
 import type { Blocker } from './blockers.ts';
 import type { FileEdit } from './edits.ts';
-import { directoryIssue, readProjectFile, replaceWhole } from './files.ts';
+import { directoryIssue, readProjectFile, replaceWhole, restoreWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
 import { fromHere } from './shell.ts';
@@ -163,8 +162,9 @@ async function staleness(projectDir: string, edit: FileEdit): Promise<string | u
  * Work backwards through the writes when a later file cannot be replaced. A file someone edited
  * meanwhile is theirs: report it along with any other file we could not restore.
  */
-async function restore(projectDir: string, completed: readonly FileEdit[]): Promise<string[]> {
+async function restore(projectDir: string, completed: readonly FileEdit[]) {
   const remaining: string[] = [];
+  const recovery: Record<string, string> = {};
   for (const edit of completed.toReversed()) {
     try {
       const changed = await staleness(projectDir, { ...edit, before: edit.after });
@@ -172,17 +172,18 @@ async function restore(projectDir: string, completed: readonly FileEdit[]): Prom
         remaining.push(edit.file);
         continue;
       }
-      const file = path.join(projectDir, edit.file);
-      if (edit.before === undefined) {
-        await unlink(file);
-      } else {
-        await replaceWhole(file, edit.before);
+      const result = await restoreWhole(path.join(projectDir, edit.file), edit);
+      if (typeof result === 'object') {
+        recovery[edit.file] = path.relative(projectDir, result.recovery);
+      }
+      if (result !== 'restored' || (await staleness(projectDir, edit)) !== undefined) {
+        remaining.push(edit.file);
       }
     } catch {
       remaining.push(edit.file);
     }
   }
-  return remaining.toReversed();
+  return { written: remaining.toReversed(), recovery };
 }
 
 /** Check every file before the first write, and again before each replacement. */
@@ -197,14 +198,17 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
   }
   const completed: FileEdit[] = [];
   const stopped = async (why: string): Promise<number> => {
-    const written = await restore(projectDir, completed);
+    const { written, recovery } = await restore(projectDir, completed);
     const done = completed.length === 0 ? 'nothing was written' : 'earlier changes were undone';
     const details =
       written.length === 0
         ? done
         : `could not restore ${written.join(', ')}. Review those files before continuing`;
     complain(`upwind: ${why}; ${details}. Run upwind migrate again once the problem is resolved`);
-    setJson({ applied: false, written });
+    for (const [file, saved] of Object.entries(recovery)) {
+      complain(`upwind: saved the displaced copy of ${file} at ${saved}`);
+    }
+    setJson({ applied: false, written, ...(Object.keys(recovery).length > 0 && { recovery }) });
     note({ written_count: written.length });
     return 1;
   };
