@@ -67,6 +67,14 @@ const examples: Example[] = [
 
 const HELD = 'x-rule-held';
 
+function city(value: string, field: string): Route {
+  return {
+    sourceRegex: '^/page$',
+    has: [{ type: 'cookie', key: 'city', value }],
+    headers: { [field]: 'yes' },
+  };
+}
+
 /** `rule` with the example's condition, as one it asks for or as one it asks to be missing. */
 function conditioned(rule: Route, { condition }: Example, missing: boolean): Route {
   return { ...rule, ...(missing ? { missing: [condition] } : { has: [condition] }) };
@@ -336,11 +344,6 @@ describe('a condition of a rule, as the adapter carries it', () => {
   });
 
   it('matches the cookies before and after middleware without changing their wire values', async () => {
-    const city = (value: string, field: string): Route => ({
-      sourceRegex: '^/page$',
-      has: [{ type: 'cookie', key: 'city', value }],
-      headers: { [field]: 'yes' },
-    });
     const sent = 'city=New%20York';
     const changed = `city=${encodeURIComponent('東京')}`;
     const request = new Headers({ cookie: sent });
