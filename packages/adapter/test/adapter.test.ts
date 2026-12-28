@@ -112,11 +112,18 @@ describe('modifyConfig', () => {
   it('runs where a release names no project directory', async () => {
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/nowhere');
     try {
+      const hook = vi.fn();
+      const withPlugin = createAdapter({ plugins: [{ name: 'observe', modifyConfig: hook }] });
+
       await expect(
-        adapter.modifyConfig?.({ experimental: {} } as Config, RELEASE_16_2),
+        withPlugin.modifyConfig?.({ experimental: {} } as Config, RELEASE_16_2),
       ).resolves.toBeDefined();
 
-      expect(cwd).toHaveBeenCalledWith();
+      expect(hook).toHaveBeenCalledWith(expect.anything(), {
+        ...RELEASE_16_2,
+        projectDir: '/nowhere',
+        target: 'cloudflare',
+      });
     } finally {
       cwd.mockRestore();
     }

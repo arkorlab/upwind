@@ -61,6 +61,8 @@ The main entry ships standalone declarations beside `dist/index.js`, as `./proje
 | `default`                                                                                | `NextAdapter`   | The adapter with no host options of its own, configured from the environment (see [The default export](#the-default-export)).                         |
 | `createAdapter(options?)`                                                                | function        | An adapter configured by a host. See [createAdapter(options)](#createadapteroptions).                                                                 |
 | `AdapterOptions`                                                                         | type            | The options of `createAdapter`                                                                                                                        |
+| `UpwindPlugin`                                                                           | type            | :badge[Next release]{tone="next"} A plugin that can edit the Next.js config                                                                           |
+| `UpwindPluginContext`                                                                    | type            | :badge[Next release]{tone="next"} The phase, Next.js version, project directory and target passed to a plugin                                         |
 | `OUT_DIR_NAME`                                                                           | `'.arkor'`      | The output directory under the project                                                                                                                |
 | `BUNDLE_FILE`                                                                            | `'bundle.json'` | The bundle's file name in `OUT_DIR_NAME`                                                                                                              |
 | `bundleDurableObjects(projectDir, declarations, options?)`                               | function        | Bundles Durable Object classes for local tools; returns `BundledDurableObject[]` (`declaration`, `source`, `inputs`, `wasmModules`, `trace`, `map?`)  |
@@ -103,6 +105,7 @@ Every option is optional. With none, the bundle has no cache: every cache read i
 | Option                        | Type                                                                                                          | Default                                    | Description                                                                                                                                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `target`                      | `'cloudflare' \| 'node'`                                                                                      | `UPWIND_BUILD_TARGET`, else `'cloudflare'` | The runtime built for. `'node'` writes a [Node.js server](#the-nodejs-target) instead of Functions.                                                                                                                          |
+| `plugins`                     | `readonly UpwindPlugin[]`                                                                                     | `[]`                                       | :badge[Next release]{tone="next"} Plugins to run in order each time Next.js loads the config.                                                                                                                                |
 | `durableObjects`              | `DurableObjectDeclaration[]`                                                                                  | `UPWIND_DURABLE_OBJECTS`                   | Host-registered Durable Object classes, each built into a Function of its own. [Details](#durable-objects).                                                                                                                  |
 | `cloudflareWorkflows`         | `CloudflareWorkflowDeclaration[]`                                                                             | `UPWIND_CLOUDFLARE_WORKFLOWS`              | Host-registered Cloudflare Workflow classes. [Details](#cloudflare-workflows).                                                                                                                                               |
 | `cacheHostModule`             | `string` (absolute path)                                                                                      | none                                       | The module `arkor:cache-host` resolves to, bundled into the app Function's runtime. The cache reads and writes through it.                                                                                                   |
@@ -141,6 +144,27 @@ These are thrown by `createAdapter` itself, before any build output is written.
 | `@stayingupwind/adapter: unshippedPrerenderBodies requires a nonempty cacheHostModule exporting createBundleBlobReader`           | No `cacheHostModule`                                 |
 | `@stayingupwind/adapter: edgeInstrumentationModules must be absolute module paths`                                                | A relative path                                      |
 | `@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`                                               | A relative path                                      |
+
+### plugins :badge[Next release]{tone="next"}
+
+Pass plugins to `createAdapter` in the adapter module. This example disables the `X-Powered-By` header for production builds.
+
+```ts title="host-adapter.ts"
+import { createAdapter, type UpwindPlugin } from '@stayingupwind/adapter';
+
+const headers = {
+  name: 'headers',
+  modifyConfig(config, { phase }) {
+    if (phase === 'phase-production-build') config.poweredByHeader = false;
+  },
+} satisfies UpwindPlugin;
+
+export default createAdapter({ plugins: [headers] });
+```
+
+Give each plugin a nonblank `name`. The `modifyConfig` hook is optional. Each time Next.js loads the config, Upwind runs the hooks in registration order, awaiting each one. Edit the normalized config in place. Each hook sees the same object and its return value is ignored. If a hook throws or rejects, Upwind names the plugin and stops there.
+
+The read-only `context` gives you Next.js's `phase` and `nextVersion`, the absolute `projectDir` and the selected `target` (`cloudflare` or `node`). Upwind then checks the edited config and applies its own settings, including the `/__upwind` reservation in development. Plugins stay out of the deployed Functions.
 
 ### target
 

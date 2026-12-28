@@ -43,6 +43,8 @@ type BlobsOf<T> = T extends { readonly blobs?: infer B } ? B : never;
 
 export type Types = [
   Assert<Same<published.RuntimeTarget, source.RuntimeTarget>>,
+  Assert<Same<published.UpwindPlugin, source.UpwindPlugin>>,
+  Assert<Same<published.UpwindPluginContext, source.UpwindPluginContext>>,
   Assert<Same<published.AdapterOptions, source.AdapterOptions>>,
   Assert<Same<published.UpwindConfig, source.UpwindConfig>>,
   Assert<Same<published.DeployConfig, source.DeployConfig>>,

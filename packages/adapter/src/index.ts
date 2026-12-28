@@ -81,6 +81,7 @@ import { posixOutputNames } from './output-names.ts';
 import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { applyConfigPlugins, checkedPlugins, type UpwindPlugin } from './plugins.ts';
 import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
@@ -479,6 +480,8 @@ function reportWhatTravels(
 export interface AdapterOptions {
   /** The runtime built into this deployment; Cloudflare remains the default. */
   readonly target?: RuntimeTarget | undefined;
+  /** Run in order before Upwind applies its own settings and checks. */
+  readonly plugins?: readonly UpwindPlugin[] | undefined;
   /** Host registrations whose class code is built separately from every Next.js Function. */
   readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
   /** Host-owned Cloudflare Workflow registrations, built independently of application routes. */
@@ -732,6 +735,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   }
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
   checkSplitOptions(options.functions?.split, hostLimit(options));
+  const plugins = checkedPlugins(options.plugins);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
@@ -749,8 +753,13 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     // the edge and the runtime can judge the list themselves (`servesBotsFromPrerenders`).
     getCapabilities: ({ config }) => capabilities.declare(config),
     async modifyConfig(config, context) {
-      const { phase } = context;
+      const { phase, nextVersion } = context;
       const projectDir = projectDirOf(context);
+      // A plugin's distDir must pass the same checks as one set in next.config, and its
+      // rewrites must still leave /__upwind to the dev server.
+      if (plugins.length > 0) {
+        await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
+      }
       await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
         // A custom adapter can choose Node.js without setting UPWIND_BUILD_TARGET.
@@ -760,11 +769,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         // for why a front door that already holds the path still wants the reservation, and why
         // this does nothing when no such server is there. Assigned only when there is something to
         // assign: a project that declares no rewrites must keep declaring none.
-        const reserved = reserveUpwindPrefix({
-          rewrites: config.rewrites,
-          basePath: config.basePath,
-          i18n: config.i18n,
-        });
+        const reserved = reserveUpwindPrefix(config);
         if (reserved !== undefined) {
           config.rewrites = reserved;
         }
@@ -783,7 +788,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
           checkCustomWebpackChunks(config);
-          renderInOneProcessForStorage(config, context.nextVersion);
+          renderInOneProcessForStorage(config, nextVersion);
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
@@ -841,6 +846,7 @@ export { bundleDurableObjects, type BundledDurableObject } from './durable-objec
 // What `upwind deploy` reads the project's configuration with: the reader its build uses.
 export { type DeployConfig, readProjectConfig, type UpwindConfig } from './project-config.ts';
 export type { RuntimeTarget } from './native/target.ts';
+export type { UpwindPlugin, UpwindPluginContext } from './plugins.ts';
 
 export {
   bundleCloudflareWorkflows,
