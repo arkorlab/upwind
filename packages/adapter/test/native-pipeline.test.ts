@@ -54,7 +54,8 @@ describe('native proof through the production app bundle pipeline', () => {
     const sinks: AppBundleSinks = {
       patches: [],
       stubs: [],
-      externals: new Set(),
+      externals: new Map(),
+      unresolved: new Map(),
       wasm: [],
       embedded: [],
       linked: new Set(),
@@ -64,7 +65,7 @@ describe('native proof through the production app bundle pipeline', () => {
         directory,
         entry,
         {
-          nativeCapabilities: proof.plugin,
+          native: [proof.plugin],
           patch: {
             projectDir: directory,
             distDir,

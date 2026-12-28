@@ -93,6 +93,35 @@ describe('framework-independent Cloudflare Workflow artifacts', () => {
     );
   });
 
+  it('builds a class whose package loads what its bundle cannot follow, and says which', async () => {
+    const input = await fixture();
+    const loader = path.join(input.projectDir, 'node_modules', 'loader');
+    await mkdir(loader, { recursive: true });
+    await writeFile(
+      path.join(loader, 'index.js'),
+      '// Any module.\nexports.load = (name) => require(name);\n',
+    );
+    await writeFile(
+      path.join(input.projectDir, 'job.ts'),
+      `import { WorkflowEntrypoint } from 'cloudflare:workers';
+      import { load } from 'loader';
+      export class Job extends WorkflowEntrypoint {
+        run(event) {
+          return load(event.payload);
+        }
+      }`,
+    );
+    const result = await buildCloudflareWorkflowFunctions(input);
+
+    expect(result.dependencies['cloudflare-workflow/JOBS']?.warnings).toStrictEqual([
+      {
+        package: 'loader',
+        what: 'modules loaded by a name worked out at run time',
+        at: ['loader/index.js:2: require(name)'],
+      },
+    ]);
+  });
+
   it('chooses versioned Workflow bundles only when registrations exist', async () => {
     const input = await fixture();
     const blobs = new BlobStore(input.outDir);

@@ -128,7 +128,7 @@ Workers と同じランタイムを使い、手元でビルドを配信して確
 ファイルを変更せずに、まずアプリのコピーで試します。
 :::
 
-:::card{title="Upwind、OpenNext、vinext の比較" href="/docs/resources/comparison"}
+:::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
 それぞれのツールで Cache Components を同じように確認した結果です。
 :::
 ::::

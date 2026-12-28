@@ -43,8 +43,6 @@ describe('the inputs to Node Worker analysis', () => {
 });
 
 interface FixtureOptions {
-  readonly placementProbe?: boolean;
-  readonly nodeTarget?: boolean;
   readonly nativeCode?: string;
   readonly onlyNative?: boolean;
   readonly shared?: boolean;
@@ -87,8 +85,7 @@ describe('retained Worker capability source ownership', () => {
     );
     const assets = options.shared === true ? { native, binary, worker } : { native, binary };
     const proof = nativeLoadsPlugin([{ id: '/native', assets }], {
-      placementProbe: options.placementProbe === true,
-      nodeTarget: options.nodeTarget === true,
+      nodeTarget: true,
     });
     await using build = await rolldown({
       input: entry,
@@ -106,44 +103,30 @@ describe('retained Worker capability source ownership', () => {
   }
 
   it.each([false, true])(
-    'returns only the genuine native placement signal before unrelated route separation (compress %s)',
+    'refuses a native load bundled beside a Worker of another route (compress %s)',
     async (compress) => {
-      const { chunk, proof } = await bundle(compress, { placementProbe: true });
+      const { chunk, proof } = await bundle(compress);
       const program = parseAst(chunk.code);
 
       expect(hasRetainedWorkerCapability(walk(program), nativeBindings(program))).toBe(true);
-      await expect(proof.retained(chunk)).resolves.toMatchObject([
-        { kind: 'direct', importer: native, binary, owners: ['/native'] },
-      ]);
-    },
-  );
-
-  it.each([{}, { nodeTarget: true }, { placementProbe: true, nodeTarget: true }])(
-    'retains the immediate actual-closure refusal outside an app placement signal: %j',
-    async (options) => {
-      const { chunk, proof } = await bundle(true, options);
-
       await expect(proof.retained(chunk)).rejects.toThrow('unclassified owned native child');
     },
   );
 
-  it('does not defer an owning source-level child marker even during placement', async () => {
-    const { chunk, proof } = await bundle(true, { placementProbe: true, shared: true });
+  it('refuses the Worker of a source that owns the binary', async () => {
+    const { chunk, proof } = await bundle(true, { shared: true });
 
     await expect(proof.retained(chunk)).rejects.toThrow('unclassified owned native child');
   });
 
-  it('never treats a traced binary with no retained operation as a native placement signal', async () => {
-    const { chunk, proof } = await bundle(true, {
-      placementProbe: true,
-      nativeCode: 'export const nativeValue=41;',
-    });
+  it('refuses a Worker beside a traced binary that nothing loads', async () => {
+    const { chunk, proof } = await bundle(true, { nativeCode: 'export const nativeValue=41;' });
 
     await expect(proof.retained(chunk)).rejects.toThrow('unclassified owned native child');
   });
 
   it('checks the actual native-only entry closure after unrelated route removal', async () => {
-    const { chunk, proof } = await bundle(true, { onlyNative: true, nodeTarget: true });
+    const { chunk, proof } = await bundle(true, { onlyNative: true });
 
     expect(Object.keys(chunk.modules)).not.toContain(worker);
     await expect(proof.retained(chunk)).resolves.toMatchObject([
@@ -151,35 +134,16 @@ describe('retained Worker capability source ownership', () => {
     ]);
   });
 
-  const handled = [
+  it.each([
     "import {Worker} from 'node:worker_threads';export function start(){try{return new Worker('source',{eval:true});}catch{return {fallback:true};}}",
     "import {Worker} from 'node:worker_threads';export function start(){try{return new Worker.prototype.constructor('source',{eval:true});}catch{return {fallback:true};}}",
     "import threads from 'node:worker_threads';function attempt(){try{return new threads.Worker('source',{eval:true});}catch{return {fallback:true};}}export {attempt};",
-  ];
-
-  it.each(handled)(
-    'preserves a handled Worker-only fallback with build-only binary assets: %s',
-    async (nativeCode) => {
-      const { chunk, proof } = await bundle(true, { onlyNative: true, nativeCode });
-
-      await expect(proof.retained(chunk)).resolves.toStrictEqual([]);
-      expect(chunk.code).not.toContain('__UPWIND_NATIVE_');
-    },
-  );
-
-  it.each(handled)('keeps the same fallback strict on the Node target: %s', async (nativeCode) => {
-    const { chunk, proof } = await bundle(true, { onlyNative: true, nativeCode, nodeTarget: true });
-
-    await expect(proof.retained(chunk)).rejects.toThrow('unclassified owned native child');
-  });
-
-  it.each([
     "import {Worker} from 'node:worker_threads';let start;try{start=()=>new Worker('source',{eval:true});}catch{start=()=>42;}export {start};",
     "import {Worker} from 'node:worker_threads';export function get(){try{return Worker;}catch{return ()=>42;}}",
     "import {Worker} from 'node:worker_threads';export function get(){try{return Worker.bind(null);}catch{return ()=>42;}}",
     "import {Worker} from 'node:worker_threads';export function start(){try{return new Worker('source',{eval:true});}catch(error){throw error;}}",
     "import {Worker} from 'node:worker_threads';import threads from 'node:worker_threads';Worker.prototype.constructor=globalThis.other;export function start(){try{return new threads.Worker.prototype.constructor('source');}catch{return 42;}}",
-  ])('refuses a deferred, escaping, mutated or unhandled constructor: %s', async (nativeCode) => {
+  ])('refuses a constructor whatever becomes of its failure: %s', async (nativeCode) => {
     const { chunk, proof } = await bundle(true, { onlyNative: true, nativeCode });
 
     await expect(proof.retained(chunk)).rejects.toThrow('unclassified owned native child');

@@ -36,6 +36,7 @@ To find out about your own app, run `npx upwind@latest try` in it. It [builds an
 | MySQL, MongoDB and Redis, through `mysql2`, `mariadb`, `mongodb`, Mongoose, `redis`, `ioredis` or an ORM | :badge[Next release]{tone="next"} A client made at module scope works: [each request has connections of its own](/docs/storage/external-databases#what-works)                                   |
 | Mail, through `nodemailer`                                                                               | :badge[Next release]{tone="next"} Sent over ports 465 and 587, from a pool too. With 0.9.0, use `nodemailer` 9 and port 465                                                                     |
 | Clients of other services: Stripe, OpenAI, Google, AWS, `axios`                                          | :badge[Next release]{tone="next"} They run as they are: [requests made with `node:http`](/docs/develop/runtimes#what-the-runtime-provides) are answered as on Node.js                           |
+| npm packages: PDF and Office files, e-mail, HTML, Markdown, AI                                           | Most run as you install them. [npm packages](/docs/develop/npm-packages) lists the ones that were checked, and what to use in place of a native addon                                           |
 | MCP Route Handlers (`@next/mcp`)                                                                         | Tool schemas are checked by the MCP SDK's Workers validator, which generates no code                                                                                                            |
 | Webpack builds, experimental                                                                             | See [Bundlers](#bundlers)                                                                                                                                                                       |
 
@@ -117,6 +118,7 @@ Upwind builds webpack output for Cloudflare Workers, experimentally. What it cov
 - Static exports.
 - SSR and Partial Prerendering pages on Next.js's default Node.js route runtime, including serving a prerendered shell and resuming its dynamic part.
 - Rust Route Handlers.
+- :badge[Next release]{tone="next"} Images from `next/og`, in a Route Handler, an `opengraph-image` file, a Pages Router API route or `proxy.ts`. Up to 0.10.0, a webpack build of an application with one of them fails, on `a load the bundler could not follow: sharp/dist/libvips.mjs` or on `yoga.wasm is imported as WebAssembly but no output's trace named it`.
 
 To use it, configure `adapterPath` as usual and run `next build --webpack` yourself. `upwind build` does not take `--webpack`. Note that a plain `next build` does not do what `upwind build` adds around the build, and that `upwind deploy` does not take it; see [Caching](/docs/concepts/caching#a-plain-next-build).
 
@@ -316,6 +318,7 @@ The full list is [`PATCHES`](https://github.com/arkorlab/upwind/blob/main/packag
 | `turbopack-root`                     | Build output                                     | Tells the Turbopack runtime where it is inside the Function, so files referred to by URL resolve under `/bundle`                                      |
 | `wasm-loader`, `runtime-wasm-loader` | Build output                                     | Load WebAssembly the Function carries instead of reading it off disk: `wasm-loader` for 16.3 and later, `runtime-wasm-loader` for 16.2                |
 | `vercel-og`                          | Build output                                     | Points `next/og` at the edge build of `@vercel/og`                                                                                                    |
+| `vercel-og-webpack`                  | Build output                                     | The same in a webpack build, which writes the import into each file that draws an image :badge[Next release]{tone="next"}                             |
 | `workflow-quickjs-modules`           | Build output                                     | Hands the Workflow SDK from 5.12 its engine, whose WebAssembly is files of an installed package, compiled at upload :badge[Next release]{tone="next"} |
 | `vercel-og-image-response`           | Module                                           | The same for an app's own `@vercel/og` import, without the Cache Components branch                                                                    |
 | `vercel-og-font`                     | Vendored                                         | Reads the fallback font from the Function                                                                                                             |

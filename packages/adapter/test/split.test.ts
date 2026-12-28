@@ -1,26 +1,30 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RouteCode, ShippedBlob } from '../src/collect.ts';
+import {
+  checkSplitOptions,
+  hostLimit,
+  isolateWasmRoutes,
+  splitBudget,
+  unsplitBy,
+} from '../src/function-options.ts';
 import type { BuiltFunction } from '../src/function.ts';
 import { linkedModuleName } from '../src/linked-externals.ts';
 import type { TextModule } from '../src/manifests.ts';
 import type { PlannedFunction } from '../src/plan.ts';
 import {
   carriesBlob,
-  checkSplitOptions,
   everyFunction,
-  isolateWasmRoutes,
   manifestsOf,
   placedEntrypoints,
   placementsOf,
   planSplit,
   routesOf,
   type SplitInput,
-  splitBudget,
 } from '../src/split.ts';
 import { wasmModuleName } from '../src/wasm.ts';
 
@@ -114,13 +118,110 @@ describe('the budgets a build splits on', () => {
     }).not.toThrow();
   });
 
-  it('refuse a choice of projects that is neither', () => {
+  it('refuse a choice of projects that is none of the three', () => {
     expect(() => {
       checkSplitOptions({ ...HOST, projects: 'opted_in' as 'opted-in' });
-    }).toThrow(/projects must be 'all' or 'opted-in', got "opted_in"/u);
+    }).toThrow(/projects must be 'all', 'opted-in' or 'over-limit', got "opted_in"/u);
+
+    for (const projects of ['all', 'opted-in', 'over-limit', undefined] as const) {
+      expect(() => {
+        checkSplitOptions({ ...HOST, projects });
+      }).not.toThrow();
+    }
+  });
+});
+
+/** A host that splits what it could not run otherwise, as `upwind deploy` is. */
+const OVER_LIMIT = { ...HOST, projects: 'over-limit' as const };
+
+describe('the budgets of a host that splits only what is past the limit', () => {
+  it('are its aims for a project that says nothing, which is split for its size alone', () => {
+    expect(splitBudget(OVER_LIMIT, undefined)).toStrictEqual({
+      maxBytes: 40 * MIB,
+      maxCodeBytes: 16 * MIB,
+      onlyOverLimit: true,
+    });
+  });
+
+  it('are what a project that asks is split on, and none for one that turned the split off', () => {
+    expect(splitBudget(OVER_LIMIT, true)).toStrictEqual({
+      maxBytes: 40 * MIB,
+      maxCodeBytes: 16 * MIB,
+    });
+    expect(splitBudget(OVER_LIMIT, {})).toStrictEqual(splitBudget(OVER_LIMIT, true));
+    expect(splitBudget(OVER_LIMIT, false)).toBeUndefined();
+  });
+
+  it("give way to a project's own, larger or smaller, up to the limit and no further", () => {
+    expect(splitBudget(OVER_LIMIT, { maxMiB: 30, maxCodeMiB: 15 })).toStrictEqual({
+      maxBytes: 30 * MIB,
+      maxCodeBytes: 15 * MIB,
+    });
+    expect(splitBudget(OVER_LIMIT, { maxMiB: 60 })).toStrictEqual({
+      maxBytes: 60 * MIB,
+      maxCodeBytes: 16 * MIB,
+    });
+    expect(splitBudget(OVER_LIMIT, { maxMiB: 60 }, 50 * MIB)).toStrictEqual({
+      maxBytes: 50 * MIB,
+      maxCodeBytes: 16 * MIB,
+    });
+    expect(splitBudget(OVER_LIMIT, { maxMiB: 100 })).toStrictEqual({
+      maxBytes: 64 * MIB,
+      maxCodeBytes: 16 * MIB,
+    });
+  });
+});
+
+describe('a project that turned the split off', () => {
+  it('is told so where its host would have split it, and by which file', () => {
+    const functions = { split: OVER_LIMIT };
+    const project = { file: 'upwind.jsonc', crons: [] };
+
+    expect(unsplitBy({ functions }, { ...project, split: false })).toBe(
+      'functions.split is false in upwind.jsonc, which keeps every route in one Worker. Without it, the routes are split across several.',
+    );
+    expect(unsplitBy({ functions }, project)).toBeUndefined();
+    expect(unsplitBy({ functions }, { ...project, split: true })).toBeUndefined();
+    expect(unsplitBy({}, { ...project, split: false })).toBeUndefined();
+  });
+});
+
+describe('the most a host takes a Function at', () => {
+  it('is the lesser of what it names for page bodies and for the split', () => {
+    const bodies = { minBytes: 1, maxBytes: 2, when: 'over-limit' as const };
+    const split = { splitRouting: true as const, split: { ...HOST, limitBytes: 50 * MIB } };
+
+    expect(hostLimit({})).toBeUndefined();
+    expect(hostLimit({ functions: { split: HOST } })).toBeUndefined();
+    expect(hostLimit({ unshippedPrerenderBodies: { ...bodies, limitBytes: 60 * MIB } })).toBe(
+      60 * MIB,
+    );
+    expect(hostLimit({ functions: split })).toBe(50 * MIB);
+    expect(
+      hostLimit({
+        unshippedPrerenderBodies: { ...bodies, limitBytes: 45 * MIB },
+        functions: split,
+      }),
+    ).toBe(45 * MIB);
+  });
+
+  it('is what a budget may be at most, which a host that names more is refused for', () => {
     expect(() => {
-      checkSplitOptions({ ...HOST, projects: 'opted-in' });
+      checkSplitOptions(HOST, 32 * MIB);
+    }).toThrow(
+      "@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 32 (the host's limitBytes), got 40",
+    );
+    expect(() => {
+      checkSplitOptions({ ...HOST, maxMiB: 32 }, 32 * MIB);
     }).not.toThrow();
+  });
+
+  it.each([0, -1, 1.5, NaN, 64 * MIB + 1])('is no %d bytes', (limitBytes) => {
+    expect(() => {
+      checkSplitOptions({ ...HOST, limitBytes });
+    }).toThrow(
+      `functions.split.limitBytes must be a positive integer of at most 67108864, got ${String(limitBytes)}`,
+    );
   });
 });
 
@@ -247,7 +348,7 @@ describe('the manifests each Function of a plan carries', () => {
 function builtWith(
   modules: readonly {
     readonly name: string;
-    readonly type: 'commonjs' | 'esm' | 'text' | 'wasm';
+    readonly type: 'commonjs' | 'data' | 'esm' | 'text' | 'wasm';
     readonly bytes: number;
   }[],
   inputs: BuiltFunction['inputs'],
@@ -273,6 +374,8 @@ function builtWith(
     sourceMaps: [],
     inputs,
     wasm: [],
+    packageFiles: [],
+    packageModules: new Set(),
   };
 }
 
@@ -325,7 +428,7 @@ describe.each([
   }
 
   it('weighs each package with the routes that import it, not with what every Function carries', async () => {
-    const plan = await planSplit(await linkedApplication());
+    const { functions: plan } = await planSplit(await linkedApplication());
 
     // Six MiB of packages between them, three with each page: in one Function they would be past
     // the code budget, and counted among what every Function carries they would leave no budget
@@ -360,7 +463,7 @@ describe('a plan of routes whose packages have WebAssembly in their code', () =>
       ],
       pages.map(({ file }) => ({ file, bytes: 50 * 1024 })),
     );
-    const plan = await planSplit({
+    const { functions: plan } = await planSplit({
       routes: pages.map(({ id, file }) => {
         const wasm = [`${file}.wasm`, unread.file];
         return { ...routeReading(id, file), wasm };
@@ -379,6 +482,47 @@ describe('a plan of routes whose packages have WebAssembly in their code', () =>
 
     expect(plan.map((one) => one.ids)).toStrictEqual([['/a'], ['/b']]);
     expect(code.every((bytes) => bytes > 3 * MIB && bytes < 4 * MIB)).toBe(true);
+  });
+});
+
+describe('a plan of routes whose packages read files of their own', () => {
+  it('weighs each file with the routes that have its package', async () => {
+    const pages = ['a', 'b'].map((name) => {
+      const root = `/project/node_modules/words-${name}`;
+      return {
+        id: `/${name}`,
+        code: `${root}/index.js`,
+        file: { name: `node_modules/words-${name}/words.dat`, filePath: `${root}/words.dat` },
+      };
+    });
+    const single = builtWith(
+      [
+        { name: 'index.mjs', type: 'esm', bytes: 100 * 1024 },
+        { name: 'app.cjs', type: 'commonjs', bytes: 200 * 1024 },
+        ...pages.map(({ file }) => ({ name: file.name, type: 'data' as const, bytes: 3 * MIB })),
+      ],
+      pages.map(({ code }) => ({ file: code, bytes: 50 * 1024 })),
+    );
+    const { functions: plan } = await planSplit({
+      routes: pages.map(({ id, code, file }) => {
+        return {
+          ...route(id),
+          assets: { code, file: file.filePath },
+        };
+      }),
+      shipped: [],
+      staticDigests: new Set(),
+      manifests: [],
+      single: { ...single, packageFiles: pages.map(({ file }) => file) },
+      every: everyFunction('', []),
+      base: [],
+      projectDir: '/project',
+      distDir: '/project/.next',
+      budget: { maxBytes: 5 * MIB, maxCodeBytes: 4 * MIB },
+    });
+
+    expect(plan.map((one) => one.ids)).toStrictEqual([['/a'], ['/b']]);
+    expect(plan.every(({ bytes }) => bytes > 3 * MIB && bytes < 4 * MIB)).toBe(true);
   });
 });
 
@@ -437,7 +581,7 @@ describe('a plan of routes with manifests of their own', () => {
   afterEach(removeRoots);
 
   it('weighs each manifest with its route, not with what every Function carries', async () => {
-    const plan = await planSplit(await manifestApplication());
+    const { functions: plan } = await planSplit(await manifestApplication());
 
     // Six MiB of manifests between them, three with each page: in one Function they would be past
     // the size budget, and counted among what every Function carries they would leave it to no
@@ -497,12 +641,42 @@ describe('a plan of routes on both runtimes', () => {
   afterEach(removeRoots);
 
   it('weighs each bundle’s copy with the routes of its runtime', async () => {
-    const plan = await planSplit(await bothRuntimes());
+    const { functions: plan } = await planSplit(await bothRuntimes());
 
     // Two MiB each, three between them past the budget: each in a Function of its own, rather than
     // one copy left among what every Function carries and the budget dropped for it.
     expect(new Set(plan.map((one) => one.ids.join(',')))).toStrictEqual(
       new Set(['/edge', '/node']),
     );
+  });
+
+  it('weighs what a route on the edge runtime fetches with that route, not with every Function', async () => {
+    const input = await bothRuntimes();
+    const font = path.join(input.distDir, 'server', 'edge', 'assets', 'font.ttf');
+    await mkdir(path.dirname(font), { recursive: true });
+    await writeFile(font, '');
+    await truncate(font, 40 * MIB);
+    const [node, edge] = input.routes;
+    const inlineAssets = [{ name: 'server/edge/assets/font.ttf', filePath: font }];
+    const { spec } = input.single;
+    const carried = { sha256: 'f'.repeat(64), byteLength: 40 * MIB, contentType: 'font/ttf' };
+    const { account } = await planSplit({
+      ...input,
+      routes: [node!, { ...edge!, edge: { ...edge!.edge!, inlineAssets } }],
+      single: {
+        ...input.single,
+        spec: {
+          ...spec,
+          modules: [...spec.modules, { name: 'font.ttf', type: 'data', blob: carried }],
+        },
+      },
+    });
+
+    // Left there, a route of 28 MiB beside it was taken for one no Worker holds.
+    expect(account.base.bytes).toBe(64 * 1024);
+    expect(account.units.map(({ ids, items }) => [ids, items.length])).toStrictEqual([
+      [['/node'], 1],
+      [['/edge'], 2],
+    ]);
   });
 });
