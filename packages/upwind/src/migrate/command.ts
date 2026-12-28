@@ -15,6 +15,7 @@ import { directoryIssue, readProjectFile, replaceWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
 import { checks, planning } from './steps.ts';
+import { buildsWithWebpack } from './webpack.ts';
 import type { WranglerReport } from './wrangler.ts';
 
 /**
@@ -330,8 +331,9 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   say();
   const changes = changesOf(plan);
   sayEdits(changes);
-  const next = checks(facts.manager.name, options.projectDir, facts.buildDirectory);
-  const deployPlan = planning(facts.manager.name, facts.buildDirectory);
+  const webpack = buildsWithWebpack(facts.scripts['build']);
+  const next = checks(facts.manager.name, options.projectDir, facts.buildDirectory, webpack);
+  const deployPlan = planning(facts.manager.name, facts.buildDirectory, webpack);
   note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),

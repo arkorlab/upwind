@@ -11,6 +11,7 @@ import { changesOf, type MigrationPlan, readPlan } from '../migrate/plan.ts';
 import { type ProjectFacts, readProject } from '../migrate/project.ts';
 import { shellPath } from '../migrate/shell.ts';
 import { checksInApp } from '../migrate/steps.ts';
+import { buildsWithWebpack } from '../migrate/webpack.ts';
 import { setJson, toJson } from '../output.ts';
 import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
 import type { TryOptions } from './args.ts';
@@ -287,12 +288,13 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
 
 async function built(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
-  const shown = checksInApp(copy.facts.manager.name, copy.facts.buildDirectory)[1];
+  const webpack = buildsWithWebpack(copy.facts.scripts['build']);
+  const shown = checksInApp(copy.facts.manager.name, copy.facts.buildDirectory, webpack)[1];
   const ended = await step(trial, copy, {
     name: 'build',
     shown,
     command,
-    args: [...before, 'build', copy.built],
+    args: [...before, 'build', ...(webpack ? ['--webpack'] : []), copy.built],
     cwd: copy.app,
     env: { ...trial.variables, ...trial.env },
     timeoutMs: BUILD_MINUTES * MINUTE,

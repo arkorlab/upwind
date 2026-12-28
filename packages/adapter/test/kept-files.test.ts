@@ -227,6 +227,16 @@ describe('the server files an earlier build compiled', () => {
     await expect(counted(second)).resolves.toBe(1);
   });
 
+  it('reuses webpack chunks without an image import across identical builds', async () => {
+    const patch = { bundler: 'webpack' } as PatchContext;
+    const first = await build(CHUNKS, { patch });
+    const same = await build(CHUNKS, { patch });
+
+    expect(first.compiled).toStrictEqual(['asks.js', 'plain.js', 'reads.js', 'route.js']);
+    expect(same.compiled).toStrictEqual([]);
+    expect(functionOf(same)).toStrictEqual(functionOf(first));
+  });
+
   it('are compiled again one by one, as each is changed', async () => {
     await build(CHUNKS);
     const changed = { ...CHUNKS, 'plain.js': 'exports.plain = 2;' };

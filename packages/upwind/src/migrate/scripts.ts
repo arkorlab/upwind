@@ -1,25 +1,31 @@
-/**
- * A literal directory only. Never interpret variable expansion or a second command as the name of
- * a folder. A quoted name keeps its spaces when the script is rewritten.
- */
-function literalDirectory(token: string): string | undefined {
-  const quote = token[0];
-  const quoted = (quote === "'" || quote === '"') && token.endsWith(quote);
-  const value = quoted ? token.slice(1, -1) : token;
-  const literal = quoted ? /^[\p{L}\p{M}\p{N}_./@+ -]+$/u : /^[\p{L}\p{M}\p{N}_./@+-]+$/u;
-  return literal.test(value) && !value.startsWith('-') ? value : undefined;
+import { scriptCommands, WEBPACK_FLAG } from './webpack.ts';
+
+/** A literal project path and the one bundler flag the CLI accepts. Never run the script. */
+function simpleBuild(script: string): { directory?: string } | undefined {
+  const [words, more] = scriptCommands(script);
+  if (
+    more !== undefined ||
+    words?.[1] !== 'build' ||
+    !/^(?:next|upwind)[\t ]+build\b/u.test(script.trim())
+  ) {
+    return undefined;
+  }
+  const args = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
+  if (args.length === 0) return {};
+  const [directory] = args;
+  if (directory === undefined || args.length !== 1 || directory.startsWith('-')) return undefined;
+  return /^[\p{L}\p{M}\p{N}_./@+ &<>()#,;='-]+$/u.test(directory) ? { directory } : undefined;
 }
 
 /** The directory the build script builds, where it names one: `site`, of `next build site`. */
 export function buildDirectory(script: string): string | undefined {
-  const named = /^(?:next|upwind)[\t ]+build[\t ]+(\S.*)$/u.exec(script.trim())?.[1];
-  return named === undefined ? undefined : literalDirectory(named);
+  return simpleBuild(script)?.directory;
 }
 
 /** A build script is never run as a shell command by try, even when it starts with upwind. */
 function buildScript(script: string): { readonly script: string } | { readonly manual: string } {
   const trimmed = script.trim();
-  if (/^(?:next|upwind)[\t ]+build$/u.test(trimmed) || buildDirectory(trimmed) !== undefined) {
+  if (simpleBuild(trimmed) !== undefined) {
     return { script: trimmed.startsWith('next') ? trimmed.replace(/^next/u, 'upwind') : script };
   }
   const flag = /^next\s+build\s+(-\S+)/u.exec(trimmed)?.[1];
@@ -83,6 +89,6 @@ export function rewriteScript(
 export function defaultScript(kind: 'build' | 'dev', directory: string): string {
   if (directory === '.') return `upwind ${kind}`;
   const named = directory.startsWith('-') ? `./${directory}` : directory;
-  const target = named.includes(' ') ? `"${named}"` : named;
+  const target = /^[\p{L}\p{M}\p{N}_./@+-]+$/u.test(named) ? named : `"${named}"`;
   return `upwind ${kind} ${target}`;
 }

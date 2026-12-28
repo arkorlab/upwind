@@ -305,6 +305,17 @@ async function buildAdapterEnv(
   };
 }
 
+/**
+ * What `next` is run with: `build`, the bundler where one was asked for, and the directory.
+ *
+ * `--webpack` and nothing else of `next build`'s (`args.ts`). Next.js chooses its bundler from the
+ * command line alone — the variables it also reads are its tests' own (`next/dist/lib/bundler.js`,
+ * 16.5.3) — so a build that is to be webpack's has to be told so here.
+ */
+function nextBuildArgs(options: BuildOptions): string[] {
+  return ['build', ...(options.webpack === true ? ['--webpack'] : []), options.projectDir];
+}
+
 /** The file descriptor of this process's stderr, which a child given it writes to as well. */
 const STDERR_FD = 2;
 
@@ -416,7 +427,7 @@ async function runNextBuild(
   const nextStartedAt = Date.now();
   const watch = new BuildWatch();
   // Use the same runtime as the CLI, without a shebang, a PATH lookup or a shell.
-  const child = spawn(process.execPath, [...preload, command, 'build', options.projectDir], {
+  const child = spawn(process.execPath, [...preload, command, ...nextBuildArgs(options)], {
     cwd: options.projectDir,
     env: {
       ...inherited,

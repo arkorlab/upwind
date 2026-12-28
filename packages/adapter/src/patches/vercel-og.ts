@@ -155,7 +155,7 @@ export const vercelOgWebpackPatch: Patch = {
   name: WEBPACK_IMPORT_PATCH,
   target: WEBPACK_TARGET,
   matchesFile: isWebpackOutput,
-  marker: (source) => occurrencesOf(source, WEBPACK_EXTERNAL) > 0,
+  marker: (source) => source.includes(NODE_BUILD) && occurrencesOf(source, WEBPACK_EXTERNAL) > 0,
   reaches: ['build-output'],
   apply(source, file) {
     // The import is replaced by an import, so nothing is glued to it that was not before.

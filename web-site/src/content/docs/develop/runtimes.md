@@ -327,7 +327,7 @@ try {
 | `upwind build`         | Turbopack                                                                           |
 | `next build --webpack` | Webpack: a static export, and Node.js-runtime SSR and PPR on Workers (experimental) |
 
-`upwind build` refuses `--webpack`. To build with webpack, keep `adapterPath` in `next.config` and run `next build --webpack` directly.
+`upwind build` refuses `--webpack`. To build with webpack, keep `adapterPath` in `next.config` and run `next build --webpack` directly. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` pass the flag on; see [Webpack](/docs/get-started/existing-app#webpack).
 
 ## Next.js and Node.js versions
 

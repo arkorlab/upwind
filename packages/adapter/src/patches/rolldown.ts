@@ -83,18 +83,20 @@ export function patchesPlugin(
         // The handler is given the id as the platform writes it, `\`-separated on Windows, where
         // the filter above read it with `/`: `targets` reads it as the filter did. `matchesFile`
         // and `apply` are handed the id as it is, since they pass it to `node:path` and `node:fs`.
-        const matching = enabled.filter(
-          (candidate) =>
-            targets(candidate, id) && (candidate.matchesFile?.(id, context.ctx) ?? true),
-        );
-        onRead?.(id, context.taken());
+        const matching = enabled.filter((candidate) => targets(candidate, id));
         if (matching.length === 0) {
           return null;
         }
         let source = await readFile(id, 'utf8');
         let patched = false;
         for (const patch of matching) {
+          // A file without the marker cannot depend on the patch's path check. For example,
+          // only webpack files importing next/og need the check against this checkout's distDir.
           if (patch.marker !== undefined && !patch.marker(source)) {
+            continue;
+          }
+          if (patch.matchesFile !== undefined && !patch.matchesFile(id, context.ctx)) {
+            onRead?.(id, context.taken());
             continue;
           }
           const result = patch.apply(source, id, context.ctx);

@@ -61,4 +61,16 @@ describe('`upwind deploy` arguments', () => {
     expect(() => parseDeployRequest(['--keep', '51'])).toThrow(/whole number from 0 to 50/u);
     expect(() => parseDeployRequest(['--keep', '1.5'])).toThrow(/whole number/u);
   });
+
+  it('take --webpack for a run that builds, and refuse it for the one that does not', () => {
+    expect(parseDeployRequest(['--webpack', '--dry-run'])).toMatchObject({
+      options: { webpack: true, dryRun: true, prebuilt: false },
+    });
+    expect(parseDeployRequest(['--build-only', '--webpack'])).toMatchObject({
+      options: { webpack: true, buildOnly: true },
+    });
+    expect(() => parseDeployRequest(['--prebuilt', '--webpack'])).toThrow(
+      /--prebuilt deploys a build as it was made and --webpack is for making one/u,
+    );
+  });
 });

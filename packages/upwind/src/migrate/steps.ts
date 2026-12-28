@@ -36,27 +36,37 @@ function target(directory: string): string {
 export function checksInApp(
   manager: Manager,
   directory = '.',
+  webpack = false,
 ): readonly [install: string, build: string, check: string] {
   return [
     `${manager} install`,
-    exec(manager, `upwind build${target(directory)}`),
+    exec(manager, `upwind build${webpack ? ' --webpack' : ''}${target(directory)}`),
     exec(manager, `upwind preview${target(directory)} --check`),
   ];
 }
 
 /** The checks, in order and in one shell, from where the person is. */
-export function checks(manager: Manager, projectDir: string, directory: string): string[] {
+export function checks(
+  manager: Manager,
+  projectDir: string,
+  directory: string,
+  webpack: boolean,
+): string[] {
   const going = goInto(projectDir);
-  return [...(going === undefined ? [] : [going]), ...checksInApp(manager, directory)];
+  return [...(going === undefined ? [] : [going]), ...checksInApp(manager, directory, webpack)];
 }
 
 /** The plan of a first deploy, which reads a Cloudflare login where there is one. */
 export function planning(
   manager: Manager,
   directory: string,
+  webpack: boolean,
 ): { readonly command: string; readonly note: string } {
   return {
-    command: exec(manager, `upwind deploy${target(directory)} --dry-run`),
+    command: exec(
+      manager,
+      `upwind deploy${target(directory)} --dry-run${webpack ? ' --webpack' : ''}`,
+    ),
     note: 'it builds and says what a deploy would make, and makes nothing; it reads the Cloudflare token or Wrangler login this machine has, where it has one',
   };
 }

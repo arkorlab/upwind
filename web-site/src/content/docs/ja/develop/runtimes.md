@@ -327,7 +327,7 @@ try {
 | `upwind build`         | Turbopack                                                                             |
 | `next build --webpack` | Webpack。静的エクスポートと、Workers 上の Node.js ランタイムでの SSR と PPR（実験的） |
 
-`upwind build` は `--webpack` を受け付けません。webpack でビルドするには `adapterPath` を `next.config` に残し、`next build --webpack` を直接実行してください。
+`upwind build` は `--webpack` を受け付けません。webpack でビルドするには `adapterPath` を `next.config` に残し、`next build --webpack` を直接実行してください。:badge[次のリリース]{tone="next"} `upwind build --webpack` と `upwind deploy --webpack` はこのフラグを転送します。[webpack](/docs/get-started/existing-app#webpack) をご覧ください。
 
 ## Next.js と Node.js のバージョン
 
