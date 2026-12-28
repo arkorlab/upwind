@@ -50,7 +50,7 @@ export function scriptCommands(script: string): string[][] {
     }
     separated = true;
   }
-  return end === source.length && !redirect ? [...commands, words] : [];
+  return !redirect && end === source.length ? [...commands, words] : [];
 }
 
 /**
