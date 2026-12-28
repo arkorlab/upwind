@@ -223,6 +223,21 @@ describe('what is too large for the World', () => {
         runInput: { input: new Uint8Array(8_000_000) },
       } as never),
     ).rejects.toMatchObject(refusal);
+    // Large strings and mixed payloads also have to fit before the request is sent.
+    const text = 'x'.repeat(34_000_000);
+
+    await expect(
+      write(world, { eventType: 'step_failed', eventData: { error: text } }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      world.queue('__wkf_workflow_greet', { runId: 'wrun_1', message: text } as never),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      write(world, {
+        eventType: 'step_completed',
+        eventData: { result: new Uint8Array(4_000_000), text: 'x'.repeat(4_000_000) },
+      }),
+    ).rejects.toMatchObject(refusal);
     // None of a write goes where one of its chunks cannot.
     await expect(world.streams.writeMulti?.('wrun_1', 'out', ['a', chunk])).rejects.toMatchObject(
       refusal,

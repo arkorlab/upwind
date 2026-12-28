@@ -77,7 +77,7 @@ function tooLarge(message: string): WorldRefusalError {
 
 export function eventTooLarge(bytes: number): WorldRefusalError {
   return tooLarge(
-    `An event of ${String(bytes)} bytes is past the ${String(MAX_PAYLOAD_BYTES)} one may carry here: keep a value this large in storage of its own, such as R2, and pass on where it is`,
+    `An event of at least ${String(bytes)} bytes is past the ${String(MAX_PAYLOAD_BYTES)} one may carry here: keep a value this large in storage of its own, such as R2, and pass on where it is`,
   );
 }
 

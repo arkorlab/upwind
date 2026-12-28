@@ -99,8 +99,13 @@ export function decode(json: string, blob: ArrayBuffer | Uint8Array | null): unk
   });
 }
 
-/** The bytes of the byte arrays a value holds, which is what makes one of the SDK's large. */
+/**
+ * A lower bound on the bytes a write will take, without serializing the SDK's object twice. One
+ * UTF-16 code unit takes at least one byte in JSON. Even a string on its own can exceed the RPC
+ * limit before the World gets a chance to check the exact encoded size.
+ */
 export function bytesIn(value: unknown): number {
+  if (typeof value === 'string') return value.length;
   if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
     return value.byteLength;
   }

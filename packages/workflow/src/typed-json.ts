@@ -1,3 +1,5 @@
+import { fromBase64, toBase64 } from '@stayingupwind/core/util';
+
 /**
  * JSON that keeps a byte array a byte array and a date a date: how a queued message of the Workflow
  * SDK's is carried from the World to the workflow Function. The SDK's messages hold both — the first
@@ -11,26 +13,6 @@
 
 const BYTES = '$wf:b64';
 const DATE = '$wf:date';
-
-/** Code units handed to `String.fromCodePoint` at once: more would run past its argument limit. */
-const CHUNK = 0x80_00;
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += CHUNK) {
-    binary += String.fromCodePoint(...bytes.subarray(at, at + CHUNK));
-  }
-  return btoa(binary);
-}
-
-function fromBase64(text: string): Uint8Array {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let at = 0; at < binary.length; at += 1) {
-    bytes[at] = binary.codePointAt(at) ?? 0;
-  }
-  return bytes;
-}
 
 function isReserved(value: unknown): boolean {
   return (
