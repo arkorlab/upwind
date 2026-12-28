@@ -32,8 +32,8 @@ import { startsFromAnother, takeLatest } from './worktree-files.ts';
  * that said of imports is kept beside it: once it says something else, or a record has nothing
  * beside it, the types are checked from nothing.
  *
- * What it says is in few places: `tsconfig.json`, with what that extends, and how the packages that
- * are the repository's own name their files and are named to each other. A package is any directory
+ * What it says is in few places: `tsconfig.json`, with what that extends, and how workspace and
+ * installed packages name their files and are named to each other. A package is any directory
  * with a `package.json` that a file of the record is in, or that is linked from one. Which files
  * there are is not among them. A file that is new or gone is one that nothing referred to before, or
  * does now.
@@ -90,9 +90,15 @@ function required(from: string, name: string): string[] {
   }
 }
 
+/** TypeScript accepts a leading UTF-8 BOM in package manifests. */
+function packageJson(file: string): Record<string, unknown> {
+  const text = readFileSync(file, 'utf8');
+  return JSON.parse(text.startsWith('\u{FEFF}') ? text.slice(1) : text) as Record<string, unknown>;
+}
+
 /** The configuration that a package has under its own name, by the `tsconfig` of its `package.json`. */
 function namedIn(manifest: string): string[] {
-  const { tsconfig } = JSON.parse(readFileSync(manifest, 'utf8')) as { readonly tsconfig?: string };
+  const { tsconfig } = packageJson(manifest) as { readonly tsconfig?: string };
   return tsconfig === undefined ? [] : [path.join(path.dirname(manifest), tsconfig)];
 }
 
@@ -140,39 +146,24 @@ function linksIn(directory: string, scope = ''): Link[] {
 }
 
 /**
- * Those that lead to another name: an alias (`"a": "npm:b@1"`), and the packages of the repository,
- * each a directory of its own. Any other name can lead to no file that a second one leads to.
+ * Keep aliases and workspace links, plus ordinary pnpm links into packages the record names.
+ * Two versions of the same package may both be imported through aliases, and its ordinary
+ * name can switch from one to the other without changing any file of the record.
  */
-function renamedIn(modules: string): Link[] {
-  return linksIn(modules)
-    .filter(([name, target]) => !target.endsWith(path.join(path.sep, NODE_MODULES, name)))
+function usedLinks(links: readonly Link[], directories: ReadonlySet<string>): Link[] {
+  return links
+    .filter(
+      ([name, target]) =>
+        directories.has(target) || !target.endsWith(path.join(path.sep, NODE_MODULES, name)),
+    )
     .toSorted(([first], [second]) => (first < second ? -1 : 1));
-}
-
-/**
- * These directories, and those of the packages of the repository that any of them has a link to, each
- * with the links of its `node_modules` that `renamedIn` names.
- */
-function linkedFrom(
-  directories: readonly string[],
-  known = new Map<string, readonly Link[]>(),
-): Map<string, readonly Link[]> {
-  for (const directory of directories) {
-    if (known.has(directory)) continue;
-    const links = renamedIn(path.join(directory, NODE_MODULES));
-    known.set(directory, links);
-    for (const [, target] of links) {
-      if (!target.split(path.sep).includes(NODE_MODULES)) linkedFrom(upwards(target), known);
-    }
-  }
-  return known;
 }
 
 /** What a `package.json` says of which file an import leads to. */
 function exportsOf(directory: string): unknown {
-  const text = textOf(path.join(directory, 'package.json'));
-  if (text === undefined) return undefined;
-  const said = JSON.parse(text) as Record<string, unknown>;
+  const file = path.join(directory, 'package.json');
+  if (!existsSync(file)) return undefined;
+  const said = packageJson(file);
   const fields = [
     'name',
     'type',
@@ -201,14 +192,13 @@ function namesIn(record: string): readonly string[] {
 }
 
 /**
- * The files a record is about that are the repository's own, as this checkout has them: `built` is
- * where it keeps the record, by which that names them. The types that Next.js writes with a build
- * are there too, under a `package.json` of the build's, and a new worktree has neither.
+ * Files named by the record in this checkout, including installed declarations. A package can
+ * redirect an export between two unchanged declarations. Leave out Next.js's generated types:
+ * they live under a manifest that does not exist yet in a new worktree.
  */
 function sourcesIn(record: string, built: string): string[] {
   const from = path.dirname(path.join(built, RECORD));
   return namesIn(record)
-    .filter((name) => !name.includes(`${NODE_MODULES}/`))
     .map((name) => path.resolve(from, name))
     .filter((file) => !isUnder(built, file));
 }
@@ -218,6 +208,68 @@ function addUpwards(directory: string, root: string, known: Set<string>): void {
   if (known.has(directory)) return;
   known.add(directory);
   if (directory !== root) addUpwards(path.dirname(directory), root, known);
+}
+
+/** Resolution inputs visible from one directory before TypeScript starts. */
+interface Scope {
+  readonly exports: unknown;
+  readonly links: readonly Link[];
+  readonly workspaces: readonly string[];
+}
+
+function scopeOf(directory: string): Scope {
+  const links = linksIn(path.join(directory, NODE_MODULES));
+  const workspaces = links.flatMap(([, target]) =>
+    target.split(path.sep).includes(NODE_MODULES) ? [] : upwards(target),
+  );
+  return { links, workspaces, exports: exportsOf(directory) };
+}
+
+/**
+ * The previous record tells us where to look, except on the first check or when a new import
+ * reaches a directory for the first time. Look ahead a bounded distance for those, breadth first.
+ * On repeat builds skip installed packages here: the record already names the ones in use.
+ * If this misses a directory, finish discards only the note. The next build can then snapshot
+ * every directory named by the record before throwing the record away and checking afresh.
+ */
+const EMPTY_SCOPE: Scope = { exports: undefined, links: [], workspaces: [] };
+const FIRST_DIRECTORIES = 4096;
+const MORE_DIRECTORIES = 128;
+
+function scanDirectory(directory: string, scopes: Map<string, Scope>): string[] {
+  try {
+    const entries = readdirSync(directory, { withFileTypes: true });
+    if (!scopes.has(directory)) {
+      const inputs = entries.some(({ name }) => name === 'package.json' || name === NODE_MODULES);
+      scopes.set(directory, inputs ? scopeOf(directory) : EMPTY_SCOPE);
+    }
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch {
+    // An unreadable directory is no reason to lose the check if no file in it is used.
+    return [];
+  }
+}
+
+function lookAhead(start: string, built: string, scopes: Map<string, Scope>, first: boolean): void {
+  let left = (first ? FIRST_DIRECTORIES : MORE_DIRECTORIES) - 1;
+  let level = [start];
+  while (level.length > 0) {
+    const next: string[] = [];
+    for (const directory of level) {
+      const entries = scanDirectory(directory, scopes);
+      if (left > 0) {
+        const children = entries
+          .filter((name) => first || name !== NODE_MODULES)
+          .filter((name) => name === '.pnpm' || !name.startsWith('.'))
+          .map((name) => path.join(directory, name))
+          .filter((child) => child !== built)
+          .slice(0, left);
+        next.push(...children);
+        left -= children.length;
+      }
+    }
+    level = next;
+  }
 }
 
 /**
@@ -230,7 +282,7 @@ type Saying = (record: string) => string;
  * Reads that of the project in `projectDir`, for the records of its builds in `distDir`. Throws where
  * it cannot be told, as where there is no `tsconfig.json`, or one that extends what is not there.
  */
-function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tsconfig.json'): Saying {
+function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tsconfig.json') {
   const project = realpathSync.native(projectDir);
   const built = path.join(project, path.relative(projectDir, distDir));
   const above = upwards(project);
@@ -240,31 +292,53 @@ function whereImportsLead(projectDir: string, distDir: string, tsconfig = 'tscon
   const configuration = [...configurationOf(path.resolve(project, tsconfig))].map(
     ([file, text]) => [placeOf(file), text],
   );
-  const packages = linkedFrom(above);
-  // Keep the inputs seen at the start of this build. A package edited while TypeScript runs
-  // must not give an earlier check the fingerprint of the new configuration.
-  const manifests = new Map<string, unknown>();
-  const manifestOf = (directory: string): unknown => {
-    if (!manifests.has(directory)) manifests.set(directory, exportsOf(directory));
-    return manifests.get(directory);
+  const scopes = new Map<string, Scope>();
+  let sealed = false;
+  const read = (directory: string): Scope => {
+    const known = scopes.get(directory);
+    if (known !== undefined) return known;
+    if (sealed) throw new Error(`No pre-check inputs for ${directory}`);
+    const scope = scopeOf(directory);
+    scopes.set(directory, scope);
+    return scope;
   };
 
-  return (record) => {
-    const directories = new Set<string>();
+  const sayingOf: Saying = (record) => {
+    const directories = new Set(above);
     for (const file of sourcesIn(record, built)) addUpwards(path.dirname(file), root, directories);
-    const said = [...linkedFrom([...directories], new Map(packages))]
-      .toSorted(([first], [second]) => (first < second ? -1 : 1))
-      .map(([directory, links]) => {
+    const include = (directory: string): void => {
+      for (const linked of read(directory).workspaces) {
+        if (directories.has(linked)) continue;
+        directories.add(linked);
+        include(linked);
+      }
+    };
+    const direct = [...directories];
+    for (const directory of direct) include(directory);
+    const said = [...directories]
+      .map((directory) => {
+        const scope = read(directory);
+        const links = usedLinks(scope.links, directories);
         return {
           at: placeOf(directory),
-          exports: manifestOf(directory),
+          exports: scope.exports,
           links: links.map(([name, target]) => [name, placeOf(target)]),
         };
       })
-      .filter(({ exports, links }) => exports !== undefined || links.length > 0);
+      .filter(({ exports, links }) => exports !== undefined || links.length > 0)
+      .toSorted(({ at: first }, { at: second }) => (first < second ? -1 : 1));
+    // Earlier notes could include edits made after the check. Never accept one of those.
     return createHash('sha256')
-      .update(JSON.stringify([configuration, said]))
+      .update(JSON.stringify(['pre-check', configuration, said]))
       .digest('hex');
+  };
+  return {
+    sayingOf,
+    seal: (first: boolean) => {
+      // Never walk from the root of the disk in a project outside a Git checkout.
+      lookAhead(path.dirname(root) === root ? project : root, built, scopes, first);
+      sealed = true;
+    },
   };
 }
 
@@ -318,7 +392,8 @@ export function beginTypeCheck(
   const record = path.join(distDir, RECORD);
   const note = noteOf(record);
   try {
-    const sayingOf = whereImportsLead(projectDir, distDir, tsconfigPath);
+    const { sayingOf, seal } = whereImportsLead(projectDir, distDir, tsconfigPath);
+    const first = !existsSync(record);
     const now = sayingOf(record);
     if (textOf(note) !== now) {
       // The note before the record: another checkout may be reading the two.
@@ -330,6 +405,7 @@ export function beginTypeCheck(
     const initial = taken ?? now;
     writeFileSync(note, initial);
     const before = writtenMs(record);
+    seal(first && before === undefined);
     return () => {
       try {
         const after = writtenMs(record);
@@ -341,8 +417,9 @@ export function beginTypeCheck(
       }
     };
   } catch {
-    // Where imports lead cannot be told, or not be noted: the check is TypeScript's own affair.
+    // TypeScript would still trust its local record even without our note. Check from scratch.
     discard(note);
+    discard(record);
     return undefined;
   }
 }

@@ -185,6 +185,45 @@ const LINKED: Place = {
   },
 };
 
+const UNLINKED: Place = {
+  place: 'the `imports` of a package that nothing links',
+  before: {
+    'units.ts': "import './packages/units/src/units';\n",
+    'packages/units/src/count.ts': COUNT,
+    'packages/units/src/label.ts': LABEL,
+    'packages/units/src/units.ts': importing('#unit', './count', './label'),
+    'packages/units/package.json': '{ "imports": { "#unit": "./src/count.ts" } }',
+  },
+  after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
+};
+
+const INSTALLED: Place = {
+  place: 'the `exports` of an installed package',
+  before: {
+    'units.ts': importing('units', 'units/count', 'units/label'),
+    'node_modules/units/count.d.ts': 'export declare const unit: number;',
+    'node_modules/units/label.d.ts': 'export declare const unit: string;',
+    'node_modules/units/package.json':
+      '{ "exports": { ".": "./count.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
+  },
+  after: {
+    'node_modules/units/package.json':
+      '{ "exports": { ".": "./label.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
+  },
+};
+
+const INNER_LINK: Place = {
+  place: 'a nested dependency link in an unlinked package',
+  before: {
+    'units.ts': "import './packages/units/index';\n",
+    'packages/units/index.ts': importing('unit', 'count', 'label'),
+    'packages/units/node_modules/count/index.d.ts': 'export declare const unit: number;',
+    'packages/units/node_modules/label/index.d.ts': 'export declare const unit: string;',
+    'packages/units/node_modules/unit': '->count',
+  },
+  after: { 'packages/units/node_modules/unit': '->label' },
+};
+
 const PLACES: readonly Place[] = [
   ALIAS,
   {
@@ -204,7 +243,7 @@ const PLACES: readonly Place[] = [
     before: {
       ...BESIDE,
       'tsconfig.json': tsconfig({}, { extends: '@shop/config' }),
-      'packages/config/package.json': '{ "tsconfig": "./next.json" }',
+      'packages/config/package.json': '\u{FEFF}{ "tsconfig": "./next.json" }',
       'packages/config/next.json':
         '{ "compilerOptions": { "paths": { "#unit": ["../../count.ts"] } } }',
       'node_modules/@shop/config': '->../../packages/config',
@@ -220,16 +259,22 @@ const PLACES: readonly Place[] = [
     after: { 'package.json': '{ "imports": { "#unit": "./label.ts" } }' },
   },
   LINKED,
+  UNLINKED,
+  INSTALLED,
+  INNER_LINK,
   {
-    place: 'the `imports` of a package that nothing links',
+    place: 'a pnpm link to one of two versions of a package',
     before: {
-      'units.ts': "import './packages/units/src/units';\n",
-      'packages/units/src/count.ts': COUNT,
-      'packages/units/src/label.ts': LABEL,
-      'packages/units/src/units.ts': importing('#unit', './count', './label'),
-      'packages/units/package.json': '{ "imports": { "#unit": "./src/count.ts" } }',
+      'units.ts': importing('unit', 'count', 'label'),
+      'node_modules/.pnpm/unit@1/node_modules/unit/index.d.ts':
+        'export declare const unit: number;',
+      'node_modules/.pnpm/unit@2/node_modules/unit/index.d.ts':
+        'export declare const unit: string;',
+      'node_modules/count': '->.pnpm/unit@1/node_modules/unit',
+      'node_modules/label': '->.pnpm/unit@2/node_modules/unit',
+      'node_modules/unit': '->.pnpm/unit@1/node_modules/unit',
     },
-    after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
+    after: { 'node_modules/unit': '->.pnpm/unit@2/node_modules/unit' },
   },
   {
     place: 'the name a package is installed by',
@@ -407,6 +452,34 @@ describe('the type check of a build', () => {
       },
     );
 
+    it.each([UNLINKED, INSTALLED, INNER_LINK])(
+      'never stamps a check with a later change to $place',
+      async ({ before, after }) => {
+        await put(main, before);
+        const finish = begin(main);
+
+        expect(check(main).errors).toStrictEqual([]);
+
+        await put(main, after);
+        finish?.();
+
+        expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      },
+    );
+
+    it('rechecks when a package only came into existence during the build', async () => {
+      const finish = begin(main);
+      await put(main, UNLINKED.before);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, UNLINKED.after);
+      finish?.();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      expect(build(main).looked).toStrictEqual(new Set());
+    });
+
     it('includes a new, unlinked package in the record as soon as it is checked', async () => {
       const files = {
         'units.ts': "import './packages/units/src/count';\n",
@@ -486,13 +559,31 @@ describe('the type check of a build', () => {
     expect(said).toStrictEqual([startsFrom(main)]);
   });
 
-  it('leaves the check to TypeScript where the configuration cannot be read whole', async () => {
+  it('keeps a verified record when an installed manifest gains only a UTF-8 BOM', async () => {
+    const file = path.join(main, 'node_modules/units/package.json');
+    await put(main, INSTALLED.before);
+
+    expect(build(main).errors).toStrictEqual([]);
+
+    const original = await readFile(file, 'utf8');
+    await writeFile(file, `\u{FEFF}${original}`);
+
+    expect(build(main).looked).toStrictEqual(new Set());
+
+    await put(main, INSTALLED.after);
+    const changed = await readFile(file, 'utf8');
+    await writeFile(file, `\u{FEFF}${changed}`);
+
+    expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+  });
+
+  it('checks from scratch where the configuration cannot be read whole', async () => {
     build(main);
     await put(main, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
     const agent = worktree('agent');
     await put(agent, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
 
-    expect(build(main).looked).toStrictEqual(new Set());
+    expect(build(main).looked).toStrictEqual(new Set(SOURCES));
     expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
     expect(said).toStrictEqual([]);
   });
@@ -516,14 +607,14 @@ describe('the type check of a build', () => {
     expect(existsSync(path.join(second, RECORD))).toBe(false);
   });
 
-  it('leaves a record to TypeScript that does not say which files it is about', async () => {
+  it('discards a record that does not say which files it is about', async () => {
     const text = '{ "version": "99.0.0" }';
     await put(main, { [RECORD]: text });
     begin(main);
     const agent = worktree('agent');
     begin(agent);
 
-    await expect(recordOf(main)).resolves.toBe(text);
+    expect(existsSync(path.join(main, RECORD))).toBe(false);
     expect(existsSync(path.join(agent, RECORD))).toBe(false);
     expect(said).toStrictEqual([]);
   });
