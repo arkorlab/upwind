@@ -185,6 +185,45 @@ const LINKED: Place = {
   },
 };
 
+const UNLINKED: Place = {
+  place: 'the `imports` of a package that nothing links',
+  before: {
+    'units.ts': "import './packages/units/src/units';\n",
+    'packages/units/src/count.ts': COUNT,
+    'packages/units/src/label.ts': LABEL,
+    'packages/units/src/units.ts': importing('#unit', './count', './label'),
+    'packages/units/package.json': '{ "imports": { "#unit": "./src/count.ts" } }',
+  },
+  after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
+};
+
+const INSTALLED: Place = {
+  place: 'the `exports` of an installed package',
+  before: {
+    'units.ts': importing('units', 'units/count', 'units/label'),
+    'node_modules/units/count.d.ts': 'export declare const unit: number;',
+    'node_modules/units/label.d.ts': 'export declare const unit: string;',
+    'node_modules/units/package.json':
+      '{ "exports": { ".": "./count.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
+  },
+  after: {
+    'node_modules/units/package.json':
+      '{ "exports": { ".": "./label.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
+  },
+};
+
+const INNER_LINK: Place = {
+  place: 'a nested dependency link in an unlinked package',
+  before: {
+    'units.ts': "import './packages/units/index';\n",
+    'packages/units/index.ts': importing('unit', 'count', 'label'),
+    'packages/units/node_modules/count/index.d.ts': 'export declare const unit: number;',
+    'packages/units/node_modules/label/index.d.ts': 'export declare const unit: string;',
+    'packages/units/node_modules/unit': '->count',
+  },
+  after: { 'packages/units/node_modules/unit': '->label' },
+};
+
 const PLACES: readonly Place[] = [
   ALIAS,
   {
@@ -220,16 +259,22 @@ const PLACES: readonly Place[] = [
     after: { 'package.json': '{ "imports": { "#unit": "./label.ts" } }' },
   },
   LINKED,
+  UNLINKED,
+  INSTALLED,
+  INNER_LINK,
   {
-    place: 'the `imports` of a package that nothing links',
+    place: 'a pnpm link to one of two versions of a package',
     before: {
-      'units.ts': "import './packages/units/src/units';\n",
-      'packages/units/src/count.ts': COUNT,
-      'packages/units/src/label.ts': LABEL,
-      'packages/units/src/units.ts': importing('#unit', './count', './label'),
-      'packages/units/package.json': '{ "imports": { "#unit": "./src/count.ts" } }',
+      'units.ts': importing('unit', 'count', 'label'),
+      'node_modules/.pnpm/unit@1/node_modules/unit/index.d.ts':
+        'export declare const unit: number;',
+      'node_modules/.pnpm/unit@2/node_modules/unit/index.d.ts':
+        'export declare const unit: string;',
+      'node_modules/count': '->.pnpm/unit@1/node_modules/unit',
+      'node_modules/label': '->.pnpm/unit@2/node_modules/unit',
+      'node_modules/unit': '->.pnpm/unit@1/node_modules/unit',
     },
-    after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
+    after: { 'node_modules/unit': '->.pnpm/unit@2/node_modules/unit' },
   },
   {
     place: 'the name a package is installed by',
@@ -406,6 +451,34 @@ describe('the type check of a build', () => {
         expect(build(main, ALONE).errors).toStrictEqual([NOT_A_NUMBER]);
       },
     );
+
+    it.each([UNLINKED, INSTALLED, INNER_LINK])(
+      'never stamps a check with a later change to $place',
+      async ({ before, after }) => {
+        await put(main, before);
+        const finish = begin(main);
+
+        expect(check(main).errors).toStrictEqual([]);
+
+        await put(main, after);
+        finish?.();
+
+        expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      },
+    );
+
+    it('rechecks when a package only came into existence during the build', async () => {
+      const finish = begin(main);
+      await put(main, UNLINKED.before);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, UNLINKED.after);
+      finish?.();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      expect(build(main).looked).toStrictEqual(new Set());
+    });
 
     it('includes a new, unlinked package in the record as soon as it is checked', async () => {
       const files = {
