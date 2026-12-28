@@ -13,7 +13,7 @@ function simpleBuild(script: string): { directory?: string } | undefined {
   const args = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
   if (args.length === 0) return {};
   const [directory] = args;
-  if (args.length !== 1 || directory === undefined || directory.startsWith('-')) return undefined;
+  if (directory === undefined || args.length !== 1 || directory.startsWith('-')) return undefined;
   return /^[\p{L}\p{M}\p{N}_./@+ &<>-]+$/u.test(directory) ? { directory } : undefined;
 }
 
