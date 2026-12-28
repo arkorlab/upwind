@@ -485,8 +485,13 @@ export async function readWrangler(
   openNext = false,
   directory = '.',
 ): Promise<{ readonly report: WranglerReport } | { readonly why: string } | undefined> {
-  for (const name of WRANGLER_FILES) {
-    const file = path.posix.join(directory, name);
+  // `next build site` can still have `wrangler deploy` run from the package. Only fall back
+  // when the site has no configuration of its own, regardless of extension.
+  const files =
+    directory === '.'
+      ? WRANGLER_FILES
+      : [...WRANGLER_FILES.map((name) => path.posix.join(directory, name)), ...WRANGLER_FILES];
+  for (const file of files) {
     let source: string;
     try {
       source = await readProjectFile(path.join(projectDir, file));
@@ -498,7 +503,7 @@ export async function readWrangler(
       // be said, so nothing is planned.
       return { why: `${file}: ${unreadable(error)}` };
     }
-    const read = parsed(name, source);
+    const read = parsed(file, source);
     if ('why' in read) {
       return { why: `${file}: ${read.why}` };
     }

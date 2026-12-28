@@ -80,14 +80,15 @@ export function planning(
   };
 }
 
-/** The `deploy.bindings` entries the ready items would be, as they are written in upwind.config.ts. */
-function bindingsSnippet(items: readonly WranglerItem[], crons: number, file: string): string[] {
-  const ready = items.filter((item) => item.readiness === 'ready' && item.binding !== undefined);
-  if (ready.length === 0) {
-    return [];
+/** A new upwind.config.ts would hide the site's existing JSON or JSONC settings. */
+function bindingsExample(ready: readonly WranglerItem[], file: string): string[] {
+  if (!file.endsWith('.ts')) {
+    const bindings = Object.fromEntries(
+      ready.map((item) => [item.name ?? 'BINDING', item.binding]),
+    );
+    return JSON.stringify({ deploy: { bindings } }, undefined, 2).split('\n');
   }
   return [
-    `add to ${file}, with each id from where it says:`,
     '  export default {',
     '    deploy: {',
     '      bindings: {',
@@ -95,6 +96,17 @@ function bindingsSnippet(items: readonly WranglerItem[], crons: number, file: st
     '      },',
     '    },',
     '  };',
+  ];
+}
+
+function bindingsSnippet(items: readonly WranglerItem[], crons: number, file: string): string[] {
+  const ready = items.filter((item) => item.readiness === 'ready' && item.binding !== undefined);
+  if (ready.length === 0) {
+    return [];
+  }
+  return [
+    `add to ${file}, with each id from where it says:`,
+    ...bindingsExample(ready, file),
     // The first configuration file there is the only one read.
     ...(crons > 0
       ? [
@@ -155,7 +167,7 @@ export function remaining(
   const items = wrangler?.items ?? [];
   const config =
     facts.buildDirectory === '.' ? 'upwind.config.ts' : `${facts.buildDirectory}/upwind.config.ts`;
-  const snippet = bindingsSnippet(items, facts.vercel.crons, config);
+  const snippet = bindingsSnippet(items, facts.vercel.crons, facts.upwindConfig?.file ?? config);
   if (snippet.length > 0) {
     steps.push(snippet.join('\n     '));
   }
