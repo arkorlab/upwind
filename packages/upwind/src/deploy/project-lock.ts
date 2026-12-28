@@ -1,6 +1,9 @@
+import { setTimeout as waitFor } from 'node:timers/promises';
+
 import {
   CloudflareApiError,
   type CloudflareClient,
+  type CloudflareClientOptions,
   type RequestOptions,
 } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
@@ -9,13 +12,18 @@ import type { ProjectNames } from './names.ts';
 import { AGENT_CALL_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
 const CLIENT_ERROR = 400;
+const CONFLICT = 409;
 const SERVER_ERROR = 500;
+const BUCKET_EXISTS = 10_073;
+const SECOND_MS = 1000;
+const MILLISECOND_DIGITS = 3;
+const NAME_HOLD_MS = 60_000;
 
 /**
  * Only a project's account-changing commands use this bucket. It is never bound to a Worker, and
  * never holds objects. R2's REST create refuses an existing name: a successful create owns the
- * exclusion until its one delete. Both requests must be made once, since retrying an uncertain
- * delete could remove a later run's bucket.
+ * exclusion until its one delete. Neither request may be repeated after an uncertain
+ * outcome. A second delete could remove a later run's bucket.
  *
  * A write with an unknown outcome also keeps the lock: a rejected promise does not prove the
  * server stopped writing. The guarded account client and agent fetch record these even where a
@@ -209,32 +217,102 @@ function guardedProject(
   return { scope: { ...scope, client }, fetch: observed };
 }
 
+type LockIo = Pick<CloudflareClientOptions, 'fetch' | 'now' | 'sleep'>;
+
+function timestamp(value = ''): number {
+  // Date.parse alone also accepts a bare number and rolls an impossible day into the next month.
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return NaN;
+  const normalized = value.replace(
+    /(?:\.(\d{1,3}))?Z$/u,
+    (_, fraction: string | undefined = '') => `.${fraction.padEnd(MILLISECOND_DIGITS, '0')}Z`,
+  );
+  return normalized === new Date(ms).toISOString() ? ms : NaN;
+}
+
+/**
+ * R2 also uses 10073 for a bucket another command still owns. Only an explicit refusal to reuse
+ * a deleted name proves this create did nothing and tells us when to ask again (#906).
+ */
+function nameHold(
+  error: unknown,
+  now: () => number,
+): { deleted: number; until: number; current: number } | undefined {
+  if (
+    !(error instanceof CloudflareApiError) ||
+    error.unsettled ||
+    error.status !== CONFLICT ||
+    error.codes[0] !== BUCKET_EXISTS ||
+    error.refusal === undefined
+  ) {
+    return undefined;
+  }
+  const match = /^Bucket was deleted at (\S+); same-name recreation is blocked until (\S+)$/u.exec(
+    error.refusal.message,
+  );
+  if (match === null) return undefined;
+
+  const deleted = timestamp(match[1]);
+  const until = timestamp(match[2]);
+  // HTTP Date is on R2's clock but rounded down to seconds. The refusal cannot predate deletion.
+  const server = Date.parse(error.refusal.date ?? '');
+  const current = Number.isFinite(server) ? server : now();
+  return { deleted, until, current };
+}
+
+function retryDelay(error: unknown, bucket: string, now: () => number, attempt: number): number {
+  if (error instanceof UndeliveredError) throw error;
+
+  const why = error instanceof Error ? error.message : String(error);
+  const failed = `could not acquire the project lock ${bucket}: ${why}`;
+  const hold = nameHold(error, now);
+  if (hold === undefined) {
+    throw new Error(
+      `${failed}. Another command may hold it, or an interrupted command may have left it; ${recovery(bucket)}`,
+      { cause: error },
+    );
+  }
+
+  const { deleted, until, current } = hold;
+  const duration = until - deleted;
+  if (attempt === 0 && duration > 0 && duration <= NAME_HOLD_MS && current >= deleted - SECOND_MS) {
+    return Math.max(0, until - Math.max(deleted, current));
+  }
+  // Even an unusable deadline is no reason to tell someone to delete a bucket.
+  throw new Error(`${failed}. Try again after the time R2 reports.`, { cause: error });
+}
+
+async function acquire(
+  scope: AccountScope,
+  path: string,
+  bucket: string,
+  io: LockIo,
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // https://github.com/cloudflare/workers-sdk/blob/55b3d470da1a8ab32ae9317043dbfbfe73cef00e/packages/wrangler/src/r2/helpers/bucket.ts#L185-L190
+      await scope.client.request('POST', path, { body: { name: bucket }, repeatable: false });
+      return;
+    } catch (error) {
+      const wait = retryDelay(error, bucket, io.now ?? Date.now, attempt);
+      console.warn(
+        `upwind: R2 reserved the name ${bucket} after deletion. Retrying in ${Math.ceil(wait / SECOND_MS)}s.`,
+      );
+      if (wait > 0) await (io.sleep ?? waitFor)(wait);
+    }
+  }
+}
+
 /** Run with account-wide exclusion for this project, before reading its account or stores. */
 export async function withProjectLock<T>(
   scope: AccountScope,
   names: ProjectNames,
   run: (held: LockedProject) => Promise<T>,
-  io: { readonly fetch?: typeof fetch | undefined } = {},
+  io: LockIo = {},
 ): Promise<T> {
   const bucket = projectLockBucket(names);
   const path = `/accounts/${encodeURIComponent(scope.accountId)}/r2/buckets`;
-  try {
-    // https://github.com/cloudflare/workers-sdk/blob/55b3d470da1a8ab32ae9317043dbfbfe73cef00e/packages/wrangler/src/r2/helpers/bucket.ts#L185-L190
-    await scope.client.request('POST', path, {
-      body: { name: bucket },
-      repeatable: false,
-    });
-  } catch (error) {
-    if (error instanceof UndeliveredError) {
-      // So no bucket was, and none is anyone's to delete.
-      throw error;
-    }
-    const why = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `could not acquire the project lock ${bucket}: ${why}. Another command may hold it, or an interrupted command may have left it; ${recovery(bucket)}`,
-      { cause: error },
-    );
-  }
+  await acquire(scope, path, bucket, io);
   const unsettled: Unsettled = { uncertain: new Set(), failed: new Map() };
   const held = guardedProject(scope, io.fetch ?? deployFetch, unsettled);
   try {

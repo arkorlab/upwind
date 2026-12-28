@@ -336,6 +336,6 @@ export async function runDestroy(
       }
       return 0;
     },
-    { fetch: io.fetch },
+    io,
   );
 }

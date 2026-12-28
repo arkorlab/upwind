@@ -623,7 +623,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `--message`                             | 200 文字                    | Upwind。                                                                                                                                                                                                                                                                                                                             |
 | プロジェクトあたりの cron ジョブ        | 100                         | Upwind。                                                                                                                                                                                                                                                                                                                             |
 
-プロジェクトのロックは、コマンドが保持している間 R2 バケットを 1 個使い、コマンドごとに管理 API リクエストを 2 回追加で消費します。[R2 の上限](https://developers.cloudflare.com/r2/platform/limits/) に含まれます。Workers、KV、R2、D1、Images の利用料は通常どおり自分のアカウントに請求されます。
+プロジェクトのロックは、コマンドが保持している間 R2 バケットを 1 個使い、通常はコマンドごとに管理 API リクエストを 2 回追加で消費します。[R2 の上限](https://developers.cloudflare.com/r2/platform/limits/) に含まれます。Workers、KV、R2、D1、Images の利用料は通常どおり自分のアカウントに請求されます。
 
 ## デプロイが拒否するビルド
 

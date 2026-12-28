@@ -19,6 +19,14 @@ const BUCKET = projectLockBucket(NAMES);
 const BUCKETS = '/accounts/account-1/r2/buckets';
 const LOCK = `${BUCKETS}/${BUCKET}`;
 
+const CREATE = { method: 'POST', path: BUCKETS };
+const UNTIL = Date.parse('2026-12-26T16:08:31.433Z');
+const COOLDOWN = {
+  code: 10_073,
+  message:
+    'Bucket was deleted at 2026-12-26T16:07:31.433Z; same-name recreation is blocked until 2026-12-26T16:08:31.433Z',
+};
+
 function scope(send: typeof fetch, sleep = vi.fn(() => Promise.resolve())) {
   return {
     client: createCloudflareClient({ apiToken: 'token', fetch: send, sleep }),
@@ -66,6 +74,102 @@ describe('project exclusion through the R2 management API', () => {
     expect(projectLockBucket(longest)).toHaveLength(45);
     expect(() => projectNames('a'.repeat(25))).toThrow(/not a project name/u);
     expect(() => projectNames('a--z')).toThrow(/not a project name/u);
+  });
+
+  it('waits only the time left on the server clock, then takes and releases the lock once', async () => {
+    const fake = fakeCloudflare();
+    fake.fail(CREATE, 409, {
+      error: COOLDOWN,
+      headers: { date: 'Sat, 26 Dec 2026 16:08:28 GMT' },
+    });
+    const warning = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    const sleep = vi.fn(() => Promise.resolve());
+    const run = vi.fn(() => Promise.resolve(fake.buckets.has(BUCKET)));
+
+    // A machine whose clock is ahead would otherwise ask again before R2 releases the name.
+    await expect(
+      withProjectLock(scope(fake.fetch), NAMES, run, { now: () => UNTIL + 60_000, sleep }),
+    ).resolves.toBe(true);
+
+    expect(sleep).toHaveBeenCalledExactlyOnceWith(3433);
+    expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(BUCKET));
+    expect(warning).toHaveBeenCalledBefore(sleep);
+    expect(sleep).toHaveBeenCalledBefore(run);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(fake.requests).toMatchObject([CREATE, CREATE, { method: 'DELETE', path: LOCK }]);
+    expect(fake.buckets.has(BUCKET)).toBe(false);
+  });
+
+  it('never waits longer than the hold when the HTTP date rounds down', async () => {
+    const fake = fakeCloudflare();
+    fake.fail(CREATE, 409, {
+      error: { ...COOLDOWN, message: COOLDOWN.message.replaceAll('.433Z', '.43Z') },
+      headers: { date: 'Sat, 26 Dec 2026 16:07:31 GMT' },
+    });
+    vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    const sleep = vi.fn(() => Promise.resolve());
+
+    await expect(
+      withProjectLock(scope(fake.fetch), NAMES, () => Promise.resolve('done'), { sleep }),
+    ).resolves.toBe('done');
+    expect(sleep).toHaveBeenCalledExactlyOnceWith(60_000);
+  });
+
+  it('stops on a second cooldown without suggesting deletion of a nonexistent bucket', async () => {
+    const fake = fakeCloudflare();
+    fake.fail(CREATE, 409, { error: COOLDOWN, times: 2 });
+    vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    const sleep = vi.fn(() => Promise.resolve());
+    const run = vi.fn(() => Promise.resolve());
+
+    const result = withProjectLock(scope(fake.fetch), NAMES, run, { now: () => UNTIL - 1, sleep });
+
+    await expect(result).rejects.toThrow(/Try again after the time R2 reports/u);
+    await expect(result).rejects.not.toThrow(/delete the empty/u);
+    expect(sleep).toHaveBeenCalledExactlyOnceWith(1);
+    expect(fake.requests).toMatchObject([CREATE, CREATE]);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'The bucket already exists'],
+    [409, COOLDOWN.message.replace('16:08:31.433Z', 'tomorrow')],
+    [409, COOLDOWN.message.replace('16:08:31.433Z', '16:06:31.433Z')],
+    [409, COOLDOWN.message.replace('16:08:31.433Z', '17:08:31.433Z')],
+    [503, COOLDOWN.message],
+  ] as const)('never repeats the create for %i: %s', async (status, message) => {
+    const fake = fakeCloudflare();
+    fake.fail(CREATE, status, { error: { code: COOLDOWN.code, message } });
+    const sleep = vi.fn(() => Promise.resolve());
+    const run = vi.fn(() => Promise.resolve());
+
+    await expect(
+      withProjectLock(scope(fake.fetch), NAMES, run, { now: () => UNTIL - 1000, sleep }),
+    ).rejects.toThrow(message);
+    expect(fake.requests).toMatchObject([CREATE]);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('leaves the bucket alone if the answer to the second create is lost', async () => {
+    const fake = fakeCloudflare();
+    fake.fail(CREATE, 409, { error: COOLDOWN });
+    const send: typeof fetch = async (input, init) => {
+      const response = await fake.fetch(input, init);
+      if (!response.ok) return response;
+      await response.body?.cancel();
+      throw new TypeError('connection closed');
+    };
+    vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    const sleep = vi.fn(() => Promise.resolve());
+    const run = vi.fn(() => Promise.resolve());
+
+    await expect(
+      withProjectLock(scope(send), NAMES, run, { now: () => UNTIL - 10, sleep }),
+    ).rejects.toThrow(/connection closed/u);
+    expect(fake.requests).toMatchObject([CREATE, CREATE]);
+    expect(fake.buckets.has(BUCKET)).toBe(true);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it.each([400, 409])(
