@@ -283,11 +283,7 @@ async function flowHolds(
  * The same of a release that reads its engine from files: the workflow Function alone is given them,
  * though the app Function has the runtime that would read them too.
  */
-async function workflowHolds(
-  bundle: DeploymentBundle,
-  dependencies: Dependencies,
-  out: string,
-): Promise<string[]> {
+const workflowHolds: Holds = async (bundle, dependencies, out) => {
   const problems = await flowHolds(bundle, dependencies, out);
   // The engine is all the WebAssembly there is in the application.
   const app = dependencies['app'];
@@ -298,20 +294,16 @@ async function workflowHolds(
     problems.push("the app Function carries the SDK's engine");
   }
   return problems;
-}
+};
 
 /** The same of a release that has its engine in its own code, as the fixture's own does. */
-async function embeddedWorkflowHolds(
-  bundle: DeploymentBundle,
-  dependencies: Dependencies,
-  out: string,
-): Promise<string[]> {
+const embeddedWorkflowHolds: Holds = async (bundle, dependencies, out) => {
   const { workflow } = bundle.functions;
   return [
     ...(await flowHolds(bundle, dependencies, out)),
     ...(workflow === undefined ? [] : await engineHolds(out, workflow)),
   ];
-}
+};
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
