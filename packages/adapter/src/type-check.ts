@@ -90,9 +90,15 @@ function required(from: string, name: string): string[] {
   }
 }
 
+/** TypeScript accepts a leading UTF-8 BOM in package manifests. */
+function packageJson(file: string): Record<string, unknown> {
+  const text = readFileSync(file, 'utf8');
+  return JSON.parse(text.startsWith('\u{FEFF}') ? text.slice(1) : text) as Record<string, unknown>;
+}
+
 /** The configuration that a package has under its own name, by the `tsconfig` of its `package.json`. */
 function namedIn(manifest: string): string[] {
-  const { tsconfig } = JSON.parse(readFileSync(manifest, 'utf8')) as { readonly tsconfig?: string };
+  const { tsconfig } = packageJson(manifest) as { readonly tsconfig?: string };
   return tsconfig === undefined ? [] : [path.join(path.dirname(manifest), tsconfig)];
 }
 
@@ -157,7 +163,7 @@ function usedLinks(links: readonly Link[], directories: ReadonlySet<string>): Li
 function exportsOf(directory: string): unknown {
   const file = path.join(directory, 'package.json');
   if (!existsSync(file)) return undefined;
-  const said = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  const said = packageJson(file);
   const fields = [
     'name',
     'type',
@@ -411,8 +417,9 @@ export function beginTypeCheck(
       }
     };
   } catch {
-    // Where imports lead cannot be told, or not be noted: the check is TypeScript's own affair.
+    // TypeScript would still trust its local record even without our note. Check from scratch.
     discard(note);
+    discard(record);
     return undefined;
   }
 }

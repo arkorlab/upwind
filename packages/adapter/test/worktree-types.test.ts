@@ -243,7 +243,7 @@ const PLACES: readonly Place[] = [
     before: {
       ...BESIDE,
       'tsconfig.json': tsconfig({}, { extends: '@shop/config' }),
-      'packages/config/package.json': '{ "tsconfig": "./next.json" }',
+      'packages/config/package.json': '\u{FEFF}{ "tsconfig": "./next.json" }',
       'packages/config/next.json':
         '{ "compilerOptions": { "paths": { "#unit": ["../../count.ts"] } } }',
       'node_modules/@shop/config': '->../../packages/config',
@@ -559,13 +559,31 @@ describe('the type check of a build', () => {
     expect(said).toStrictEqual([startsFrom(main)]);
   });
 
-  it('leaves the check to TypeScript where the configuration cannot be read whole', async () => {
+  it('keeps a verified record when an installed manifest gains only a UTF-8 BOM', async () => {
+    const file = path.join(main, 'node_modules/units/package.json');
+    await put(main, INSTALLED.before);
+
+    expect(build(main).errors).toStrictEqual([]);
+
+    const original = await readFile(file, 'utf8');
+    await writeFile(file, `\u{FEFF}${original}`);
+
+    expect(build(main).looked).toStrictEqual(new Set());
+
+    await put(main, INSTALLED.after);
+    const changed = await readFile(file, 'utf8');
+    await writeFile(file, `\u{FEFF}${changed}`);
+
+    expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+  });
+
+  it('checks from scratch where the configuration cannot be read whole', async () => {
     build(main);
     await put(main, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
     const agent = worktree('agent');
     await put(agent, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
 
-    expect(build(main).looked).toStrictEqual(new Set());
+    expect(build(main).looked).toStrictEqual(new Set(SOURCES));
     expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
     expect(said).toStrictEqual([]);
   });
@@ -589,14 +607,14 @@ describe('the type check of a build', () => {
     expect(existsSync(path.join(second, RECORD))).toBe(false);
   });
 
-  it('leaves a record to TypeScript that does not say which files it is about', async () => {
+  it('discards a record that does not say which files it is about', async () => {
     const text = '{ "version": "99.0.0" }';
     await put(main, { [RECORD]: text });
     begin(main);
     const agent = worktree('agent');
     begin(agent);
 
-    await expect(recordOf(main)).resolves.toBe(text);
+    expect(existsSync(path.join(main, RECORD))).toBe(false);
     expect(existsSync(path.join(agent, RECORD))).toBe(false);
     expect(said).toStrictEqual([]);
   });
