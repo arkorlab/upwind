@@ -623,7 +623,7 @@ upwind: shop-cache and shop-cache-read do not hold the same key, and a deploymen
 | `--message`                          | 200 characters            | Upwind.                                                                                                                                                                                                                                                                                     |
 | Cron jobs per project                | 100                       | Upwind.                                                                                                                                                                                                                                                                                     |
 
-The project lock uses one R2 bucket while a command holds it, and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
+The project lock uses one R2 bucket while a command holds it, and normally adds two management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Cloudflare bills Workers, KV, R2, D1 and Images usage on your account as it bills any other.
 
 ## Builds a deploy refuses
 

@@ -161,7 +161,11 @@ Do not run `upwind deploy` or `upwind destroy`, and do not change any file. Repo
 
 `upwind deploy`, `upwind rollback` and `upwind destroy` each take the **project lock** before they read the account, and hold it through provisioning, activation and cleanup. Another of these commands, from any machine, is refused while the lock exists. Dry runs and `upwind deployments` take no lock.
 
-The lock is an empty, private R2 bucket named `upwind--<name>--deploy-lock`, created once at the start of a command and deleted at its end, with your API token. No Worker or visitor ever touches it. It uses one bucket slot while held and two more management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Every machine that deploys the project must use an Upwind with this lock; an older one does not honour it.
+The lock is an empty, private R2 bucket named `upwind--<name>--deploy-lock`, created at the start of a command and deleted at its end, with your API token. No Worker or visitor ever touches it. It uses one bucket slot while held and normally adds two management API requests per command, against [R2's limits](https://developers.cloudflare.com/r2/platform/limits/). Use a version of Upwind that supports the lock on every machine that deploys the project.
+
+**If R2 says `same-name recreation is blocked until`**, wait until the time shown and run the command again. R2 can reserve the bucket name for about a minute after deletion, even if you deleted it by hand. This can happen when you roll back immediately after a deploy. There is no bucket to delete for this error.
+
+:badge[Next release]{tone="next"} For this short delay, Upwind reports the wait on stderr, waits until the time R2 gives and tries to create the bucket once more. If another command takes the lock first, Upwind stops.
 
 There is **no expiry and no automatic takeover**. A command that crashed, lost the answer to the lock's creation, or failed to release it leaves the bucket, and every later command is refused:
 
