@@ -335,7 +335,7 @@ export default defineConfig([
       'security/detect-unsafe-regex': 'off', // star height is not a cost; `redos/no-vulnerable` decides the worst case
       'unicorn/comment-content': 'off', // prose casing in comments is not a code-quality signal
       'unicorn/no-break-in-nested-loop': 'off', // `switch` inside parser loops is idiomatic
-      'unicorn/no-non-function-verb-prefix': 'off', // zod schema names such as `createSiteRequestSchema` are nouns
+      'unicorn/no-non-function-verb-prefix': 'off', // `setCookie` is the `Set-Cookie` header, a noun
       'unicorn/prefer-iterator-to-array': 'off', // `Iterator#toArray` is not in the ES2024 lib the tsconfigs name
       // Small request-path predicates keep direct comparisons without allocating an array per call.
       'unicorn/prefer-includes-over-repeated-comparisons': 'off',
