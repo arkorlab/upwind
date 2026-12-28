@@ -13,6 +13,7 @@ import { MIN_NODE } from './versions.ts';
  */
 
 export type BlockerCode =
+  | 'build-directory'
   | 'next-unknown'
   | 'next-unsupported'
   | 'node-pin-unsupported'
@@ -95,6 +96,14 @@ export function blockersOf(
   }
   const blockers: Blocker[] = [];
   const { next, node } = facts;
+  if (facts.buildDirectoryIssue !== undefined) {
+    blockers.push({
+      code: 'build-directory',
+      message: `cannot use the build directory ${facts.buildDirectory}: ${facts.buildDirectoryIssue}. Check the build script and run the diagnosis again`,
+      found: facts.buildDirectory,
+      needsDecision: true,
+    });
+  }
   if (next.support !== 'supported') {
     const unsupported = next.support === 'unsupported';
     blockers.push({

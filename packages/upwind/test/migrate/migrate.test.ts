@@ -9,8 +9,8 @@ import { EXISTING_BINDING_KINDS } from '../../src/deploy/existing-bindings.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
-import { rewriteScript } from '../../src/migrate/edits.ts';
 import { readProject } from '../../src/migrate/project.ts';
+import { rewriteScript } from '../../src/migrate/scripts.ts';
 import { namesSecret } from '../../src/migrate/upwind-config.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import {

@@ -1,16 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
-/**
- * This scaffolder's own version, and what it asks for of the packages released beside it.
- *
- * `create-upwind@x.y.z` scaffolds `upwind@^x.y.z`: the two are published from one tag, which the
- * release verifies says the version every package says, so a scaffolder and the CLI it wires in are
- * always of the same generation. A version that cannot be read falls back to `latest` — a scaffolded
- * project that installs the newest is a better answer than one that installs nothing.
- */
-const FALLBACK = 'latest';
-
-export async function ownRange(): Promise<string> {
+/** The version to report and to pin in the app. A caret could let a later install pull in a
+ * different release from the one the user chose, or different versions of the CLI and adapter. */
+export async function ownVersion(): Promise<string | undefined> {
   try {
     const manifest: unknown = JSON.parse(
       await readFile(new URL('../package.json', import.meta.url), 'utf8'),
@@ -21,16 +13,10 @@ export async function ownRange(): Promise<string> {
       'version' in manifest &&
       typeof manifest.version === 'string'
     ) {
-      return `^${manifest.version}`;
+      return manifest.version;
     }
-    return FALLBACK;
+    return undefined;
   } catch {
-    return FALLBACK;
+    return undefined;
   }
-}
-
-/** The version this reports for `--version`, or nothing when its own manifest could not be read. */
-export async function ownVersion(): Promise<string | undefined> {
-  const range = await ownRange();
-  return range === FALLBACK ? undefined : range.slice(1);
 }

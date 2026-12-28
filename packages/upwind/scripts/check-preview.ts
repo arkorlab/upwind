@@ -208,14 +208,22 @@ function runOnOldNode(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): SpawnSyncReturns<string> {
+  // Vercel runs an entire next build, including compilation and prerendering. It needs the
+  // integration budget even when the version refusal needs only the CLI startup budget.
+  const timeout = args[0] === 'build' ? CHECK_MS : START_MS;
   const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
     cwd: dir,
     encoding: 'utf8',
     env: { ...process.env, ...env },
-    timeout: START_MS,
+    timeout,
   });
   if (result.error !== undefined) {
-    throw result.error;
+    throw new Error(
+      `upwind ${args[0] ?? ''} on ${OLD_NODE} failed with a ${String(timeout)} ms limit`,
+      {
+        cause: result.error,
+      },
+    );
   }
   process.stderr.write(result.stderr);
   return result;

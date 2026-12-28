@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+
+import sharp from 'sharp';
 
 import { wallOf } from '../src/brand/upwind/card.ts';
 import { COMMUNITY_COPY, PEOPLE } from '../src/content/community.ts';
-import { avatarFile, personOf, sentUrl } from '../src/lib/community.ts';
+import { avatarFile, avatarPath, sentUrl } from '../src/lib/community.ts';
 import { identicon } from '../src/lib/identicon.ts';
+import { writeAvatars } from './avatars.ts';
 
 test("nobody is on the wall twice, and no work is said to be two people's", () => {
   const once = (values, what) => {
@@ -25,12 +31,41 @@ test("nobody is on the wall twice, and no work is said to be two people's", () =
   );
 });
 
-test('a picture is found by its file, and only the ones on the wall are', () => {
-  for (const person of PEOPLE) {
-    assert.equal(personOf(avatarFile(person.login)), person);
-  }
-  assert.equal(personOf('nobody.png'), undefined);
-  assert.equal(personOf(PEOPLE[0].login), undefined);
+test('only current contributors have public PNGs, even after an offline rebuild', async (t) => {
+  const project = await mkdtemp(path.join(tmpdir(), 'upwind-community-'));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  const [first, second] = PEOPLE;
+  const directory = path.join(project, 'public/community');
+  const image = path.join(directory, avatarFile(first.login));
+  const jpeg = await sharp({
+    create: { width: 4, height: 4, channels: 3, background: 'blue' },
+  })
+    .jpeg()
+    .toBuffer();
+  const download = t.mock.fn(
+    async () => new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } }),
+  );
+  await writeAvatars(project, download, [first, second]);
+  assert.equal(download.mock.callCount(), 2);
+  assert.equal(avatarPath(first.login), `/community/${first.login}.png`);
+  const original = await readFile(image);
+  assert.equal((await sharp(original).metadata()).format, 'png');
+  const offline = async () => {
+    throw new Error('offline');
+  };
+  await writeAvatars(project, offline, [first]);
+  assert.deepEqual(await readdir(directory), [avatarFile(first.login)]);
+  const fallback = await readFile(image);
+  assert.notDeepEqual(original, fallback);
+  const { format, width, height } = await sharp(fallback).metadata();
+  assert.deepEqual([format, width, height], ['png', 400, 400]);
+  await writeFile(image, 'old image');
+  await writeAvatars(
+    project,
+    async () => new Response('invalid', { headers: { 'Content-Type': 'image/png' } }),
+    [first],
+  );
+  assert.deepEqual(await readFile(image), fallback);
 });
 
 test('the default picture is the one GitHub drew for the account', () => {

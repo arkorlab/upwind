@@ -114,6 +114,16 @@ export function storedAsAsked(
   return prefixed ? assetPrefixHeaders : file.headers;
 }
 
+/** Expand repeated cookies without splitting an Expires date or changing the order of rules. */
+export function configuredEntries(configured: ConfiguredHeaders): [string, string][] {
+  const { headers, setCookies } = configured;
+  const entries = Object.entries(headers);
+  if (setCookies === undefined || setCookies.at(-1) !== headers[SET_COOKIE_HEADER]) return entries;
+  return entries.flatMap(([name, value]): [string, string][] =>
+    name === SET_COOKIE_HEADER ? setCookies.map((cookie) => [name, cookie]) : [[name, value]],
+  );
+}
+
 /** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */
 const IMAGE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   'accept-ranges',
@@ -138,15 +148,15 @@ export const IMAGE_OPTIMIZER_HEADERS: ReadonlySet<string> = new Set([
  * names among the rules' alone (RFC 9110, 7.6.1).
  */
 export function configuredFields(
-  fields: Readonly<Record<string, string>>,
+  configured: ConfiguredHeaders,
   own: ReadonlySet<string>,
 ): [name: string, value: string][] {
-  const connection = fields[CONNECTION_HEADER];
+  const connection = configured.headers[CONNECTION_HEADER];
   const nominated =
     connection === undefined
       ? undefined
       : new Set(connection.split(',').map((option) => option.trim().toLowerCase()));
-  return Object.entries(fields).filter(([name]) => {
+  return configuredEntries(configured).filter(([name]) => {
     const normalized = name.toLowerCase();
     return !(
       own.has(normalized) ||
@@ -163,8 +173,10 @@ export function layImageConfiguredUnder(
   configured: ConfiguredHeaders,
   scope: PassthroughResponseContext,
 ): void {
-  for (const [name, value] of configuredFields(configured.headers, IMAGE_ENTITY_HEADERS)) {
-    setConfiguredUnder(headers, name, value, scope);
+  const ownCookies = headers.has(SET_COOKIE_HEADER);
+  for (const [name, value] of configuredFields(configured, IMAGE_ENTITY_HEADERS)) {
+    if (name === SET_COOKIE_HEADER && !ownCookies) appendConfigured(headers, name, value, scope);
+    else setConfiguredUnder(headers, name, value, scope);
   }
 }
 
@@ -175,9 +187,10 @@ export function layStoredConfiguredOver(
   scope: PassthroughResponseContext,
   entityHeaders: ReadonlySet<string>,
 ): void {
-  const fields = configuredFields(configured?.headers ?? {}, entityHeaders);
-  for (const [name, value] of fields) {
-    setConfigured(headers, name, value, scope);
+  if (configured === undefined) return;
+  for (const [name, value] of configuredFields(configured, entityHeaders)) {
+    if (name === SET_COOKIE_HEADER) appendConfigured(headers, name, value, scope);
+    else setConfigured(headers, name, value, scope);
   }
 }
 
@@ -227,11 +240,12 @@ export function appendConfigured(
   name: string,
   value: string,
   scope: PassthroughResponseContext,
-): void {
+): boolean {
   try {
     headers.append(name, scopedValue(name, value, scope));
+    return true;
   } catch {
-    // As above.
+    return false;
   }
 }
 
@@ -408,7 +422,7 @@ export function layConfiguredOver(
     removeNominatedFields(headers, nominated);
   }
   const scope = context.forwarding;
-  for (const [name, value] of Object.entries(configured.headers)) {
+  for (const [name, value] of configuredEntries(configured)) {
     if (standing?.has(name) === true) continue;
     const length =
       name === CONTENT_LENGTH_HEADER &&
@@ -503,7 +517,10 @@ export function layConfiguredUnder(
     if (name === SET_COOKIE_HEADER) {
       const own = headers.getSetCookie();
       headers.delete(SET_COOKIE_HEADER);
-      setConfigured(headers, name, value, scope);
+      const cookies = configured.setCookies ?? [value];
+      for (const cookie of cookies) {
+        appendConfigured(headers, name, cookie, scope);
+      }
       for (const cookie of own) {
         headers.append(SET_COOKIE_HEADER, cookie);
       }
