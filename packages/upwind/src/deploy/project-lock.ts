@@ -268,7 +268,7 @@ function retryDelay(error: unknown, bucket: string, now: () => number, attempt: 
   const hold = nameHold(error, now);
   if (hold === undefined) {
     throw new Error(
-      `${failed}. Another command may hold it, or an interrupted command may have left it; ${recovery(bucket)}`,
+      `${failed}. If another command holds the lock, wait for it to finish and retry. If the lock remains, ${recovery(bucket)}`,
       { cause: error },
     );
   }

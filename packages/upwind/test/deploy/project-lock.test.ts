@@ -205,8 +205,11 @@ describe('project exclusion through the R2 management API', () => {
     await entered.promise;
     const second = vi.fn(() => Promise.resolve('second'));
     try {
-      await expect(withProjectLock(scope(fake.fetch), NAMES, second)).rejects.toThrow(
-        /could not acquire the project lock/u,
+      const blocked = withProjectLock(scope(fake.fetch), NAMES, second);
+
+      await expect(blocked).rejects.toThrow(/could not acquire the project lock/u);
+      await expect(blocked).rejects.toThrow(
+        /wait for it to finish and retry\. If the lock remains/u,
       );
       expect(second).not.toHaveBeenCalled();
       expect(fake.buckets.has(BUCKET)).toBe(true);
