@@ -87,11 +87,13 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **What it leaves out.** No `.env` file is copied, committed or not, and the report names the ones left out. So are Git submodules, and links that lead out of the project. The programs it runs get only the variables a program needs to run, such as `PATH`, `HOME` and the proxy settings: no other variable of your shell, and no Cloudflare credential. This is not a sandbox. The install and the build run your project's code as your user, as they would in the project. On Windows, a process that a step leaves running in the background after it ends is not stopped.
 
-**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes.
+**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes. With Yarn, `try` needs a `node_modules` directory in the app or workspace root. A Plug’n’Play install without one stops with `no-node-modules`. If the project can change linkers, set `nodeLinker: node-modules` in `.yarnrc.yml` and include the change in the commit you test.
 
-**What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
+**What it leaves to you.** The trial runs `upwind build` directly for Workers. It skips `prebuild`, `postbuild`, extra commands and options such as `--target=node`. [Build and test the Node.js target separately](/docs/deploy/node). :badge[Next release]{tone="next"} Check `manual` for scripts the trial could not reproduce.
 
-It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. A page or a handler that runs for each request is asked for only where `--path` names it, and the report lists the others. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+
+**For a dynamic route**, use a real member such as `--path /shop/blue`. Through 0.10.0, a successful static page such as `/shop/about` can make `/shop/[slug]` disappear from `notVerified`. :badge[Next release]{tone="next"} A route leaves that list only when both requests succeed and `inspect` can attribute them to the same route. Check `pages[].matchedRoute` in the JSON report. `check.notAsked` still records what the earlier preview step left out.
 
 **`--json`.** The object has, besides `command`, `ok` and `exitCode`:
 
@@ -123,7 +125,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--apply`   | Writes the changes it prints without asking.                                                         |
 | `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
 
-Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
+Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (including a symbolic link), or a change detected during the initial check of all files. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
 `upwind deploy --dry-run` is another check, for later. The two differ in what they run and touch:
 
@@ -139,16 +141,18 @@ The JSON report says what follows, so that a script or a coding agent does not h
 
 - `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
 - `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
-- `manual` lists the steps left to you, and `changes` each file with its diff. `applied` says whether anything was written.
+- `manual` lists the steps left to you, and `changes` each file with its diff.
+- `applied` is true only when the entire set of edits was written. Through 0.10.0, earlier edits remain on disk if a write fails. :badge[Next release]{tone="next"} On a write failure, `migrate` tries to undo its earlier edits, leaving any file changed in the meantime alone. Check `written` for files it could not restore, review their diffs and run `migrate --dry-run` again.
 - `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
 
-| `code`                 | It stopped because                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                            |
-| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                        |
-| `next-unknown`         | The version cannot be told before an install.                                                 |
-| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example. |
-| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                             |
+| `code`                 | It stopped because                                                                                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                                                                                                   |
+| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                                                                                               |
+| `next-unknown`         | Install the declared dependencies before retrying. :badge[Next release]{tone="next"} This includes a stale installation outside an otherwise supported range.        |
+| `build-directory`      | :badge[Next release]{tone="next"} The build script names an unavailable directory, a link or a path outside the project workspace. Check the script before retrying. |
+| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example.                                                                        |
+| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                                                                                                    |
 
 ## `upwind dev`
 
@@ -248,16 +252,18 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 Runs the project's own `next build` with the deployment adapter named. The adapter writes the deployment bundle under `.arkor/`. See [Build output](/docs/concepts/build-output) for what is in it.
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>]
+upwind build [directory] [--target <cloudflare|node>] [--report] [--json]
 ```
 
 ### Options
 
-| Option              | Type                   | Default      | Description                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| Option                                       | Type                   | Default      | Description                                                                                                                     |
+| -------------------------------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>`                          | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| `--report` :badge[Next release]{tone="next"} | boolean                | off          | Print the time, CPU time and memory of each part of the build.                                                                  |
+| `--json` :badge[Next release]{tone="next"}   | boolean                | off          | Print one JSON result on stdout, and everything else on stderr.                                                                 |
 
-Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
+Any other `--target` is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
 
 ### What it does
 
@@ -284,6 +290,26 @@ A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and 
 
 If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`. An app too large for one Function is then not split either :badge[Next release]{tone="next"}.
 
+### What it says at the end :badge[Next release]{tone="next"}
+
+Every build that ends well ends with what it took, and what it found of an earlier build:
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+CPU time and memory are those of all the build's processes together. They are read from `/proc`, so only a build on Linux says them. `--report` adds a line for each part of the build, which [Build performance](/docs/develop/build-performance#see-what-a-build-took) explains. `upwind deploy` ends its build with the same sentence.
+
+**`--json`.** The object has, besides `command`, `ok` and `exitCode`:
+
+| Field                                                         | What it has                                                                                                                                                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`, `report.cpuMs`, `report.peakMemoryBytes` | The whole build. The last two are missing where the system does not tell                                                                                                                      |
+| `report.phases`                                               | The same three for each part, and its `name`: `compile`, `types`, `page-data`, `prerender` or `adapter`                                                                                       |
+| `report.reused`                                               | `nextCache`: whether Next.js's bundler started from a cache, left out where it keeps none. `serverFiles` of `allServerFiles`: how many the adapter took as an earlier build had compiled them |
+| `report.before`                                               | What the build before took                                                                                                                                                                    |
+| `error.message`                                               | Of a build that the system killed: that it did, and the memory there is                                                                                                                       |
+
 ### On Vercel
 
 When `VERCEL` is set and not empty and `NEXT_ADAPTER_PATH` is not set (and the target is not `node`), `upwind build` names no adapter and publishes no storage. It runs `next build` with `NEXT_ADAPTER_PATH=''` and prints:
@@ -296,7 +322,7 @@ See [Deploy to Vercel](/docs/deploy/vercel).
 
 ### Exit codes
 
-`upwind build` exits with the build's own exit code. If the build was killed by a signal, it exits `1`. A missing `next` or adapter also exits `1`.
+`upwind build` exits with the build's own exit code. If the build was killed by a signal, it exits `1`, and says so where [memory ran out](/docs/resources/troubleshooting#the-build-was-killed) :badge[Next release]{tone="next"}. A missing `next` or adapter also exits `1`.
 
 ### Examples
 
@@ -366,13 +392,13 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - files of the project are newer than the build (`the build is older than N files of the project (…)`);
 - a Function was built without the runtime cache's host, so every cache read is a miss;
 - `deploy.storage` names storage: the preview binds stores of its own, empty as it starts and gone when it stops;
-- `deploy.bindings` names resources: they are bound only once deployed, and the preview puts nothing in their place. :badge[Next release]{tone="next"} In place of a KV namespace, an R2 bucket or a D1 database it binds an empty one, and says so;
+- `deploy.bindings` names resources. For KV, R2 and D1 the preview binds empty local stores. Other bindings are unavailable locally.
 - the build declares cron jobs and `--crons` was not given;
 - `--crons` was given and there are no jobs;
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;
 - `PORT` is among the secrets (the Functions get the preview's port instead).
 
-**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`.
+**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`. :badge[Next release]{tone="next"} An `OPTIONS` response with a 5xx status fails the check even when a binding is unavailable.
 
 **Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC. :badge[Next release]{tone="next"} A `CRON_SECRET` that a header does not carry as it is written stops the preview before it serves ([Scheduled work](/docs/storage/scheduled-work#cron_secret)).
 
@@ -397,6 +423,8 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own cache behind the edge; the edge's decision (`shell`, `static-page`, `static`, `passthrough` and others), its reason and the cache it read from, from the edge's `x-arkor-edge` header; `cache-control`, `age` and `server-timing` where present; a redirect's `location`; and the time to the headers and to the last byte. A field that no header gives is `unknown`. `x-nextjs-cache: HIT` is not read as the edge serving from storage. It does not guess whether a page has a static shell, which parts are dynamic, or what Cache Components did.
 
 `path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array.
+
+:badge[Next release]{tone="next"} The JSON includes `matchedRoute` only when both complete answers can be attributed to the same on-demand route. Static files, redirects and requests that middleware could reroute have no such field.
 
 It exits `1` when a request got no answer, when an answer is a 5xx, or when a page did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
 

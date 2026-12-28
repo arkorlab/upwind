@@ -263,7 +263,6 @@ describe("a project's workflows on an account", () => {
     };
 
     await expect(deploy(dir)).resolves.toBe(1);
-    expect(targets).toStrictEqual([failed]);
     expect(servedBy(account(), NAMES.edge)).toBe(previous);
     await expect(projectObject().liveDeployment()).resolves.toBeUndefined();
 

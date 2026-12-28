@@ -118,6 +118,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     examples: [
       ['upwind build', 'Write the deployment bundle to .arkor/'],
       ['upwind build --target node', 'Build a Node.js server instead'],
+      ['upwind build --report', 'Build, and show what each part of it took'],
     ],
     options: [
       {
@@ -126,6 +127,8 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         description: 'What to build for: cloudflare or node',
         default: 'cloudflare',
       },
+      { long: 'report', description: 'Show the time, CPU and memory each part of the build took' },
+      { long: 'json', description: JSON_OUTPUT },
     ],
     notes: ['To deploy a build later, make it with `upwind deploy --build-only`.'],
     docs: docsOf('build'),

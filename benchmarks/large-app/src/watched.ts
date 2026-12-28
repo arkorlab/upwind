@@ -7,6 +7,9 @@
  * the pages of a file two processes have mapped twice; `anonBytes` is their anonymous memory, which
  * no two share, in memory or swapped out. A heap, a native allocation and an `ArrayBuffer` are all
  * anonymous memory.
+ *
+ * Processor time is the kernel's own account of every process that was waited for, exact to 10 ms.
+ * That of a phase is what each process had used when it was last seen, up to a sample before.
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -23,6 +26,8 @@ import {
 
 const SAMPLE_INTERVAL_MS = 50;
 const KIB = 1024;
+/** `/proc` counts processor time in hundredths of a second, on every Linux Node.js runs on. */
+const MS_PER_TICK = 10;
 
 /** The build's phases, each from the line that says it began. */
 const PHASES = [
@@ -54,6 +59,9 @@ export interface WatchedRun {
   readonly wallMs: number;
   /** How long each phase took, as far as the build came. */
   readonly phaseMs: Readonly<Partial<Record<Phase, number>>>;
+  /** The processor time of every process of the build together, and how much of it in each phase. */
+  readonly cpuMs: number;
+  readonly phaseCpuMs: Readonly<Partial<Record<Phase, number>>>;
   readonly peak: Peak;
   readonly phasePeak: Readonly<Partial<Record<Phase, Peak>>>;
   /** The JavaScript the adapter bundled, by file, at the largest each was seen. */
@@ -91,6 +99,24 @@ function memoryOf(pid: number): ProcessMemory | undefined {
     anonBytes: bytes('RssAnon') + bytes('RssShmem') + bytes('VmSwap'),
     hwmBytes: bytes('VmHWM'),
   };
+}
+
+/** The processor time a process has used, and the children it has waited for, with theirs. */
+function cpuOf(pid: number | 'self'): { own: number; children: number } | undefined {
+  let stat: string;
+  try {
+    stat = readFileSync(`/proc/${pid}/stat`, 'latin1');
+  } catch {
+    return undefined;
+  }
+  // From the last parenthesis on: the command's name, before it, may hold spaces. The fields after
+  // it that count are `utime`, `stime`, `cutime` and `cstime`.
+  const [user = 0, system = 0, childUser = 0, childSystem = 0] = stat
+    .slice(stat.lastIndexOf(')') + 2)
+    .split(' ')
+    .slice(11, 15)
+    .map(Number);
+  return { own: (user + system) * MS_PER_TICK, children: (childUser + childSystem) * MS_PER_TICK };
 }
 
 function commandLineOf(pid: number): string | undefined {
@@ -145,6 +171,7 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
   writeFileSync(spec.logFile, '');
   writeFileSync(spec.samplesFile, '');
   const started = performance.now();
+  const cpuBefore = cpuOf('self')?.children ?? 0;
   const child = spawn(file, args, {
     cwd: spec.appDir,
     env: spec.env as NodeJS.ProcessEnv,
@@ -158,7 +185,11 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
   let phase: Phase = 'compile';
   let phaseStarted = 0;
   const phaseMs: Partial<Record<Phase, number>> = {};
+  const phaseCpuMs: Partial<Record<Phase, number>> = {};
   const phasePeak: Partial<Record<Phase, Peak>> = {};
+  /** What each process had used when it was last seen. */
+  const cpu = new Map<number, number>();
+  let phaseCpuStarted = 0;
   const bundledBytes: Record<string, number> = {};
   let peak: Peak = { rssBytes: 0, anonBytes: 0, processRssBytes: 0 };
   let samples = 0;
@@ -169,9 +200,17 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
   const record = (line: object): void => {
     appendFileSync(spec.samplesFile, `${JSON.stringify(line)}\n`);
   };
+  const leave = (now: number, cpuMs: number): void => {
+    phaseMs[phase] = now - phaseStarted;
+    phaseCpuMs[phase] = cpuMs - phaseCpuStarted;
+    phaseCpuStarted = cpuMs;
+  };
   const enter = (next: Phase): void => {
     const now = since();
-    phaseMs[phase] = now - phaseStarted;
+    leave(
+      now,
+      [...cpu.values()].reduce((sum, ms) => sum + ms, 0),
+    );
     record({ ms: now, ended: phase, began: next });
     phase = next;
     phaseStarted = now;
@@ -196,6 +235,7 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
   const sample = (): void => {
     const pids = new Set(watcher?.pids());
     const processes = [...pids].flatMap((each) => {
+      cpu.set(each, cpuOf(each)?.own ?? cpu.get(each) ?? 0);
       const memory = memoryOf(each);
       if (memory === undefined || memory.rssBytes === 0) return [];
       return programs.has(each, memory.parent, pids) ? [{ pid: each, ...memory }] : [];
@@ -241,9 +281,10 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
     });
     child.on('exit', (exitCode, signal) => {
       const wallMs = since();
+      const cpuMs = (cpuOf('self')?.children ?? 0) - cpuBefore;
       sample();
       stopWatching();
-      phaseMs[phase] = wallMs - phaseStarted;
+      leave(wallMs, cpuMs);
       void (async () => {
         if (pid !== undefined) await endSession(pid);
         await output;
@@ -254,6 +295,8 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
           stopped,
           wallMs,
           phaseMs,
+          cpuMs,
+          phaseCpuMs,
           // No build held less than its largest process did.
           peak: { ...peak, rssBytes: Math.max(peak.rssBytes, peak.processRssBytes) },
           phasePeak,

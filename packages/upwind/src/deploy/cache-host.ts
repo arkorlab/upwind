@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -40,11 +40,16 @@ export async function cacheHostModuleFor(
     );
   }
   const require = createRequire(adapterPath);
+  const file = path.join(projectDir, CACHE_HOST_FILE);
+  await mkdir(path.dirname(file), { recursive: true });
+  const directory = await realpath(path.dirname(file));
   const unresolved: string[] = [];
   const text = shipped.replaceAll(SHARED_SPECIFIER, (whole, quote: string, specifier: string) => {
     try {
-      const resolved = require.resolve(specifier).split(path.sep).join('/');
-      return `${quote}${resolved}${quote}`;
+      // From where the host is, so that it reads the same in every checkout of the project: a build
+      // keeps what it bundled the host into, for the one after it, by what the files say.
+      const resolved = path.relative(directory, require.resolve(specifier));
+      return `${quote}${resolved.split(path.sep).join('/')}${quote}`;
     } catch {
       unresolved.push(specifier);
       return whole;
@@ -55,8 +60,6 @@ export async function cacheHostModuleFor(
       `the project's adapter (${adapterPath}) resolves none of ${[...new Set(unresolved)].join(', ')}; install matching upwind packages`,
     );
   }
-  const file = path.join(projectDir, CACHE_HOST_FILE);
-  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, text);
   return file;
 }

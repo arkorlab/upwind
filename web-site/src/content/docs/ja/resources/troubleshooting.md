@@ -435,6 +435,23 @@ A Node.js server runs them: `upwind build --target=node` builds for one.
 
 **対処法。** メッセージに表示されたものを調べます。誤ってサーバー側でインポートした大きな依存関係、バンドルに含まれるデータファイル、より軽量なエントリーポイントを持つライブラリーなどがないか確認してください。`functions.split` が `false` であると表示された場合は、その設定を削除します。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)に、場合ごとの対処法があります。
 
+### ビルドが強制終了された :badge[次のリリース]{tone="next"}
+
+```text nocopy
+upwind: memory ran out during this build, and the system killed one of its processes. There is <n> MiB here, for the build and all that runs beside it. The same build will most likely end the same way again: see …
+upwind: this build was killed (SIGKILL) before it could say why. A container or a CI does that to one that takes more memory than it is given. There is <n> MiB here: see …
+```
+
+**原因。** ビルドに必要なメモリが、マシンやコンテナーに残っていた量を超え、システムがビルドのプロセスを 1 つ終了させました。次のリリースより前のバージョンでは、その説明がどこにも表示されません。出力が途中で止まるか、Next.js がワーカーについて `exited with code: null and signal: SIGKILL` と報告するだけで、最後の行に出ているのは直前の別の処理の内容です。
+
+**対処法。** もう一度ビルドするだけでは変わりません。すぐに試せる順に次のとおりです。
+
+- **ビルドは一度に 1 つだけ実行します。** 2 つ同時に動かせば 2 倍のメモリが必要です。ビルドの隣で開発サーバーを動かす場合も同じです。
+- **前回のビルドのキャッシュを残します。** キャッシュを使うビルドはコンパイルする量が少なく、[必要なメモリも減ります](/docs/develop/build-performance#what-builds-were-measured-to-take)。
+- **ビルドに使えるメモリを増やします。** より大きい CI ランナーにする、コンテナーの上限（`docker run --memory`）を上げる、Docker Desktop の仮想マシンに割り当てるメモリを増やす、といった方法があります。
+
+`JavaScript heap out of memory` で終わるビルドは別の原因です。Node.js が自分で決めている上限に達しており、この上限はマシンのメモリより小さいことがあります。`NODE_OPTIONS=--max-old-space-size=<MiB>` で、マシンのメモリを超えない範囲で引き上げてください。
+
 ### 設定ファイルのエラー
 
 Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます。`upwind.config.ts`、`upwind.jsonc`、`upwind.json`、`vercel.json`（`crons` だけを読み取ります）の順で最初に見つかったファイルです。エラーはそのファイル名で始まります。
@@ -495,6 +512,10 @@ Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます�
 | `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got <value>`                                                                                                                                | `NEXT_DEPLOYMENT_ID` に別の値が設定されています。設定を解除するとアダプターが ID を生成します                                                                                                                                                                          |
 | `@stayingupwind/adapter: <option> names <file>, which is not there to bundle into the Function`                                                                                                                          | `cacheHandler` または `cacheHandlers` のエントリーが存在しないファイルを指定しています。パスを修正します                                                                                                                                                               |
 | トップレベルの `await` を使う ES モジュールとして書いたキャッシュハンドラーをバンドラーが拒否する                                                                                                                        | Function のバンドルは CommonJS です。`await` を関数内に移します                                                                                                                                                                                                        |
+| `.node` ファイルに対する `non-ecmascript placeable asset`、または `Module parse failed: Unexpected character`                                                                                                            | Next.js はネイティブアドオンをバンドルできません。パッケージを `serverExternalPackages` に加え、[ネイティブアドオン](/docs/develop/npm-packages#native-addons)をご覧ください。:badge[次のリリース]{tone="next"} `ssh2` は、Workers 向けのビルドが加えます              |
+| `Module not found: Can't resolve '../build/Release/cpufeatures.node'`                                                                                                                                                    | webpack が `ssh2` をバンドルしています。`serverExternalPackages` に加え、`node-ssh` などが使うものと同じバージョンを、プロジェクト自身の依存関係にも追加してください。[SSH 接続](/docs/develop/runtimes#ssh-connections-with-ssh2)をご覧ください                       |
+| `AuditError: A guarded native load has no proved Worker-safe representation`                                                                                                                                             | 0.10.0 は、アドオンを `try` の中で読み込むパッケージがあると止まります。[Node.js 向けにビルド](/docs/deploy/node)してください。:badge[次のリリース]{tone="next"} ビルドは止まらず、[`ssh2`](/docs/develop/runtimes#ssh-connections-with-ssh2) はアドオンなしで動きます |
+| `Could not resolve '../build/Release/cpufeatures.node' in <file>`                                                                                                                                                        | `ssh2` のアドオンが、コンパイルされていません。[Node.js 向けにビルド](/docs/deploy/node)してください。:badge[次のリリース]{tone="next"} [Workers 向けにもビルドできます](/docs/develop/runtimes#ssh-connections-with-ssh2)                                             |
 | ``@stayingupwind/adapter: `workflow` <version> runs workflows on `node:vm`, which workerd does not implement; 5.0.0 is the first release with an engine that runs there (QuickJS). Upgrade `workflow` and build again.`` | Workflow SDK を 5.x 以降にアップグレードします                                                                                                                                                                                                                         |
 | ``@stayingupwind/adapter: could not read the engine `workflow` runs workflows on: <reason>. Install the project's packages again and build again.``                                                                      | Workflow SDK のエンジンのファイルが欠けているか、ビルドに使われたものと異なります。プロジェクトのパッケージをインストールし直します                                                                                                                                    |
 | ``@stayingupwind/adapter: `workflow` <version> loads the engine it runs workflows on in a way this release of Upwind does not know, …``                                                                                  | Workflow SDK が、この Upwind で動かせるものより新しいバージョンです。`workflow` 5.x の以前のバージョンか、新しい Upwind をインストールします                                                                                                                           |
@@ -522,6 +543,8 @@ Upwind は `next.config` の隣にある設定ファイルを 1 つ読みます�
 | `@stayingupwind/adapter: this application is past the budgets for one Function, and its routes cannot be split any further: they stay in one`                                                      | :badge[次のリリース]{tone="next"} ルートが 1 つだけ、または Pages Router のルートだけのアプリなので、分割できるものがありません。ビルドは 1 つの Function で続き、[上限を超えていれば失敗します](#the-function-is-too-large)。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)を参照してください |
 | `@stayingupwind/adapter: Next.js <version> was told this deployment serves the agents htmlLimitedBots names a prerender (supportsHtmlLimitedBotPrerenders), and still bypasses <path> for them. …` | `htmlLimitedBots` に該当するボットには、部分プリレンダリングしたページをエッジではなく Function が返します。ページは引き続きボットにも配信されます                                                                                                                                                                               |
 | `@stayingupwind/adapter: this build uses the Workflow SDK (<package>), and the host named no World for it …`                                                                                       | ワークフローの実行には状態を保存する World が必要です。ホストが指定するか、計装フックで `setWorld()` を使って設定します。どちらもなければ実行のたびに開始時点で失敗します。:badge[次のリリース]{tone="next"} `upwind build` と `upwind deploy` のビルドには World があります                                                     |
+| `@stayingupwind/adapter: this worktree compiles every server file itself, as those of another checkout could not be taken: …` :badge[次のリリース]{tone="next"}                                    | この Git worktree の最初のビルドに時間がかかりますが、結果は同じです。[別のチェックアウトがコンパイルした結果](/docs/develop/build-performance#start-a-new-worktree-from-another-checkout)を読み取れませんでした。理由は行の最後にあります                                                                                       |
+| `@stayingupwind/adapter: this worktree checks the types of every file, as the check of another checkout could not be taken: …` :badge[次のリリース]{tone="next"}                                   | 同じことが、そのビルドの型チェックで起きています。時間はかかりますが、見つかるエラーは同じです                                                                                                                                                                                                                                   |
 
 ビルドが成功すると最後に `@stayingupwind/adapter: wrote .arkor/bundle.json (<n> prerenders, <n> static files, <n> blobs)` のような行が表示されます。
 

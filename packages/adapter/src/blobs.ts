@@ -29,7 +29,7 @@ export function isBlobModule(name: string): boolean {
  */
 export class BlobStore {
   readonly #dir: string;
-  readonly #seen = new Set<string>();
+  readonly #seen = new Map<string, number>();
 
   constructor(outDir: string) {
     this.#dir = path.join(outDir, 'blobs');
@@ -43,9 +43,15 @@ export class BlobStore {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (!this.#seen.has(sha256)) {
       writeFileSync(path.join(this.#dir, sha256), bytes);
-      this.#seen.add(sha256);
+      this.#seen.set(sha256, bytes.byteLength);
     }
     return Promise.resolve({ sha256, byteLength: bytes.byteLength, contentType });
+  }
+
+  /** Reuse the stored length and digest when a Function carries an already collected body or file. */
+  reference(sha256: string, contentType: string): BlobRef | undefined {
+    const byteLength = this.#seen.get(sha256);
+    return byteLength === undefined ? undefined : { sha256, byteLength, contentType };
   }
 
   async putText(text: string, contentType: string): Promise<BlobRef> {
@@ -67,8 +73,8 @@ export class BlobStore {
    * nothing in the bundle names is one a host would have no reason to keep.
    */
   async prune(keep: ReadonlySet<string>): Promise<void> {
-    // Deleting from a set while it is iterated is defined: what is deleted is not visited again.
-    for (const sha256 of this.#seen) {
+    // Deleting from a map while it is iterated is defined: what is deleted is not visited again.
+    for (const sha256 of this.#seen.keys()) {
       if (!keep.has(sha256)) {
         await rm(path.join(this.#dir, sha256), { force: true });
         this.#seen.delete(sha256);

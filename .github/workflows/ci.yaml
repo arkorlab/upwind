@@ -252,6 +252,12 @@ jobs:
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
           pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
+      # With the addons an install compiles, and with none: the runner has the compiler they need.
+      - name: SSH connections of ssh2, from a Worker and from Node.js
+        run: |
+          matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
+          pnpm check:matrix --fixture next-ssh2 --versions "$matrix_next_version"
+          pnpm check:matrix --fixture next-ssh2-webpack --versions "$matrix_next_version"
       - name: Prerenders a request asks for, under Cache Components
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"

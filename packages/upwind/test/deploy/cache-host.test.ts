@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,9 +12,16 @@ import { type CacheHostSource, sha256Of } from '../../src/deploy/shipped.ts';
 /** The adapter a project would have: this repository's own, which depends on the runtime and the core. */
 const ADAPTER = fileURLToPath(new URL('../../../adapter/src/index.ts', import.meta.url));
 
-/** Where the adapter resolves a specifier: where the rewritten host has to import it from. */
-function resolvedFrom(specifier: string): string {
-  return createRequire(ADAPTER).resolve(specifier).split(path.sep).join('/');
+/**
+ * What a host written to `module` imports `specifier` as: the file the adapter resolves it to, from
+ * where the host is, so that the host of another checkout reads the same.
+ */
+function importedFrom(module: string, specifier: string): string {
+  const file = createRequire(ADAPTER).resolve(specifier);
+  return path
+    .relative(realpathSync(path.dirname(module)), file)
+    .split(path.sep)
+    .join('/');
 }
 
 /** A shipped host of that text, with the digest its manifest would name. */
@@ -47,8 +54,8 @@ describe("the cache host a deploy's build names", () => {
 
     const text = readFileSync(module, 'utf8');
 
-    expect(text).toContain(`from "${resolvedFrom('@stayingupwind/core/util')}"`);
-    expect(text).toContain(`from '${resolvedFrom('@stayingupwind/runtime/cache-host')}'`);
+    expect(text).toContain(`from "${importedFrom(module, '@stayingupwind/core/util')}"`);
+    expect(text).toContain(`from '${importedFrom(module, '@stayingupwind/runtime/cache-host')}'`);
     expect(text).toContain('from "./kept.js"');
     expect(text).not.toContain('@stayingupwind/');
   });

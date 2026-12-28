@@ -34,6 +34,7 @@ vi.mock(import('node:fs/promises'), async (original) => {
   return {
     ...fs,
     readdir: vi.fn(fs.readdir) as unknown as typeof fs.readdir,
+    readFile: vi.fn(fs.readFile) as unknown as typeof fs.readFile,
     rename: vi.fn(fs.rename),
     rm: vi.fn(fs.rm),
     stat: vi.fn(fs.stat) as unknown as typeof fs.stat,
@@ -329,6 +330,67 @@ describe('images the native target keeps', () => {
     await kept(inputOf(), { ...IMAGE, maxAge: 0 });
 
     await expect(hitOf(inputOf())).resolves.toBeUndefined();
+  });
+
+  it.each([MIB, 2 * MIB])(
+    'skips an entry that cannot fit including its header (%i bytes)',
+    async (size) => {
+      configureImageCache({ directory, maxBytes: MIB });
+      const small = { ...IMAGE, bytes: new Uint8Array(MIB / 4) };
+      const first = inputOf({ params: { ...PARAMS, href: '/first.png' } });
+      const second = inputOf({ params: { ...PARAMS, href: '/second.png' } });
+      const big = inputOf();
+      await kept(first, small);
+      await kept(second, small);
+      vi.mocked(rename).mockClear();
+      await kept(big, { ...IMAGE, bytes: new Uint8Array(size) });
+
+      expect(rename).not.toHaveBeenCalled();
+      await expect(hitOf(big)).resolves.toBeUndefined();
+      await expect(hitOf(first)).resolves.toBeDefined();
+      await expect(hitOf(second)).resolves.toBeDefined();
+    },
+  );
+
+  it('shares concurrent disk work and answers each request separately', async () => {
+    const input = inputOf();
+    vi.mocked(readFile).mockClear();
+    vi.mocked(rename).mockClear();
+    const slots = await Promise.all(Array.from({ length: 16 }, () => slotOf(input)));
+
+    expect(readFile).toHaveBeenCalledTimes(1);
+
+    for (const slot of slots) slot.keep?.({ ...IMAGE, bytes: new Uint8Array(IMAGE.bytes) });
+    await settled();
+
+    expect(rename).toHaveBeenCalledTimes(1);
+
+    const forHead = inputOf({ request: asked({}, 'HEAD') });
+    const conditional = inputOf({ request: asked({ 'if-none-match': IMAGE.etag }) });
+    const [get, head, fresh] = await Promise.all([
+      hitOf(input),
+      hitOf(forHead),
+      hitOf(conditional),
+    ]);
+
+    expect(readFile).toHaveBeenCalledTimes(2);
+    await expect(get?.bytes()).resolves.toStrictEqual(IMAGE.bytes);
+    expect(head?.body).toBeNull();
+    expect(fresh?.status).toBe(HTTP_NOT_MODIFIED);
+  });
+
+  it('does not discard a changed image while the old one is being written', async () => {
+    const slot = await slotOf(inputOf());
+    vi.mocked(rename).mockClear();
+    slot.keep?.(IMAGE);
+    slot.keep?.({ ...IMAGE, bytes: new Uint8Array([4]) });
+    await settled();
+
+    expect(rename).toHaveBeenCalledTimes(2);
+
+    const hit = await hitOf(inputOf());
+
+    await expect(hit?.bytes()).resolves.toStrictEqual(new Uint8Array([4]));
   });
 
   it('lets the images used longest ago go once more is kept than is allowed', async () => {

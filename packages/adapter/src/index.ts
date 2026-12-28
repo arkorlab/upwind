@@ -11,7 +11,6 @@ import {
   isNodeContainerFunction,
   GO_PROXY_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
-  travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
@@ -21,12 +20,13 @@ import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
+  beginBuild,
   type BuildConfig,
   configureBuildSourceMaps,
   configureBunWorkers,
-  refusePublicBuild,
   renderInOneProcessForStorage,
 } from './build-config.ts';
+import { noteServerFiles } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -91,7 +91,7 @@ import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import { staticBlobsOf } from './static-blobs.ts';
-import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
+import { collectStaticFiles, partitionStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
@@ -256,8 +256,10 @@ async function onBuildComplete(
   // the error documents, and small files outside `_next/static` (robots.txt, `public/`) a
   // middleware may rewrite to. Anything larger stays with the edge alone: a Function has a size
   // limit, and a public asset need not count against it.
-  const shippedStatic = staticFiles.filter((file) =>
-    travelsWithFunction(file, ctx.config.basePath, exported),
+  const { shippedStatic, edgeOnly } = partitionStaticFiles(
+    staticFiles,
+    ctx.config.basePath,
+    exported,
   );
 
   const routing = bundleRouting(ctx.routing, middleware);
@@ -279,14 +281,7 @@ async function onBuildComplete(
     ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
-    staticFiles: [
-      ...shippedStatic,
-      ...rewriteTargetFiles(
-        staticFiles.filter((file) => !shippedStatic.includes(file)),
-        routing,
-        config,
-      ),
-    ],
+    staticFiles: [...shippedStatic, ...rewriteTargetFiles(edgeOnly, routing, config)],
   };
   const runtimeManifest = {
     ...baseRuntimeManifest,
@@ -356,6 +351,9 @@ async function onBuildComplete(
     split: functions.built.length > 1,
     distDir: ctx.distDir,
   });
+  // Here, where the middleware's Function and the workflow's are made as well: a page's edit leaves
+  // the files of all of them as they were.
+  noteServerFiles();
   const sourceMaps = [
     ...clientMaps,
     ...functions.built.flatMap((each) => each.built.sourceMaps),
@@ -737,6 +735,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
   // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
   const capabilities = declaredCapabilities();
+  let finishTypeCheck: (() => void) | undefined;
   return {
     name: 'upwind',
     // Asked once by Next.js 16.5, after `modifyConfig` and before it writes the outputs, and read
@@ -765,7 +764,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
-        refusePublicBuild(config, projectDir);
+        finishTypeCheck = beginBuild(config, projectDir) ?? finishTypeCheck;
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
@@ -806,6 +805,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       // First, before anything that can throw: what was declared is this build's alone, and is
       // forgotten here whatever becomes of the build. It reads no output name but in a warning.
       const botPrerenders = capabilities.botPrerendersOf(handed);
+      finishTypeCheck?.();
+      finishTypeCheck = undefined;
       // A Windows build hands some output names over `\`-separated; everything below reads `/`.
       const ctx = {
         ...handed,

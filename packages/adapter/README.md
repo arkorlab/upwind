@@ -551,6 +551,38 @@ Next.js's and React's files and the packages are bundled once for them all, as t
 module, a file Rolldown gives a helper to, one that begins with a hashbang and one that does not
 compile are left to the bundle. So are the middleware's Function and the edge bundle, whole.
 
+What such a file compiled to is kept for the builds after it (`kept-files.ts`), in
+`<distDir>/cache/upwind/files`, beside what Next.js keeps of its own work. Next.js writes anew only
+the files of what was edited, so the next build compiles those and takes the others as they are: the
+parsing, the rewriting and the minifying of most of a Function are not done again, nor is the memory
+for them asked for. An entry is found by everything its file was compiled from: its text and its
+map, its name, the options, the versions of this package, of Rolldown and of Node.js, and what the
+state of the patches decided. What a file requires is not in its text: each request is asked of the
+resolver again, as compiling the file would ask it, and an entry one of whose requests is answered
+otherwise than it was is compiled again. That is also what tells the build of the packages, the
+WebAssembly and the externals the file brought, which the audits below read. A file that loads a
+native addon is not kept: what becomes of it is read off the binaries beside it. An entry that
+cannot be read, or written, costs a compilation and nothing else. The first Function of a build that
+writes one drops the entries no build has asked for in the three days before the last one, and the
+oldest past 1 GiB.
+
+Two things more are in every Function and are none of the application's, and are kept there too. The
+runtimes Next.js renders a route with (`next/dist/compiled/next-server/*.runtime.prod.js`), a
+megabyte of a small Function, are compiled apart as the build's own files are (`route-runtimes.ts`);
+those the Function's routes are rendered by are begun before its bundle has come to ask for them.
+The runtime module (`index.mjs`, below) is kept whole (`kept-bundle.ts`), beside the hash of each
+file it was bundled from, of the `package.json` above each, and what the resolver answered for each
+module that a file does not name in full. A build that finds all of them as they were writes the
+module it has, and any other bundles it again. It is bundled without the Function's own name and the
+names of its modules, which are put in afterwards, so a build that splits its routes makes it once.
+
+A new Git worktree has none of them, and may take another checkout's (`worktree-files.ts`): once,
+before the first Function is built, where `next.config` has Next.js do so with Turbopack's cache
+(`experimental.turbopackSeedCacheFromWorktree`). The files are linked, not copied, from the checkout
+that compiled something last, and each is judged as above. It is no default. What a worktree
+takes is code that goes into its Function as it is, and a checkout may hold the branch of somebody
+whose code is not trusted with what another deploys.
+
 The runtime module (`index.mjs`) is Rolldown's as well, for the `workerd` and
 `worker` conditions, and so is the edge bundle (`edge.cjs`), where a build produced one. An import
 that Rolldown cannot resolve, in the runtime or in the cache host it bundles, fails the build: the
@@ -660,7 +692,10 @@ directory of; one imported both whole and by an `index.mjs` of its own would be 
 names, and fails the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
-gzipped figure in the record is informational. A server bundle
+gzipped figure in the record is informational. It is the sum of slices of 1 to 2 MiB, compressed side
+by side, each of which is compressed again only once it has changed (`function-size.ts`). This
+estimate was within 1% of a single gzip stream in the test application. The difference depends on
+the contents, since each slice starts a new stream with its own header and dictionary. A server bundle
 well inside the limit can still be worth making smaller: larger bundles can increase startup
 time, which is a cost the audit does not measure and a first response pays.
 A host that keeps the deployment's blobs can opt in to leaving large, completed Node App-page
@@ -1220,6 +1255,41 @@ for it instead, which postgres.js 4 makes its sockets with.
 server of its protocol in the test process, for requests in turn and at once,
 `test/unfinished-work.test.ts` for requests that are answered before their clients are done, and
 `test/silent-servers.test.ts` against a server that says nothing.
+
+## SSH connections
+
+`ssh2` has two native addons and goes on without them: `sshcrypto.node`, which its install script
+compiles, and `cpu-features`, an optional dependency. It loads each in a `try` whose `catch` is
+empty. Which of them an install compiles depends on the package manager and on Node.js. A Function
+built for Cloudflare runs ssh2 without them, whatever the install has:
+
+- **`modifyConfig`** adds `ssh2` to `serverExternalPackages`, as it does `postgres`, where the
+  project neither lists it already nor transpiles it. Next.js cannot put a compiled addon in a
+  chunk, and fails before the adapter has a part in the build.
+- **The Function's bundler** leaves the two loads out of ssh2's own files, of 1.x and 2.x
+  (`driver-changes.ts`). On Workers alone they would fail and be caught, but a host that runs
+  Containers would take the route to one for them. Where a route does go to one, for another
+  package's addon, the analysis of what the Container has to have (`node-proof.ts`) leaves them out
+  as well, as it refuses a load that is caught. `cpu-features` that the application asks for itself
+  is an [addon](#native-nodejs-addons) like any other.
+- **ssh2 compresses with the class behind a stream of `node:zlib`'s**, which it takes from the
+  stream's private handle. workerd's has `initialize` for `init` and `setErrorHandler` for
+  `onerror`, so ssh2 is given one with both names. Only a connection that asks for
+  `algorithms.compress` uses it.
+
+No cipher, MAC or key exchange is replaced: they are `node:crypto`'s, as on any server without the
+addons. What workerd does not have, ChaCha20-Poly1305 and 2.0's ML-KEM, ssh2 finds missing by itself
+and does not offer. No connection reaches a `Server` in a Function, though its `listen()` reports no
+error, and an SSH agent answers on a Unix socket, which a Function cannot open.
+
+`next dev`, the prerendering in `next build`, the `node` target and native Node Functions run ssh2 as
+the install left it. Where it compiled the addons, these take `ssh2` in the project's own
+`serverExternalPackages`, which Next.js asks for with any adapter or none. With
+`next build --webpack`, Next.js leaves a package out only where the project directory resolves the
+same copy. A project that has ssh2 through `node-ssh` depends on that release of it as well: under
+pnpm always, and under npm where it has another of its own.
+`test/ssh2.test.ts` bundles 1.17 and 2.0 as each install leaves them and as each bundler loads them,
+and connects with both from workerd to ssh2's own server.
 
 ## MCP route handlers
 

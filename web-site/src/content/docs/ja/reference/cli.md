@@ -87,11 +87,13 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **含めないもの。** `.env` ファイルは、コミット済みかどうかにかかわらずコピーせず、除外したファイル名をレポートに表示します。Git サブモジュールと、プロジェクトの外を指すシンボリックリンクも同じ扱いです。実行するプログラムに渡すのは、`PATH`、`HOME`、プロキシの設定など、動作に必要な変数だけです。シェルのほかの変数や Cloudflare の認証情報は渡しません。ただし、サンドボックスではありません。インストールとビルドは、元のプロジェクトで実行する場合と同じく、あなたのユーザー権限でプロジェクトのコードを実行します。Windows では、終了した処理がバックグラウンドに残したプロセスは止めません。
 
-**インストールの方法。** プロジェクトのパッケージマネージャーを、プロジェクトが固定しているバージョンで使います。pnpm には `--config.strictDepBuilds=false` を付け、実行するかどうかが未設定のビルドスクリプトは実行せずに進めます。該当するスクリプトがあった場合は、pnpm 11 以降では通常の `pnpm install` がそこで停止することをレポートに示し、設定する内容を自分で行う手順に含めます。pnpm の `minimumReleaseAgeExclude` のように、インストール自体がパッケージマネージャーの設定に書き込んだ内容も、変更として表示します。
+**インストールの方法。** プロジェクトのパッケージマネージャーを、プロジェクトが固定しているバージョンで使います。pnpm には `--config.strictDepBuilds=false` を付け、実行するかどうかが未設定のビルドスクリプトは実行せずに進めます。該当するスクリプトがあった場合は、pnpm 11 以降では通常の `pnpm install` がそこで停止することをレポートに示し、設定する内容を自分で行う手順に含めます。pnpm の `minimumReleaseAgeExclude` のように、インストール自体がパッケージマネージャーの設定に書き込んだ内容も、変更として表示します。 Yarn ではアプリかワークスペースのルートに `node_modules` が必要です。Plug’n’Play でこのディレクトリーがない場合は `no-node-modules` で停止します。リンカーを変更できる場合は `.yarnrc.yml` に `nodeLinker: node-modules` を設定し、試すコミットに含めてください。
 
-**行わないこと。** デプロイは行わず、アカウントも必要ありません。バージョンのアップグレードや、失敗後に別の設定で試すこともしません。ビルドで実行するのは `upwind build` だけです。`prebuild` スクリプトや、`next build` 以外の処理も行う `build` スクリプトは実行せず、レポートに表示します。
+**別途確認すること。** Workers 向けの `upwind build` を直接実行するため、`prebuild`、`postbuild`、追加コマンドや `--target=node` などのオプションは実行に含まれません。[Node.js 向けのビルドとテスト](/docs/deploy/node)は別に行ってください。:badge[次のリリース]{tone="next"} 再現できなかったスクリプトは `manual` で確認できます。
 
-`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。リクエストごとに実行されるページと Route Handler には、`--path` で指定したものにだけリクエストし、それ以外はレポートに名前を表示します。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+
+**動的ルートを試す場合**は `--path /shop/blue` のように実際の商品ページを指定してください。0.10.0 までは、静的ページ `/shop/about` が成功すると `/shop/[slug]` まで `notVerified` から消える場合があります。:badge[次のリリース]{tone="next"} 2 回のリクエストがともに成功し、`inspect` が同じルートに到達したと判断できた場合にだけ一覧から外れます。JSON の `pages[].matchedRoute` で確認できます。`check.notAsked` には先に実行したプレビューの未確認項目が残ります。
 
 **`--json`。** `command`、`ok`、`exitCode` のほかに、次の項目が含まれます。
 
@@ -123,7 +125,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--apply`   | 表示した変更を確認なしで書き込む                                                                               |
 | `--json`    | 標準出力に JSON のレポートを 1 つ出力。書き込むのは `--apply` を指定した場合のみ                               |
 
-`--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクになっているものを含む）がある場合、書き込む前にファイルが変更された場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
+`--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクを含む）がある場合、書き込み開始前の一括確認で変更を検出した場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
 
 `upwind deploy --dry-run` は、その後で使う別のチェックです。実行するものと触れるものが異なります。
 
@@ -139,16 +141,18 @@ JSON のレポートには次に何をするかも含まれるので、スクリ
 
 - `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
 - `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
-- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。`applied` は書き込みを行ったかどうかを示します。
+- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。
+- 全変更の書き込みが完了した場合だけ `applied` は `true` です。0.10.0 までは途中で失敗すると書き込み済みの変更が残ります。:badge[次のリリース]{tone="next"} 書き込みに失敗すると、それまでの変更を元に戻します。途中で別の変更が加わったファイルには触れません。復元できなかったファイルは `written` で確認し、差分を見直してから `migrate --dry-run` を再実行してください。
 - `blockers` は停止した場合だけ含まれ、すべての理由をまとめて示します。それぞれに `code`、`message`、`needsDecision` があり、アプリの所有者が決める必要がある場合、`needsDecision` は `true` です。`found`、`supported`、`apps`、`next` は該当する場合だけ付きます。
 
-| `code`                 | 停止した理由                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------- |
-| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る   |
-| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない        |
-| `next-unknown`         | インストールするまで Next.js のバージョンを判断できない                       |
-| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している |
-| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                               |
+| `code`                 | 停止した理由                                                                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る                                                                                                |
+| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない                                                                                                     |
+| `next-unknown`         | 依存関係をインストールして再実行してください。:badge[次のリリース]{tone="next"} 宣言に対応バージョンが含まれていても、インストール済みの版が宣言と食い違う場合を含みます。 |
+| `build-directory`      | :badge[次のリリース]{tone="next"} ビルド先が存在しない、リンクを経由する、ワークスペース外を指すなどの場合です。スクリプトを確認してください。                             |
+| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している                                                                                              |
+| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                                                                                                                            |
 
 ## `upwind dev`
 
@@ -248,16 +252,18 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 デプロイアダプターを指定し、プロジェクトの `next build` を実行します。アダプターは `.arkor/` 配下にデプロイ用バンドルを書き出します。内容は[ビルド出力](/docs/concepts/build-output)を参照してください。
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>]
+upwind build [directory] [--target <cloudflare|node>] [--report] [--json]
 ```
 
 ### オプション
 
-| オプション          | 型                     | デフォルト   | 説明                                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| オプション                                   | 型                     | デフォルト   | 説明                                                                                                                                     |
+| -------------------------------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>`                          | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| `--report` :badge[次のリリース]{tone="next"} | boolean                | オフ         | ビルドの段階ごとに、時間、CPU 時間、メモリを表示する                                                                                     |
+| `--json` :badge[次のリリース]{tone="next"}   | boolean                | オフ         | 結果を 1 つの JSON で標準出力に表示し、ほかはすべて標準エラー出力に表示する                                                              |
 
-ほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
+`--target` にほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
 
 ### 処理内容
 
@@ -284,6 +290,26 @@ upwind build [directory] [--target <cloudflare|node>]
 
 アダプターと CLI のバージョンが異なる場合はキャッシュホストを除外し、CLI が `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。この場合、1 つの Function に収まらないアプリの分割も行いません :badge[次のリリース]{tone="next"}。
 
+### 最後に表示する内容 :badge[次のリリース]{tone="next"}
+
+成功したビルドは、かかった時間と資源、以前のビルドから使い回したものを最後に表示します。
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+CPU 時間とメモリは、ビルドのすべてのプロセスの合計です。`/proc` から読むため、表示するのは Linux でのビルドだけです。`--report` を付けると段階ごとの行が加わります。読み方は[ビルドのパフォーマンス](/docs/develop/build-performance#see-what-a-build-took)を参照してください。`upwind deploy` のビルドも同じ文で終わります。
+
+**`--json`。** `command`、`ok`、`exitCode` に加えて、次の項目があります。
+
+| 項目                                                          | 内容                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`、`report.cpuMs`、`report.peakMemoryBytes` | ビルド全体の値。後の 2 つは、システムから調べられない場合は省略                                                                                                                                                                     |
+| `report.phases`                                               | 段階ごとの同じ 3 つの値と、その名前 `name`（`compile`、`types`、`page-data`、`prerender`、`adapter`）                                                                                                                               |
+| `report.reused`                                               | `nextCache` は、Next.js のバンドラーがキャッシュから始められたかどうか（キャッシュを残さない設定では、この項目がない）。`serverFiles` は、`allServerFiles` 個のうち、以前のビルドがコンパイルしたものをアダプターがそのまま使った数 |
+| `report.before`                                               | 直前のビルドの値                                                                                                                                                                                                                    |
+| `error.message`                                               | システムがビルドを強制終了させた場合に、そのことと、使えるメモリの量                                                                                                                                                                |
+
 ### Vercel での動作
 
 `VERCEL` に空でない値があり、`NEXT_ADAPTER_PATH` が未設定で、ターゲットが `node` 以外の場合、`upwind build` はアダプターを指定せず、ストレージも公開しません。`NEXT_ADAPTER_PATH=''` を指定して `next build` を実行し、次のように表示します。
@@ -296,7 +322,7 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 
 ### 終了コード
 
-`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` です。`next` またはアダプターがない場合も `1` で終了します。
+`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` で、[メモリが足りなくなった](/docs/resources/troubleshooting#the-build-was-killed)場合はそのことを表示します :badge[次のリリース]{tone="next"}。`next` またはアダプターがない場合も `1` で終了します。
 
 ### 使用例
 
@@ -366,13 +392,13 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - プロジェクトのファイルがビルドより新しい（`the build is older than N files of the project (…)`）
 - ランタイムキャッシュホストなしでビルドされた Function があり、キャッシュの読み取りが常にミスになる
 - `deploy.storage` にストレージの指定がある（プレビューは起動時に空で停止時に消える独自のストレージをバインド）
-- `deploy.bindings` にリソースの指定がある（バインドされるのはデプロイ後だけで、プレビューは代わりのものを用意しない。:badge[次のリリース]{tone="next"} KV 名前空間、R2 バケット、D1 データベースの代わりには空のものをバインドし、そのことを警告する）
+- `deploy.bindings` にリソースの指定がある場合。KV、R2、D1 にはプレビュー専用の空のストアを用意します。それ以外のバインディングは利用できません。
 - ビルドで cron ジョブを宣言しているのに `--crons` が未指定
 - `--crons` を指定したのにジョブがない
 - ログイン機能があるのに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない
 - シークレットに `PORT` が含まれる（Function にはプレビューのポートを渡す）
 
-**`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。チェックの対象、出力、`--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。
+**`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。チェックの対象、出力、`--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。 :badge[次のリリース]{tone="next"} 未接続のバインディングがある場合も、Route Handler の `OPTIONS` が 5xx を返すと終了コードは `1` です。
 
 **cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。:badge[次のリリース]{tone="next"} `CRON_SECRET` の値がヘッダーでそのまま送れない場合は、配信を始めずに停止します（[スケジュール実行](/docs/storage/scheduled-work#cron_secret)）。
 
@@ -397,6 +423,8 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 各応答について、次の内容を表示します。ステータス、エッジの背後にある Next.js 自身のキャッシュを示す `x-nextjs-cache`、エッジの判断（`shell`、`static-page`、`static`、`passthrough` など）とその理由、読み取り元のキャッシュ（いずれもエッジの `x-arkor-edge` ヘッダーから取得）、存在する場合は `cache-control`、`age`、`server-timing`、リダイレクトの `location`、ヘッダーと最後のバイトが届くまでの時間です。どのヘッダーからも得られない項目は `unknown` になります。`x-nextjs-cache: HIT` を、エッジがストレージから配信したという意味には解釈しません。ページに静的シェルがあるか、どの部分が動的か、Cache Components が何をしたかを推測することもありません。
 
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。
+
+:badge[次のリリース]{tone="next"} 2 回とも正常に応答し、同じオンデマンドルートに届いたと特定できるときだけ、JSON に `matchedRoute` が付きます。静的ファイル、リダイレクト、ミドルウェアなどで経路が不明な場合は付きません。
 
 応答が得られなかった場合、応答が 5xx の場合、ページが最後まで完成しなかった場合は、`1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
 

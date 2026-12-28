@@ -15,11 +15,11 @@ import { bundledLoadsPlugin } from './package-loads.ts';
 import { packagePathsPlugin, packagePlaces } from './package-paths.ts';
 import { type PageRuntimeRequire, pageRuntimeReactPlugin } from './page-runtime-react.ts';
 import {
-  type AppliedPatch,
   externalsPlugin,
   type PatchContext,
   PATCHES,
   patchesPlugin,
+  type RecordedPatch,
   sharedRuntimePlugin,
   stubPlugin,
   styledJsxPlugin,
@@ -38,6 +38,8 @@ export interface AppBundleContext {
   /** What finds and stands in for native addons, ahead of every other plugin (`native-packages.ts`). */
   readonly native?: readonly RolldownPlugin[] | undefined;
   readonly patch: PatchContext;
+  /** The modules the build's tracer requires the OpenTelemetry API by, where another asks as well. */
+  readonly otelModules?: (() => Promise<ReadonlySet<number>>) | undefined;
   /** What Turbopack names a module's path from (`package-loads.ts`). */
   readonly repoRoot?: string | undefined;
   /** The files the Function holds for the application's code to read (`packagePlaces`). */
@@ -63,7 +65,7 @@ export interface AppBundleContext {
 
 /** What `bundleApp` collects as Rolldown runs, for the dependency record. */
 export interface AppBundleSinks {
-  readonly patches: AppliedPatch[];
+  readonly patches: RecordedPatch[];
   readonly stubs: string[];
   /** The Node built-ins the bundle leaves to the Function, with the modules that ask for each. */
   readonly externals: Importers;
@@ -75,6 +77,24 @@ export interface AppBundleSinks {
   readonly embedded: EmbeddedWasm[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
   readonly linked: Set<string>;
+  /** Which file each thing was reported of, for a file that is compiled once (`kept-files.ts`). */
+  readonly byFile?: ReportedByFile | undefined;
+}
+
+/** Something reported of a file as it was compiled. */
+interface ReportedOf<T extends string> {
+  readonly file: string;
+  readonly id: T;
+}
+
+export interface ReportedByFile {
+  /** Chunks whose package loads depend on files beside them in this checkout. */
+  readonly inspected: Set<string>;
+  readonly linked: ReportedOf<string>[];
+  /** What of the build's context the patches applied to it read. */
+  readonly read: ReportedOf<keyof PatchContext>[];
+  /** Of the externals, those nobody installed. */
+  readonly unresolved: ReportedOf<string>[];
 }
 
 /**
@@ -107,9 +127,16 @@ export function appBundlePlugins(
     // What `got` 12 to 15 loads (`http2-wrapper.ts`).
     http2WrapperPlugin(),
     ...(context.pageRuntime === undefined ? [] : [pageRuntimeReactPlugin(context.pageRuntime)]),
-    patchesPlugin(PATCHES, context.patch, (applied) => {
-      sinks.patches.push(applied);
-    }),
+    patchesPlugin(
+      PATCHES,
+      context.patch,
+      ({ patch, file, result: { edits, notes } }) => {
+        sinks.patches.push({ patch, file, result: { edits, notes } });
+      },
+      (file, read) => {
+        sinks.byFile?.read.push(...read.map((id) => ({ id, file })));
+      },
+    ),
     // After the patches, so a file a patch rewrote is never given a map that no longer describes
     // it; see `sourceMapsPlugin`. Left out entirely for a build carrying no maps: it would read
     // the tail of every file the bundle loads for a comment nothing would use.
@@ -119,7 +146,7 @@ export function appBundlePlugins(
       sinks.embedded.push(embedded);
     }),
     packagePathsPlugin(packagePlaces(paths, context.files ?? [])),
-    bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir),
+    bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir, sinks.byFile?.inspected),
     constExportSettersPlugin(),
     stubPlugin(
       (specifier) => {
@@ -134,7 +161,7 @@ export function appBundlePlugins(
     wasmModulePlugin(context.wasm, (file, global) => {
       sinks.wasm.push(`${file} -> ${global}`);
     }),
-    otelChunksPlugin(context.patch.chunks),
+    otelChunksPlugin(context.patch.chunks, context.otelModules),
     vendoredOtelPlugin(),
     sharedRuntimePlugin(),
     styledJsxPlugin(context.patch.projectDir),
@@ -144,7 +171,10 @@ export function appBundlePlugins(
     workersModulesPlugin((specifier, importer) => {
       noteImporter(sinks.externals, specifier, importer);
     }),
-    linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
+    linkedImportsPlugin(context.patch.distDir, (id, file) => {
+      sinks.linked.add(id);
+      sinks.byFile?.linked.push({ id, file });
+    }),
     // These two last, so that every plugin above reads a module as it was written. The first reads
     // whether a module is strict, which the second takes out of its text (`strict-modules.ts`).
     manglePackagesPlugin(context.patch.distDir),
@@ -183,6 +213,9 @@ export function appBundleOptions(
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
         noteImporter(sinks.unresolved, log.exporter, log.id);
+        if (log.id !== undefined) {
+          sinks.byFile?.unresolved.push({ id: log.exporter, file: log.id });
+        }
       }
     },
   };

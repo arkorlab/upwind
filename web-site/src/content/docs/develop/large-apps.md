@@ -259,6 +259,10 @@ The size limit and the other build-time audits.
 Where `functions.split` goes.
 :::
 
+:::card{title="Build performance" href="/docs/develop/build-performance"}
+What a build reuses of the one before it, and what it takes in time, CPU and memory.
+:::
+
 :::card{title="Build output" href="/docs/concepts/build-output"}
 `bundle.json`, `dependencies.json` and the Functions.
 :::

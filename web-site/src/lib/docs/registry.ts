@@ -118,6 +118,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/develop/large-apps.md'),
     ja: async () => import('@/content/docs/ja/develop/large-apps.md'),
   },
+  'develop/build-performance': {
+    en: async () => import('@/content/docs/develop/build-performance.md'),
+    ja: async () => import('@/content/docs/ja/develop/build-performance.md'),
+  },
   'develop/static-export': {
     en: async () => import('@/content/docs/develop/static-export.md'),
     ja: async () => import('@/content/docs/ja/develop/static-export.md'),

@@ -25,7 +25,7 @@ export default {
   async fetch(request) {
     const { pathname } = new URL(request.url);
     const answer = app.entries[pathname]?.().answer ?? edge.entries[pathname]().handler;
-    return Response.json(await answer());
+    return Response.json(await answer(request));
   },
 };
 `;
@@ -35,7 +35,10 @@ const TYPES: Readonly<
   Partial<Record<FunctionModuleType, 'CommonJS' | 'CompiledWasm' | 'Data' | 'ESModule'>>
 > = { commonjs: 'CommonJS', data: 'Data', esm: 'ESModule', wasm: 'CompiledWasm' };
 
-/** Runs a Function's code in workerd, where each of its routes answers with what its `answer` does. */
+/**
+ * Runs a Function's code in workerd, where each of its routes answers with what its `answer` does,
+ * given the request.
+ */
 export async function functionInWorkerd(input: {
   readonly code: FunctionCode;
   /** Where the blobs of the code are, and where its entry may be written. */

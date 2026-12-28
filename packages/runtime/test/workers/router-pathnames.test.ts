@@ -2,8 +2,15 @@ import { resolveRoutes, type Route } from '@next/routing';
 import type { ImagesConfig } from '@stayingupwind/core/images';
 import { describe, expect, it } from 'vitest';
 
+import { handedToRouter } from '../../src/locale-routes.ts';
 import { escapedNameOf, prerenderedName } from '../../src/name-spellings.ts';
-import { askedOf, landedRoute, pathnamesFor, resolvedOf } from '../../src/routing.ts';
+import {
+  askedOf,
+  landedRoute,
+  pathnamesFor,
+  resolvedOf,
+  type RoutingTables,
+} from '../../src/routing.ts';
 import { routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -270,6 +277,47 @@ function storeOf(
     ...routerPathnames(manifest),
   } as unknown as Store;
 }
+
+describe('the name index used for a direct hit', () => {
+  const store = storeOf(manifestOf(false));
+  const direct: RoutingTables = {
+    beforeMiddleware: [{ sourceRegex: '^/docs/hello$', headers: { 'x-rule': 'yes' } }],
+    beforeFiles: [],
+    afterFiles: [{ sourceRegex: '^/docs/hello$', destination: '/docs/gssp' }],
+    middlewareMatchers: [],
+    dynamicRoutes: [],
+    onMatch: [],
+    fallback: [],
+    shouldNormalizeNextData: true,
+  };
+  function candidates(path: string, routes: RoutingTables = direct): string[] {
+    return handedToRouter(store, {
+      url: new URL(path, 'https://docs.example'),
+      routes,
+      headers: new Headers(),
+      rewrittenFrom: undefined,
+    }).pathnames;
+  }
+
+  it('narrows a known exact hit even when a later rewrite also matches', () => {
+    expect(candidates('/docs/hello')).toStrictEqual(['/docs/hello']);
+  });
+
+  it('keeps every name when a different page could be chosen', () => {
+    const rewrite = { sourceRegex: '^/docs/hello$', destination: '/docs/gssp' };
+    for (const names of [
+      candidates('/docs/other'),
+      candidates('/docs/_next/data/b/gssp.json'),
+      candidates('/docs/hello', { ...direct, dynamicRoutes: [SLUG_ROUTE] }),
+      candidates('/docs/hello', { ...direct, beforeFiles: [rewrite] }),
+      candidates('/docs/hello', { ...direct, beforeMiddleware: [rewrite] }),
+      candidates('/docs/hello', { ...direct, middlewareMatchers: [{ sourceRegex: '.*' }] }),
+    ]) {
+      expect(names).toContain('/docs/gssp');
+      expect(names).toContain('/docs/hello');
+    }
+  });
+});
 
 /** `manifest` with files of `public/` at `pathnames` as well. */
 function withFiles(

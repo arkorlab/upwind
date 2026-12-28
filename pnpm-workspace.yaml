@@ -57,6 +57,10 @@ catalog:
   redis: 6.4.0
   sequelize-pool: 7.1.0
   tarn: 3.1.2
+  # The SSH client whose two native addons are optional, and which a Function runs without
+  # (`driver-changes.ts` in `@stayingupwind/adapter`): the adapter's suite connects with it from
+  # workerd, to its own server. Tests only.
+  ssh2: 2.0.0
   # The HTTP client the packages of Elasticsearch, Vercel Blob and Discord ask through, which asks
   # with `fetch` in a Function (`undici-clients.ts` in `@stayingupwind/runtime`): the adapter's suite
   # runs it in workerd. Tests only.
@@ -124,7 +128,7 @@ catalog:
   wrangler: 4.173.1
   typescript: 6.0.3
   typescript-eslint: 8.72.2
-  # The suites of the packages that have them, run by one root runner (`vitest.config.ts`), and the
+  # The suites of the packages that have them, run by one root runner (`vitest.config.mts`), and the
   # lint rules they are held to beside the rest.
   # Keep the runner used to qualify the workerd suites; runner upgrades need full pool coverage.
   vitest: 5.0.5
@@ -151,6 +155,9 @@ allowBuilds:
   # nothing here runs — and a project that installs `upwind` gets the same answer, which is why one
   # does not have to approve a build script to have local storage.
   workerd: false
+  # ssh2's two addons, which it goes without where they are not compiled, as it does on Workers.
+  cpu-features: false
+  ssh2: false
 
 strictPeerDependencies: true
 

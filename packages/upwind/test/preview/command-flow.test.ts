@@ -130,6 +130,27 @@ function checking(dir: string, envFiles: readonly string[] = []): PreviewOptions
   return { projectDir: dir, port: 0, envFiles, check: true, crons: false };
 }
 
+async function checkedJson(dir: string): Promise<{ exit: number; printed: string }> {
+  let printed = '';
+  const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((text, ...rest) => {
+    printed += String(text);
+    const done = rest.at(-1);
+    if (typeof done === 'function') {
+      done();
+    }
+    return true;
+  });
+  startJsonOutput('preview');
+  try {
+    const exit = await runPreview(checking(dir));
+    await finishJson(exit);
+    return { exit, printed };
+  } finally {
+    resetJsonOutput();
+    stdout.mockRestore();
+  }
+}
+
 describe('a preview around its stack', () => {
   let out: string[];
   /** What a console method prints, kept with the method's name. */
@@ -341,18 +362,26 @@ describe('a preview around its stack', () => {
     expect(out.join('\n')).toContain('5 requests judged — 4 passed, 1 failed');
   });
 
-  it('does not judge a Route Handler that may read what only a deployment binds', async () => {
-    const failures = [
-      { path: '/api/jobs', reason: 'answered 500 to OPTIONS: TypeError: of undefined' },
-    ];
-    local.onDemand = () => Promise.resolve({ checked: 2, failures, notAsked: [] });
-    const bindings = { HYPERDRIVE: { type: 'hyperdrive', id: '0'.repeat(32) } };
-    const dir = await project({ file: undefined, deploy: { bindings } });
+  it.each(['TypeError: of undefined', 'Error: unrelated startup failure'])(
+    'counts a failed handler even when preview cannot bind HYPERDRIVE: %s',
+    async (cause) => {
+      const failures = [{ path: '/api/jobs', reason: `answered 500 to OPTIONS: ${cause}` }];
+      local.onDemand = () => Promise.resolve({ checked: 2, failures, notAsked: [] });
+      const bindings = { HYPERDRIVE: { type: 'hyperdrive', id: '0'.repeat(32) } };
+      const dir = await project({ file: undefined, deploy: { bindings } });
+      const { exit, printed } = await checkedJson(dir);
 
-    await expect(runPreview(checking(dir))).resolves.toBe(0);
-    expect(out.join('\n')).toContain('/api/jobs: not judged, answered 500 to OPTIONS');
-    expect(out.join('\n')).toContain('4 requests judged — 4 passed, 0 failed; 1 not judged');
-  });
+      expect(exit).toBe(1);
+      expect(out.join('\n')).toContain('HYPERDRIVE');
+      expect(out.join('\n')).toContain('5 requests judged — 4 passed, 1 failed; 0 not judged');
+      expect(JSON.parse(printed)).toMatchObject({
+        ok: false,
+        build: { judged: 5, passed: 4, failed: 1, notJudged: 0 },
+        failures,
+        notJudged: [],
+      });
+    },
+  );
 
   it('binds a store of its own in place of each the account holds, and judges what reads one', async () => {
     const bindings = {
@@ -412,20 +441,7 @@ describe('a preview around its stack', () => {
     const notAsked = routes.map((route) => ({ path: route, reason: 'runs for each request' }));
     local.onDemand = () => Promise.resolve({ checked: 5, failures: [], notAsked });
     const dir = await project({ file: undefined });
-    let printed = '';
-    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((text, ...rest) => {
-      printed += String(text);
-      const done = rest.at(-1);
-      if (typeof done === 'function') {
-        done();
-      }
-      return true;
-    });
-    startJsonOutput('preview');
-    const exit = await runPreview(checking(dir));
-    await finishJson(exit);
-    resetJsonOutput();
-    stdout.mockRestore();
+    const { exit, printed } = await checkedJson(dir);
 
     expect(exit).toBe(0);
     expect(out.join('\n')).toContain(

@@ -1,3 +1,4 @@
+import { directOnDemandRoute } from '@stayingupwind/core/bundle';
 import {
   type ServedStack,
   startStack,
@@ -95,6 +96,29 @@ function failureOf(answers: readonly (InspectedAnswer | string)[]): string | und
   return failed ? 'answered-badly' : undefined;
 }
 
+/** Credit a route only if both complete responses came from the app and agree on the route. */
+function matchedRouteOf(
+  { bundle, manifest }: ServedStack,
+  url: URL,
+  answers: readonly (InspectedAnswer | string)[],
+): string | undefined {
+  if (
+    answers.some((answer) => {
+      return (
+        typeof answer === 'string' ||
+        answer.outcome !== 'answered' ||
+        answer.edge.decision !== 'passthrough'
+      );
+    })
+  ) {
+    return undefined;
+  }
+  const routes = REQUESTS.map(([, headers]) =>
+    directOnDemandRoute(bundle, manifest, url, new Headers(headers)),
+  );
+  return routes.every((route) => route === routes[0]) ? routes[0] : undefined;
+}
+
 /** What `upwind inspect` exits with. */
 export async function runInspect(options: InspectOptions, io: InspectIo = {}): Promise<number> {
   const refused = refusalOfPath(options.path);
@@ -178,8 +202,10 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     console.log(
       "  x-nextjs-cache is Next.js's own cache, behind the edge: a HIT there does not say the edge served the answer from storage. What no header says is unknown.",
     );
+    const matchedRoute = matchedRouteOf(stack, url, answers);
     setJson({
       path: options.path,
+      ...(matchedRoute !== undefined && { matchedRoute }),
       deploymentId: stack.deploymentId,
       answers: toJson(
         answers.map((answer) => (typeof answer === 'string' ? { error: answer } : answer)),

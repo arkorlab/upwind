@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -10,8 +11,7 @@ import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
 import type { Blocker } from './blockers.ts';
 import type { FileEdit } from './edits.ts';
-import { readProjectFile, replaceWhole } from './files.ts';
-import { lineDiff } from './line-diff.ts';
+import { directoryIssue, readProjectFile, replaceWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
 import { checks, planning } from './steps.ts';
@@ -27,9 +27,8 @@ import type { WranglerReport } from './wrangler.ts';
  *
  * It installs nothing, runs nothing of the project's, and reaches no account. What it cannot change
  * safely it leaves, with the step to take. A run on its own result changes nothing. An edit is
- * written only where the file is still what was read, and each file is replaced whole, so a run
- * stopped part way leaves every file either as it was or as planned — and the person's own changes
- * to any of them as they made them.
+ * written only where the file is still what was read. On a failed write we attempt to undo the
+ * earlier edits, leaving any subsequent changes alone.
  *
  * A build that succeeds is not a migration done: it says what is left, and how to check it.
  */
@@ -112,18 +111,18 @@ function sayWrangler(report: WranglerReport): void {
   }
 }
 
-function sayEdits(edits: readonly FileEdit[]): void {
+function sayEdits(edits: ReturnType<typeof changesOf>): void {
   if (edits.length === 0) {
     say('changes: none — the files are as upwind needs them');
     return;
   }
   say(`changes (${String(edits.length)} ${edits.length === 1 ? 'file' : 'files'})`);
   for (const edit of edits) {
-    say(`  ${edit.file}${edit.before === undefined ? ' (new)' : ''}`);
+    say(`  ${edit.file}${edit.created ? ' (new)' : ''}`);
     for (const what of edit.what) {
       say(`    · ${what}`);
     }
-    for (const line of lineDiff(edit.before, edit.after)) {
+    for (const line of edit.diff) {
       say(`    ${line}`);
     }
   }
@@ -145,6 +144,8 @@ async function textNow(
 
 /** Why an edit is not to be written now: its file changed since it was read, or cannot be read. */
 async function staleness(projectDir: string, edit: FileEdit): Promise<string | undefined> {
+  const problem = await directoryIssue(projectDir, path.posix.dirname(edit.file));
+  if (problem !== undefined) return `${edit.file} could not be read (${problem})`;
   const now = await textNow(path.join(projectDir, edit.file));
   if (typeof now === 'object') {
     // A file that cannot be read is not one this replaces: what it holds was never seen.
@@ -154,10 +155,32 @@ async function staleness(projectDir: string, edit: FileEdit): Promise<string | u
 }
 
 /**
- * Write the edits, each only where its file is still as it was read: all are checked before any is
- * written, and each again just before it is. What was written before a write stopped is said, and
- * the rest are left as they are.
+ * Work backwards through the writes when a later file cannot be replaced. A file someone edited
+ * meanwhile is theirs: report it along with any other file we could not restore.
  */
+async function restore(projectDir: string, completed: readonly FileEdit[]): Promise<string[]> {
+  const remaining: string[] = [];
+  for (const edit of completed.toReversed()) {
+    try {
+      const changed = await staleness(projectDir, { ...edit, before: edit.after });
+      if (changed !== undefined) {
+        remaining.push(edit.file);
+        continue;
+      }
+      const file = path.join(projectDir, edit.file);
+      if (edit.before === undefined) {
+        await unlink(file);
+      } else {
+        await replaceWhole(file, edit.before);
+      }
+    } catch {
+      remaining.push(edit.file);
+    }
+  }
+  return remaining.toReversed();
+}
+
+/** Check every file before the first write, and again before each replacement. */
 async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promise<number> {
   for (const edit of edits) {
     const stale = await staleness(projectDir, edit);
@@ -167,12 +190,15 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
       return 1;
     }
   }
-  const written: string[] = [];
-  const stopped = (why: string): number => {
-    const done = written.length === 0 ? 'nothing was written' : `written: ${written.join(', ')}`;
-    complain(
-      `upwind: ${why}; ${done}, and the rest is as it was — run upwind migrate again once it can be`,
-    );
+  const completed: FileEdit[] = [];
+  const stopped = async (why: string): Promise<number> => {
+    const written = await restore(projectDir, completed);
+    const done = completed.length === 0 ? 'nothing was written' : 'earlier changes were undone';
+    const details =
+      written.length === 0
+        ? done
+        : `could not restore ${written.join(', ')}. Review those files before continuing`;
+    complain(`upwind: ${why}; ${details}. Run upwind migrate again once the problem is resolved`);
     setJson({ applied: false, written });
     note({ written_count: written.length });
     return 1;
@@ -181,17 +207,18 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
     const stale = await staleness(projectDir, edit);
     if (stale !== undefined) {
       recordStage('changed-meanwhile');
-      return stopped(stale);
+      return await stopped(stale);
     }
     try {
       await replaceWhole(path.join(projectDir, edit.file), edit.after);
     } catch (error) {
       recordStage('write-failed');
       const why = error instanceof Error ? error.message : String(error);
-      return stopped(`${edit.file} could not be written (${why})`);
+      return await stopped(`${edit.file} could not be written (${why})`);
     }
-    written.push(edit.file);
+    completed.push(edit);
   }
+  const written = completed.map(({ file }) => file);
   setJson({ applied: true, written });
   note({ applied: true, written_count: written.length });
   say(`upwind: wrote ${written.join(', ')}`);
@@ -301,13 +328,14 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
     sayWrangler(wrangler);
   }
   say();
-  sayEdits(plan.edits);
-  const next = checks(facts.manager.name, options.projectDir);
-  const deployPlan = planning(facts.manager.name);
+  const changes = changesOf(plan);
+  sayEdits(changes);
+  const next = checks(facts.manager.name, options.projectDir, facts.buildDirectory);
+  const deployPlan = planning(facts.manager.name, facts.buildDirectory);
   note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),
-    changes: toJson(changesOf(plan)),
+    changes: toJson(changes),
     manual: toJson(left),
     next,
     deployPlan,
