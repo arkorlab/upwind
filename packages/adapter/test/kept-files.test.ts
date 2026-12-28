@@ -498,6 +498,21 @@ describe('the server files an earlier build compiled', () => {
     });
   });
 
+  it('rechecks bundled package loaders whose targets can appear between builds', async () => {
+    const chunks = {
+      'loads.js': `const m = { get url() { return a.F("node_modules/counter/index.js") } };
+        const load = require('node:module').createRequire(m.url);
+        exports.load = () => load('./extra.js');`,
+      'plain.js': 'exports.plain = 1;',
+    };
+    await build(chunks);
+    await written({ 'node_modules/counter/extra.js': 'module.exports = 42;' });
+    const second = await build(chunks);
+
+    expect(second.compiled).toStrictEqual(['loads.js']);
+    expect(functionOf(second)).toStrictEqual(functionOf(await buildFromNothing(chunks)));
+  });
+
   it('are compiled in every build where the native addons’ analysis has to read them', async () => {
     const binary = path.join(projectDir, 'node_modules/addon/addon.node');
     await written({

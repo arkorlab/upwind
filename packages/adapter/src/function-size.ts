@@ -4,11 +4,16 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
-import { type FunctionModule, isNodeContainerFunction } from '@stayingupwind/core/bundle';
+import {
+  type FunctionModule,
+  type FunctionModuleType,
+  isNodeContainerFunction,
+} from '@stayingupwind/core/bundle';
 
 import type { AppFunctions } from './app-functions.ts';
 import { buildCache, type BuildCache, COMPILED_FILES } from './build-cache.ts';
 import type { FunctionSize } from './dependencies.ts';
+import type { BuiltFunction } from './function.ts';
 
 const compressed = promisify(gzip);
 
@@ -34,6 +39,26 @@ const AT_ONCE = 4;
 /** What the Function weighs uncompressed, which each module already says on its blob. */
 export function uncompressedBytes(modules: readonly FunctionModule[]): number {
   return modules.reduce((total, module) => total + module.blob.byteLength, 0);
+}
+
+/** What each of the modules of these types weighs uncompressed, by its name. */
+export function moduleSizes(
+  modules: readonly FunctionModule[],
+  types: readonly FunctionModuleType[],
+): ReadonlyMap<string, number> {
+  return new Map(
+    modules
+      .filter((module) => types.includes(module.type))
+      .map((module) => [module.name, module.blob.byteLength]),
+  );
+}
+
+/** What a Function weighs without the files of its packages: the least it can be made as (`withRoom`). */
+export function leastBytes({
+  spec,
+  packageModules,
+}: Pick<BuiltFunction, 'packageModules' | 'spec'>): number {
+  return uncompressedBytes(spec.modules.filter(({ name }) => !packageModules.has(name)));
 }
 
 /**

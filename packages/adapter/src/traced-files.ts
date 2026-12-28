@@ -15,6 +15,7 @@ import {
   PACKAGES_DIR,
   storedIn,
 } from './package-links.ts';
+import { dataOf } from './swept-traces.ts';
 
 /**
  * The files an application reads through `node:fs` while it serves a request, as the build traced
@@ -55,8 +56,11 @@ export interface TracedFile {
   readonly filePath: string;
 }
 
-/** What the bundler reads, or the Function cannot: never a file an application reads as data. */
-const NOT_DATA = new Set([
+/**
+ * What the bundler reads, or the Function cannot: never a file an application reads as data. A
+ * `.wasm` is one it may read, to have it compiled or to send it (`WasmCollector.read`).
+ */
+const NOT_DATA: ReadonlySet<string> = new Set([
   '.cjs',
   '.cts',
   '.js',
@@ -67,8 +71,13 @@ const NOT_DATA = new Set([
   '.node',
   '.ts',
   '.tsx',
-  '.wasm',
 ]);
+
+/** Whether a file is one that code reads, rather than code. */
+export function isData(file: string): boolean {
+  return !NOT_DATA.has(path.extname(file).toLowerCase());
+}
+
 const SCOPED_PACKAGE_SEGMENTS = 2;
 /** Where Turbopack writes a file a server module refers to by URL, beneath the build output. */
 const SERVER_ASSETS_DIR = path.join('server', 'assets');
@@ -91,7 +100,7 @@ function nameOf(
     return undefined;
   }
   const segments = relative.split(path.sep);
-  if (segments.includes(PACKAGES_DIR) || NOT_DATA.has(path.extname(relative).toLowerCase())) {
+  if (segments.includes(PACKAGES_DIR) || !isData(relative)) {
     return undefined;
   }
   return paths.moduleName(filePath);
@@ -316,7 +325,7 @@ export interface TracedOutput {
 }
 
 /**
- * What the outputs on the Node.js runtime list, each file once.
+ * What the outputs on the Node.js runtime list that can be data (`dataOf`), each file once.
  *
  * Every output lists all of what it reads, and most of that is the same for each: Next.js's own
  * files, and the packages the routes share. One listed again as what it was is not looked at again:
@@ -327,7 +336,8 @@ export function listedAssets(outputs: readonly TracedOutput[]): Asset[] {
   const listed = new Map<string, string>();
   for (const output of outputs) {
     if (output.runtime === 'edge' || output.runtime === 'go') continue;
-    for (const [given, filePath] of Object.entries(output.assets)) {
+    const read = dataOf(output.assets);
+    for (const [given, filePath] of Object.entries(read)) {
       const logical = logicalName(given);
       if (listed.get(logical) === filePath) continue;
       listed.set(logical, filePath);

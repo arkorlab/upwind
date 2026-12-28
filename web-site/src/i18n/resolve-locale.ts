@@ -3,14 +3,17 @@ import { notFound } from 'next/navigation';
 import { defaultLocale, isLocale, type Locale } from './locales.ts';
 
 /**
- * Narrowing the `[locale]` segment, in the two places that read it.
+ * Narrowing the `[locale]` segment, for what answers and for what frames it.
  *
  * The proxy never produces a segment that is not a locale — a bare path is rewritten to `/en`, and
  * `/ja` is served as it stands — so anything else arrived by a door the proxy does not watch: a
  * pathname with a dot in it, which its matcher skips.
  */
 
-/** For the page, which answers for the URL: a segment that is not a locale is a page that is not here. */
+/**
+ * For the page and for its card, which answer for the URL: a segment that is not a locale is a page
+ * that is not here.
+ */
 export function resolveLocale(raw: string): Locale {
   if (!isLocale(raw)) {
     notFound();

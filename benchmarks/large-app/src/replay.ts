@@ -5,7 +5,8 @@
  *   node src/replay.ts <app> [--adapter <dist/index.js>] [--split-mib 40]
  *
  * `--split-mib` has the adapter split the routes into Functions of that size, as a host that can
- * route to several configures it to (`functions.split`).
+ * route to several configures it to (`functions.split`). Without it, the adapter splits them where one
+ * Function would be over the limit, as `upwind build` asks. 0.10.0 and before have no such answer.
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -43,6 +44,7 @@ Object.assign(process.env, {
   ...DEPLOYMENT,
   NODE_ENV: 'production',
   UPWIND_BUILD_SPLIT_ROUTING: '1',
+  UPWIND_BUILD_SPLIT_BY_SIZE: '1',
   UPWIND_CACHE_HOST_MODULE: path.join(
     path.dirname(require.resolve('upwind/package.json')),
     'dist/shipped/cache-host.mjs',

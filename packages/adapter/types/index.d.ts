@@ -120,7 +120,10 @@ type SourceMapsOption = boolean | 'project' | undefined;
 interface SplitOptions {
   readonly maxMiB: number;
   readonly maxCodeMiB: number;
-  readonly projects?: 'all' | 'opted-in' | undefined;
+  /** Who is split past the budgets: all, those that ask, or beside those only what fits no Worker. */
+  readonly projects?: 'all' | 'opted-in' | 'over-limit' | undefined;
+  /** The most the host takes a Function at, in bytes, where that is less than the platform does. */
+  readonly limitBytes?: number | undefined;
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */
@@ -149,6 +152,8 @@ export interface AdapterOptions {
     | {
         readonly splitRouting?: boolean | undefined;
         readonly split?: SplitOptions | undefined;
+        /** Whether the host runs a Function that loads a native addon in a Node Container; it does unless this is `false`. */
+        readonly nodeContainers?: boolean | undefined;
       }
     | undefined;
 }
@@ -170,6 +175,8 @@ interface BundleTrace {
   readonly inputs: readonly DependencyInput[];
   readonly externals: readonly string[];
   readonly unresolved?: readonly string[];
+  readonly atStart?: readonly string[];
+  readonly importers?: Map<string, Set<string>>;
   readonly patches: readonly {
     readonly patch: string;
     readonly file: string;
@@ -188,7 +195,7 @@ interface BundleTrace {
     readonly text: string;
     readonly guarded: boolean;
   }[];
-  readonly forbidden: readonly string[];
+  readonly forbidden: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface BundledDurableObject {
@@ -287,6 +294,8 @@ interface BundleDependencies {
   readonly other: readonly DependencyInput[];
   readonly externals: readonly string[];
   readonly unresolved?: readonly string[];
+  readonly atStart?: readonly string[];
+  readonly importedBy?: Readonly<Record<string, readonly string[]>>;
   readonly stubs: readonly string[];
   readonly patches: readonly {
     readonly patch: string;
@@ -296,7 +305,7 @@ interface BundleDependencies {
   }[];
   readonly dynamicRequires: readonly string[];
   readonly guardedRequires?: readonly string[];
-  readonly forbidden?: readonly string[];
+  readonly forbidden?: Readonly<Record<string, readonly string[]>>;
   readonly wasmModules: readonly string[];
   readonly compiledWasmModules?: readonly { readonly file: string; readonly module: string }[];
 }
@@ -311,6 +320,17 @@ interface FunctionDependencies extends BundleDependencies {
   readonly size: { readonly bytes: number; readonly gzipBytes: number };
   readonly edge?: BundleDependencies;
   readonly linked?: BundleDependencies;
+  /** What fails in the Function if a request gets to it, which it runs without. */
+  readonly warnings?: readonly DependencyWarning[];
+}
+
+/** Something Workers cannot run in a Function that runs without it, as a rule part of a package. */
+interface DependencyWarning {
+  readonly package?: string;
+  readonly what: string;
+  readonly at?: readonly string[];
+  readonly entries?: readonly string[];
+  readonly instead?: string;
 }
 
 /** Build content-addressed Cloudflare Workflow modules and private debugging artifacts. */

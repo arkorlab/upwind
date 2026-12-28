@@ -135,6 +135,8 @@ const ROUTES = {
     const [host] = await lookedUp();
     return await turned(port, { servername: 'localhost' }, { host });
   },
+  /** To an address that nothing was looked up for, as behind a tunnel of the application's. */
+  '/turned-named': (port) => turned(port, { servername: 'localhost' }, { host: '127.0.0.3' }),
   '/promised': () => promisify(dns.lookup)('localhost', { family: 4 }),
   /** As it does for one of several, which it has a \`lookup\` of its own tell of. */
   '/known': async (port) => {
@@ -225,7 +227,7 @@ function greet(socket: Socket): void {
 
 describe('a TLS connection made with node:tls', () => {
   let directory: string | undefined;
-  let runtime: Miniflare | undefined;
+  const runtimes: Miniflare[] = [];
   const servers: Server[] = [];
 
   async function serve({ cert, key }: Certificate): Promise<number> {
@@ -247,7 +249,30 @@ describe('a TLS connection made with node:tls', () => {
     return await listening(server);
   }
 
+  /** Starts workerd with the Worker, and with those of its own changes rolled out that are named. */
+  async function start(script: string, changes: string): Promise<Miniflare> {
+    vi.stubEnv('MINIFLARE_WORKERD_AUTOGATES', changes);
+    const miniflare = await import('miniflare');
+    const runtime = new miniflare.Miniflare(
+      miniflare.convertV4MiniflareOptions({
+        name: 'tls-connections',
+        compatibilityDate: '2026-09-15',
+        compatibilityFlags: ['nodejs_compat'],
+        modules: true,
+        script,
+        cf: false,
+        telemetry: { enabled: false },
+        log: new miniflare.Log(miniflare.LogLevel.NONE),
+      }),
+    );
+    runtimes.push(runtime);
+    await runtime.ready;
+    return runtime;
+  }
+
   let ports: Readonly<Record<'trusted' | 'turning' | 'turningUntrusted' | 'untrusted', number>>;
+  /** workerd as Cloudflare runs it, and as anyone does. */
+  let hosts: Readonly<Record<'anywhere' | 'cloudflare', Miniflare>>;
 
   beforeAll(async () => {
     const trusted = selfSigned('localhost');
@@ -267,31 +292,22 @@ describe('a TLS connection made with node:tls', () => {
       target: 'es2024',
       external: ['node:*'],
     });
-    vi.stubEnv('MINIFLARE_WORKERD_AUTOGATES', REFUSED_NAMES);
     // Miniflare reads which certificates it is to trust besides the public ones as it is loaded.
     directory = await mkdtemp(path.join(tmpdir(), 'upwind-tls-'));
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- A directory of the suite's own.
     await writeFile(path.join(directory, 'trusted.pem'), trusted.cert);
     vi.stubEnv('NODE_EXTRA_CA_CERTS', path.join(directory, 'trusted.pem'));
-    const miniflare = await import('miniflare');
-    runtime = new miniflare.Miniflare(
-      miniflare.convertV4MiniflareOptions({
-        name: 'tls-connections',
-        compatibilityDate: '2026-09-15',
-        compatibilityFlags: ['nodejs_compat'],
-        modules: true,
-        script: outputFiles.map(({ text }) => text).join(''),
-        cf: false,
-        telemetry: { enabled: false },
-        log: new miniflare.Log(miniflare.LogLevel.NONE),
-      }),
-    );
+    const script = outputFiles.map(({ text }) => text).join('');
+    hosts = {
+      cloudflare: await start(script, REFUSED_NAMES),
+      anywhere: await start(script, ''),
+    };
   });
 
   afterAll(async () => {
     vi.unstubAllEnvs();
     try {
-      await runtime?.dispose();
+      await Promise.all(runtimes.map(async (runtime) => runtime.dispose()));
     } finally {
       for (const server of servers) server.close();
       if (directory !== undefined) await rm(directory, { recursive: true, force: true });
@@ -299,10 +315,13 @@ describe('a TLS connection made with node:tls', () => {
   });
 
   /** What comes of a connection to the server given, as the Worker makes it on \`pathname\`. */
-  async function outcome(pathname: string, server: keyof typeof ports): Promise<unknown> {
-    if (runtime === undefined) throw new Error('no runtime');
+  async function outcome(
+    pathname: string,
+    server: keyof typeof ports,
+    host: keyof typeof hosts = 'cloudflare',
+  ): Promise<unknown> {
     const url = `http://app.test${pathname}?port=${String(ports[server])}`;
-    const response = await runtime.dispatchFetch(url);
+    const response = await hosts[host].dispatchFetch(url);
     return await response.json();
   }
 
@@ -328,6 +347,16 @@ describe('a TLS connection made with node:tls', () => {
       await expect(outcome(pathname, 'turningUntrusted')).resolves.toStrictEqual(REFUSED);
     },
   );
+
+  it('is told to be with the server it was turned to TLS for, where a name is taken', async () => {
+    const refused = { refused: expect.stringContaining('expectedServerHostname') as string };
+
+    await expect(outcome('/turned-named', 'turning')).resolves.toStrictEqual(refused);
+    await expect(outcome('/turned-named', 'turning', 'anywhere')).resolves.toStrictEqual(CONNECTED);
+    await expect(outcome('/turned-named', 'turningUntrusted', 'anywhere')).resolves.toStrictEqual(
+      REFUSED,
+    );
+  });
 
   it.each(['/pinned', '/pinned-positional', '/watched'])(
     'is refused where the application has a check of its own, which it could not be asked: %s',
