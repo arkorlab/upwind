@@ -30,8 +30,8 @@
     "knip": "knip",
     "local:check": "node packages/local/src/main.ts check",
     "local:serve": "node packages/local/src/main.ts serve",
-    "lint": "eslint . --max-warnings 0",
-    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "lint": "node tools/lint.mts",
+    "lint:fix": "eslint --max-warnings 0 --fix",
     "test": "vitest run",
     "typecheck": "pnpm -r --no-sort typecheck && tsc --noEmit -p tsconfig.json",
     "check:ai": "node packages/upwind/scripts/check-ai.ts"

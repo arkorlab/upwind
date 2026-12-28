@@ -11,8 +11,8 @@ import { FETCH_CACHE_WRITE, installFetchCacheWrites } from '../src/fetch-cache-w
 
 /**
  * The hook Next.js's data cache hands a write to, once the adapter's `fetch-cache-wait-until`
- * patch has rewritten it (`adapter/patches.test.ts` in this package runs that side): the write
- * goes to the `waitUntil` of the request it was made for, and comes back as it went.
+ * patch has rewritten it (`tools/next-matrix` holds a build to that side): the write goes to the
+ * `waitUntil` of the request it was made for, and comes back as it went.
  */
 
 type WriteHook = (write: Promise<unknown>) => Promise<unknown>;

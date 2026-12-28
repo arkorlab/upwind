@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { httpDateMs } from '../src/http-dates.ts';
+import { httpDateMs } from '../src/request/http-date.ts';
 
 /** The instant `Sun, 06 Nov 1994 08:49:37 GMT` names, RFC 9110's own example. */
-const EXAMPLE = Date.UTC(1994, 10, 6, 8, 49, 37);
+const EXAMPLE = 784_111_777_000;
 
-describe('an HTTP-date, as the edge reads one for a condition on a file', () => {
+describe('an HTTP-date, read for a condition on a file', () => {
   it('reads each of the three forms of the same instant', () => {
     expect(httpDateMs('Sun, 06 Nov 1994 08:49:37 GMT')).toBe(EXAMPLE);
     expect(httpDateMs('Sunday, 06-Nov-94 08:49:37 GMT')).toBe(EXAMPLE);
@@ -13,7 +13,8 @@ describe('an HTTP-date, as the edge reads one for a condition on a file', () => 
   });
 
   it('reads the one leap second the grammar allows', () => {
-    expect(httpDateMs('Sat, 31 Dec 2016 23:59:60 GMT')).toBe(Date.UTC(2017, 0, 1));
+    // The first instant of 2017.
+    expect(httpDateMs('Sat, 31 Dec 2016 23:59:60 GMT')).toBe(1_483_228_800_000);
   });
 
   it('reads no date its fields do not name', () => {
