@@ -1,17 +1,17 @@
-import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { landedRoute, routingI18n, routingTables } from '../../src/routing.ts';
+import { routingOf, untraced } from '../../src/resolve-request.ts';
+import type { RoutedInput } from '../../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
 /**
  * A dynamic API route of an application with `i18n`.
  *
- * `next build` writes every dynamic route of such an application to match behind a locale, and
- * `@next/routing` puts none in front of an `/api/` path: `/api/blog/first` matched nothing and
- * answered 404. Next.js's router takes the locale out before it matches an API route, and matches
- * none for an API path asked for behind one.
+ * `next build` writes every dynamic route of such an application to match behind a locale, and names
+ * the page it leads to behind one, where an API route has no locale: matched as the build wrote it,
+ * `/api/blog/first` answered 404. Next.js's router takes the locale out before it matches an API
+ * route, and matches none for an API path asked for behind one.
  */
 
 const I18N = { defaultLocale: 'en', locales: ['en', 'fr'] };
@@ -58,6 +58,7 @@ function storeOf(basePath = '', i18n: typeof I18N | null = I18N): Store {
         kind: 'pages-api' as const,
         pathname: `${basePath}/api/blog/[slug]`,
       },
+      { id: `${basePath}/[slug]`, kind: 'pages' as const, pathname: `${basePath}/[slug]` },
       { id: `${basePath}/en/[slug]`, kind: 'pages' as const, pathname: `${basePath}/en/[slug]` },
       { id: `${basePath}/fr/[slug]`, kind: 'pages' as const, pathname: `${basePath}/fr/[slug]` },
     ],
@@ -75,23 +76,22 @@ function storeOf(basePath = '', i18n: typeof I18N | null = I18N): Store {
 
 /** The route a request resolves to and the query its handler is handed, or that it resolves to none. */
 async function resolvedFor(store: Store, path: string) {
-  const { basePath, i18n } = store.manifest.config;
-  const routed = await resolveRoutes({
-    url: new URL(`https://app.example${path}`),
-    buildId: 'b',
-    basePath,
-    requestBody: new ReadableStream(),
-    headers: new Headers(),
-    pathnames: store.pathnames,
-    ...(i18n !== null && i18n !== undefined && { i18n: routingI18n(i18n) }),
-    routes: routingTables(store, true, new URL(`https://app.example${path}`), false),
-    invokeMiddleware: () => Promise.resolve({}),
-  });
-  if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
-    return 'unrouted';
-  }
-  const { route, target } = landedRoute(store, routed.resolvedPathname, routed.invocationTarget);
-  return { route, query: target.query };
+  const url = new URL(`https://app.example${path}`);
+  const { resolvedPathname, invocationTarget } = await routingOf(
+    { request: new Request(url) } as RoutedInput,
+    store,
+    {
+      url,
+      headers: new Headers(),
+      body: undefined,
+      skipMiddleware: true,
+      skipHeaderRules: false,
+      trace: untraced(),
+    },
+  );
+  return resolvedPathname === undefined || invocationTarget === undefined
+    ? 'unrouted'
+    : { route: resolvedPathname, query: invocationTarget.query };
 }
 
 describe('a dynamic API route of an application with i18n', () => {
@@ -116,7 +116,6 @@ describe('a dynamic API route of an application with i18n', () => {
   it("leaves a page's route to match behind the locale", async () => {
     const store = storeOf();
 
-    expect(store.dynamicRoutes[1]).toBe(store.manifest.routing.dynamicRoutes[1]);
     await expect(resolvedFor(store, '/first')).resolves.toMatchObject({ route: '/en/[slug]' });
     await expect(resolvedFor(store, '/fr/first')).resolves.toMatchObject({ route: '/fr/[slug]' });
   });
@@ -130,9 +129,9 @@ describe('a dynamic API route of an application with i18n', () => {
   /**
    * 16.4 collapses a dynamic route and its `.rsc` and segment forms into one entry wherever the
    * application has an App Router page, an API route's among them, and names the suffix's group by
-   * its place: `$3`, behind the locale's group and the parameter's. Matched without the locale, the
-   * group is the second; left as `$3`, the reference named no group and the router kept it, so the
-   * page it named was `/api/blog/[slug]$3`, which the build has none of, and nothing matched.
+   * its place: `$3`, behind the locale's group and the parameter's. Matched with no group for the
+   * locale, the reference would name none and the router keep it: the page it named would be
+   * `/api/blog/[slug]$3`, which no build has.
    */
   it("is matched without a locale where 16.4 collapsed it with its data's forms", async () => {
     const store = storeOf();
@@ -147,7 +146,6 @@ describe('a dynamic API route of an application with i18n', () => {
     };
     const routed = { ...store, manifest, dynamicRoutes: routerDynamicRoutes(manifest) } as Store;
 
-    expect(routed.dynamicRoutes[0]?.destination).toBe('/api/blog/[slug]$2?nxtPslug=$nxtPslug');
     await expect(resolvedFor(routed, '/api/blog/first')).resolves.toStrictEqual({
       route: '/api/blog/[slug]',
       query: { nxtPslug: 'first' },

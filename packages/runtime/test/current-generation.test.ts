@@ -2,7 +2,11 @@ import { policyFromCacheControl, type RouteEntryDescriptor } from '@stayingupwin
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { withClock } from '../src/cache/clock.ts';
-import { currentGeneration, type CurrentLookup } from '../src/cache/current.ts';
+import {
+  currentGeneration,
+  type CurrentLookup,
+  entryIdOf as derivedEntryId,
+} from '../src/cache/current.ts';
 import type { FetchLike } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
@@ -161,6 +165,10 @@ function entryIdOf(lookup: CurrentLookup): string {
   return lookup.kind === 'generation' ? lookup.current.entryId : lookup.entryId;
 }
 
+function numbered(index: number): RouteEntryDescriptor {
+  return { kind: 'app-page', route: '/[id]', pathname: `/${String(index)}` };
+}
+
 function recordReads(authority: FakeAuthority): number {
   return authority.calls.filter((call) => call.endsWith('/record')).length;
 }
@@ -235,13 +243,6 @@ describe("the Worker's read of a record", () => {
    * clock, whatever clock the request acts at.
    */
   it('keeps no more reads out than its budget, however many entries are named', async () => {
-    // Turns of the event loop for what is not on the clock — the digests, the reads — between short
-    // steps of the clock, which moves no further than the deadlines it waits out need.
-    const MAX_TURNS = 200_000;
-    const TURNS_A_STEP = 20;
-    const STEP_MS = 10;
-    // Past the 200 ms deadlines the reads are given, and well short of a read's 30 s lifetime.
-    const MAX_MOVED_MS = 2 * SECOND;
     let slow: ReturnType<typeof slowRecords> | undefined;
     const { authority, runtime } = await recorded((fake) => {
       slow = slowRecords(fake.fetchImpl);
@@ -250,36 +251,19 @@ describe("the Worker's read of a record", () => {
     vi.spyOn(runtime, 'log').mockImplementation(() => {
       /* The reads the deadline gives up on, and those not begun, are expected here. */
     });
+    // The entries' ids first: they are digests, made on the thread pool and not on the clock. On a
+    // busy machine they came after the clock had been moved as far as it goes, and the reads begun
+    // then waited for a deadline that never passed, until the test timed out.
+    await Promise.all(
+      Array.from({ length: 302 }, async (_, index) => derivedEntryId(runtime, numbered(index))),
+    );
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const named = async (index: number, now: number): Promise<CurrentLookup> => {
-      const descriptor = {
-        kind: 'app-page',
-        route: '/[id]',
-        pathname: `/${String(index)}`,
-      } as const;
-      return currentGeneration(runtime, descriptor, now, ignore);
-    };
-    // The clock moved on in steps until the work has its answer.
+    const named = async (index: number, now: number): Promise<CurrentLookup> =>
+      currentGeneration(runtime, numbered(index), now, ignore);
     const answered = async <T>(work: Promise<T>): Promise<T> => {
-      const state = { done: false };
-      const settled = (async () => {
-        try {
-          return await work;
-        } finally {
-          state.done = true;
-        }
-      })();
-      let moved = 0;
-      for (let turn = 1; turn <= MAX_TURNS && !state.done; turn += 1) {
-        await new Promise<void>((resolve) => {
-          setImmediate(resolve);
-        });
-        if (turn % TURNS_A_STEP === 0 && moved < MAX_MOVED_MS) {
-          await vi.advanceTimersByTimeAsync(STEP_MS);
-          moved += STEP_MS;
-        }
-      }
-      return settled;
+      // Past the 200 ms deadlines the reads are given, and well short of a read's 30 s lifetime.
+      await vi.advanceTimersByTimeAsync(2 * SECOND);
+      return work;
     };
 
     await answered(

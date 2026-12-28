@@ -12,7 +12,13 @@ import { type DeploySettings, readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName } from './credentials.ts';
 import { type DeployOutcome, deployToAccount, took } from './deploy-run.ts';
 import { readSecrets, reservedNames } from './env.ts';
-import { type BindingCheck, bindingProblems, checkBindings } from './existing-bindings.ts';
+import {
+  type BindingCheck,
+  bindingProblems,
+  checkBindings,
+  ownStoreProblems,
+  ownWorldProblems,
+} from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { capacityProblems, describePlan, planJson } from './plan-view.ts';
 import { type Preflight, preflight } from './preflight.ts';
@@ -26,6 +32,7 @@ import {
   unusableBinding,
   unusableSecrets,
 } from './readiness.ts';
+import { recordedStores } from './stores.ts';
 
 /**
  * `upwind deploy`: check what can be checked before building, build for a deploy, check the build
@@ -67,7 +74,7 @@ async function buildToDeploy(options: DeployOptions): Promise<number | undefined
     );
     return 1;
   }
-  const built = await buildForDeploy(options.projectDir);
+  const built = await buildForDeploy(options.projectDir, {}, options);
   if ('exitCode' in built) {
     return built.exitCode;
   }
@@ -199,7 +206,8 @@ async function scopeOf(
   if (credentials === undefined) {
     return undefined;
   }
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
+  const { fetch, now, sleep } = io;
+  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch, now, sleep });
   return {
     client,
     accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
@@ -258,13 +266,21 @@ function modeOf(options: DeployOptions): string {
   return options.buildOnly ? 'build-only' : 'deploy';
 }
 
+/**
+ * The run that builds the same again, with the flag where the build was webpack's: without it the
+ * next run builds with Turbopack, which a project with a `webpack` function of its own fails at.
+ */
+function buildsAgain(options: DeployOptions): string {
+  return options.webpack === true ? 'upwind deploy --webpack' : 'upwind deploy';
+}
+
 /** What a dry run ends with once nothing stops it: that it changed nothing, and what deploys it. */
 function endDryRun(options: DeployOptions, plan: Preflight): number {
   stageIs('dry-run');
   console.log('upwind: a dry run: nothing on the account was changed');
   if (!options.prebuilt && plan.ownedDurableObjects === undefined) {
     console.log(
-      '  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again',
+      `  next: \`upwind deploy --prebuilt\` deploys this same build; \`${buildsAgain(options)}\` builds it again`,
     );
   }
   return 0;
@@ -281,6 +297,27 @@ function preflightForDeploy(
     secrets,
     ...(options.dryRun && { ownedObjectPreview: true as const }),
   });
+}
+
+/**
+ * The bindings of `deploy.bindings` to a store of the project's own, or to a Worker its workflows run
+ * on, which are refused. The stores by all that the project's mark records (`recordedStores`): one that
+ * a stopped deploy made and did not record is one that a destroy finds and deletes with the rest.
+ */
+async function ownResourcesBound(
+  scope: AccountScope,
+  { bindings, project }: DeploySettings,
+  account: AccountView,
+): Promise<string[]> {
+  if (bindings.length === 0) {
+    return [];
+  }
+  const names = projectNames(project);
+  const made = account.owner === undefined ? {} : await recordedStores(scope, names, account.owner);
+  return [
+    ...ownWorldProblems(bindings, names, account.projectWorkers),
+    ...ownStoreProblems(bindings, names, made),
+  ];
 }
 
 /** What `upwind deploy` exits with. */
@@ -335,7 +372,10 @@ export async function runDeploy(
     scope === undefined || settings.bindings.length === 0
       ? undefined
       : await checkBindings(scope, settings.bindings, projectNames(settings.project));
-  const inspect = (account: AccountView | undefined): number | undefined => {
+  const inspect = (
+    account: AccountView | undefined,
+    own: readonly string[] = [],
+  ): number | undefined => {
     describePlan({
       plan,
       settings,
@@ -365,7 +405,7 @@ export async function runDeploy(
       ...(bound?.problems ?? []),
       ...(account === undefined
         ? []
-        : [...account.problems, ...capacityProblems(plan, settings, account)]),
+        : [...account.problems, ...own, ...capacityProblems(plan, settings, account)]),
     ];
     if (account !== undefined) {
       note({
@@ -382,9 +422,19 @@ export async function runDeploy(
     }
     return options.dryRun ? endDryRun(options, plan) : undefined;
   };
-  if (scope === undefined || options.dryRun) {
-    const account = scope === undefined ? undefined : await readAccount(scope, names);
-    return inspect(account) ?? 0;
+  if (scope === undefined) {
+    return inspect(undefined) ?? 0;
+  }
+  const inspectAccount = async (
+    account: AccountView,
+    from: AccountScope,
+  ): Promise<number | undefined> =>
+    inspect(account, await ownResourcesBound(from, settings, account));
+  if (options.dryRun) {
+    const account = await readAccount(scope, names, settings, {
+      workflows: plan.bundle.functions.workflow !== undefined,
+    });
+    return (await inspectAccount(account, scope)) ?? 0;
   }
   if ((bound?.problems.length ?? 0) > 0) {
     // Refused before the lock, which is the first thing a deploy writes.
@@ -414,7 +464,7 @@ export async function runDeploy(
         io.observe?.(outcome);
       },
     },
-    inspect,
+    inspectAccount,
   );
   note({
     deploy_ms: Date.now() - deployStartedAt,

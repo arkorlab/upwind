@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import entry from '../src/function.ts';
 import { handleRequest } from '../src/handle.ts';
@@ -32,7 +32,12 @@ const REFERENCE =
   /^Internal Server Error \((?<reference>[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\)$/u;
 
 describe('a request the Function fails before Next.js answers it', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
+  });
+
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });

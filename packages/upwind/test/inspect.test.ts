@@ -4,7 +4,7 @@ import net, { type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 
 import { buildRecoveryHtml } from '@stayingupwind/host/splice';
-import { BROWSER_NAVIGATION, type LocalStack } from '@stayingupwind/local';
+import { BROWSER_NAVIGATION, type ServedStack } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { noteFailedBuild } from '../src/build/failed.ts';
@@ -160,7 +160,7 @@ async function served(answer: http.RequestListener): Promise<{
   readonly dir: string;
   readonly received: Received[];
   readonly disposed: { count: number };
-  readonly start: () => Promise<LocalStack>;
+  readonly start: () => Promise<ServedStack>;
 }> {
   const dir = projectDir();
   projectWith({ dir, adapterVersion: await ownVersion() });
@@ -174,7 +174,7 @@ async function served(answer: http.RequestListener): Promise<{
       disposed.count += 1;
       return Promise.resolve();
     },
-  } as unknown as LocalStack;
+  } as unknown as ServedStack;
   return { dir, received, disposed, start: () => Promise.resolve(stack) };
 }
 
@@ -458,6 +458,10 @@ describe('a request as `upwind inspect` sends it', () => {
     for (const path of ['/unanswered', '/begun']) {
       await expect(send(new URL(path, origin), {}, 100)).rejects.toMatchObject({
         name: 'TimeoutError',
+        message:
+          path === '/begun'
+            ? 'timed out after 100 ms reading the response body'
+            : 'timed out after 100 ms waiting for response headers',
       });
     }
     // Let go of: the server sees each connection end, rather than held open.

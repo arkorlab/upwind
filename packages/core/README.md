@@ -37,12 +37,36 @@ adapter), which is also why `sideEffects: false` is true of it: nothing here ini
 | `./paas`           | The seam between a host and an application (below)                                                                                                                                                                                                                                                        |
 | `./paas/go-proxy`  | The binding a Go Proxy's WebAssembly is reached by where it is a Function of its own, and which Function of a bundle holds it                                                                                                                                                                             |
 | `./paas/python`    | The binding a bundle's Python Functions are reached by, the header that names which one a request is for, and the name of the variable their container's control token is in                                                                                                                              |
+| `./embedded-wasm`  | What the adapter leaves in the place of a WebAssembly module it took out of a package's code, and which module the runtime reads it as                                                                                                                                                                    |
 | `./assets`         | Whether an asset may be treated as immutable, read from the `cache-control` the build wrote                                                                                                                                                                                                               |
 | `./cron`           | Cron expressions in the dialect Vercel's cron jobs accept — five UTC fields, no `@daily`, no `MON` — and the schema a project declares them with; Cloudflare's Cron Trigger dialect, and a schedule written as the trigger that fires when it does                                                        |
 | `./next`           | What is known about Next.js's own releases rather than about a deployment: the newest one carrying security fixes that this release of upwind knows of, which versions behave which way where a runtime has to know, and the two source changes a build and a development run both make                   |
 | `./util`           | Bytes, streams, deadlines, ids, small LRUs, CRC32, HTML scanning                                                                                                                                                                                                                                          |
 | `./schema`         | The validator the schemas above are written with: zod 4's API, as much of it as they use, and zod's answers                                                                                                                                                                                               |
 | `./source-archive` | The original sources kept beside a compact source map, laid out so that a host can read one of them by byte range                                                                                                                                                                                         |
+
+## Reading a bundle someone else built
+
+A bundle carries the patterns Next.js compiled of the application's own routes, and a host runs
+them to work out what it may serve. The schema refuses a pattern that backtracks exponentially, and
+takes one that does polynomially, which on a long name may still take longer than a host can wait.
+
+So whatever runs them for a host runs them within a budget. The schema's checks of a build's gates
+report one that goes past it as an issue. Each function of `./bundle` that runs a bundle's patterns
+takes a `BuildPatternBudget` as its last parameter and has one of its own by default; it throws
+`BuildPatternBudgetExceededError` past it. A host that asks several of them of one bundle passes one
+budget to all of them, which bounds them together and keeps what one found for the next. The one
+that is asked about a single path, `staticFallbackPageFor`, may be asked for each request: given no
+budget, it holds the build's own pages to one and the path to what a request's patterns may cost,
+in a host that bounds those (`budgetPatterns`, in `./request`).
+
+What a budget allows does not grow with the bundle. What the gates' checks allow does, by a fixed
+amount for each prerender and each rewrite, so that a build is refused for what its patterns cost and
+not for how many pages it has: a host bounds the size of the `bundle.json` it takes.
+
+The names that begin with `own` (`ownStaticPagesPrivacyOf` and its like) are the application's own
+Function's, and the adapter's, which run the patterns of the build they belong to: they have no
+budget, and are not for a bundle that was uploaded.
 
 ## Serving route bodies
 

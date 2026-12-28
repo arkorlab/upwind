@@ -8,10 +8,11 @@ import { type Hit, hitsOfFile, hitsOfPath, selfCheck, textOf } from './scan.ts';
 /**
  * Holds the packages that serve and deploy a deployment to the words any host would use.
  *
- * Those packages are an edge, the runtime cache behind it, the assembly that deploys a build to
- * them, what the three share, and the stack that runs them on one machine. Each is written for
- * whichever host runs it, so none of them may describe one host in particular: not by name, not by
- * the names of its own resources or the parts it is made of, not by where it keeps its storage.
+ * Those packages are an edge, the runtime cache behind it, the World its workflows run on, the
+ * assembly that deploys a build to them, what they share, and the stack that runs them on one
+ * machine. Each is written for whichever host runs it, so none of them may describe one host in
+ * particular: not by name, not by the names of its own resources or the parts it is made of, not by
+ * where it keeps its storage.
  * The terms are in `terms.ts`, each with the reason it is out.
  *
  * There is no baseline: a package here says none of them. A file is searched whole, and a term of
@@ -30,6 +31,7 @@ const GATED = [
   'packages/edge',
   'packages/host',
   'packages/local',
+  'packages/workflow',
   // The commands that deploy them and serve a build on them, which are no host's either.
   'packages/upwind/src/deploy',
   'packages/upwind/test/deploy',

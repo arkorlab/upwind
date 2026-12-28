@@ -1,27 +1,27 @@
 ---
 title: リリース状況
-description: npm で公開中の Upwind 0.9.0 の内容、0.8.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
+description: npm で公開中の Upwind 0.10.0 の内容、0.8.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
 ---
 
 Upwind の開発は公開の `main` ブランチで進み、そこから npm にリリースされます。このページでは、現在 `npm install` で手に入るもの、前回のリリースからの変更点、プロジェクトで使用中のバージョンの確認方法を説明します。ドキュメントや README の記述、エージェントの提案が自分のプロジェクトに当てはまるかを判断するのに役立ちます。
 
-このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.9.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.9.0 に含まれます。
+このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.10.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.10.0 に含まれます。
 
 ## 現在のリリース
 
 | パッケージ               | npm バージョン | 公開日     |
 | ------------------------ | -------------- | ---------- |
-| `upwind`                 | `0.9.0`        | 2026-12-25 |
-| `create-upwind`          | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/adapter` | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/runtime` | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/core`    | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/sdk`     | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/auth`    | `0.9.0`        | 2026-12-25 |
+| `upwind`                 | `0.10.0`       | 2026-12-27 |
+| `create-upwind`          | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/adapter` | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/runtime` | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/core`    | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/sdk`     | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/auth`    | `0.10.0`       | 2026-12-27 |
 
-このほか、リポジトリーには**未公開**のパッケージが 6 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
+このほか、リポジトリーには**未公開**のパッケージが 7 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry`、`@stayingupwind/workflow` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
 
-リポジトリーの各 `package.json` に書かれたバージョンは `0.9.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
+リポジトリーの各 `package.json` に書かれたバージョンは `0.10.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
 
 ## 使用中のバージョンを確認する
 
@@ -29,12 +29,12 @@ CLI で確認できます。
 
 ::pm{type="exec" cmd="upwind --version"}
 
-バージョン番号 `0.9.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
+バージョン番号 `0.10.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   ...
 }
@@ -47,12 +47,22 @@ $ curl -s localhost:3000/__upwind
 
 1. `upwind`、`@stayingupwind/adapter`、あれば `@stayingupwind/sdk` と `@stayingupwind/auth` について、`node_modules` 以下の各 `package.json` から実際にインストールされたバージョンを読み取ってください。プロジェクトの package.json にあるバージョン範囲は使わないでください。プロジェクトのパッケージマネージャーで `upwind --version`（例は `pnpm exec upwind --version` や `npx upwind --version`）も実行してください。
 2. すべて同じバージョンかどうかを報告し、異なる場合はどれが違うのかを示してください。
-3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.8.0 からの変更点」と「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
+3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.9.0 からの変更点」「0.8.0 からの変更点」と「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
 4. それらのリリースで追加または変更されたものを、プロジェクト内で検索してください。対象は、`upwind` を実行する `package.json` のスクリプトと CI のステップ、プロジェクトが指定する Node.js のバージョン、`@stayingupwind/*` からのインポート、`next.config`、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` です。
 5. 見つかった項目ごとに、内容、場所、必要な Upwind のバージョン、または変更が必要になるバージョンを報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::
+
+## 0.9.0 からの変更点
+
+[0.10.0 のリリースノート](https://github.com/arkorlab/upwind/releases/tag/v0.10.0)を確認し、Upwind 関連のパッケージをまとめて更新してから、再ビルドしてください。
+
+- `has` と `missing` のパターンは値全体と照合します。ヘッダーや Cookie の一部だけにマッチしていたルールを確認してください。
+- `@stayingupwind/auth` には `better-auth >=1.7.16 <2`、SDK の WebSocket には `ws >=8.23.4 <9` が必要です。Cloudflare で本番設定が有効になり、セッション Cookie の名前に `__Secure-` が付く場合は再ログインが必要です。
+- `deploy.bindings` に既存の KV、R2、D1 を指定できます。開発とプレビューには別のローカルストアを使います。パッケージ名を変えた場合は `deploy.name` に既存のプロジェクト名を指定してください。
+
+:badge[次のリリース]{tone="next"} [プレビューの検査](/docs/deploy/preview#check-a-build)で、未接続のバインディングがあっても `OPTIONS` の 5xx が失敗になります。[試行結果](/docs/reference/cli#upwind-try)の `notVerified` に残るルートが増える場合があります。
 
 ## 0.8.0 からの変更点
 
@@ -60,7 +70,7 @@ $ curl -s localhost:3000/__upwind
 
 ### 0.9.0 にアップグレードする前にお読みください
 
-- **24.10 より古い Node.js では、`upwind` が停止します。** 0.8.1 からは、プロジェクトを読む前に、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。0.9.0 からは、素の `next build` でも、アダプターが必要な Node.js を示します。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
+- **24.10 より古い Node.js では、`upwind` が停止します。** 0.8.1 からは、プロジェクトを読む前に、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。0.9.0 からは、素の `next build` でも、アダプターが必要な Node.js を示します。Vercel プロジェクトの Node.js が 22 の場合は、`package.json` に `"engines": { "node": "24.x" }` を指定してください。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
 - **`upwind inspect` と `upwind preview --check` は、これまで成功していた場合でも失敗することがあります。** 0.9.0 からは、応答が 5xx の場合とページが最後まで完成しなかった場合に `inspect` が `1` で終了し、Workers で読み込めない Route Handler があると `--check` が失敗します。どちらかの終了コードを読むスクリプトに影響します。[`upwind inspect`](/docs/reference/cli#upwind-inspect)と[ビルドをチェックする](/docs/deploy/preview#check-a-build)をご覧ください。
 - **`upwind migrate --json` を読むスクリプトに影響があります。** 0.8.1 からは、成功した移行の `next` の最後が `upwind preview --check` になり、`upwind deploy --dry-run` は `deployPlan.command` に移りました。このコマンドが Cloudflare の認証情報を読み取ることがあるためです。[`upwind migrate`](/docs/reference/cli#upwind-migrate)をご覧ください。
 - **Next.js のバージョンがわからないと、`upwind migrate` は停止します。** 0.8.1 からは、インストール前でもロックファイルからバージョンを読み取ります。読み取れない場合は `next-unknown` で停止し、何も変更しません。`blockers` には停止した理由がすべて入ります。
@@ -81,7 +91,7 @@ $ curl -s localhost:3000/__upwind
 | キャッシュ               | 0.8.1 からは、`revalidateTag(tag, { expire: -1 })` を知ったエッジが、古い応答をもう 1 回返すことはありません                                                                                                                                                                                                                                                                                                                   |
 | Cookie                   | 0.9.0 からは、ルート自身の Cookie を、Next.js と同じくミドルウェアの Cookie より後に送ります。両方が同じ名前の Cookie を設定した場合、ブラウザーにはルートのものが残ります                                                                                                                                                                                                                                                     |
 | 静的ファイル             | 0.8.1 からは、ブラウザーが `@` をエスケープせずに送る `/icon@2x.png` へのリクエストでも `public/icon@2x.png` が見つかります                                                                                                                                                                                                                                                                                                    |
-| データベース             | 0.9.0 からは、postgres.js 4.2 以降を使うアプリをビルドできます。[PostgreSQL](/docs/storage/database#postgresql)をご覧ください                                                                                                                                                                                                                                                                                                  |
+| データベース             | 0.9.0 からは、postgres.js 4.2 以降を使うアプリをビルドできます。:badge[次のリリース]{tone="next"} 暗号化した接続も使えるようになり、MySQL、MongoDB、Redis のクライアントもモジュールスコープに置けます。[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください                                                                                                                                    |
 | 認証                     | 0.9.0 からは、Auth.js など、ほかのライブラリーの `auth.ts` には触れません。[Auth](/docs/reference/auth)をご覧ください                                                                                                                                                                                                                                                                                                          |
 | 設定                     | 0.9.0 からは、`upwind.json` に `crons` キーがなく `vercel.json` に cron ジョブがある場合、ビルドが警告します。[設定](/docs/reference/configuration)をご覧ください                                                                                                                                                                                                                                                              |
 | テレメトリー             | 0.8.1 からは `upwind migrate` と `upwind inspect` が、行ったことを件数と決まった語だけで報告します。`upwind try` も同様です。すべての値は [`docs/telemetry.md`](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md)（英語）にあります                                                                                                                                                                              |
@@ -129,7 +139,7 @@ $ curl -s localhost:3000/__upwind
   upwind: @stayingupwind/adapter 0.8.1 is installed, and this is upwind 0.9.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
-`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.9.0` を書き出します。1.0 より前の `^0.9.0` は npm では `>=0.9.0 <0.10.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
+`create-upwind` 0.10.0 は `upwind` と `@stayingupwind/adapter` を `^0.10.0`（`>=0.10.0 <0.11.0`）で指定します。:badge[次のリリース]{tone="next"} 新規プロジェクトでは移行時と同じく両方を作成ツールと同じバージョンに固定します。更新時はすべての Upwind パッケージをまとめて更新してください。
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 

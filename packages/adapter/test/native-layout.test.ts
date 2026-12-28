@@ -67,6 +67,9 @@ function worker(input: BuildFunctionInput): Promise<BuiltFunction> {
     dependencies: own,
     sourceMaps: [],
     inputs: input.entries.map((entry) => ({ file: entry.filePath, bytes: WORKER_ROUTE_BYTES })),
+    wasm: [],
+    packageFiles: [],
+    packageModules: new Set(),
   });
 }
 
@@ -115,7 +118,7 @@ function context(routes: RouteCode[]): FunctionsContext {
     routes,
     shipped: [],
     staticBlobs: [],
-    files: { app: [], middleware: [] },
+    files: { app: { files: [] }, middleware: { files: [] } },
     workflowSdk: false,
     previewData: false,
   };

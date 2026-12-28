@@ -65,6 +65,7 @@ interface Assets {
 
 /** A Worker's part of the API: its name, and what of it is asked. */
 const WORKER = /^\/workers\/(scripts|workers)\/([^/]+)(?:\/(.+))?$/u;
+const SCRIPT = /^\/workers\/scripts\/([^/]+)$/u;
 const BUCKET_JOB = /^\/r2\/buckets\/([^/]+)\/jobs$/u;
 const ZONE_ROUTES = /^\/zones\/b{32}\/workers\/routes(?:\/([^/]+))?$/u;
 /** Hop by hop, or this server's own. */
@@ -79,6 +80,8 @@ export class FakeAccount {
   readonly routes = new Map<string, { readonly pattern: string; readonly script: string }>();
   /** The pattern of every route there ever was. */
   readonly routed: string[] = [];
+  /** The size of every Worker there ever was, by its name, as the upload of it had it. */
+  readonly uploaded = new Map<string, number>();
   /** Every request to the API that came with another token than the account's. */
   readonly unauthorized: string[] = [];
   /** The metadata of each Worker uploaded as a remote preview. */
@@ -172,6 +175,10 @@ export class FakeAccount {
       if (project !== undefined) {
         await this.onProject?.(project);
       }
+    }
+    const script = SCRIPT.exec(rest)?.[1];
+    if (script !== undefined && body !== undefined && request.method === 'PUT') {
+      this.uploaded.set(script, body.byteLength);
     }
     return this.cloudflare.fetch(`${API_URL}/accounts/${INNER_ACCOUNT}${rest}${search}`, {
       method: request.method,

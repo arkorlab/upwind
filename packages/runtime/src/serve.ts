@@ -22,6 +22,7 @@ import { isDraftRequest } from './draft.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import type { Entry, EntryTables } from './entries.ts';
 import { NEVER_STORED, render404 } from './error-pages.ts';
+import { endAfter, type HeldEnd, withHeldEnd } from './held-end.ts';
 import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
 import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.ts';
@@ -70,7 +71,7 @@ export interface HandleInput extends EntryTables {
 export interface RenderParameters {
   readonly params: Readonly<Record<string, string | string[]>>;
   readonly query: Readonly<Record<string, string | string[]>>;
-  /** Only a resume takes them: any other render of the page reads the URL (`readsAsUnresolved`). */
+  /** Only a resume takes them: any other render reads the same off its URL (`readsAsUnresolved`). */
   readonly resumeOnly?: true | undefined;
 }
 
@@ -338,6 +339,11 @@ export async function externalRewrite(request: Request, target: URL): Promise<Re
       headers,
       body: request.body,
       redirect: 'manual',
+      // Ended when the client leaves, whatever the method, as `next start` ends the request it
+      // proxies (`proxy-request.js`): left to run, the origin works for nobody. On Workers this ends
+      // nothing: workerd leaves the signal of an incoming request out of what is asked in its turn
+      // (`request_signal_passthrough`), and a Function's date is from before it has one.
+      signal: request.signal,
     });
   } catch {
     releaseStream(request.body, 'rewrite failed: handler body unused');
@@ -404,6 +410,7 @@ export function documentHeaders(recorded: Readonly<Record<string, string>>): Hea
  * Send the available shell without waiting for the continuation's headers. Its status is already
  * committed when the continuation arrives: a failed resume must fail the stream, never append an
  * error page to a successful document. A cancelled reader also releases a response arriving later.
+ * It holds its own end for what is still out there (`withWritesLanded`).
  */
 export function concatShell(
   shell: Uint8Array,
@@ -412,8 +419,9 @@ export function concatShell(
   const state: {
     reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     cancelled: boolean;
+    ended: boolean;
     reason: unknown;
-  } = { reader: undefined, cancelled: false, reason: undefined };
+  } = { reader: undefined, cancelled: false, ended: false, reason: undefined };
   // Observe a rejection even when nobody has pulled the continuation yet.
   async function prepare(): Promise<{ ok: true } | { ok: false; error: unknown }> {
     try {
@@ -437,7 +445,20 @@ export function concatShell(
     }
   }
   const ready = prepare();
-  return new ReadableStream<Uint8Array>({
+  const end: HeldEnd = {
+    get open() {
+      return !state.ended;
+    },
+    landed: undefined,
+  };
+  async function finish(controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> {
+    state.ended = true;
+    await end.landed?.();
+    if (!state.cancelled) {
+      controller.close();
+    }
+  }
+  const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(shell);
     },
@@ -451,7 +472,7 @@ export function concatShell(
         return;
       }
       if (state.reader === undefined) {
-        controller.close();
+        await finish(controller);
         return;
       }
       const { done, value } = await state.reader.read();
@@ -460,7 +481,7 @@ export function concatShell(
         return;
       }
       if (done) {
-        controller.close();
+        await finish(controller);
       } else {
         controller.enqueue(value);
       }
@@ -471,6 +492,7 @@ export function concatShell(
       return state.reader?.cancel(reason);
     },
   });
+  return withHeldEnd(body, end);
 }
 
 export interface ResumeInput {
@@ -616,6 +638,9 @@ export const WRITES_LAND_WITHIN_MS = 4500;
  * But a shipped file a host sends as the edge sends one keeps its length (`keepsItsLength`): the
  * edge answers a file with it whatever the request wrote, and nothing of the file waits on a write.
  * Its end still waits for them, as every answer's does.
+ *
+ * A body the runtime writes itself waits at its own end (`endAfter`), rather than be piped through a
+ * stream that does.
  */
 export async function withWritesLanded(
   response: Response,
@@ -625,11 +650,10 @@ export async function withWritesLanded(
     await writes.landed(WRITES_LAND_WITHIN_MS);
     return response;
   }
-  const body = response.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      flush: () => writes.landed(WRITES_LAND_WITHIN_MS),
-    }),
-  );
+  const landed = (): Promise<void> => writes.landed(WRITES_LAND_WITHIN_MS);
+  const body = endAfter(response.body, landed)
+    ? response.body
+    : response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: landed }));
   const held = new Response(body, response);
   if (!keptItsLength(response)) {
     held.headers.delete('content-length');

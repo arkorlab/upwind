@@ -10,32 +10,35 @@ sidebar: Next.js の対応状況
 
 ## 配信できるもの
 
-| 機能                                                                       | 配信方法                                                                                                                                                                       |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| App Router の Server Components、ストリーミング、Server Actions            | app Function で処理                                                                                                                                                            |
-| Partial Prerendering、Cache Components                                     | シェルはストレージから、残りは Function から配信                                                                                                                               |
-| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch` | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照                                      |
-| 独自の `cacheHandler`／`cacheHandlers`                                     | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                                                  |
-| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート         | クライアントルーターが要求する `_next/data` 出力も含む                                                                                                                         |
-| `proxy.ts` と非推奨の `middleware.ts`                                      | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                                                               |
-| `export const runtime = 'edge'` を指定したルート                           | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                                                     |
-| `next/image`                                                               | エッジで最適化                                                                                                                                                                 |
-| `next/og`                                                                  | ビルド時に描画。動的ルートの場合は Function が描画                                                                                                                             |
-| WebAssembly                                                                | アップロード時に 1 回だけコンパイル                                                                                                                                            |
-| `instrumentation.ts`、ドラフトモード                                       |                                                                                                                                                                                |
-| `basePath`, `trailingSlash`, `i18n`                                        |                                                                                                                                                                                |
-| 静的エクスポート（`output: 'export'`）                                     | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                                                              |
-| cron ジョブ                                                                | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                                                       |
-| Workflow SDK（`"use workflow"`、`workflow` 5.x）                           | フロールートを専用の Function として実行。World はホストが提供。[ワークフロー](/docs/storage/workflows)を参照                                                                  |
-| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）         | [WebSocket](/docs/develop/websockets) を参照                                                                                                                                   |
-| Rust ルートハンドラー（`app/**/route.rs`）                                 | [Rust](/docs/develop/rust) を参照                                                                                                                                              |
-| Go ルートハンドラー（`app/**/route.go`、実験的）                           | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                                       |
-| Go プロキシー（`proxy.go`、実験的）                                        | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                                                  |
-| Python Functions（`api/**/*.py`、実験的）                                  | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照                                   |
-| PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）                            | モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/database#postgresql)）。Prisma 7 では[スキーマに 1 行](/docs/storage/database#prisma)追加 |
-| Redis（`redis`）                                                           | :badge[次のリリース]{tone="next"} モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/database#redis)）                                       |
-| MCP のルートハンドラー（`@next/mcp`）                                      | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                               |
-| Webpack ビルド（実験的）                                                   | [バンドラー](#bundlers)を参照                                                                                                                                                  |
+| 機能                                                                                            | 配信方法                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App Router の Server Components、ストリーミング、Server Actions                                 | app Function で処理                                                                                                                                                                                                                   |
+| Partial Prerendering、Cache Components                                                          | シェルはストレージから、残りは Function から配信                                                                                                                                                                                      |
+| `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`                      | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照                                                                                             |
+| 独自の `cacheHandler`／`cacheHandlers`                                                          | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                                                                                                         |
+| Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                              | クライアントルーターが要求する `_next/data` 出力も含む                                                                                                                                                                                |
+| `proxy.ts` と非推奨の `middleware.ts`                                                           | エッジがアプリの起動前に実行できるよう、専用の Function にも同梱                                                                                                                                                                      |
+| `export const runtime = 'edge'` を指定したルート                                                | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。[ランタイム](/docs/develop/runtimes)を参照                                                                                                                            |
+| `next/image`                                                                                    | Workers では `deploy.images: true` で変換し、無効なら元画像を返します。[Node.js](/docs/deploy/node) では利用可能なら `sharp` を使います。                                                                                             |
+| `next/og`                                                                                       | ビルド時に描画。動的ルートの場合は Function が描画                                                                                                                                                                                    |
+| WebAssembly                                                                                     | アップロード時に 1 回だけコンパイル。:badge[次のリリース]{tone="next"} shiki などの[パッケージ内蔵のもの](/docs/develop/runtimes#packages-with-their-own-webassembly)も同様                                                           |
+| `instrumentation.ts`、ドラフトモード                                                            |                                                                                                                                                                                                                                       |
+| `basePath`, `trailingSlash`, `i18n`                                                             |                                                                                                                                                                                                                                       |
+| 静的エクスポート（`output: 'export'`）                                                          | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                                                                                                                     |
+| cron ジョブ                                                                                     | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                                                                                                              |
+| Workflow SDK（`"use workflow"`、`workflow` 5.x）                                                | 専用の Function で実行。World はホストが提供。Upwind 0.9.0 では 5.12 未満。:badge[次のリリース]{tone="next"} `upwind deploy` では [Upwind の World](/docs/storage/workflow-sdk) を使用。[ワークフロー](/docs/storage/workflows)を参照 |
+| WebSocket ルートハンドラー（`GET` に `101` と `webSocket` を返す）                              | [WebSocket](/docs/develop/websockets) を参照                                                                                                                                                                                          |
+| Rust ルートハンドラー（`app/**/route.rs`）                                                      | [Rust](/docs/develop/rust) を参照                                                                                                                                                                                                     |
+| Go ルートハンドラー（`app/**/route.go`、実験的）                                                | WebAssembly にコンパイル。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                                                                                              |
+| Go プロキシー（`proxy.go`、実験的）                                                             | 専用の Worker。Next.js 16.5 と `experimental.goRoutes` が必要                                                                                                                                                                         |
+| Python Functions（`api/**/*.py`、実験的）                                                       | ホストが動かすコンテナーで実行。`upwind deploy` ではコンテナーを使えない。[Python Functions](/docs/develop/runtimes#python-functions) を参照                                                                                          |
+| PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）                                                 | モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/external-databases)）。0.9.0 で Prisma 7 を使う場合は[必要な設定](/docs/storage/external-databases#prisma)を参照                                 |
+| MySQL、MongoDB、Redis（`mysql2`、`mariadb`、`mongodb`、Mongoose、`redis`、`ioredis`、各種 ORM） | :badge[次のリリース]{tone="next"} モジュールスコープのクライアントがそのまま動く（[接続はリクエストごと](/docs/storage/external-databases#what-works)）                                                                               |
+| メール（`nodemailer`）                                                                          | :badge[次のリリース]{tone="next"} プールを使う場合も含め、ポート 465 と 587 で送信できる。0.9.0 では `nodemailer` 9 とポート 465 を使用                                                                                               |
+| ほかのサービスのクライアント（Stripe、OpenAI、Google、AWS、`axios`）                            | :badge[次のリリース]{tone="next"} そのまま動きます。[`node:http` で送ったリクエスト](/docs/develop/runtimes#what-the-runtime-provides)に、Node.js と同じ応答が返ります                                                                |
+| npm パッケージ（PDF、Office、メール、HTML、Markdown、AI など）                                  | ほとんどがインストールしたまま動きます。確認したパッケージと、ネイティブアドオンの代わりに使うものは[npm パッケージ](/docs/develop/npm-packages)を参照                                                                                |
+| MCP のルートハンドラー（`@next/mcp`）                                                           | ツールのスキーマは、コードを生成しない MCP SDK の Workers 向けバリデーターで検証                                                                                                                                                      |
+| Webpack ビルド（実験的）                                                                        | [バンドラー](#bundlers)を参照                                                                                                                                                                                                         |
 
 これらの機能を使うために Upwind から何かをインポートする必要はありません。コードは Next.js のままです。Upwind を外すときに置き換えるのは `@stayingupwind/sdk` 経由のストレージと `upwind.config.*` の cron ジョブだけです。
 
@@ -106,7 +109,7 @@ $ jq -r .nextVersion .arkor/bundle.json
 
 ### Turbopack
 
-Turbopack は Next.js 16 の既定のバンドラーで、Upwind はこれを前提に作られています。`upwind dev` と `upwind build` は選択を Next.js に任せるため、Turbopack が使われます。`upwind dev` は `--turbopack` と `--webpack` を指定すると明示的に拒否し、`upwind build` は `next build` のフラグを転送しません。
+Turbopack は Next.js 16 の既定のバンドラーで、Upwind はこれを前提に作られています。`upwind dev` と `upwind build` は選択を Next.js に任せるため、Turbopack が使われます。`upwind dev` は `--turbopack` と `--webpack` を指定すると明示的に拒否し、`upwind build` は `next build` のフラグを転送しません。:badge[次のリリース]{tone="next"} `upwind build` と `upwind deploy` は `--webpack` だけを転送します。
 
 ### Webpack
 
@@ -115,8 +118,12 @@ Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的�
 - 静的エクスポート。
 - Next.js の既定の Node.js ルートランタイム上の SSR と Partial Prerendering のページ。プリレンダリング済みシェルの配信と動的部分の再開も含みます。
 - Rust ルートハンドラー。
+- [Workflow SDK](/docs/storage/workflow-sdk)。:badge[次のリリース]{tone="next"}
+- :badge[次のリリース]{tone="next"} `next/og` の画像。ルートハンドラー、`opengraph-image` ファイル、Pages Router の API ルート、`proxy.ts` のいずれにも対応します。0.10.0 以前では、これらを含むアプリの webpack ビルドは `a load the bundler could not follow: sharp/dist/libvips.mjs` または `yoga.wasm is imported as WebAssembly but no output's trace named it` で失敗します。
 
-使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
+使うには `adapterPath` を通常どおり設定し、`next build --webpack` を直接実行してください。`upwind build` は `--webpack` を受け付けません。通常の `next build` では `upwind build` がビルドの前後に加える処理が行われない点と、`upwind deploy` がそのビルドをデプロイできない点に注意してください。[キャッシュ](/docs/concepts/caching#a-plain-next-build)をご覧ください。
+
+:badge[次のリリース]{tone="next"} `upwind build --webpack` でビルドし、`upwind deploy --webpack` でデプロイします。どちらもフラグを `next build` に転送します。それ以外はいつものビルドと同じで、ランタイムキャッシュのホストも指定します。
 
 webpack のサーバー用 `output.chunkFilename` をカスタマイズする場合、生成するのは相対パスの `.js` ファイルで、Next.js の `server/chunks` ディレクトリー配下に置く必要があります。たとえば `lazy/[name].js` です。Function はトレースしたファイル名をキーにしたテーブルからチャンクを探すため、`.` や `..` のセグメント、バックスラッシュを含む名前や、ほかの拡張子だとビルドに失敗します。
 
@@ -306,31 +313,32 @@ canary は、最終的にどのリリースになる場合でも次のマイナ�
 
 全パッチは [`PATCHES`](https://github.com/arkorlab/upwind/blob/main/packages/adapter/src/patches/index.ts) にあります。ビルド出力だけを対象とするパッチはマトリクスだけで検証します。
 
-| パッチ                               | 対象                                                      | 処理                                                                                                                          |
-| ------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `turbopack-runtime`                  | ビルド出力                                                | Turbopack ランタイムの動的なチャンクの `require` を静的なテーブルに変換                                                       |
-| `turbopack-root`                     | ビルド出力                                                | Turbopack ランタイムに Function 内での位置を伝え、URL で参照されたファイルを `/bundle` 配下で解決                             |
-| `wasm-loader`、`runtime-wasm-loader` | ビルド出力                                                | ディスクから読む代わりに Function 内の WebAssembly を読み込む。`wasm-loader` は 16.3 以降、`runtime-wasm-loader` は 16.2 用   |
-| `vercel-og`                          | ビルド出力                                                | `next/og` の参照先を `@vercel/og` のエッジ向けビルドに変更                                                                    |
-| `vercel-og-image-response`           | モジュール                                                | アプリ自身の `@vercel/og` インポートにも同じ処理を適用。Cache Components の分岐は除外                                         |
-| `vercel-og-font`                     | 同梱パッケージ                                            | フォールバック用フォントを Function から読み込む                                                                              |
-| `cache-signal-timers`                | モジュール、サーバーランタイム                            | モジュール読み込み時の `CacheSignal` のタイマーを別のリクエストから安全にキャンセル可能にする。通常は Function が拒否する操作 |
-| `fetch-cache-wait-until`             | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | キャッシュ対象の `fetch` の書き込み完了を `waitUntil` が待つようにする                                                        |
-| `hanging-input-abort`                | モジュール、ES モジュール、ビルド出力                     | プリレンダリングを中止する前に、Node.js と同様にキャッシュ対象の関数の入力を待つ                                              |
-| `instrumentation`                    | モジュール                                                | `instrumentation.ts` をバンドル。なければ空のモジュール                                                                       |
-| `cache-handlers`                     | サーバーランタイム                                        | 独自の `cacheHandler` と `cacheHandlers` を Function から読み込む                                                             |
-| `load-manifest`                      | モジュール                                                | `node:vm` による評価をやめ、ビルド時に評価済みのクライアント参照マニフェストを読む                                            |
-| `resume-cache-limit`                 | サーバーランタイム                                        | 再開用キャッシュの展開上限を workerd の zlib が受け付ける 128 MiB に制限                                                      |
-| `resource-cache-bridge`              | モジュール、ES モジュール、ビルド出力                     | Next.js 自身のキャッシュストアと `revalidateTag` を、別のコピーを作らず Upwind ランタイムに登録                               |
-| `task-timers`                        | サーバーランタイム                                        | プリレンダリングのタスクタイマーをランタイムのスケジューラーに渡す                                                            |
-| `fast-immediates`                    | モジュール                                                | プリレンダリングタスクが捕捉した即時実行コールバックを Node.js と同じタイミングで実行                                         |
-| `graph-manifests`                    | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | 同じ Function にある Node.js 版とエッジ版の Next.js がマニフェストのオブジェクトを共有するのを防ぐ                            |
-| `lazy-source-map`                    | モジュール                                                | `source-map` を初回使用時まで遅延読み込み                                                                                     |
-| `workflow-quickjs-wasm`              | ビルド出力                                                | Workflow SDK に埋め込まれた WebAssembly をアップロード時にコンパイルするモジュールに変換                                      |
-| `websocket-response`                 | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | ルートの `101` レスポンスに `webSocket` がある場合に通過させる                                                                |
-| `external-pages-api-dist`            | サーバーランタイム                                        | Pages API ランタイムの `distDir` を、`distDir` がプロジェクト外の場合に修正（16.4.2 以降）                                    |
-| `webpack-runtime`                    | ビルド出力                                                | webpack の動的なチャンクの `require` を静的なテーブルに変換                                                                   |
-| `use-cache-cross-request`            | モジュール、ES モジュール、ビルド出力                     | Function 内で `"use cache"` のリクエスト間の合流を無効化                                                                      |
+| パッチ                               | 対象                                                      | 処理                                                                                                                                                           |
+| ------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `turbopack-runtime`                  | ビルド出力                                                | Turbopack ランタイムの動的なチャンクの `require` を静的なテーブルに変換                                                                                        |
+| `turbopack-root`                     | ビルド出力                                                | Turbopack ランタイムに Function 内での位置を伝え、URL で参照されたファイルを `/bundle` 配下で解決                                                              |
+| `wasm-loader`、`runtime-wasm-loader` | ビルド出力                                                | ディスクから読む代わりに Function 内の WebAssembly を読み込む。`wasm-loader` は 16.3 以降、`runtime-wasm-loader` は 16.2 用                                    |
+| `vercel-og`                          | ビルド出力                                                | `next/og` の参照先を `@vercel/og` のエッジ向けビルドに変更                                                                                                     |
+| `vercel-og-webpack`                  | ビルド出力                                                | webpack ビルドに同じ処理を適用。webpack はこのインポートを、画像を描く各ファイルに書き出す :badge[次のリリース]{tone="next"}                                   |
+| `workflow-quickjs-modules`           | ビルド出力                                                | エンジンの WebAssembly がパッケージのファイルになった Workflow SDK 5.12 以降に、アップロード時にコンパイルしたエンジンを渡す :badge[次のリリース]{tone="next"} |
+| `vercel-og-image-response`           | モジュール                                                | アプリ自身の `@vercel/og` インポートにも同じ処理を適用。Cache Components の分岐は除外                                                                          |
+| `vercel-og-font`                     | 同梱パッケージ                                            | フォールバック用フォントを Function から読み込む                                                                                                               |
+| `cache-signal-timers`                | モジュール、サーバーランタイム                            | モジュール読み込み時の `CacheSignal` のタイマーを別のリクエストから安全にキャンセル可能にする。通常は Function が拒否する操作                                  |
+| `fetch-cache-wait-until`             | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | キャッシュ対象の `fetch` の書き込み完了を `waitUntil` が待つようにする                                                                                         |
+| `hanging-input-abort`                | モジュール、ES モジュール、ビルド出力                     | プリレンダリングを中止する前に、Node.js と同様にキャッシュ対象の関数の入力を待つ                                                                               |
+| `instrumentation`                    | モジュール                                                | `instrumentation.ts` をバンドル。なければ空のモジュール                                                                                                        |
+| `cache-handlers`                     | サーバーランタイム                                        | 独自の `cacheHandler` と `cacheHandlers` を Function から読み込む                                                                                              |
+| `load-manifest`                      | モジュール                                                | `node:vm` による評価をやめ、ビルド時に評価済みのクライアント参照マニフェストを読む                                                                             |
+| `resume-cache-limit`                 | サーバーランタイム                                        | 再開用キャッシュの展開上限を workerd の zlib が受け付ける 128 MiB に制限                                                                                       |
+| `resource-cache-bridge`              | モジュール、ES モジュール、ビルド出力                     | Next.js 自身のキャッシュストアと `revalidateTag` を、別のコピーを作らず Upwind ランタイムに登録                                                                |
+| `task-timers`                        | サーバーランタイム                                        | プリレンダリングのタスクタイマーをランタイムのスケジューラーに渡す                                                                                             |
+| `fast-immediates`                    | モジュール                                                | プリレンダリングタスクが捕捉した即時実行コールバックを Node.js と同じタイミングで実行                                                                          |
+| `graph-manifests`                    | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | 同じ Function にある Node.js 版とエッジ版の Next.js がマニフェストのオブジェクトを共有するのを防ぐ                                                             |
+| `lazy-source-map`                    | モジュール                                                | `source-map` を初回使用時まで遅延読み込み                                                                                                                      |
+| `websocket-response`                 | モジュール、ES モジュール、サーバーランタイム、ビルド出力 | ルートの `101` レスポンスに `webSocket` がある場合に通過させる                                                                                                 |
+| `external-pages-api-dist`            | サーバーランタイム                                        | Pages API ランタイムの `distDir` を、`distDir` がプロジェクト外の場合に修正（16.4.2 以降）                                                                     |
+| `webpack-runtime`                    | ビルド出力                                                | webpack の動的なチャンクの `require` を静的なテーブルに変換                                                                                                    |
+| `use-cache-cross-request`            | モジュール、ES モジュール、ビルド出力                     | Function 内で `"use cache"` のリクエスト間の合流を無効化                                                                                                       |
 
 ビルド後は `.arkor/dependencies.json` に各 Function に適用した書き換えがすべて記録されます（`patches` に `{ patch, file, edits, notes }` の形式で記録）。
 
@@ -379,6 +387,7 @@ next.config、`adapterPath`、upwind.config、アプリのコードは変更し�
 | `… is older than …, the first release with the newest … security fixes …`（警告）                                                                                         | Next.js がセキュリティー修正の基準より古い                                        | Next.js を更新                                       |
 | `experimental.optimizeCss is not supported on this platform`（レンダリング時）                                                                                            | `experimental.optimizeCss` が有効                                                 | 無効にする                                           |
 | ``@stayingupwind/adapter: `workflow` … runs workflows on `node:vm` …``                                                                                                    | Workflow SDK が 5 未満                                                            | `workflow` を 5 以降に更新                           |
+| ``@stayingupwind/adapter: `workflow` … loads the engine it runs workflows on in a way this release of Upwind does not know, …``                                           | この Upwind で動かせるものより新しい Workflow SDK を使用                          | `workflow` 5.x の以前のバージョンを使用              |
 | ``upwind: no `next` is installed in <dir> …``                                                                                                                             | `upwind dev` または `upwind build` がプロジェクト内に `next` を見つけられなかった | プロジェクトに `next` をインストール                 |
 | `next … is outside the versions deployed (>=16.2.0 <17.0.0)`                                                                                                              | `upwind deploy` で対応範囲外のバージョンを使用                                    | 16.2 以降の 16.x リリースを使用                      |
 

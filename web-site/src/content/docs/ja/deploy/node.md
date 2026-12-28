@@ -151,7 +151,7 @@ PORT=8080 UPWIND_NODE_HOSTNAME=127.0.0.1 UPWIND_NODE_CACHE_DIR=/var/lib/shop/cac
 - **永続化**。再生成したページや最適化した画像を残すため、再起動をまたいでディレクトリーを保持します。コンテナーではボリュームを使います。
 - **ビルドあたり 1 プロセス**。デプロイのキャッシュは排他的に開くので、同じキャッシュディレクトリーで同じビルドのサーバーを 2 つ起動することはできません。複数プロセスで動かす場合は、それぞれ別の `--cache-dir` を指定します。サーバー間でキャッシュの共有や同期は行いません。
 - **新しいビルドには新しいキャッシュ**。ビルドごとに別の ID の新規デプロイになるため、独立したキャッシュスコープを使い始めます。古いキャッシュはディスクに残ります。
-- **画像**。8 MiB までの最適化済み画像は、クライアントに通知したキャッシュ可能期間だけ保持します。画像ディレクトリーの上限は `next.config` の `images.maximumDiskCacheSize`（`0` なら保存なし）で、既定では保存先ディスクの空き容量の半分です。最終利用が古いものから削除し、1 時間ごとにディレクトリーを確認します。
+- **画像**。8 MiB までの最適化済み画像は、クライアントに通知したキャッシュ可能期間だけ保持します。画像ディレクトリーの上限は `next.config` の `images.maximumDiskCacheSize`（`0` なら保存なし）で、既定では保存先ディスクの空き容量の半分です。最終利用が古いものから削除し、1 時間ごとにディレクトリーを確認します。 :badge[次のリリース]{tone="next"} 保存用のヘッダーを含めると上限を超える画像は、既存の画像を削除せずに保存を見送ります。同じプロセスで同時に発生した同じキーのディスク読み込みと、同じ内容の書き込みはそれぞれ 1 回にまとめます。0.10.0 までは、大きすぎる画像を保存しようとすると、既存の画像もすべて削除される場合があります。
 
 ## リバースプロキシーの背後で動かす
 
@@ -162,6 +162,16 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
 オリジンを指定すると、サーバーはそこから `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` を設定します。指定の有無にかかわらず、クライアントがプラットフォームやプロキシーになりすますのに使える次のヘッダーを各受信リクエストから**削除します**。`Forwarded`、すべての `X-Forwarded-*`、`X-Real-IP`、`Via`、すべての `CF-*`、`x-arkor-*`、`x-upwind-*`、`x-middleware-*`（`x-middleware-prefetch` を除く）、`x-nextjs-*`、`x-invoke-*`、Next.js の内部ヘッダー（`x-next-internal-*`、`next-resume`、`x-prerender-revalidate`、`x-prerender-revalidate-if-generated`、`x-next-cache-tags`、`x-next-prelude-metadata`、`x-next-resume-state-length`、`x-next-revalidate-tag-token`、`x-next-revalidated-tags`）、`x-matched-path`、`x-now-route-matches`、`x-invocation-id`、およびホップごとのヘッダーです。それ以外の `x-next-*` と `x-prerender-*` ヘッダーはアプリに届きます。そのため、このターゲットではアプリが `X-Forwarded-For` や `X-Real-IP` からクライアントのアドレスを読み取ることはできません。
+
+**クライアントのアドレス**。`X-Client-IP` のような別の名前のヘッダーはアプリに届きます。下の設定例のように、クライアントが何を送っても上書きする形でプロキシーが毎回設定し、サーバーにはプロキシー以外から届かないようにしてください。そのうえで、アドレスを使うものにヘッダー名を伝えます。Better Auth の場合は[リクエスト数の上限](/docs/storage/auth#what-production-turns-on)に使います。伝えなければ、すべての訪問者をまとめて数えます。
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { ipAddress: { ipAddressHeaders: ['x-client-ip'] } },
+});
+```
 
 **Server Action 自身のリクエスト**。Next.js は、アクションのリダイレクト先のページと、別のページにあるアクションをサーバーにリクエストします。`--origin` がない場合、これらのリクエストは `next start` と同じく、クライアントが指定したホストではなくサーバーの待ち受けアドレスに直接送られ、プロキシーを通りません。プロキシーでパスへのアクセス可否を判断している場合は、これらのリクエストもプロキシーを通るように `--origin` を指定してください。
 
@@ -174,6 +184,7 @@ server {
   location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
+    proxy_set_header X-Client-IP $remote_addr;
   }
 }
 ```
@@ -181,6 +192,8 @@ server {
 `next start` と同じく、サーバーは gzip 対応クライアントにはレスポンスを gzip 圧縮して返します。プロキシーに圧縮を任せる場合は `next.config` に `compress: false` を指定します。設定はビルドに記録され、既存のビルドを起動すると当時の設定が使われるため、変更後は再ビルドしてください。
 
 不正な形式のリクエストには短い理由をプレーンテキストで添えて `400` を返し、予期しない障害には `500 Internal Server Error` を返します。
+
+:badge[次のリリース]{tone="next"} タイマーで発生した例外や処理されない Promise の拒否など、リクエストの外で起きたエラーはログに記録し、`next start` と同じくサーバーは動作を続けます。0.9.0 まではページまたはルートハンドラーを一度読み込んだ後に限られ、その前にこうしたエラーが起きるとプロセスが終了します。
 
 ## シャットダウン
 
@@ -267,6 +280,10 @@ Node 用の成果物は `upwind deploy` ではデプロイできず（``this is 
 | 同じビルドで 2 台目のサーバーが起動しない                                                                | 1 台目がそのビルドのキャッシュを開いています。プロセスごとに別の `--cache-dir` を指定してください。                 |
 | `Error: … was compiled against a different Node.js version` またはネイティブバインディングが見つからない | ネイティブアドオンを別のプラットフォームや Node.js バージョンでビルドしています。実行先でビルドしてください。       |
 | 画像が原寸で配信される                                                                                   | ビルド時に `next` と同じ場所に `sharp` が見つかりませんでした。プロジェクトにインストールして再ビルドしてください。 |
+
+**アップロード中やレンダリングに時間がかかるときに 504 が返る場合。** Node.js のブリッジは処理開始から既定で 30 秒間、応答ヘッダーを待ちます。アップロードの時間も含みます。起動時に [`UPWIND_NODE_HEADERS_TIMEOUT_MS`](/docs/reference/environment-variables) で変更できます。すでに配信中の応答本文にはこの制限はかかりません。
+
+**高負荷時に 503 が返る場合。** ブリッジごとの同時実行数は既定で 256 件です。ハンドラーの処理と通信の両方が終わるまで枠を使います。クライアントの並列数を増やす前に、長時間続くストリームや応答後も処理を続けているハンドラーがないか確認してください。
 
 ## 関連ページ
 

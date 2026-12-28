@@ -17,6 +17,12 @@ Three kinds of change are contracts with readers outside this repository: a fiel
 bundle, the project manifest an edge reads, and the `x-arkor-*` protocol between an edge and a
 Function. Please open an issue before writing one of those, so the shape can be agreed first.
 
+When your pull request is merged, or a bug you reported is fixed, you are added to
+[the community page](https://upwind.surf/community): your name and picture as they are public on
+GitHub, and one line about what you did. Your picture also appears in the preview image shown when
+somebody shares a link to the page. If you would rather not be listed, feel free to say so in the pull
+request or the issue, or to reach out on [Discord](https://discord.gg/CvcmbJRmD7) at any time.
+
 ## Repo layout
 
 ```
@@ -39,6 +45,8 @@ upwind/
 │   │              #   its scope, the gateways in front of it, and the client a Function reaches it with
 │   ├── edge/      # @stayingupwind/edge — the edge in front of a deployment: shell-first documents,
 │   │              #   the build's files and images, prefetch segments, middleware, the cache's reads
+│   ├── workflow/  # @stayingupwind/workflow — the World a self-hosted project runs the Workflow SDK
+│   │              #   on: its runs, their queue and their streams, in Durable Objects
 │   ├── local/     # @stayingupwind/local — a build served on one machine as it is served deployed:
 │   │              #   the edge, the runtime cache and the build's Functions under Miniflare
 │   ├── upwind/    # upwind — the CLI; `upwind dev` runs a Next.js dev server behind its own door
@@ -48,6 +56,8 @@ upwind/
 │                   # create-upwind — `pnpm create upwind`, and the application it writes
 ├── fixtures/      # applications built against each supported Next.js, one per feature
 ├── examples/      # applications written to be read and run: Cache Components, Route Handlers in Go and in Rust
+├── benchmarks/    # builds measured by hand, on one machine: beside other adapters', and of very large
+│                   #   applications
 ├── AGENTS.md      # what a coding agent working on this repository needs first; CLAUDE.md imports it
 ├── skills/        # the Agent Skill a coding agent follows to try Upwind on someone's app: shipped in
 │                   #   the CLI, and served at upwind.surf/SKILL.md
@@ -89,9 +99,9 @@ upwind/
 The packages under `packages/` are what a release publishes, and all of them move together — all
 but a package whose manifest says `private`, which a release leaves out until it is ready to be
 published for the first time.
-The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/` and `web-site/` are not —
-and the fixtures are deliberately outside the pnpm workspace, since a workspace package would be
-pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
+The workspace root, `tools/`, `docs/`, `fixtures/`, `examples/`, `benchmarks/` and `web-site/` are
+not — and the fixtures are deliberately outside the pnpm workspace, since a workspace package would
+be pinned to the catalog's single Next.js, which is the one thing the matrix exists to look past.
 
 The site is outside it for a reason of its own: it depends on the _published_ `upwind` and
 `@stayingupwind/adapter`, so what serves upwind.surf is a release rather than whatever is
@@ -121,6 +131,7 @@ pnpm check:deploy-tests    # the deploy-mode hooks, against a host that is not o
 pnpm check:durable-objects # native namespaces, SQLite storage and source isolation, without a build
 pnpm check:cloudflare-workflows
                            # native steps, events and storage, without credentials or a build
+pnpm check:workflow-world  # the Workflow SDK's own suite, on the World a deployment keeps its runs in
 pnpm check:ai              # the inference contract and local AI isolation, without a remote call
 pnpm check:agent-rules     # the agent rules `create-upwind` writes are still Next.js's own
 pnpm check:vocabulary      # the packages that serve and deploy a deployment name no host's own parts
@@ -143,9 +154,10 @@ so that each runs once. With the declarations in place, these checks are indepen
 `typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.
 To check just the core package, run `pnpm --filter @stayingupwind/core typecheck`.
 
-`pnpm lint` is type-aware over the whole workspace and wants more than Node's default heap.
-CI gives it 8 GB
-(`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
+`pnpm lint` is type-aware, and the whole workspace in one process runs out of an 8 GB heap. It lints
+in three processes, one after another, each with a heap of up to 8 GB, and takes more than ten
+minutes; CI lints the same three parts side by side. To lint what you changed, name it:
+`pnpm lint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
 to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.
@@ -170,7 +182,7 @@ because text goes stale silently:
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm check:patches`     | applies the rewrites that reach Next.js's published package to the installed Next.js. No network, a second or two, and part of CI. `--range` does it for every release the supported range admits                                                                            |
 | `pnpm check:agent-rules` | has the installed Next.js write its own agent files into an empty directory, then compares their names and bytes with the files `create-upwind` writes. Instant, and part of CI                                                                                              |
-| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the seven rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
+| `pnpm check:matrix`      | builds `fixtures/` with several Next.js versions and checks the bundle that came out — including the eight rewrites aimed at what `next build` _writes_, which no reading of a package can reach. Minutes and a package download per version, so it runs on its own schedule |
 
 None of them is in your way on a normal change: the first two are the fast ones, and `check:matrix`
 only matters if you touched `packages/adapter/src/patches/`. (CI does build some of the fixtures
@@ -236,8 +248,8 @@ Once the bump and signer are on `main`:
 git switch main && git pull
 # The name is `v` and the version every package now says — nothing else is accepted. Tag the bump's
 # own commit: its merge also carries whatever landed on `main` while the bump was in review.
-git -c gpg.format=openpgp tag -s v0.9.0 -m v0.9.0 <the bump's commit>
-git push origin v0.9.0
+git -c gpg.format=openpgp tag -s v0.10.0 -m v0.10.0 <the bump's commit>
+git push origin v0.10.0
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`

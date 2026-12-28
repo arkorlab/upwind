@@ -9,7 +9,14 @@ import {
 } from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
-import { asksForHelp, asksForJson, asksForVersion, HELP_FLAGS, VERSION_FLAGS } from './asked.ts';
+import {
+  asksForHelp,
+  asksForJson,
+  asksForVersion,
+  directoryAsked,
+  HELP_FLAGS,
+  VERSION_FLAGS,
+} from './asked.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
 import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
@@ -19,6 +26,7 @@ import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
+import { inItsDirectory, type ProjectRequest, wouldMake } from './project-dir.ts';
 import { stopWithRunner } from './runner.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
@@ -61,10 +69,17 @@ async function answer(what: Answer, command?: string): Promise<void> {
   console.log((await ownVersion()) ?? 'unknown');
 }
 
-/** What a command understood of its own arguments, or what was wrong and an end if it did not. */
-async function orFail<T>(command: string, parse: () => T, args: readonly string[]): Promise<T> {
+/**
+ * What a command understood of its own arguments, or what was wrong and an end if it did not. A
+ * directory that is not there is one of the things wrong (`project-dir.ts`).
+ */
+async function orFail<T extends ProjectRequest>(
+  command: string,
+  parse: () => T,
+  args: readonly string[],
+): Promise<T> {
   try {
-    return parse();
+    return await inItsDirectory(parse());
   } catch (error) {
     const message = error instanceof Error ? usageErrorMessage(command, error) : String(error);
     if (asksForJson(command, args)) {
@@ -115,6 +130,9 @@ async function build(rest: readonly string[]): Promise<void> {
   if (request.answer !== undefined) {
     await answer(request.answer, 'build');
     return;
+  }
+  if (request.options.json === true) {
+    startJsonOutput('build');
   }
   noteProject(request.options.projectDir);
   const { runBuild } = await import('./build/run.ts');
@@ -284,6 +302,11 @@ async function credentialsFor(
   taken: EnvironmentCredentials,
   projectDir: string,
 ): Promise<CloudflareCredentials | undefined> {
+  const { credentialsProblem } = await import('./deploy/credentials.ts');
+  const problem = credentialsProblem(taken);
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
   if (taken.apiToken !== undefined) {
     return environmentOnly(taken);
   }
@@ -520,12 +543,16 @@ function reportedCommand(command: string | undefined): string {
  * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
  * not for the development server's worker, whose supervisor reports the run it is part of, and not
  * for help, which reads no project, writes nothing and sends nothing — not even its first notice.
+ * Nor where its state is kept in a directory the command was given that is not there: making the
+ * one would make the other, and the command would go on in it (`project-dir.ts`).
  */
 async function startRun(command: string | undefined, rest: readonly string[]): Promise<void> {
   if (
     command === 'telemetry' ||
     (command === 'dev' && process.env[WORKER_ENV] === '1') ||
-    asksForHelp(command === undefined ? [] : [command, ...rest])
+    asksForHelp(command === undefined ? [] : [command, ...rest]) ||
+    (command !== undefined &&
+      (await wouldMake(stateDirectory(process.env), directoryAsked(command, rest))))
   ) {
     return;
   }
@@ -535,9 +562,22 @@ async function startRun(command: string | undefined, rest: readonly string[]): P
   );
 }
 
+/** Whether `upwind build`, given these arguments, is Vercel's own build of the project. */
+async function buildsForVercel(rest: readonly string[]): Promise<boolean> {
+  const { parseBuildRequest } = await import('./build/args.ts');
+  const vercel = await import('./build/vercel.ts');
+  try {
+    const request = parseBuildRequest(rest);
+    return request.answer === undefined && vercel.buildsForVercel(request.options);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether this Node.js is too old to run the command asked for, which is then said and the run ended
- * (`node-version.ts`). Not asked of help or of a version, which run on it.
+ * (`node-version.ts`). Not asked of help or of a version, which run on it, nor of a build on Vercel,
+ * which is the project's own `next build` (`build/vercel.ts`).
  */
 async function refusedByNode(argv: readonly string[]): Promise<boolean> {
   const [command = '', ...rest] = argv;
@@ -545,7 +585,7 @@ async function refusedByNode(argv: readonly string[]): Promise<boolean> {
     return false;
   }
   const unsupported = await unsupportedNode((await ownVersion()) ?? 'latest');
-  if (unsupported === undefined) {
+  if (unsupported === undefined || (command === 'build' && (await buildsForVercel(rest)))) {
     return false;
   }
   try {

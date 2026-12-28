@@ -27,10 +27,13 @@ const CLI = path.join(import.meta.dirname, '../src/cli.ts');
 const HOME = mkdtempSync(path.join(tmpdir(), 'upwind-output-home-'));
 
 /**
- * What the CLI prints when run in `dir`, with no Cloudflare credential in its environment and no
- * login of `cf` or Wrangler to find: a home of its own, which neither CLI has written to.
+ * What the CLI prints when run in `dir`, with no Cloudflare credential in its environment but those
+ * given and no login of `cf` or Wrangler to find: a home of its own, which neither CLI has written to.
  */
-function run(args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
+function run(
+  args: readonly string[],
+  credentials: Readonly<Record<string, string>> = {},
+): { status: number | null; stdout: string; stderr: string } {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     UPWIND_TELEMETRY_DISABLED: '1',
@@ -44,7 +47,10 @@ function run(args: readonly string[]): { status: number | null; stdout: string; 
       Reflect.deleteProperty(env, name);
     }
   }
-  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
+  const result = spawnSync(process.execPath, [CLI, ...args], {
+    encoding: 'utf8',
+    env: { ...env, ...credentials },
+  });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -77,6 +83,13 @@ describe('`upwind deploy --json`', () => {
       project: 'shop',
       plan: {
         accountRead: false,
+        functions: [
+          {
+            name: 'app',
+            worker: expect.stringMatching(/^shop-.*-app$/u) as string,
+            bytes: expect.any(Number) as number,
+          },
+        ],
         projectWorkers: [
           'shop-edge',
           'shop-cache',
@@ -119,6 +132,33 @@ describe('`upwind deploy --json`', () => {
   });
 });
 
+describe('a token no request can carry', () => {
+  it.each([
+    ['deploy', '--dry-run', '--prebuilt', '--json'],
+    ['deployments', '--json'],
+    ['rollback'],
+    ['destroy', '--yes'],
+  ])('is refused by `upwind %s`, and printed nowhere', async (command, ...options) => {
+    const dir = await builtProject();
+    const result = run([command, dir, ...options], {
+      CLOUDFLARE_API_TOKEN: 'cfut_first-line\nsecond-line',
+      CLOUDFLARE_ACCOUNT_ID: 'account',
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^upwind: CLOUDFLARE_API_TOKEN holds a character no request can carry in a header/mu,
+    );
+    expect(`${result.stdout}${result.stderr}`).not.toMatch(/first-line|second-line/u);
+  });
+
+  it('is nothing to a command that reaches no account', () => {
+    const result = run(['deploy', '--help'], { CLOUDFLARE_API_TOKEN: 'first\nsecond' });
+
+    expect(result.status).toBe(0);
+  });
+});
+
 describe('arguments a command with --json could not use', () => {
   it('end with one JSON result where --json was given, and with none where it was not', () => {
     const json = run(['deploy', '--json', '--keep=51']);
@@ -133,7 +173,14 @@ describe('arguments a command with --json could not use', () => {
       error: { message: expect.stringContaining('--keep takes a whole number') as unknown },
     });
     expect({ plain: plain.stdout, after: after.stdout }).toStrictEqual({ plain: '', after: '' });
-    expect(run(['build', '--json']).stdout).toBe('');
+    expect(JSON.parse(run(['build', '--json', '--target=edge']).stdout)).toMatchObject({
+      command: 'build',
+      ok: false,
+      exitCode: 1,
+      error: { message: expect.stringContaining('`--target` must be') as unknown },
+    });
+    // A command that has no such result.
+    expect(run(['dev', '--json']).stdout).toBe('');
   });
 });
 

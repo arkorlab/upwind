@@ -28,6 +28,8 @@ const PROJECT_NAME_MAX = 24;
 
 /** The middleware's role in its Worker's name; an app Function's role is its own name. */
 const MIDDLEWARE_ROLE = 'mw';
+/** The role of the workflow Function, which runs what the application wrote with the Workflow SDK. */
+const WORKFLOW_ROLE = 'wf';
 
 /**
  * A project's name from its package's, made to fit: the scope dropped, lowercased, every run of
@@ -76,6 +78,9 @@ export interface ProjectNames {
   readonly prefetch: string;
   /** What a deploy writes the deployment's stores through; nothing else can reach them. */
   readonly agent: string;
+  /** What keeps the runs of the project's workflows, and what hands their messages to a deployment. */
+  readonly workflow: string;
+  readonly workflowDispatch: string;
   /** KV namespaces are found by title, and a title may say whose it is. */
   readonly edgeStateTitle: string;
   readonly cacheStateTitle: string;
@@ -96,6 +101,8 @@ export function projectNames(project: string): ProjectNames {
     cacheRead: `${project}-cache-read`,
     prefetch: `${project}-prefetch`,
     agent: `${project}-agent`,
+    workflow: `${project}-workflow`,
+    workflowDispatch: `${project}-workflow-dispatch`,
     edgeStateTitle: `upwind:${project}:edge-state`,
     cacheStateTitle: `upwind:${project}:cache-state`,
     artifactsBucket: `${project}-artifacts`,
@@ -104,15 +111,15 @@ export function projectNames(project: string): ProjectNames {
 
 /**
  * A Function's Worker: the project, the deployment's label, and the Function's role — `app`,
- * `app-2` and on for a split build, `mw` for the middleware, `go-proxy` for its guest. At most 59
- * characters with the longest project and role names.
+ * `app-2` and on for a split build, `mw` for the middleware, `go-proxy` for its guest, `wf` for the
+ * workflow Function. At most 59 characters with the longest project and role names.
  */
 export function functionScriptName(project: string, deploymentId: string, role: string): string {
   return `${project}-${deploymentLabel(deploymentId)}-${role}`;
 }
 
 /** What follows the project's name in a Function's Worker: the deployment's label and the role. */
-const FUNCTION_SUFFIX = /^([a-z2-7]{25})-(?:app(?:-\d+)?|mw|go-proxy)$/u;
+const FUNCTION_SUFFIX = /^([a-z2-7]{25})-(?:app(?:-\d+)?|mw|go-proxy|wf)$/u;
 
 /**
  * The deployment a Worker belongs to, where it is a Function of the project's — known by its name
@@ -127,9 +134,20 @@ export function deploymentOfScript(project: string, scriptName: string): string 
   return label === undefined ? undefined : deploymentOfLabel(label);
 }
 
+/** The Worker of a deployment's workflow Function, which no pointer names: no visitor reaches it. */
+export function workflowScriptName(project: string, deploymentId: string): string {
+  return functionScriptName(project, deploymentId, WORKFLOW_ROLE);
+}
+
+/** Whether a Worker is the workflow Function of one of the project's deployments. */
+export function isWorkflowScript(project: string, scriptName: string): boolean {
+  const deploymentId = deploymentOfScript(project, scriptName);
+  return deploymentId !== undefined && scriptName === workflowScriptName(project, deploymentId);
+}
+
 /** One of a deployment's Functions, by the name the build gave it and the Worker it becomes. */
 export interface FunctionScript {
-  /** `app`, `app-2`…, `middleware`, or its private `goProxy` guest. */
+  /** `app`, `app-2`…, `middleware`, or one of the private ones: its `goProxy` guest, `workflow`. */
   readonly name: string;
   readonly scriptName: string;
 }
@@ -154,6 +172,12 @@ export function functionScripts(
     scripts.push({
       name: 'goProxy',
       scriptName: functionScriptName(project, bundle.deploymentId, 'go-proxy'),
+    });
+  }
+  if (bundle.functions.workflow !== undefined) {
+    scripts.push({
+      name: 'workflow',
+      scriptName: workflowScriptName(project, bundle.deploymentId),
     });
   }
   return scripts;

@@ -151,7 +151,7 @@ The server keeps the runtime cache — ISR pages, `fetch` cache, tags — and op
 - **Persist it.** Keep the directory across restarts, on a volume in a container, so pages regenerated and images made stay made.
 - **One process per build.** A deployment's cache is opened exclusively: a second server for the same build on the same cache directory is refused. To run several processes, give each its own `--cache-dir`. Servers do not share or coordinate their caches.
 - **A new build is a new cache.** Each build is a new deployment with its own id, so it starts its own cache scope; the old one is left on disk.
-- **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour.
+- **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour. :badge[Next release]{tone="next"} If an entry including its metadata would exceed the entire disk allowance, the server skips it and keeps the other images. Within one process, concurrent requests for the same key share a disk read and identical writes. Through 0.10.0, trying to cache an oversized image can evict every other image.
 
 ## Behind a reverse proxy
 
@@ -162,6 +162,16 @@ upwind start --hostname 127.0.0.1 --port 3000 --origin https://app.example
 ```
 
 With an origin, the server sets `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` from it. In every case it **removes** from each incoming request the headers a client could use to speak as the platform or a proxy: `Forwarded`, every `X-Forwarded-*`, `X-Real-IP`, `Via`, every `CF-*`, `x-arkor-*`, `x-upwind-*`, `x-middleware-*` (except `x-middleware-prefetch`), `x-nextjs-*`, `x-invoke-*`, Next.js's own internal headers (`x-next-internal-*`, `next-resume`, `x-prerender-revalidate`, `x-prerender-revalidate-if-generated`, `x-next-cache-tags`, `x-next-prelude-metadata`, `x-next-resume-state-length`, `x-next-revalidate-tag-token`, `x-next-revalidated-tags`), `x-matched-path`, `x-now-route-matches`, `x-invocation-id`, and hop-by-hop headers. Any other `x-next-*` or `x-prerender-*` header reaches your app. As a result your app cannot read the client's address from `X-Forwarded-For` or `X-Real-IP` on this target.
+
+**The client's address.** A header of another name reaches your app, `X-Client-IP` for one. Have the proxy set it on every request, over whatever the client sent, as below, and let nothing but the proxy reach the server. Then name it to what needs the address. For Better Auth that is its [rate limit](/docs/storage/auth#what-production-turns-on), which otherwise counts all visitors as one:
+
+```ts title="auth.ts"
+import { defineAuth } from '@stayingupwind/auth';
+
+export const auth = defineAuth({
+  advanced: { ipAddress: { ipAddressHeaders: ['x-client-ip'] } },
+});
+```
 
 **A Server Action's own requests.** Next.js asks your server for the page an action redirects to, and for an action that another page holds. Without `--origin`, those requests go straight to the address the server listens on, as with `next start`, and not to the host a client names. They do not pass your proxy. If the proxy decides who may reach a path, pass `--origin`, so that they go through it too.
 
@@ -174,6 +184,7 @@ server {
   location / {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
+    proxy_set_header X-Client-IP $remote_addr;
   }
 }
 ```
@@ -181,6 +192,8 @@ server {
 Like `next start`, the server gzip-compresses responses for clients that accept gzip; set `compress: false` in `next.config` to leave compression to your proxy. The build records the setting, so rebuild after changing it: a server started on an existing build keeps that build's choice.
 
 A malformed request gets `400` with a short plain-text reason; an unexpected failure gets `500 Internal Server Error`.
+
+:badge[Next release]{tone="next"} What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.9.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
 
 ## Shutting down
 
@@ -267,6 +280,10 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 | A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.            |
 | `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |
 | Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again. |
+
+**A 504 during an upload or a slow render.** By default the Node.js bridge waits 30 seconds from dispatch for response headers, including time spent uploading. Set [`UPWIND_NODE_HEADERS_TIMEOUT_MS`](/docs/reference/environment-variables) at startup to change that budget. A body already streaming can continue past the deadline.
+
+**A 503 under load.** Each bridge accepts 256 concurrent calls by default. A call occupies its slot until both the handler and the transport finish. Check for long streams and handlers still working after sending a response before increasing client concurrency.
 
 ## Related
 

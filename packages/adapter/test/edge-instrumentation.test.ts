@@ -376,8 +376,11 @@ describe('edge instrumentation build boundaries', () => {
       expect(chunk?.code).toContain('import-target');
       expect(chunk?.code).toContain('require-target');
       expect(external).toHaveBeenCalledTimes(2);
-      expect(external).toHaveBeenCalledWith('fs');
-      expect(external).toHaveBeenCalledWith('node:async_hooks');
+      expect(external).toHaveBeenCalledWith('fs', expect.stringMatching(/entry\.cjs$/u));
+      expect(external).toHaveBeenCalledWith(
+        'node:async_hooks',
+        expect.stringMatching(/entry\.cjs$/u),
+      );
     },
   );
 

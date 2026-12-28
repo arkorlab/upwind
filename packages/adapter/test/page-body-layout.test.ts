@@ -12,7 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 import { BlobStore } from '../src/blobs.ts';
 import { collectPrerenders, type PrerenderCollection, type ShippedBlob } from '../src/collect.ts';
-import { AuditError, auditFunctionSize, type FunctionSize } from '../src/dependencies.ts';
+import {
+  AuditError,
+  auditFunctionSize,
+  type FunctionSize,
+  MAX_FUNCTION_BYTES,
+} from '../src/dependencies.ts';
 import type { UnshippedPrerenderBodies } from '../src/page-bodies.ts';
 import {
   type BodiesLeftOut,
@@ -312,6 +317,7 @@ interface LaidOutFunctions {
     readonly built: {
       readonly spec: { readonly modules: readonly FunctionModule[] };
       readonly dependencies: { readonly size: FunctionSize };
+      readonly packageModules?: ReadonlySet<string>;
     };
   }[];
   readonly bodiesLeftOut?: BodiesLeftOut | undefined;
@@ -323,6 +329,13 @@ interface Call {
   readonly weighOnly: boolean;
 }
 
+/** The file a package reads beside itself, in every Function whose layout gives it one. */
+const PACKAGE_FILE = 'node_modules/words/words.dat';
+
+function bytesOf(modules: readonly FunctionModule[]): number {
+  return modules.reduce((total, module) => total + module.blob.byteLength, 0);
+}
+
 /** The name a build gives its app Function at `index`. */
 function nameOf(index: number): string {
   return index === 0 ? 'app' : `app-${String(index + 1)}`;
@@ -331,14 +344,17 @@ function nameOf(index: number): string {
 /**
  * App Functions laid out as `layOutAppFunctions` lays them out, each with code of the size given and
  * the bodies of the layout `carries` gives it — by default, the last with every body the layout
- * ships; held to the limit as they are made, unless the layout is only to be weighed, as
- * `buildFunction` holds them (`deferSizeAudit`).
+ * ships, and a file its packages read, `packageBytes` of it, which one past the limit goes without;
+ * held to the limit as they are made, unless the layout is only to be weighed, as `buildFunction`
+ * holds them (`deferSizeAudit`).
  */
 function appFunctions(
   codeBytes: readonly number[],
   carries: (index: number, blob: ShippedBlob) => boolean = (index) =>
     index === codeBytes.length - 1,
+  packageBytes = 0,
 ): FunctionLayout<LaidOutFunctions> & { readonly calls: Call[] } {
+  const ofPackages = packageBytes === 0 ? [] : [dataModule(PACKAGE_FILE, packageBytes)];
   const calls: Call[] = [];
   return {
     calls,
@@ -358,16 +374,22 @@ function appFunctions(
       const built = codeBytes.map((code, index) => {
         const name = nameOf(index);
         const carried = layout.shipped.filter((blob) => carries(index, blob));
-        const modules = [
+        const needed = [
           dataModule(`${name}.cjs`, code),
           ...carried.map((blob) => dataModule(`blobs/${blob.sha256}`, blob.bytes.byteLength)),
         ];
-        const size = {
-          bytes: modules.reduce((total, module) => total + module.blob.byteLength, 0),
-          gzipBytes: 0,
-        };
+        const hasRoom = bytesOf([...needed, ...ofPackages]) <= MAX_FUNCTION_BYTES;
+        const modules = weighOnly || hasRoom ? [...needed, ...ofPackages] : needed;
+        const size = { bytes: bytesOf(modules), gzipBytes: 0 };
         auditFunctionSize(name, { modules, size }, weighOnly);
-        return { name, built: { spec: { modules }, dependencies: { size } } };
+        return {
+          name,
+          built: {
+            spec: { modules },
+            dependencies: { size },
+            packageModules: new Set([PACKAGE_FILE]),
+          },
+        };
       });
       return Promise.resolve({ built });
     },
@@ -565,7 +587,7 @@ describe('app Functions laid out within the size limit', () => {
     await expect(laidOut).rejects.toBeInstanceOf(AuditError);
     // The Function as it would be without them, which is what there is to make smaller.
     await expect(laidOut).rejects.toThrow(
-      /^@stayingupwind\/adapter: the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(64\.0 MiB\), blobs\/a{64} \(0\.5 MiB\)$/u,
+      /^@stayingupwind\/adapter: the app server bundle is 64\.5 MiB, over the 64\.0 MiB limit; its largest modules are app\.cjs \(64\.0 MiB\), blobs\/a{64} \(0\.5 MiB\)$/mu,
     );
     expect(layout.calls.map((call) => call.weighOnly)).toStrictEqual([true]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
@@ -573,6 +595,39 @@ describe('app Functions laid out within the size limit', () => {
         /the app server bundle is 68\.5 MiB, over the 64\.0 MiB limit\. Leaving 2 completed page bodies \(4\.0 MiB\) in bundle storage, .* does not bring it under/u,
       ),
     );
+  });
+
+  it('leaves bodies out before the files packages read, which a Function would go without', async () => {
+    const layout = appFunctions([40 * MIB], undefined, 22 * MIB);
+    const laidOut = await withinTheLimit(leftToTheLimit([SMALL]), layout);
+
+    expect(laidOut.bodiesLeftOut).toStrictEqual({ count: 2, bytes: 4 * MIB });
+    expect(weights(laidOut)).toStrictEqual([62.5 * MIB]);
+  });
+
+  it('builds a Function no body brings under the limit without the files its packages read', async () => {
+    const layout = appFunctions([40 * MIB], undefined, 30 * MIB);
+    const laidOut = await withinTheLimit(leftToTheLimit([SMALL], [SMALL]), layout);
+
+    expect(layout.calls).toStrictEqual([
+      { shipped: [SMALL.sha256], reader: false, weighOnly: true },
+      { shipped: [SMALL.sha256], reader: false, weighOnly: false },
+    ]);
+    expect(laidOut).not.toHaveProperty('bodiesLeftOut');
+    expect(weights(laidOut)).toStrictEqual([40.5 * MIB]);
+  });
+
+  it('leaves out no body of another Function for the files that the packages of one read', async () => {
+    const onSecond = shippedBlob('1', 8 * MIB);
+    const layout = appFunctions([40 * MIB, 20 * MIB], (index) => index === 1, 30 * MIB);
+    const laidOut = await withinTheLimit(leftToTheLimit([], [onSecond]), {
+      ...layout,
+      replans: true,
+    });
+
+    // 70 and 58 MiB. The first has no body in it, and is within the limit without the files.
+    expect(laidOut).not.toHaveProperty('bodiesLeftOut');
+    expect(weights(laidOut)).toStrictEqual([40 * MIB, 58 * MIB]);
   });
 
   it('lays a build that plans its routes by weight out again with the whole range left out', async () => {
@@ -742,7 +797,7 @@ describe('app Functions laid out for a host that takes less than the platform', 
     expect(weights(laidOut)).toStrictEqual([59.5 * MIB]);
     expect(log).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining(
-        'the app server bundle is 61.5 MiB, over the 60.0 MiB limit the host set (unshippedPrerenderBodies.limitBytes). Building the app Functions again with 1 completed page body (2.0 MiB) left',
+        'the app server bundle is 61.5 MiB, over the 60.0 MiB limit the host set (limitBytes). Building the app Functions again with 1 completed page body (2.0 MiB) left',
       ),
     );
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('64.0 MiB'));

@@ -62,7 +62,7 @@ import {
   type SettleRun,
 } from '../scope/settle.ts';
 import { isRefusal, readRevision, readScope, type Refusal, refuse } from '../scope/state.ts';
-import { findTag, tagsDelta, toDeltaEntry } from '../scope/tags.ts';
+import { readTag, tagsDelta } from '../scope/tags.ts';
 import type { Timing } from '../scope/timing.ts';
 import { authorityCommitRequest } from './contract.ts';
 import { CacheFiles } from './files.ts';
@@ -475,12 +475,10 @@ export class NativeAuthority implements CacheHost {
     const tags: TagInvalidations['tags'][number][] = [];
     const unique = new Set(values);
     for (const value of unique) {
-      const tag = findTag(
-        this.#sql,
-        await tagIdFor(this.#options.scopeId, tagKindOf(value), value),
-      );
-      if (tag?.stale_at !== null && tag?.stale_at !== undefined)
-        tags.push(toDeltaEntry(tag, this.#sql));
+      const kind = tagKindOf(value);
+      const tagId = await tagIdFor(this.#options.scopeId, kind, value);
+      const tag = readTag(this.#sql, { tagId, kind, value });
+      if (tag !== undefined) tags.push(tag);
     }
     return { tags };
   }

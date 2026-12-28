@@ -30,7 +30,8 @@ function shard(
   suites: readonly KeptSuite[],
   more: Partial<ShardResults> = {},
 ): ShardResults {
-  return { adapter, shard: 1, deployments: 2, stopped: {}, relay, listed: [A, B], suites, ...more };
+  const none = { stopped: {}, split: {} };
+  return { adapter, shard: 1, deployments: 2, ...none, relay, listed: [A, B], suites, ...more };
 }
 
 function expected(...adapters: readonly AdapterName[]) {
@@ -68,6 +69,22 @@ describe('the summary of a run', () => {
     expect(text).toContain(`| \`${A}\` | passed | not built |`);
     expect(text).toContain(`| \`${B}\` | failed | failed |`);
     expect(text).not.toContain('vinext');
+  });
+
+  it('names the suites whose application was split, and how each did', () => {
+    const shards = [
+      shard('upwind', [kept(A, 'passed'), kept(B, 'failed')], { split: { [B]: 8, [A]: 3 } }),
+    ];
+    const { text } = summarize(shards, expected('upwind'), versions);
+
+    expect(text).toContain('Suites whose application was split across Functions: 2<');
+    expect(text).toContain(`| \`${A}\` | 3 | passed |\n| \`${B}\` | 8 | failed |`);
+  });
+
+  it('says nothing of a split where no application was', () => {
+    const shards = [shard('upwind', [kept(A, 'passed'), kept(B, 'passed')])];
+
+    expect(summarize(shards, expected('upwind'), versions).text).not.toContain('split');
   });
 
   it('does not take a suite that fails for a run that did not work', () => {

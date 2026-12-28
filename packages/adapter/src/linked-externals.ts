@@ -4,16 +4,26 @@ import { pathToFileURL } from 'node:url';
 
 import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'rolldown';
 
+import { buildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import { bundled, type BundleTrace } from './dependencies.ts';
+import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
+import { http2WrapperPlugin } from './http2-wrapper.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
+import type { NativeAddonEntryTrace } from './native-addons.ts';
+import { nativeAddons, nativeStandIns, type NativeUse } from './native-packages.ts';
+import { packagesNamed } from './package-files.ts';
+import { packagePathsPlugin, packagePlaces } from './package-paths.ts';
 import { externalsPlugin } from './patches/index.ts';
+import { pdfjsPlugin } from './pdfjs.ts';
+import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
-import { typescriptVfsPlugin } from './vfs-typescript.ts';
+import type { WasmCollector } from './wasm.ts';
+import { pathPlugin } from './working-directory.ts';
 
 /**
  * The packages a build leaves to the runtime as ES modules, carried as modules of the Function's own.
@@ -35,13 +45,22 @@ import { typescriptVfsPlugin } from './vfs-typescript.ts';
  * left as it was.
  */
 
-/** `a.y("esm-package1-1bee965fe4e3c79d/entry")`: the name a chunk imports a linked package by. */
+/**
+ * `a.y("esm-package1-1bee965fe4e3c79d/entry")`: the name a chunk imports a linked package by.
+ *
+ * Of the context it is read off, only the last character is asked for. A repetition there is tried
+ * from every character of whatever word a chunk holds, and a build stood still over an image
+ * written into it as text: 5 seconds for 100,000 characters, and four times that for twice as many.
+ */
 const LINKED_IMPORT =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a chunk `next build` wrote, never over anything a request carries
-  /[\w$]+\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
+  /(?<=[\w$])\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
+
+/** What every such import has in it. Looked for first: the pattern reads each name of a chunk to its end. */
+const RUNTIME_IMPORT = '.y("';
 
 /** The names a chunk's code imports linked packages by, each once, in the order they appear. */
 export function linkedImportsIn(code: string): string[] {
+  if (!code.includes(RUNTIME_IMPORT)) return [];
   const ids = new Set<string>();
   for (const match of code.matchAll(LINKED_IMPORT)) {
     const id = match.groups?.['id'];
@@ -106,7 +125,10 @@ export function linkedModuleName(id: string): string {
  * each import of a linked package whole renamed to the module it is carried as
  * (`linkedModuleName`). A name with no link is not carried, and is left as it was written.
  */
-export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => void): Plugin {
+export function linkedImportsPlugin(
+  distDir: string,
+  onLinked: (id: string, file: string) => void,
+): Plugin {
   const links = new Map<string, Promise<boolean>>();
   function linked(id: string): Promise<boolean> {
     const link = linkOf(id);
@@ -121,7 +143,7 @@ export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => v
     name: 'arkor-linked-imports',
     transform: {
       filter: { id: /\/server\/chunks\/.*\.js$/u, code: /\.y\("/u },
-      async handler(code) {
+      async handler(code, file) {
         const seen = new Set<string>();
         let rewritten: RolldownMagicString | undefined;
         for (const match of code.matchAll(LINKED_IMPORT)) {
@@ -129,7 +151,7 @@ export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => v
           if (id === undefined) continue;
           if (!seen.has(id)) {
             seen.add(id);
-            onLinked(id);
+            onLinked(id, file);
           }
           const name = linkedModuleName(id);
           if (name === id || !(await linked(id))) continue;
@@ -152,7 +174,8 @@ function linkOf(id: string): string {
   return segments.slice(0, id.startsWith('@') ? 2 : 1).join('/');
 }
 
-async function isLinked(distDir: string, id: string): Promise<boolean> {
+/** Whether the build linked the package `id` names under `.next/node_modules`. */
+export async function isLinked(distDir: string, id: string): Promise<boolean> {
   try {
     await stat(path.join(distDir, 'node_modules', linkOf(id)));
     return true;
@@ -168,14 +191,14 @@ async function isLinked(distDir: string, id: string): Promise<boolean> {
  */
 async function modulesOf(
   outDir: string,
-  chunks: readonly OutputChunk[],
+  chunks: readonly { readonly name: string; readonly code: string }[],
 ): Promise<{ name: string; file: string }[]> {
   await mkdir(outDir, { recursive: true });
   return Promise.all(
-    chunks.map(async (chunk, index) => {
+    chunks.map(async ({ name, code }, index) => {
       const file = path.join(outDir, `${String(index)}.mjs`);
-      await writeFile(file, chunk.code);
-      return { name: chunk.fileName, file };
+      await writeFile(file, code);
+      return { name, file };
     }),
   );
 }
@@ -207,6 +230,12 @@ export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
   readonly trace: BundleTrace;
+  /** The packages its code has a path into (`package-files.ts`). */
+  readonly named: ReadonlySet<string>;
+  /** Whether one of them names a declaration file (`namesDeclaration`). */
+  readonly namesDeclarations: boolean;
+  /** The native addons the packages need. */
+  readonly native: NativeUse;
 }
 
 /**
@@ -215,12 +244,15 @@ export interface LinkedExternals {
  */
 export async function bundleLinkedExternals(input: {
   readonly projectDir: string;
-  readonly repoRoot?: string | undefined;
   readonly files: readonly TracedFile[];
   readonly distDir: string;
   readonly workDir: string;
   readonly kind: string;
   readonly ids: Iterable<string>;
+  /** Where the WebAssembly the packages carry goes (`embedded-wasm.ts`). */
+  readonly wasm: WasmCollector;
+  /** What the entries trace, for the native addons among it. */
+  readonly traces?: readonly NativeAddonEntryTrace[] | undefined;
 }): Promise<LinkedExternals | undefined> {
   const named = new Set(input.ids);
   const linked: string[] = [];
@@ -232,8 +264,11 @@ export async function bundleLinkedExternals(input: {
   if (linked.length === 0) {
     return undefined;
   }
-  const externals = new Set<string>();
-  const unresolved = new Set<string>();
+  const externals: Importers = new Map();
+  const unresolved: Importers = new Map();
+  const paths = buildPaths(input.projectDir, input.distDir);
+  const embedded: EmbeddedWasm[] = [];
+  const addons = nativeAddons(input.traces ?? [], input.projectDir);
   const outDir = path.join(input.workDir, `${input.kind}-linked`);
   await using bundle = await rolldown({
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
@@ -242,13 +277,24 @@ export async function bundleLinkedExternals(input: {
     input: Object.fromEntries(entriesOf(linked)),
     platform: 'node',
     plugins: [
+      ...addons.plugins,
+      addons.reading(),
       globalObjectPlugin(),
-      // The PostgreSQL drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
+      // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
       // And the MCP server's validator (`mcp-server.ts`).
       mcpServerPlugin(),
-      typescriptVfsPlugin(input),
-      externalsPlugin((specifier) => externals.add(specifier)),
+      // What `got` 12 to 15 loads (`http2-wrapper.ts`).
+      http2WrapperPlugin(),
+      embeddedWasmPlugin((module) => {
+        embedded.push(module);
+      }),
+      packagePathsPlugin(packagePlaces(paths, input.files)),
+      pdfjsPlugin(),
+      pathPlugin(),
+      externalsPlugin((specifier, importer) => {
+        noteImporter(externals, specifier, importer);
+      }),
       linkedModuleURLsPlugin(),
     ],
     transform: {
@@ -267,7 +313,7 @@ export async function bundleLinkedExternals(input: {
     // no request ever reaches. It is recorded all the same.
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        unresolved.add(log.exporter);
+        noteImporter(unresolved, log.exporter, log.id);
       }
     },
   });
@@ -284,19 +330,33 @@ export async function bundleLinkedExternals(input: {
     sourcemap: false,
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
+  const native = addons.use();
   return {
-    modules: await modulesOf(outDir, chunks),
+    named: packagesNamed(chunks.map((chunk) => chunk.code).join('\n')),
+    native,
+    modules: await modulesOf(
+      outDir,
+      chunks.map(({ fileName, code }) => {
+        return {
+          name: fileName,
+          code: `${code}${nativeStandIns(native, fileName)}`,
+        };
+      }),
+    ),
     trace: {
       inputs: chunks.flatMap((chunk) =>
         Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
       ),
-      externals: [...externals],
-      unresolved: [...unresolved],
+      externals: [...externals.keys()],
+      unresolved: [...unresolved.keys()],
+      importers: new Map([externals, unresolved].flatMap((asked) => [...asked])),
       patches: [],
       stubs: [],
       wasmModules: [],
+      ...carried(input.wasm, embedded),
       dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
       forbidden: forbiddenInChunks(chunks),
     },
+    namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
   };
 }

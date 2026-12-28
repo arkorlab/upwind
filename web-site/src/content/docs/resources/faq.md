@@ -15,7 +15,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 Upwind runs your own `next build` and gets its output directly from Next.js, through the Adapter API. OpenNext runs your `next build` too, then converts its standalone output into a Worker. vinext does not run `next build`: it reimplements the Next.js API on Vite.
 
-The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind, OpenNext and vinext compared](/docs/resources/comparison) has those results, the build times, and how to choose.
+The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind vs OpenNext vs vinext](/docs/resources/comparison) has those results, the build times, and how to choose.
 
 ### What do I gain over Vercel?
 
@@ -59,7 +59,7 @@ Yes, beside the App Router or on its own: `getStaticProps`, `getServerSideProps`
 
 ### Does it work with webpack?
 
-Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` build with webpack. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 
 ### Does it work on Windows?
 
@@ -89,12 +89,22 @@ Run `upwind build`, then `upwind preview --check`. It serves the build in the Wo
 
 ### Can I connect my existing KV namespace, R2 bucket or D1 database?
 
-There are two ways to keep the data you have:
+Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
+
+With 0.9.0, there are two ways to keep the data you have:
 
 - **Copy it in.** `upwind deploy` makes the stores that `deploy.storage` names, and every later deployment of the project uses the same ones. [Copy your data](/docs/get-started/from-opennext#copy-your-data) has the commands for D1, KV and R2.
 - **Leave it where it is.** A Worker that has the store bound can answer your app over a service binding, which you name in [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account).
 
 `deploy.storage` takes a name and a kind, not the ID of a store you already have. If the account holds a store of the same name that this project did not make, the deploy stops and leaves it as it is.
+
+### Can I keep my PostgreSQL, MySQL, MongoDB or Redis?
+
+Yes, with the driver your app uses now. [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) says which clients work as they are, and how to connect with each.
+
+### Do my npm packages run on Cloudflare Workers?
+
+Most do, as you install them: PDF and Office files, e-mail, AI SDKs, sign-in, Markdown. A package that is nothing without a native addon, such as `bcrypt` or `better-sqlite3`, needs another in its place, and most have one. [npm packages](/docs/develop/npm-packages) lists the ones that were checked and each replacement. For any other, `upwind preview` runs your build on the Workers runtime, on your machine.
 
 ### Can I keep my Hyperdrive connection and service bindings?
 
@@ -128,13 +138,17 @@ Set `deploy.images` to `true`, and `next/image` transforms images through Cloudf
 
 ### What happens if my app is too large for one Worker?
 
-Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the code alone is over the limit, the build fails and names its five largest modules. A host can also split an app's routes across several Workers. See [Large applications](/docs/develop/large-apps).
+Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. Where a split does not help, such as when one route needs more than a Worker holds, the build fails and [says what is too large](/docs/develop/large-apps#when-an-app-cannot-be-split).
+
+Up to 0.10.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
 
 ### Why does my build pass, but the app fail on Workers?
 
 Because `next build` runs on Node.js, and Workers is a different runtime: there is no disk to read at request time, `node:vm` cannot evaluate code, and native addons do not load. A prerendered page never shows this, since it was rendered on Node.js.
 
-Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). `upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
+Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). :badge[Next release]{tone="next"} Where the rest of the app runs without that code, the build goes on and names the package: see [What the build tells you](/docs/develop/npm-packages#what-the-build-tells-you).
+
+`upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
 
 ### Do I need Arkor Hosting, and can I run several Node.js servers?
 
@@ -272,7 +286,7 @@ Yes: the `upwind` and `create-upwind` commands report anonymous usage data, such
 Why people choose it, what it does, and who it is for.
 :::
 
-:::card{title="Upwind, OpenNext and vinext compared" href="/docs/resources/comparison"}
+:::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
 Test results, build times and prices, with their sources.
 :::
 

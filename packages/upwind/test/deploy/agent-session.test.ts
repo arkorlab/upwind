@@ -139,8 +139,11 @@ describe("the agent's upload", () => {
       script: { role: 'agent', script, sha256: sha256Of(script) },
       subdomain: 'example',
       mode: 'deploy',
+      seeds: [],
+      retires: [],
       existing: new Set(),
       withCache: false,
+      withWorld: false,
       fetch: () => Promise.resolve(new Response('', { status: statuses.shift() ?? 500 })),
       now: () => clock.ms,
       sleep: (ms) => {

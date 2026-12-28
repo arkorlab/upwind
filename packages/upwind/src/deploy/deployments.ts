@@ -15,17 +15,19 @@ import {
   readHistory,
   uploadedBefore,
 } from './history.ts';
-import { type ProjectNames, projectNames } from './names.ts';
+import { isWorkflowScript, type ProjectNames, projectNames } from './names.ts';
 
 /**
  * `upwind deployments`: the project's deployments, the one first deployed most recently first (a
  * deployment rolled back to is no newer for it), each as the edge's version for it
  * stands — taking the edge's traffic, held at none beside the one that does, kept (its edge version
- * and Functions there, so a rollback tries it), one whose Functions are gone, one deployed before
- * the runtime cache's key was reset, or one whose version is older than the hundred a deployment of
- * the edge can choose from. Read from the Workers API alone, and changing nothing: what only the
- * bucket and the cache know — its bundle kept, its cache scope not retired by a stopped cleanup,
- * which a rollback still refuses one for — it does not say.
+ * and Functions there, so a rollback tries it), one whose Functions are gone, one that has only its
+ * workflow Function left, for the runs it still had to finish when it was last cleaned up after, one
+ * deployed before the runtime cache's key was reset, one whose pointer this version of upwind cannot
+ * read, as a newer one may write, or one whose version is older than the hundred a deployment of the
+ * edge can choose from. Read from the Workers API alone, and changing nothing: what only the bucket
+ * and the cache know — its bundle kept, its cache scope not retired by a stopped cleanup, which a
+ * rollback still refuses one for — it does not say.
  */
 
 export interface DeploymentsIo {
@@ -54,14 +56,21 @@ async function statusOf(listing: Listing, record: DeploymentRecord): Promise<str
     }
     return record.share === FULL ? 'live' : `live ${String(record.share)}%`;
   }
+  const left = history.functions.get(record.deploymentId);
+  if (left?.every((script) => isWorkflowScript(names.project, script.id)) === true) {
+    return 'runs left';
+  }
   if (!record.reachable) {
     return 'out of reach';
   }
-  if (!history.functions.has(record.deploymentId)) {
+  if (left === undefined) {
     return 'cleaned up';
   }
   const pointer = await pointerOf(scope, names.edge, record.versionId);
-  if (pointer === undefined || !functionsRemain(history, pointer)) {
+  if (pointer === undefined) {
+    return 'unreadable';
+  }
+  if (!functionsRemain(history, pointer)) {
     return 'cleaned up';
   }
   // Its Functions hold a token of a key the cache no longer checks with: no way back.

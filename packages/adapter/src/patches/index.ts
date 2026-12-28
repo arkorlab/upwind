@@ -16,22 +16,29 @@ import { turbopackRootPatch } from './turbopack-root.ts';
 import { turbopackRuntimePatch } from './turbopack-runtime.ts';
 import type { Patch } from './types.ts';
 import { useCacheCrossRequestPatch } from './use-cache-cross-request.ts';
-import { vercelOgFontPatch, vercelOgImageResponsePatch, vercelOgPatch } from './vercel-og.ts';
+import {
+  vercelOgFontPatch,
+  vercelOgImageResponsePatch,
+  vercelOgPatch,
+  vercelOgWebpackPatch,
+} from './vercel-og.ts';
 import { runtimeWasmLoaderPatch, wasmLoaderPatch } from './wasm-loader.ts';
 import { webpackRuntimePatch } from './webpack-runtime.ts';
 import { webSocketResponsePatch } from './websocket-response.ts';
-import { workflowQuickjsWasmPatch } from './workflow-quickjs.ts';
+import { workflowQuickjsModulesPatch } from './workflow-quickjs.ts';
 
 export { FUNCTION_BANNER } from './banner.ts';
 export {
   type AppliedPatch,
   externalsPlugin,
   patchesPlugin,
+  type RecordedPatch,
   stubPlugin,
   sharedRuntimePlugin,
   styledJsxPlugin,
   vendoredOtelPlugin,
   wasmModulePlugin,
+  workersModulesPlugin,
 } from './rolldown.ts';
 export type { Copy, Patch, PatchContext } from './types.ts';
 
@@ -45,6 +52,7 @@ export const PATCHES: readonly Patch[] = [
   wasmLoaderPatch,
   runtimeWasmLoaderPatch,
   vercelOgPatch,
+  vercelOgWebpackPatch,
   vercelOgImageResponsePatch,
   vercelOgFontPatch,
   cacheSignalTimersPatch,
@@ -61,7 +69,7 @@ export const PATCHES: readonly Patch[] = [
   fastImmediatesPatch,
   graphManifestsPatch,
   lazySourceMapPatch,
-  workflowQuickjsWasmPatch,
+  workflowQuickjsModulesPatch,
 ];
 
 export { OG_FONT_FILE, OG_FONT_MODULE } from './vercel-og.ts';

@@ -1,5 +1,4 @@
 import { isImmutableAssetPath } from '../assets/admission.ts';
-import { pageOfPagesData } from '../bundle/pages-data.ts';
 import type { DeploymentFingerprint } from '../deployment/fingerprint.ts';
 import {
   findRouteBody,
@@ -10,6 +9,7 @@ import {
   isReserved,
   matchDynamicRoute,
   memberRouteFor,
+  propsPageAt,
   type RouteEntry,
   type ProjectManifest,
   staticFileBuildWithoutDpl,
@@ -599,14 +599,12 @@ function routeBodyRequest(input: ClassifyInput): RequestClass | undefined {
  */
 function pagesDataRequest(input: ClassifyInput): RequestClass | undefined {
   const { headers, url, manifest } = input;
-  const prefix = manifest?.pagesDataPrefix;
-  if (manifest === undefined || prefix === undefined) {
+  if (manifest === undefined) {
     return undefined;
   }
-  const basePath = manifest.pagesDataBasePath ?? '';
-  const page = pageOfPagesData(prefix, basePath, url.pathname, manifest.trailingSlash === true);
-  // By the name exactly, which is the build's own (`pageOfPagesData`): decoded again, a name that
-  // keeps a parameter's escaped `/` would find another page.
+  const page = propsPageAt(manifest, url.pathname);
+  // By the name exactly, which is the build's own (`propsPageAt`): decoded again, a name that keeps a
+  // parameter's escaped `/` would find another page.
   const entry =
     page !== undefined && Object.hasOwn(manifest.routes, page) ? manifest.routes[page] : undefined;
   if (entry?.pagesData === undefined) {

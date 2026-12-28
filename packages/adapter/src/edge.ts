@@ -2,20 +2,25 @@ import { writeFile } from 'node:fs/promises';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 
-import { type InputOptions, type OutputChunk, rolldown } from 'rolldown';
+import { type InputOptions, type OutputChunk, type Plugin, rolldown } from 'rolldown';
 
 import { buildPaths, type BuildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
-import { bundled, type BundleTrace } from './dependencies.ts';
+import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
+import { EDGE_LOADER_GLOBALS } from './edge-loaders.ts';
 import { edgeProcessPlugin } from './edge-process.ts';
+import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
+import { namesDeclaration } from './stray-declarations.ts';
+import { strictModulesPlugin } from './strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
+import type { WasmCollector } from './wasm.ts';
 
 /**
  * The Function's second bundle: the entrypoints `next build` put on Next.js's deprecated edge
@@ -214,19 +219,21 @@ function instrumentationLoader(input: EdgeInstrumentation): string[] {
 /**
  * How the edge bundle is built. The Turbopack output it carries is self-contained — every
  * dependency is already inlined for the edge target — so the only plugin is the one that reports
- * what is left to the Function's own resolver, for the audit to refuse. Whatever Rolldown cannot
- * resolve is reported the same way, as in `appBundleOptions`.
+ * what is left to the Function's own resolver, for the audit to judge. Whatever Rolldown cannot
+ * resolve is reported the same way.
  */
 export function edgeBundleOptions(
   projectDir: string,
   entryFile: string,
-  onExternal: (specifier: string) => void,
+  onExternal: (specifier: string, importer: string | undefined) => void,
   /** Compose the maps the build wrote into this bundle's; `kept`, the ones a hook took away. */
   settings: {
     readonly sourceMaps?: { readonly kept?: KeptMaps | undefined } | undefined;
     readonly hostInstrumentation?: boolean;
     /** The files Next.js built for the edge runtime, which read its `process` (`edge-process.ts`). */
     readonly chunks?: readonly string[];
+    /** Takes the WebAssembly out of the code (`embedded-wasm.ts`). */
+    readonly embeddedWasm?: Plugin | undefined;
   } = {},
 ): InputOptions {
   return {
@@ -242,9 +249,9 @@ export function edgeBundleOptions(
       },
       // Neutral platform does not externalize built-ins itself. Preserve both spellings and
       // their audit records, leaving resolution to the Function rather than bundling a shim.
-      external(specifier: string) {
+      external(specifier: string, importer: string | undefined) {
         if (!isBuiltin(specifier)) return false;
-        onExternal(specifier);
+        onExternal(specifier, importer);
         return true;
       },
     }),
@@ -254,22 +261,26 @@ export function edgeBundleOptions(
       // No patch reaches this bundle, so there is nothing for the map to be wrong about; see
       // `sourceMapsPlugin` for why order matters where one does.
       ...(settings.sourceMaps === undefined ? [] : [sourceMapsPlugin(settings.sourceMaps.kept)]),
+      ...(settings.embeddedWasm === undefined ? [] : [settings.embeddedWasm]),
       // Turbopack writes an edge entry's chunks as it writes the app's (`const-export-setters.ts`).
       constExportSettersPlugin(),
-      // Last: it reprints a chunk it rewrites, which the plugins above match by the text they find.
+      // These two last: the first reprints a chunk it rewrites, which the plugins above match by the
+      // text they find, and the second takes the directive out of it (`strict-modules.ts`).
       edgeProcessPlugin(settings.chunks ?? []),
+      strictModulesPlugin(),
     ],
     transform: {
       inject: GLOBAL_OBJECT,
       define: {
         ...THROWING_GLOBALS,
+        ...EDGE_LOADER_GLOBALS,
         'process.env.NEXT_RUNTIME': '"edge"',
         'process.env.NODE_ENV': '"production"',
       },
     },
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        onExternal(log.exporter);
+        onExternal(log.exporter, log.id);
       }
     },
   };
@@ -281,6 +292,11 @@ export interface BundleEdgeInput {
   readonly distDir: string;
   readonly workDir: string;
   readonly entries: readonly EdgeEntry[];
+  /**
+   * Where the WebAssembly in its code goes (`embedded-wasm.ts`), for a Function that compiles none
+   * itself: all but one on Node.js.
+   */
+  readonly wasm?: WasmCollector | undefined;
   readonly instrumentation?: EdgeInstrumentation | undefined;
   /** Each entrypoint's handler is handed through it as it is loaded (`EdgeEntryOptions.wrapper`). */
   readonly wrapper?: EdgeEntryOptions['wrapper'];
@@ -323,7 +339,7 @@ export function assertEdgeHostOutput(output: readonly EdgeHostOutput[], sourceMa
 
 export async function bundleEdge(
   input: BundleEdgeInput,
-): Promise<{ outFile: string; trace: BundleTrace }> {
+): Promise<{ outFile: string; trace: BundleTrace; namesDeclarations: boolean }> {
   const entryFile = path.join(input.workDir, `${input.kind}-edge-entry.cjs`);
   const outFile = path.join(input.workDir, `${input.kind}-${EDGE_MODULE}`);
   await writeFile(
@@ -333,16 +349,29 @@ export async function bundleEdge(
       wrapper: input.wrapper,
     }),
   );
-  const externals = new Set<string>();
+  const externals: Importers = new Map();
+  const embedded: EmbeddedWasm[] = [];
   await using bundle = await rolldown(
-    edgeBundleOptions(input.projectDir, entryFile, (specifier) => externals.add(specifier), {
-      sourceMaps: input.sourceMaps === true ? { kept: input.keptMaps } : undefined,
-      hostInstrumentation: input.instrumentation !== undefined,
-      chunks: [
-        ...input.entries.flatMap((entry) => entry.files),
-        ...(input.instrumentation?.files ?? []),
-      ],
-    }),
+    edgeBundleOptions(
+      input.projectDir,
+      entryFile,
+      (specifier, importer) => {
+        noteImporter(externals, specifier, importer);
+      },
+      {
+        ...(input.wasm !== undefined && {
+          embeddedWasm: embeddedWasmPlugin((module) => {
+            embedded.push(module);
+          }),
+        }),
+        sourceMaps: input.sourceMaps === true ? { kept: input.keptMaps } : undefined,
+        hostInstrumentation: input.instrumentation !== undefined,
+        chunks: [
+          ...input.entries.flatMap((entry) => entry.files),
+          ...(input.instrumentation?.files ?? []),
+        ],
+      },
+    ),
   );
   const { output } = await bundle.write({
     format: 'cjs',
@@ -370,7 +399,9 @@ export async function bundleEdge(
     outFile,
     trace: {
       inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
-      externals: [...externals],
+      externals: [...externals.keys()],
+      atStart: chunk.imports,
+      importers: externals,
       patches: [],
       stubs: [],
       // Nothing here resolves a `.wasm`: Turbopack inlined every dependency of an edge
@@ -380,8 +411,10 @@ export async function bundleEdge(
       wasmModules: input.entries.flatMap((entry) =>
         entry.wasm.map((asset) => `${asset.filePath} -> ${asset.global}`),
       ),
+      ...(input.wasm !== undefined && carried(input.wasm, embedded)),
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: forbiddenInChunks([chunk]),
     },
+    namesDeclarations: namesDeclaration(chunk.code),
   };
 }

@@ -1,16 +1,9 @@
-import { resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { CACHE_OUTCOME_HEADER } from '@stayingupwind/core/paas';
 import { describe, expect, it } from 'vitest';
 
-import { withRoutingOf } from '../../src/resolve-request.ts';
-import {
-  internalPathname,
-  internalRedirect,
-  landedRoute,
-  routingI18n,
-  routingTables,
-} from '../../src/routing.ts';
+import { routingOf, untraced, withRoutingOf } from '../../src/resolve-request.ts';
+import { internalPathname, internalRedirect, routingTables } from '../../src/routing.ts';
 import type { RoutedInput } from '../../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
@@ -134,23 +127,18 @@ async function answered(store: Store, path: string) {
   if (redirect !== undefined) {
     return { status: redirect.status, location: redirect.headers.get('location') };
   }
-  const { basePath, i18n } = store.manifest.config;
-  const routed = await resolveRoutes({
+  const routed = await routingOf({ request: new Request(url) } as RoutedInput, store, {
     url,
-    buildId: 'b',
-    basePath,
-    requestBody: new ReadableStream(),
     headers,
-    pathnames: store.pathnames,
-    ...(i18n !== null && i18n !== undefined && { i18n: routingI18n(i18n) }),
-    routes: routingTables(store, true, url, false),
-    invokeMiddleware: () => Promise.resolve({}),
+    body: undefined,
+    skipMiddleware: true,
+    skipHeaderRules: false,
+    trace: untraced(),
   });
-  if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
-    return { status: routed.status, location: routed.resolvedHeaders?.get('location') };
-  }
-  const { route } = landedRoute(store, routed.resolvedPathname, routed.invocationTarget);
-  return { page: store.slashSpellings.get(route) ?? route };
+  const route = routed.resolvedPathname;
+  return route === undefined
+    ? { status: routed.status, location: routed.resolvedHeaders?.get('location') }
+    : { page: store.slashSpellings.get(route) ?? route };
 }
 
 describe('the path Next.js matches its own redirects against, with i18n', () => {
