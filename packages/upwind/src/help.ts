@@ -124,8 +124,9 @@ export function topPage(all = false): HelpPage {
     description: 'upwind runs, builds and deploys your Next.js app.',
     usage: ['upwind <command> [options]'],
     examples: [
-      { term: 'upwind dev', description: 'Start the development server' },
-      { term: 'upwind deploy', description: 'Build and deploy to your Cloudflare account' },
+      { term: 'upwind dev', description: 'Work on your app with Next.js and Fast Refresh' },
+      { term: 'upwind build', description: 'Package your app without deploying' },
+      { term: 'upwind preview', description: 'Try that build on Workers on your machine' },
     ],
     sections,
     footer: [

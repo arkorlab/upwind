@@ -144,16 +144,29 @@ On Vercel, set the version in `package.json`, which Vercel reads before the Node
 
 ### The `turbopack.root` warning
 
+`turbopack.root` tells Turbopack where to look for your app and its imports. Next.js usually picks the folder for you. If you see a warning, check the first line.
+
+**Next.js skipped a folder.**
+
 ```text nocopy
 Warning: Next.js ignored … because …
  To use this directory, set `turbopack.root` in your Next.js config.
 ```
 
-**Cause.** Next.js found a lockfile or workspace marker in a parent directory. It skipped that directory because using it as the root would go outside the Git repository or include your home directory. The separate `Applying modifyConfig from upwind` line is normal. It means Next.js loaded the adapter.
+Next.js found a lockfile or workspace marker above your app. Using that folder as the root would go outside your Git repository or include your home directory. If your app doesn't use anything there, you're all set. Leave the config and lockfiles alone.
 
-**Fix.** Check the path on the first line. If it is unrelated to your app, leave the config and lockfiles alone.
+**Next.js found multiple lockfiles.**
 
-If Turbopack cannot resolve a shared package, set [`turbopack.root`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory) to the absolute path of the nearest directory containing both the app and that package. Avoid watching your entire home directory. Keep the other `turbopack` options in `next.config`. If you also set `outputFileTracingRoot`, use the same path for both. Restart and open a page that imports the package.
+```text nocopy
+Warning: Next.js inferred your workspace root, but it may not be correct.
+ We detected multiple lockfiles and selected the directory of … as the root directory.
+```
+
+Check the folder on the second line. If it's the workspace you expected and your imports work, you can keep going. Separate projects can each need their own lockfile. Keep any lockfiles they use.
+
+**Need to pick a different root?** Set [`turbopack.root`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory) in `next.config` to the absolute path of the smallest folder containing your app and any shared packages it imports. For example, if `/work/shop/apps/web` imports `/work/shop/packages/ui`, use `/work/shop`. Avoid watching your entire home directory. Keep the other `turbopack` options. If you also set `outputFileTracingRoot`, use the same path for both. Restart and open a page that imports the package.
+
+`Applying modifyConfig from upwind` is a separate, normal startup message. It means Next.js loaded the [Upwind adapter](/docs/develop/dev-server#how-to-tell-upwind-is-running).
 
 ### Next.js is not installed
 

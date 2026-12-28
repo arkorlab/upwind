@@ -19,7 +19,9 @@ describe('what the adapter reports about dev routing', () => {
 
     expect(rules).toHaveProperty('beforeFiles.0.source', '/__upwind');
     expect(rules).toHaveProperty('beforeFiles.0.destination', 'http://127.0.0.1:3010/__upwind');
-    expect(log).toHaveBeenCalledWith('  Upwind adapter reserved /__upwind in Next.js dev routing');
+    expect(log).toHaveBeenCalledWith(
+      '  Next.js loaded Upwind. We handle /__upwind. Next.js still serves your pages and /_next.',
+    );
   });
 
   it('stays silent for plain next dev, even with existing rewrites', () => {

@@ -54,7 +54,9 @@ and writes nothing. Ask which app when there are several, do not upgrade Next.js
 
 ## `upwind dev`
 
-`upwind dev` runs a Next.js development server behind upwind's own front door.
+You get the same Next.js server as `next dev`, including Fast Refresh. Upwind adds local
+storage and answers `/__upwind` on the same port. Your pages still come from Next.js.
+Nothing gets deployed.
 
 ```bash
 pnpm add -D upwind
@@ -73,14 +75,17 @@ In the next release, the banner labels the status URL `Status` (`Internal` in 0.
 
 ```
   upwind <version> dev
+  Starting the same Next.js server you get with `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
+
   - Local:     http://127.0.0.1:3000
   - Status:    http://127.0.0.1:3000/__upwind
-  - Server:    Next.js serves pages and /_next in development
 
   Applying modifyConfig from upwind
-  Upwind adapter reserved /__upwind in Next.js dev routing
+  Next.js loaded Upwind. We handle /__upwind. Next.js still serves your pages and /_next.
   ✓ Next.js 16.5.3 ready in 1127ms
-  Test on Workers locally: pnpm upwind build && pnpm upwind preview --check
+  Want to test on Workers locally? Stop dev with Ctrl-C and run
+    pnpm upwind build && pnpm upwind preview --check
 ```
 
 Open the `/__upwind` URL above to check that Upwind is running. Look for `"ready": true` and
@@ -88,15 +93,21 @@ the version of Next.js. The adapter path is the one the CLI suggested to Next.js
 in `next.config` takes precedence. `Applying modifyConfig from upwind` means Next.js is loading the
 Upwind adapter. Under `upwind dev` the adapter reserves `/__upwind` in the dev server's routing.
 
-Next.js still renders your pages, serves `/_next` and handles Fast Refresh. Stop the dev server
-and run these commands to test the deployment bundle in the local Workers runtime without deploying.
+Next.js still renders your pages, serves `/_next` and handles Fast Refresh.
+If you see a [`turbopack.root` warning](https://upwind.surf/docs/resources/troubleshooting#the-turbopackroot-warning),
+Next.js is telling you which folders it can load code from. If it picked the right workspace,
+you can leave your lockfiles alone.
+
+Want to try your app on Workers locally? Stop the dev server and run these commands.
 
 ```bash
 pnpm upwind build
 pnpm upwind preview --check
 ```
 
-To try the build in a browser, run `pnpm upwind preview` and open the URL it prints.
+Check that this build wrote a Workers bundle to `.arkor/bundle.json`. A Node.js build can
+leave an older Workers bundle there. To try the Workers build in a browser, run
+`pnpm upwind preview` and open the URL it prints.
 When you start dev again with a bundle in `.arkor/`, the banner shows how to preview that
 last build. Rebuild to include changes made since.
 

@@ -15,13 +15,13 @@ sidebar: Preview
 :::prompt{title="Preview the production build locally" description="Paste into a coding agent in your project."}
 Build this Upwind app and serve the build locally with `upwind preview`, the way a Cloudflare deployment would serve it.
 
-1. Run the project's `build` script (it runs `upwind build`). Confirm `.arkor/bundle.json` exists.
+1. Run the project's `build` script (it runs `upwind build`). Proceed only if the build succeeded and this run printed `wrote .arkor/bundle.json`. A Node.js build can leave an older Workers bundle on disk.
 2. If the project's Upwind config (`upwind.config.ts`, `upwind.jsonc` or `upwind.json`) has `deploy.secrets`, make sure each name is set in the environment, or pass an env file that holds them with `--env-file <file>`. Never print secret values or write them into tracked files.
-3. Run `upwind preview --check`. It serves the build on a free port, checks prerendered routes and files, tests whether Route Handlers load, and requests each URL in `deploy.checks`, prints a summary line `<deployment>: X of Y answered as deployed; A of B deploy.checks answered`, and exits 1 if anything failed.
+3. Run `upwind preview --check`. It serves the build on a free port, checks prerendered routes and files, tests whether Route Handlers load, and requests each URL in `deploy.checks`.
 4. If it exits 1, report each failing path and the reason printed beside it. Do not change application code to make a check pass unless I ask.
-5. If I want to browse it, start `upwind preview` in the background and give me the URL it prints (`http://localhost:3000/` unless PORT is set); stop it with Ctrl-C (SIGINT) when done.
+5. If I want to browse it, start `upwind preview` in the background and give me the URL it prints. Stop it with Ctrl-C (SIGINT) when done.
 
-Do not deploy anything and do not change the Upwind config. Report the summary line and every warning the preview printed.
+Do not deploy anything or change the Upwind config. Report the number of checks that passed, failed or were skipped, any paths left unverified and all warnings.
 :::
 
 ## Serve a build

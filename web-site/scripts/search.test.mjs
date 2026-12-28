@@ -145,6 +145,29 @@ test('dev commands and pasted startup messages lead to the relevant checks', () 
     finds('concepts/front-door', [[locale, '/__upwind/health']]);
     assert.equal(first(`${warning}\n${log}`), 'the-turbopackroot-warning');
     assert.equal(first('turbopack.root'), 'the-turbopackroot-warning');
+    assert.equal(first('Next.js inferred your workspace root'), 'the-turbopackroot-warning');
+    assert.equal(first('We detected multiple lockfiles'), 'the-turbopackroot-warning');
+  }
+});
+
+test('comparing Next.js and Upwind explains which command to run', () => {
+  for (const [locale, query] of [
+    ['en', 'Upwind vs Next.js'],
+    ['en', 'difference between next start and upwind preview'],
+    ['ja', 'Next.jsとUpwindの違い'],
+    ['ja', 'next build と upwind build の比較'],
+  ]) {
+    const [first] = search(indexes[locale], query);
+    assert.equal(first?.id, 'what-changes-day-to-day', query);
+  }
+});
+
+test('an explicit vinext comparison still finds the adapters even when it names next dev', () => {
+  for (const [locale, query] of [
+    ['en', 'compare vinext with next dev'],
+    ['ja', 'ヴィネクストと next dev の違い'],
+  ]) {
+    assert.equal(top(locale, query, 1)[0], 'resources/comparison', query);
   }
 });
 

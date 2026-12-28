@@ -1,6 +1,11 @@
 import { appendFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
+import {
+  appFunctions,
+  type DeploymentBundle,
+  isNodeContainerFunction,
+} from '@stayingupwind/core/bundle';
 import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
 
 import type { BuildConfig } from './build-config.ts';
@@ -14,7 +19,14 @@ import type { BuildConfig } from './build-config.ts';
  */
 
 /** Only this build can say it wrote the bundle. An earlier one may still be on disk. */
-export function noteWorkersBundle(): void {
+export function noteWorkersBundle(functions: DeploymentBundle['functions']): void {
+  // Match the CLI's assertWorkerCliBundle. Preview can't run a container, even for one split route.
+  if (
+    functions.python !== undefined ||
+    appFunctions({ functions }).some(([, spec]) => isNodeContainerFunction(spec))
+  ) {
+    return;
+  }
   note({ workersBundle: true });
 }
 

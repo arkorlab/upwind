@@ -232,6 +232,9 @@ describe('create-upwind and its repository', () => {
       const app = path.join(at.root, 'app');
 
       expect(run.status).toBe(0);
+      expect(run.stdout).toContain("Let's set up a Next.js app with Upwind");
+      expect(run.stdout).toContain("If you're outside a Git repo");
+      expect(run.stdout).toContain('Installing dependencies with pnpm.');
       expect(run.stdout).toContain('Git: a new repository on main, with a first commit.');
       expect(git(app, 'ls-files').split('\n')).toContain('pnpm-lock.yaml');
       expect(git(app, 'ls-files').split('\n')).toContain('install-saw-git');
@@ -282,7 +285,12 @@ describe('create-upwind and its repository', () => {
       const result = create(['app', '--no-git', '--skip-install', `--use-${manager}`]);
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain(`${run} dev\n\nNext.js serves the app. Open /__upwind`);
+      expect(result.stdout).not.toContain("If you're outside a Git repo");
+      expect(result.stdout).not.toContain('Installing dependencies');
+      expect(result.stdout).toContain(
+        `${run} dev\n\nThat starts your usual Next.js dev server. Open /__upwind`,
+      );
+      expect(result.stdout).toContain('run these locally. No login needed.');
       expect(result.stdout).toContain(`${run} build\n  ${run} preview\n`);
       expect(result.stdout).toContain(`${run} preview ${flag}`);
     },

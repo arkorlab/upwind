@@ -64,7 +64,7 @@ export async function askDirectory(fallback: string): Promise<string> {
     });
     const answer = await Promise.race([
       interrupted,
-      askOnce(rl, `Where should the application go? (${fallback}) `),
+      askOnce(rl, `Where should we create your Next.js app? (${fallback}) `),
       untilClosed(rl),
     ]);
     const trimmed = answer.trim();

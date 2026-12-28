@@ -1,27 +1,31 @@
 import { channel } from 'node:diagnostics_channel';
 
-const ROOT_HELP = 'https://upwind.surf/docs/resources/troubleshooting#the-turbopackroot-warning';
+import { explainRootWarnings } from '../root-hints.ts';
+
+export type DevTarget = 'cloudflare' | 'node' | undefined;
+
+/** Observe the adapter Next.js actually loads, without evaluating the app's config again. */
+export async function prepareForDev(prepare: () => Promise<void>): Promise<DevTarget> {
+  const targets = channel('upwind:dev-target');
+  const chosen: { target: DevTarget } = { target: undefined };
+  const observe = (target: unknown): void => {
+    if (target === 'node' || target === 'cloudflare') chosen.target = target;
+  };
+  targets.subscribe(observe);
+  try {
+    await prepare();
+    return chosen.target;
+  } finally {
+    targets.unsubscribe(observe);
+  }
+}
 
 /** Release a constructed server if preparation or the remaining startup work fails. */
 export async function completeNextStartup<Result>(
   close: () => Promise<void>,
   start: () => Promise<Result>,
 ): Promise<Result> {
-  // Next.js decides which files count before the adapter runs. Listen for its actual boundary
-  // warning during startup only, without replacing console.warn or retaining the paths it prints.
-  const warnings = channel('console.warn');
-  const seen = { ignoredRoot: false };
-  const observe = (args: unknown): void => {
-    const message: unknown = Array.isArray(args) ? args[0] : undefined;
-    if (
-      typeof message === 'string' &&
-      message.includes('Warning: Next.js ignored ') &&
-      message.includes('To use this directory, set `turbopack.root`')
-    ) {
-      seen.ignoredRoot = true;
-    }
-  };
-  warnings.subscribe(observe);
+  const stopExplaining = explainRootWarnings();
   try {
     return await start();
   } catch (error) {
@@ -33,11 +37,6 @@ export async function completeNextStartup<Result>(
     }
     throw error;
   } finally {
-    warnings.unsubscribe(observe);
-    if (seen.ignoredRoot) {
-      console.log(
-        `  upwind: Leave turbopack.root unset if the directory Next.js ignored is unrelated to this app.\n          If you need files there, see ${ROOT_HELP}`,
-      );
-    }
+    stopExplaining();
   }
 }

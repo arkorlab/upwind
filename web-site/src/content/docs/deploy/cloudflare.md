@@ -4,7 +4,7 @@ description: Put your app on a Cloudflare account of your own with `upwind deplo
 sidebar: Cloudflare
 ---
 
-`upwind deploy` puts your app on a Cloudflare account you own. **It uploads the new version beside the live one, asks it for the pages you name, and switches the traffic only once they answer**, so a build that fails them never takes over from the one that works. `upwind rollback` goes back.
+`upwind deploy` publishes your app to your Cloudflare account. **The first deployment goes live as soon as Cloudflare receives the edge Worker.** Upwind checks it afterward. On later deployments, Upwind checks the new version before switching traffic. If an update fails its checks, the current version keeps serving visitors. You can undo a successful update with `upwind rollback`.
 
 ```sh
 npx wrangler login             # or `cf auth login`, or an API token in CLOUDFLARE_API_TOKEN

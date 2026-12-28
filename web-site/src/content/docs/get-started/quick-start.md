@@ -3,7 +3,7 @@ title: Quick start
 description: Create a Next.js app wired to Upwind, run it and build it in about two minutes, then put it on your own Cloudflare account.
 ---
 
-This guide creates a new Next.js 16 app with Upwind already wired in, runs and builds it on your machine, and puts it on Cloudflare. To add Upwind to an app you already have, see [Add Upwind to an existing app](/docs/get-started/existing-app) instead.
+Start a new Next.js 16 app and try it on the Workers runtime on your machine. You can stop there or publish it on Cloudflare. Already have an app? [Try it on a copy first](/docs/get-started/existing-app#try-it-on-a-copy-first).
 
 ## Before you begin
 
@@ -16,7 +16,7 @@ Create a new Next.js app wired to Upwind and check that it works.
 
 1. Run `pnpm create upwind my-app` (use `npm create upwind@latest my-app`, `yarn create upwind my-app` or `bun create upwind my-app` if this machine uses another package manager). Node.js must be 24.10 or later; stop and tell me if it is not.
 2. In the new app, start the `dev` script in the background. At the address it prints, wait up to 120 seconds for `/__upwind/health` to return 200. Confirm that `projectDir` at `/__upwind` points to this app and that `/` returns 200. Always stop the server you started.
-3. Run the `build` script. Once it produces `.arkor/bundle.json`, run the project's own `upwind preview --check`. Do not sign in or deploy.
+3. Run the `build` script. Confirm this build succeeded and reported writing `.arkor/bundle.json`, then run the project's own `upwind preview --check`. Do not sign in or deploy.
 4. Report the installed versions of `next`, `upwind` and `@stayingupwind/adapter`, what worked in Next.js development and on local Workers, any warnings and what went untested. Give me the command to preview the build in a browser.
 :::
 
@@ -47,7 +47,7 @@ Create a new Next.js app wired to Upwind and check that it works.
      ✓ Next.js 16.5.3 ready in 1188ms
    ```
 
-   The `dev` script runs `upwind dev`. `Applying modifyConfig from upwind` is expected. Next.js is calling the adapter's configuration hook. If you see a [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning), check the directory on its first line.
+   The `dev` script runs `upwind dev`, which starts the same Next.js server as `next dev`. `Applying modifyConfig from upwind` means Next.js loaded Upwind's settings. That's expected. A [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning) only comes up in some projects. It tells you where Next.js will look for your files.
 
 3. Open the app
 
@@ -55,7 +55,7 @@ Create a new Next.js app wired to Upwind and check that it works.
 
 4. Check that Upwind is running
 
-   Open the printed URL ending in [`/__upwind`](http://127.0.0.1:3000/__upwind) (two underscores). Upwind answers directly with JSON. Look for `"ready": true` and a path in `adapter`. If the port differs from `3000`, use the printed port in this example too.
+   Open the printed URL ending in [`/__upwind`](http://127.0.0.1:3000/__upwind) (two underscores). Upwind answers directly with JSON. Look for `"ready": true` and a path in `adapter`. Use the full `Local` URL below, including the hostname and port. This checks once. For CI, [wait for readiness with a timeout](/docs/develop/dev-server#wait-for-the-server-from-a-script).
 
    ```sh
    curl -i http://127.0.0.1:3000/__upwind/health
@@ -66,7 +66,7 @@ Create a new Next.js app wired to Upwind and check that it works.
 
 ## Build the deployment bundle
 
-Stop the dev server with Ctrl-C, then run the build script.
+Stop the dev server with Ctrl-C. This next step prepares a local build for Workers. Nothing goes live.
 
 ::pm{type="run" script="build"}
 
@@ -96,7 +96,7 @@ The new app's `next.config.ts` sets `adapterPath`, so a `next build` started by 
 
 ## Try the build locally
 
-[`upwind preview`](/docs/deploy/preview) serves the build in `.arkor/` on the Workers runtime on your machine. No Cloudflare account is needed.
+First check that the latest build succeeded and printed `wrote .arkor/bundle.json`. [`upwind preview`](/docs/deploy/preview) serves the build in `.arkor/` on the Workers runtime on your machine. No Cloudflare account is needed.
 
 ::pm{type="run" script="preview"}
 
@@ -106,11 +106,17 @@ Open the URL it prints. To see an edit, stop the preview with Ctrl-C, build agai
 
 ## Put it on Cloudflare
 
-When you want to publish, log in to your Cloudflare account and deploy.
+If you're just trying Upwind, you're done. Publishing creates resources in your Cloudflare account. You'll need [Workers Paid, R2 and a `workers.dev` subdomain](/docs/deploy/cloudflare#before-you-begin).
+
+Log in, then check the plan. The dry run builds locally and can read your account. It leaves the account unchanged.
 
 ```sh
 npx wrangler login
 ```
+
+::pm{type="exec" cmd="upwind deploy --dry-run"}
+
+Ready to go live? On your first deployment, visitors can reach the app as soon as the edge Worker uploads, before checks finish.
 
 ::pm{type="exec" cmd="upwind deploy"}
 

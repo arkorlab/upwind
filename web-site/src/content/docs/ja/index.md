@@ -11,7 +11,7 @@ Upwind はオープンソースの Next.js アダプターです。いつもの 
 ::button[新しいアプリを作成する]{href="/docs/get-started/quick-start"}
 :::
 
-導入後もページは `next dev` と同じように表示されます。[Upwind が動いているか確かめる](/docs/develop/dev-server#how-to-tell-upwind-is-running)には、起動時に表示される `/__upwind` を開きます。
+`upwind dev` で起動するのは、いつもの `next dev` と同じ開発サーバーです。Upwind は手元で使えるストレージを用意し、[`/__upwind` で起動状況を返します](/docs/develop/dev-server#how-to-tell-upwind-is-running)。[コマンドごとに何が変わるかを見る](/docs/get-started/what-is-upwind#what-changes-day-to-day)
 
 ## Upwind を選ぶ理由
 
@@ -33,7 +33,7 @@ Cloudflare の Workers Paid の料金です。アカウント全体で使え、�
 :::
 
 :::card{title="公開する前に確かめられる" href="/docs/deploy/preview"}
-`upwind preview --check` が、手元でビルド全体にリクエストを送ります。`upwind deploy` は新しいデプロイが応答してから切り替え、`upwind rollback` で前に戻せます。
+`upwind preview --check` で手元のビルドを検証できます。公開中のアプリを更新するときは、`upwind deploy` が新しいバージョンを確認してから切り替えます。
 :::
 
 :::card{title="設定なしでストレージを使う" href="/docs/storage/overview"}

@@ -224,7 +224,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   // address to give: an inherited value names some other run's front door, and the adapter would
   // reserve this project's prefix for a server that is not this one.
   const restoreAddress = setEnv(UPWIND_DEV_ADDRESS_ENV, usable ? internal : undefined);
-  printListening(devSession);
+  printListening(devSession, options.remoteAi);
 
   // Installed here, with the port, rather than once Next.js is ready.
   // An interrupt during a long first compile is the same interruption as one a minute later.
@@ -378,7 +378,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   devSession.readyTick = performance.now();
   nextReady.resolve(app.handle);
   phase = 'running';
-  printReady(devSession);
+  printReady(devSession, app.target);
   // After the banner, because it is not what anybody is waiting for, and before the wait, because an
   // agent reading the project is reading it now. Nothing here can fail the run (`agent-rules.ts`).
   //

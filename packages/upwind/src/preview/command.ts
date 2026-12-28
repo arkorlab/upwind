@@ -239,7 +239,7 @@ async function warnOfChecks(
 ): Promise<void> {
   const failures = await failedChecks(site, paths, { signal });
   for (const failure of failures) {
-    console.warn(`upwind: ${failure}, which a deploy would not switch to`);
+    console.warn(`upwind: A deployment check failed locally. ${failure}`);
   }
 }
 
@@ -296,7 +296,8 @@ async function serve(
   try {
     signals?.serving();
     console.log(`upwind: serving ${stack.deploymentId} at ${stack.url.href} (Ctrl-C to stop)`);
-    console.log('  Local Workers runtime (workerd). Rebuild to see changes.');
+    console.log('  Open that URL to try your build on local Workers (workerd).');
+    console.log('  Made changes? Rebuild and restart the preview to see them.');
     fired = crons === undefined ? undefined : firingCrons(stack.url, crons);
     const checked = warnOfChecks(stack.url, settings.checks, asking.signal);
     io.serving?.(stack);
@@ -317,17 +318,22 @@ const MS_PER_SECOND = 1000;
 
 /** What each part of the build is called while a check asks it. */
 const PHASE_NAMES: Readonly<Record<string, string>> = {
-  rules: "reading the build's routing rules",
-  routes: "asking the build's routes",
-  files: "asking the build's files",
-  functions: "asking the build's Functions",
+  rules: 'Checking routing rules',
+  routes: 'Checking prerendered routes',
+  files: 'Checking static files',
+  functions: 'Checking Functions',
 };
 
 function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-/** What a check found, said: each failure, then one summary that tells apart what it did not judge. */
+/** Keep the same counts during a check and in its summary. Skipped requests are outside the total. */
+function counts(checked: number, failed: number, skipped: number): string {
+  return `${String(checked - failed)} passed, ${String(failed)} failed, ${String(skipped)} skipped`;
+}
+
+/** Keep checks of the build separate from the paths the project names in deploy.checks. */
 function sayChecked(input: {
   readonly deploymentId: string;
   readonly progress: Progress;
@@ -339,7 +345,7 @@ function sayChecked(input: {
 }): void {
   const { paths, checked, failures, skipped, notAsked } = input;
   for (const { path: asked, reason } of skipped) {
-    console.log(`upwind: ${asked}: not judged, ${reason}`);
+    console.log(`upwind: Skipped ${asked} — ${reason}`);
   }
   for (const failure of paths) {
     if (failure.reason !== undefined) {
@@ -351,23 +357,29 @@ function sayChecked(input: {
   }
   const took = Math.round(input.progress.elapsedMs() / MS_PER_SECOND);
   console.log(
-    `upwind: ${input.deploymentId}: ${String(checked - failures.length)} of ${String(checked)} answered as deployed; ${String(paths.filter((result) => result.ok).length)} of ${String(paths.length)} deploy.checks answered`,
+    `upwind: Checked ${input.deploymentId} locally in ${String(took)} s. No links followed.`,
   );
-  console.log(
-    `  the build's routes, files and Functions: ${plural(checked, 'request', 'requests')} judged — ${String(checked - failures.length)} passed, ${String(failures.length)} failed; ${String(skipped.length)} not judged, as the application's own to answer`,
-  );
+  console.log(`  Build checks    ${counts(checked, failures.length, skipped.length)}`);
+  if (checked === 0) {
+    console.log(
+      "  We couldn't verify any build requests. Open the app with `upwind preview` to check it yourself.",
+    );
+  }
   if (paths.length > 0) {
-    console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);
+    const passed = paths.filter((result) => result.ok).length;
+    console.log(
+      `  deploy.checks   ${String(passed)} passed, ${String(paths.length - passed)} failed`,
+    );
+    for (const path of paths) {
+      console.log(`    ${describeResult(path)}`);
+    }
   }
   if (notAsked.length > 0) {
     console.log(
-      `  what these routes answer was not seen, as each runs for every request: ${listed(notAsked.map(({ path: route }) => route))} — \`upwind inspect <path>\` asks for one`,
+      `  We didn't verify the responses for ${listed(notAsked.map(({ path }) => path))}.`,
     );
+    console.log('  Run `upwind inspect <path>` with a real URL path to try one locally.');
   }
-  if (checked === 0) {
-    console.log('  nothing of the build could be judged, which says nothing of whether it works');
-  }
-  console.log(`  what the build lists was asked, in ${String(took)} s; no link was followed`);
 }
 
 /** Ask the build once, as a deploy asks it and as every deployment's edge has to answer it. */
@@ -377,9 +389,7 @@ async function check(
   progress: Progress,
 ): Promise<number> {
   let stack: LocalStack;
-  progress.phase(
-    'starting the stack: the edge, the runtime cache and the Functions, under workerd',
-  );
+  progress.phase('Starting the local Workers runtime');
   try {
     // Miniflare's own handling of the signals: a check stopped part way exits as one that failed.
     stack = await startStack({ ...stackOptions, backstage: true });
@@ -392,7 +402,7 @@ async function check(
   }
   setJson({ deploymentId: stack.deploymentId });
   try {
-    progress.phase('asking deploy.checks', plural(settings.checks.length, 'path', 'paths'));
+    progress.phase('Running deploy.checks', plural(settings.checks.length, 'path', 'paths'));
     const paths = await checkedPaths(stack.url, settings.checks);
     const build = await checkStack(stack, {
       // Every page and file of the application once: that the edge answers each browser alike is
@@ -400,11 +410,10 @@ async function check(
       visitors: 'one',
       progress: (at) => {
         const name = PHASE_NAMES[at.phase] ?? at.phase;
-        const detail = `${String(at.checked)} judged, ${String(at.failed)} failed, ${String(at.skipped)} not judged`;
-        progress.phase(name, detail);
+        progress.phase(name, counts(at.checked, at.failed, at.skipped));
       },
     });
-    progress.phase("asking the build's Route Handlers whether they load");
+    progress.phase('Checking that Route Handlers load');
     const onDemand = await checkOnDemand(stack);
     progress.stop();
     const { notAsked } = onDemand;
@@ -470,7 +479,6 @@ function progressOf(options: PreviewOptions): Progress | undefined {
 /** What `upwind preview` exits with. */
 export async function runPreview(options: PreviewOptions, io: PreviewIo = {}): Promise<number> {
   const progress = progressOf(options);
-  progress?.phase('reading the build');
   try {
     return await previewWith(options, io, progress);
   } finally {
@@ -487,6 +495,7 @@ async function previewWith(
   if (build === undefined) {
     return 1;
   }
+  progress?.phase('Reading your preview settings');
   const settings = await readPreviewSettings(options.projectDir);
   // Read as a deploy reads them, and refused as a deploy refuses them: a preview of a project
   // whose deploy would be refused would serve what no deployment of it will.
@@ -499,12 +508,14 @@ async function previewWith(
   const crons = cronsToFire(options, build, secrets);
   const unsent = cronSecretProblem(crons?.secret);
   if (unsent !== undefined) {
+    progress?.stop();
     console.error(`upwind: ${unsent}`);
     return 1;
   }
   if (options.port !== 0 && (await answering(options.port))) {
+    progress?.stop();
     console.error(
-      `upwind: something answers on port ${String(options.port)} already; serve on another with --port`,
+      `upwind: Port ${String(options.port)} is already in use. Stop the other server or use \`--port 0\` to pick a free port.`,
     );
     return 1;
   }

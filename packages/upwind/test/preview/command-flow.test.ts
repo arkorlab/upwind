@@ -280,13 +280,13 @@ describe('a preview around its stack', () => {
     expect(out).toContain(`warn: upwind: ${FAILED_SINCE}`);
   });
 
-  it('says a check that judged nothing says nothing', async () => {
+  it('avoids claiming success when no build request could be checked', async () => {
     local.check = () => Promise.resolve({ checked: 0, failures: [], skipped: [] });
 
     const dir = await project({ file: undefined });
 
     await expect(runPreview(checking(dir))).resolves.toBe(0);
-    expect(out.join('\n')).toContain('nothing of the build could be judged');
+    expect(out.join('\n')).toContain("We couldn't verify any build requests");
   });
 
   it('shares explicit local store kinds with a built native Workflow preview', async () => {
@@ -319,22 +319,34 @@ describe('a preview around its stack', () => {
     expect(local.started).toHaveLength(0);
   });
 
-  it('ends a passing check with 0, and says how much it asked', async () => {
+  it('reports local build checks separately from configured deployment checks', async () => {
     const dir = await project({ file: undefined });
 
     await expect(runPreview(checking(dir))).resolves.toBe(0);
-
-    const summary = out.findIndex((line) => line.startsWith('log: upwind: dpl_previewed: '));
-
-    // What it judged, and what it did not, apart; and never that it followed a link.
-    expect(out.slice(summary, summary + 4)).toStrictEqual([
-      'log: upwind: dpl_previewed: 3 of 3 answered as deployed; 1 of 1 deploy.checks answered',
-      "log:   the build's routes, files and Functions: 3 requests judged — 3 passed, 0 failed; 0 not judged, as the application's own to answer",
-      'log:   deploy.checks: / 200, expected below 500 — passed',
+    expect(out.slice(-4)).toStrictEqual([
       expect.stringMatching(
-        /^log: {3}what the build lists was asked, in \d+ s; no link was followed$/u,
+        /^log: upwind: Checked dpl_previewed locally in \d+ s\. No links followed\.$/u,
       ),
+      'log:   Build checks    3 passed, 0 failed, 0 skipped',
+      'log:   deploy.checks   1 passed, 0 failed',
+      'log:     / 200, expected below 500 — passed',
     ]);
+  });
+
+  it('explains skipped requests and leaves them out of the pass count', async () => {
+    const skipped = [{ path: '/admin', reason: 'middleware redirected the request' }];
+    local.check = () => Promise.resolve({ checked: 2, failures: [], skipped });
+    const dir = await project({ file: undefined });
+    const { exit, printed } = await checkedJson(dir);
+
+    expect(exit).toBe(0);
+    expect(out.join('\n')).toContain('Skipped /admin — middleware redirected the request');
+    expect(out.join('\n')).toContain('2 passed, 0 failed, 1 skipped');
+    expect(JSON.parse(printed)).toMatchObject({
+      ok: true,
+      build: { judged: 2, passed: 2, failed: 0, notJudged: 1 },
+      notJudged: skipped,
+    });
   });
 
   it('ends with 1 where a route answers otherwise than deployed', async () => {
@@ -359,7 +371,7 @@ describe('a preview around its stack', () => {
 
     await expect(runPreview(checking(dir))).resolves.toBe(1);
     expect(out).toContain(`error: upwind: /api/thumbnail: ${reason}`);
-    expect(out.join('\n')).toContain('5 requests judged — 4 passed, 1 failed');
+    expect(out.join('\n')).toContain('4 passed, 1 failed');
   });
 
   it.each(['TypeError: of undefined', 'Error: unrelated startup failure'])(
@@ -373,7 +385,7 @@ describe('a preview around its stack', () => {
 
       expect(exit).toBe(1);
       expect(out.join('\n')).toContain('HYPERDRIVE');
-      expect(out.join('\n')).toContain('5 requests judged — 4 passed, 1 failed; 0 not judged');
+      expect(out.join('\n')).toContain('4 passed, 1 failed, 0 skipped');
       expect(JSON.parse(printed)).toMatchObject({
         ok: false,
         build: { judged: 5, passed: 4, failed: 1, notJudged: 0 },
@@ -445,8 +457,9 @@ describe('a preview around its stack', () => {
 
     expect(exit).toBe(0);
     expect(out.join('\n')).toContain(
-      'what these routes answer was not seen, as each runs for every request: /cart, /api/a, /api/b, /api/c, /api/d and 2 more — `upwind inspect <path>` asks for one',
+      "We didn't verify the responses for /cart, /api/a, /api/b, /api/c, /api/d and 2 more.",
     );
+    expect(out.join('\n')).toContain('`upwind inspect <path>`');
     expect(JSON.parse(printed)).toMatchObject({
       ok: true,
       build: { judged: 8, passed: 8, failed: 0, notJudged: 0 },
@@ -460,6 +473,7 @@ describe('a preview around its stack', () => {
 
     await expect(runPreview(checking(dir))).resolves.toBe(1);
     expect(out).toContain('error: upwind: / was answered with 502');
+    expect(out).toContain('log:   deploy.checks   0 passed, 1 failed');
   });
 
   it('opens the backstage of its stack for a check, and none while it serves', async () => {
@@ -477,7 +491,11 @@ describe('a preview around its stack', () => {
       },
     );
 
-    expect(out).toContain('log:   Local Workers runtime (workerd). Rebuild to see changes.');
+    expect(out).toContain(
+      'log: upwind: serving dpl_previewed at http://localhost:3000/ (Ctrl-C to stop)',
+    );
+    expect(out).toContain('log:   Open that URL to try your build on local Workers (workerd).');
+    expect(out).toContain('log:   Made changes? Rebuild and restart the preview to see them.');
     expect(local.started.map((options) => options.backstage)).toStrictEqual([true, undefined]);
   });
 

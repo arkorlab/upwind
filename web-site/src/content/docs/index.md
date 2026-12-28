@@ -11,7 +11,7 @@ Upwind is the open-source Next.js adapter. It takes what your own `next build` w
 ::button[Create a new app]{href="/docs/get-started/quick-start"}
 :::
 
-Your pages should look the same as under `next dev`. [Check that Upwind is running](/docs/develop/dev-server#how-to-tell-upwind-is-running) at the `/__upwind` URL printed at startup.
+Already know `next dev`? That's the dev server `upwind dev` starts. Upwind adds local storage and a [status page at `/__upwind`](/docs/develop/dev-server#how-to-tell-upwind-is-running). [See what each command changes](/docs/get-started/what-is-upwind#what-changes-day-to-day).
 
 ## Why Upwind
 
@@ -33,7 +33,7 @@ That is Cloudflare's Workers Paid, for your whole account and with no charge for
 :::
 
 :::card{title="Checked before it is live" href="/docs/deploy/preview"}
-`upwind preview --check` asks the whole build on your machine. `upwind deploy` switches over once the new deployment answers, and `upwind rollback` goes back.
+`upwind preview --check` tests the build on your machine. When updating a live app, `upwind deploy` checks the new version before switching traffic.
 :::
 
 :::card{title="Storage with nothing to configure" href="/docs/storage/overview"}

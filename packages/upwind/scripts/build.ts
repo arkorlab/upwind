@@ -42,6 +42,7 @@ async function main(): Promise<void> {
   const build = await rolldown({
     input: {
       cli: path.join(ROOT, 'src/cli.ts'),
+      'root-hints-entry': path.join(ROOT, 'src/build/root-hints-entry.ts'),
       'resources-entry': path.join(ROOT, 'src/resources/entry.ts'),
       'websocket-dev': path.join(ROOT, 'src/websocket-dev.ts'),
     },

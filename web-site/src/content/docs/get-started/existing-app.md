@@ -144,7 +144,7 @@ From a new empty directory outside this project, so that npm does not read the p
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
 3. Ask me before running it again, from the same empty directory, with `--apply` in place of `--dry-run`. Do not answer its question yourself. Ask me too whether I trust this project: the install and the checks after it use its `.npmrc` and run its code.
-4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
+4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed in order and report each result. Only preview if this build succeeded and printed `wrote .arkor/bundle.json`. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
 5. Report the build and `upwind preview --check` results separately, including untested routes. Show me how to check the dev server at `/__upwind` and give me the command to open the build on local Workers for this app.
 6. Do not change application code to make a check pass unless I ask.
 :::
@@ -264,7 +264,7 @@ From a new empty directory outside this project, so that npm does not read the p
 
    ::pm{type="run" script="build"}
 
-   Alongside the usual `.next/`, the build writes `.arkor/`. If it fails, see [If the build fails](#if-the-build-fails).
+   Check that the build succeeded and printed `wrote .arkor/bundle.json` in this run. A Node.js build can leave a previous Workers bundle in `.arkor/`. If you didn't get a new Workers bundle, stop here and [check the build](#if-the-build-fails).
 
 7. Try the Workers build locally
 
@@ -279,18 +279,18 @@ From a new empty directory outside this project, so that npm does not read the p
 
 ### The dev server
 
-Seeing familiar HTML and `/_next/static/…` URLs is expected. With `adapterPath` set, even `next dev` can log that it loaded the adapter. To check [Upwind's dev server](/docs/develop/dev-server#how-to-tell-upwind-is-running), stop any preview with Ctrl-C, run the `dev` script and use the port it prints in place of `3000` below.
+The HTML and `/_next/static/…` URLs should look familiar. With `adapterPath` set, even `next dev` can log that it loaded the adapter. To check [Upwind's dev server](/docs/develop/dev-server#how-to-tell-upwind-is-running), stop any preview with Ctrl-C and run the `dev` script. Replace `http://127.0.0.1:3000` in both examples with the full `Local` URL it prints, including the hostname and port.
 
-`/__upwind/health` answers `200` once Next.js is ready, and `503` while it starts — which makes it the thing to wait on in a script or a CI job:
+For a quick look, run the command below. It checks once and shows `503` during startup or `200` when Next.js is ready. In CI, [wait for readiness with a timeout](/docs/develop/dev-server#wait-for-the-server-from-a-script).
 
 ```sh
-curl -i http://localhost:3000/__upwind/health
+curl -i http://127.0.0.1:3000/__upwind/health
 ```
 
 `/__upwind` describes the run. Look at `adapter`: it is the path of the adapter `upwind dev` resolved from your project, and `null` when none was found.
 
 ```console
-$ curl -s localhost:3000/__upwind
+$ curl -s http://127.0.0.1:3000/__upwind
 {
   "upwind": "0.10.0",
   "next": "16.5.3",

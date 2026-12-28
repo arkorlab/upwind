@@ -1,3 +1,4 @@
+import { storageNotice } from '../explain.ts';
 import {
   type AccountView,
   type OwnerMark,
@@ -288,7 +289,8 @@ export async function runDestroy(
 ): Promise<number> {
   if (!options.yes) {
     console.error(
-      "upwind: destroy deletes the project's site, every deployment of it, every file they serve and every run of its workflows, finished or not; run it with --yes",
+      'upwind: Nothing was deleted. This would remove the live site, all deployments, their files and every workflow run.\n' +
+        `        ${storageNotice(options.includeStorage)}\n        To confirm, run it with --yes.`,
     );
     return 1;
   }

@@ -124,13 +124,17 @@ function printNextSteps(options: {
   }
   console.log(`  ${dev}`);
   console.log('');
-  console.log('Next.js serves the app. Open /__upwind on the same port for Upwind’s status.');
+  console.log(
+    'That starts your usual Next.js dev server. Open /__upwind on the same port to check Upwind.',
+  );
   console.log('');
-  console.log('To try the app on Workers locally, stop the dev server and run:');
+  console.log(
+    'Want to try it on Workers? Stop dev with Ctrl-C and run these locally. No login needed.',
+  );
   console.log(`  ${runCommand(manager, 'build')}`);
   console.log(`  ${runCommand(manager, 'preview')}`);
   console.log(
-    `For an automated check instead, run \`${runCommand(manager, 'preview', '--check')}\` after the build.`,
+    `For a quick check without a browser, run \`${runCommand(manager, 'preview', '--check')}\` after the build.`,
   );
 }
 
@@ -156,6 +160,7 @@ async function installProject(
   workspace: string | undefined,
 ): Promise<void> {
   console.log('');
+  console.log(`Installing dependencies with ${manager}. The first install can take a minute.`);
   note({ stage: 'installing' });
   const installStartedAt = Date.now();
   try {
@@ -222,7 +227,12 @@ export async function create(request: CreateRequest): Promise<void> {
   }
   const manager = request.packageManager ?? detectPackageManager();
   note({ package_manager_used: manager, stage: 'writing' });
-  console.log(`Creating ${name} in ${target}`);
+  console.log(`Let's set up a Next.js app with Upwind in ${target}.`);
+  if (request.git) {
+    console.log(
+      "If you're outside a Git repo, we'll start one here and try to make the first commit.",
+    );
+  }
   await copyTemplate(target);
   await retellReadme(target, manager);
   await writeManifest(target, name);

@@ -19,6 +19,7 @@ import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
 import { shippedCacheHost, shippedWorkflowWorld } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
+import { explain } from '../explain.ts';
 import { localChecks } from '../local-checks.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
 import { finishJson, jsonOutput, setJson, toJson } from '../output.ts';
@@ -146,12 +147,28 @@ function storageEnv(projectDir: string): Record<string, string> {
   };
 }
 
-/** Bun takes the storage preload on the command line instead of through NODE_OPTIONS. */
-function bunPreload(adapterEnv: Readonly<Record<string, string>>): string[] {
-  if (process.versions['bun'] === undefined || adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] !== '1') {
-    return [];
+function buildPreloads(
+  adapterEnv: Readonly<Record<string, string>>,
+  skipRootHelp: boolean,
+): string[] {
+  const preload: string[] = [];
+  // Bun takes its storage preload on the command line instead of through NODE_OPTIONS.
+  if (process.versions['bun'] !== undefined && adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] === '1') {
+    preload.push('--preload', fileURLToPath(localResourcesEntry()));
   }
-  return ['--preload', fileURLToPath(localResourcesEntry())];
+  if (!skipRootHelp && !jsonOutput()) {
+    // Run only in the build we launch. NODE_OPTIONS would also preload this in unrelated tools.
+    const hints = new URL(
+      import.meta.url.endsWith('.ts') ? './root-hints-entry.ts' : './root-hints-entry.js',
+      import.meta.url,
+    );
+    if (process.versions['bun'] === undefined) {
+      preload.push('--import', hints.href);
+    } else {
+      preload.push('--preload', fileURLToPath(hints));
+    }
+  }
+  return preload;
 }
 
 /**
@@ -187,6 +204,17 @@ export interface BuildRun {
  * `upwind build`: the build, and then this process ends as the build did.
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
+  const target = options.target ?? process.env['UPWIND_BUILD_TARGET'];
+  if (target === 'node') {
+    explain(
+      "We'll run `next build` and package a Node.js server in .arkor/node/. Nothing gets deployed.",
+    );
+  } else if (!isVercelsOwnBuild()) {
+    explain(
+      "We'll run `next build` and package your app in .arkor/. Nothing gets deployed.",
+      'The first build can take a bit.',
+    );
+  }
   const startedAt = Date.now();
   const { exitCode, report, killed, workersBundle } = await watchedBuild(options, {});
   if (options.report === true) {
@@ -195,7 +223,7 @@ export async function runBuild(options: BuildOptions): Promise<never> {
   if (exitCode === 0) {
     if (workersBundle === true && !jsonOutput()) {
       console.log(
-        `upwind: preview this build on Workers locally with \`${localChecks(options.projectDir).preview}\``,
+        `upwind: Your Workers build is ready. Try it locally with \`${localChecks(options.projectDir).preview}\``,
       );
     }
     // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
@@ -384,7 +412,7 @@ async function runNextBuild(
     // no more — a `next.config` that names an adapter of its own is read later, by Next.js, and this
     // process cannot know what it will find there.
     console.log(
-      'upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.',
+      "upwind: VERCEL is set, so we'll run your usual `next build`. Upwind won't add storage or an adapter. Next.js still uses any adapter you set in `next.config`.",
     );
   }
   const adapter = vercel ? undefined : resolveAdapterPath(options.projectDir);
@@ -423,7 +451,7 @@ async function runNextBuild(
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
-  const preload = bunPreload(adapterEnv);
+  const preload = buildPreloads(adapterEnv, vercel || options.webpack === true);
   note({
     // What was asked for, and `default` where nothing was: the adapter's own configuration can
     // still choose a target inside the build. What it produced is `build_output`.

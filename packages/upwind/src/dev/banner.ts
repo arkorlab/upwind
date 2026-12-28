@@ -6,6 +6,7 @@ import { UPWIND_INTERNAL_PREFIX } from '@stayingupwind/core/paas';
 
 import { isVercelsOwnBuild } from '../build/vercel.ts';
 import { localChecks } from '../local-checks.ts';
+import type { DevTarget } from './next-startup.ts';
 import { type DevSession, readyInMs } from './session.ts';
 
 /**
@@ -20,17 +21,22 @@ import { type DevSession, readyInMs } from './session.ts';
  * vulnerabilities in it.
  */
 
-export function printListening(session: DevSession): void {
+export function printListening(session: DevSession, remoteAi = false): void {
   const version = session.upwindVersion === undefined ? '' : ` ${session.upwindVersion}`;
   console.log('');
   console.log(`  upwind${version} dev`);
+  console.log('  Starting the same Next.js server you get with `next dev`.');
+  console.log('  Upwind adds local storage in .upwind/. Nothing gets deployed.');
+  if (remoteAi) {
+    console.log('  With --remote-ai, Workers AI requests use your Cloudflare account.');
+  }
+  console.log('');
   console.log(`  - Local:     ${session.address ?? ''}`);
   console.log(`  - Status:    ${session.address ?? ''}${UPWIND_INTERNAL_PREFIX}`);
-  console.log('  - Server:    Next.js serves pages and /_next in development');
   console.log('');
 }
 
-export function printReady(session: DevSession): void {
+export function printReady(session: DevSession, target: DevTarget): void {
   const elapsed = readyInMs(session);
   const took = elapsed === undefined ? '' : ` in ${elapsed}ms`;
   const next = session.nextVersion === undefined ? 'Next.js' : `Next.js ${session.nextVersion}`;
@@ -38,6 +44,7 @@ export function printReady(session: DevSession): void {
   printSecurityNotice(session.nextVersion);
   // A Node.js or Vercel build could leave preview serving an old Workers bundle.
   if (
+    target === 'cloudflare' &&
     session.adapterPath !== undefined &&
     process.env['UPWIND_BUILD_TARGET'] !== 'node' &&
     !isVercelsOwnBuild()
@@ -46,11 +53,11 @@ export function printReady(session: DevSession): void {
     // Returning to dev after a build is a good time to show how to open that build.
     // Preview itself checks the bundle and warns if the sources have changed since.
     if (existsSync(path.join(session.projectDir, '.arkor/bundle.json'))) {
-      console.log(
-        `  Preview the last Workers build locally: ${preview} (rebuild to include edits)`,
-      );
+      console.log('  Want to try the last Workers build locally? Stop dev with Ctrl-C and run');
+      console.log(`    ${preview}`);
     } else {
-      console.log(`  Test on Workers locally: ${build} && ${check}`);
+      console.log('  Want to test on Workers locally? Stop dev with Ctrl-C and run');
+      console.log(`    ${build} && ${check}`);
     }
   }
 }

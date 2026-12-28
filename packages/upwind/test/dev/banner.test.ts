@@ -34,24 +34,45 @@ describe('the dev banner', () => {
     printListening(run);
 
     expect(log).toHaveBeenCalledWith('  - Status:    http://127.0.0.1:3001/__upwind');
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('Next.js serves pages and /_next'));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('same Next.js server you get with `next dev`'),
+    );
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('local storage in .upwind/'));
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('--remote-ai'));
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('preview'));
 
     run.readyTick = run.startedTick + 100;
-    printReady(run);
+    printReady(run, 'cloudflare');
 
     expect(log).toHaveBeenCalledWith('  ✓ Next.js ready in 100ms');
+    expect(log).toHaveBeenCalledWith('    pnpm upwind build && pnpm upwind preview --check');
+  });
+
+  it('calls out requests that can use a real Cloudflare account', () => {
+    const log = vi.spyOn(console, 'log').mockReturnValue();
+    printListening(session(), true);
+
     expect(log).toHaveBeenCalledWith(
-      '  Test on Workers locally: pnpm upwind build && pnpm upwind preview --check',
+      expect.stringContaining('Workers AI requests use your Cloudflare account'),
     );
   });
 
   it('does not suggest a build that needs a missing adapter', () => {
     const log = vi.spyOn(console, 'log').mockReturnValue();
-    printReady(session());
+    printReady(session(), 'cloudflare');
 
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('upwind build'));
   });
+
+  it.each(['node', undefined] as const)(
+    'leaves Workers advice out for a %s adapter target',
+    (target) => {
+      const log = vi.spyOn(console, 'log').mockReturnValue();
+      printReady({ ...session(), adapterPath: '/app/adapter' }, target);
+
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('upwind preview'));
+    },
+  );
 
   it('offers to open a previous Workers build without claiming it includes recent edits', () => {
     const projectDir = mkdtempSync(path.join(tmpdir(), 'upwind-banner-'));
@@ -62,11 +83,9 @@ describe('the dev banner', () => {
       vi.stubEnv('npm_config_user_agent', 'bun/1.4.4');
       mkdirSync(path.join(projectDir, '.arkor'));
       writeFileSync(path.join(projectDir, '.arkor/bundle.json'), '{}');
-      printReady({ ...session(), projectDir, adapterPath: '/app/adapter' });
+      printReady({ ...session(), projectDir, adapterPath: '/app/adapter' }, 'cloudflare');
 
-      expect(log).toHaveBeenCalledWith(
-        `  Preview the last Workers build locally: ${localChecks(projectDir).preview} (rebuild to include edits)`,
-      );
+      expect(log).toHaveBeenCalledWith(`    ${localChecks(projectDir).preview}`);
       expect(log).not.toHaveBeenCalledWith(expect.stringContaining('--check'));
     } finally {
       rmSync(projectDir, { recursive: true, force: true });
@@ -82,7 +101,7 @@ describe('the dev banner', () => {
     run.adapterPath = '/app/adapter';
     vi.stubEnv('NEXT_ADAPTER_PATH', undefined);
     vi.stubEnv(key, value);
-    printReady(run);
+    printReady(run, 'cloudflare');
 
     expect(log).not.toHaveBeenCalledWith(expect.stringContaining('upwind preview'));
   });

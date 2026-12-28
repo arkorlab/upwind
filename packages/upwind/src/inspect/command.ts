@@ -159,9 +159,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
       });
     },
   };
-  progress.phase(
-    'starting the stack: the edge, the runtime cache and the Functions, under workerd',
-  );
+  progress.phase('Starting Workers locally. This can take a minute.');
   let stack: ServedStack;
   try {
     stack = await (io.start ?? startStack)(stackOptions);
@@ -169,7 +167,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     progress.stop();
     recordStage('stack-unstarted');
     throw new Error(
-      `the build could not be served here: ${error instanceof Error ? error.message : String(error)}`,
+      `Couldn't start your build locally. ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
@@ -178,18 +176,18 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     if (url.origin !== new URL(stack.url).origin) {
       // `refusalOfPath` keeps every other host out; this says so where a URL parser disagrees.
       throw new Error(
-        '`upwind inspect` asks the build served here, and that path names another host',
+        'That path points to a different host. Try a local path like `upwind inspect /blog`.',
       );
     }
     const answers: (InspectedAnswer | string)[] = [];
     for (const request of REQUESTS) {
-      progress.phase(`asking ${options.path} — ${request[0]}`);
+      progress.phase(`Testing ${options.path} — ${request[0]}`);
       answers.push(await ask(url, request));
     }
     progress.stop();
     console.log(
       printable(
-        `upwind: ${options.path} of ${stack.deploymentId}, as this machine serves the build — nothing deployed was asked`,
+        `upwind: Here's how your local build ${stack.deploymentId} handled ${options.path}`,
       ),
     );
     // What the answers say is the app's, and printed with its control characters escaped: a header
@@ -200,7 +198,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
       );
     }
     console.log(
-      "  x-nextjs-cache is Next.js's own cache, behind the edge: a HIT there does not say the edge served the answer from storage. What no header says is unknown.",
+      '  A HIT in x-nextjs-cache means Next.js used its cache. See “Upwind edge” for how Upwind served the request.',
     );
     const matchedRoute = matchedRouteOf(stack, url, answers);
     setJson({

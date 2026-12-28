@@ -83,8 +83,9 @@ const COST: readonly string[] = [
 ];
 const PAID_PLAN: readonly string[] = ['workers paid', 'paid plan', '有料プラン'];
 
-// A comparison between the two dev commands is answered by the server guide.
-const DEV_COMMAND = /\b(?:upwind|next) dev\b/u;
+// "Compare vinext with next dev" still wants the comparison with other adapters.
+const DEV_COMMAND = /^(?!.*(?:vinext|ヴィネクスト)).*\b(?:upwind|next) dev\b/u;
+const NEXT_AND_UPWIND = /^(?!.*(?:vinext|ヴィネクスト))(?=.*\bnext\b)(?=.*\bupwind\b)/u;
 const COMPARISON = ['compare', 'comparison', 'versus', '比較', '違い'];
 
 /**
@@ -190,8 +191,7 @@ const INTENTS: readonly {
   },
   {
     // Pasted warnings include a local path, so a literal search cannot find the example.
-    phrases: ['turbopack.root'],
-    about: /warning|next\.js ignored|to use this directory|警告/u,
+    phrases: ['turbopack.root', 'next.js inferred your workspace root', 'multiple lockfiles'],
     slug: 'resources/troubleshooting',
     id: 'the-turbopackroot-warning',
   },
@@ -214,8 +214,15 @@ const INTENTS: readonly {
     id: 'how-to-tell-upwind-is-running',
   },
   {
-    phrases: ['vinext', 'ヴィネクスト', ...COMPARISON],
+    phrases: [...COMPARISON, 'difference', 'vs'],
+    about: NEXT_AND_UPWIND,
     unless: DEV_COMMAND,
+    slug: 'get-started/what-is-upwind',
+    id: 'what-changes-day-to-day',
+  },
+  {
+    phrases: ['vinext', 'ヴィネクスト', ...COMPARISON],
+    unless: new RegExp(`${DEV_COMMAND.source}|${NEXT_AND_UPWIND.source}`, 'u'),
     slug: 'resources/comparison',
   },
   {

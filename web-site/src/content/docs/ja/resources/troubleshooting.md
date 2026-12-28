@@ -144,16 +144,29 @@ Vercel では、`package.json` でバージョンを指定します。Vercel は
 
 ### `turbopack.root` の警告が出る
 
+`turbopack.root` は、Turbopack がアプリやインポート先のファイルを探す範囲を決める設定です。通常は Next.js が自動で決めるので、設定する必要はありません。警告が出たら、まず 1 行目を見てください。
+
+**Next.js が親ディレクトリーを候補から外した場合**
+
 ```text nocopy
 Warning: Next.js ignored … because …
  To use this directory, set `turbopack.root` in your Next.js config.
 ```
 
-**原因。** Next.js が親ディレクトリーでロックファイルやワークスペースの設定を見つけました。そこをルートにすると Git リポジトリーの範囲を超えるか、ホームディレクトリーを含むため、候補から外したという警告です。続けて表示されることがある `Applying modifyConfig from upwind` は、Next.js がアダプターを読み込んだことを示す通常のログです。
+Next.js が親ディレクトリーでロックファイルやワークスペースの設定を見つけました。そこをルートにすると、Git リポジトリーの範囲を超えるか、ホームディレクトリーを含んでしまいます。表示された場所がアプリと無関係なら、そのまま開発を続けられます。設定の変更もロックファイルの削除も不要です。
 
-**対処法。** まず 1 行目のパスを確認します。アプリと無関係なら、設定の変更もロックファイルの削除も不要です。
+**Next.js が複数のロックファイルを見つけた場合**
 
-共有パッケージを読み込めない場合は、アプリとそのパッケージを含む最も近い共通の親ディレクトリーを絶対パスで [`turbopack.root`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory) に指定します。ホームディレクトリー全体を指定すると監視対象が広がります。`next.config` の既存の `turbopack` 設定は残し、`outputFileTracingRoot` も指定している場合は両者を同じパスにそろえてください。再起動後に共有パッケージを使うページを開いて確認します。
+```text nocopy
+Warning: Next.js inferred your workspace root, but it may not be correct.
+ We detected multiple lockfiles and selected the directory of … as the root directory.
+```
+
+2 行目で、どのディレクトリーが選ばれたか確認します。想定どおりのワークスペースで、必要なファイルを読み込めるなら、そのままで大丈夫です。プロジェクトごとに必要なロックファイルは残してください。
+
+**ルートを変えるには**、アプリと共有パッケージを含む最も近い共通の親ディレクトリーを、`next.config` の [`turbopack.root`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory) に絶対パスで指定します。たとえば `/work/shop/apps/web` から `/work/shop/packages/ui` を読み込むなら、`/work/shop` です。ホームディレクトリー全体を監視対象にするのは避けてください。既存の `turbopack` 設定は残し、`outputFileTracingRoot` も指定している場合は両者を同じパスにそろえます。再起動後に共有パッケージを使うページを開いて確認します。
+
+`Applying modifyConfig from upwind` は、Next.js が [Upwind のアダプターを読み込んだ](/docs/develop/dev-server#how-to-tell-upwind-is-running)という通常のログです。ルートの警告とは別に表示されます。
 
 ### Next.js がインストールされていない
 

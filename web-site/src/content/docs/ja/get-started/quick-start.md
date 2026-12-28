@@ -3,7 +3,7 @@ title: クイックスタート
 description: Upwind を設定済みの Next.js アプリを作成し、起動とビルドまでを約 2 分で試します。続けて、自分の Cloudflare アカウントにデプロイします。
 ---
 
-このガイドでは Upwind を設定済みの Next.js 16 アプリを新しく作り、手元で実行とビルドを行って、Cloudflare にデプロイします。すでにアプリがある場合は、[既存のアプリに Upwind を追加する](/docs/get-started/existing-app)をご覧ください。
+Next.js 16 アプリを新しく作って、手元の Workers ランタイムで試してみましょう。ここで終えても、続けて Cloudflare に公開してもかまいません。既存のアプリがある場合は[まずコピーで試せます](/docs/get-started/existing-app#try-it-on-a-copy-first)。
 
 ## 始める前に
 
@@ -16,7 +16,7 @@ Upwind を設定した Next.js アプリを新しく作成し、動作を確認�
 
 1. `pnpm create upwind my-app` を実行してください（別のパッケージマネージャーを使っている環境では `npm create upwind@latest my-app`、`yarn create upwind my-app`、`bun create upwind my-app` のいずれか）。Node.js は 24.10 以降が必要です。条件を満たさない場合は作業を止めて知らせてください。
 2. 作成したアプリのディレクトリーで `dev` スクリプトをバックグラウンドで実行してください。起動時に表示されたアドレスの `/__upwind/health` が 200 を返すまで最長 120 秒待ち、`/__upwind` の `projectDir` がこのアプリを指し、`/` が 200 を返すことを確認してください。最後に自分で起動したサーバーを停止してください。
-3. `build` スクリプトを実行し、`.arkor/bundle.json` が生成されたら、プロジェクトにインストールされた `upwind preview --check` を実行してください。サインインやデプロイはしないでください。
+3. `build` スクリプトを実行し、今回のビルドが成功して `.arkor/bundle.json` を書き出したことを確認してから、プロジェクトにインストールされた `upwind preview --check` を実行してください。サインインやデプロイはしないでください。
 4. インストールされた `next`、`upwind`、`@stayingupwind/adapter` のバージョン、Next.js 開発サーバーでの確認結果、手元の Workers での検証結果、警告と未確認の項目を報告してください。ブラウザーでプレビューするコマンドも教えてください。
 :::
 
@@ -47,7 +47,7 @@ Upwind を設定した Next.js アプリを新しく作成し、動作を確認�
      ✓ Next.js 16.5.3 ready in 1188ms
    ```
 
-   `dev` スクリプトは `upwind dev` を実行します。`Applying modifyConfig from upwind` は、Next.js がアダプターの設定処理を呼び出したという通常のログです。[`turbopack.root` の警告](/docs/resources/troubleshooting#the-turbopackroot-warning)が出た場合は、警告の 1 行目でディレクトリーを確認してください。
+   `dev` スクリプトが実行する `upwind dev` で、いつもの `next dev` と同じ開発サーバーが起動します。`Applying modifyConfig from upwind` は Next.js が Upwind の設定を読み込んだという通常のログです。プロジェクトによっては [`turbopack.root` の警告](/docs/resources/troubleshooting#the-turbopackroot-warning)も出ます。これは Next.js がファイルを探す範囲についての警告です。
 
 3. アプリを開く
 
@@ -55,7 +55,7 @@ Upwind を設定した Next.js アプリを新しく作成し、動作を確認�
 
 4. Upwind が動いているか確かめる
 
-   起動時に表示された [`/__upwind`](http://127.0.0.1:3000/__upwind)（アンダースコアは 2 つ）の URL を開きます。Upwind が直接返す JSON で、`"ready": true` と `adapter` のパスを確認します。ポートが `3000` と違う場合は、以下の例でも表示されたポートに置き換えてください。
+   起動時に表示された [`/__upwind`](http://127.0.0.1:3000/__upwind)（アンダースコアは 2 つ）の URL を開きます。Upwind が直接返す JSON で、`"ready": true` と `adapter` のパスを確認します。以下の例ではホスト名とポートを含む `Local` の URL 全体を使います。これは 1 回だけの確認です。CI では[待ち時間の上限を決めて起動を待ちます](/docs/develop/dev-server#wait-for-the-server-from-a-script)。
 
    ```sh
    curl -i http://127.0.0.1:3000/__upwind/health
@@ -66,7 +66,7 @@ Upwind を設定した Next.js アプリを新しく作成し、動作を確認�
 
 ## デプロイ用バンドルのビルド
 
-Ctrl-C で開発サーバーを停止してからビルドします。
+Ctrl-C で開発サーバーを停止します。次のコマンドは手元で Workers 向けにビルドするだけなので、アプリはまだ公開されません。
 
 ::pm{type="run" script="build"}
 
@@ -96,7 +96,7 @@ Ctrl-C で開発サーバーを停止してからビルドします。
 
 ## 公開前に手元で試す
 
-[`upwind preview`](/docs/deploy/preview) は、ビルドした `.arkor/` を手元の Workers ランタイムで配信します。Cloudflare アカウントは不要です。
+今回のビルドが成功し、`wrote .arkor/bundle.json` と表示されたか確認します。[`upwind preview`](/docs/deploy/preview) は、ビルドした `.arkor/` を手元の Workers ランタイムで配信します。Cloudflare アカウントは不要です。
 
 ::pm{type="run" script="preview"}
 
@@ -106,11 +106,17 @@ Ctrl-C で開発サーバーを停止してからビルドします。
 
 ## Cloudflare にデプロイする
 
-公開する場合は、Cloudflare アカウントにログインしてデプロイします。
+試すだけなら、ここで終わりです。公開すると、Cloudflare アカウントにリソースが作成されます。公開には [Workers Paid、R2、`workers.dev` サブドメイン](/docs/deploy/cloudflare#before-you-begin)が必要です。
+
+ログインしたら、まずデプロイの計画を確認します。`--dry-run` では手元でビルドし、アカウント情報を読み取ることはありますが、アカウントには変更を加えません。
 
 ```sh
 npx wrangler login
 ```
+
+::pm{type="exec" cmd="upwind deploy --dry-run"}
+
+計画に問題がなければ、次のコマンドで公開します。初回はエッジ Worker のアップロードが完了した時点で、チェックが終わる前からアプリにアクセスできます。
 
 ::pm{type="exec" cmd="upwind deploy"}
 

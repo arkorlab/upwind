@@ -7,6 +7,7 @@ import { note } from '@stayingupwind/telemetry';
 import { FAILED_SINCE, failedSince } from '../build/failed.ts';
 import { assertWorkerCliBundle, BUNDLE_PATH } from '../deploy/preflight.ts';
 import { recordStage } from '../diagnostics.ts';
+import { localChecks } from '../local-checks.ts';
 import { setJson } from '../output.ts';
 import { staleness } from './staleness.ts';
 
@@ -56,7 +57,7 @@ export async function buildToServe(
     note({ stage: 'no-build' });
     recordStage('no-build');
     console.error(
-      `upwind: ${BUNDLE_PATH} is not in ${projectDir}; build the project first, with \`upwind build\``,
+      `upwind: Couldn't read ${BUNDLE_PATH} in ${projectDir}. Run \`${localChecks(projectDir).build}\` to create a Workers build, then try again.`,
     );
     return undefined;
   }
