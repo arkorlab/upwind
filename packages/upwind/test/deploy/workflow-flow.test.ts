@@ -18,6 +18,7 @@ import {
   type LiveAccount,
   liveAccount,
   ownWorker,
+  pointerOf,
   scriptOn,
   servedBy,
   sorted,
@@ -241,6 +242,44 @@ describe("a project's workflows on an account", () => {
 
     expect(dispatchedTo(account())).toStrictEqual({ [deploymentId]: workflowOf(deploymentId) });
     await expect(projectObject().liveDeployment()).resolves.toBe(deploymentId);
+  });
+
+  it('starts on latest during the first workflow rollout, without making a failed check live', async () => {
+    const dir = await deployableProject(PROJECT, { checks: ['/start'] });
+    const previous = await deployed(dir, { workflows: false });
+    const failed = buildIn(dir, { workflows: true }).deploymentId;
+    const targets: string[] = [];
+    const live: (string | undefined)[] = [];
+    account().site = async (_, version) => {
+      const { deploymentId } = pointerOf(version);
+      vi.stubEnv('NEXT_DEPLOYMENT_ID', deploymentId);
+      const target = await account().world.resolveLatestDeploymentId?.();
+      if (target === undefined) throw new Error('missing workflow target');
+      targets.push(target);
+      live.push(await projectObject().liveDeployment());
+      if (deploymentId === failed) return new Response('another check failed', { status: 500 });
+      await start(account(), target);
+      return new Response('started');
+    };
+
+    await expect(deploy(dir)).resolves.toBe(1);
+    expect(targets).toStrictEqual([failed]);
+    expect(servedBy(account(), NAMES.edge)).toBe(previous);
+    await expect(projectObject().liveDeployment()).resolves.toBeUndefined();
+
+    vi.stubEnv('NEXT_DEPLOYMENT_ID', previous);
+
+    await expect(account().world.resolveLatestDeploymentId?.()).rejects.toMatchObject({
+      status: 404,
+    });
+
+    held.errors.length = 0;
+    const next = await deployed(dir);
+
+    expect(targets).toStrictEqual([failed, next]);
+    expect(live).toStrictEqual([undefined, undefined]);
+    await expect(deliveries(1)).resolves.toStrictEqual([workflowOf(next)]);
+    await expect(projectObject().liveDeployment()).resolves.toBe(next);
   });
 
   it("hands a run's messages to the workflow Function of its own deployment, across deploys", async () => {

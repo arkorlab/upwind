@@ -241,8 +241,8 @@ export interface DeploymentStanding {
 /** The project's object (`project/project-object.ts`): its deployments, and the list of its runs. */
 export interface ProjectCalls {
   listRuns(query: RunListQuery): Promise<WorldOutcome<RunListPage>>;
-  /** The deployment visitors are served by, where one was made live. */
-  liveDeployment(): Promise<string | undefined>;
+  /** The live deployment. Before the first, a registered caller can check only its own code. */
+  liveDeployment(callerDeploymentId?: string): Promise<string | undefined>;
   /** Let runs start on a deployment, once its workflow Function is there to take them. */
   register(deploymentId: string): Promise<void>;
   makeLive(deploymentId: string): Promise<void>;

@@ -243,8 +243,15 @@ export class WorkflowProject extends DurableObject<WorkflowEnv> implements Proje
     return Promise.resolve();
   }
 
-  liveDeployment(): Promise<string | undefined> {
-    return Promise.resolve(this.#live());
+  liveDeployment(callerDeploymentId?: string): Promise<string | undefined> {
+    const live = this.#live();
+    if (live !== undefined || callerDeploymentId === undefined) return Promise.resolve(live);
+    // An existing site adding workflows has no live World deployment during its first checks.
+    // Resolve `latest` for the calling Function alone. Registering a candidate must never make it
+    // the target of another deployment's runs, even if its checks fail and it stays registered.
+    return Promise.resolve(
+      this.#stateOf(callerDeploymentId) === ACTIVE ? callerDeploymentId : undefined,
+    );
   }
 
   holds(deploymentId: string): Promise<boolean> {

@@ -86,7 +86,9 @@ export interface LiveAccount {
   /** The workflow Functions deliveries were made to, by their Workers' names, in order. */
   readonly delivered: string[];
   /** What the site answers besides the edge's readiness; a 200 wherever it answers nothing. */
-  site?: ((request: Request, version: FakeVersion) => Response | undefined) | undefined;
+  site?:
+    | ((request: Request, version: FakeVersion) => Promise<Response> | Response | undefined)
+    | undefined;
   /** What a run reaches the account with, and a clock that moves only as the run waits. */
   readonly io: {
     readonly fetch: typeof fetch;
@@ -184,7 +186,7 @@ async function forwardToAgent(
 }
 
 /** The pointer a version of the edge was uploaded with, read loosely. */
-function pointerOf(version: FakeVersion): { manifestId?: string; deploymentId?: string } {
+export function pointerOf(version: FakeVersion): { manifestId?: string; deploymentId?: string } {
   const text = bindingText(version, 'POINTER');
   const pointer: unknown = text === undefined ? undefined : JSON.parse(text);
   if (typeof pointer !== 'object' || pointer === null) {

@@ -236,7 +236,8 @@ export function createWorldOver(connect: () => WorkflowNamespaces): World {
     getRuntimeDeadline: () => Promise.resolve(deliveryDeadline()),
     getDeploymentId: () => Promise.resolve(deploymentId()),
     resolveLatestDeploymentId: async () => {
-      const live = await calls.project((project) => project.liveDeployment());
+      const caller = process.env['NEXT_DEPLOYMENT_ID'];
+      const live = await calls.project((project) => project.liveDeployment(caller));
       if (live === undefined) {
         throw refused('No deployment of this project is live yet', NOT_FOUND);
       }

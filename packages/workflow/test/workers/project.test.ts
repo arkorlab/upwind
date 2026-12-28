@@ -307,6 +307,28 @@ describe('a deployment that is taken down', () => {
     await expect(retire(deployment)).resolves.toMatchObject({ retired: false, unfinishedRuns: 1 });
   });
 
+  it('resolves latest only for an active caller before the first deployment is live', async () => {
+    const first = await deployed();
+    const next = await deployed();
+
+    await expect(world.resolveLatestDeploymentId?.()).resolves.toBe(next.id);
+    await expect(projectObject().liveDeployment()).resolves.toBeUndefined();
+
+    callFrom(first.id);
+
+    await expect(world.resolveLatestDeploymentId?.()).resolves.toBe(first.id);
+
+    const runId = await createRun(first);
+
+    await expect(retire(first)).resolves.toMatchObject({ retired: false });
+    await expect(world.resolveLatestDeploymentId?.()).rejects.toMatchObject({ status: 404 });
+
+    await complete(runId);
+    await projectObject().makeLive(next.id);
+
+    await expect(world.resolveLatestDeploymentId?.()).resolves.toBe(next.id);
+  });
+
   it('is not the one visitors are served by', async () => {
     const deployment = await deployed();
     await projectObject().makeLive(deployment.id);
