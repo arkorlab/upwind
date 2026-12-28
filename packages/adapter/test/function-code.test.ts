@@ -126,6 +126,24 @@ describe('the code of a Function', () => {
     await rm(projectDir, { recursive: true, force: true });
   });
 
+  it('reuses collected bodies across layouts, storing new ones only once', async () => {
+    const collected = body('a', KIB);
+    const fresh = body('b', KIB);
+    await blobStore.put(collected.bytes, 'text/html');
+    const put = vi.spyOn(blobStore, 'put');
+    const bundled: BundledCode = new Map();
+    await buildFunction(await functionOf({ bundled, blobs: [collected, fresh] }));
+    const again = await buildFunction(await functionOf({ bundled, blobs: [fresh] }));
+
+    expect(put.mock.calls.filter(([bytes]) => bytes === collected.bytes)).toHaveLength(0);
+    expect(put.mock.calls.filter(([bytes]) => bytes === fresh.bytes)).toHaveLength(1);
+    expect(again.spec.modules.map(({ blob }) => blob)).toContainEqual({
+      sha256: fresh.sha256,
+      byteLength: KIB,
+      contentType: 'application/octet-stream',
+    });
+  });
+
   it('is bundled once for a Function built again with other data', async () => {
     const bundled: BundledCode = new Map();
     const other = {
