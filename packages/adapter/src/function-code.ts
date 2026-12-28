@@ -343,11 +343,8 @@ function reportsIn(
       forgetIn(sinks.embedded, file);
     },
     isWhole(file) {
-      return (
-        !analysed.has(file) &&
-        !byFile.inspected.has(file) &&
-        idsOf(file, 'read').every((field) => inTheKey.has(field))
-      );
+      if (analysed.has(file) || byFile.inspected.has(file)) return false;
+      return idsOf(file, 'read').every((field) => inTheKey.has(field));
     },
     of(file) {
       const patches = sinks.patches.filter((applied) => applied.file === file);
