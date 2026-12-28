@@ -8,7 +8,7 @@ import { createCacheHost } from '../function-cache-host.ts';
 
 /**
  * What a deployment's Worker keeps of the values it writes to the data cache
- * (`upwind/packages/cache/src/function/data-copies.ts`): its data center's Cache API holds a copy
+ * (`packages/cache/src/function/data-copies.ts`): its data center's Cache API holds a copy
  * of each, read where KV — the read gateway — answers with none. KV keeps an answer that there is
  * none for half a minute in the data center it was read in, and a value written meanwhile is
  * otherwise read by no other isolate there until that answer goes.

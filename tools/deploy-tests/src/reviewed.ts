@@ -135,15 +135,30 @@ const PARAMS_NEVER_SHOWN = inOrder(
   'searchparams-reuse-loading.test.ts:287:',
 );
 
-/** `stream-cancel`'s cases, and the routes each is run on. */
+/** `stream-cancel`'s cases. */
 const STREAM_CANCEL = 'streaming responses cancel inner stream after disconnect';
-const STREAM_ROUTES = [
-  'middleware',
-  'edge app route handler',
-  'node app route handler',
-  'edge pages api',
-  'node pages api',
+/** Those that leave a stream stalled: the chunks each expects of it, and the line it asks at. */
+const STALLED_STREAMS = [
+  { title: 'cancels stalled stream', chunks: '1', line: '67' },
+  { title: 'cancels stream that never sent data', chunks: '0', line: '76' },
 ] as const;
+/** The routes each is run on, those of the edge runtime first. */
+const EDGE_STREAM_ROUTES = new Set(['edge app route handler', 'edge pages api', 'middleware']);
+const STREAM_ROUTES = [...EDGE_STREAM_ROUTES, 'node app route handler', 'node pages api'];
+/**
+ * How a request that waits for the stream of an abandoned one fails its case: it waits until the case
+ * times out, or workerd refuses what it waits for and the route answers 500, on an edge route alone.
+ */
+const STREAM_WAITED_FOR = inOrder(
+  'Exceeded timeout of 2500 ms for a test.',
+  'stream-cancel.test.ts:',
+);
+function streamRefused(chunks: string, line: string): Symptom {
+  return inOrder(
+    `Expected: "${chunks}"\nReceived: "Internal Server Error`,
+    `stream-cancel.test.ts:${line}:`,
+  );
+}
 
 /** Where Vercel registers instrumentation for these cases: in the route handler's own Function. */
 const REGISTERED_IN_THE_ROUTE_HANDLER = [
@@ -502,20 +517,21 @@ const AT_16_4_3: readonly Group[] = [
     },
   },
   // A stalled stream on each route, read only where the same route's progressing stream passed.
-  ...STREAM_ROUTES.map((route): Group => {
-    return {
-      reading: 'environment',
-      record: 'a-disconnect-on-cloudflare',
-      targets: ['cloudflare'],
-      symptom: inOrder('Exceeded timeout of 2500 ms for a test.', 'stream-cancel.test.ts:'),
-      beside: [`${STREAM_CANCEL} ${route} cancels stream making progress`],
-      cases: {
-        'test/e2e/cancel-request/stream-cancel.test.ts': [
-          `${STREAM_CANCEL} ${route} cancels stalled stream`,
-          `${STREAM_CANCEL} ${route} cancels stream that never sent data`,
-        ],
-      },
-    };
+  ...STREAM_ROUTES.flatMap((route) => {
+    return STALLED_STREAMS.map(({ title, chunks, line }): Group => {
+      return {
+        reading: 'environment',
+        record: 'a-disconnect-on-cloudflare',
+        targets: ['cloudflare'],
+        symptom: EDGE_STREAM_ROUTES.has(route)
+          ? anyOf(STREAM_WAITED_FOR, streamRefused(chunks, line))
+          : STREAM_WAITED_FOR,
+        beside: [`${STREAM_CANCEL} ${route} cancels stream making progress`],
+        cases: {
+          'test/e2e/cancel-request/stream-cancel.test.ts': [`${STREAM_CANCEL} ${route} ${title}`],
+        },
+      };
+    });
   }),
 ];
 
