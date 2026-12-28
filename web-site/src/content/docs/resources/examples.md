@@ -83,7 +83,7 @@ The excerpt leaves out the other dependencies. What it shows:
 | Two prerendered languages             | `src/app/[locale]/`, with `generateStaticParams`; a whole-document 404 from `experimental.globalNotFound`                                                          |
 | Markdown compiled at build time       | `scripts/docs/`: a Turbopack loader turns each page under `src/content/docs/` into a module, highlighted by Shiki, so no parser or highlighter ships to a Function |
 | Route Handlers that serve text        | `src/app/docs/[...path]/route.ts` (each page's `.md`), `src/app/llms.txt/`, `src/app/llms-full.txt/`, `src/app/docs/search-index.json/`                            |
-| An Open Graph image                   | `src/app/[locale]/opengraph-image.tsx`                                                                                                                             |
+| Open Graph images                     | `src/app/[locale]/opengraph-image.tsx` for the site, and `src/app/[locale]/community/opengraph-image.tsx` for one page, whose pictures the build fetches           |
 
 To run it, from the checkout:
 

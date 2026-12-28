@@ -42,6 +42,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/get-started/from-opennext.md'),
     ja: async () => import('@/content/docs/ja/get-started/from-opennext.md'),
   },
+  'get-started/from-vinext': {
+    en: async () => import('@/content/docs/get-started/from-vinext.md'),
+    ja: async () => import('@/content/docs/ja/get-started/from-vinext.md'),
+  },
   'get-started/agents': {
     en: async () => import('@/content/docs/get-started/agents.md'),
     ja: async () => import('@/content/docs/ja/get-started/agents.md'),
@@ -85,6 +89,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'develop/runtimes': {
     en: async () => import('@/content/docs/develop/runtimes.md'),
     ja: async () => import('@/content/docs/ja/develop/runtimes.md'),
+  },
+  'develop/npm-packages': {
+    en: async () => import('@/content/docs/develop/npm-packages.md'),
+    ja: async () => import('@/content/docs/ja/develop/npm-packages.md'),
   },
   'develop/websockets': {
     en: async () => import('@/content/docs/develop/websockets.md'),

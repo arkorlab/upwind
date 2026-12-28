@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import type { Plugin, PluginContext, PluginContextResolveOptions, ResolvedId } from 'rolldown';
 
-import { type BuildCache, buildCache, COMPILED_FILES } from './build-cache.ts';
+import { type BuildCache, buildCache, COMPILED_FILES, type Recalled } from './build-cache.ts';
 
 /**
  * A bundle an earlier build made, handed to this one where it would come out the same.
@@ -96,6 +96,7 @@ export class KeptBundle {
   readonly #distDir: string;
   readonly #cache: BuildCache;
   readonly #question: string;
+  #write: Recalled<Kept>['keep'];
   /** What the bundle being made is made of. */
   readonly #files = new Map<string, string>();
   readonly #requests = new Map<string, Request>();
@@ -170,7 +171,9 @@ export class KeptBundle {
   }
 
   async #lookUp(context: PluginContext): Promise<void> {
-    const { answer } = this.#cache.recall<Kept>(QUESTION, [this.#question]);
+    const { answer, keep } = this.#cache.recall<Kept>(QUESTION, [this.#question]);
+    // Reading the entry again to replace it would parse an outdated bundle a second time.
+    this.#write = keep;
     if (answer === undefined || !this.#areTheSame(answer.files)) return;
     const { requests } = answer;
     const answers = await Promise.all(
@@ -248,6 +251,6 @@ export class KeptBundle {
     if (!isWhole || !this.#isWhole) return;
     const files = Object.fromEntries(this.#files);
     const requests = [...this.#requests.values()];
-    this.#cache.recall<Kept>(QUESTION, [this.#question]).keep?.({ code, files, requests });
+    this.#write?.({ code, files, requests });
   }
 }

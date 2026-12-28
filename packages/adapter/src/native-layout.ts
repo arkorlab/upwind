@@ -18,10 +18,10 @@ import {
 } from './app-functions.ts';
 import type { RouteCode } from './collect.ts';
 import { AuditError } from './dependencies.ts';
+import type { SplitBudget } from './function-options.ts';
 import { INSTRUMENTATION_NATIVE_OWNER } from './native-addon-entries.ts';
 import type { NativeLoad } from './native-loads.ts';
 import { buildNodeFunction, type NodeFunctionFiles } from './node-function.ts';
-import type { PlanBudget } from './plan.ts';
 import { everyFunction, placedEntrypoints } from './split.ts';
 
 /** Preserve the existing module and Pages Router units, including shared middleware/error hooks. */
@@ -80,7 +80,7 @@ export async function nativeFunctionLayout<
   context: FunctionsContext,
   manifest: M,
   options: {
-    readonly budget: PlanBudget | undefined;
+    readonly budget: SplitBudget | undefined;
     readonly loads: readonly NativeLoad[];
     readonly weighOnly: boolean;
   },
@@ -150,7 +150,7 @@ export async function nativeFunctionLayout<
         .map((route) => route.id),
     );
     built.push({
-      name: worker.name,
+      ...worker,
       built: await buildAppFunction(
         context,
         json,

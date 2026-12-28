@@ -5,7 +5,17 @@ import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import { isBlobModule } from './blobs.ts';
 import type { DynamicLoad } from './dynamic-loads.ts';
-import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
+import {
+  type AuditMode,
+  findingsIn,
+  isAllowedTargetExternal,
+  isRefused,
+  mergedWarnings,
+  MISSING_BUILTINS,
+  NAMED_OUTPUT,
+  warningsOf,
+} from './function-findings.ts';
+import { lineInFile } from './load-visits.ts';
 import type { AppliedPatch, RecordedPatch } from './patches/index.ts';
 
 /**
@@ -56,11 +66,21 @@ export interface BundleDependencies {
   /** Specifiers left for the Function's own resolver: Node built-ins. */
   readonly externals: readonly string[];
   /**
-   * Specifiers no module was found for, in a bundle of packages the runtime imports lazily
-   * (`linked-externals.ts`): an import that fails in the Function as it would under Node.js, when it
-   * runs. Recorded, not refused.
+   * Specifiers no module was found for: a package's optional companion that is not installed. One that
+   * is asked for as it runs fails in the Function as it does under Node.js. Recorded, not refused, but
+   * where Next.js itself asks, or `atStart`.
    */
   readonly unresolved?: readonly string[];
+  /**
+   * Of the two above, the ones the bundle imports as it starts and no Function has: it would not start.
+   * Absent where there are none.
+   */
+  readonly atStart?: readonly string[];
+  /**
+   * The files that ask for each of `unresolved`, and of the built-ins not known to work
+   * (`ALLOWED_BUILTINS`).
+   */
+  readonly importedBy?: Readonly<Record<string, readonly string[]>>;
   /** Specifiers resolved to an empty module. */
   readonly stubs: readonly string[];
   /** The rewrites applied, and to which files. */
@@ -74,8 +94,8 @@ export interface BundleDependencies {
    * The uses of the loader the bundler could not follow — a `require` or `import()` of anything
    * but one module's name, a method of the loader called or kept (`resolve`, `call`, `bind`),
    * the loader kept for a call the record cannot see, a module object's own loader
-   * (`module.require`): each one fails at run time. Named by file, the line in the module as
-   * Rolldown rendered it, and the call or the statement.
+   * (`module.require`): each one fails at run time. Named by file, the line (`lineInFile`), and the
+   * call or the statement.
    */
   readonly dynamicRequires: readonly string[];
   /**
@@ -87,10 +107,10 @@ export interface BundleDependencies {
    */
   readonly guardedRequires?: readonly string[];
   /**
-   * The patterns of `FORBIDDEN_IN_APP` a module's code matches (`forbiddenInChunks`), which refuse the
-   * Function; absent where there are none.
+   * The patterns of `FORBIDDEN_IN_APP` a module's code matches, each with the files it matches in
+   * (`forbiddenInChunks`); absent where there are none.
    */
-  readonly forbidden?: readonly string[];
+  readonly forbidden?: Readonly<Record<string, readonly string[]>>;
   /**
    * The `.wasm` this bundle imported as WebAssembly, each with the global the Function publishes it
    * under. Only what the bundler resolved itself; what Turbopack's own loader asks for is in
@@ -119,6 +139,24 @@ export interface FunctionDependencies<
    * Function carries as modules of their own (`linked-externals.ts`), when the chunks import any.
    */
   readonly linked?: BundleDependencies;
+  /** What fails in the Function if a request gets to it; absent where nothing is known to. */
+  readonly warnings?: readonly DependencyWarning[];
+}
+
+/**
+ * Something Workers cannot run in a Function that runs without it: part of a package, as a rule, that
+ * the application may have no use for. The build goes on, and says so (`build-warnings.ts`).
+ */
+export interface DependencyWarning {
+  /** The package it is in; absent for the application's own code. */
+  readonly package?: string;
+  readonly what: string;
+  /** The uses of it, each beginning with its file. */
+  readonly at?: readonly string[];
+  /** The entries whose code has it, by id: said of a native addon. */
+  readonly entries?: readonly string[];
+  /** What does the same on Workers, where something is known to. */
+  readonly instead?: string;
 }
 
 export interface FunctionSize {
@@ -144,8 +182,12 @@ export interface BundleTrace {
   readonly inputs: readonly DependencyInput[];
   /** Specifiers the bundler left for the Function's own resolver. */
   readonly externals: readonly string[];
-  /** Specifiers the bundler found nothing for, where that is not a failure (`unresolved`). */
+  /** Specifiers the bundler found nothing for. */
   readonly unresolved?: readonly string[];
+  /** What the bundle imports as it starts, as Rolldown lists it. */
+  readonly atStart?: readonly string[];
+  /** The modules that ask for each of `externals` and `unresolved`. */
+  readonly importers?: Importers;
   readonly patches: readonly AppliedPatch[];
   readonly stubs: readonly string[];
   /** `.wasm` the bundler resolved to the Function's own module, as `<file> -> <global>`. */
@@ -153,8 +195,21 @@ export interface BundleTrace {
   readonly compiledWasmModules?: readonly CompiledWasmModule[];
   /** `require` and `import()` calls the bundler could not follow, where each module makes them. */
   readonly dynamicLoads: readonly DynamicLoad[];
-  /** The patterns a Worker's Function may not match, matched by the code of a module bundled. */
-  readonly forbidden: readonly string[];
+  /** The patterns a Worker's Function may not match, with the modules whose code matches each. */
+  readonly forbidden: ReadonlyMap<string, readonly string[]>;
+}
+
+/** Who asks for a module the bundler left to the Function: the files, by the name each asks by. */
+export type Importers = Map<string, Set<string>>;
+
+export function noteImporter(
+  importers: Importers,
+  specifier: string,
+  importer: string | undefined,
+): void {
+  const known = importers.get(specifier) ?? new Set();
+  importers.set(specifier, known);
+  if (importer !== undefined) known.add(importer);
 }
 
 /** The same as a record reads it: of a patch, what it did, and not the text it left. */
@@ -165,27 +220,33 @@ export interface RecordedTrace extends Omit<BundleTrace, 'patches'> {
 const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
 
 /**
- * The package a `node_modules` path belongs to: the innermost `node_modules/<name>`, which in pnpm's
- * store (`node_modules/.pnpm/<name>@<version>/node_modules/<name>/…`) is the package's own as well.
+ * Where the package a file belongs to is installed: the innermost `node_modules/<name>` on its path,
+ * which in pnpm's store (`node_modules/.pnpm/<name>@<version>/node_modules/<name>/…`) is the package's
+ * own as well. Nothing is split or joined for it: a trace may name 70,000 files (`swept-traces.ts`).
  */
-export function packageOf(file: string): string | undefined {
+export function packageRootOf(file: string): string | undefined {
   const at = file.lastIndexOf(NODE_MODULES);
   if (at === -1) {
     return undefined;
   }
-  const inside = file.slice(at + NODE_MODULES.length).split(path.sep);
-  const [head, second] = inside;
-  if (head === undefined) {
-    return undefined;
-  }
-  return second !== undefined && head.startsWith('@') ? `${head}/${second}` : head;
+  const name = at + NODE_MODULES.length;
+  const first = file.indexOf(path.sep, name);
+  const end = first !== -1 && file.charAt(name) === '@' ? file.indexOf(path.sep, first + 1) : first;
+  return end === -1 ? file : file.slice(0, end);
+}
+
+/** The package a `node_modules` path belongs to, by its name (`packageRootOf`). */
+export function packageOf(file: string): string | undefined {
+  return packageRootOf(file)
+    ?.slice(file.lastIndexOf(NODE_MODULES) + NODE_MODULES.length)
+    .replace(path.sep, '/');
 }
 
 /**
  * A file as the record names it: from the project for its own, from the package for a
  * dependency's; a module that is not a file (a stub) by its id.
  */
-function displayPath(projectDir: string, file: string): string {
+export function displayPath(projectDir: string, file: string): string {
   if (!path.isAbsolute(file)) {
     // A bundler's own module is marked with a leading NUL, the convention for a virtual one.
     return file.replace(/^\0/u, '');
@@ -193,6 +254,15 @@ function displayPath(projectDir: string, file: string): string {
   const at = file.lastIndexOf(NODE_MODULES);
   const inside = at === -1 ? undefined : file.slice(at + NODE_MODULES.length);
   return (inside ?? path.relative(projectDir, file)).split(path.sep).join('/');
+}
+
+/**
+ * Where a project's build output is, as the record names a file of it (`displayPath`): `.next`, and
+ * otherwise wherever its `distDir` put it — `build` for `distDir: 'build'`, `../.next` for a package
+ * that writes it beside itself, as a monorepo's tools do (`upward-distdir`).
+ */
+export function outputNameOf(projectDir: string, distDir: string): string {
+  return displayPath(projectDir, distDir);
 }
 
 /** The Function as it will be uploaded: the modules it carries, and what they weigh together. */
@@ -238,9 +308,11 @@ export const MAX_FUNCTION_BYTES = RAW_LIMIT_MIB * MIB;
 const MIB_DIGITS = 1;
 /** Enough to show where the room went without printing the whole record. */
 const HEAVIEST = 5;
-const LARGE_APPS_DOC = 'https://upwind.surf/docs/develop/large-apps';
+/** The last line of every error about a size. */
+export const HOW_TO_FIT =
+  'How to make a Function smaller, and when its routes can be split: https://upwind.surf/docs/develop/large-apps';
 
-function mib(bytes: number): string {
+export function mib(bytes: number): string {
   return `${(bytes / MIB).toFixed(MIB_DIGITS)} MiB`;
 }
 
@@ -336,6 +408,21 @@ export function bundleDependencies(
   const guarded = trace.dynamicLoads
     .filter((load) => load.guarded)
     .map((load) => describeLoad(projectDir, load));
+  const displayed = (files: Iterable<string>): string[] =>
+    [...files].map((file) => displayPath(projectDir, file)).toSorted((a, b) => a.localeCompare(b));
+  const unresolved = new Set(trace.unresolved);
+  const atStart = (trace.atStart ?? []).filter((specifier) => {
+    return isBuiltin(specifier)
+      ? MISSING_BUILTINS.has(specifier.replace(/^node:/u, ''))
+      : !specifier.startsWith('cloudflare:');
+  });
+  const asked = [...(trace.importers ?? [])]
+    .filter(
+      ([specifier]) =>
+        unresolved.has(specifier) || !isAllowedTargetExternal(specifier, 'worker', true),
+    )
+    .map(([specifier, files]) => [specifier, displayed(files)] as const)
+    .toSorted(([a], [b]) => a.localeCompare(b));
   return {
     buildOutput: buildOutput.toSorted((a, b) => a.file.localeCompare(b.file)),
     packages: Object.fromEntries(
@@ -346,6 +433,8 @@ export function bundleDependencies(
     ...(trace.unresolved !== undefined && {
       unresolved: [...new Set(trace.unresolved)].toSorted((a, b) => a.localeCompare(b)),
     }),
+    ...(atStart.length > 0 && { atStart }),
+    ...(asked.length > 0 && { importedBy: Object.fromEntries(asked) }),
     stubs: [...new Set(trace.stubs)].toSorted((a, b) => a.localeCompare(b)),
     // By file, and of one file as they were applied: the bundler loads files in an order of its own,
     // which no two builds share.
@@ -361,7 +450,11 @@ export function bundleDependencies(
       .toSorted((a, b) => a.file.localeCompare(b.file)),
     dynamicRequires: trace.dynamicLoads.map((load) => describeLoad(projectDir, load)),
     ...(guarded.length > 0 && { guardedRequires: guarded }),
-    ...(trace.forbidden.length > 0 && { forbidden: trace.forbidden }),
+    ...(trace.forbidden.size > 0 && {
+      forbidden: Object.fromEntries(
+        [...trace.forbidden].map(([pattern, files]) => [pattern, displayed(files)]),
+      ),
+    }),
     wasmModules: [...new Set(trace.wasmModules)]
       .map((entry) => {
         const [file, global = ''] = entry.split(' -> ', 2);
@@ -378,246 +471,11 @@ export function bundleDependencies(
 
 /** A load as the record names it: the file that makes it, the line, and the call. */
 function describeLoad(projectDir: string, load: DynamicLoad): string {
-  return `${displayPath(projectDir, load.file)}:${load.line}: ${load.text}`;
+  return `${displayPath(projectDir, load.file)}:${lineInFile(load)}: ${load.text}`;
 }
 
 function moduleRecord(module: FunctionModule): { name: string; type: string; bytes: number } {
   return { name: module.name, type: module.type, bytes: module.blob.byteLength };
-}
-
-/**
- * The Node built-ins a Function may import, with or without the `node:` prefix: what the bundled
- * Next.js — and what an application bundles beside it, an error reporter say — reaches for today. Under `nodejs_compat` every built-in
- * import resolves — the ones workerd does not implement are stubs that throw when used — so
- * this is not what starts the Function but what is known to be reached only where it works, by
- * the runtime tests. A new one is a question — does workerd implement it, and is it called? —
- * asked here, at build time, rather than by a request that fails.
- */
-const ALLOWED_BUILTINS: ReadonlySet<string> = new Set([
-  'assert',
-  // workerd provides these four natively (`src/node/` in workerd); the Workflow SDK's runtime
-  // imports each of them, and the match is exact, so each subpath needs a line of its own.
-  'assert/strict',
-  'async_hooks',
-  'buffer',
-  // Imported by Sentry's Node SDK and never called from a Function: a stub in workerd.
-  'child_process',
-  // Imported by `rate-limiter-flexible` and `prom-client`, for the limiter and the registry an
-  // application shares between the processes of a cluster: a stub in workerd.
-  'cluster',
-  'console',
-  // workerd implements it with the real values — `O_RDONLY`, `SIGTERM` and the rest — rather than a
-  // stub. Required by `graceful-fs`, so by `fs-extra` and everything built on it.
-  'constants',
-  'crypto',
-  // Imported by OpenTelemetry's Node.js SDK, for an exporter a Function does not send through: a
-  // stub in workerd.
-  'dgram',
-  'diagnostics_channel',
-  // workerd provides it natively. Imported by OpenTelemetry's Node.js SDK.
-  'dns',
-  // workerd provides it natively, but for the choice of servers. Imported by `redis`.
-  'dns/promises',
-  // Imported by `asap`, so by `formidable` and `superagent`, for a process that has entered a
-  // domain, which a Function never does; and by version 2 of `aws-sdk`: a stub in workerd.
-  'domain',
-  'events',
-  'fs',
-  'fs/promises',
-  'http',
-  // Imported by OpenTelemetry's Node.js SDK, for its gRPC exporter: a stub in workerd.
-  'http2',
-  'https',
-  'inspector',
-  'module',
-  'net',
-  'os',
-  'path',
-  // workerd provides both natively; the match is exact, so each subpath needs a line of its own.
-  'path/posix',
-  'path/win32',
-  'perf_hooks',
-  // workerd implements it in full, encoding and decoding both. Deprecated in Node.js and still
-  // imported by `tough-cookie`, so by `request` and the HTTP clients that kept its cookie jar.
-  'punycode',
-  'querystring',
-  // Imported by Sentry's context-lines integration, never called from a Function: a stub in workerd.
-  'readline',
-  // Imported by better-auth's Kysely adapter for the SQLite it can drive; not the one here.
-  'sqlite',
-  'stream',
-  // workerd provides it natively.
-  'stream/consumers',
-  'stream/promises',
-  'stream/web',
-  'string_decoder',
-  'timers',
-  'timers/promises',
-  'tls',
-  'tty',
-  'url',
-  'util',
-  'util/types',
-  // workerd answers the heap statistics `prom-client` reads, and nothing it serializes.
-  'v8',
-  'worker_threads',
-  'zlib',
-]);
-
-function isAllowedExternal(specifier: string, native = false): boolean {
-  if (native) return isBuiltin(specifier);
-  return (
-    [
-      'cloudflare:email',
-      'cloudflare:node',
-      'cloudflare:sockets',
-      'cloudflare:workers',
-      'cloudflare:workflows',
-    ].includes(specifier) ||
-    (isBuiltin(specifier) && ALLOWED_BUILTINS.has(specifier.replace(/^node:/u, '')))
-  );
-}
-
-/**
- * The built-ins the linked ES modules (`linked-externals.ts`) may import beyond `ALLOWED_BUILTINS`.
- * `process` is not in that list because the app bundle never leaves it external: `stubPlugin`
- * answers every `import` and `require` of it with the global (`PROCESS_SOURCE` in
- * `loader-hooks.ts`). The linked modules are bundled without that plugin, so there it stays
- * external — an `import` as it was written, and a bundled CommonJS module's `require` as a call of
- * the one Rolldown makes with `createRequire(import.meta.url)` — and workerd answers both with the
- * global under the Function's compatibility date and flags, as `linked-process-audit.test.ts` loads
- * each to show.
- */
-const LINKED_ESM_BUILTINS: ReadonlySet<string> = new Set(['process']);
-
-type AuditMode = 'worker' | 'node-placement' | 'node';
-
-function isAllowedTargetExternal(
-  specifier: string,
-  mode: AuditMode,
-  allowLinkedEsmBuiltins = false,
-): boolean {
-  if (mode === 'node-placement')
-    return isAllowedExternal(specifier, true) || isAllowedExternal(specifier);
-  return (
-    isAllowedExternal(specifier, mode === 'node') ||
-    (allowLinkedEsmBuiltins &&
-      isBuiltin(specifier) &&
-      LINKED_ESM_BUILTINS.has(specifier.replace(/^node:/u, '')))
-  );
-}
-
-/**
- * The uses of the loader Next.js's own code makes that the bundler could not follow, known — as
- * the built-ins above are — to be reached only where they work: the Turbopack runtime's
- * `externalImport(id)`, an `import()` of an external of the build, which here is a Node
- * built-in; the server runtime's `import(e)` of a module it is handed; the Turbopack runtime's
- * `externalRequire.resolve`, a `require.resolve` for a module that asks the runtime to; the
- * loader the same runtime keeps on its module context (`contextPrototype.t`, `typeof require
- * === "function" ? require : ...`), for a module compiled to ask the runtime for it; and the
- * resolver the require hook keeps for the aliases it installs (`isRequireHookResolver`). They stay
- * in the record, for a Next.js that moves them to show in a diff; a use of the loader anywhere
- * else fails the build.
- *
- * The edge bundle's chunks carry a Turbopack runtime of their own, with the same three: an
- * `import()` of an external of the build, the `require.resolve` it offers a module that asks for
- * one, and the loader it keeps on its module context for a module compiled to ask the runtime for
- * it. None is reached: the edge build inlines every dependency, having no external to leave.
- *
- * That runtime is inlined — minified, unless the application turns Turbopack's minifier off
- * (`experimental.turbopackMinify: false`, which `middleware-basic` does), when it reads as the
- * Node.js runtime's does — into the chunk Turbopack builds from Next.js's edge-wrapper
- * template, which is the entry chunk of every edge entrypoint and carries no application code —
- * the wrapper's own body is a load by module id. The exception is tied to that chunk by name, so
- * a dynamic `import()` an application makes, which lands in a chunk of its own, is refused as it
- * is anywhere else. A Turbopack that names the chunk otherwise fails the build here, which is
- * where the question belongs.
- *
- * What identifies the chunk is the template it was built from, and only that. The hashes on either
- * side of the template's name are Turbopack's, and their alphabet is not one to enumerate: it was
- * taken for letters, digits, `-` and `_` until a build produced `11s91~v`, which failed an audit
- * over a character nothing here has any business having an opinion about. So the hashes are
- * whatever is not a path separator, and the name is read for the one part of it that means
- * something.
- */
-const ALLOWED_DYNAMIC_LOADS: readonly RegExp[] = [
-  // The Workflow SDK's loader for a World named by `WORKFLOW_TARGET_WORLD` (`createWorld` in
-  // `@workflow/core`'s `runtime/world.ts`), which turns a path into a `file://` URL to import. It is
-  // reached only when no World was registered, and a deployment that carries the SDK has its host's
-  // registered before any route runs (`workflowWorldModule`); in a Function it could only fail, as
-  // there is no file to import. Turbopack puts the SDK in whichever chunk it likes.
-  /^\.next\/server\/chunks\/[^:]+:\d+: import\(function\([\w$]+\) \{\s*if \([\w$]+\.startsWith\("file:\/\/"\)\) return [\w$]+;/u,
-  /^\.next\/server\/chunks\/(?:ssr\/)?\[turbopack\]_runtime\.js:\d+: (?:import\(|require\.resolve\(|contextPrototype\.t = typeof require )/u,
-  /^\.next\/server\/edge\/chunks\/(?:ssr\/)?[^/]+_next_dist_esm_build_templates_edge-wrapper_[^/]+\.js:\d+: (?:import\(|require\.resolve\(|\w+\.t = "function" == typeof require \? require :|contextPrototype\.t = typeof require === "function" \? require :)/u,
-  /^next\/dist\/compiled\/next-server\/[\w-]+\.runtime\.prod\.js:\d+: import\(/u,
-];
-
-/**
- * The statement the require hook keeps its resolver by (`next/dist/server/require-hook.js`), as the
- * record shows it: the binding under any name, which the bundle renames (`manglePackagesPlugin`),
- * and the value it keeps.
- */
-const REQUIRE_HOOK_RESOLVER =
-  /^next\/dist\/server\/require-hook\.js:\d+: (?:const|let) [\w$]+ = (?<value>.+)$/u;
-/** The value that statement keeps: the resolver of whichever loader the code is run by. */
-const RESOLVER_VALUE =
-  'process.env.NEXT_MINIMAL ? __non_webpack_require__.resolve : require.resolve;';
-
-/**
- * Whether a load is the resolver the require hook keeps for the aliases it installs: `let resolve =
- * process.env.NEXT_MINIMAL ? __non_webpack_require__.resolve : require.resolve;`, its binding under
- * whatever name the bundle gave it, and the value exactly that. The record shows the statement whole
- * (`DYNAMIC_LOAD_TEXT`, in `dynamic-loads.ts`): cut short, `require.resolve` could not be told from
- * the loader itself. The loader kept under any name — `const loader = require`, or `require` where
- * `require.resolve` was — is refused as any other use of it is, and so is a statement too long to
- * be shown whole.
- */
-function isRequireHookResolver(load: string): boolean {
-  return REQUIRE_HOOK_RESOLVER.exec(load)?.groups?.['value'] === RESOLVER_VALUE;
-}
-
-/** Where the patterns above find the build's output: `.next`, unless `distDir` says otherwise. */
-const NAMED_OUTPUT = '.next';
-
-/**
- * Where a project's build output is, as the record names a file of it (`displayPath`): `.next`, and
- * otherwise wherever its `distDir` put it — `build` for `distDir: 'build'`, `../.next` for a package
- * that writes it beside itself, as a monorepo's tools do (`upward-distdir`).
- */
-export function outputNameOf(projectDir: string, distDir: string): string {
-  return displayPath(projectDir, distDir);
-}
-
-/**
- * Whether a load is one of those above, read with the build's output named `.next/` as they name it.
- * Read as it is, every build whose output is anywhere else failed the audit on the Turbopack
- * runtime's own loads.
- */
-function isAllowedDynamicLoad(load: string, output: string): boolean {
-  const named =
-    output !== NAMED_OUTPUT && load.startsWith(`${output}/`)
-      ? `${NAMED_OUTPUT}${load.slice(output.length)}`
-      : load;
-  return (
-    ALLOWED_DYNAMIC_LOADS.some((pattern) => pattern.test(named)) || isRequireHookResolver(named)
-  );
-}
-
-/**
- * Whether the code of `bundle`, whose source matches `pattern`, is what matches it: a module's, or the
- * require of a module left to the Function's own resolver, which the bundler may write outside every
- * module. What is left is text — a page that says `runInNewContext`, in prose or in an example.
- */
-function isForbiddenCode(pattern: RegExp, bundle: BundleDependencies): boolean {
-  return (
-    bundle.forbidden?.includes(String(pattern)) === true ||
-    bundle.externals.some((specifier) => pattern.test(`require("${specifier}")`))
-  );
-}
-
-/** Whether a bundle's source still matches; one too long to be read is taken at its record's word. */
-function survives(pattern: RegExp, source: string | undefined): boolean {
-  return source === undefined || pattern.test(source);
 }
 
 export class AuditError extends Error {
@@ -659,11 +517,15 @@ export function auditTracedFiles(
  * build throws here, before that file is written, so in exactly the case where the breakdown is
  * wanted there would be none to read. Beside them are the many that are small each and heavy
  * together, and the heaviest of what the code was bundled from, since all the code of an application
- * is one module, whose name says nothing of what makes it large.
+ * is one module, whose name says nothing of what makes it large. Where the routes were planned into
+ * Functions, `holds` says which are in this one and why they were not divided further.
  */
 export function auditFunctionSize(
   kind: string,
-  upload: FunctionUpload & { readonly contents?: CodeContents | undefined },
+  upload: FunctionUpload & {
+    readonly contents?: CodeContents | undefined;
+    readonly holds?: string | undefined;
+  },
   deferred = false,
 ): void {
   // A Function the caller is still weighing (`deferSizeAudit`) is held to the limit once it is final.
@@ -682,7 +544,8 @@ export function auditFunctionSize(
             `Its code is ${String(parts.length)} built files and packages, the largest of them ${heaviest(parts)}`,
           ]
         : []),
-      `How to make a Function smaller, and when its routes can be split: ${LARGE_APPS_DOC}`,
+      ...(upload.holds === undefined ? [] : [upload.holds]),
+      HOW_TO_FIT,
     ].join('\n'),
   );
 }
@@ -715,50 +578,8 @@ export function auditModuleNames(
 }
 
 /**
- * What would fail the Function in one of its bundles: the source as rendered, and its record. The
- * source is asked for only where the record has something to look for in it, which most have not: it
- * is as long as the application, and is not what the bundle is weighed or uploaded by.
- */
-function problemsIn(
-  source: () => string | undefined,
-  bundle: BundleDependencies,
-  output: string,
-  target: { readonly mode?: AuditMode; readonly linked?: boolean } = {},
-): string[] {
-  const { mode = 'worker', linked = false } = target;
-  const forbidden = mode === 'worker' ? FORBIDDEN_IN_APP : [];
-  const problems = forbidden
-    .filter(([pattern]) => isForbiddenCode(pattern, bundle) && survives(pattern, source()))
-    .map(([pattern, what]) => `${what} survived bundling (${String(pattern)})`);
-  for (const external of bundle.externals) {
-    if (!isAllowedTargetExternal(external, mode, linked)) {
-      problems.push(
-        `${external} is imported but not known to be provided by the deployment runtime`,
-      );
-    }
-  }
-  // Counted rather than looked up: two loads on one line of a minified module read the same, and
-  // one of them being guarded says nothing of the other.
-  const guarded = new Map<string, number>();
-  if (bundle.guardedRequires !== undefined) {
-    for (const load of bundle.guardedRequires) {
-      guarded.set(load, (guarded.get(load) ?? 0) + 1);
-    }
-  }
-  for (const dynamic of bundle.dynamicRequires) {
-    const left = guarded.get(dynamic) ?? 0;
-    if (mode !== 'node' && left > 0) {
-      guarded.set(dynamic, left - 1);
-    } else if (!isAllowedDynamicLoad(dynamic, output)) {
-      problems.push(`a load the bundler could not follow: ${dynamic}`);
-    }
-  }
-  return problems;
-}
-
-/**
  * The source of each bundle a Function has, `undefined` for one longer than a string can be
- * (`sourceOf`). Read as it is asked for, which most builds never do (`problemsIn`).
+ * (`sourceOf`). Read as it is asked for, which most builds never do (`findingsIn`).
  */
 export interface FunctionSources {
   readonly app: string | undefined;
@@ -766,14 +587,17 @@ export interface FunctionSources {
   readonly linked?: string | undefined;
 }
 
-/** Fail the build on what would fail the Function: each of its bundles is held to the same rules. */
+/**
+ * Fail the build on what would fail the Function: each of its bundles is held to the same rules. What
+ * comes back is what fails for a request that gets to it alone.
+ */
 export function auditFunction(
   kind: string,
   sources: FunctionSources,
   dependencies: FunctionDependencies<FunctionWeight>,
   output = NAMED_OUTPUT,
-): void {
-  auditTarget(kind, sources, dependencies, { output, mode: 'worker' });
+): DependencyWarning[] {
+  return auditTarget(kind, sources, dependencies, { output, mode: 'worker' });
 }
 
 /** Native proof permits real Node built-ins, never unrelated unresolved/dynamic loads. */
@@ -801,19 +625,23 @@ function auditTarget(
   sources: FunctionSources,
   dependencies: FunctionDependencies<FunctionWeight>,
   target: { output: string; mode: AuditMode },
-): void {
+): DependencyWarning[] {
   const { output, mode } = target;
-  const problems = problemsIn(() => sources.app, dependencies, output, { mode });
-  if (dependencies.edge !== undefined) {
-    problems.push(...problemsIn(() => sources.edge, dependencies.edge, output, { mode }));
-  }
-  if (dependencies.linked !== undefined) {
-    problems.push(
-      ...problemsIn(() => sources.linked, dependencies.linked, output, { mode, linked: true }),
-    );
-  }
+  const bundles = [
+    { source: () => sources.app, bundle: dependencies, linked: false },
+    { source: () => sources.edge, bundle: dependencies.edge, linked: false },
+    { source: () => sources.linked, bundle: dependencies.linked, linked: true },
+  ].flatMap(({ source, bundle, linked }) => {
+    return bundle === undefined
+      ? []
+      : [{ bundle, findings: findingsIn(source, bundle, { ...target, linked }) }];
+  });
+  const problems = bundles.flatMap(({ findings }) =>
+    findings.filter((finding) => isRefused(finding, mode, output)),
+  );
   if (problems.length > 0) {
-    const list = problems.map((problem) => `  - ${problem}`).join('\n');
+    const list = problems.map(({ problem }) => `  - ${problem}`).join('\n');
     throw new AuditError(`@stayingupwind/adapter: the ${kind} Function would not run:\n${list}`);
   }
+  return mergedWarnings(bundles.flatMap(({ findings, bundle }) => warningsOf(findings, bundle)));
 }

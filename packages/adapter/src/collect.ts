@@ -27,6 +27,7 @@ import {
   type RouteOutput,
 } from './go-route-output.ts';
 import { CarriedBodies, pageBodyOmission, type UnshippedPrerenderBodies } from './page-bodies.ts';
+import { isOgNodeBuild, ogWasmLeftOut } from './patches/vercel-og.ts';
 import { segmentPathOf, withBasePath } from './segments.ts';
 
 /**
@@ -156,9 +157,22 @@ export function tracedChunks(assets: Record<string, string>): string[] {
  * arrives as a `.wasm` among the traced `assets`, with nothing to say that it is anything but a
  * file. Which is exactly why it has to be looked for: dropped, the route builds and then fails on
  * its first request.
+ *
+ * With them, the modules beside `next/og` that a trace of its Node.js build left out
+ * (`ogWasmLeftOut`). As any other, they are carried only if something in the Function reads them.
  */
 export function tracedWasm(assets: Record<string, string>): string[] {
-  return [...new Set(Object.values(assets).filter((file) => file.endsWith('.wasm')))];
+  const traced = new Set<string>();
+  const ogNodeBuilds: string[] = [];
+  // One pass, and a file's name before any pattern: this is asked of every file of every route.
+  for (const file of Object.values(assets)) {
+    if (file.endsWith('.wasm')) {
+      traced.add(file);
+    } else if (isOgNodeBuild(file)) {
+      ogNodeBuilds.push(file);
+    }
+  }
+  return [...traced, ...ogWasmLeftOut(ogNodeBuilds, traced)];
 }
 
 /**

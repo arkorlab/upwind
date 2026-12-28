@@ -106,7 +106,7 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 診断の内容、行われる 4 つの変更、その戻し方を説明します。
 :::
 
-:::card{title="Upwind、OpenNext、vinext の比較" href="/docs/resources/comparison"}
+:::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
 同じテストと同じアプリで 3 つを実測した結果と、測定方法をまとめています。
 :::
 ::::

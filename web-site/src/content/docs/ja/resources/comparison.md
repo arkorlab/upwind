@@ -1,5 +1,5 @@
 ---
-title: Upwind、OpenNext、vinext の比較
+title: Upwind・OpenNext・vinext の比較
 description: Next.js を Cloudflare Workers で動かす 3 つの方法を、Next.js 自身のデプロイ用テスト、Cache Components の確認、ビルド時間の結果で比べます。Vercel から移ると何が良くなるかと、選び方も説明します。
 sidebar: OpenNext・vinext との比較
 ---
@@ -19,6 +19,12 @@ sidebar: OpenNext・vinext との比較
 - **vinext** は `next build` を実行しません。Next.js の API を Vite 上で再実装しています。
 
 Upwind は私たちが開発しています。ほかのプロジェクトについては、2026-12-26 時点の各プロジェクトのパッケージと公式ドキュメント（[出典](#sources)）に基づいています。
+
+## OpenNext と vinext のどちらを選ぶか
+
+この 2 つで比べると、OpenNext はアプリ自身の `next build` を使い続けられ、Next.js 15 にも対応しています。vinext は半分の時間でビルドでき、アップロードも小さくなりますが、`next build` を Vite 上の独自実装に置き換えます。Next.js 自身のテストでの失敗は 1,109 件と 1,147 件で、大きな差はありません。
+
+**Upwind なら、どちらかの長所を諦めずに済みます。** OpenNext と同じくアプリ自身の `next build` を使い、vinext より速くビルドでき、同じテストの失敗は 0 件です。Next.js 16.2 以降のアプリなら、まず Upwind を試してください。
 
 ## どれを選ぶか
 
@@ -113,7 +119,7 @@ Upwind ではこのスイートを毎晩実行し、見つかった問題を修�
 npx upwind@latest try
 ```
 
-現在 OpenNext を使っている場合は [OpenNext から移行する](/docs/get-started/from-opennext)をご覧ください。Vercel を使っている場合は、試している間も同じリポジトリーから [Vercel へのデプロイを続けられます](/docs/deploy/vercel)。
+現在ほかの 2 つを使っている場合は、[OpenNext から移行する](/docs/get-started/from-opennext)か [vinext から移行する](/docs/get-started/from-vinext)をご覧ください。Vercel を使っている場合は、試している間も同じリポジトリーから [Vercel へのデプロイを続けられます](/docs/deploy/vercel)。
 
 :::prompt{title="このアプリに合う方法を比べる" description="Next.js アプリのコーディングエージェントに貼り付けてください。アプリを調べ、一時的なコピーを Upwind で試し、何も変更せずに候補を 1 つ推薦します。"}
 この Next.js アプリを Cloudflare Workers で動かす方法として、Upwind、OpenNext（`@opennextjs/cloudflare`）、vinext のどれが最も合うかを教えてください。アプリのファイルの変更、アプリへのインストール、デプロイはしないでください。

@@ -1,5 +1,5 @@
 ---
-title: Upwind, OpenNext and vinext compared
+title: Upwind vs OpenNext vs vinext
 description: Three ways to run Next.js on Cloudflare Workers, with the results of Next.js's own deployment tests, Cache Components checks and build times for each, what you gain over Vercel, and how to choose.
 sidebar: Compared with OpenNext and vinext
 ---
@@ -19,6 +19,12 @@ The difference comes from what does the building:
 - **vinext** does not run `next build`. It reimplements the Next.js API on Vite.
 
 Upwind is ours. Facts about the other projects come from their own packages and documentation, [linked below](#sources), as they were on 2026-12-26.
+
+## OpenNext or vinext?
+
+Between those two, OpenNext keeps your own `next build` and also takes Next.js 15. vinext builds in half the time and uploads less, and replaces `next build` with its own implementation on Vite. On Next.js's own tests they are close: 1,109 failures and 1,147.
+
+**Upwind does not make you pick one half.** It keeps your own `next build`, as OpenNext does, it builds faster than vinext, and it fails none of those tests. For an app on Next.js 16.2 or later, start with Upwind.
 
 ## Which one to choose
 
@@ -113,7 +119,7 @@ We run the suite against Upwind every night, and fix what it finds. Many failure
 npx upwind@latest try
 ```
 
-If you use OpenNext today, see [Move from OpenNext](/docs/get-started/from-opennext). If you are on Vercel, you can [keep deploying there](/docs/deploy/vercel) from the same repository while you test.
+If you use one of the others today, see [Move from OpenNext](/docs/get-started/from-opennext) or [Move from vinext](/docs/get-started/from-vinext). If you are on Vercel, you can [keep deploying there](/docs/deploy/vercel) from the same repository while you test.
 
 :::prompt{title="Compare the options for this app" description="Paste into a coding agent in your Next.js app. It reads the app, tries it with Upwind on a temporary copy, and recommends one of the options, without changing anything."}
 Tell me which way of running this Next.js app on Cloudflare Workers fits it best: Upwind, OpenNext (`@opennextjs/cloudflare`) or vinext. Do not change any file of the app, install anything into it or deploy.
