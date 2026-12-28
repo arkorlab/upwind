@@ -155,7 +155,9 @@ describe('a build watched to its end', () => {
   });
 
   it('has the processor time of every process it waited for, and of each phase', async () => {
-    const spin = 'const until = Date.now() + 400; while (Date.now() < until);';
+    // A busy machine may give a process only a fraction of the wall time it waits.
+    const spin =
+      'const start = process.cpuUsage(); while (process.cpuUsage(start).user < 400_000);';
     const run = await watch(`
       console.log('  Running onBuildComplete from upwind');
       setTimeout(() => {

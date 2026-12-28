@@ -2,7 +2,11 @@ import { policyFromCacheControl, type RouteEntryDescriptor } from '@stayingupwin
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { withClock } from '../src/cache/clock.ts';
-import { currentGeneration, type CurrentLookup } from '../src/cache/current.ts';
+import {
+  currentGeneration,
+  type CurrentLookup,
+  entryIdOf as derivedEntryId,
+} from '../src/cache/current.ts';
 import type { FetchLike } from '../src/cache/host.ts';
 import { regenerate } from '../src/cache/regenerate.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
@@ -161,6 +165,10 @@ function entryIdOf(lookup: CurrentLookup): string {
   return lookup.kind === 'generation' ? lookup.current.entryId : lookup.entryId;
 }
 
+function numbered(index: number): RouteEntryDescriptor {
+  return { kind: 'app-page', route: '/[id]', pathname: `/${String(index)}` };
+}
+
 function recordReads(authority: FakeAuthority): number {
   return authority.calls.filter((call) => call.endsWith('/record')).length;
 }
@@ -243,33 +251,34 @@ describe("the Worker's read of a record", () => {
     vi.spyOn(runtime, 'log').mockImplementation(() => {
       /* The reads the deadline gives up on, and those not begun, are expected here. */
     });
-    // At the pace of the real clock: the digest before each read takes real time, and on a busy
-    // machine a clock moved on by hand was at its last step before the last read had begun, whose
-    // deadline then never came.
-    vi.useFakeTimers({
-      shouldAdvanceTime: true,
-      toFake: ['setTimeout', 'clearTimeout', 'performance'],
-    });
-    const named = async (index: number, now: number): Promise<CurrentLookup> => {
-      const descriptor = {
-        kind: 'app-page',
-        route: '/[id]',
-        pathname: `/${String(index)}`,
-      } as const;
-      return currentGeneration(runtime, descriptor, now, ignore);
+    // The entries' ids first: they are digests, made on the thread pool and not on the clock. On a
+    // busy machine they came after the clock had been moved as far as it goes, and the reads begun
+    // then waited for a deadline that never passed, until the test timed out.
+    await Promise.all(
+      Array.from({ length: 302 }, async (_, index) => derivedEntryId(runtime, numbered(index))),
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const named = async (index: number, now: number): Promise<CurrentLookup> =>
+      currentGeneration(runtime, numbered(index), now, ignore);
+    const answered = async <T>(work: Promise<T>): Promise<T> => {
+      // Past the 200 ms deadlines the reads are given, and well short of a read's 30 s lifetime.
+      await vi.advanceTimersByTimeAsync(2 * SECOND);
+      return work;
     };
 
-    await Promise.all(Array.from({ length: 300 }, async (_, index) => named(index, T0 + SECOND)));
+    await answered(
+      Promise.all(Array.from({ length: 300 }, async (_, index) => named(index, T0 + SECOND))),
+    );
     const inFlight = runtime.recordReads.size;
     const asked = recordReads(authority);
     // Past a hold, the reads still out are not joined, and none is begun beside them — even at a
     // request clock far past a read's lifetime.
-    await named(300, T0 + SECOND + 60 * SECOND);
+    await answered(named(300, T0 + SECOND + 60 * SECOND));
     const pastHold = recordReads(authority);
     // Past a read's lifetime on the isolate's clock, they are called off, and their places freed.
     await vi.advanceTimersByTimeAsync(30 * SECOND);
     const calledOff = slow?.calledOff();
-    await named(301, T0 + 32 * SECOND);
+    await answered(named(301, T0 + 32 * SECOND));
     const pastLifetime = recordReads(authority);
     slow?.release();
     vi.useRealTimers();

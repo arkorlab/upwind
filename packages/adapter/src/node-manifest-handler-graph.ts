@@ -25,9 +25,7 @@ import {
 } from './node-manifest-handler-graph-data.ts';
 
 export type {
-  ModuleData,
   TargetData,
-  ReferenceRowData,
   NodeManifestHandlerGraphData,
   NodeManifestHandlerReferenceGraphData,
   NodeManifestHandlerFingerprintRowData,
