@@ -67,7 +67,7 @@ Vercel の Workflow SDK を使うこの Next.js アプリを、`upwind deploy` �
 1. `node_modules/workflow/package.json` から、インストール済みの `workflow` のバージョンを読んでください。5.0.0 より古ければ、そこで止まって知らせてください。先に更新が必要で、4 から 5 への更新はそれだけで 1 つの変更です。
 2. `next.config` が `workflow/next` の `withWorkflow` で設定をラップしていること、`adapterPath` が `@stayingupwind/adapter` を解決することを確認してください。アダプターがなければ、https://upwind.surf/docs/get-started/existing-app の説明どおりに追加してください。
 3. プロジェクトと env ファイルから `WORKFLOW_TARGET_WORLD` と `setWorld(` を探してください。表示するのは名前だけにし、秘密の値は表示しないでください。`@workflow/world-postgres` のようなプロジェクト独自の World を指定していたら、そこで止まって知らせてください。そこに保存された実行は移らないので、どうするかは私が決めます。
-4. ワークフローから、`hook` オプション付きの `start(`、`minRetention`、`deleteRuns`、実行に対する `.delete()`、`experimental_lock`、`experimental_rateLimit` を探し、使っている箇所をすべて挙げてください。これらは Cloudflare ではまだ動きません。
+4. ワークフローから `experimental_lock` と `experimental_rateLimit` を探し、使っている箇所をすべて挙げてください。Upwind の World はどちらにもまだ対応していません。フックの `minRetention` が 30 日を超えている箇所も報告してください。
 5. `upwind build` を実行し、空いているポートで `upwind preview` を起動してください。アプリのルートからワークフローを 1 つ開始し、終わるまで状態を読み、実行の ID、状態、結果を報告してください。ワークフローを開始するルートがどれも実際に送信、課金、変更をするものなら、呼び出さずに知らせてください。
 6. プレビューを止めてください。`upwind deploy --dry-run` を実行し、実行計画のうち `this deployment:`、`shared by every deployment:`、`workflows:` で始まる行を見せてください。
 
@@ -179,21 +179,17 @@ Next.js 16.5.3 でビルドしたアプリで、`workflow` 5.0.0、5.1.0、5.5.0
 
 AI SDK の永続エージェントである [`@ai-sdk/workflow`](https://www.npmjs.com/package/@ai-sdk/workflow) の `WorkflowAgent` は、5.13.2 で確かめました。ツールを呼び出し、続けて回答を呼び出し元にストリーミングできます。
 
+利用している SDK のバージョンに次の API があれば、Upwind の World で使えます。
+
+- `start(workflow, args, { hook })` は、実行とフックを同時に作成します。別の実行がすでにトークンを保持していれば、新たな実行は作りません。
+- `createHook({ minRetention })` でトークンを最長 30 日間予約できます。実行が先に終わっても、予約は指定した期限まで続きます。
+- `run.delete()` と `deleteRuns()` は、終了した実行のペイロードとストリームを削除します。進行中の実行は対象外です。実行の記録は終了から 30 日間残ります。
+
 ### まだ動かないもの
 
-次のものは、何かを書き込む前に、SDK が名前を挙げて拒否します。
-
-| 使うもの                                          | 表示                                                                                                                                                                                |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start(workflow, args, { hook })`                 | `start({ hook }) requires a World that supports atomic start Hooks, and the configured World does not. No run was created.` 代わりに、ワークフローの中でフックを作ってください。    |
-| `createHook({ minRetention })`                    | ``The configured World does not support `minRetention` for Hooks.``                                                                                                                 |
-| `run.delete()`、`deleteRuns()`                    | `The configured World does not support deleting run data.` 実行は、終わってから 30 日後に削除されます。`experimental_retention: 0` を付けて開始すると、終わった時点で値が消えます。 |
-| `experimental_lock()`、`experimental_rateLimit()` | 実行の仕様バージョンが 8 だというエラーになります。レート制限には 10、ロックには 11 が必要です。                                                                                    |
-
-次の 2 つは一部だけ動きます。
-
+- **`experimental_lock()` と `experimental_rateLimit()`。** この World の仕様バージョンは 8 です。レート制限には 10、ロックには 11 が必要です。
 - **`basePath` やルートの接頭辞の下にある Webhook。** SDK は `webhook.url` に接頭辞を入れず、その URL は 404 を返します。サイトの URL、接頭辞、`/.well-known/workflow/v1/webhook/`、`webhook.token` をつないで、自分で組み立ててください。
-- **webpack。** `next build --webpack` でもワークフローはコンパイルされますが、開始はできません。ビルドに World を渡すのは `upwind build` と `upwind deploy` だけで、どちらも Turbopack でビルドします。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
+- **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。`upwind build` または `upwind deploy` を使ってください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
 
 耐久性の低い方式に黙って切り替えることはありません。実行をメモリーだけに置くこともありません。
 
@@ -229,7 +225,7 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 - **`start(workflow, args, { deploymentId: 'latest' })`** は、公開中のデプロイで実行を開始します。ずっと続くワークフローは、この方法で自分自身を開始し直すと、新しいコードに移れます。
 - **ロールバックすると、** 新しい実行は戻した先のデプロイで始まります。新しいほうのデプロイで始まった実行は、そのデプロイで終わります。
 - **`upwind destroy --yes` は、終わっていないものも含めて、すべての実行を World ごと削除します。** `--include-storage` の有無は関係ありません。
-- **アプリから SDK を外しても、** World と実行はそのまま残ります。実行は最後まで動き、`upwind destroy` をするまで消えません。
+- **アプリから SDK を外しても、** World と実行はそのまま残ります。実行は元のデプロイで完了し、記録は終了から 30 日後に消えます。World は `upwind destroy` をするまで残ります。
 
 ## 実行について保証されること
 

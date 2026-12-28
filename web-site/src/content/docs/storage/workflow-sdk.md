@@ -67,7 +67,7 @@ Get this Next.js app, which uses Vercel's Workflow SDK, ready to deploy to my Cl
 1. Read the installed version of `workflow` from `node_modules/workflow/package.json`. If it is older than 5.0.0, stop and tell me: it has to be upgraded first, and going from 4 to 5 is a change of its own.
 2. Check that `next.config` wraps its config with `withWorkflow` from `workflow/next`, and that its `adapterPath` resolves `@stayingupwind/adapter`. If the adapter is missing, add it as https://upwind.surf/docs/get-started/existing-app describes.
 3. Search the project and its env files for `WORKFLOW_TARGET_WORLD` and `setWorld(`, and print names only, never values that are secrets. If either names a World of the project's own, such as `@workflow/world-postgres`, stop and tell me: runs kept there do not move, and what happens to them is my decision.
-4. Search the workflows for `start(` with a `hook` option, `minRetention`, `deleteRuns`, `.delete()` on a run, `experimental_lock` and `experimental_rateLimit`. List every use: they do not work on Cloudflare yet.
+4. List every use of `experimental_lock` and `experimental_rateLimit`. Upwind’s World does not support them yet. Flag any hook whose `minRetention` exceeds 30 days.
 5. Run `upwind build`, then `upwind preview` on a free port. Start one workflow through a route of the app, read its status until it ends, and report the run's id, status and result. If every route that starts a workflow sends, charges or changes something real, call none of them and tell me instead.
 6. Stop the preview. Run `upwind deploy --dry-run`, and show me the lines of the plan that begin with `this deployment:`, `shared by every deployment:` and `workflows:`.
 
@@ -179,21 +179,17 @@ Each of these ran in an app built by Next.js 16.5.3, once with each of `workflow
 
 `WorkflowAgent` from [`@ai-sdk/workflow`](https://www.npmjs.com/package/@ai-sdk/workflow), the AI SDK's durable agent, ran with 5.13.2: a tool call, then an answer streamed to the caller.
 
+Where your SDK version provides these APIs, Upwind’s World supports them too.
+
+- `start(workflow, args, { hook })` creates the run and its hook together. If another run already holds the token, no new run starts.
+- `createHook({ minRetention })` can reserve a token for up to 30 days. The reservation lasts until the requested time even if the run ends sooner.
+- `run.delete()` and `deleteRuns()` erase the payloads and streams of finished runs. They skip active runs. The record of a run stays for 30 days after it ends.
+
 ### What does not work yet
 
-The SDK refuses these by name, before it writes anything:
-
-| You use                                           | What you see                                                                                                                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start(workflow, args, { hook })`                 | `start({ hook }) requires a World that supports atomic start Hooks, and the configured World does not. No run was created.` Create the hook in the workflow instead. |
-| `createHook({ minRetention })`                    | ``The configured World does not support `minRetention` for Hooks.``                                                                                                  |
-| `run.delete()`, `deleteRuns()`                    | `The configured World does not support deleting run data.` A run is deleted 30 days after it ends. With `experimental_retention: 0`, its values go as it ends.       |
-| `experimental_lock()`, `experimental_rateLimit()` | An error that the run is at spec version 8, where a rate limit needs 10 and a lock 11.                                                                               |
-
-These two work in part:
-
-- **Webhooks below a `basePath` or a route prefix.** The SDK leaves the prefix out of `webhook.url`, and that address answers 404. Build it yourself: your site, the prefix, `/.well-known/workflow/v1/webhook/` and `webhook.token`.
-- **webpack.** `next build --webpack` compiles the workflows as well, and nothing starts them: only `upwind build` and `upwind deploy` give a build its World, and both build with Turbopack. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
+- **`experimental_lock()` and `experimental_rateLimit()`.** This World runs at spec version 8. Rate limits require 10 and locks require 11.
+- **Webhooks below a `basePath` or a route prefix.** The SDK leaves the prefix out of `webhook.url`, and that address answers 404. Build it yourself from your site, the prefix, `/.well-known/workflow/v1/webhook/` and `webhook.token`.
+- **`next build --webpack` on its own.** It compiles workflows but does not include Upwind’s World. Use `upwind build` or `upwind deploy`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
 
 Nothing falls back to something weaker: no run is ever kept in memory alone.
 
@@ -229,7 +225,7 @@ An app split into several Functions still has one workflow Function a deployment
 - **`start(workflow, args, { deploymentId: 'latest' })`** starts a run on the deployment that is live. A workflow that goes on forever can start itself again this way, and so move to new code.
 - **A rollback** sends new runs to the deployment it goes back to. Runs that began on the newer one finish there.
 - **`upwind destroy --yes` deletes every run**, finished or not, with the World. `--include-storage` makes no difference to them.
-- **Taking the SDK out of the app** leaves the World and its runs where they are. They finish, and go only with `upwind destroy`.
+- **Taking the SDK out of the app** leaves the World and its runs where they are. Runs finish on their original deployments. Their records expire after 30 days. The World stays until `upwind destroy`.
 
 ## What a run can count on
 
