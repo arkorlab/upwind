@@ -223,6 +223,7 @@ describe('what is too large for the World', () => {
         runInput: { input: new Uint8Array(8_000_000) },
       } as never),
     ).rejects.toMatchObject(refusal);
+
     // Large strings and mixed payloads also have to fit before the request is sent.
     const text = 'x'.repeat(34_000_000);
 
