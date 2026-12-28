@@ -14,7 +14,7 @@ function simpleBuild(script: string): { directory?: string } | undefined {
   if (args.length === 0) return {};
   const [directory] = args;
   if (directory === undefined || args.length !== 1 || directory.startsWith('-')) return undefined;
-  return /^[\p{L}\p{M}\p{N}_./@+ &<>-]+$/u.test(directory) ? { directory } : undefined;
+  return /^[\p{L}\p{M}\p{N}_./@+ &<>()#,;='-]+$/u.test(directory) ? { directory } : undefined;
 }
 
 /** The directory the build script builds, where it names one: `site`, of `next build site`. */
@@ -89,6 +89,6 @@ export function rewriteScript(
 export function defaultScript(kind: 'build' | 'dev', directory: string): string {
   if (directory === '.') return `upwind ${kind}`;
   const named = directory.startsWith('-') ? `./${directory}` : directory;
-  const target = /[ &<>]/u.test(named) ? `"${named}"` : named;
+  const target = /^[\p{L}\p{M}\p{N}_./@+-]+$/u.test(named) ? named : `"${named}"`;
   return `upwind ${kind} ${target}`;
 }

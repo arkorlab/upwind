@@ -704,6 +704,10 @@ describe('an app that is built with webpack', () => {
       'upwind build "--webpack"',
       '(next build --webpack)',
       'next build --webpack>build.log',
+      'next build --webpack # $(unfinished',
+      'next build --webpack # unmatched `',
+      'next build "web #1" --webpack',
+      'next build web#1 --webpack',
       'upwind build --webpack',
       'next build site --webpack',
       'dotenv -- next build --webpack',
@@ -768,6 +772,23 @@ describe('an app that is built with webpack', () => {
     expect(out).toContain("pnpm upwind preview 'my site & docs' --check");
     expect(out).toContain("pnpm upwind deploy 'my site & docs' --dry-run --webpack");
     expect(buildDirectory("upwind build '--webpack'")).toBeUndefined();
+  });
+
+  it('keeps a parenthesized directory in both the migration and the new dev script', async () => {
+    const dir = written({
+      'package.json': JSON.stringify({
+        scripts: { build: 'next build "web (legacy)" --webpack' },
+        dependencies: { next: '^16.0.0' },
+      }),
+      'web (legacy)/next.config.mjs': 'export default {}',
+    });
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    expect(read(dir, 'web (legacy)/next.config.mjs')).toContain('adapterPath');
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: { dev: 'upwind dev "web (legacy)"', build: 'upwind build "web (legacy)" --webpack' },
+    });
   });
 
   it('keeps redirection targets out of the build, preview and deployment plan', async () => {

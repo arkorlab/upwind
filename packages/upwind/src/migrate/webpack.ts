@@ -27,7 +27,12 @@ function delimiter(part: string, closing: string[]): void {
  * A command substitution is part of an argument. Its own separators and flags say nothing about
  * the surrounding build. Keep its place without evaluating it or guessing the directory it names.
  */
-function outsideSubstitutions(script: string): string {
+function outsideSubstitutions(source: string): string {
+  // An unmatched delimiter in a comment cannot open a substitution. Keep hashes inside quoted
+  // paths and in the middle of words, where they don't start a shell comment.
+  const script = source.replaceAll(/\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s&;|()<>])#.*/gu, (part) =>
+    part.startsWith('#') ? '' : part,
+  );
   const closing: string[] = [];
   let words = '';
   let start = 0;
