@@ -86,8 +86,8 @@ export function* slicesOf(contents: Iterable<Buffer>): Generator<Buffer> {
  * Slices are compressed several at a time, and one that the last build had as well (`cache`) not at
  * all: a Function in which one route changed has one or two new ones.
  *
- * A slice cannot borrow from the one before it, which leaves the sum within a percent of what one
- * stream gives. A Function within one slice is weighed to the byte.
+ * Each slice has its own gzip header and dictionary. The sum is an estimate for multiple slices,
+ * and exact for a Function that fits in one slice.
  */
 export async function functionSize(
   outDir: string,

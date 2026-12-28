@@ -637,8 +637,9 @@ the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
 gzipped figure in the record is informational. It is the sum of slices of 1 to 2 MiB, compressed side
-by side, each of which is compressed again only once it has changed (`function-size.ts`): for a
-Function past 1 MiB that is up to a hundredth more than one gzip stream of the whole. A server bundle
+by side, each of which is compressed again only once it has changed (`function-size.ts`). This
+estimate was within 1% of a single gzip stream in the test application. The difference depends on
+the contents, since each slice starts a new stream with its own header and dictionary. A server bundle
 well inside the limit can still be worth making smaller: larger bundles can increase startup
 time, which is a cost the audit does not measure and a first response pays.
 A host that keeps the deployment's blobs can opt in to leaving large, completed Node App-page
