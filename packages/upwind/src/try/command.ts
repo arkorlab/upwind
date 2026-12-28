@@ -286,17 +286,13 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
   }
 }
 
-/** A command of the app's, with the directory it is of where that is not the app's own. */
-function ofBuilt({ app, built: dir }: Copied, command: string): string {
-  return dir === app ? command : `${command} ${shellPath(path.relative(app, dir))}`;
-}
-
 async function built(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
   // By the bundler the app's own build script names: a Turbopack build says nothing of an app that
   // is built with webpack, and Next.js stops one where `next.config` has a `webpack` function.
   const webpack = buildsWithWebpack(copy.facts.scripts['build']);
-  const shown = ofBuilt(copy, checksInApp(copy.facts.manager.name, webpack)[1]);
+  const directory = path.relative(copy.app, copy.built);
+  const [, shown] = checksInApp(copy.facts.manager.name, { webpack, directory });
   const ended = await step(trial, copy, {
     name: 'build',
     shown,
@@ -352,7 +348,8 @@ interface CheckJson {
 
 async function checked(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
-  const shown = ofBuilt(copy, checksInApp(copy.facts.manager.name)[2]);
+  const directory = path.relative(copy.app, copy.built);
+  const [, , shown] = checksInApp(copy.facts.manager.name, { directory });
   const ended = await step(trial, copy, {
     name: 'check',
     shown,

@@ -2,7 +2,7 @@ import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import type { EditPlan } from './edits.ts';
 import type { Manager } from './manager.ts';
 import type { ProjectFacts } from './project.ts';
-import { goInto } from './shell.ts';
+import { goInto, shellPath } from './shell.ts';
 import type { WranglerItem, WranglerReport } from './wrangler.ts';
 
 /**
@@ -27,39 +27,43 @@ function exec(manager: Manager, command: string): string {
   }
 }
 
-/** `upwind build` or `upwind deploy --dry-run`, by the bundler the app's own build script names. */
-function building(command: string, webpack: boolean): string {
-  return webpack ? `${command} --webpack` : command;
+interface ScriptBuild {
+  readonly webpack?: boolean;
+  readonly directory?: string | undefined;
 }
 
-/**
- * The checks, in order, as they are run in the app's directory: none of them reaches an account.
- * The build is webpack's where the app's own is (`buildsWithWebpack`).
- */
+/** The bundler matters only when building. The preview must read the same project's output. */
+function forProject(command: string, { webpack, directory }: ScriptBuild): string {
+  const flag = webpack === true ? ' --webpack' : '';
+  const at = directory === undefined || directory === '' ? '' : ` ${shellPath(directory)}`;
+  return `${command}${flag}${at}`;
+}
+
+/** The checks, in order, as they are run in the app's directory: none of them reaches an account. */
 export function checksInApp(
   manager: Manager,
-  webpack = false,
+  build: ScriptBuild = {},
 ): readonly [install: string, build: string, check: string] {
   return [
     `${manager} install`,
-    exec(manager, building('upwind build', webpack)),
-    exec(manager, 'upwind preview --check'),
+    exec(manager, forProject('upwind build', build)),
+    exec(manager, forProject('upwind preview --check', { directory: build.directory })),
   ];
 }
 
 /** The checks, in order and in one shell, from where the person is. */
-export function checks(manager: Manager, projectDir: string, webpack = false): string[] {
+export function checks(manager: Manager, projectDir: string, build: ScriptBuild): string[] {
   const going = goInto(projectDir);
-  return [...(going === undefined ? [] : [going]), ...checksInApp(manager, webpack)];
+  return [...(going === undefined ? [] : [going]), ...checksInApp(manager, build)];
 }
 
 /** The plan of a first deploy, which reads a Cloudflare login where there is one. */
 export function planning(
   manager: Manager,
-  webpack = false,
+  build: ScriptBuild,
 ): { readonly command: string; readonly note: string } {
   return {
-    command: exec(manager, building('upwind deploy --dry-run', webpack)),
+    command: exec(manager, forProject('upwind deploy --dry-run', build)),
     note: 'it builds and says what a deploy would make, and makes nothing; it reads the Cloudflare token or Wrangler login this machine has, where it has one',
   };
 }

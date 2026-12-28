@@ -9,7 +9,7 @@ import { setJson, toJson } from '../output.ts';
 import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
 import type { Blocker } from './blockers.ts';
-import { type FileEdit, lineDiff } from './edits.ts';
+import { buildDirectory, type FileEdit, lineDiff } from './edits.ts';
 import { readProjectFile, replaceWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
@@ -302,9 +302,10 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
   }
   say();
   sayEdits(plan.edits);
-  const webpack = buildsWithWebpack(facts.scripts['build']);
-  const next = checks(facts.manager.name, options.projectDir, webpack);
-  const deployPlan = planning(facts.manager.name, webpack);
+  const script = facts.scripts['build'] ?? '';
+  const build = { webpack: buildsWithWebpack(script), directory: buildDirectory(script) };
+  const next = checks(facts.manager.name, options.projectDir, build);
+  const deployPlan = planning(facts.manager.name, build);
   note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),

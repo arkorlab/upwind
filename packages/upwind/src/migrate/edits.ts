@@ -2,7 +2,7 @@ import { applyEdits, type FormattingOptions, modify } from 'jsonc-parser';
 import { parseAst } from 'rolldown/parseAst';
 
 import type { ProjectFacts, ReadFile } from './project.ts';
-import { WEBPACK_FLAG } from './webpack.ts';
+import { scriptCommands, WEBPACK_FLAG } from './webpack.ts';
 
 /**
  * What `upwind migrate` would change, file by file — and only these files, and only these parts of
@@ -65,24 +65,22 @@ export function rewriteScript(
   if (/^upwind\s+(?:dev|build)\b/u.test(trimmed)) {
     return { script };
   }
-  const tokens = trimmed.split(/\s+/u);
-  if (tokens[0] !== 'next' || tokens[1] !== kind) {
+  const [tokens, more] = scriptCommands(trimmed);
+  if (more !== undefined || !/^next\s/u.test(trimmed) || tokens?.[1] !== kind) {
     return {
       manual: `the ${kind} script is \`${trimmed}\`, which runs more than \`next ${kind}\`: put \`upwind ${kind}\` where it runs \`next ${kind}\` yourself`,
     };
   }
   const rest = tokens.slice(2);
-  const kept: string[] = [];
   // One directory at most, wherever it is among the options: a value an option takes is not one.
   let directory = false;
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index] ?? '';
     const valued = kind === 'dev' && /^(?:-p|--port|-H|--hostname)$/u.test(token);
     if (valued && rest[index + 1] !== undefined) {
-      kept.push(token, rest[index + 1] ?? '');
       index += 1;
     } else if (keptWhole(kind, token)) {
-      kept.push(token);
+      continue;
     } else if (directory || token.startsWith('-')) {
       const turbopack = /^--turbo(?:pack)?$/u.test(token)
         ? '; upwind dev runs Turbopack, Next.js’s default, so leaving it out changes nothing'
@@ -92,10 +90,11 @@ export function rewriteScript(
       };
     } else {
       directory = true;
-      kept.push(token);
     }
   }
-  return { script: ['upwind', kind, ...kept].join(' ') };
+  // Rejoining words changes what the shell receives, e.g. a continued newline becomes an
+  // escaped space before --webpack. Only replace the executable.
+  return { script: trimmed.replace(/^next/u, 'upwind') };
 }
 
 /** The directory the build script builds, where it names one: `site`, of `next build site`. */
@@ -104,12 +103,13 @@ export function buildDirectory(script: string): string | undefined {
   if ('manual' in rewritten) {
     return undefined;
   }
-  // With options of upwind's own before it, a word may be the value of one. `--webpack` takes none,
-  // so it is read past, on either side of the directory.
-  const named = /^upwind\s+build\s+(?:"([^"]+)"|'([^']+)'|([^\s"'-]\S*))$/u.exec(
-    rewritten.script.trim().replaceAll(/\s--webpack(?=\s|$)/gu, ''),
-  );
-  return named?.[1] ?? named?.[2] ?? named?.[3];
+  const [words, more] = scriptCommands(rewritten.script);
+  if (more !== undefined || words?.[1] !== 'build') {
+    return undefined;
+  }
+  // A word after another option might be its value. Only --webpack is known to take none.
+  const [dir, other] = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
+  return other === undefined && !dir?.startsWith('-') ? dir : undefined;
 }
 
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */

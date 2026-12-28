@@ -415,23 +415,26 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     await expect(tried(dir, standIn({}))).resolves.toMatchObject({ verdict: 'works' });
   });
 
-  it('builds with webpack where the build script does, and says so of the build', async () => {
-    const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;
-    const files = {
-      ...COMMITTED,
-      'package.json': json({ ...manifest, scripts: { build: 'next build --webpack site' } }),
-      'site/app/page.tsx': '',
-    };
-    const stand = standIn({});
-    const report = await tried(repository(files), stand);
-    const [, build, check] = stand.started();
+  it.each(['next build --webpack site', 'next build site "--webpack"'])(
+    'builds and checks the project named by `%s`',
+    async (buildScript) => {
+      const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;
+      const files = {
+        ...COMMITTED,
+        'package.json': json({ ...manifest, scripts: { build: buildScript } }),
+        'site/app/page.tsx': '',
+      };
+      const stand = standIn({});
+      const report = await tried(repository(files), stand);
+      const [, build, check] = stand.started();
 
-    expect(report.verdict).toBe('works');
-    expect(build?.args.slice(0, 2)).toStrictEqual(['build', '--webpack']);
-    expect(build?.args[2]).toMatch(/copy\/site$/u);
-    expect(check?.args[1]).toBe(build?.args[2]);
-    expect(JSON.stringify(report)).toContain('upwind build --webpack site');
-  });
+      expect(report.verdict).toBe('works');
+      expect(build?.args.slice(0, 2)).toStrictEqual(['build', '--webpack']);
+      expect(build?.args[2]).toMatch(/copy\/site$/u);
+      expect(check?.args[1]).toBe(build?.args[2]);
+      expect(JSON.stringify(report)).toContain('upwind build --webpack site');
+    },
+  );
 
   it('builds and asks the directory the build script names', async () => {
     const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;

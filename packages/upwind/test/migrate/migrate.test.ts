@@ -672,9 +672,21 @@ describe('an app that is built with webpack', () => {
     expect(buildDirectory('next build --webpack')).toBeUndefined();
   });
 
+  it('keeps the shell continuation before --webpack without inventing a directory', () => {
+    const script = 'next build \\\n  --webpack';
+
+    expect(rewriteScript('build', script)).toStrictEqual({
+      script: 'upwind build \\\n  --webpack',
+    });
+    expect(buildsWithWebpack(script)).toBe(true);
+    expect(buildDirectory(script)).toBeUndefined();
+  });
+
   it('tells a webpack build from the script, wrapped or not, and from no other flag', () => {
     for (const script of [
       'next build --webpack',
+      "next build '--webpack'",
+      'upwind build "--webpack"',
       'upwind build --webpack',
       'next build site --webpack',
       'dotenv -- next build --webpack',
@@ -687,6 +699,8 @@ describe('an app that is built with webpack', () => {
       'next build',
       'upwind build',
       'next build --webpack-stats',
+      'next build "site --webpack app"',
+      'next build\necho --webpack',
       'next dev --webpack && next build',
       'next build && next export --webpack',
       'next build; webpack --webpack',
@@ -717,6 +731,19 @@ describe('an app that is built with webpack', () => {
       ].filter((line) => !out.includes(line)),
     ).toStrictEqual([]);
     expect(out).not.toContain('does not take');
+  });
+
+  it('checks the project named by the script and keeps quoted flags out of its path', async () => {
+    const dir = written(builtWith(`next build '--webpack' "my site & docs"`));
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain("pnpm upwind build --webpack 'my site & docs'");
+    expect(out).toContain("pnpm upwind preview --check 'my site & docs'");
+    expect(out).toContain("pnpm upwind deploy --dry-run --webpack 'my site & docs'");
+    expect(buildDirectory("upwind build '--webpack'")).toBeUndefined();
   });
 
   it('leaves the checks of an app built with Turbopack as they were', async () => {
