@@ -268,6 +268,18 @@ describe('getCapabilities', () => {
  * of `apps/site`, whether the project has a config of its own or takes the root's.
  */
 describe('projectDirOf', () => {
+  it('uses the app named by upwind dev on 16.2 and the directory Next.js supplies since 16.3', () => {
+    const dev = { ...RELEASE_16_2, phase: 'phase-development-server' } as const;
+    const dir = path.resolve('apps/site');
+    vi.stubEnv('UPWIND_PROJECT_DIR', dir);
+    try {
+      expect(projectDirOf(dev)).toBe(dir);
+      expect(projectDirOf({ ...dev, nextVersion: '16.3.0', projectDir: '/other' })).toBe('/other');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('takes the directory a 16.2 build recorded, wherever the build runs from', async () => {
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/repo');
     try {

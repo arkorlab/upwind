@@ -5,7 +5,13 @@ import type { RuntimeTarget } from './native/target.ts';
 // Next.js has already normalized the config here. For example, htmlLimitedBots is a string
 // by the time the adapter sees it, even when next.config supplied a RegExp.
 type ModifyConfig = NonNullable<NextAdapter['modifyConfig']>;
-type NextConfig = Parameters<ModifyConfig>[0];
+type Config = Parameters<ModifyConfig>[0];
+
+// Next.js has already checked the build directory, separated dev output, derived the asset
+// and image paths and loaded this adapter. It won't redo those steps after modifyConfig.
+const FIXED_PATHS = ['distDir', 'distDirRoot', 'basePath', 'adapterPath'] as const;
+type FixedPath = (typeof FIXED_PATHS)[number];
+type NextConfig = Omit<Config, FixedPath> & Readonly<Pick<Config, FixedPath>>;
 
 export interface UpwindPluginContext {
   readonly phase: Parameters<ModifyConfig>[1]['phase'];
@@ -55,9 +61,18 @@ export async function applyConfigPlugins(
   context: UpwindPluginContext,
 ): Promise<void> {
   Object.freeze(context);
+  const paths = FIXED_PATHS.map((key) => [key, config[key]] as const);
   for (const plugin of plugins) {
     try {
       await plugin.modifyConfig?.(config, context);
+      for (const [key, original] of paths) {
+        if (config[key] !== original) {
+          const option = key === 'distDirRoot' ? 'distDir' : key;
+          throw new Error(
+            `${key} is already resolved by Next.js. Set ${option} in next.config instead.`,
+          );
+        }
+      }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(

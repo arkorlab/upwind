@@ -166,6 +166,8 @@ export default createAdapter({ plugins: [headers] });
 
 読み取り専用の `context` には、Next.js の `phase` と `nextVersion`、プロジェクトの絶対パス `projectDir`、選択された `target`（`cloudflare` または `node`）が入ります。Upwind はフックの実行後に設定を検査し、開発時の `/__upwind` の予約などを適用します。プラグイン自体は配信用の Function に含まれません。
 
+`distDir`、`basePath`、`adapterPath` は `next.config` で指定してください。フックが呼ばれる時点で Next.js は出力先の検査、開発用ディレクトリーやアセットのパスの決定、アダプターの読み込みを終えています。これらの設定と、Next.js が `distDir` から決める `distDirRoot` は読み取り専用です。フックで変更するとエラーになります。
+
 ### target
 
 `'node'` は Function の代わりに単独で動作する Node.js サーバーを `.arkor/node/` にビルドします。[Node.js ターゲット](#the-nodejs-target)を参照してください。オプションと `UPWIND_BUILD_TARGET` を両方設定する場合は同じ値を指定する必要があります。`upwind build --target=node` はこの環境変数を設定します。

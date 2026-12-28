@@ -755,8 +755,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     async modifyConfig(config, context) {
       const { phase, nextVersion } = context;
       const projectDir = projectDirOf(context);
-      // A plugin's distDir must pass the same checks as one set in next.config, and its
-      // rewrites must still leave /__upwind to the dev server.
+      // A plugin's rewrites must still leave /__upwind to the dev server, and its build
+      // settings must go through the same checks as the project's.
       if (plugins.length > 0) {
         await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
       }

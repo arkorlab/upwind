@@ -15,7 +15,9 @@ import type { NextAdapter } from 'next';
 export type RuntimeTarget = 'cloudflare' | 'node';
 
 type ModifyConfig = NonNullable<NextAdapter['modifyConfig']>;
-type NextConfig = Parameters<ModifyConfig>[0];
+type Config = Parameters<ModifyConfig>[0];
+type FixedPath = 'distDir' | 'distDirRoot' | 'basePath' | 'adapterPath';
+type NextConfig = Omit<Config, FixedPath> & Readonly<Pick<Config, FixedPath>>;
 
 export interface UpwindPluginContext {
   readonly phase: Parameters<ModifyConfig>[1]['phase'];

@@ -71,21 +71,51 @@ describe('adapter plugins', () => {
     expect(rewrites).toHaveProperty('afterFiles.2', rule);
   });
 
-  it('checks a build directory set by a plugin', async () => {
+  it.each([
+    ['distDir', '.'],
+    ['distDir', 'public/build'],
+    ['distDirRoot', '..'],
+    ['basePath', '/shop'],
+    ['adapterPath', './other.mjs'],
+  ])(
+    'stops a JavaScript plugin changing %s to %s after Next.js resolved it',
+    async (key, value) => {
+      const later = vi.fn();
+      const adapter = createAdapter({
+        plugins: [
+          {
+            name: 'paths',
+            modifyConfig(config) {
+              Object.assign(config, { [key]: value });
+            },
+          },
+          { name: 'later', modifyConfig: later },
+        ],
+      });
+
+      await expect(adapter.modifyConfig?.({ experimental: {} } as Config, BUILD)).rejects.toThrow(
+        `plugin "paths" failed in modifyConfig: ${key} is already resolved`,
+      );
+      expect(later).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the separate output directory Next.js chose for development', async () => {
     const adapter = createAdapter({
       plugins: [
         {
           name: 'output',
           modifyConfig(config) {
-            config.distDir = 'public/build';
+            Object.assign(config, { distDir: 'build' });
           },
         },
       ],
     });
+    const config = { distDir: 'build/dev', distDirRoot: 'build' } as Config;
 
-    await expect(adapter.modifyConfig?.({ experimental: {} } as Config, BUILD)).rejects.toThrow(
-      'distDir must not be public/ or inside it',
-    );
+    await expect(
+      adapter.modifyConfig?.(config, { ...BUILD, phase: 'phase-development-server' }),
+    ).rejects.toThrow('distDir is already resolved');
   });
 
   it.each(['throw', 'reject'])('stops at a failed plugin (%s) and names it', async (failure) => {

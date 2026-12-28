@@ -149,6 +149,8 @@ const plugin = {
     if (context.target === 'node') config.poweredByHeader = false;
     // @ts-expect-error Plugins cannot change the adapter's target.
     context.target = 'cloudflare';
+    // @ts-expect-error Next.js has already validated this path.
+    config.distDir = '.';
   },
 } satisfies UpwindPlugin;
 const options: AdapterOptions = { target, plugins: [plugin], sourceMaps: 'project', unshippedOutputs: 'none' };

@@ -166,6 +166,8 @@ Give each plugin a nonblank `name`. The `modifyConfig` hook is optional. Each ti
 
 The read-only `context` gives you Next.js's `phase` and `nextVersion`, the absolute `projectDir` and the selected `target` (`cloudflare` or `node`). Upwind then checks the edited config and applies its own settings, including the `/__upwind` reservation in development. Plugins stay out of the deployed Functions.
 
+Set `distDir`, `basePath` and `adapterPath` in `next.config`. By the time hooks run, Next.js has checked the output directory, derived the development and asset paths and loaded the adapter. These settings and the derived `distDirRoot` are read-only. Changing them in a hook fails the config load.
+
 ### target
 
 `'node'` builds a self-contained Node.js server in `.arkor/node/` instead of Functions; see [The Node.js target](#the-nodejs-target). When both the option and `UPWIND_BUILD_TARGET` are set they must agree. `upwind build --target=node` sets the variable.

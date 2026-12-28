@@ -88,7 +88,7 @@ export async function startNextApp(options: {
   return completeNextStartup(
     () => app.close(),
     async () => {
-      const target = await prepareForDev(() => app.prepare());
+      const target = await prepareForDev(options.projectDir, () => app.prepare());
       const manifest = resolveFromProject(options.projectDir, 'next/package.json');
       return {
         target,
