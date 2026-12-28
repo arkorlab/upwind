@@ -48,8 +48,6 @@ import {
  */
 
 const HTTP_OK = 200;
-const FIRST_REDIRECT = 300;
-const FIRST_ERROR = 400;
 const MANIFEST_HASH_LENGTH = 32;
 /** What Next.js's own files are under, which the build names as they are on disk. */
 const OWN_FILES = '/_next/';
@@ -210,21 +208,18 @@ function segmentHeaders(bundle: DeploymentBundle, segment: Prerender): Record<st
 }
 
 /**
- * The answers of one page. Its status is its document's: `404` for one that called `notFound()`, a
- * redirect's for one that called `redirect()`, with the `Location` it recorded. A router is told the
- * same, but for a redirect: that is in the payload, for the router to follow, and an answer with the
- * redirect's status would have the browser follow it first.
+ * The document keeps its status. The router reads notFound() and redirect() from the payload
+ * itself: a 404 would make it reload the document, and a redirect would be followed first.
  */
 function pageOf(bundle: DeploymentBundle, files: SiteFiles, page: StaticPageOutputs): StaticPage {
   const { document, payload, segments } = page;
   const status = document.initialStatus ?? HTTP_OK;
-  const redirects = status >= FIRST_REDIRECT && status < FIRST_ERROR;
   return {
     document: files.page(document, status, {
       ...filterStoredResponseHeaders(prerenderResponseHeaders(bundle, document)),
       ...prerenderedHeaders(document),
     }),
-    payload: files.page(payload, redirects ? HTTP_OK : status, routerHeaders(bundle, payload)),
+    payload: files.page(payload, HTTP_OK, routerHeaders(bundle, payload)),
     segments: Object.fromEntries(
       [...segments].map(([name, part]) => {
         const headers = segmentHeaders(bundle, part);

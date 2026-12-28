@@ -155,9 +155,13 @@ describe('a static site', () => {
       }
     });
 
-    it('that called notFound() is a 404 of its own', async () => {
+    it('that called notFound() serves a 404 document and a 200 router payload', async () => {
       await expect(ask('/gone')).resolves.toMatchObject({ status: 404, body: '<h1>/gone</h1>' });
-      await expect(ask('/gone', { rsc: '1' })).resolves.toMatchObject({ status: 404, type: RSC });
+      await expect(ask('/gone', { rsc: '1' })).resolves.toMatchObject({
+        status: 200,
+        type: RSC,
+        body: 'payload of /gone',
+      });
     });
 
     it('that called redirect() sends a browser on, and a router what tells it to go', async () => {
