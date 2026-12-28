@@ -28,6 +28,8 @@ const INTERCEPTION: Route = {
   has: [{ type: 'header', key: 'next-url' }],
 };
 const QUERY_ONLY: Route = { sourceRegex: '^/search$', destination: '/search?from=rule' };
+const QUERY_AND_PATH: Route = { sourceRegex: '^/lookup$', destination: '/result?from=rule' };
+const REPEATED: Route = { sourceRegex: '^/dupes$', destination: '/result?from=one&from=two' };
 const REDIRECT: Route = {
   sourceRegex: '^/old$',
   destination: '/new',
@@ -72,7 +74,18 @@ function storeOf(): Store {
     routing: {
       beforeMiddleware: [REDIRECT, AHEAD, AHEAD_OF_QUERY, AHEAD_OF_AWAY],
       middlewareMatchers: [{ sourceRegex: '^/foo(?:/.*)?$' }],
-      beforeFiles: [INTERCEPTION, QUERY_ONLY, THERE, BACK, ELSEWHERE, ABROAD, FOUND, PREVIEWED],
+      beforeFiles: [
+        INTERCEPTION,
+        QUERY_ONLY,
+        QUERY_AND_PATH,
+        REPEATED,
+        THERE,
+        BACK,
+        ELSEWHERE,
+        ABROAD,
+        FOUND,
+        PREVIEWED,
+      ],
       afterFiles: [],
       dynamicRoutes: [],
       onMatch: [],
@@ -128,7 +141,7 @@ function carriesMark(headers: Headers): boolean {
 }
 
 /** The response headers routing settles on for a request, and whether the host's mark is left. */
-async function headersFor(path: string, headers: Record<string, string>) {
+async function settledHeaders(path: string, headers: Record<string, string>) {
   const store = storeOf();
   const url = new URL(path, ORIGIN);
   const request = new Headers(headers);
@@ -153,12 +166,38 @@ async function headersFor(path: string, headers: Record<string, string>) {
     },
   });
   settleRewrittenPath(result.resolvedHeaders, request, url, rewrite);
-  const settled = result.resolvedHeaders ?? new Headers();
+  return result.resolvedHeaders ?? new Headers();
+}
+
+async function headersFor(path: string, headers: Record<string, string>) {
+  const settled = await settledHeaders(path, headers);
   return {
     path: settled.get(PATH_HEADER) ?? undefined,
     marked: carriesMark(settled),
   };
 }
+
+describe('the query a rewritten payload was rendered for', () => {
+  it.each([
+    ['/lookup?from=real', 'from=rule'],
+    ['/lookup?foo=1', 'from=rule'],
+    ['/dupes', 'from=one&from=two'],
+    ['/search', 'from=rule'],
+    ['/search?from=rule', null],
+    ['/old/x?preview=1', ''],
+    ['/ext?from=real', null],
+  ])('reports the destination search for %s only to a client router', async (path, expected) => {
+    const client = await settledHeaders(path, { rsc: '1' });
+
+    expect(client.get('x-nextjs-rewritten-query')).toBe(expected);
+    expect(carriesMark(client)).toBe(false);
+
+    const html = await settledHeaders(path, {});
+
+    expect(html.has('x-nextjs-rewritten-query')).toBe(false);
+    expect(carriesMark(html)).toBe(false);
+  });
+});
 
 describe('the path a rewritten payload was rendered for', () => {
   it("is the intercepting route's, over the path of the middleware's rewrite before it", async () => {

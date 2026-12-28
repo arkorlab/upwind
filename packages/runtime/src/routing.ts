@@ -3,7 +3,6 @@ import {
   type ResolveRoutesParams,
   type ResolveRoutesResult,
   type Route as RoutingRoute,
-  resolveRoutes,
 } from '@next/routing';
 import {
   type Entrypoint,
@@ -50,6 +49,7 @@ import {
   routeQuery,
   spelledParameters,
 } from './route-parameters.ts';
+import { markedCookies, resolveWithCookies } from './routing-cookies.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
@@ -198,7 +198,7 @@ function marked(routes: readonly Route[], table: number): RoutingRoute[] {
   const rules = routingRoutes(routes.map((route) => withoutLocaleParameter(route))).map((route) =>
     keepingValues(route),
   );
-  return markedDestinations(markedRewrites(rules, table), table);
+  return markedCookies(markedDestinations(markedRewrites(rules, table), table), table);
 }
 
 /**
@@ -254,7 +254,9 @@ export function routingTables(
     dynamicRoutes: made(store.dynamicRoutes, 'dynamic', (routes) =>
       routingRoutes(routes).map((route) => keepingParameters(route)),
     ),
-    onMatch: made(routing.onMatch, 'on match', (routes) => routingRoutes(routes)),
+    onMatch: made(routing.onMatch, 'on match', (routes) =>
+      markedCookies(routingRoutes(routes), FALLBACK + 1),
+    ),
     fallback: table(routing.fallback, FALLBACK),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,
   };
@@ -402,7 +404,7 @@ export async function internalRedirect(
     return undefined;
   }
   const pathname = internalPathname(config, routingI18n(i18n), url);
-  const routed = await resolveRoutes({
+  const routed = await resolveWithCookies({
     url: new URL(`${pathname}${url.search}`, url),
     buildId,
     basePath: config.basePath,

@@ -60,7 +60,7 @@ const CLOSED = /^(?:\(\?!\^\$\)\(\?:)?\^/u;
 const NO_VALUES: readonly string[] = [];
 
 /** Every value the request gives a condition's cookie, in order, the empty ones included. */
-function cookieValues(condition: RouteHas, headers: Headers): readonly string[] {
+function rawCookies(condition: RouteHas, headers: Headers): readonly string[] {
   const header = headers.get('cookie');
   if (header === null || header === '') {
     return NO_VALUES;
@@ -76,6 +76,20 @@ function cookieValues(condition: RouteHas, headers: Headers): readonly string[] 
   return found;
 }
 
+/** Decode once, leaving a malformed value intact as Next.js's cookie parser does. */
+function decodedCookie(value: string): string {
+  if (!value.includes('%')) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function cookieValues(condition: RouteHas, headers: Headers): readonly string[] {
+  return rawCookies(condition, headers).map((value) => decodedCookie(value));
+}
+
 function nonemptyValue(value: string | null): string | undefined {
   return value === null || value === '' ? undefined : value;
 }
@@ -86,7 +100,8 @@ function conditionValue(condition: RouteHas, url: URL, headers: Headers): string
       return nonemptyValue(headers.get(condition.key ?? ''));
     }
     case 'cookie': {
-      return cookieValues(condition, headers).at(-1);
+      const raw = rawCookies(condition, headers).at(-1);
+      return raw === undefined ? undefined : decodedCookie(raw);
     }
     case 'query': {
       return nonemptyValue(url.searchParams.get(condition.key ?? ''));
@@ -114,11 +129,11 @@ interface ConditionPatterns {
  */
 const conditionPatterns = new WeakMap<RouteHas, ConditionPatterns>();
 
-function compiledOrUndefined(source: string): RegExp | undefined {
+function compiledOrUndefined(source: string, indices: boolean): RegExp | undefined {
   try {
     // Compiled by Next.js for its own router, which runs them without the unicode flag.
-    // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
-    return new RegExp(source);
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    return new RegExp(source, indices ? 'd' : '');
   } catch {
     return undefined;
   }
@@ -128,8 +143,8 @@ function patternsOf(condition: RouteHas, pattern: string): ConditionPatterns {
   let patterns = conditionPatterns.get(condition);
   if (patterns === undefined) {
     patterns = {
-      whole: compiledOrUndefined(`^(?:${pattern})$`),
-      part: compiledOrUndefined(pattern),
+      whole: compiledOrUndefined(`^(?:${pattern})$`, condition.type === 'cookie'),
+      part: compiledOrUndefined(pattern, condition.type === 'cookie'),
     };
     conditionPatterns.set(condition, patterns);
   }
@@ -227,6 +242,74 @@ function matchIn(condition: RouteHas, value: string): RegExpExecArray | undefine
     : (execWithin(whole, value) ?? execWithin(part, value) ?? undefined);
 }
 
+type Span = readonly [start: number, end: number];
+
+interface CookieMatch {
+  readonly raw: string;
+  readonly whole: Span;
+  readonly groups: ReadonlyMap<string, Span>;
+}
+
+/**
+ * Map UTF-16 capture boundaries back to the cookie as sent. Header references keep the cookie's
+ * wire spelling, and a destination already decodes that spelling once. No decoded delimiter or
+ * non-ASCII character is written into a Cookie request header.
+ */
+function rawPositions(raw: string, decoded: string): number[] {
+  const positions = [0];
+  let offset = 0;
+  for (const point of decoded) {
+    const start = offset;
+    if (raw[offset] === '%') {
+      // Each escaped UTF-8 byte occupies three characters, even for an escaped ASCII letter.
+      offset += Math.max('%00'.length, encodeURIComponent(point).length);
+    } else {
+      offset += point.length;
+    }
+    if (point.length > 1) positions.push(start);
+    positions.push(offset);
+  }
+  return positions;
+}
+
+/** An encoded cookie's match in the original header. No change needed for an unescaped value. */
+export function encodedCookieMatch(
+  condition: RouteHas,
+  headers: Headers,
+): CookieMatch | null | undefined {
+  const raw = rawCookies(condition, headers).at(-1);
+  if (raw === undefined) return undefined;
+  const decoded = decodedCookie(raw);
+  if (decoded === raw) return undefined;
+  const groups = new Map<string, Span>();
+  if (condition.value === undefined) return { raw, whole: [0, raw.length], groups };
+  const match = matchIn(condition, decoded);
+  if (match?.indices === undefined) {
+    return decoded === condition.value ? { raw, whole: [0, raw.length], groups } : null;
+  }
+  const indices = match.indices;
+  const end = match.index + match[0].length;
+  if (indices.groups === undefined && match.index === 0 && end === decoded.length) {
+    return { raw, whole: [0, raw.length], groups };
+  }
+  const positions = rawPositions(raw, decoded);
+  const wire = ([start, finish]: Span): Span => [
+    positions[start] ?? 0,
+    positions[finish] ?? raw.length,
+  ];
+  // Unmatched optional groups are absent even when the RegExp typings say otherwise.
+  const named: Record<string, Span | undefined> = indices.groups ?? {};
+  for (const [name, span] of Object.entries(named)) {
+    if (span !== undefined && span[0] !== span[1]) groups.set(name, wire(span));
+  }
+  return { raw, whole: wire([match.index, end]), groups };
+}
+
+function captureCookie(captures: Map<string, string>, key: string, wire: CookieMatch): void {
+  for (const [name, span] of wire.groups) captures.set(name, wire.raw.slice(...span));
+  if (key !== '') captures.set(key, wire.raw.slice(...wire.whole));
+}
+
 /** What `next build` leaves of a condition's key in a reference to it (`collectHasSegments`). */
 const NOT_A_LETTER = /[^A-Za-z]/gu;
 
@@ -243,6 +326,12 @@ export function conditionCaptures(
 ): ReadonlyMap<string, string> {
   const captures = new Map<string, string>();
   for (const condition of has) {
+    const key = condition.key?.replaceAll(NOT_A_LETTER, '') ?? '';
+    const wire = condition.type === 'cookie' ? encodedCookieMatch(condition, headers) : undefined;
+    if (wire !== undefined && wire !== null) {
+      captureCookie(captures, key, wire);
+      continue;
+    }
     const value = conditionValue(condition, url, headers) ?? '';
     const match = matchIn(condition, value);
     // Optional named groups can be undefined even though RegExpExecArray types them as strings.
@@ -252,7 +341,6 @@ export function conditionCaptures(
         captures.set(name, captured);
       }
     }
-    const key = condition.key?.replaceAll(NOT_A_LETTER, '') ?? '';
     if (key !== '' && condition.type !== 'host') {
       captures.set(key, match?.[0] ?? value);
     }

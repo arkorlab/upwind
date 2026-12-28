@@ -1,8 +1,8 @@
-import { resolveRoutes } from '@next/routing';
 import { builtNameOf } from '@stayingupwind/core/manifest';
 
 import { escapedNameOf } from './name-spellings.ts';
 import { renderQuery } from './render-query.ts';
+import { resolveWithCookies } from './routing-cookies.ts';
 import type { Store } from './store.ts';
 
 export type StaticQuery = (request: Request) => Promise<Record<string, string | string[]>>;
@@ -42,7 +42,7 @@ async function queryOf(
   const tables = routingTables(store, true, url, true);
   const handed = handedToRouter(store, { url, headers, routes: tables, rewrittenFrom: undefined });
   const { i18n, routes } = handed;
-  const routed = await resolveRoutes({
+  const routed = await resolveWithCookies({
     url: handed.url,
     buildId: store.manifest.buildId,
     basePath: store.manifest.config.basePath,
