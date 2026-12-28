@@ -283,14 +283,14 @@ the project's own (`src/project-config.ts`). Four names are looked for directly 
 **the first that exists is the whole of the configuration**; they are not merged, because merging
 means deciding which file wins a key neither meant to share.
 
-| Read                   | Bundle field             | Held to                                                                                                                                                                           |
-| ---------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crons[]`              | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                             |
-| `functions.split`      | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
-| `rootRewriteHint`      | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                        |
-| `documentRewriteHint`  | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                            |
-| `documentRewriteHints` | `documentRewriteHints`   | Up to 16 literal document rewrite prefix pairs                                                                                                                                    |
-| anything else          | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                          |
+| Read                   | Bundle field             | Held to                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crons[]`              | `crons`                  | Vercel's dialect, at build time: a path, and a five-field UTC expression (`@stayingupwind/core/cron`)                                                                                                                                    |
+| `functions.split`      | (how the bundle is made) | `false`, `true`, or `{ maxMiB?, maxCodeMiB? }`, which can only tighten the host's budgets, except on one that splits only what is over the limit (below). Never read from `vercel.json`, where `functions` is Vercel's per-file settings |
+| `rootRewriteHint`      | `rootRewriteHint`        | A single concrete non-root pathname in the project’s own configuration, such as `/welcome`                                                                                                                                               |
+| `documentRewriteHint`  | `documentRewriteHint`    | A pair of literal path prefixes for a document rewrite                                                                                                                                                                                   |
+| `documentRewriteHints` | `documentRewriteHints`   | Up to 16 literal document rewrite prefix pairs                                                                                                                                                                                           |
+| anything else          | —                        | ignored, so a `vercel.json` full of Vercel's own deployment configuration is not read twice, differently                                                                                                                                 |
 
 When middleware commonly rewrites `/` to a partially prerendered page, set
 `"rootRewriteHint": "/welcome"` in `upwind.json` to let the edge prepare that page while
@@ -358,6 +358,28 @@ build says so. A host can split every application that is past the budgets
 (`projects: 'opted-in'`); a project can turn the split off with `functions.split: false`, or tighten
 the budgets, never loosen them.
 
+`projects: 'over-limit'` takes what makes a build split apart from what its Functions then weigh. An
+application whose configuration says nothing stays one Function, past the budgets or not, as long as
+that Function can be uploaded: it is within the limit — 64 MiB, or the host's own `limitBytes` — or
+the page bodies a host lets a build leave out (`unshippedPrerenderBodies`, below) bring it within.
+They come first, since a body left out costs a read to a request for that page, where a split costs
+every request that finds its Function not yet started. Only an application that is over the limit
+whichever of them go is split. The files its packages read ("Packages as they are installed", below)
+go last: a route that reads one fails without it, so an application those bring over the limit is
+split, and only a Function that is still over it goes without the largest. The build log says so,
+with what the one Function would have weighed and how many it builds instead, and nothing is bundled
+twice to find out: the one Function is what every route is weighed by. The budgets are then what the
+Functions of the split aim for. Where most routes share so much code that less than half of a budget
+is left beside it, the budget is raised, `maxMiB` to 95% of the limit at most: that code is in every
+Function whatever the plan is, and a Function for every route or two would carry it as often. On
+such a host a project's own `functions.split` is taken as it is written, up to the limit: `true`
+splits past the budgets, an object past its own, and `false` never.
+
+That is how `upwind deploy` and `upwind build` split what they serve themselves, at 40 MiB in all
+and 20 MiB of code, or the host's `UPWIND_FUNCTION_LIMIT_BYTES` where that is less than 40. The
+default export takes it from `UPWIND_BUILD_SPLIT_BY_SIZE=1` beside `UPWIND_BUILD_SPLIT_ROUTING=1`,
+which those commands set for a build of theirs and no other.
+
 **How the routes are placed** (`plan.ts`). The unit is a module — entrypoints that share a built
 file go together — except the Pages Router, which goes whole, since `res.revalidate()` renders any
 of its pages in the Function that calls it. (An App Router page it asks for may be in another
@@ -381,14 +403,28 @@ with the routes whose chunks import it, a prerendered body, a file a route reads
 manifest, a WebAssembly module at its size. Code and WebAssembly count against both budgets; the
 rest against the size alone. What the middleware and the instrumentation hook reach — their code,
 their WebAssembly, the files they read — is in every Function, and is weighed there, whichever
-routes reach it too.
+routes reach it too. Where a route's trace names every file of `node_modules`, as that of one that
+imports a `.wasm` does ("Type declarations a Function carries", below), it is weighed with the
+packages its code can load alone: those linked from `.next/node_modules`, Next.js, and what each of
+them requires (`swept-traces.ts`).
 
 Three rules keep a plan from being worse than not splitting. A budget the base and the smallest unit
 already pass is one no Function could meet, and is dropped rather than leave every route in a
-Function of its own. A unit past a budget the others meet stands alone, as small as it can be —
-but takes in a unit whose code it mostly has, one that adds no more code than the two share, since
-leaving them apart would carry that code twice. And a plan is never more than `MAX_APP_FUNCTIONS`
-Functions: past that, the cheapest merges go on whatever the budgets say.
+Function of its own; what a Function may weigh at all still holds. A unit past a budget the others
+meet stands alone, as small as it can be — but takes in a unit whose code it mostly has, one that
+adds no more code than the two share, since leaving them apart would carry that code twice. And a
+plan is never more than `MAX_APP_FUNCTIONS` Functions: past that, the cheapest merges go on whatever
+the budgets say.
+
+A Function without the room for all the files its packages read is built without the largest
+("Packages as they are installed", below), and a route that reads one of those fails there. So a
+route is planned with every such file that a Function of its own has room for, the hook's and the
+middleware's included, and shares a Function only where they still fit (`plan-room.ts`). The page
+bodies a build may leave out go before any of those files, so there is room where they are, and none
+where a body has to stay. A file the route has no room for even by itself does not count: the route
+is planned as it will be built, not as one that fits nowhere. Only an application of more routes than
+Functions, some of which would be together that do not fit without a single such file, is planned as
+if there were none.
 
 **What is built.** Each Function of the plan with its own routes' chunks, WebAssembly, files,
 manifests and prerendered bodies, and the base. The first — the one holding the most documents — is
@@ -397,8 +433,16 @@ in its Function on its entrypoint (`function`), and the bundle is version 2
 (`SPLIT_BUNDLE_VERSION`), which a reader of version 1 refuses rather than taking `app` for the whole
 application. A Function's code modules are named after it — `app-2.cjs`, `edge-2.cjs` — and so are
 its source maps (`app-2/app-2.cjs`), so a stack frame says which Function it came from.
-`dependencies.json` records each Function and the `plan`: its routes and what each Function was
-expected to weigh.
+`dependencies.json` records each Function and the `plan`: what the one Function weighed that it was
+made from (`asOne`), the budgets, and each Function's routes and what it was expected to weigh.
+
+**What cannot be split.** A route is not divided, nor the Pages Router, nor the base. Where one of
+them is over the limit by itself, or the routes come to more Functions than a deployment may have,
+the build is refused before the Functions of the plan are built (`plan-refusal.ts`), once the
+smallest one that shows it has been: the error names the routes, and what weighs the most of what
+they need and of what every Function carries. A Function the plan expected to fit and that does not
+is refused by the size audit, which says the same of the routes in it. Where a project's own
+`functions.split: false` is what keeps the routes together, it says that instead.
 
 **What a host does with it.** It sends each request to the Function its route is in. The manifest
 says which, as far as a table can: `functionFor` reads the request the way Next.js routes — a
@@ -617,28 +661,41 @@ constructor, unless the class is constructed where it is made (an `import()` too
 promise chained from it, is awaited there, or where a `catch` of its own chain hands its rejection
 to a function made there whose body is plain, and what the chain calls past that is plain as well,
 unless such a `catch` further on takes what it throws) — the `.wasm` the bundler resolved itself, each with the global the Function publishes it under, and what was taken out of the code, each with the file it was in — and the Function's
-modules, with what they weigh together before and after gzip. The audit (`auditFunction`), which
-each of a Function's bundles goes through, fails the build on a `require("vm")` or
-`runInNewContext` that survived in its code — not in its text, so a page may say either — a built-in
-outside the list, a module the bundler could not resolve, or a use of the loader outside Next.js's
-own that the code does not guard; a guarded one fails in the Function into its own `catch`, as it
-does under Node.js with the module not installed — which is how `@protobufjs/inquire` loads
-`protobufjs`'s optional modules, and how TypeScript loads a compiler plugin. `auditFunctionSize`
-fails the build on a server bundle over the 64 MiB limit, so that the build says so rather than the
-upload, and names the five largest of its modules and of the files and packages its code was bundled
-from. That limit applies to the uncompressed bundle. `auditModuleNames` fails it on a Function one
-of whose modules is named as another's directory — a linked package imported as `<link>/core` and as
-`<link>/core/deep` — because workerd also mounts every module of a Worker under `/bundle` as a file
-system, which cannot hold a file that is a directory too, and then answers every read there with an
-internal error, `runtime.json` among them. That is why a package imported whole is carried as
-`<link>/index.mjs` and never as `<link>`, which its own subpaths would make a directory of; one
-imported both whole and by an `index.mjs` of its own would be one module under two names, and fails
-the build as well.
+modules, with what they weigh together before and after gzip.
+
+The audit (`auditFunction`), which each of a Function's bundles goes through, looks for what would
+fail there (`function-findings.ts`): a `require("vm")` or `runInNewContext` that survived in its
+code — not in its text, so a page may say either — a built-in outside the list, a module the bundler
+could not resolve, or a use of the loader outside Next.js's own that the code does not guard; a
+guarded one fails in the Function into its own `catch`, as it does under Node.js with the module not
+installed — which is how `@protobufjs/inquire` loads `protobufjs`'s optional modules, and how
+TypeScript loads a compiler plugin.
+
+It fails the build on what every request would meet: any of these in Next.js's own code, a module
+the bundle imports as it starts and no Function has, a module-loader hook, and a chunk loader that
+resolves paths. Elsewhere they are in a part of a package that the application may never come to:
+jsdom runs a page's scripts with `node:vm`, and knex loads its migrations by name. So the build goes
+on. It records each under `warnings` — the package, what it needs, the files (`at`) or the entries
+that have it, and what to use instead where something is known to do the same — and prints them once
+for the whole build, by package (`build-warnings.ts`). A package Turbopack bundled is in a chunk of
+the build's own, and is named from that chunk's source map.
+
+`auditFunctionSize` fails the build on a server bundle over the 64 MiB limit, so that the build says
+so rather than the upload, and names the five largest of its modules and of the files and packages
+its code was bundled from. That limit applies to the uncompressed bundle. `auditModuleNames` fails
+it on a Function one of whose modules is named as another's directory — a linked package imported as
+`<link>/core` and as `<link>/core/deep` — because workerd also mounts every module of a Worker under
+`/bundle` as a file system, which cannot hold a file that is a directory too, and then answers every
+read there with an internal error, `runtime.json` among them. That is why a package imported whole
+is carried as `<link>/index.mjs` and never as `<link>`, which its own subpaths would make a
+directory of; one imported both whole and by an `index.mjs` of its own would be one module under two
+names, and fails the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
 gzipped figure in the record is informational. It is the sum of slices of 1 to 2 MiB, compressed side
-by side, each of which is compressed again only once it has changed (`function-size.ts`): for a
-Function past 1 MiB that is up to a hundredth more than one gzip stream of the whole. A server bundle
+by side, each of which is compressed again only once it has changed (`function-size.ts`). This
+estimate was within 1% of a single gzip stream in the test application. The difference depends on
+the contents, since each slice starts a new stream with its own header and dictionary. A server bundle
 well inside the limit can still be worth making smaller: larger bundles can increase startup
 time, which is a cost the audit does not measure and a first response pays.
 A host that keeps the deployment's blobs can opt in to leaving large, completed Node App-page
@@ -659,22 +716,27 @@ out again, from the same `next build` output, without the largest bodies in the 
 bring every Function within the limit, worked out from what the first layout weighed. A body is taken
 only if a Function still too large would be lighter without it, so the rest of the range is shipped
 as before. The second layout is audited again, and a build that the whole range does not bring within
-the limit fails as it would have without the option. Where the first layout already shows that, it
-fails without a second one. A split build is laid out again all the same, without any of the range,
-since its routes are divided anew once its bodies are out; so is one split into as many Functions as
-a bundle may have. The build log says when this happened, and how many bodies and bytes were left
-out. A split (`functions.split`) that brings every Function within the limit leaves the bodies where
-they are. The host module requirement below applies to either setting, since which builds will need
-the reader is only known once each has been weighed.
+the limit fails as it would have without the option, or is split instead where the host splits what
+is over the limit (above). Where the first layout already shows that, there is no second one. A
+split build is laid out again all the same, without any of the range, since its routes are divided
+anew once its bodies are out; so is one split into as many Functions as a bundle may have. But where
+only the files of packages ("Packages as they are installed", below) keep a Function over the limit,
+it is made without the largest of those, and the other Functions keep their bodies. The build log
+says when bodies were left out, and how many, of how many bytes. A split (`functions.split`) that
+brings every Function within the limit leaves the bodies where they are.
+The host module requirement below applies to either setting, since which builds will need the reader
+is only known once each has been weighed.
 
 A host that takes a Function only at less than 64 MiB names its own limit beside it, in bytes:
 `unshippedPrerenderBodies: { minBytes, maxBytes, when: 'over-limit', limitBytes: 60 * 1024 * 1024 }`.
 Which builds are past the limit, and how far bodies are left out of them, is then decided by that
 size, and the build log names it. It is a positive integer of at most 64 MiB, the limit where it is
 absent, and is refused without `when: 'over-limit'`, whose question it answers. A split's budget
-(`functions.split.maxMiB`) may not be past it either. The size audit stays at 64 MiB, so the host's
-limit fails no build of its own: an app Function that is past it even with the range left out is
-built without the bodies that help, with a warning, for the host to take or refuse.
+(`functions.split.maxMiB`) may not be past it either. A host that leaves no body out names the same
+limit for its split alone, in `functions.split.limitBytes`; where both are named, the lesser is the
+limit. The size audit stays at 64 MiB, so the host's limit fails no build of its own: an app
+Function that is past it even with the range left out is built without the bodies that help, with a
+warning, for the host to take or refuse.
 
 This option requires a nonempty `cacheHostModule` path whose module exports
 `createBundleBlobReader`. A missing or blank module path is rejected when the adapter is created,
@@ -706,7 +768,8 @@ its limit in `UPWIND_FUNCTION_LIMIT_BYTES`, in bytes: with `auto`, it is the ran
 not a whole number of bytes from 1 to 64 MiB (67108864) fails the build:
 `@stayingupwind/adapter: UPWIND_FUNCTION_LIMIT_BYTES must be a whole number of bytes from 1 to 67108864, not "<value>"`.
 Like `UPWIND_UNSHIPPED_PRERENDER_BODIES`, it is read only where `UPWIND_CACHE_HOST_MODULE` names a
-cache host. `large` and `none` leave no body to a limit, and go without it rather than fail: the
+cache host, or where the build splits by size (`UPWIND_BUILD_SPLIT_BY_SIZE`), whose limit it is as
+well. `large` and `none` leave no body to a limit, and go without it rather than fail: the
 limit is the host's, the same for every build it makes, where either of those may be one build's
 choice. A bad value fails those builds all the same. Unset or empty, the limit is 64 MiB, and the build is what it was. `upwind build` and
 `upwind deploy` do not set it.
@@ -725,18 +788,68 @@ parameters are renamed short. A cache module that reads its own functions' param
 
 ### Native Node.js addons
 
-A native package used only by build tooling runs in the Node.js build process; it does not need
-Workers support. A native package retained in a server entry is different: Workers cannot load a
-Node.js `.node` addon through
-[`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275).
-An existing graph-audit refusal also names the server entries whose Next.js traces include native
-addons, when those traces are available. This context is bounded and does not replace the original
-audit error or prove that a traced addon was invoked.
+Workers load no `.node` file
+([`process.dlopen`](https://github.com/cloudflare/workerd/blob/d0c519786437b6b79dc79caddc35641762fbba57/src/node/internal/public_process.ts#L270-L275)
+throws there), so in a Worker's bundle each addon is a module that throws, with the code Node.js
+gives the error where an addon was never built, `ERR_DLOPEN_FAILED` (`native-stubs.ts`). Most
+packages that have one run all the same: `ws`, `keccak` and `msgpackr` catch the failure and go on
+with their JavaScript, and `knex` loads the driver of the one database it is told to use.
 
-A prerendered response alone does not make its server entry build-only. The Adapter API records
-[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types);
-Draft Mode or a later render can still need that entry. The adapter keeps those runtime contracts
-and the graph audit. It does not remove an entry or substitute native exports to make a build pass.
+A package that is nothing without its addon stops the build, where some route would fail for certain
+(`certainFailures` in `native-packages.ts`): the application loads it itself, nothing around the load
+catches the failure, or a `catch` throws it on as those of `kerberos` and `@parcel/watcher` do, and an
+entry that has it renders as a request comes in. The message names the package, the entries and what
+to use instead (`native-remedies.ts`, whose every remedy was run on Workers):
+
+```txt
+@stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:
+  - bcrypt (/api/login): `npm install bcrypt@npm:bcryptjs` puts bcryptjs in its place, with the same functions and hashes
+A Node.js server runs them: `upwind build --target=node` builds for one.
+```
+
+Of any other the build warns, as above: a package that another one brings, which may never come to
+load it, and one whose addon is a package for each platform with a `try` around the load of every
+one, as sharp's are. Nothing is said of a package that build tooling alone uses, or of one whose
+entries were all made as the application was built, in Node.js, where the addon loads.
+
+A prerendered response alone does not make an entry one of those. The Adapter API records
+[bypass, revalidation and fallback conditions separately from static compute](https://nextjs.org/docs/app/api-reference/adapters/output-types),
+so an entry counts only where every page of it was made for good and it has no Server Action
+(`prerendered-entries.ts`). Where a path the build did not make can still be asked for, the build
+warns. Draft Mode, which renders any page again, is not counted.
+
+A host that runs Node.js Containers takes such a Function on instead, as
+[native Functions](../../docs/native-functions.md) sets out, and that is the default. One that runs
+none says so with `functions.nodeContainers: false`, or with `UPWIND_BUILD_NODE_CONTAINERS=0` in the
+build's environment, which `upwind build` and `upwind deploy` set for themselves.
+
+## Packages as they are installed
+
+A package the build leaves to the runtime — one in `serverExternalPackages`, or in the list Next.js
+keeps — is bundled from its own files, and so is what Turbopack put in the chunks. Under Node.js such
+a package is a directory: it loads the modules beside it, and reads its other files from there. In a
+Function its modules are one bundle, and three things put the directory back.
+
+- **Its modules know their place** (`package-paths.ts`). `__dirname`, `__filename`, the `url`,
+  `dirname` and `filename` of `import.meta`, and `require.resolve()` of a module beside it, say where
+  the module is in the project, beneath `/bundle`.
+- **Its files are there** (`package-files.ts`): the style sheet jsdom gives a document, the
+  WebAssembly `tiktoken` counts with. Next.js's traces list them, and where it cannot tell which file
+  is read, they list the whole project. So a package's files go up where the Function's code has a
+  path into that package. Code does not travel this way, and neither do programs, native libraries
+  and what a package is published with for people, its README and licence. A package of more than
+  64 MiB is left out. Where the Function is over the limit with the rest, the routes are split first,
+  on a host that splits (`functions.split`, above); from a Function that still is, the largest are
+  left out until it fits. The build warns of each.
+- **Its loads are followed** (`package-loads.ts`): by a name put together around a fixed path
+  (``require(`../idl/${name}.js`)`` in jsdom), by one kept in a variable (`import(this.workerSrc)`
+  in pdf.js), and through a loader a module makes or has by another name (`createRequire`,
+  `module.require`, `eval('require')`). A load that names a file only the application knows is left as
+  it is, and the audit tells of it.
+
+pdf.js before release 6 makes a `DOMMatrix` to draw with as it is loaded, which Node.js has from the
+native addon of `@napi-rs/canvas`. Reading the text of a PDF needs none, so where there is no
+`DOMMatrix` the statement makes nothing (`pdfjs.ts`).
 
 ## Type declarations a Function carries
 
@@ -824,6 +937,10 @@ them again is answered by this list.
 15. **Untraced nearer packages.** The project's view, and a held package's dependencies, look only
     at what the trace lists. A package that is on disk nearer, but untraced, does not hide a farther
     traced one, which can then be held at that name, or inside the package that depends on it.
+16. **Another route's includes.** A `.d.mts` or `.d.cts` that is included for one route goes with each
+    route whose trace lists it. Next.js looks for a key anywhere in the page's own name
+    (`/(docs)/guide/page`), by a glob of Turbopack's own, and the trace does not say which include put
+    a file there. One too many costs its bytes; one too few would fail a render.
 
 ## The edge runtime
 
@@ -940,6 +1057,9 @@ and carried as any other `.wasm` is, and the package runs as it was published:
 - **The runtime** (`@stayingupwind/runtime`) answers `new WebAssembly.Module`, `WebAssembly.compile`
   and `WebAssembly.instantiate` for a stand-in with the module it names, compiled already. The
   package decodes the stand-in with the decoder it brought, and gets its own module back.
+- **A `.wasm` file a package reads**, as tiktoken does, goes up as it is with the package's other
+  files (`package-files.ts`), since a route may as well send it to a browser. Its module goes up
+  beside it, compiled, and the runtime knows the file's bytes by their sha256.
 - **shiki decompresses its engine as its module is evaluated**, with a `DecompressionStream`, and
   workerd allows no I/O outside a request. That one expression decompresses with `node:zlib` instead,
   which is none.
@@ -970,10 +1090,11 @@ from a client of its own instead:
   `@stayingupwind/runtime/database-pools`: postgres.js's factory, whose clients are served per
   request, and `pg` with a `Pool` that is. Neon's driver, which makes its `Pool` on the one of `pg`,
   is handed over with a `Pool` served by the same class.
-- **Only two packages resolve through their `workerd` export:** postgres.js to the build it
-  publishes for Workers, on `cloudflare:sockets`; and `pg-cloudflare`, which `pg` loads on Workers
-  and whose default export is an empty module. Adding the condition for every package would change
-  what everything else resolves to.
+- **Only three packages resolve through a `workerd` export:** postgres.js to the build it publishes
+  for Workers, on `cloudflare:sockets`; `pg-cloudflare`, which `pg` loads on Workers and whose
+  default export is an empty module; and `@libsql/client` to its `./web`, whose default loads the
+  native addon of `libsql`. Adding the condition for every package would change what everything else
+  resolves to.
 - **The Workers polyfills of postgres.js 3 are its own but three** (`postgresPolyfills`): `process`,
   whose `env` there is empty, reads the Function's environment, where libpq's variables (`PGHOST`,
   …) are; and `net.Socket` and `tls.connect` go on reading a socket the server declined TLS on,
@@ -1079,6 +1200,7 @@ Mongoose, BullMQ, and Prisma's driver adapter for MySQL.
 | `mongodb`        | `MongoClient`, which has a topology of its own in each request               | `mongo-clients.ts`   |
 | `ioredis`        | `Redis` and `Cluster`                                                        | `ioredis-clients.ts` |
 | `sequelize-pool` | `Pool`, where Sequelize keeps its connections to any database                | `sequelize-pools.ts` |
+| `tarn`           | `Pool`, where knex keeps its connections to any database                     | `tarn-pools.ts`      |
 | `nodemailer`     | `SMTPPool`, the transport of `pool: true`                                    | `mail-pools.ts`      |
 
 A request also lasts until `nodemailer` has sent the message it was given, whichever transport sends
@@ -1087,7 +1209,7 @@ until Sequelize has the connection it asks for: it learns a server's version fir
 that is in no pool, and keeps the answer for every request.
 
 `modifyConfig` leaves `ioredis`, `mariadb`, `mysql2`, `nodemailer` and `sequelize` out of the server
-chunks as it does `postgres`; `mongodb` is on Next.js's own list. Two more things are changed as they
+chunks as it does `postgres`; `mongodb` is on Next.js's own list. Three more things are changed as they
 are loaded:
 
 - **`mysql2` has its `disableEval` option on.** It reads rows with code it makes from strings
@@ -1096,6 +1218,13 @@ are loaded:
   timer, which belongs to the request that set it: the queries of other requests went out from there,
   and their transactions waited for them without end. That client is what a schema with
   `runtime = "workerd"` generates.
+- **Bluebird, `es6-promise` and `rsvp` run the callbacks of a promise in the request that is being
+  served.** `ioredis` before release 4, Sequelize 5 and `unzipper` make their promises with the first.
+  Each of the three keeps the callbacks of all its promises in one queue, which a timer emptied. The
+  callbacks of other requests ran in the one that had set the timer, and none ran any more once that one
+  had ended ahead of it. A request has a queue of Bluebird's of its own (`bluebird-queue.ts` in the
+  runtime), and the other two have `process.nextTick` empty theirs, as on Node.js. `modifyConfig` leaves
+  them out of the server chunks as well. `test/promise-packages.test.ts` runs them.
 
 What these packages find different on Workers, the runtime answers:
 

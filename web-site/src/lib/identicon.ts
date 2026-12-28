@@ -33,7 +33,8 @@ export function identicon(id: number): string {
   const hue = ((((hash[12] ?? 0) & 15) << 8) | (hash[13] ?? 0)) * (360 / 4095);
   const saturation = 65 - (hash[14] ?? 0) * (20 / 255);
   const lightness = 75 - (hash[15] ?? 0) * (20 / 255);
-  const colour = `hsl(${hue.toFixed(1)} ${saturation.toFixed(1)}% ${lightness.toFixed(1)}%)`;
+  // In whole numbers: `next/og` draws a colour with a fraction in it as black.
+  const colour = `hsl(${String(Math.round(hue))} ${String(Math.round(saturation))}% ${String(Math.round(lightness))}%)`;
   const side = String(SIDE);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${side} ${side}" shape-rendering="crispEdges"><path fill="#f0f0f0" d="M0 0h${side}v${side}H0z"/><path fill="${colour}" d="${squares.join('')}"/></svg>`;
 }

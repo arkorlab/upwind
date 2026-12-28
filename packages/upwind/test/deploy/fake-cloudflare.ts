@@ -75,6 +75,7 @@ interface Failure {
   readonly path: RegExp | string;
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
+  readonly error: { readonly code: number; readonly message: string };
   remaining: number;
 }
 
@@ -107,11 +108,18 @@ export interface FakeCloudflare {
   readonly workersDevRequests: LoggedRequest[];
   /** Keep a bucket's objects in `store` rather than here. */
   linkBucket(name: string, store: LinkedBucket): void;
-  /** Answer the next `times` requests that match — by a pattern, or by how the path ends — with `status`. */
+  /**
+   * Answer the next `times` requests that match — by a pattern, or by how the path ends — with
+   * `status`, and with `error` where what Cloudflare says of it matters.
+   */
   fail(
     match: { readonly method?: string; readonly path: RegExp | string },
     status: number,
-    options?: { readonly times?: number; readonly headers?: Readonly<Record<string, string>> },
+    options?: {
+      readonly times?: number;
+      readonly headers?: Readonly<Record<string, string>>;
+      readonly error?: Failure['error'];
+    },
   ): void;
 }
 
@@ -828,7 +836,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
     }
     failure.remaining -= 1;
     return Response.json(
-      { success: false, errors: [{ code: 1, message: 'injected' }], result: null },
+      { success: false, errors: [failure.error], result: null },
       { status: failure.status, headers: failure.headers },
     );
   }
@@ -889,6 +897,7 @@ export function fakeCloudflare(options: { readonly accountId?: string } = {}): F
         path: match.path,
         status,
         headers: failOptions.headers ?? {},
+        error: failOptions.error ?? { code: 1, message: 'injected' },
         remaining: failOptions.times ?? 1,
       });
     },

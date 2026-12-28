@@ -51,6 +51,13 @@ describe('the plan of a run', () => {
     }
   });
 
+  it('holds a Function to the MiB named, and to nothing of its own where none are', () => {
+    expect(planOf(given).functionLimit).toBe('');
+    expect(planOf({ ...given, FUNCTION_LIMIT: '' }).functionLimit).toBe('');
+    expect(planOf({ ...given, FUNCTION_LIMIT: '4' }).functionLimit).toBe('4194304');
+    expect(planOf({ ...given, FUNCTION_LIMIT: '64' }).functionLimit).toBe('67108864');
+  });
+
   it.each([
     [{ REF: 'refs/heads/feature' }, 'on `main`'],
     [{ REF: 'refs/pull/1/merge' }, 'on `main`'],
@@ -65,6 +72,9 @@ describe('the plan of a run', () => {
     [{ TESTS: 'all', ONLY: '17' }, 'only must be'],
     [{ PARALLEL: '9' }, 'parallel must be'],
     [{ PARALLEL: '' }, 'parallel must be'],
+    [{ FUNCTION_LIMIT: '0' }, 'functionLimit must be'],
+    [{ FUNCTION_LIMIT: '65' }, 'functionLimit must be'],
+    [{ FUNCTION_LIMIT: '4 MiB' }, 'functionLimit must be'],
   ])('refuses %o', (changed, why) => {
     expect(() => planOf({ ...given, ...changed })).toThrow(why);
   });

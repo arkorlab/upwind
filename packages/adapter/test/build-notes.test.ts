@@ -21,6 +21,8 @@ describe('what the adapter tells the command that runs a build', () => {
     work.dir = await mkdtemp(path.join(tmpdir(), 'upwind-notes-'));
     vi.stubEnv(UPWIND_BUILD_NOTES_ENV, file());
     vi.stubEnv('UPWIND_BUILD_BEGUN', '');
+    vi.stubEnv('TURBOPACK', 'auto');
+    vi.stubEnv('NEXT_RSPACK', undefined);
   });
 
   afterEach(async () => {
@@ -43,6 +45,16 @@ describe('what the adapter tells the command that runs a build', () => {
       { distDir, caches: [cache] },
       { distDir: path.join(work.dir, 'dist') },
     ]);
+  });
+
+  it('reports no Turbopack cache for webpack even when a previous build left one', async () => {
+    vi.stubEnv('TURBOPACK', undefined);
+    const distDir = path.join(work.dir, '.next');
+    await mkdir(path.join(distDir, 'cache/turbopack/version'), { recursive: true });
+    const experimental = { turbopackFileSystemCacheForBuild: true };
+    beginBuild({ experimental } as BuildConfig, work.dir);
+
+    await expect(notes()).resolves.toStrictEqual([{ distDir }]);
   });
 
   it('is what was there as the build began, for the processes that read the configuration later', async () => {
