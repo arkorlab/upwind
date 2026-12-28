@@ -80,19 +80,3 @@ describe('built-ins that packages import', () => {
     await expect(response.json()).resolves.toStrictEqual(answer);
   });
 });
-
-describe('the accelerators `ws` does without', () => {
-  const names = ['bufferutil', 'utf-8-validate'];
-
-  it('may be missing from a Function, where the build left their names', () => {
-    expect(() => {
-      auditFunction('app', { app: '' }, importing(names));
-    }).not.toThrow();
-  });
-
-  it('are no more than those two: any other package that is not there fails the build', () => {
-    expect(() => {
-      auditFunction('app', { app: '' }, importing([...names, 'bufferutil/fallback.js']));
-    }).toThrow('bufferutil/fallback.js is imported but not known to be provided');
-  });
-});

@@ -103,10 +103,20 @@ function checkedConnections(connect: Connect): Connect {
   };
 }
 
+/**
+ * Whom workerd checked the certificate for: the host that the connection was made to, whatever name
+ * was given for it. Only one that was turned to TLS is checked for the name, where one is taken.
+ */
+function checkedFor(socket: TLSSocket): string | undefined {
+  const { servername } = socket;
+  // One that was turned to TLS was made by the socket that it took over.
+  const made = hostOf(Reflect.get(socket, '_parentWrap'));
+  return hostOf(socket) ?? (typeof servername === 'string' ? servername : made);
+}
+
 /** As much of the server's certificate as is known: none of it until the connection is made. */
 function getPeerCertificate(this: TLSSocket): Partial<PeerCertificate> {
-  // A connection that was turned to TLS was made by the socket that this one took over.
-  const host = hostOf(this) ?? hostOf(Reflect.get(this, '_parentWrap'));
+  const host = checkedFor(this);
   if (host === undefined || !this.authorized) return {};
   // An IPv6 address is kept as a URL has it.
   const name = host.replaceAll(/[[\]]/gu, '');

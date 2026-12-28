@@ -89,7 +89,7 @@ Run `upwind build`, then `upwind preview --check`. It serves the build in the Wo
 
 ### Can I connect my existing KV namespace, R2 bucket or D1 database?
 
-:badge[Next release]{tone="next"} Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
+Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
 
 With 0.9.0, there are two ways to keep the data you have:
 
@@ -101,6 +101,10 @@ With 0.9.0, there are two ways to keep the data you have:
 ### Can I keep my PostgreSQL, MySQL, MongoDB or Redis?
 
 Yes, with the driver your app uses now. [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) says which clients work as they are, and how to connect with each.
+
+### Do my npm packages run on Cloudflare Workers?
+
+Most do, as you install them: PDF and Office files, e-mail, AI SDKs, sign-in, Markdown. A package that is nothing without a native addon, such as `bcrypt` or `better-sqlite3`, needs another in its place, and most have one. [npm packages](/docs/develop/npm-packages) lists the ones that were checked and each replacement. For any other, `upwind preview` runs your build on the Workers runtime, on your machine.
 
 ### Can I keep my Hyperdrive connection and service bindings?
 
@@ -134,13 +138,17 @@ Set `deploy.images` to `true`, and `next/image` transforms images through Cloudf
 
 ### What happens if my app is too large for one Worker?
 
-Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the code alone is over the limit, the build fails and names its five largest modules. A host can also split an app's routes across several Workers. See [Large applications](/docs/develop/large-apps).
+Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. Where a split does not help, such as when one route needs more than a Worker holds, the build fails and [says what is too large](/docs/develop/large-apps#when-an-app-cannot-be-split).
+
+Up to 0.10.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
 
 ### Why does my build pass, but the app fail on Workers?
 
 Because `next build` runs on Node.js, and Workers is a different runtime: there is no disk to read at request time, `node:vm` cannot evaluate code, and native addons do not load. A prerendered page never shows this, since it was rendered on Node.js.
 
-Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). `upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
+Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). :badge[Next release]{tone="next"} Where the rest of the app runs without that code, the build goes on and names the package: see [What the build tells you](/docs/develop/npm-packages#what-the-build-tells-you).
+
+`upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
 
 ### Do I need Arkor Hosting, and can I run several Node.js servers?
 

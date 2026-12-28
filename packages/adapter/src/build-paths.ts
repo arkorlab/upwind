@@ -6,6 +6,8 @@ import { AuditError } from './dependencies.ts';
 /** An external build's files live here in the Function, never above `/bundle`. */
 export const EXTERNAL_BUILD_DIR = '.upwind-build';
 export const BUNDLE_ROOT = '/bundle';
+/** What stands for each `..` between the project and a package installed above it. */
+const PARENT_DIR = '.upwind-parent';
 
 /** `file` beneath `dir`; unlike a module name, an empty relative path names the root itself. */
 export function beneath(dir: string, file: string): string | undefined {
@@ -35,7 +37,7 @@ function refuseAncestor(projectDir: string, distDir: string): void {
 export const PUBLIC_DIR = 'public';
 
 /** The path `file` really has, its case included; what of it does not exist yet is kept as given. */
-function realPath(file: string): string {
+export function realPath(file: string): string {
   try {
     return realpathSync.native(file);
   } catch {
@@ -105,6 +107,13 @@ export interface BuildPaths {
   moduleName(file: string): string | undefined;
   /** The path at which the Function reads such a module. */
   runtimePath(file: string): string | undefined;
+  /**
+   * The name of a package's file: its path in the project, or where a package is installed above it,
+   * as the root of a workspace has them, its path from there. Undefined only on another drive.
+   */
+  packageFile(file: string): string | undefined;
+  /** The path at which the Function reads that file, and the package is told it is. */
+  runtimePackagePath(file: string): string | undefined;
   /** An external build may not smuggle a file outside its own root through a symlink. */
   assertDataFile(file: string): void;
 }
@@ -135,10 +144,21 @@ export function buildPaths(projectDir: string, distDir: string): BuildPaths {
     }
     return name;
   }
+  function packageFile(file: string): string | undefined {
+    const relative = path.relative(project, file);
+    return path.isAbsolute(relative)
+      ? undefined
+      : (moduleName(file) ?? posix(relative).replaceAll('../', () => `${PARENT_DIR}/`));
+  }
   return {
     external,
     runtimeDistDir,
     moduleName,
+    packageFile,
+    runtimePackagePath(file) {
+      const name = packageFile(file);
+      return name === undefined ? undefined : `${BUNDLE_ROOT}/${name}`;
+    },
     runtimePath(file) {
       const name = moduleName(file);
       return name === undefined ? undefined : `${BUNDLE_ROOT}/${name}`;

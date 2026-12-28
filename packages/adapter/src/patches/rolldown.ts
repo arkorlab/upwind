@@ -167,8 +167,8 @@ const SERVER_MODULE = /[/\\]server[/\\](?:(?:app|chunks|pages)[/\\]|instrumentat
  * `loader-hooks.ts`): the Workflow SDK's runtime imports it for an engine it does not run here, and
  * calls nothing of it. In the workflow Function, whose modules are the SDK's flow route, it is.
  * In the application's and the middleware's it is where the SDK alone imports it, which is what an
- * application that calls `getWorld()` has. Any other use of it is left to the audit, which refuses
- * it, as it refuses Next.js's own modules reaching for it anywhere.
+ * application that calls `getWorld()` has. Any other use of it is left to the audit, which reports
+ * it and refuses Next.js's own modules reaching for it anywhere.
  */
 function vmStubs({
   workflowFunction = false,
@@ -192,14 +192,16 @@ function vmStubs({
  * What the bundler leaves to the Function's own resolver: every Node built-in a module asks for,
  * under either spelling, is reported as it is resolved. (Rolldown externalizes them itself for
  * the `node` platform; what it cannot resolve at all it externalizes too, with a log — see
- * `bundleApp` — and the audit refuses.)
+ * `appBundleOptions` — and the record has that as `unresolved`.)
  */
-export function externalsPlugin(onExternal: (specifier: string) => void): Plugin {
+export function externalsPlugin(
+  onExternal: (specifier: string, importer: string | undefined) => void,
+): Plugin {
   return {
     name: 'arkor-externals',
-    resolveId(source) {
+    resolveId(source, importer) {
       if (isBuiltin(source)) {
-        onExternal(source);
+        onExternal(source, importer);
       }
       return null;
     },
@@ -216,14 +218,16 @@ const WORKERS_MODULE_PREFIX = '\0arkor-workers-module:';
  * no socket: "Cannot read properties of undefined (reading 'connect')". It is asked of `process`,
  * which has the module; an `import()` is as good, and left as it is.
  */
-export function workersModulesPlugin(onExternal: (specifier: string) => void): Plugin {
+export function workersModulesPlugin(
+  onExternal: (specifier: string, importer: string | undefined) => void,
+): Plugin {
   return {
     name: 'arkor-workers-modules',
     resolveId: {
       filter: { id: WORKERS_MODULE },
-      handler(source, _importer, { kind }) {
+      handler(source, importer, { kind }) {
         if (kind === 'dynamic-import') return null;
-        onExternal(source);
+        onExternal(source, importer);
         return WORKERS_MODULE_PREFIX + source;
       },
     },

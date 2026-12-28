@@ -235,13 +235,6 @@ describe("the Worker's read of a record", () => {
    * clock, whatever clock the request acts at.
    */
   it('keeps no more reads out than its budget, however many entries are named', async () => {
-    // Turns of the event loop for what is not on the clock — the digests, the reads — between short
-    // steps of the clock, which moves no further than the deadlines it waits out need.
-    const MAX_TURNS = 200_000;
-    const TURNS_A_STEP = 20;
-    const STEP_MS = 10;
-    // Past the 200 ms deadlines the reads are given, and well short of a read's 30 s lifetime.
-    const MAX_MOVED_MS = 2 * SECOND;
     let slow: ReturnType<typeof slowRecords> | undefined;
     const { authority, runtime } = await recorded((fake) => {
       slow = slowRecords(fake.fetchImpl);
@@ -250,7 +243,13 @@ describe("the Worker's read of a record", () => {
     vi.spyOn(runtime, 'log').mockImplementation(() => {
       /* The reads the deadline gives up on, and those not begun, are expected here. */
     });
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    // At the pace of the real clock: the digest before each read takes real time, and on a busy
+    // machine a clock moved on by hand was at its last step before the last read had begun, whose
+    // deadline then never came.
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+    });
     const named = async (index: number, now: number): Promise<CurrentLookup> => {
       const descriptor = {
         kind: 'app-page',
@@ -259,42 +258,18 @@ describe("the Worker's read of a record", () => {
       } as const;
       return currentGeneration(runtime, descriptor, now, ignore);
     };
-    // The clock moved on in steps until the work has its answer.
-    const answered = async <T>(work: Promise<T>): Promise<T> => {
-      const state = { done: false };
-      const settled = (async () => {
-        try {
-          return await work;
-        } finally {
-          state.done = true;
-        }
-      })();
-      let moved = 0;
-      for (let turn = 1; turn <= MAX_TURNS && !state.done; turn += 1) {
-        await new Promise<void>((resolve) => {
-          setImmediate(resolve);
-        });
-        if (turn % TURNS_A_STEP === 0 && moved < MAX_MOVED_MS) {
-          await vi.advanceTimersByTimeAsync(STEP_MS);
-          moved += STEP_MS;
-        }
-      }
-      return settled;
-    };
 
-    await answered(
-      Promise.all(Array.from({ length: 300 }, async (_, index) => named(index, T0 + SECOND))),
-    );
+    await Promise.all(Array.from({ length: 300 }, async (_, index) => named(index, T0 + SECOND)));
     const inFlight = runtime.recordReads.size;
     const asked = recordReads(authority);
     // Past a hold, the reads still out are not joined, and none is begun beside them — even at a
     // request clock far past a read's lifetime.
-    await answered(named(300, T0 + SECOND + 60 * SECOND));
+    await named(300, T0 + SECOND + 60 * SECOND);
     const pastHold = recordReads(authority);
     // Past a read's lifetime on the isolate's clock, they are called off, and their places freed.
     await vi.advanceTimersByTimeAsync(30 * SECOND);
     const calledOff = slow?.calledOff();
-    await answered(named(301, T0 + 32 * SECOND));
+    await named(301, T0 + 32 * SECOND);
     const pastLifetime = recordReads(authority);
     slow?.release();
     vi.useRealTimers();

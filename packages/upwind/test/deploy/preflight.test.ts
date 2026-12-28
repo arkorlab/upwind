@@ -86,6 +86,35 @@ describe('checking a build before a deploy', () => {
     expect(plan.projectedWorkers).toBe(1 * 7 + 5);
   });
 
+  it('weighs every Function a deploy uploads, as the modules it uploads come to', async () => {
+    const dir = projectDir();
+    const other = moduleOf(dir, 'chunk.mjs', 'esm', 'x'.repeat(1000));
+    const app = deployableFunction(dir);
+    const [main] = app.modules;
+    writeBundle(
+      dir,
+      bundleOf(app, {
+        v: 2,
+        entrypoints: [
+          { id: '/', kind: 'app-page', pathname: '/' },
+          { id: '/two', kind: 'app-page', pathname: '/two', function: 'app-2' },
+        ],
+        functions: {
+          app,
+          split: { 'app-2': functionOf([...app.modules, other]) },
+          middleware: functionOf([other]),
+        },
+      }),
+    );
+    const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
+
+    expect(plan.functions.map(({ name, bytes }) => [name, bytes])).toStrictEqual([
+      ['app', main?.blob.byteLength],
+      ['app-2', (main?.blob.byteLength ?? 0) + 1000],
+      ['middleware', 1000],
+    ]);
+  });
+
   it.each([
     ['an app page', '/', 'app-page'],
     ['an app route', '/api/private', 'app-route'],
@@ -143,7 +172,10 @@ describe('checking a build before a deploy', () => {
     const plan = await preflight({ projectDir: dir, settings: SETTINGS, secrets: NO_SECRETS });
 
     expect(plan.problems).toStrictEqual([]);
-    expect(plan.functions.map((script) => script.name)).toStrictEqual(['app', 'workflow']);
+    expect(plan.functions.map(({ name, bytes }) => [name, bytes])).toStrictEqual([
+      ['app', app.modules[0]?.blob.byteLength],
+      ['workflow', workflowFunction.modules[0]?.blob.byteLength],
+    ]);
     // Two Functions for each of seven deployments; five Workers of its own, and the World's two.
     expect(plan.projectedWorkers).toBe(2 * 7 + 5 + 2);
   });

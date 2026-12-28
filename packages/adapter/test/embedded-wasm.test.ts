@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 
 import { standInFor } from '@stayingupwind/core/embedded-wasm';
 import { fromHex } from '@stayingupwind/core/util';
-import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import type { Miniflare } from 'miniflare';
 import { rolldown } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -17,10 +17,8 @@ import { BlobStore } from '../src/blobs.ts';
 import { bundleEdge, type EdgeEntry } from '../src/edge.ts';
 import { carried, type EmbeddedWasm, embeddedWasmPlugin } from '../src/embedded-wasm.ts';
 import { type FunctionCode, functionCode, sourceOf } from '../src/function-code.ts';
-import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
-import { bundleRuntimeModule } from '../src/runtime-bundle.ts';
-import { codeModules } from '../src/source-maps.ts';
 import { WasmCollector, wasmModuleName } from '../src/wasm.ts';
+import { functionInWorkerd } from './workerd.ts';
 
 /**
  * A module whose `run(value)` answers what the `env.scale` it was instantiated with makes of `value`:
@@ -154,6 +152,12 @@ describe('the WebAssembly in a package’s code', () => {
       'after text of more than a byte a character',
       `export const greeting = '波の上 🏄';
       export const bytes = Buffer.from('${BASE64}', 'base64');`,
+    ],
+    [
+      'in CommonJS that returns at its top level',
+      `exports.bytes = Buffer.from('${BASE64}', 'base64');
+      if (exports.bytes) return;
+      exports.bytes = undefined;`,
     ],
   ])('is taken out of it, written %s, and its stand-in decoded there', async (_, source) => {
     const { exports, modules, embedded } = await taken(source);
@@ -395,23 +399,6 @@ function linkedName(specifier: string): string {
   return `${name}-0123456789abcdef${specifier.slice(name.length)}`;
 }
 
-const ENVIRONMENT = fileURLToPath(new URL('../../runtime/src/environment.ts', import.meta.url));
-/** As much of the Function's own entry as there is before it serves: `function.ts` in the runtime. */
-const ENTRY = `
-import 'arkor:wasm';
-import ${JSON.stringify(ENVIRONMENT)};
-import app from 'arkor:app';
-import edge from 'arkor:edge';
-
-export default {
-  async fetch(request) {
-    const { pathname } = new URL(request.url);
-    const answer = app.entries[pathname]?.().answer ?? edge.entries[pathname]().handler;
-    return Response.json(await answer());
-  },
-};
-`;
-
 /** A route that has every package do what only its WebAssembly does, importing each by `load`. */
 function routeSource(load: (specifier: string) => string): string {
   const packages = Object.keys(PACKAGES).map((name) => `await ${load(name)}`);
@@ -524,51 +511,7 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
       },
       workDir,
     );
-    const index = path.join(workDir, 'index.mjs');
-    await bundleRuntimeModule({
-      entry: await written('entry.mjs', ENTRY),
-      outFile: index,
-      moduleName: 'index.mjs',
-      kind: 'app',
-      name: 'app',
-      workflowSdk: false,
-      modules: codeModules('app'),
-      edge: true,
-      cacheHostModule: undefined,
-    });
-    const types = { commonjs: 'CommonJS', esm: 'ESModule', wasm: 'CompiledWasm' } as const;
-    const modules = await Promise.all(
-      [code.app, code.edge, code.linked, { modules: code.wasm }]
-        .flatMap((bundle) => bundle?.modules ?? [])
-        .map(async ({ name, type, blob }) => {
-          return {
-            type: types[type as keyof typeof types],
-            path: `/bundle/${name}`,
-            contents: await readFile(path.join(outDir, 'blobs', blob.sha256)),
-          };
-        }),
-    );
-    runtime = new Miniflare(
-      convertV4MiniflareOptions({
-        log: new Log(LogLevel.NONE),
-        workers: [
-          {
-            name: 'function',
-            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
-            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
-            modulesRoot: '/bundle',
-            modules: [
-              {
-                type: 'ESModule',
-                path: '/bundle/index.mjs',
-                contents: await readFile(index, 'utf8'),
-              },
-              ...modules,
-            ],
-          },
-        ],
-      }),
-    );
+    runtime = await functionInWorkerd({ code, outDir, workDir });
   });
 
   afterAll(async () => {
@@ -584,7 +527,7 @@ describe('a Function whose packages carry WebAssembly', { timeout: 60_000 }, () 
   });
 
   it('carries each module once, compiled, and none of it in its code', () => {
-    const compiled = code.wasm.filter(({ type }) => type === 'wasm').map(({ name }) => name);
+    const compiled = code.wasm.map(({ module }) => module.name);
     const bundles = [code.app, code.edge, code.linked].filter((bundle) => bundle !== undefined);
     const sources = bundles.map((bundle) => sourceOf(blobStore, bundle)).join('\n');
 

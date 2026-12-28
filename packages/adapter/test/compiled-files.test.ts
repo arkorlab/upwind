@@ -259,7 +259,10 @@ describe('the files of a build compiled apart from their bundle', () => {
 
     expect(load('optional.js')).toStrictEqual({ found: 'MODULE_NOT_FOUND' });
     expect(() => needed.load()).toThrow(/not-installed-either/u);
-    expect(code.app.trace.externals).toStrictEqual(['not-installed-either']);
+    expect(code.app.trace.unresolved).toStrictEqual(['not-installed-either']);
+    expect(code.app.trace.importers?.get('not-installed-either')).toStrictEqual(
+      new Set([chunk('needed.js')]),
+    );
   });
 
   it('are in the bundle itself where they cannot be called as a function', async () => {
@@ -322,9 +325,7 @@ describe('the files of a build compiled apart from their bundle', () => {
 
     expect(text).not.toContain(shared);
     expect(text).not.toContain(own);
-    expect(new Set(code.wasm.map(({ name }) => name))).toStrictEqual(
-      new Set(['wasm.mjs', ...names]),
-    );
+    expect(new Set(code.wasm.map(({ module }) => module.name))).toStrictEqual(new Set(names));
     expect(Object.fromEntries(recorded.map(({ file, module }) => [file, module]))).toStrictEqual({
       [chunk('one.js')]: names[0],
       [chunk('two.js')]: names[0],
@@ -357,8 +358,88 @@ describe('the files of a build compiled apart from their bundle', () => {
     );
 
     expect(load('importing.js')).toMatchObject({ twice: 'helpedhelped' });
-    expect(code.wasm.map(({ name }) => name)).toStrictEqual(['wasm.mjs']);
+    expect(code.wasm).toStrictEqual([]);
     expect(code.app.trace).not.toHaveProperty('compiledWasmModules');
+  });
+
+  it('have each native addon they load told of, and stood in for as they load it', async () => {
+    const addons = ['caught', 'other', 'uncaught'].map((name) => `native/${name}.node`);
+    await written(Object.fromEntries(addons.map((name) => [name, 'not JavaScript'])));
+    const traced = [...addons, '.next/server/chunks/one.js', '.next/server/chunks/two.js'];
+    const fallback = `let caught;
+      try { caught = require('../../../native/caught.node'); } catch (error) { caught = error.message; }`;
+    const { code, load } = await built(
+      {
+        'one.js': `${fallback}
+          exports.caught = caught;
+          exports.uncaught = () => require('../../../native/uncaught.node');`,
+        // A function's body may return, which no program may.
+        'two.js': `exports.other = () => require('../../../native/other.node');
+          if (exports.other) return;
+          exports.never = true;`,
+      },
+      {
+        entryTraces: [
+          {
+            id: '/route',
+            assets: Object.fromEntries(traced.map((name) => [name, path.join(projectDir, name)])),
+          },
+        ],
+      },
+    );
+    const one = load('one.js') as { caught: string; uncaught: () => unknown };
+    const two = load('two.js') as { other: () => unknown };
+
+    expect(one.caught).toBe('Workers cannot load the native addon caught.node');
+    expect(() => one.uncaught()).toThrow('Workers cannot load the native addon uncaught.node');
+    expect(() => two.other()).toThrow('Workers cannot load the native addon other.node');
+    expect(two).not.toHaveProperty('never');
+    expect(
+      [...code.native.sites.values()].flat().map(({ id, importer }) => [id, importer]),
+    ).toStrictEqual([
+      ['.next/server/chunks/one.js#1', chunk('one.js')],
+      ['.next/server/chunks/two.js#1', chunk('two.js')],
+    ]);
+  });
+
+  it('have a package that is in them told of where its addon would fail', async () => {
+    const { code } = await built({
+      'napi.js': `const load = () => { throw new Error('Failed to load native binding'); };
+        exports.load = load;`,
+      'plain.js': 'exports.plain = 1;',
+    });
+
+    expect(code.native.packages).toMatchObject([
+      { name: 'an addon napi.js loads', root: chunk('napi.js'), fails: true },
+    ]);
+  });
+
+  it('have what they use that Workers lack, and what they read of a package, found in them', async () => {
+    await written({ 'node_modules/data/one.json': '{}', 'node_modules/unread/one.json': '{}' });
+    const traced = ['data', 'unread'].map((name) => `node_modules/${name}/one.json`);
+    const { code } = await built(
+      {
+        'one.js': "exports.run = (text) => require('vm').runInNewContext(text);",
+        'two.js': "exports.run = (vm) => vm['runInNewContext']('1');",
+        'three.js': "exports.data = (cwd) => cwd + '/node_modules/data/one.json';",
+        'four.js': "exports.text = 'runInNewContext is of node:vm';",
+      },
+      {
+        entryTraces: [
+          {
+            id: '/route',
+            assets: Object.fromEntries(traced.map((name) => [name, path.join(projectDir, name)])),
+          },
+        ],
+      },
+    );
+
+    expect(code.app.trace.forbidden.get(String(/runInNewContext/u))).toStrictEqual([
+      chunk('one.js'),
+      chunk('two.js'),
+    ]);
+    expect(code.app.trace.importers?.get('vm')).toStrictEqual(new Set([chunk('one.js')]));
+    expect(code.packageFiles.map(({ name }) => name)).toStrictEqual(['node_modules/data/one.json']);
   });
 
   it('are not in the Function where nothing in it asks for them', async () => {

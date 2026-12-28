@@ -12,11 +12,12 @@ import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-prox
 import { functionBindings } from '@stayingupwind/deploy/bindings';
 import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 
+import { CloudflareApiError } from './cloudflare/client.ts';
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
 import { type ExistingBinding, resourcesManifestOf, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
-import { workerCliFunction } from './preflight.ts';
+import { functionSpecs } from './preflight.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
 import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 import { SITE_HOST_VARIABLE, worldBindings } from './workflow-world.ts';
@@ -144,19 +145,6 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
   ];
 }
 
-/** Every Function of the build, by its name, beside its spec. */
-function specsOf(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
-  const specs = new Map<string, FunctionSpec>(
-    appFunctions(bundle).map(([name, spec]) => [name, workerCliFunction(spec)]),
-  );
-  if (bundle.functions.middleware !== undefined) {
-    specs.set('middleware', bundle.functions.middleware);
-  }
-  if (bundle.functions.goProxy !== undefined) specs.set('goProxy', bundle.functions.goProxy);
-  if (bundle.functions.workflow !== undefined) specs.set('workflow', bundle.functions.workflow);
-  return specs;
-}
-
 async function uploadOne(
   input: FunctionsInput,
   scriptName: string,
@@ -192,6 +180,24 @@ async function uploadOne(
   await holdReach(input.scope, scriptName, UNREACHED);
 }
 
+/** What Cloudflare says of a Worker it refuses because its start took more CPU time than it may. */
+const START_PAST_LIMIT = /startup exceeded cpu/iu;
+
+/**
+ * A refused upload, with what there is to do where it is the application's size that was refused: an
+ * app Function within the size limit, with more code in it than Cloudflare compiles in the time it
+ * gives a Worker to start. No build can say so first, since that is up to the machine it starts on.
+ */
+function withRemedy(error: unknown, isApp: boolean): unknown {
+  if (!isApp || !(error instanceof CloudflareApiError) || !START_PAST_LIMIT.test(error.message)) {
+    return error;
+  }
+  return new CloudflareApiError(
+    `${error.message}. A Worker has 1 second to start in, and most of a start is spent compiling its code. For Workers with less code each, set functions.split in the project's configuration to true, or to a smaller maxCodeMiB: https://upwind.surf/docs/develop/large-apps#choosing-the-sizes-yourself`,
+    { cause: error, status: error.status, codes: error.codes },
+  );
+}
+
 /**
  * Upload every Function of the deployment, a few at once. One that fails stops the rest from taking
  * another — the run is over, and a Function uploaded after it would be one more for nothing — and
@@ -199,7 +205,8 @@ async function uploadOne(
  * call is still writing when it returns.
  */
 export async function uploadFunctions(input: FunctionsInput): Promise<readonly string[]> {
-  const specs = specsOf(input.bundle);
+  const specs = functionSpecs(input.bundle);
+  const app = new Set(appFunctions(input.bundle).map(([name]) => name));
   const bindings = bindingsOf(input);
   const queue = [...functionScripts(input.names.project, input.bundle)];
   const uploaded: string[] = [];
@@ -237,7 +244,7 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
         await uploadOne(input, script.scriptName, spec, own);
       } catch (error) {
         queue.length = 0;
-        throw error;
+        throw withRemedy(error, app.has(script.name));
       }
       uploaded.push(script.scriptName);
     }

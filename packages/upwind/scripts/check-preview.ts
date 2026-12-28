@@ -29,6 +29,10 @@ import { START_MS, withPreview } from './served-preview.ts';
  *   own, and its port with it;
  * - `upwind build` as Vercel runs it, on a Node.js older than upwind's.
  *
+ * Then the same project is built where a Worker may hold less than it weighs, as an application past
+ * the platform's limit is built, and `upwind preview --check` asks all of it again: the split nobody
+ * configured, from `upwind build` to an answer from each of its Functions.
+ *
  * The copy asks a preview for what a deploy gives beside the build: a database bound by name, and
  * images transformed (`deploy.storage`, `deploy.images`) — the latter by Miniflare's binding, whose
  * encoder an installed project has to be able to load.
@@ -53,6 +57,13 @@ const CHECK_MS = 600_000;
 const NO_CACHE_HOST = "built without the runtime cache's host";
 const OK = 200;
 const SERVER_ERROR = 500;
+const KIB = 1024;
+/** What each of the routes added to the copy weighs, in KiB. */
+const HEAVY_KIB = 1536;
+/** How much of what the project weighs in one Function a Worker may hold when it has to be split. */
+const TIGHT = 0.9;
+/** The Functions the routes are in, among all of a build's. */
+const APP_FUNCTION = /^app(?:-\d+)?$/u;
 /** A PNG of one red pixel, which the edge is asked for as WebP. */
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -61,16 +72,49 @@ const PIXEL = Buffer.from(
 /** `/_next/image` for it, at a width and quality Next.js allows by default. */
 const PIXEL_IMAGE = `/_next/image?url=${encodeURIComponent('/pixel.png')}&w=64&q=75`;
 
-/** The copy given a file to transform, and a deploy section that binds a database and Images. */
-async function withStorageAndImages(dir: string): Promise<void> {
-  await mkdir(path.join(dir, 'public'), { recursive: true });
-  await writeFile(path.join(dir, 'public', 'pixel.png'), PIXEL);
+/** Adds to the copy's deploy section. */
+async function configureDeploy(
+  dir: string,
+  more: Readonly<Record<string, unknown>>,
+): Promise<void> {
   const file = path.join(dir, CONFIG_FILE);
   const config = JSON.parse(await readFile(file, 'utf8')) as {
     readonly deploy?: Readonly<Record<string, unknown>>;
   };
-  const deploy = { ...config.deploy, storage: { UPWIND_D1: 'd1' }, images: true };
+  const deploy = { ...config.deploy, ...more };
   await writeFile(file, `${JSON.stringify({ ...config, deploy }, undefined, 2)}\n`);
+}
+
+/** The copy given a file to transform, and a deploy section that binds a database and Images. */
+async function withStorageAndImages(dir: string): Promise<void> {
+  await mkdir(path.join(dir, 'public'), { recursive: true });
+  await writeFile(path.join(dir, 'public', 'pixel.png'), PIXEL);
+  await configureDeploy(dir, { storage: { UPWIND_D1: 'd1' }, images: true });
+}
+
+/**
+ * The copy given two routes of a megabyte and a half each. Nearly all the fixture weighs is Next.js,
+ * which every Worker carries, and with nothing else to divide no limit below that whole would leave
+ * room for its heaviest route.
+ *
+ * Each is a path to check, which a preview asks as a visitor would: every other Route Handler it
+ * asks for its methods, straight of the Function the build says it is in.
+ */
+async function withHeavyRoutes(dir: string): Promise<void> {
+  const checks: (string | { readonly path: string; readonly expect: readonly number[] })[] = [
+    ...CHECKS,
+  ];
+  for (const name of ['heavy-a', 'heavy-b']) {
+    const text = name.repeat((HEAVY_KIB * KIB) / name.length);
+    const file = path.join(dir, 'app', 'api', name, 'route.js');
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      `export function GET(request) {\n  return new Response(\`\${request.url} ${text}\`);\n}\n`,
+    );
+    checks.push({ path: `/api/${name}`, expect: [OK] });
+  }
+  await configureDeploy(dir, { checks });
 }
 
 /** Ask the build once: it has to pass, and say nothing of a missing cache host. */
@@ -252,6 +296,36 @@ async function runWorkflows(out: string): Promise<void> {
   });
 }
 
+/** What each Function that holds routes weighs, as the build recorded it. */
+async function appFunctions(dir: string): Promise<{ name: string; bytes: number }[]> {
+  const file = path.join(dir, '.arkor', 'dependencies.json');
+  const record = JSON.parse(await readFile(file, 'utf8')) as Readonly<
+    Record<string, { readonly size: { readonly bytes: number } }>
+  >;
+  return Object.entries(record)
+    .filter(([name]) => APP_FUNCTION.test(name))
+    .map(([name, { size }]) => ({ name, bytes: size.bytes }));
+}
+
+/**
+ * The project built again where a Worker may hold a tenth less than it weighs, and asked again. That
+ * is an application past the platform's limit without the minutes one takes to build. Nothing in the
+ * project says that it may be split, so what splits it is the command's own default.
+ */
+async function splitOnceTooLarge(dir: string): Promise<void> {
+  const [one, ...others] = await appFunctions(dir);
+  assert.ok(one !== undefined && others.length === 0, 'the project fits in one Function');
+  const limit = Math.floor(one.bytes * TIGHT);
+  process.env['UPWIND_FUNCTION_LIMIT_BYTES'] = String(limit);
+  succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
+  const split = await appFunctions(dir);
+  assert.ok(split.length > 1, 'an application over the limit was left in one Function');
+  for (const { name, bytes } of split) {
+    assert.ok(bytes <= limit, `${name} is ${String(bytes)} bytes, over the ${String(limit)} given`);
+  }
+  checkOnce(dir);
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { out: { type: 'string' } }, strict: true });
   if (values.out === undefined) {
@@ -262,6 +336,7 @@ async function main(): Promise<void> {
   await packAll(out);
   const dir = await copyFixture(out, VERSION);
   await withStorageAndImages(dir);
+  await withHeavyRoutes(dir);
   say('installing and building');
   succeed('npm', ['install', '--no-audit', '--no-fund'], dir);
   succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
@@ -279,6 +354,8 @@ async function main(): Promise<void> {
   say(`building as on Vercel, on ${OLD_NODE}`);
   await buildOnVercel(dir);
   await runWorkflows(out);
+  say('building it where a Worker may hold less, and checking that build');
+  await splitOnceTooLarge(dir);
 }
 
 await main();

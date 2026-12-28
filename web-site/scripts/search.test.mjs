@@ -160,6 +160,26 @@ test('a short name is a word, not the inside of one', () => {
   ]);
 });
 
+test('a package an app brings finds the page that says whether it runs', () => {
+  finds('develop/npm-packages', [
+    ['en', 'npm packages'],
+    ['en', 'jsdom'],
+    ['en', 'bcrypt'],
+    ['en', 'sharp'],
+    ['en', 'better-sqlite3'],
+    ['en', 'PDF'],
+    ['en', 'native addon'],
+    ['en', 'ajv'],
+    ['ja', 'npm パッケージ'],
+    ['ja', 'ライブラリー'],
+    ['ja', 'jsdom'],
+    ['ja', 'bcrypt'],
+    ['ja', 'sharp'],
+    ['ja', 'PDF'],
+    ['ja', 'ネイティブアドオン'],
+  ]);
+});
+
 test('what was found before is still found', () => {
   finds('deploy/deployments', [['en', 'rollback']]);
   finds('reference/cli', [['en', 'migrate --dry-run']]);

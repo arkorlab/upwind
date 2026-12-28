@@ -9,7 +9,14 @@ import {
 } from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
-import { asksForHelp, asksForJson, asksForVersion, HELP_FLAGS, VERSION_FLAGS } from './asked.ts';
+import {
+  asksForHelp,
+  asksForJson,
+  asksForVersion,
+  directoryAsked,
+  HELP_FLAGS,
+  VERSION_FLAGS,
+} from './asked.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
 import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
@@ -19,6 +26,7 @@ import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
+import { inItsDirectory, type ProjectRequest, wouldMake } from './project-dir.ts';
 import { stopWithRunner } from './runner.ts';
 import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
 
@@ -61,10 +69,17 @@ async function answer(what: Answer, command?: string): Promise<void> {
   console.log((await ownVersion()) ?? 'unknown');
 }
 
-/** What a command understood of its own arguments, or what was wrong and an end if it did not. */
-async function orFail<T>(command: string, parse: () => T, args: readonly string[]): Promise<T> {
+/**
+ * What a command understood of its own arguments, or what was wrong and an end if it did not. A
+ * directory that is not there is one of the things wrong (`project-dir.ts`).
+ */
+async function orFail<T extends ProjectRequest>(
+  command: string,
+  parse: () => T,
+  args: readonly string[],
+): Promise<T> {
   try {
-    return parse();
+    return await inItsDirectory(parse());
   } catch (error) {
     const message = error instanceof Error ? usageErrorMessage(command, error) : String(error);
     if (asksForJson(command, args)) {
@@ -525,12 +540,16 @@ function reportedCommand(command: string | undefined): string {
  * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
  * not for the development server's worker, whose supervisor reports the run it is part of, and not
  * for help, which reads no project, writes nothing and sends nothing — not even its first notice.
+ * Nor where its state is kept in a directory the command was given that is not there: making the
+ * one would make the other, and the command would go on in it (`project-dir.ts`).
  */
 async function startRun(command: string | undefined, rest: readonly string[]): Promise<void> {
   if (
     command === 'telemetry' ||
     (command === 'dev' && process.env[WORKER_ENV] === '1') ||
-    asksForHelp(command === undefined ? [] : [command, ...rest])
+    asksForHelp(command === undefined ? [] : [command, ...rest]) ||
+    (command !== undefined &&
+      (await wouldMake(stateDirectory(process.env), directoryAsked(command, rest))))
   ) {
     return;
   }

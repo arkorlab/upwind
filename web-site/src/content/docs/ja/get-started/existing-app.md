@@ -66,7 +66,7 @@ description: CLI とアダプターをインストールし、スクリプト 2 
 | **Turbopack によるビルド**             | アダプターは Turbopack の出力を前提としています。サーバーでレンダリングするルートの webpack ビルドは実験的です。静的エクスポート（`output: 'export'`）はどちらのバンドラーでも扱えます。[webpack](#webpack) を参照してください。 | `build` スクリプトに `--webpack` がないこと      |
 | **アカウント不要**                     | インストール、実行、ビルドにアカウントや認証情報は不要です。コマンドは[匿名の利用状況データ](/docs/resources/faq#does-upwind-collect-data-about-how-i-use-it)を送信しますが、1 つのコマンドで無効にできます。                    | —                                                |
 
-App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。
+App Router と Pages Router の両方に対応し、混在も可能です。`proxy.ts` と非推奨の `middleware.ts`、`"use cache"` と Partial Prerendering、Server Actions、`next/image`、`next/og`、エッジランタイムのルート、WebAssembly も使えます。全一覧と未対応の機能は [Upwind で配信できるもの](/docs/concepts/nextjs-support)をご覧ください。npm パッケージもそのまま使えます。ネイティブアドオンが必要な一部のパッケージには、[代わりに使えるもの](/docs/develop/npm-packages#native-addons)があります。
 
 :::note[セキュリティー修正が含まれる Next.js のバージョン]
 Upwind はアプリにインストールされた Next.js をバージョンにかかわらず実行します。ただし、Upwind が把握しているセキュリティー修正を含む最新リリース（0.9.0 のパッケージでは 16.5.2）より古い場合は、`upwind dev` とアダプターがどちらもアドバイザリーへのリンク付きで警告します。警告が出たら Next.js を更新してください。
@@ -416,14 +416,18 @@ webpack のサーバー側の `output.chunkFilename` を変更する場合は、
 
 デプロイ後に動かないバンドルのビルドは**意図的に失敗させます**。アダプターはアップロード前にすべての Function を検査し、動かないとわかっているものを拒否します。各メッセージは `upwind:` または `@stayingupwind/adapter:` で始まり、原因を示します。初回ビルドでよくあるものを挙げます。
 
-| メッセージ                                                                                | 対処方法                                                                                                            |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| ``no `next` is installed in …``                                                           | `next` をアプリ自体にインストールするか、コマンドにアプリのディレクトリーを渡してください。                         |
-| `@stayingupwind/adapter is not installed in …`                                            | アダプターをアプリの開発依存関係に追加します。                                                                      |
-| `… could not patch …: …; this Next.js version is not supported`                           | Next.js がアダプターの想定より新しいバージョンです。`>=16.2.0 <17` の範囲のリリースを使い、問題を報告してください。 |
-| `the app Function would not run:` に続いて一覧                                            | ランタイムが提供しないインポート、`node:vm` の呼び出し、バンドラーが追跡できなかった読み込みを確認します。          |
-| `the app server bundle is … MiB, over the 64.0 MiB limit`                                 | Function が大きすぎてアップロードできません。                                                                       |
-| `@stayingupwind/adapter: upwind.config.ts: …`（または `vercel.json`、`upwind.json` など） | ビルドで扱えない cron スケジュールまたは設定値を確認します。                                                        |
+| メッセージ                                                                                                               | 対処方法                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ``no `next` is installed in …``                                                                                          | `next` をアプリ自体にインストールするか、コマンドにアプリのディレクトリーを渡してください。                                                                                                      |
+| `@stayingupwind/adapter is not installed in …`                                                                           | アダプターをアプリの開発依存関係に追加します。                                                                                                                                                   |
+| `… could not patch …: …; this Next.js version is not supported`                                                          | Next.js がアダプターの想定より新しいバージョンです。`>=16.2.0 <17` の範囲のリリースを使い、問題を報告してください。                                                                              |
+| `the app Function would not run:` に続いて一覧                                                                           | [Function を実行できない](/docs/resources/troubleshooting#the-function-would-not-run)をご覧ください。                                                                                            |
+| :badge[次のリリース]{tone="next"} `the app Function loads native Node.js addons, which Workers cannot run:` に続いて一覧 | 各パッケージの代わりに、メッセージが示すものを使ってください。方法は[npm パッケージ](/docs/develop/npm-packages#native-addons)にあります。                                                       |
+| `the app server bundle is … MiB, over the 64.0 MiB limit`                                                                | Function が大きすぎてアップロードできません。[アプリを分割できない場合](/docs/develop/large-apps#when-an-app-cannot-be-split)をご覧ください。                                                    |
+| `<route> does not fit in a Worker` :badge[次のリリース]{tone="next"}                                                     | 1 つのルートが大きすぎます。ルートは分割できません。エラーにはそのルートの大きいファイルが表示されます。[場合ごとの対処法](/docs/develop/large-apps#when-an-app-cannot-be-split)をご覧ください。 |
+| `@stayingupwind/adapter: upwind.config.ts: …`（または `vercel.json`、`upwind.json` など）                                | ビルドで扱えない cron スケジュールまたは設定値を確認します。                                                                                                                                     |
+
+:badge[次のリリース]{tone="next"} 成功したビルドの最後に `Workers cannot run these parts of the packages this application uses` と表示されることがあります。その部分を使うルートがなければ、対応は不要です。[ビルドが知らせること](/docs/develop/npm-packages#what-the-build-tells-you)をご覧ください。
 
 [トラブルシューティング](/docs/resources/troubleshooting)に各メッセージの原因と対処方法を掲載しています。該当するものがない場合や、ビルドが成功しても `next start` と配信結果が異なる場合は、Next.js のバージョン、`next.config`、メッセージ全文を添えて [Issue を作成してください](https://github.com/arkorlab/upwind/issues/new)。
 
@@ -472,6 +476,10 @@ Upwind は自分で追加した行以外にソースを変更しません。導�
 
 :::card{title="PostgreSQL、MySQL、MongoDB、Redis" href="/docs/storage/external-databases"}
 アプリが使っているデータベースに、今のドライバーのまま接続する方法を説明します。
+:::
+
+:::card{title="npm パッケージ" href="/docs/develop/npm-packages"}
+Workers で確認したパッケージと、ネイティブアドオンの代わりに使うもの。
 :::
 
 :::card{title="ビルド出力" href="/docs/concepts/build-output"}

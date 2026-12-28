@@ -163,6 +163,19 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors).toStrictEqual([]);
   });
 
+  it('names each Worker of an application split across several, with its size', async () => {
+    const { dir, deploymentId } = await builtProject({ functions: 3 });
+    const script = `shop-${deploymentLabel(deploymentId)}`;
+
+    await expect(runDeploy(optionsFor(dir), undefined)).resolves.toBe(0);
+    expect(printed.slice(1, 5)).toStrictEqual([
+      '  this deployment: 3 Workers of its own, its routes split across 3',
+      `    app as ${script}-app, 0.0 MiB`,
+      `    app-2 as ${script}-app-2, 0.0 MiB`,
+      `    app-3 as ${script}-app-3, 0.0 MiB`,
+    ]);
+  });
+
   it('says how many cron jobs it would schedule, on how many triggers', async () => {
     const { dir } = await builtProject({
       crons: [

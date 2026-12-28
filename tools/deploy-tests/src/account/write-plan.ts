@@ -6,10 +6,13 @@ import { planOf } from './plan.ts';
  * Writes what a dispatch asked for as the outputs the rest of the workflow reads (`plan.ts`), in its
  * first job, which holds no credential; it fails, before anything expensive, where that is no run.
  *
- *   ADAPTER=… NEXTJS_REF=… TESTS=… SHARDS=… ONLY=… PARALLEL=… REF=… node src/account/write-plan.ts
+ *   ADAPTER=… NEXTJS_REF=… TESTS=… SHARDS=… ONLY=… PARALLEL=… FUNCTION_LIMIT=… REF=… \
+ *     node src/account/write-plan.ts
  */
 
-const { matrix, total, parallel, budget, jobBudget, nextjs, tests } = planOf(process.env);
+const { matrix, total, parallel, budget, jobBudget, nextjs, tests, functionLimit } = planOf(
+  process.env,
+);
 const output = {
   matrix: JSON.stringify(matrix),
   total,
@@ -18,6 +21,7 @@ const output = {
   'job-budget': jobBudget,
   nextjs,
   tests,
+  'function-limit': functionLimit,
   // eslint-disable-next-line unicorn/prefer-temporal -- the suite runs on Node.js 24, which has none.
   'started-at': new Date().toISOString(),
 };

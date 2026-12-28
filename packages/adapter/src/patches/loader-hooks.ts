@@ -139,7 +139,7 @@ const UNSUPPORTED_SOURCE =
  * The SDK imports it for the engine it replays a workflow on by default, and runs every workflow on
  * its QuickJS engine here instead (`WORKFLOW_VM=quickjs`, which the runtime sets): what it imported
  * is never called. workerd's own module would answer a call with `ERR_METHOD_NOT_IMPLEMENTED`; this
- * one says why. Anything else that imports `node:vm` still fails the build, which is the audit's
+ * one says why. The build still tells of anything else that imports `node:vm`, which is the audit's
  * point (`FORBIDDEN_IN_APP`): the stub is given to the server modules of the workflow Function
  * (`workflow.ts`), and to those of another where the SDK alone imports it (`workflow-vm.ts`). It has
  * no `runInNewContext`, the one name the audit refuses wherever code spells it, since the SDK calls

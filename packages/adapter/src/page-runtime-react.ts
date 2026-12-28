@@ -36,6 +36,8 @@ import { parseAst } from 'rolldown/parseAst';
  */
 const PAGE_RUNTIME =
   /^next\/dist\/compiled\/next-server\/app-page(?:-turbo)?(?<experimental>-experimental)?\.runtime\.prod\.js$/u;
+/** What every name of it begins with. */
+const PAGE_RUNTIME_PATH = 'next/dist/compiled/next-server/app-page';
 /** The id the runtime is bundled under in its place; what the dependency record lists it as. */
 const ID_PREFIX = 'arkor-page-runtime-react:';
 /** A module Turbopack wrote for the server, by the path the bundler read it at. */
@@ -284,13 +286,19 @@ function markChunk(file: string, program: Program, marks: ChunkMarks): void {
   }
 }
 
-/** Every chunk read and walked once, or why one cannot be: a chunk the parser refuses. */
-async function marksOf(
-  chunks: readonly string[],
-): Promise<{ readonly marks: ChunkMarks; readonly refusal?: string }> {
+/** A chunk, and its text. */
+interface Chunk {
+  readonly file: string;
+  readonly source: string;
+}
+
+/** Every chunk walked once, or why one cannot be: a chunk the parser refuses. */
+function marksOf(chunks: readonly Chunk[]): {
+  readonly marks: ChunkMarks;
+  readonly refusal?: string;
+} {
   const marks: ChunkMarks = { names: [], references: [] };
-  for (const file of chunks) {
-    const source = await readFile(file, 'utf8');
+  for (const { file, source } of chunks) {
     let program: Program;
     try {
       program = parseAst(source, { lang: 'js' }, file);
@@ -328,6 +336,8 @@ function addReexports(references: readonly Reference[], runtime: Set<number>): S
   return reexports;
 }
 
+const NOT_DECLARED = 'no server chunk declares the page runtime';
+
 /**
  * Why the page runtime cannot be React alone for the server chunks a Function carries (`chunks`),
  * or nothing where it can: the externals they declare for it, every use of those through modules
@@ -337,7 +347,15 @@ function addReexports(references: readonly Reference[], runtime: Set<number>): S
 export async function chunkReadsOfPageRuntime(
   chunks: readonly string[],
 ): Promise<string | undefined> {
-  const { marks, refusal } = await marksOf(chunks);
+  const sources = await Promise.all(
+    chunks.map(async (file) => ({ file, source: await readFile(file, 'utf8') })),
+  );
+  // Asked of their text first. Most middlewares use nothing that brings the runtime, and to parse
+  // their chunks, with those of an instrumentation hook beside them, took half a second a megabyte.
+  if (sources.every(({ source }) => !source.includes(PAGE_RUNTIME_PATH))) {
+    return NOT_DECLARED;
+  }
+  const { marks, refusal } = marksOf(sources);
   if (refusal !== undefined) {
     return refusal;
   }
@@ -351,7 +369,7 @@ export async function chunkReadsOfPageRuntime(
     runtime.add(id);
   }
   if (runtime.size === 0) {
-    return 'no server chunk declares the page runtime';
+    return NOT_DECLARED;
   }
   const reexports = addReexports(marks.references, runtime);
   for (const { file, visit, method, id } of marks.references) {
