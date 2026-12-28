@@ -152,7 +152,7 @@ function openClasses(bundle: DeploymentBundle): string[] {
           condition.type === 'cookie' &&
           condition.key !== undefined &&
           BYPASS_COOKIE_NAMES.includes(condition.key) &&
-          condition.value === bundle.bypassToken
+          (condition.value === bundle.bypassToken || condition.value === `^${bundle.bypassToken}$`)
         );
       })
     );

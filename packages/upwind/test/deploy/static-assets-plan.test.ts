@@ -128,6 +128,15 @@ describe('what a static site can be made of', () => {
 });
 
 describe('a dynamic route', () => {
+  it('accepts the anchored Draft Mode cookie pattern from the adapter', () => {
+    const rule: Route = {
+      ...DRAFT_MODE_RULE,
+      has: [{ type: 'cookie', key: '__prerender_bypass', value: `^${BYPASS_TOKEN}$` }],
+    };
+
+    expect(problemsOf(withBlog([rule]))).toStrictEqual([]);
+  });
+
   it('is served where the build closed it to every other parameter', () => {
     expect(problemsOf(withBlog([DRAFT_MODE_RULE]))).toStrictEqual([]);
   });
