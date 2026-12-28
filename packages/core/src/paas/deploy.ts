@@ -14,14 +14,14 @@
  */
 export const UPWIND_CACHE_HOST_MODULE_ENV = 'UPWIND_CACHE_HOST_MODULE';
 
-/** The CLI sets this to `1` when the deployment target can route to split Workers. */
-export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
-
 /**
  * The file where the adapter writes what it knows of a build and the CLI does not, for what `upwind
  * build` says at its end. A JSON object to a line.
  */
 export const UPWIND_BUILD_NOTES_ENV = 'UPWIND_BUILD_NOTES';
+
+/** The CLI sets this to `1` when the deployment target can route to split Workers. */
+export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
 
 /**
  * The CLI sets this to `1`, beside the one above, for a build it deploys or previews itself: the
