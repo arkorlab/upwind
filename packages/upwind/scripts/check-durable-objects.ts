@@ -295,6 +295,30 @@ async function checkDependencyEdit(): Promise<void> {
 process.env['CLOUDFLARE_CF_FETCH_ENABLED'] = 'false';
 process.env[UPWIND_DURABLE_OBJECTS_ENV] = JSON.stringify([declaration]);
 
+// Each child imports the bundler before it starts a native runtime. Allow time for both on
+// busy CI machines without changing the runtime's own startup deadline.
+const CHILD_TIMEOUT_MS = 60_000;
+const execute = promisify(execFile);
+
+async function checkChild(phase: string): Promise<void> {
+  const args = [import.meta.filename, project, phase];
+  const started = performance.now();
+  try {
+    await execute(process.execPath, args, { timeout: CHILD_TIMEOUT_MS });
+  } catch (error) {
+    const elapsed = Math.round(performance.now() - started);
+    const timedOut =
+      error instanceof Error &&
+      (('timedOut' in error && error.timedOut === true) ||
+        ('killed' in error && error.killed === true && elapsed >= CHILD_TIMEOUT_MS));
+    const result = timedOut ? 'timed out' : 'failed';
+    throw new Error(
+      `Durable Objects phase "${phase}" ${result} after ${String(elapsed)} ms (child timeout ${String(CHILD_TIMEOUT_MS)} ms). Reproduce with \`pnpm check:durable-objects\`.`,
+      { cause: error },
+    );
+  }
+}
+
 async function checkProject(): Promise<void> {
   try {
     if (!restoring) {
@@ -368,22 +392,12 @@ async function checkProject(): Promise<void> {
       await checkNativeResources();
     } else {
       // Separate processes leave no live storage claim between native persistence checks.
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'first'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'prototype'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'commonjs'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'race'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'dependency'], {
-        timeout: 30_000,
-      });
       const runtimeChecks = [
+        'first',
+        'prototype',
+        'commonjs',
+        'race',
+        'dependency',
         'alias',
         'alias-literal',
         'bundle-failure',
@@ -409,9 +423,7 @@ async function checkProject(): Promise<void> {
         'wasm',
       ];
       for (const check of runtimeChecks) {
-        await promisify(execFile)(process.execPath, [import.meta.filename, project, check], {
-          timeout: 30_000,
-        });
+        await checkChild(check);
       }
     }
     if (!restoring) {
@@ -422,17 +434,12 @@ async function checkProject(): Promise<void> {
           'export { Counter } from "./broken-dependency.ts";',
         );
         await writeFile(path.join(project, BROKEN_DEPENDENCY), 'export class Counter { broken( }');
-        await promisify(execFile)(process.execPath, [import.meta.filename, project, 'broken'], {
-          timeout: 30_000,
-        });
+        await checkChild('broken');
       } finally {
         await writeFile(path.join(project, MODULE), originalSource);
       }
     }
-    if (!restoring)
-      await promisify(execFile)(process.execPath, [import.meta.filename, project], {
-        timeout: 30_000,
-      });
+    if (!restoring) await checkChild('restore');
     console.log(
       'Durable Object source validation, native namespace publication, SQLite persistence, RPC and SDK access passed',
     );

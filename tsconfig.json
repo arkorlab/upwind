@@ -8,7 +8,7 @@
   "include": [
     "eslint.config.ts",
     "knip.config.ts",
-    "vitest.config.ts",
+    "vitest.config.mts",
     "types/**/*.d.ts",
     "tools/lint.mts",
     "tools/native-pages-handler-profile-ci.mts",
