@@ -501,7 +501,9 @@ export async function appFunctionsOf<
   for (const { name, built } of functions.built) {
     if (!isNodeContainerFunction(built.spec)) auditModuleNames(name, built.spec.modules);
   }
-  return { ...functions, built: await withCompressedSizes(context.outDir, functions.built) };
+  const { outDir, ctx } = context;
+  const built = await withCompressedSizes({ outDir, distDir: ctx.distDir }, functions.built);
+  return { ...functions, built };
 }
 
 /**

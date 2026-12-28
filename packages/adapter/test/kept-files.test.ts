@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -22,8 +32,10 @@ import { arkorWasmGlobal, WasmCollector, wasmModuleName } from '../src/wasm.ts';
  * with nothing kept, which is what the tests here compare it with.
  */
 
-/** The server files that were compiled by themselves, by name, since this was last emptied. */
+/** The files that were compiled by themselves, by name, since this was last emptied. */
 const compiled = vi.hoisted((): string[] => []);
+/** Where they are: the build's own, and the runtimes of Next.js that render its routes. */
+const APART = ['server', 'next-server'].map((name) => `${path.sep}${name}${path.sep}`);
 
 vi.mock(import('rolldown'), async (importOriginal) => {
   const original = await importOriginal();
@@ -33,7 +45,8 @@ vi.mock(import('rolldown'), async (importOriginal) => {
     const watch: Plugin = {
       name: 'watch',
       transform(_code, id) {
-        if (apart && id.includes(`${path.sep}server${path.sep}`)) compiled.push(path.basename(id));
+        const isApart = apart && APART.some((directory) => id.includes(directory));
+        if (isApart) compiled.push(path.basename(id));
         return null;
       },
     };
@@ -556,6 +569,73 @@ describe('the server files an earlier build compiled', () => {
     expect(third.sources).toContain('two.ts');
     // And a build that carries no maps has code without them, compiled for it.
     await expect(build(chunks)).resolves.toMatchObject({ compiled: ['mapped.js', 'plain.js'] });
+  });
+
+  describe('and the runtimes of Next.js that render its routes', () => {
+    const runtime = 'app-route-turbo.runtime.prod.js';
+    const other = 'app-page-turbo.runtime.prod.js';
+    const chunks = {
+      'plain.js': 'exports.plain = 1;',
+      'renders.js': `module.exports = require('next/dist/compiled/next-server/${runtime}');`,
+    };
+    /** What Next.js traced of the route: the runtime it loads, and one that it may. */
+    let entryTraces: NativeAddonEntryTrace[];
+
+    beforeEach(async () => {
+      const next = path.dirname(createRequire(import.meta.url).resolve('next/package.json'));
+      await symlink(next, path.join(projectDir, 'node_modules/next'));
+      const directory = path.join(await realpath(next), 'dist/compiled/next-server');
+      const assets = { runtime: path.join(directory, runtime), other: path.join(directory, other) };
+      entryTraces = [{ id: '/route', assets, importers: [] }];
+    });
+
+    it('are compiled once, whichever Function has them', async () => {
+      const first = await build(chunks, { entryTraces });
+
+      // Begun before the bundle asks for it, and not again then.
+      expect(compiled.filter((name) => name === runtime)).toHaveLength(1);
+
+      const second = await build(chunks, { entryTraces });
+      const another = await build({ 'renders.js': chunks['renders.js'] }, { entryTraces });
+
+      // The route's own, and not the one that only a page is rendered by.
+      expect(first.compiled).toStrictEqual([runtime, 'plain.js', 'renders.js']);
+      expect(second.compiled).toStrictEqual([]);
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
+      expect(another.compiled).toStrictEqual([]);
+      await expect(second.load('renders.js')).resolves.toHaveProperty('AppRouteRouteModule');
+
+      // Patched as they are in the bundle, and what each patch did is in the record all the same.
+      const patches = second.record.patches.filter(({ file }) => file.endsWith(runtime));
+
+      expect(patches.map(({ patch }) => patch)).toContain('cache-handlers');
+    });
+
+    it('are in no record of a Function that does not ask for them after all', async () => {
+      const asking = { 'plain.js': chunks['plain.js'] };
+      const first = await build(asking, { entryTraces });
+      const second = await build(asking, { entryTraces });
+      const without = await build(asking);
+
+      expect(first.compiled).toStrictEqual([runtime, 'plain.js']);
+      expect(second.compiled).toStrictEqual([]);
+      expect(functionOf(first)).toStrictEqual(functionOf(without));
+      expect(functionOf(second)).toStrictEqual(functionOf(without));
+    });
+
+    it('load the cache handlers of the application, of the build that has them', async () => {
+      const handlers = path.join(projectDir, 'handlers.cjs');
+      await written({ 'handlers.cjs': "exports.load = async () => 'the handler';" });
+      await build(chunks, { entryTraces });
+      const patch = { cacheHandlers: handlers } as PatchContext;
+      const built = await build(chunks, { entryTraces, patch });
+      const after = await build(chunks, { entryTraces });
+
+      expect(built.compiled).toContain(runtime);
+      expect(built.text).toContain('the handler');
+      expect(after.compiled).toStrictEqual([]);
+      expect(after.text).not.toContain('the handler');
+    });
   });
 
   it('are compiled again where what was kept of them cannot be read', async () => {

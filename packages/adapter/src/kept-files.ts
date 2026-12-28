@@ -102,17 +102,15 @@ export class KeptFiles {
   readonly #with: CompiledWith;
   /** Settled once the lookup asked for last is over. */
   #last: Promise<unknown> = Promise.resolve();
+  /** What there is of a file before the bundle has asked for it. */
+  readonly #found = new Map<string, Recalled<KeptFile>>();
 
   constructor(cache: BuildCache, compiledWith: CompiledWith) {
     this.#cache = cache;
     this.#with = compiledWith;
   }
 
-  async #lookUp(
-    before: Promise<unknown>,
-    { file, name, ask }: Lookup,
-  ): Promise<Recalled<KeptFile>> {
-    await before;
+  async #find(file: string, name: string): Promise<Recalled<KeptFile>> {
     let source: string;
     try {
       source = await readFile(file, 'utf8');
@@ -120,8 +118,16 @@ export class KeptFiles {
       // Not there to be read: the bundle says so, as it always has.
       return NOTHING;
     }
-    const key = await this.#keyOf(file, name, source);
-    const recalled = this.#cache.recall<KeptFile>(QUESTION, key);
+    return this.#cache.recall<KeptFile>(QUESTION, await this.#keyOf(file, name, source));
+  }
+
+  async #lookUp(
+    before: Promise<unknown>,
+    { file, name, ask }: Lookup,
+  ): Promise<Recalled<KeptFile>> {
+    await before;
+    const recalled = this.#found.get(file) ?? (await this.#find(file, name));
+    this.#found.delete(file);
     const { answer } = recalled;
     return answer === undefined || (await answersTheSame(answer.asked, file, ask))
       ? recalled
@@ -142,6 +148,21 @@ export class KeptFiles {
       JSON.stringify([otel.toSorted((a, b) => a - b), linked]),
       ...(map === undefined ? [] : [map]),
     ];
+  }
+
+  /**
+   * What an earlier build kept of `file`, before the bundle is there to be asked whether it would
+   * compile to the same now: `lookUp` still asks.
+   */
+  async find(file: string, name: string): Promise<Recalled<KeptFile>> {
+    const found = await this.#find(file, name);
+    this.#found.set(file, found);
+    return found;
+  }
+
+  /** Has what `file` was compiled to since, for `lookUp` to answer as it does what was kept. */
+  have(file: string, answer: KeptFile): void {
+    this.#found.set(file, { ...this.#found.get(file), answer });
   }
 
   /**

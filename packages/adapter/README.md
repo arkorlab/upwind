@@ -566,6 +566,16 @@ cannot be read, or written, costs a compilation and nothing else. The first Func
 writes one drops the entries no build has asked for in the three days before the last one, and the
 oldest past 1 GiB.
 
+Two things more are in every Function and are none of the application's, and are kept there too. The
+runtimes Next.js renders a route with (`next/dist/compiled/next-server/*.runtime.prod.js`), a
+megabyte of a small Function, are compiled apart as the build's own files are (`route-runtimes.ts`);
+those the Function's routes are rendered by are begun before its bundle has come to ask for them.
+The runtime module (`index.mjs`, below) is kept whole (`kept-bundle.ts`), beside the hash of each
+file it was bundled from, of the `package.json` above each, and what the resolver answered for each
+module that a file does not name in full. A build that finds all of them as they were writes the
+module it has, and any other bundles it again. It is bundled without the Function's own name and the
+names of its modules, which are put in afterwards, so a build that splits its routes makes it once.
+
 A new Git worktree has none of them, and may take another checkout's (`worktree-files.ts`): once,
 before the first Function is built, where `next.config` has Next.js do so with Turbopack's cache
 (`experimental.turbopackSeedCacheFromWorktree`). The files are linked, not copied, from the checkout
@@ -682,7 +692,10 @@ directory of; one imported both whole and by an `index.mjs` of its own would be 
 names, and fails the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
-gzipped figure in the record is informational. A server bundle
+gzipped figure in the record is informational. It is the sum of slices of 1 to 2 MiB, compressed side
+by side, each of which is compressed again only once it has changed (`function-size.ts`). This
+estimate was within 1% of a single gzip stream in the test application. The difference depends on
+the contents, since each slice starts a new stream with its own header and dictionary. A server bundle
 well inside the limit can still be worth making smaller: larger bundles can increase startup
 time, which is a cost the audit does not measure and a first response pays.
 A host that keeps the deployment's blobs can opt in to leaving large, completed Node App-page

@@ -41,6 +41,7 @@ import { packageFiles, packagesNamed, type PackageWeight } from './package-files
 import { type PageRuntimeRequire, withPageRuntimeAsReact } from './page-runtime-react.ts';
 import { auditExternalPagesApiDist } from './patches/external-pages-api-dist.ts';
 import { FUNCTION_BANNER, type PatchContext } from './patches/index.ts';
+import { runtimesOf, tracedRuntimes } from './route-runtimes.ts';
 import {
   carriesMaps,
   codeModules,
@@ -207,23 +208,22 @@ async function writeAppBundle(
   const { reactOnly, addons } = options;
   const { patch } = input;
   const maps = carriesMaps(input.sourceMaps);
-  const byFile: ReportedByFile = { inspected: new Set(), linked: [], read: [], unresolved: [] };
-  const sinks: AppBundleSinks = {
-    patches: [],
-    stubs: [],
-    externals: new Map(),
-    unresolved: new Map(),
-    wasm: [],
-    embedded: [],
-    linked: new Set(),
-    byFile,
-  };
   const otelModules = tracerApiModulesOnce(patch.chunks);
   const pageRuntime: PageRuntimeRequire[] = [];
-  const bundleOptions = appBundleOptions(
-    input.projectDir,
-    entryFile,
-    {
+  /** The options of a bundle of this code, with what its plugins report kept to itself. */
+  const compiling = () => {
+    const byFile: ReportedByFile = { inspected: new Set(), linked: [], read: [], unresolved: [] };
+    const sinks: AppBundleSinks = {
+      patches: [],
+      stubs: [],
+      externals: new Map(),
+      unresolved: new Map(),
+      wasm: [],
+      embedded: [],
+      linked: new Set(),
+      byFile,
+    };
+    const context = {
       patch,
       otelModules,
       repoRoot: input.repoRoot,
@@ -234,9 +234,14 @@ async function writeAppBundle(
       ...(input.kind === 'workflow' && { workflowFunction: true }),
       ...(input.previewData === false && { previewData: false }),
       ...(reactOnly && { pageRuntime }),
-    },
-    sinks,
-  );
+    };
+    return {
+      sinks,
+      input: appBundleOptions(input.projectDir, entryFile, context, sinks),
+      reports: reportsIn(sinks, byFile, addons.analysed),
+    };
+  };
+  const { sinks, input: bundleOptions, reports } = compiling();
   const written = {
     format: 'cjs',
     // Not mangled as a whole: most of it was minified by the build already, under names a
@@ -262,13 +267,14 @@ async function writeAppBundle(
     otelModules,
     mapOf: async (file, source) => (maps ? inputMapOf(file, source, input.keptMaps) : undefined),
   });
+  const runtimes = tracedRuntimes(input.entryTraces ?? []);
   const files = await FilesApart.of(
-    input.kind === 'middleware' ? [] : apartFrom(patch, entries),
+    input.kind === 'middleware' ? [] : [...apartFrom(patch, entries), ...runtimes],
     patch.distDir,
     {
       input: bundleOptions,
       output: { ...written, dir: path.dirname(outFile) },
-      reports: reportsIn(sinks, byFile, addons.analysed),
+      reports,
       kept,
     },
   );
@@ -280,17 +286,20 @@ async function writeAppBundle(
       addons.reading((chunk) => files.askedForBy(chunk).map(([, file]) => file)),
     ],
   });
-  const { output } = await bundle.generate({
-    ...written,
-    file: outFile,
-    // One file, so an `import()` the bundler can follow — `@vercel/og`'s edge build, which the
-    // `vercel-og` patch turns Turbopack's external into — is inlined into it rather than split
-    // out into a chunk the Function would have to load. It stays lazy: the module it names is
-    // wrapped in an initializer the `import()` runs, so the library is evaluated by the first
-    // request that renders an image and by no other.
-    codeSplitting: false,
-    banner: FUNCTION_BANNER,
-  });
+  const [{ output }] = await Promise.all([
+    bundle.generate({
+      ...written,
+      file: outFile,
+      // One file, so an `import()` the bundler can follow — `@vercel/og`'s edge build, which the
+      // `vercel-og` patch turns Turbopack's external into — is inlined into it rather than split
+      // out into a chunk the Function would have to load. It stays lazy: the module it names is
+      // wrapped in an initializer the `import()` runs, so the library is evaluated by the first
+      // request that renders an image and by no other.
+      codeSplitting: false,
+      banner: FUNCTION_BANNER,
+    }),
+    files.startWith(runtimesOf(entries, patch.distDir, runtimes), compiling()),
+  ]);
   const chunk = output.find((item): item is OutputChunk => item.type === 'chunk');
   if (chunk === undefined) {
     throw new Error(`@stayingupwind/adapter: the ${nameOf(input)} Function bundled to no chunk`);
@@ -307,18 +316,20 @@ async function writeAppBundle(
 }
 
 /**
- * What of the build's context the patches of a server file read, beside the file: the WebAssembly
- * its loader may be asked for, and the engine a workflow Function carries. It is in the name a
- * compiled file is kept under (`compiledFor`).
+ * What of the build's context the patches of a file compiled apart read, beside the file: the
+ * WebAssembly a chunk's loader may be asked for, the engine a workflow Function carries, and the
+ * module that a route's runtime loads the cache handlers of the application from. It is in the name
+ * such a file is kept under (`compiledFor`).
  */
-const READ_BY_CHUNK_PATCHES = [
+const READ_BY_PATCHES = [
+  'cacheHandlers',
   'wasm',
   'workflowEngine',
 ] as const satisfies readonly (keyof PatchContext)[];
 
 /** What, beside the bundler's own options, the server files of a Function are compiled for. */
 function compiledFor({ kind, patch, previewData }: FunctionCodeInput): unknown {
-  return [kind, previewData, patch.bundler, ...READ_BY_CHUNK_PATCHES.map((field) => patch[field])];
+  return [kind, previewData, patch.bundler, ...READ_BY_PATCHES.map((field) => patch[field])];
 }
 
 /** What the plugins reported of each file into `sinks`, for the files compiled apart. */
@@ -327,7 +338,7 @@ function reportsIn(
   byFile: ReportedByFile,
   analysed: ReadonlySet<string>,
 ): Reports {
-  const inTheKey: ReadonlySet<string> = new Set([...READ_BY_CHUNK_PATCHES, 'bundler']);
+  const inTheKey: ReadonlySet<string> = new Set([...READ_BY_PATCHES, 'bundler']);
   const idsOf = (file: string, kind: Exclude<keyof ReportedByFile, 'inspected'>): string[] => {
     const own = byFile[kind].filter((each) => each.file === file);
     return [...new Set(own.map(({ id }) => id))];
