@@ -31,6 +31,8 @@ The edge classifies each request before it does anything else, with `classifyReq
 
    A `GET` or `HEAD` for a pathname in `staticFiles` is a **static file**, served from storage, whoever asks. Cookies, query keys and headers do not change the answer. The one exception is a `dpl` query naming a deployment that has no build of the file.
 
+   A prerendered Route Handler can also return an image or other file. Its saved `GET` response is separate from `staticFiles`. If the app can see a cookie (even a language preference) or an `Authorization` header, the edge sends the request to the Function (`route-body-unshareable`). The handler can run again, including any calls to another service. For a public asset that must be fetched only at build time, save it to `public/` before running the build.
+
 2. The method
 
    A `POST` with a `Next-Action` header is a **Server Action**, always the Function's. Any other method besides `GET` and `HEAD` goes to the Function (`method`). `HEAD` is treated as `GET`, and answered without a body. A request with a `Service-Worker` or `Range` header goes to the Function as well (`service-worker`, `range`).
@@ -162,6 +164,10 @@ The Pages Router's client asks for a page's props at `/_next/data/<buildId>/<pag
 
 `next/image` stays as you configured it. `/_next/image` is answered by the edge, within the bundle's `config.images`: the allowed `sizes`, `formats`, `qualities`, `remotePatterns`, `localPatterns`, `minimumCacheTTL` and `dangerouslyAllowSVG`. A local source is read from storage; a remote one is fetched. With `images.path` set, the edge answers at that path as well.
 
+**A 413 from `/_next/image`.** Upwind limits each source to the smaller of `images.maximumResponseBody` and **20 MiB** (20,971,520 bytes), including on Node.js and when `deploy.images` is off. Use a smaller source or set `unoptimized` on that `Image` to have the browser request the source directly.
+
+**When replacing an image**, give it a new URL if the change must appear immediately. :badge[Next release]{tone="next"} For ordinary optimized images, Upwind uses the greater of `images.minimumCacheTTL` and the source’s cache lifetime. It reads `s-maxage` first, falling back to `max-age`, and caps the source lifetime at 2,147,483,648 seconds. Through 0.10.0, Upwind reads only `max-age` without that cap.
+
 - **Under `upwind deploy`**, the edge transforms images with Cloudflare Images when `deploy.images` is `true`. Without it, each image is answered as its source is. A TIFF is answered as its source is either way, as in Next.js 16.5.2.
 - **Under `upwind preview`**, `deploy.images` uses Miniflare's Images binding: the same widths and formats, encoded by Miniflare.
 - **Under `upwind dev`**, Next.js's own dev server optimizes images, as `next dev` does.
@@ -190,14 +196,16 @@ Next.js forwards an action to the page that has it, and fetches the RSC payload 
 
 ## Headers, redirects and rewrites
 
-`headers`, `redirects` and `rewrites` from `next.config` are in `routing` as Next.js compiled them, and the runtime routes with Next.js's own `@next/routing`, so they behave as they do under `next start`.
+Upwind uses the rules Next.js compiles from `headers`, `redirects` and `rewrites` in `next.config`. The runtime resolves them with `@next/routing`. Watch for the following differences from `next start`.
 
 - **Redirects** are answered with the status and `Location` Next.js gives them, before the middleware runs.
 - **Rewrites** within the app are followed; a rewrite to another origin is fetched from there. :badge[Next release]{tone="next"} It is asked with the request's query, under what the destination sets itself. See [Headers on an external rewrite](#headers-on-an-external-rewrite).
+- **Internal rewrites that change the query.** :badge[Next release]{tone="next"} Rewriting `/find?from=real` to `/search?from=rule` sends `from=rule` in the RSC response’s `x-nextjs-rewritten-query` header. Repeated keys in the destination keep their order. Through 0.10.0, a missing header can cause the client to read `real` even though the server rendered `rule`.
 - **Conditions.** :badge[Next release]{tone="next"} The pattern of a `has` or `missing` condition is matched against a whole value, as under `next start`: `pro` holds for `pro` and not for `trial-pro`. An empty cookie counts as none. Up to 0.9.0, a pattern holds for a part of a value too. Of a query key the request repeats, a rule reads the first value, and of a cookie the last; `next start` reads the last value of the key and the first of the cookie.
+- **Encoded cookies.** :badge[Next release]{tone="next"} `has` and `missing` decode each cookie value once before matching. For example, `city=New%20York` matches `value: "New York"`. A plus sign stays a plus sign. A malformed escape leaves the entire value unchanged. Through 0.10.0, Upwind matches the value as sent.
 - **Values in a destination.** :badge[Next release]{tone="next"} What a rule takes from the request, a part of the path or what a `has` condition names, goes into its destination as one value. An `&` in it starts no parameter of its own, and a `..` or `//` in it leads to no other path or host than the rule names. Under `next start`, an `&` from the path, a header or a cookie does start one in the query of a redirect or of a rewrite to another origin.
 - **Header rules** are applied once, to the request as the client sent it, before the middleware — as Next.js judges them. The edge judges them itself for requests it hands over after running the middleware (`x-arkor-header-rules-judged`), and the Function says which rules it left to the edge.
-- **What a header rule sets.** :badge[Next release]{tone="next"} A document the edge answers with carries every header of each rule that matches, `Set-Cookie` included. Only `Cache-Control`, `CDN-Cache-Control`, `ETag` and the headers of the transfer, such as `Content-Length`, are the edge's own. What a `has` condition takes from the request, such as `:authorized`, is filled in on every answer the edge gives. Up to 0.9.0, a document from the edge carries only headers of a fixed list, `Content-Security-Policy` and `X-Frame-Options` among them, and the edge sends the text `$authorized` in place of the value.
+- **What a header rule sets.** :badge[Next release]{tone="next"} The edge applies matching header rules to documents. If several rules set the same header, the last value wins. :badge[Next release]{tone="next"} When several rules evaluated at request time set `Set-Cookie`, each cookie is sent as a separate field in rule order. Builds through 0.10.0 and older manifests that stored file headers at build time keep only the last value. Only `Cache-Control`, `CDN-Cache-Control`, `ETag` and the headers of the transfer, such as `Content-Length`, are the edge's own. What a `has` condition takes from the request, such as `:authorized`, is filled in on every answer the edge gives. Up to 0.9.0, a document from the edge carries only headers of a fixed list, `Content-Security-Policy` and `X-Frame-Options` among them, and the edge sends the text `$authorized` in place of the value.
 - **A `Link` header** from the middleware replaces one from a header rule, and is sent ahead of the preloads a page names itself.
 - **A static export** follows no rewrites, as under Next.js.
 

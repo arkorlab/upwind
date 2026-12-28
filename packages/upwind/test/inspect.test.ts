@@ -458,6 +458,10 @@ describe('a request as `upwind inspect` sends it', () => {
     for (const path of ['/unanswered', '/begun']) {
       await expect(send(new URL(path, origin), {}, 100)).rejects.toMatchObject({
         name: 'TimeoutError',
+        message:
+          path === '/begun'
+            ? 'timed out after 100 ms reading the response body'
+            : 'timed out after 100 ms waiting for response headers',
       });
     }
     // Let go of: the server sees each connection end, rather than held open.

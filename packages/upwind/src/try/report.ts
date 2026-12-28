@@ -127,40 +127,21 @@ function unseen(page: AskedPage): Unverified {
   };
 }
 
-function segmentsOf(pathname: string): string[] {
-  return pathname.split('/').filter((segment) => segment !== '');
-}
-
-/** Whether `asked`, the path of a page, is one of `route`, whose dynamic segments stand for any. */
-function isOf(route: string, asked: string): boolean {
-  const named = segmentsOf(route);
-  const given = segmentsOf(new URL(asked, 'http://localhost').pathname);
-  // A catch-all is the last of its route: for one segment or more, and an optional one for none too.
-  const last = named.at(-1) ?? '';
-  const least = last.startsWith('[[...') ? named.length - 1 : named.length;
-  const most = last.includes('[...') ? Infinity : named.length;
-  return (
-    given.length >= least &&
-    given.length <= most &&
-    named.every((segment, at) => segment.startsWith('[') || segment === given[at])
-  );
-}
-
-/**
- * The routes that run for each request and that the run asked nothing of either, which a person asks
- * by naming a page of one. In one line: an application of an API has a hundred.
- */
+/** Only inspect's attribution of a successful pair of requests can retire a route. */
 function neverAsked({ checked, pages }: Report): Unverified[] {
+  const verified = new Set(
+    pages.filter(({ verdict }) => verdict === 'worked').map(({ matchedRoute }) => matchedRoute),
+  );
   const routes = (checked?.notAsked ?? [])
     .map(({ path }) => path)
-    .filter((route) => pages.every(({ path }) => !isOf(route, path)));
+    .filter((route) => !verified.has(route));
   if (routes.length === 0) {
     return [];
   }
   const why =
     routes.length === 1
-      ? 'it runs for each request, and was not asked for: ask it with --path'
-      : 'each runs for every request, and none was asked for: ask one with --path';
+      ? 'no successful request could be attributed to it: check a direct URL with --path'
+      : 'no successful request could be attributed to these routes: check direct URLs with --path';
   return [{ what: listed(routes), why }];
 }
 

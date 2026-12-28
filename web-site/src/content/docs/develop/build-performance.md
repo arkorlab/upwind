@@ -46,6 +46,14 @@ The runtimes are the same in every build, and are compiled again when you update
 
 An entry that cannot be read, because the disk was full or the build was stopped, is compiled again too. A cache that cannot be written costs time and never the build. To start from nothing, delete `.next/cache`.
 
+### When every type is checked again
+
+With `incremental` in `tsconfig.json`, TypeScript checks the files that have changed, and those that a change concerns. It can miss an import that leads to another file than before while no file has changed, because an alias was moved for example. So a build checks every type again where one of these is not what it was in the build before :badge[Next release]{tone="next"}:
+
+- `tsconfig.json`, or a file it extends;
+- what `package.json` says of imports, as `exports`, `imports` and `types` do: your app's, or that of a package of your repository that the app uses;
+- the name such a package is linked by, or an alias such as `"unit": "npm:count@1"`.
+
 ### How much room it takes
 
 Upwind's part is about as large as your server code: 15 MiB for the 13 MiB application measured below, and 2 MiB of that once a CI has compressed it. What no build has asked for in the three days before the last one is deleted, as Turbopack deletes its own, and so is the oldest of anything past 1 GiB.
@@ -67,12 +75,12 @@ const config: NextConfig = {
 export default config;
 ```
 
-[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part follows the same option :badge[Next release]{tone="next"}, and the build says where it took it from.
+[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part and the record of the last type check follow the same option :badge[Next release]{tone="next"}, and the build says where it took them from.
 
 - **Once.** Only a worktree that has no cache takes one. From then on, each has its own.
 - **From the checkout that compiled something last**, the main one or another worktree, and in a monorepo from the same project there.
-- **By the rules above.** What the branch changed is compiled again, and so is what a new version of a package changes. The build writes the same code as one from nothing.
-- **Linked, not copied.** The files take no more room until a build writes new ones.
+- **By the rules above.** What the branch changed is compiled again, and so is what a new version of a package changes. The record of the type check comes from a checkout where the three things that have every type checked again are the same. The build writes the same code as one from nothing, and finds the same type errors.
+- **Linked, not copied.** The files take no more room until a build writes new ones. Only the record of the type check is a copy.
 - **Nothing else comes along:** no output, no data that pages fetched, no local database of `.upwind/`.
 
 A clone and a submodule start from nothing, because Git does not know them as checkouts of one repository.

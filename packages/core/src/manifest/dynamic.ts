@@ -12,6 +12,7 @@ import {
   type ConfiguredHeaders,
   configuredOf,
   everyRulePhased,
+  type Gathered,
   gathered,
   NO_HEADER_RULES,
   type RequestHeaderRules,
@@ -341,12 +342,24 @@ export { pathIsReserved } from './reserved.ts';
 /** Where else a rule's headers go beside the form they are gathered in, and what one of them permits. */
 interface HeaderSetOptions {
   /** The document's form, which is given each header with the recovery script permitted in it. */
-  readonly mirrored?: Record<string, string>;
+  readonly mirrored?: Gathered;
   readonly recoverySources?: Readonly<Record<string, string>> | undefined;
 }
 
+/** A Set-Cookie field cannot be comma-joined. Keep every one, including any Expires comma. */
+function writeField(out: Gathered, name: string, value: string): void {
+  if (name === 'set-cookie') {
+    const earlier = out.headers[name];
+    if (earlier !== undefined) {
+      out.setCookies ??= [earlier];
+      out.setCookies.push(value);
+    }
+  }
+  out.headers[name] = value;
+}
+
 function applyHeaderSet(
-  out: Record<string, string>,
+  out: Gathered,
   set: Readonly<Record<string, string>>,
   fill: (template: string) => string,
   { mirrored, recoverySources }: HeaderSetOptions = {},
@@ -363,10 +376,10 @@ function applyHeaderSet(
         ? interpolated
         : (allowRecoveryScript({ [key]: interpolated }, source)[key] ?? interpolated);
     if (mirrored === undefined) {
-      out[key] = permitted;
+      writeField(out, key, permitted);
     } else {
-      out[key] = interpolated;
-      mirrored[key] = permitted;
+      writeField(out, key, interpolated);
+      writeField(mirrored, key, permitted);
     }
   }
 }
@@ -406,7 +419,7 @@ function configuredHeaders(
     const forms = ahead !== undefined && rule.phase === 'beforeMiddleware' ? [all, ahead] : [all];
     for (const form of forms) {
       form.conditioned ||= conditioned;
-      applyHeaderSet(form.headers, set, fill, { recoverySources });
+      applyHeaderSet(form, set, fill, { recoverySources });
     }
   }
   return configuredOf(all, ahead);
@@ -460,11 +473,11 @@ export function requestHeaderRulesFor(
       form.response.conditioned ||= conditioned;
       form.document.conditioned ||= conditioned;
       if (rule.documentHeaders === undefined) {
-        const mirrored = form.document.headers;
-        applyHeaderSet(form.response.headers, rule.headers, fill, { mirrored, recoverySources });
+        const mirrored = form.document;
+        applyHeaderSet(form.response, rule.headers, fill, { mirrored, recoverySources });
       } else {
-        applyHeaderSet(form.response.headers, rule.headers, fill);
-        applyHeaderSet(form.document.headers, rule.documentHeaders, fill, { recoverySources });
+        applyHeaderSet(form.response, rule.headers, fill);
+        applyHeaderSet(form.document, rule.documentHeaders, fill, { recoverySources });
       }
     }
   }
@@ -488,7 +501,7 @@ export function foldedHeadersFor(
   if (manifest.foldedHeaderRules === undefined) {
     return undefined;
   }
-  const out: Record<string, string> = {};
+  const out = gathered();
   const paths = routedPathsOf(manifest, pathname);
   for (const compiled of compiledRules(manifest.foldedHeaderRules, 'i')) {
     const match = patternMatch(compiled, pathForRule(compiled.rule, paths));
@@ -502,7 +515,7 @@ export function foldedHeadersFor(
       recoverySources: documentRecoverySources,
     });
   }
-  return out;
+  return out.headers;
 }
 
 /**

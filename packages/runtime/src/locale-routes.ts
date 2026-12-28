@@ -65,6 +65,30 @@ export interface Handed extends RoutedAt {
 
 type Target = NonNullable<ResolveRoutesResult['invocationTarget']>;
 
+/**
+ * @next/routing looks up a pathname by scanning the array. An exact name from the store's index
+ * is the only candidate it can visit where nothing can change the path before that lookup and
+ * no dynamic route can name another output. A hit stops routing before afterFiles or fallback.
+ */
+function candidates(
+  store: Store,
+  { url, routes, i18n }: Pick<Handed, 'url' | 'routes' | 'i18n'>,
+): string[] {
+  const { pathname } = url;
+  if (
+    i18n === undefined &&
+    routes.middlewareMatchers?.length === 0 &&
+    routes.beforeFiles.length === 0 &&
+    routes.dynamicRoutes.length === 0 &&
+    !pathname.startsWith(`${store.manifest.config.basePath}/_next/data/`) &&
+    routes.beforeMiddleware.every((rule) => rule.destination === undefined || redirects(rule)) &&
+    namesOf(store).has(pathname)
+  ) {
+    return [pathname];
+  }
+  return pathnamesFor(store, url);
+}
+
 function landingOn(
   routed: ResolveRoutesResult,
   route: string,
@@ -77,7 +101,7 @@ function landingOn(
 function handedAsItIs(store: Store, handed: Pick<Handed, 'routes'> & RoutedAt): Handed {
   return {
     ...handed,
-    pathnames: pathnamesFor(store, handed.url),
+    pathnames: candidates(store, handed),
     settled: (routed) => {
       if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
         return routed;

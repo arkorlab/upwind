@@ -9,8 +9,8 @@ import { EXISTING_BINDING_KINDS } from '../../src/deploy/existing-bindings.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
-import { buildDirectory, rewriteScript } from '../../src/migrate/edits.ts';
 import { readProject } from '../../src/migrate/project.ts';
+import { buildDirectory, rewriteScript } from '../../src/migrate/scripts.ts';
 import { namesSecret } from '../../src/migrate/upwind-config.ts';
 import { buildsWithWebpack } from '../../src/migrate/webpack.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
@@ -761,8 +761,8 @@ describe('an app that is built with webpack', () => {
     const out = said.join('\n');
 
     expect(out).toContain("pnpm upwind build --webpack 'my site & docs'");
-    expect(out).toContain("pnpm upwind preview --check 'my site & docs'");
-    expect(out).toContain("pnpm upwind deploy --dry-run --webpack 'my site & docs'");
+    expect(out).toContain("pnpm upwind preview 'my site & docs' --check");
+    expect(out).toContain("pnpm upwind deploy 'my site & docs' --dry-run --webpack");
     expect(buildDirectory("upwind build '--webpack'")).toBeUndefined();
   });
 

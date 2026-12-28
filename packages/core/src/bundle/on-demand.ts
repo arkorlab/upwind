@@ -1,6 +1,14 @@
+import { dynamicRouteFor, isReserved } from '../manifest/dynamic.ts';
+import { gateFor } from '../manifest/gates.ts';
+import { findStaticFile } from '../manifest/manifest.ts';
+import { findRouteEntry, isExactPathname } from '../manifest/page-keys.ts';
+import type { DynamicRoute, ProjectManifest } from '../manifest/schema.ts';
+import { matchersCover } from '../paas/middleware-matchers.ts';
 import { isInternalPage } from './base-path.ts';
+import { pageRoutes } from './page-routes.ts';
 import { isPagesDataPathname } from './pages-data.ts';
 import type { DeploymentBundle, Entrypoint } from './schema.ts';
+import { isTemplate, routerSpellings } from './spelling.ts';
 
 /** A segment of a page the client router shows in place of another (`(.)photo`, `(..)`, `(...)`). */
 const INTERCEPTING = /\/\(\.{1,3}\)/u;
@@ -26,4 +34,56 @@ export function onDemandEntrypoints(
       !INTERCEPTING.test(pathname)
     );
   });
+}
+
+/**
+ * Which on-demand entrypoint a direct request can be credited to. The edge's manifest holds
+ * patterns even for routes without shells, but only names the ones with shells. Read the name
+ * from the corresponding position in the build's expanded page table, as dynamicRouting does.
+ * Never infer a route from the shape of a URL. A rewrite, middleware or gate may answer instead.
+ */
+export function directOnDemandRoute(
+  bundle: DeploymentBundle,
+  manifest: ProjectManifest,
+  url: URL,
+  headers: Headers,
+): string | undefined {
+  const { pathname } = url;
+  const { middleware, dynamicRoutes, reservedRoutes } = manifest;
+  if (
+    manifest.i18n !== undefined ||
+    (middleware !== undefined && matchersCover(middleware.matchers, url, undefined)) ||
+    gateFor(manifest, url, headers) !== undefined ||
+    findRouteEntry(manifest, pathname) !== undefined ||
+    findStaticFile(manifest, pathname) !== undefined ||
+    // Headers visible to the router may differ from the ones sent to the edge.
+    reservedRoutes?.some((rule) => conditional(rule)) === true ||
+    isReserved(manifest, url, headers, true)
+  ) {
+    return undefined;
+  }
+  const entries = onDemandEntrypoints(bundle);
+  if (isExactPathname(manifest, pathname)) {
+    return entries.find(
+      (entry) =>
+        !isTemplate(entry.pathname) && routerSpellings(bundle, entry.pathname).includes(pathname),
+    )?.pathname;
+  }
+  if (dynamicRoutes === undefined || dynamicRoutes.some((rule) => conditional(rule))) {
+    return undefined;
+  }
+  const matched = dynamicRouteFor(manifest, url, headers);
+  if (matched === undefined) {
+    return undefined;
+  }
+  const pages = pageRoutes(bundle.routing.dynamicRoutes, bundle.config.basePath);
+  const page = pages[dynamicRoutes.indexOf(matched)];
+  if (pages.length !== dynamicRoutes.length || page?.sourceRegex !== matched.sourceRegex) {
+    return undefined;
+  }
+  return entries.find((entry) => entry.pathname === page.template)?.pathname;
+}
+
+function conditional(rule: Pick<DynamicRoute, 'has' | 'missing'>): boolean {
+  return (rule.has?.length ?? 0) > 0 || (rule.missing?.length ?? 0) > 0;
 }

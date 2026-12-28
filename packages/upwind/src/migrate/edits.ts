@@ -1,8 +1,11 @@
+import path from 'node:path';
+
 import { applyEdits, type FormattingOptions, modify } from 'jsonc-parser';
 import { parseAst } from 'rolldown/parseAst';
 
+import { stringsOf } from './files.ts';
 import type { ProjectFacts, ReadFile } from './project.ts';
-import { scriptCommands, WEBPACK_FLAG } from './webpack.ts';
+import { defaultScript, rewriteScript } from './scripts.ts';
 
 /**
  * What `upwind migrate` would change, file by file — and only these files, and only these parts of
@@ -48,73 +51,6 @@ function formattingOf(text: string): FormattingOptions {
   };
 }
 
-/**
- * An option kept as it was written, with no word after it that goes with it: `--port=3001` of
- * `next dev`, and of `next build` the one flag `upwind build` takes and passes on (`build/args.ts`).
- */
-function keptWhole(kind: 'build' | 'dev', token: string): boolean {
-  return kind === 'dev' ? /^(?:--port|--hostname)=\S+$/u.test(token) : token === WEBPACK_FLAG;
-}
-
-/** A script as `upwind` would run it, or why it cannot be rewritten safely. */
-export function rewriteScript(
-  kind: 'build' | 'dev',
-  script: string,
-): { readonly script: string } | { readonly manual: string } {
-  const trimmed = script.trim();
-  if (/^upwind\s+(?:dev|build)\b/u.test(trimmed)) {
-    return { script };
-  }
-  const [tokens, more] = scriptCommands(trimmed);
-  if (more !== undefined || !/^next\s/u.test(trimmed) || tokens?.[1] !== kind) {
-    return {
-      manual: `the ${kind} script is \`${trimmed}\`, which runs more than \`next ${kind}\`: put \`upwind ${kind}\` where it runs \`next ${kind}\` yourself`,
-    };
-  }
-  const rest = tokens.slice(2);
-  // One directory at most, wherever it is among the options: a value an option takes is not one.
-  let directory = false;
-  for (let index = 0; index < rest.length; index += 1) {
-    const token = rest[index] ?? '';
-    if (keptWhole(kind, token)) {
-      continue;
-    }
-    const valued = kind === 'dev' && /^(?:-p|--port|-H|--hostname)$/u.test(token);
-    if (valued && rest[index + 1] !== undefined) {
-      index += 1;
-    } else if (directory || token.startsWith('-')) {
-      const turbopack = /^--turbo(?:pack)?$/u.test(token)
-        ? '; upwind dev runs Turbopack, Next.js’s default, so leaving it out changes nothing'
-        : '';
-      return {
-        manual: `the ${kind} script passes \`${token}\` to \`next ${kind}\`, which \`upwind ${kind}\` does not take: change \`${trimmed}\` yourself (\`upwind ${kind} --help\` lists what it takes)${turbopack}`,
-      };
-    } else {
-      directory = true;
-    }
-  }
-  // Rejoining words changes what the shell receives, e.g. a continued newline becomes an
-  // escaped space before --webpack. Only replace the executable.
-  return { script: trimmed.replace(/^next/u, 'upwind') };
-}
-
-/** The directory the build script builds, where it names one: `site`, of `next build site`. */
-export function buildDirectory(script: string): string | undefined {
-  const rewritten = rewriteScript('build', script);
-  if ('manual' in rewritten) {
-    return undefined;
-  }
-  const [words, more] = scriptCommands(rewritten.script);
-  if (more !== undefined || words?.[1] !== 'build') {
-    return undefined;
-  }
-  // A word after another option might be its value. Only --webpack is known to take none.
-  const [dir, other] = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
-  // A shell expression cannot be handed to the build as a literal path.
-  if (other !== undefined || dir === undefined || dir.startsWith('-')) return undefined;
-  return dir.includes('$(') || dir.includes('`') ? undefined : dir;
-}
-
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */
 interface ManifestEditing {
   readonly set: (at: readonly string[], value: string) => void;
@@ -127,16 +63,21 @@ function pinPackages(
   manifest: Readonly<Record<string, unknown>>,
   version: string,
   editing: ManifestEditing,
+  catalogs: Readonly<Record<string, string | undefined>>,
 ): void {
-  const listed = (list: string): Readonly<Record<string, unknown>> => {
-    const value = manifest[list];
-    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-  };
+  const dependencies = stringsOf(manifest['dependencies']);
+  const devDependencies = stringsOf(manifest['devDependencies']);
   for (const name of ['upwind', ADAPTER]) {
     // Where it is listed already, it stays in that list; otherwise it is a dev dependency.
-    const list = listed('dependencies')[name] === undefined ? 'devDependencies' : 'dependencies';
-    const current = listed(list)[name];
-    if (current === version) {
+    const list = dependencies[name] === undefined ? 'devDependencies' : 'dependencies';
+    const current = dependencies[name] ?? devDependencies[name];
+    if (current === version || catalogs[name] === version) {
+      continue;
+    }
+    if (current?.startsWith('catalog:') === true) {
+      editing.manual.push(
+        `${name} uses \`${current}\`. Keep that entry and set ${name} to ${version} in the workspace catalog before installing`,
+      );
       continue;
     }
     // A workspace's own copy, a file, a link or a repository: someone chose it, and it stays.
@@ -154,12 +95,16 @@ function pinPackages(
 }
 
 /** The dev and build scripts, where each runs `next` alone; any other is a step. */
-function rewriteScripts(scripts: Readonly<Record<string, string>>, editing: ManifestEditing): void {
+function rewriteScripts(
+  { scripts, buildDirectory: directory }: ProjectFacts,
+  editing: ManifestEditing,
+): void {
   for (const kind of ['dev', 'build'] as const) {
     const current = scripts[kind];
     if (current === undefined) {
-      editing.set(['scripts', kind], `upwind ${kind}`);
-      editing.what.push(`scripts.${kind} added: upwind ${kind}`);
+      const script = defaultScript(kind, directory);
+      editing.set(['scripts', kind], script);
+      editing.what.push(`scripts.${kind} added: ${script}`);
       continue;
     }
     const rewritten = rewriteScript(kind, current);
@@ -212,8 +157,8 @@ function manifestEdit(
     what: [],
     manual,
   };
-  pinPackages(read.value, version, editing);
-  rewriteScripts(facts.scripts, editing);
+  pinPackages(read.value, version, editing, facts.catalogs);
+  rewriteScripts(facts, editing);
   openNextScripts(facts.scripts, manual);
   if (editing.what.length === 0) {
     return undefined;
@@ -459,8 +404,9 @@ function nextConfigEdit(facts: ProjectFacts, manual: string[]): FileEdit | undef
     return `...(process.env.VERCEL ? {} : { adapterPath: ${resolved} }),`;
   };
   if (read === undefined) {
+    const file = path.posix.join(facts.buildDirectory, 'next.config.ts');
     manual.push(
-      `there is no next.config: \`upwind build\` names the adapter itself; for a plain \`next build\` to write the same bundle, add a next.config.ts with \`${line(true)}\` (create-upwind's template has one)`,
+      `there is no next.config: \`upwind build\` names the adapter itself; for a plain \`next build\` to write the same bundle, add a ${file} with \`${line(true)}\` (create-upwind's template has one)`,
     );
     return undefined;
   }
@@ -519,11 +465,23 @@ const IGNORED: readonly { readonly entry: string; readonly comment: string }[] =
   { entry: '/.upwind/', comment: "# this machine's own copy of the project's storage" },
 ];
 
+function normalizedRule(pattern: string): string {
+  return pattern.trim().replace(/^\//u, '').replace(/\/$/u, '');
+}
+
 /** `.gitignore`: the deployment bundle and the local storage a build writes, where not ignored. */
 function gitignoreEdit(facts: ProjectFacts): FileEdit | undefined {
   const text = facts.gitignore?.text ?? '';
-  const lines = new Set(text.split(/\r?\n/u).map((at) => at.trim().replaceAll('/', '')));
-  const missing = IGNORED.filter(({ entry }) => !lines.has(entry.replaceAll('/', '')));
+  const directory = facts.buildDirectory;
+  const patterns =
+    directory === '.'
+      ? IGNORED
+      : [
+          ...IGNORED.map(({ entry, comment }) => ({ entry: `/${directory}${entry}`, comment })),
+          { entry: `/${directory}/.next/`, comment: '# the Next.js build' },
+        ];
+  const lines = new Set(text.split(/\r?\n/u).map((pattern) => normalizedRule(pattern)));
+  const missing = patterns.filter(({ entry }) => !lines.has(normalizedRule(entry)));
   if (missing.length === 0) {
     return undefined;
   }
@@ -545,10 +503,17 @@ function gitignoreEdit(facts: ProjectFacts): FileEdit | undefined {
 /** Every edit `upwind migrate` would make, and what it leaves to the person. */
 export function planEdits(facts: ProjectFacts, version: string): EditPlan {
   const manual: string[] = [];
+  // A workspace can build a sibling. Its files are outside the package the user chose to edit.
+  const sibling = facts.buildDirectory === '..' || facts.buildDirectory.startsWith('../');
+  if (sibling) {
+    manual.push(
+      `the build is outside this package. Check the Next.js config in ${facts.buildDirectory} and ignore .arkor/, .upwind/ and .next/ there`,
+    );
+  }
   const edits = [
     manifestEdit(facts, version, manual),
-    nextConfigEdit(facts, manual),
-    gitignoreEdit(facts),
+    sibling ? undefined : nextConfigEdit(facts, manual),
+    sibling ? undefined : gitignoreEdit(facts),
   ].filter((edit): edit is FileEdit => edit !== undefined);
   return { edits, manual };
 }
@@ -559,7 +524,7 @@ function commonLengths(
   b: readonly string[],
 ): (i: number, j: number) => number {
   const columns = b.length + 1;
-  const lengths = new Int32Array((a.length + 1) * columns);
+  const lengths = new Uint16Array((a.length + 1) * columns);
   const at = (i: number, j: number): number => lengths[i * columns + j] ?? 0;
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
@@ -575,9 +540,14 @@ interface DiffLine {
   readonly text: string;
 }
 
-/** Every line of both texts, marked kept, taken out or put in; what goes said before what comes. */
+/**
+ * Only compare nearby lines, so two changes thousands of dependencies apart cost no more than
+ * two nearby changes and a walk through the untouched lines. Distant moves may be printed as a
+ * removal and insertion instead of being aligned. No change is omitted.
+ */
+const WINDOW = 128;
+
 function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
-  const length = commonLengths(a, b);
   const out: DiffLine[] = [];
   let i = 0;
   let j = 0;
@@ -588,23 +558,34 @@ function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
       out.push({ mark: ' ', text: left });
       i += 1;
       j += 1;
-    } else if (
-      left !== undefined &&
-      (right === undefined || length(i + 1, j) >= length(i, j + 1))
-    ) {
-      out.push({ mark: '-', text: left });
-      i += 1;
-    } else {
-      out.push({ mark: '+', text: right ?? '' });
-      j += 1;
+      continue;
+    }
+    const from = i;
+    const to = j;
+    const length = commonLengths(a.slice(i, i + WINDOW), b.slice(j, j + WINDOW));
+    // A long insertion, deletion or rewrite is handled a window at a time. Resume the linear
+    // scan once we reach unchanged lines.
+    while (i - from < WINDOW && j - to < WINDOW && a[i] !== b[j]) {
+      const old = a[i];
+      const next = b[j];
+      if (
+        old !== undefined &&
+        (next === undefined || length(i - from + 1, j - to) >= length(i - from, j - to + 1))
+      ) {
+        out.push({ mark: '-', text: old });
+        i += 1;
+      } else {
+        out.push({ mark: '+', text: next ?? '' });
+        j += 1;
+      }
     }
   }
   return out;
 }
 
 /**
- * The same, with only what is between the lines both begin and end with compared: that takes memory
- * by the lines of one times the lines of the other, and a file may be long and its change short.
+ * Keep the common prefix and suffix in place before comparing. Even a large block inserted in
+ * the middle of a file then needs no search to locate the line after it.
  */
 function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
   const shorter = Math.min(a.length, b.length);
