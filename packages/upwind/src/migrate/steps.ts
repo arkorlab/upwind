@@ -32,17 +32,26 @@ function target(directory: string): string {
   return directory === '.' ? '' : ` ${shellPath(directory)}`;
 }
 
+/** The same commands after a migration, at dev startup and after a build. */
+export function buildAndPreview(
+  manager: Manager,
+  directory: string,
+  webpack = false,
+): { readonly build: string; readonly preview: string; readonly check: string } {
+  const app = target(directory);
+  const build = exec(manager, `upwind build${webpack ? ' --webpack' : ''}${app}`);
+  const preview = exec(manager, `upwind preview${app}`);
+  return { build, preview, check: `${preview} --check` };
+}
+
 /** The checks, in order, as they are run in the app's directory: none of them reaches an account. */
 export function checksInApp(
   manager: Manager,
   directory = '.',
   webpack = false,
 ): readonly [install: string, build: string, check: string] {
-  return [
-    `${manager} install`,
-    exec(manager, `upwind build${webpack ? ' --webpack' : ''}${target(directory)}`),
-    exec(manager, `upwind preview${target(directory)} --check`),
-  ];
+  const { build, check } = buildAndPreview(manager, directory, webpack);
+  return [`${manager} install`, build, check];
 }
 
 /** The checks, in order and in one shell, from where the person is. */

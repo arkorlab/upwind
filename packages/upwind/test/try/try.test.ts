@@ -267,19 +267,52 @@ async function tried(
 
 describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
   let scratch: string;
+  let progress: string;
 
   beforeEach(() => {
     // The directories a run makes are looked for here, and not among another run's.
     scratch = mkdtempSync(path.join(ROOT, 'tmp-'));
     vi.stubEnv('TMPDIR', scratch);
     vi.spyOn(console, 'error').mockReturnValue(undefined);
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    progress = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((line) => {
+      progress += String(line);
+      return true;
+    });
   });
 
   afterEach(() => {
     resetJsonOutput();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it('explains the copy before installing and flags the command that would edit the app', async () => {
+    const projectDir = repository(COMMITTED);
+    writeFileSync(path.join(projectDir, 'new.ts'), 'uncommitted');
+    const stand = standIn({});
+    vi.stubEnv('PATH', `${stand.bin}${path.delimiter}${process.env['PATH'] ?? ''}`);
+    const log = vi.spyOn(console, 'log').mockReturnValue();
+
+    await runTry({ projectDir, paths: [], envFiles: [], keep: false, json: false }, [
+      process.execPath,
+      stand.cli,
+    ]);
+
+    const report = log.mock.calls.flat().join('\n');
+
+    expect(progress).toContain(
+      "Nothing gets deployed.\nWe'll install dependencies and run your code in a temporary copy.",
+    );
+    expect(progress.indexOf('temporary copy')).toBeLessThan(
+      progress.indexOf('Installing dependencies in the copy'),
+    );
+    expect(progress).toContain('Uncommitted changes stay out of the copy.');
+    expect(progress).toContain('Checking the build on local Workers');
+    expect(report).toContain('3 of 3 build checks passed\n  / returned HTTP 200');
+    expect(report).toContain('We found no changes to your original project.');
+    expect(report).toContain('Your app passed the checks we ran on local Workers.');
+    expect(report).toContain('This command edits your files.\n  npx upwind@');
   });
 
   it('tries the current commit in a copy, leaves the project as it was, and the copy nowhere', async () => {
@@ -292,6 +325,7 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     const report = await tried(dir, stand);
 
+    expect(progress).not.toContain("Let's see how");
     expect(report).toMatchObject({
       exit: 0,
       ok: true,
@@ -760,7 +794,8 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const without = await tried(dir, standIn(ends));
 
     expect(without.error?.code).toBe('without-values');
-    expect(without.error?.hint).toContain('it ran without the values of .env:');
+    expect(without.error?.hint).toContain('We left out .env.');
+    expect(without.error?.message).toBe('The build finished. 1 local check failed.');
 
     const given = path.join(scratch, 'given.env');
     writeFileSync(given, 'SHOP_KEY=s3cr3t-key\n');

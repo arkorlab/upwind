@@ -94,12 +94,12 @@ const config: KnipConfig = {
         'test/consumer-types/websocket.ts',
       ],
     },
-    // Reached by path rather than by import: it is the module `upwind build` tells the processes
-    // below it to `--import`, so nothing in this repository imports it and `bin` does not lead there.
     'packages/upwind': {
-      // The Workers a deploy ships are bundled by path, so each is an entry of its own.
       entry: [
+        // `upwind build` tells Next.js to preload these modules by path.
+        'src/build/root-hints-entry.ts',
         'src/resources/entry.ts',
+        // The Workers a deploy ships are bundled by path, too.
         'src/deploy/workers/{agent,edge}.ts',
         // A program the star question's suite runs under a PTY, by path.
         'test/star/driver.ts',

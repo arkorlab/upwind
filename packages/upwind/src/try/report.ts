@@ -1,6 +1,8 @@
 import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
+import type { Progress } from '../preview/progress.ts';
 import { printable } from '../printable.ts';
+import type { TryOptions } from './args.ts';
 import type { AskedPage } from './pages.ts';
 import type { Source } from './source.ts';
 
@@ -19,6 +21,24 @@ export interface Step {
   readonly ms: number;
   /** What the command as the project has it would do otherwise. */
   readonly note?: string | undefined;
+}
+
+export const STEP_LABELS: Readonly<Record<Step['name'], string>> = {
+  install: 'Installing dependencies in the copy',
+  build: 'Building for Workers',
+  check: 'Checking the build on local Workers',
+};
+
+/** A trial runs the project's own code, even when the copy is temporary. */
+export function sayPlan(progress: Progress, options: TryOptions): void {
+  if (options.json) return;
+  progress.log("Let's see how your Next.js app runs on Workers locally. Nothing gets deployed.");
+  progress.log(
+    "We'll install dependencies and run your code in a temporary copy. This can take a few minutes.",
+  );
+  if (options.keep) {
+    progress.log("With --keep, we'll leave the copy on disk and show you where it is.");
+  }
 }
 
 /** A file the copy has otherwise than the project. */
@@ -231,7 +251,7 @@ function failuresOf({ checked, pages }: Report): string[] {
 }
 
 function sayStop({ message, hint, log = '' }: Stop): void {
-  sayList('the last of its log', log === '' ? [] : log.split('\n'));
+  sayList('Last lines from the log', log === '' ? [] : log.split('\n'));
   console.error(printable(`upwind: ${message}`));
   if (hint !== undefined) {
     console.error(printable(`upwind: ${hint}`));
@@ -243,9 +263,9 @@ function unverifiedLines(report: Report): string[] {
   if (report.source === undefined) {
     return [];
   }
-  const all = unverifiedOf(report);
-  // The last is the deployment, which is said whatever else is.
-  const shown = [...all.slice(0, -1).slice(0, SHOWN), ...all.slice(-1)];
+  // We already explain that nothing gets deployed before running the app.
+  const all = unverifiedOf(report).slice(0, -1);
+  const shown = all.slice(0, SHOWN);
   const more = all.length - shown.length;
   return [
     ...shown.map(({ what, why }) => `${what}: ${why}`),
@@ -254,43 +274,63 @@ function unverifiedLines(report: Report): string[] {
 }
 
 const VERDICTS: Readonly<Record<Report['verdict'], string>> = {
-  works: 'the app works with upwind in the copy, as far as was asked',
-  fails: 'the app did not work with upwind in the copy: what failed is above',
-  stopped: 'the run did not get far enough to say whether the app works with upwind',
+  works: 'Your app passed the checks we ran on local Workers.',
+  fails: 'The trial failed. See what went wrong above.',
+  stopped: 'We stopped before we could tell if your app works with Upwind.',
 };
 
 /** The report, for a person. */
 export function sayReport(report: Report): void {
   sayList(
-    'changed in the copy',
+    'What changed in the copy',
     [...report.changes, ...report.written].map(({ file, what }) => `${file}: ${what.join('; ')}`),
   );
   sayList(
-    'run in the copy',
-    report.steps.map(
-      ({ command, ok, ms }) =>
-        `${ok ? '✓' : '✗'} ${command} (${String(Math.round(ms / MS_PER_SECOND))} s)`,
-    ),
+    'What we ran in the copy',
+    report.steps.map(({ command, ok, ms, note }) => {
+      const duration = String(Math.round(ms / MS_PER_SECOND));
+      const suffix = note === undefined ? '' : ` — ${note}`;
+      return `${ok ? '✓' : '✗'} ${command} (${duration} s)${suffix}`;
+    }),
   );
-  sayList('failed', failuresOf(report));
+  sayList('What failed', failuresOf(report));
   if (report.stop !== undefined) {
     sayStop(report.stop);
   }
-  sayList('verified', verifiedOf(report));
-  sayList('not verified', unverifiedLines(report));
+  const { checked } = report;
+  sayList('Local Workers checks', [
+    ...(checked === undefined
+      ? []
+      : [`${String(checked.passed)} of ${String(checked.judged)} build checks passed`]),
+    ...report.pages
+      .filter(({ verdict }) => verdict === 'worked')
+      .map(({ path, status }) => `${path} returned HTTP ${String(status)}`),
+  ]);
+  sayList("What we couldn't verify", unverifiedLines(report));
   sayList(
-    'left for you',
+    "What you'll need to do yourself",
     report.manual.map((step, index) => `${String(index + 1)}. ${step}`),
   );
-  if (report.originalUnchanged === false) {
-    say('the project changed while this ran: something else did that, as this writes to its copy');
+  if (report.originalUnchanged === true) {
+    say('We found no changes to your original project.');
+  } else if (report.originalUnchanged === false) {
+    say(
+      'Your original project changed during the trial. Review those changes before you continue.',
+    );
   }
   if (report.copy !== undefined) {
-    say(`the copy is kept at ${report.copy}: delete it once you are done with it`);
+    say(`We kept the copy at ${report.copy}. Delete it when you're done.`);
   }
   say(`upwind: ${VERDICTS[report.verdict]}`);
-  sayList('to decide', report.decision === undefined ? [] : [report.decision]);
-  sayList('next', report.next);
+  if (report.verdict === 'works') {
+    sayList(
+      'Want to apply these changes to your project? This command edits your files.',
+      report.next,
+    );
+  } else {
+    // The stop message and its hint already explain what needs the user's decision.
+    sayList('What to try next', report.next);
+  }
 }
 
 /** The report, for a program. */

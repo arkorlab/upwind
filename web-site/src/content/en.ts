@@ -169,7 +169,7 @@ Do not run the same command again without a reason to expect another result. Do 
 2. Run \`npm create upwind@latest <name>\`, or the same with the package manager I use. Do not create it inside an existing app, or over a directory that has files in it.
 3. Start its \`dev\` script, wait until \`/__upwind/health\` on that port answers 200, open the page, and stop the server.
 4. Run its \`build\` script, then \`upwind preview --check\`.
-5. Tell me what was created, the versions installed, and what each step printed that I should know.
+5. Report the installed versions, what worked in Next.js development and on local Workers, and what went untested. Give me the command to open the preview.
 
 Do not sign in anywhere or deploy.`,
       },

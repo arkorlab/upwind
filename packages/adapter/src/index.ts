@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -26,7 +27,7 @@ import {
   configureBunWorkers,
   renderInOneProcessForStorage,
 } from './build-config.ts';
-import { noteServerFiles } from './build-notes.ts';
+import { noteServerFiles, noteWorkersBundle } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -423,6 +424,7 @@ async function onBuildComplete(
   console.log(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
+  noteWorkersBundle(bundle.functions);
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
@@ -751,6 +753,9 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       const projectDir = projectDirOf(context);
       await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
+        // A custom adapter can choose Node.js without setting UPWIND_BUILD_TARGET.
+        // Tell this dev server only. Publishing a build variable would affect child processes.
+        channel('upwind:dev-target').publish(target);
         // `/__upwind` belongs to `upwind dev`, which is in front of this server. See `dev-prefix.ts`
         // for why a front door that already holds the path still wants the reservation, and why
         // this does nothing when no such server is there. Assigned only when there is something to

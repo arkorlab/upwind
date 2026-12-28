@@ -14,7 +14,9 @@ import type { FileEdit } from './edits.ts';
 import { directoryIssue, readProjectFile, replaceWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
+import { fromHere } from './shell.ts';
 import { checks, planning } from './steps.ts';
+import { MIN_NODE } from './versions.ts';
 import { buildsWithWebpack } from './webpack.ts';
 import type { WranglerReport } from './wrangler.ts';
 
@@ -67,20 +69,22 @@ function vercelOf(facts: ProjectFacts): string {
 }
 
 function sayFacts(facts: ProjectFacts): void {
-  say('project');
-  say(`  Node.js: ${facts.node.note}`);
-  say(`  Next.js: ${facts.next.note}`);
+  say('What we found');
+  say(
+    facts.node.asked.length === 0
+      ? `  Node.js ${facts.node.running} here. Your app doesn't specify a version. Upwind needs ${MIN_NODE.join('.')} or later.`
+      : `  Node.js: ${facts.node.note}`,
+  );
+  say(`  ${facts.next.note}`);
   const { name, from, otherLockfiles } = facts.manager;
   const others =
     otherLockfiles.length === 0
       ? ''
       : `; ${otherLockfiles.join(', ')} is another manager's: check which one the project uses`;
   say(`  package manager: ${name} (${from})${others}`);
-  say(
-    facts.workspaceRoot === undefined || facts.workspaceRoot === '.'
-      ? '  workspace: none above this app'
-      : `  workspace: this app is in one rooted at ${facts.workspaceRoot}; edits stay in this app's own files`,
-  );
+  if (facts.workspaceRoot !== undefined && facts.workspaceRoot !== '.') {
+    say(`  Workspace root: ${facts.workspaceRoot}. Edits stay in this app's files.`);
+  }
   const { upwind = 'not listed', adapter = 'not listed' } = facts.installed;
   say(`  upwind ${upwind}, @stayingupwind/adapter ${adapter}`);
   if (facts.vercel.config || facts.vercel.linked) {
@@ -114,7 +118,7 @@ function sayWrangler(report: WranglerReport): void {
 
 function sayEdits(edits: ReturnType<typeof changesOf>): void {
   if (edits.length === 0) {
-    say('changes: none — the files are as upwind needs them');
+    say('No automatic edits needed.');
     return;
   }
   say(`changes (${String(edits.length)} ${edits.length === 1 ? 'file' : 'files'})`);
@@ -271,36 +275,62 @@ function stoppedBy(blockers: readonly Blocker[]): number {
   return 1;
 }
 
-/** What is left to do, and what has to pass before the migration is done. */
-function sayWhatFollows(
-  left: readonly string[],
-  next: readonly string[],
-  deployPlan: ReturnType<typeof planning>,
-): void {
+/** Explain the write boundary before reading the project, even for an app we can't migrate. */
+function sayPlan(options: MigrateOptions, interactive: boolean): void {
+  const name = path.basename(options.projectDir);
+  say(`Let's see what it takes to add Upwind to ${name}.`);
+  if (options.apply) {
+    say("With --apply, we'll write the changes we list below without asking again.");
+  } else if (interactive) {
+    say("We'll show you the changes and ask before editing any files.");
+  } else {
+    say("This is a dry run. We'll just read your files and show you the changes.");
+  }
+  say("We won't install packages, run your code or deploy anything.");
+  say();
+}
+
+function sayManualSteps(left: readonly string[]): void {
   if (left.length > 0) {
     say();
-    say('left for you');
+    say('Before you install, review these steps');
     for (const [index, step] of left.entries()) {
       say(`  ${String(index + 1)}. ${step}`);
     }
   }
+}
+
+/** Keep the local checks separate from the only command that reads a Cloudflare login. */
+function sayChecks(
+  next: readonly string[],
+  deployPlan: ReturnType<typeof planning>,
+  pending: boolean,
+): void {
   say();
   say(
-    `not done until these pass${left.length > 0 ? ', after the changes and the steps above' : ', after the changes'}:`,
+    pending
+      ? 'After the edits, run these to install, build and test on Workers locally.'
+      : 'Run these to install, build and test on Workers locally.',
   );
   for (const command of next) {
     say(`  ${command}`);
   }
-  say('A build that succeeds is not a migration done: preview --check is what says so.');
-  say(`before a first deploy, and only then: ${deployPlan.command} — ${deployPlan.note}`);
+  say('`preview --check` tests the built app and exits. No Cloudflare account needed.');
+  say();
+  say(
+    'Thinking about deploying later? This builds and shows a plan without changing your account.',
+  );
+  say("If you're signed in, it uses your Cloudflare credentials to check the plan.");
+  say(`  ${deployPlan.command}`);
 }
 
 /** What `upwind migrate` exits with. */
 export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): Promise<number> {
+  const interactive = mayAsk(options, io);
+  if (!options.json) {
+    sayPlan(options, interactive);
+  }
   const facts = await readProject(options.projectDir);
-  const name = path.basename(options.projectDir);
-  say(`upwind migrate: ${name} — read so far, and nothing written`);
-  say();
   sayFacts(facts);
   setJson({
     project: toJson({
@@ -343,21 +373,21 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
     deployPlan,
     applied: false,
   });
-  sayWhatFollows(left, next, deployPlan);
-  if (plan.edits.length === 0) {
-    return 0;
+  sayManualSteps(left);
+  let pending = false;
+  if (plan.edits.length > 0) {
+    say();
+    if (options.apply || (interactive && (await confirmed(io, plan.edits.length)))) {
+      const status = await applyEdits(options.projectDir, plan.edits);
+      if (status !== 0) return status;
+    } else {
+      pending = true;
+      const here = fromHere(options.projectDir);
+      const where = here === '.' ? '' : ` ${here}`;
+      say('No files changed. Want to apply these edits? Run');
+      say(`  npx upwind@${version} migrate${where} --apply`);
+    }
   }
-  say();
-  if (options.apply) {
-    return applyEdits(options.projectDir, plan.edits);
-  }
-  if (mayAsk(options, io) && (await confirmed(io, plan.edits.length))) {
-    return applyEdits(options.projectDir, plan.edits);
-  }
-  say(
-    options.dryRun
-      ? 'upwind: a dry run: nothing was written'
-      : 'upwind: nothing was written; `upwind migrate --apply` writes these changes',
-  );
+  sayChecks(next, deployPlan, pending);
   return 0;
 }

@@ -1,6 +1,7 @@
 import path from 'node:path';
+import { styleText } from 'node:util';
 
-import { activeTelemetry, note } from '@stayingupwind/telemetry';
+import { activeTelemetry, ciOf, note } from '@stayingupwind/telemetry';
 
 import { refreshAgentRules, writeAgentRules } from './agents.ts';
 import type { CreateRequest } from './args.ts';
@@ -54,7 +55,16 @@ function refuseConflicts(target: string, conflicts: readonly string[]): never {
   const shown = conflicts.slice(0, CONFLICTS_SHOWN).join(', ');
   const rest =
     conflicts.length > CONFLICTS_SHOWN ? `, and ${conflicts.length - CONFLICTS_SHOWN} more` : '';
-  throw new Error(`${target} already has something in it (${shown}${rest})`);
+  const advice = ['Choose an empty directory for a new app. No files were changed.'];
+  if (conflicts.includes('package.json')) {
+    advice.push(
+      'If the last install failed, fix the error and rerun just the install in that directory with the same package manager.',
+      'To add Upwind to an existing Next.js app, see https://upwind.surf/docs/get-started/existing-app',
+    );
+  }
+  throw new Error(
+    [`${target} already has something in it (${shown}${rest})`, ...advice].join('\n'),
+  );
 }
 
 /** The POSIX word formatter keeps paths beginning with a dash out of option parsing. */
@@ -75,23 +85,12 @@ export function directoryCommand(
   return `cd ${word}`;
 }
 
-/** The line that takes a developer into the application, where it is not where they are. */
-function printDirectory(target: string): void {
-  const where = path.relative(process.cwd(), target);
-  if (where !== '') {
-    if (process.platform === 'win32') console.log('  # PowerShell');
-    console.log(`  ${directoryCommand(where)}`);
-  }
-}
-
-function printGit(init: InitResult, commit: CommitResult): void {
-  const lines = describeGit(init, commit);
-  if (lines.length > 0) {
-    console.log('');
-    for (const line of lines) {
-      console.log(line);
-    }
-  }
+/** A terminal with an explicitly non-Unicode locale can't display the dolphin. */
+function supportsDolphin(env: NodeJS.ProcessEnv): boolean {
+  const locale = [env['LC_ALL'], env['LC_CTYPE'], env['LANG']].find(Boolean) ?? '';
+  return (
+    !/^(?:C|POSIX)$/iu.test(locale) && (!locale.includes('.') || /\.utf-?8(?:@|$)/iu.test(locale))
+  );
 }
 
 function printNextSteps(options: {
@@ -102,24 +101,56 @@ function printNextSteps(options: {
   readonly commit: CommitResult;
 }): void {
   const { manager, target } = options;
-  const dev = runCommand(manager, 'dev');
+  const env = process.env;
+  const terminal = process.stdout.isTTY && env['TERM'] !== 'dumb' && !ciOf(env).isCi;
+  const mark = terminal && supportsDolphin(env) ? '🐬 ' : '';
+  const color = terminal && (env['NO_COLOR'] ?? '') === '';
+  const heading = (text: string): void => {
+    console.log(color ? styleText('bold', text) : text);
+  };
+  const command = (text: string): void => {
+    console.log(`  ${color ? styleText('cyan', text) : text}`);
+  };
   console.log('');
-  console.log(`Created ${path.basename(target)}.`);
-  printGit(options.init, options.commit);
+  heading(`${mark}Created ${path.basename(target)}.`);
+  if (!terminal) console.log('');
+  for (const line of describeGit(options.init, options.commit)) {
+    console.log(line);
+  }
   console.log('');
-  console.log('Next:');
-  printDirectory(target);
+  heading(terminal ? 'Start your Next.js dev server' : 'Next:');
+  const where = path.relative(process.cwd(), target);
+  if (where !== '') {
+    if (process.platform === 'win32') console.log('  # PowerShell');
+    command(directoryCommand(where));
+  }
   if (!options.installed) {
     // Nothing was installed, so `dev` would be a command that is not there yet.
-    console.log(`  ${manager} install`);
+    command(`${manager} install`);
   }
-  console.log(`  ${dev}`);
-  console.log('');
+  command(runCommand(manager, 'dev'));
+  if (terminal) {
+    console.log('Open /__upwind on the same port to check Upwind.');
+    console.log('');
+    heading('Try Workers locally');
+    console.log('Stop dev with Ctrl-C first. No login needed.');
+  } else {
+    console.log('');
+    console.log(
+      'That starts your usual Next.js dev server. Open /__upwind on the same port to check Upwind.',
+    );
+    console.log('');
+    console.log(
+      'Want to try it on Workers? Stop dev with Ctrl-C and run these locally. No login needed.',
+    );
+  }
+  command(runCommand(manager, 'build'));
+  command(runCommand(manager, 'preview'));
+  const check = runCommand(manager, 'preview', '--check');
   console.log(
-    `\`${dev}\` runs upwind in front of the project's own Next.js, and /__upwind is answered by`,
-  );
-  console.log(
-    `upwind itself. \`${runCommand(manager, 'build')}\` writes the deployment bundle under .arkor/.`,
+    terminal
+      ? `Quick check? After the build, run \`${check}\`.`
+      : `For a quick check without a browser, run \`${check}\` after the build.`,
   );
 }
 
@@ -145,6 +176,7 @@ async function installProject(
   workspace: string | undefined,
 ): Promise<void> {
   console.log('');
+  console.log(`Installing dependencies with ${manager}. The first install can take a minute.`);
   note({ stage: 'installing' });
   const installStartedAt = Date.now();
   try {
@@ -211,7 +243,12 @@ export async function create(request: CreateRequest): Promise<void> {
   }
   const manager = request.packageManager ?? detectPackageManager();
   note({ package_manager_used: manager, stage: 'writing' });
-  console.log(`Creating ${name} in ${target}`);
+  console.log(`Let's set up a Next.js app with Upwind in ${target}.`);
+  if (request.git) {
+    console.log(
+      "If you're outside a Git repo, we'll start one here and try to make the first commit.",
+    );
+  }
   await copyTemplate(target);
   await retellReadme(target, manager);
   await writeManifest(target, name);
@@ -267,7 +304,9 @@ function printUnfinished(options: {
     console.error(line);
   }
   console.error('');
-  console.error('To finish, fix what the install said above, then run:');
+  console.error(
+    'Fix the install error above, then resume here without running create-upwind again:',
+  );
   const where = path.relative(process.cwd(), target);
   if (where !== '') {
     console.error(`  ${directoryCommand(where)}`);

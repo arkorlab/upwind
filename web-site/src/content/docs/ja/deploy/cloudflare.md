@@ -4,7 +4,7 @@ description: '`upwind deploy` で自分の Cloudflare アカウントにアプ�
 sidebar: Cloudflare
 ---
 
-`upwind deploy` は、自分の Cloudflare アカウントにアプリをデプロイします。**公開中のバージョンの隣に新しいバージョンをアップロードし、指定したページが応答することを確かめてからトラフィックを切り替えます。** 確認に失敗したビルドが、動いているバージョンに取って代わることはありません。`upwind rollback` で前のデプロイに戻せます。
+`upwind deploy` は、自分の Cloudflare アカウントにアプリを公開します。**初回はエッジ Worker のアップロードが完了した時点で公開されます。** Upwind が動作を確認するのはその後です。2 回目以降は新しいバージョンを確認してからトラフィックを切り替えます。更新時のチェックに失敗した場合は、公開中のバージョンが引き続き応答します。更新後は `upwind rollback` で前のバージョンに戻せます。
 
 ```sh
 npx wrangler login             # または `cf auth login`、または CLOUDFLARE_API_TOKEN に API トークンを設定

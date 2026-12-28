@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ciOf, note } from '@stayingupwind/telemetry';
+import { note } from '@stayingupwind/telemetry';
 
 import { recordStage } from '../diagnostics.ts';
 import { ownVersion } from '../manifest.ts';
@@ -13,7 +13,7 @@ import { shellPath } from '../migrate/shell.ts';
 import { checksInApp } from '../migrate/steps.ts';
 import { buildsWithWebpack } from '../migrate/webpack.ts';
 import { setJson, toJson } from '../output.ts';
-import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
+import { type Progress, stderrProgress } from '../preview/progress.ts';
 import type { TryOptions } from './args.ts';
 import { childEnvironment, type Environment, variablesOf, writeVariables } from './environment.ts';
 import { excerptOf, excerptsOf } from './excerpt.ts';
@@ -29,7 +29,15 @@ import {
 import { exitCodeOf, interrupts } from './interrupts.ts';
 import { askPage } from './pages.ts';
 import { type Ended, run } from './programs.ts';
-import { type Report, sayReport, setReport, type Step, type Stop } from './report.ts';
+import {
+  type Report,
+  sayPlan,
+  sayReport,
+  setReport,
+  type Step,
+  STEP_LABELS,
+  type Stop,
+} from './report.ts';
 import { checkIn, errorIn, resultIn } from './results.ts';
 import { keepScratch, makeScratch, removeScratch, type Scratch } from './scratch.ts';
 import { type Chosen, copySource, fingerprint, isInside, type Source } from './source.ts';
@@ -100,7 +108,7 @@ function failureOf(
     return new StoppedError({
       stage: failed.stage,
       code: 'timed-out',
-      message: `\`${failed.command}\` had not ended after ${String(failed.minutes)} minutes, and was stopped`,
+      message: `We stopped \`${failed.command}\` after ${String(failed.minutes)} minutes. It was still running.`,
       needsDecision: false,
       retryable: true,
       log,
@@ -184,9 +192,9 @@ async function chosenApp(trial: Trial): Promise<Chosen> {
 /** The copy, with the changes `upwind migrate` would make in it. */
 async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
   const { report, env, signal, progress } = trial;
-  progress.phase('reading the project');
+  progress.phase('Reading your Next.js project');
   const chosen = await chosenApp(trial);
-  progress.phase('copying the project');
+  progress.phase('Making a temporary copy');
   const to = {
     copy: scratch.copy,
     index: path.join(scratch.root, 'index'),
@@ -194,6 +202,9 @@ async function copied(trial: Trial, scratch: Scratch): Promise<Copied> {
   };
   const source = await copySource(chosen, to, { env, signal });
   report.source = source;
+  if (!trial.options.json && source.uncommitted.length > 0) {
+    progress.log("We're testing your latest commit. Uncommitted changes stay out of the copy.");
+  }
   const app = path.join(scratch.copy, source.within);
   // Read again of the copy: what the commit has is what is tried, whatever the files say by now.
   const inCopy = await readProject(app);
@@ -242,7 +253,7 @@ async function step(
     readonly launcher?: boolean;
   },
 ): Promise<Ended> {
-  trial.progress.phase(`running ${what.shown} in the copy`);
+  trial.progress.phase(STEP_LABELS[what.name], what.shown);
   const ended = await run({
     ...what,
     signal: trial.signal,
@@ -258,7 +269,7 @@ async function installed(trial: Trial, copy: Copied): Promise<void> {
   const { scratch, facts } = copy;
   // At the workspace's root, where its lockfile is.
   const root = path.resolve(copy.app, facts.workspaceRoot ?? '.');
-  trial.progress.phase('finding the package manager');
+  trial.progress.phase('Finding your package manager');
   const within = path.relative(root, copy.app);
   const install = await installOf(facts.manager.name, { root, within }, { env, signal });
   const [shown] = checksInApp(facts.manager.name);
@@ -316,21 +327,21 @@ function likely(trial: Trial, copy: Copied): Partial<Stop> {
   if (contextCalls.length > 0) {
     return {
       code: 'opennext-context',
-      hint: `${contextCalls.join(', ')} ${contextCalls.length === 1 ? 'calls' : 'call'} OpenNext's getCloudflareContext(), which upwind has not: this may be why, and the steps left to you say what takes its place`,
+      hint: `${contextCalls.join(', ')} ${contextCalls.length === 1 ? 'calls' : 'call'} OpenNext's getCloudflareContext(). Upwind doesn't provide that function, which may explain the failure. See the manual steps below.`,
       needsDecision: true,
     };
   }
-  return withoutValues(trial, 'the log asks for');
+  return withoutValues(trial);
 }
 
-/** The same of a run that had none of the project's own values, where `asks` one of them. */
-function withoutValues({ options, report }: Trial, asks: string): Partial<Stop> {
+/** A missing variable can break the build or a request, even when the same code works in dev. */
+function withoutValues({ options, report }: Trial): Partial<Stop> {
   const envFiles = report.source?.envFiles ?? [];
   return envFiles.length === 0 || options.envFiles.length > 0
     ? {}
     : {
         code: 'without-values',
-        hint: `it ran without the values of ${envFiles.join(', ')}: if ${asks} one of them, give a file of values made for a test with --env-file`,
+        hint: `We left out ${envFiles.join(', ')}. If your app needs those variables, use --env-file with test values.`,
       };
 }
 
@@ -385,7 +396,7 @@ function envFileArgs({ variablesFile }: Trial): string[] {
 async function pagesAsked(trial: Trial, copy: Copied): Promise<void> {
   const paths = new Set(['/', ...trial.options.paths]);
   for (const asked of paths) {
-    trial.progress.phase(`asking ${asked} of the build`);
+    trial.progress.phase(`Testing ${asked} on local Workers`);
     const page = await askPage({
       path: asked,
       asked: trial.options.paths.includes(asked),
@@ -406,13 +417,14 @@ function concludedWith(trial: Trial): void {
   const failures = report.checked?.failures ?? [];
   const failed = report.pages.filter(({ verdict }) => verdict === 'failed');
   if (failures.length > 0 || failed.length > 0) {
+    const count = failures.length + failed.length;
     report.verdict = 'fails';
     report.stop = {
       stage: 'checks-failed',
-      message: `the build is made, and ${String(failures.length + failed.length)} of what was asked of it is not answered as it should be`,
+      message: `The build finished. ${String(count)} local ${count === 1 ? 'check' : 'checks'} failed.`,
       needsDecision: false,
       retryable: false,
-      ...withoutValues(trial, 'what failed is for want of'),
+      ...withoutValues(trial),
     };
     return;
   }
@@ -424,7 +436,7 @@ function concludedWith(trial: Trial): void {
     report.stop = {
       stage: 'nothing-judged',
       message:
-        'the build is made, and nothing asked of it says whether the app works: name a page with --path',
+        "The build finished, but we couldn't verify any responses. Try --path with a URL path that should work.",
       needsDecision: false,
       retryable: false,
     };
@@ -474,19 +486,10 @@ async function trialRun(trial: Trial, scratch: Scratch): Promise<void> {
     await pagesAsked(trial, copy);
     concludedWith(trial);
   } finally {
-    trial.progress.phase('looking at the project again');
+    trial.progress.phase('Checking for changes to your original project');
     const asking = { env, signal: new AbortController().signal };
     report.originalUnchanged = (await fingerprint(copy.source, asking)) === before;
   }
-}
-
-function progressOf(): Progress {
-  return startProgress({
-    isTTY: drawsInPlace(process.stderr, ciOf(process.env).isCi),
-    write: (text) => {
-      process.stderr.write(text);
-    },
-  });
 }
 
 /** What `upwind try` exits with. `cli` is this CLI, as a program and what comes before its arguments. */
@@ -496,7 +499,7 @@ export async function runTry(
 ): Promise<number> {
   let scratch: Scratch | undefined;
   const stopping = interrupts(() => scratch?.root);
-  const progress = progressOf();
+  const progress = stderrProgress();
   const report: Report = {
     verdict: 'stopped',
     app: path.relative(process.cwd(), options.projectDir) || '.',
@@ -514,6 +517,7 @@ export async function runTry(
     decision: undefined,
   };
   try {
+    sayPlan(progress, options);
     const variables = await variablesOf(options.envFiles);
     scratch = await makeScratch();
     if (options.envFiles.length > 0) {
@@ -539,7 +543,7 @@ export async function runTry(
     }
   } finally {
     if (scratch !== undefined) {
-      progress.phase(options.keep ? 'noting where the copy is' : 'removing the copy');
+      progress.phase(options.keep ? 'Keeping the copy' : 'Removing the temporary copy');
       if (options.keep) {
         await rm(scratch.variables, { force: true });
         await keepScratch(scratch.root);

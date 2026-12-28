@@ -11,6 +11,7 @@ import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
 import { readProject } from '../../src/migrate/project.ts';
 import { buildDirectory, rewriteScript } from '../../src/migrate/scripts.ts';
+import { fromHere } from '../../src/migrate/shell.ts';
 import { namesSecret } from '../../src/migrate/upwind-config.ts';
 import { buildsWithWebpack } from '../../src/migrate/webpack.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
@@ -82,6 +83,8 @@ describe('`upwind migrate`', () => {
     const out = said.join('\n');
 
     expect(snapshot(dir, PLAIN)).toStrictEqual(PLAIN);
+    expect(said[1]).toContain('This is a dry run.');
+    expect(said[2]).toContain("We won't install packages, run your code or deploy anything.");
     expect(
       [
         'package manager: pnpm (packageManager)',
@@ -90,7 +93,10 @@ describe('`upwind migrate`', () => {
         `+     "upwind": "${String(await ownVersion())}",`,
         '-     "dev": "next dev --port 4000",',
         '+     "dev": "upwind dev --port 4000",',
-        'upwind: a dry run: nothing was written',
+        'No files changed.',
+        `migrate ${fromHere(dir)} --apply`,
+        'test on Workers locally',
+        "If you're signed in, it uses your Cloudflare credentials",
       ].filter((line) => !out.includes(line)),
     ).toStrictEqual([]);
   });
@@ -100,6 +106,10 @@ describe('`upwind migrate`', () => {
     const version = String(await ownVersion());
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+    expect(said[1]).toContain("With --apply, we'll write");
+    expect(said.join('\n')).toContain(
+      'upwind: wrote package.json, next.config.ts, .gitignore\n\nRun these to install',
+    );
 
     const manifest = JSON.parse(read(dir, 'package.json')) as Record<
       string,
@@ -140,7 +150,8 @@ describe('`upwind migrate`', () => {
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
     expect(snapshot(dir, PLAIN)).toStrictEqual(after);
-    expect(said).toContain('changes: none — the files are as upwind needs them');
+    expect(said).toContain('No automatic edits needed.');
+    expect(said).toContain('Run these to install, build and test on Workers locally.');
   });
 
   it('asks before writing at a terminal, and writes nothing for anything but yes', async () => {
@@ -154,7 +165,11 @@ describe('`upwind migrate`', () => {
     }
     const dir = written(PLAIN);
 
+    said = [];
+
     await expect(runMigrate(options(dir), { ask: () => Promise.resolve('y') })).resolves.toBe(0);
+
+    expect(said[1]).toContain('ask before editing any files');
     expect(read(dir, 'package.json')).toContain('"upwind dev --port 4000"');
   });
 
@@ -586,6 +601,9 @@ describe('`upwind migrate`', () => {
       devDependencies: { upwind: 'workspace:*', '@stayingupwind/adapter': 'file:../adapter.tgz' },
     });
     expect(said.join('\n')).toContain(
+      "Your app doesn't specify a version. Upwind needs 24.10 or later.",
+    );
+    expect(said.join('\n')).toContain(
       'upwind is installed from `workspace:*`, which is left as it is',
     );
   });
@@ -604,7 +622,7 @@ describe('`upwind migrate`', () => {
     const app = path.join(dir, 'apps/web');
 
     await expect(runMigrate(options(app, { apply: true }))).resolves.toBe(0);
-    expect(said.join('\n')).toContain('this app is in one rooted at ../..');
+    expect(said.join('\n')).toContain('Workspace root: ../..');
     expect(read(dir, 'package.json')).toBe(MONOREPO['package.json']);
   });
 });
@@ -751,7 +769,7 @@ describe('an app that is built with webpack', () => {
       [
         'scripts.build: next build --webpack → upwind build --webpack',
         '  pnpm upwind build --webpack',
-        'before a first deploy, and only then: pnpm upwind deploy --dry-run --webpack — ',
+        '  pnpm upwind deploy --dry-run --webpack',
       ].filter((line) => !out.includes(line)),
     ).toStrictEqual([]);
     expect(out).not.toContain('does not take');
@@ -801,7 +819,7 @@ describe('an app that is built with webpack', () => {
     expect(read(dir, 'package.json')).toContain('"build": "upwind build --webpack >build.log"');
     expect(out).toContain('  pnpm upwind build --webpack\n');
     expect(out).toContain('  pnpm upwind preview --check\n');
-    expect(out).toContain('pnpm upwind deploy --dry-run --webpack — ');
+    expect(said).toContain('  pnpm upwind deploy --dry-run --webpack');
     expect(buildDirectory('next build site --webpack 2>> "build log"')).toBe('site');
     expect(buildDirectory('next build --webpack ">build.log"')).toBe('>build.log');
   });
@@ -814,7 +832,7 @@ describe('an app that is built with webpack', () => {
     const out = said.join('\n');
 
     expect(out).toContain('  pnpm upwind build\n');
-    expect(out).toContain('pnpm upwind deploy --dry-run — ');
+    expect(said).toContain('  pnpm upwind deploy --dry-run');
     expect(out).not.toContain('--webpack');
   });
 });

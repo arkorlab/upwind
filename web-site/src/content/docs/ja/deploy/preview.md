@@ -15,13 +15,13 @@ sidebar: プレビュー
 :::prompt{title="本番ビルドをローカルでプレビューする" description="プロジェクトで作業するコーディングエージェントに貼り付けてください。"}
 この Upwind アプリをビルドし、`upwind preview` で Cloudflare にデプロイしたときと同じようにローカルで配信してください。
 
-1. プロジェクトの `build` スクリプト（`upwind build` を実行します）を実行し、`.arkor/bundle.json` があることを確認してください。
+1. プロジェクトの `build` スクリプト（`upwind build` を実行します）を実行し、今回のビルドが成功し、`wrote .arkor/bundle.json` と表示された場合だけ次に進んでください。Node.js 向けのビルドでは以前の Workers 用バンドルが残ることがあります。
 2. プロジェクトの Upwind 設定（`upwind.config.ts`、`upwind.jsonc`、`upwind.json` のいずれか）に `deploy.secrets` がある場合、各項目が環境変数に設定されていることを確認するか、それらを含む env ファイルを `--env-file <file>` で渡してください。シークレットの値は決して表示せず、バージョン管理対象のファイルにも書き込まないでください。
-3. `upwind preview --check` を実行してください。空きポートでビルドを配信し、プリレンダリング済みのルートとファイル、Route Handler の読み込み、`deploy.checks` の各 URL を調べて、要約行 `<deployment>: X of Y answered as deployed; A of B deploy.checks answered` を表示します。失敗があれば終了コード 1 を返します。
+3. `upwind preview --check` を実行してください。空きポートでビルドを配信し、プリレンダリング済みのルートとファイル、Route Handler の読み込み、`deploy.checks` の各 URL を確認します。
 4. 終了コードが 1 なら、失敗した各パスと横に表示された理由を報告してください。依頼がない限り、チェックを通すためにアプリのコードを変更しないでください。
-5. 私がブラウザーで確認したい場合は `upwind preview` をバックグラウンドで起動し、表示された URL（PORT が未設定なら `http://localhost:3000/`）を教えてください。確認が終わったら Ctrl-C（SIGINT）で停止してください。
+5. 私がブラウザーで確認したい場合は `upwind preview` をバックグラウンドで起動し、表示された URL を教えてください。確認が終わったら Ctrl-C（SIGINT）で停止してください。
 
-デプロイは行わず、Upwind の設定も変更しないでください。プレビューが表示した要約行とすべての警告を報告してください。
+デプロイは行わず、Upwind の設定も変更しないでください。成功、失敗、スキップしたチェックの件数、未検証のパス、すべての警告を報告してください。
 :::
 
 ## ビルドを配信する
@@ -38,6 +38,8 @@ sidebar: プレビュー
    ```console nocopy
    upwind: serving dpl_4fJq8ZrT2mKx9WbN3cYhV at http://localhost:3000/ (Ctrl-C to stop)
    ```
+
+   :badge[次のリリース]{tone="next"} ターミナルでは **Local** に開く URL、**Build** にビルド ID が表示されます。出力をパイプに渡すと、上の 1 行形式のままです。
 
 3. サイトを開く
 

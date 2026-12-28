@@ -1,6 +1,11 @@
 import { appendFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
+import {
+  appFunctions,
+  type DeploymentBundle,
+  isNodeContainerFunction,
+} from '@stayingupwind/core/bundle';
 import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
 
 import type { BuildConfig } from './build-config.ts';
@@ -12,6 +17,18 @@ import type { BuildConfig } from './build-config.ts';
  * `next build` there is none, and nobody to tell. One JSON object to a line, written as it comes to
  * be known, so that a build that is killed has said what it could.
  */
+
+/** Only this build can say it wrote the bundle. An earlier one may still be on disk. */
+export function noteWorkersBundle(functions: DeploymentBundle['functions']): void {
+  // Match the CLI's assertWorkerCliBundle. Preview can't run a container, even for one split route.
+  if (
+    functions.python !== undefined ||
+    appFunctions({ functions }).some(([, spec]) => isNodeContainerFunction(spec))
+  ) {
+    return;
+  }
+  note({ workersBundle: true });
+}
 
 /** Where Turbopack keeps its caches in the build's directory, one to a version of Next.js. */
 const CACHES = path.join('cache', 'turbopack');

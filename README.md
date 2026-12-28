@@ -137,7 +137,7 @@ cd my-app
 npm run dev
 ```
 
-You get a Next.js 16 app with TypeScript and Tailwind CSS. `npm run dev` is the usual `next dev`, with a database, a key-value store and a bucket already running. [Quick start](https://upwind.surf/docs/get-started/quick-start)
+You get a Next.js 16 app with TypeScript and Tailwind CSS. Next.js serves the pages as usual. Open `/__upwind` at the address printed by `npm run dev` to check Upwind's status. To try the build on Workers locally, stop the dev server and run `npm run build` followed by `npm run preview`. [Quick start](https://upwind.surf/docs/get-started/quick-start)
 
 ## Deploy
 

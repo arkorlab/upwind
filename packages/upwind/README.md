@@ -54,7 +54,9 @@ and writes nothing. Ask which app when there are several, do not upgrade Next.js
 
 ## `upwind dev`
 
-`upwind dev` runs a Next.js development server behind upwind's own front door.
+You get the same Next.js server as `next dev`, including Fast Refresh. Upwind adds local
+storage and answers `/__upwind` on the same port. Your pages still come from Next.js.
+Nothing gets deployed.
 
 ```bash
 pnpm add -D upwind
@@ -69,17 +71,51 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
-```
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+In the next release, look for **Local** to open your app and **Status** to check Upwind
+(`Internal` in 0.10.0). Here's what a first run looks like in an interactive terminal.
 
+```text
+  🐬 upwind dev <version>
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
+
+  Applying modifyConfig from upwind
+  Upwind handles /__upwind. Next.js serves your pages and /_next.
   ✓ Next.js 16.5.3 ready in 1127ms
+
+  Test on Workers locally after Ctrl-C
+    pnpm upwind build && pnpm upwind preview --check
 ```
 
-A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
-`next dev` there is no edge. `upwind dev` is that front door locally: it holds the port, answers
-`/__upwind` itself, and hands every other request to Next.js.
+When a config change restarts the server, you'll see the current URL and readiness again.
+Upwind skips the introduction and the suggested commands on these restarts.
+
+Open the `/__upwind` URL above to check that Upwind is running. Look for `"ready": true` and
+the version of Next.js. The adapter path is the one the CLI suggested to Next.js. An `adapterPath`
+in `next.config` takes precedence. `Applying modifyConfig from upwind` means Next.js is loading the
+Upwind adapter. Under `upwind dev` the adapter reserves `/__upwind` in the dev server's routing.
+
+Next.js still renders your pages, serves `/_next` and handles Fast Refresh.
+If you see a [`turbopack.root` warning](https://upwind.surf/docs/resources/troubleshooting#the-turbopackroot-warning),
+Next.js is telling you which folders it can load code from. If it picked the right workspace,
+you can leave your lockfiles alone.
+
+Want to try your app on Workers locally? Stop the dev server and run these commands.
+
+```bash
+pnpm upwind build
+pnpm upwind preview --check
+```
+
+Check that this build wrote a Workers bundle to `.arkor/bundle.json`. A Node.js build can
+leave an older Workers bundle there. To try the Workers build in a browser, run
+`pnpm upwind preview` and open the URL it prints.
+When you start dev again with a bundle in `.arkor/`, the banner shows how to preview that
+last build. Rebuild to include changes made since.
 
 ## What it wraps
 

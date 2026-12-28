@@ -6,6 +6,8 @@ description: Install the CLI and the adapter, point two scripts and one line of 
 
 This guide adds Upwind to a Next.js app you already have: two dev dependencies, two scripts, one line of `next.config` and two lines of `.gitignore`. No page, route or component changes. When you are done, `upwind dev` serves your app behind the front door, and every build — `upwind build`, or a plain `next build` from CI — writes the deployment bundle `.arkor/`. To start from nothing instead, see the [Quick start](/docs/get-started/quick-start).
 
+Already set up? [Check the dev server and the build](#check-that-it-works). If you only ran `upwind try`, it changed just the temporary copy.
+
 **Evaluating Upwind for a client?** [Review a client project](/docs/get-started/client-projects) has a read-only prompt for your agent and a one-page memo to take to the client.
 
 ## Everything that changes
@@ -23,8 +25,8 @@ This is all that `upwind migrate` changed in a small app. **To leave, take the s
    "devDependencies": {
 -    "typescript": "^5.9.0"
 +    "typescript": "^5.9.0",
-+    "upwind": "0.9.0",
-+    "@stayingupwind/adapter": "0.9.0"
++    "upwind": "0.10.0",
++    "@stayingupwind/adapter": "0.10.0"
    }
 ```
 
@@ -69,7 +71,7 @@ Check these first. Each one is a reason the steps below can fail.
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve. Your npm packages come along as they are, and the few that need a native addon have [a replacement](/docs/develop/npm-packages#native-addons).
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.9.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.10.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 :::prompt{title="Try Upwind on this app, in a copy" description="Paste into a coding agent working in the app's directory. It installs, builds and checks a temporary copy, which runs the app's code, and leaves your project as it is."}
@@ -142,8 +144,9 @@ From a new empty directory outside this project, so that npm does not read the p
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
 3. Ask me before running it again, from the same empty directory, with `--apply` in place of `--dry-run`. Do not answer its question yourself. Ask me too whether I trust this project: the install and the checks after it use its `.npmrc` and run its code.
-4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
-5. Do not change application code to make a check pass unless I ask.
+4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed in order and report each result. Only preview if this build succeeded and printed `wrote .arkor/bundle.json`. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
+5. Report the build and `upwind preview --check` results separately, including untested routes. Show me how to check the dev server at `/__upwind` and give me the command to open the build on local Workers for this app.
+6. Do not change application code to make a check pass unless I ask.
 :::
 
 ## Add Upwind
@@ -246,7 +249,7 @@ From a new empty directory outside this project, so that npm does not read the p
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.9.0 dev
+     upwind 0.10.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -255,31 +258,41 @@ From a new empty directory outside this project, so that npm does not read the p
      ✓ Next.js 16.5.3 ready in 971ms
    ```
 
-   Your app is at the same address as before. [Check that it works](#check-that-it-works) shows what to look at.
+   Open the app at the `Local` URL and [check the server at `/__upwind`](#check-that-it-works). `Applying modifyConfig from upwind` means Next.js loaded the adapter. A [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning) is separate.
 
-6. Build
+6. Stop the dev server with Ctrl-C and build
 
    ::pm{type="run" script="build"}
 
-   Alongside the usual `.next/`, the build writes `.arkor/`. If it fails, see [If the build fails](#if-the-build-fails).
+   Check that the build succeeded and printed `wrote .arkor/bundle.json` in this run. A Node.js build can leave a previous Workers bundle in `.arkor/`. If you didn't get a new Workers bundle, stop here and [check the build](#if-the-build-fails).
+
+7. Try the Workers build locally
+
+   ::pm{type="exec" cmd="upwind preview"}
+
+   Open the [preview](/docs/deploy/preview) URL. `next start` serves the regular Next.js build. `upwind preview` serves `.arkor/` on the Workers runtime on your machine, without a Cloudflare account.
+
+   If you have `proxy.ts` or `middleware.ts`, visit one URL covered by its [matcher](/docs/concepts/requests#middleware) and one outside it. For example, while signed out, check that a members-only page redirects to sign-in and a public page opens directly.
 :::::
 
 ## Check that it works
 
 ### The dev server
 
-`/__upwind/health` answers `200` once Next.js is ready, and `503` while it starts — which makes it the thing to wait on in a script or a CI job:
+The HTML and `/_next/static/…` URLs should look familiar. With `adapterPath` set, even `next dev` can log that it loaded the adapter. To check [Upwind's dev server](/docs/develop/dev-server#how-to-tell-upwind-is-running), stop any preview with Ctrl-C and run the `dev` script. Replace `http://127.0.0.1:3000` in both examples with the full `Local` URL it prints, including the hostname and port.
+
+For a quick look, run the command below. It checks once and shows `503` during startup or `200` when Next.js is ready. In CI, [wait for readiness with a timeout](/docs/develop/dev-server#wait-for-the-server-from-a-script).
 
 ```sh
-until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
+curl -i http://127.0.0.1:3000/__upwind/health
 ```
 
 `/__upwind` describes the run. Look at `adapter`: it is the path of the adapter `upwind dev` resolved from your project, and `null` when none was found.
 
 ```console
-$ curl -s localhost:3000/__upwind
+$ curl -s http://127.0.0.1:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
