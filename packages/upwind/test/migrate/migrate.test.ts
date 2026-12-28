@@ -754,12 +754,16 @@ describe('an app that is built with webpack', () => {
   });
 
   it('checks the project named by the script and keeps quoted flags out of its path', async () => {
-    const dir = written(builtWith(`next build '--webpack' "my site & docs"`));
+    const dir = written({
+      ...builtWith(`next build '--webpack' "my site & docs"`),
+      'my site & docs/next.config.mjs': 'export default {}',
+    });
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
 
     const out = said.join('\n');
 
+    expect(read(dir, 'my site & docs/next.config.mjs')).toContain('adapterPath');
     expect(out).toContain("pnpm upwind build --webpack 'my site & docs'");
     expect(out).toContain("pnpm upwind preview 'my site & docs' --check");
     expect(out).toContain("pnpm upwind deploy 'my site & docs' --dry-run --webpack");
