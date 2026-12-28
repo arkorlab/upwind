@@ -9,20 +9,23 @@ import { PROOF_PASSED, PROOF_ROWS, PROOF_SUBJECT, PROOF_TOOLS } from '../src/lib
 
 const figures = (row) => PROOF_ROWS.find(({ id }) => id === row).figures;
 
+const everyFigure = (words) => [
+  PROOF_PASSED,
+  ...PROOF_TOOLS.map((tool, index) => `${tool} ${figures('tests')[index]}`),
+  ...figures('build').map((seconds) => words.proof.seconds.replace('{n}', seconds)),
+  ...PROOF_SUBJECT.versions.split(', '),
+  ...PROOF_SUBJECT.dates.split(' / '),
+];
+
 // The figures are written out in the READMEs, where nothing would say that they had fallen behind.
-for (const [file, words] of [
-  ['README.md', en],
-  ['README.ja.md', ja],
+for (const [file, stated] of [
+  ['README.md', everyFigure(en)],
+  ['README.ja.md', everyFigure(ja)],
+  // npm's page for the command line, which gives the test results alone.
+  ['packages/upwind/README.md', [PROOF_PASSED, ...figures('tests').slice(1)]],
 ]) {
   test(`${file} gives the figures the landing page shows`, async () => {
     const readme = await readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
-    const stated = [
-      PROOF_PASSED,
-      ...PROOF_TOOLS.map((tool, index) => `${tool} ${figures('tests')[index]}`),
-      ...figures('build').map((seconds) => words.proof.seconds.replace('{n}', seconds)),
-      ...PROOF_SUBJECT.versions.split(', '),
-      ...PROOF_SUBJECT.dates.split(' / '),
-    ];
     assert.deepEqual(
       stated.filter((figure) => !readme.includes(figure)),
       [],

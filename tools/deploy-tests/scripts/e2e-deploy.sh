@@ -35,10 +35,11 @@ case "$target" in
 esac
 
 # How far this got, for a run on an account or of another adapter to tell a build an adapter does not
-# take from a deployment that failed (`src/account/record.ts`).
+# take from a deployment that failed, and the bundle this adapter's build left, which says whether it
+# split the application (`src/account/record.ts`).
 stage=build
 if [ "$target" = account ] || [ "$own_build" = 0 ]; then
-  trap 'node "${tool_dir}/src/account/record.ts" "$stage" || true' EXIT
+  trap 'node "${tool_dir}/src/account/record.ts" "$stage" "${bundle_file:-}" || true' EXIT
 fi
 
 # The runtime cache a build for a host is given (`ADAPTER_TEST_CACHE`): none, the adapter alone as a
@@ -140,18 +141,21 @@ export NEXT_PRIVATE_TEST_MODE=e2e
 # What a build for the target is told beside the adapter, through the environment its default export
 # reads. For Cloudflare's runtime, on an account or on this machine, what `upwind deploy` builds with:
 # the runtime cache's host in every Function — this checkout's own, as `upwind build` names it from its
-# sources — and the prefetch segments left out of them, for the prefetch Worker to serve. For Node.js, the native target, which writes
-# `.arkor/node/` instead of Workers. A host builds with the adapter alone, unless the run asks for the
-# runtime cache a host serves behind its own edge (`ADAPTER_TEST_CACHE=hosted`): then its host goes
-# into every Function without the beacon a standalone cache's Functions keep, so that where the scope
-# stands is what the host's edge says, and the prefetch segments stay out of them for that edge to
-# answer — as they are for a deployment the host builds itself.
+# sources — the prefetch segments left out of them, for the prefetch Worker to serve, and the routes
+# split across several where one would be over its size limit. For Node.js, the native target, which
+# writes `.arkor/node/` instead of Workers. A host builds with the adapter alone, unless the run asks
+# for the runtime cache a host serves behind its own edge (`ADAPTER_TEST_CACHE=hosted`): then its host
+# goes into every Function without the beacon a standalone cache's Functions keep, so that where the
+# scope stands is what the host's edge says, and the prefetch segments stay out of them for that edge
+# to answer — as they are for a deployment the host builds itself.
 #
 # A host that takes a Function at less than the platform's 64 MiB names that size, in bytes
 # (`ADAPTER_TEST_FUNCTION_LIMIT_BYTES`), and its build is told it: where it leaves page bodies to the
 # hosted cache's storage, it leaves them out until every app Function fits the host's size rather
 # than the platform's, or the host refuses the upload after the whole build. The adapter reads it only
-# beside a cache host, and a value that is not a size fails the build.
+# beside a cache host or where it splits routes by size, and a value that is not a size fails the
+# build. For Cloudflare's runtime a run may name one as well, to have an application split that is far
+# smaller than 64 MiB, as those of the suite are.
 case "$target" in
   host)
     if [ -n "${ADAPTER_TEST_FUNCTION_LIMIT_BYTES:-}" ]; then
@@ -169,6 +173,11 @@ case "$target" in
   account | cloudflare)
     export UPWIND_CACHE_HOST_MODULE="${adapter_dir}/packages/cache/src/function/host.ts"
     export UPWIND_UNSHIPPED_OUTPUTS=prefetch-segments
+    export UPWIND_BUILD_SPLIT_ROUTING=1
+    export UPWIND_BUILD_SPLIT_BY_SIZE=1
+    if [ -n "${ADAPTER_TEST_FUNCTION_LIMIT_BYTES:-}" ]; then
+      export UPWIND_FUNCTION_LIMIT_BYTES="$ADAPTER_TEST_FUNCTION_LIMIT_BYTES"
+    fi
     if [ ! -f "$UPWIND_CACHE_HOST_MODULE" ]; then
       echo "no runtime cache host at ${UPWIND_CACHE_HOST_MODULE}" >&2
       exit 1

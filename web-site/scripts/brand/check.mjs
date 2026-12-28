@@ -146,7 +146,7 @@ for (const file of files.filter((name) => name.endsWith('opengraph-image.tsx')))
   }
 }
 
-// The words of the pages outside the documentation, which has a check of its own.
+// The words of the pages outside the documentation, which has a check of its own, and of the READMEs.
 const WORDING = {
   en: [
     [/\blicence/iu, 'British spelling; the page is in American'],
@@ -180,6 +180,11 @@ function readWords(value, locale, where) {
 }
 
 readWords({ en, ja }, undefined, 'content');
+readWords(
+  { en: await read('../README.md'), ja: await read('../README.ja.md') },
+  undefined,
+  "the repository's README",
+);
 for (const name of ['check', 'community', 'faq', 'report']) {
   readWords(await import(`../../src/content/${name}.ts`), undefined, `content/${name}.ts`);
 }

@@ -7,7 +7,7 @@
 
 **Deploy your existing Next.js app to Cloudflare Workers or Node.js.**
 
-Keep your `next build`, Cache Components and streaming.
+Built on the official Next.js Adapter API, Upwind keeps your `next build`, Cache Components and streaming.
 
 [![npm](https://img.shields.io/npm/v/upwind?style=flat-square&label=npm&color=0a0a0a)](https://www.npmjs.com/package/upwind)
 [![Next.js](https://img.shields.io/npm/dependency-version/@stayingupwind/adapter/peer/next?style=flat-square&label=Next.js&color=0a0a0a)](#compatibility)
@@ -18,16 +18,17 @@ Keep your `next build`, Cache Components and streaming.
 
 ## Why Upwind
 
-**It behaves as Next.js does.** Next.js has its own tests for a deployment. Upwind passes 4,786 of them and fails none.
+**It behaves as Next.js does.** Next.js ships its own test suite for deployments. Upwind passes 4,786 of the tests and fails none.
 
-<a href="https://upwind.surf/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests.png" width="100%" alt="Next.js's own deployment tests, failed: Upwind 0, OpenNext 1,109, vinext 1,147."></a>
+<a href="https://upwind.surf/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests.png" width="100%" alt="Failed Next.js deployment tests: Upwind 0, OpenNext 1,109, vinext 1,147."></a>
 
 One grain of sand for each failed test. The runs are public: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983), [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) and [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096).
 
 <sub>Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2 and vinext 1.4.9, on 2026-12-25 and 2026-12-26. [How it was measured](https://upwind.surf/docs/resources/comparison#nextjss-own-tests) · [Run it yourself](tools/deploy-tests/README.md#to-compare-with)</sub>
 
-- **It is your own `next build`.** Next.js hands Upwind the output through its official Adapter API. No fork, no reimplementation, no rewrite of your app.
+- **It is your usual `next build`.** Next.js hands Upwind the output through its official Adapter API. Upwind is not a fork or a reimplementation, so your app needs no rewrite.
 - **Cache Components and PPR work on Workers.** The prerendered shell comes from storage at once, and the rest streams in. Of the three, only Upwind passes [all four checks](https://upwind.surf/docs/resources/comparison#cache-components).
+- **Upwind handles the Worker size limit.** From the release after 0.10.0, an app too large for one Cloudflare Worker is split across several as you deploy it, with nothing to configure and no change to your code. [Large applications](https://upwind.surf/docs/develop/large-apps)
 - **It has the shortest build.** The same small app takes 2.9 s, against 4.4 s with vinext and 9.1 s with OpenNext. [The report](benchmarks/build-comparison/REPORT.md)
 - **It costs less than Vercel Pro.** Upwind is free. Cloudflare's [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) starts at $5 a month, [Vercel Pro](https://vercel.com/docs/plans/pro-plan) at $20. Cloudflare does not charge for data transfer, and [its network](https://www.cloudflare.com/network/) is in more than 330 cities.
 - **There is no lock-in.** Removing Upwind is one small diff. The same app builds for a Node.js server, and can go on deploying to Vercel.
@@ -58,7 +59,7 @@ verified
 
 Add `--path /blog/hello` for a dynamic page, and it asks for that one too.
 
-**With a coding agent,** open your app and paste this:
+**With Claude Code, Cursor or another coding agent,** open your app and paste this:
 
 ```text
 Set up https://upwind.surf/SKILL.md and try Upwind on this project.
@@ -103,7 +104,7 @@ npm create upwind@latest <name>
 | **Caching**          | `"use cache"`, ISR, `revalidateTag`, `updateTag`, cached `fetch`                                                                                                                                                    |
 | **Requests**         | `proxy.ts`, `middleware.ts`, the edge runtime, i18n, Draft Mode, WebSockets                                                                                                                                         |
 | **Images**           | `next/image` and `next/og`. Set `deploy.images: true` to have Cloudflare resize them                                                                                                                                |
-| **Storage**          | D1, KV and R2. On your laptop there is [nothing to configure](https://upwind.surf/docs/storage/overview)                                                                                                            |
+| **Storage**          | D1, KV and R2, with [the data you already have](https://upwind.surf/docs/deploy/cloudflare#stores-you-already-have). On your laptop there is [nothing to configure](https://upwind.surf/docs/storage/overview)      |
 | **Databases**        | PostgreSQL (`pg`, `postgres`, Drizzle, Prisma), MySQL (`mysql2`, Drizzle), MongoDB (`mongodb`, Mongoose) and Redis (`redis`, `ioredis`). [How to connect each](https://upwind.surf/docs/storage/external-databases) |
 | **Services**         | Cron jobs, and sign-in with Better Auth                                                                                                                                                                             |
 | **Languages**        | Route Handlers in [Rust](https://upwind.surf/docs/develop/rust), and experimentally in [Go](https://upwind.surf/docs/develop/go). WebAssembly                                                                       |
@@ -116,17 +117,17 @@ npm create upwind@latest <name>
 npx upwind@latest migrate
 ```
 
-It shows the change to each file and asks before it writes. Then it lists what to run: the install, the build, and `upwind preview --check`, which serves the build on your machine and exits 1 if anything fails. [The whole guide](https://upwind.surf/docs/get-started/existing-app) · [Moving from OpenNext](https://upwind.surf/docs/get-started/from-opennext)
+It shows the change to each file and asks before it writes. Then it lists what to run: the install, the build, and `upwind preview --check`, which serves the build on your machine and exits 1 if anything fails. [The whole guide](https://upwind.surf/docs/get-started/existing-app) · [Moving from OpenNext](https://upwind.surf/docs/get-started/from-opennext) · [Moving from vinext](https://upwind.surf/docs/get-started/from-vinext)
 
 From then on:
 
-| Command           | What it does                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| `upwind dev`      | Your own `next dev`, with D1, KV and R2 that work on your laptop                   |
-| `upwind build`    | Your own `next build`, plus the whole deployment in `.arkor/`. It needs no account |
-| `upwind preview`  | Serves the build on your machine the way a deployment would                        |
-| `upwind deploy`   | Puts it on your own Cloudflare account                                             |
-| `upwind rollback` | Goes back to an earlier deployment                                                 |
+| Command           | What it does                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `upwind dev`      | Your usual `next dev`, with D1, KV and R2 working on your laptop                     |
+| `upwind build`    | Your usual `next build`, plus the whole deployment in `.arkor/`. It needs no account |
+| `upwind preview`  | Serves the build on your machine the way a deployment would                          |
+| `upwind deploy`   | Puts it on your own Cloudflare account                                               |
+| `upwind rollback` | Goes back to an earlier deployment                                                   |
 
 ## Start a new app
 
@@ -136,7 +137,7 @@ cd my-app
 npm run dev
 ```
 
-You get a Next.js 16 app with TypeScript and Tailwind CSS. `npm run dev` is your own `next dev`, with a database, a key-value store and a bucket already running. [Quick start](https://upwind.surf/docs/get-started/quick-start)
+You get a Next.js 16 app with TypeScript and Tailwind CSS. `npm run dev` is the usual `next dev`, with a database, a key-value store and a bucket already running. [Quick start](https://upwind.surf/docs/get-started/quick-start)
 
 ## Deploy
 
@@ -148,7 +149,7 @@ npx upwind deploy --dry-run    # says what a deploy would make
 npx upwind deploy
 ```
 
-A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also makes the D1, KV and R2 stores you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
+A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also binds the D1, KV and R2 stores you have, makes the new ones you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
 
 **To a Node.js server,** with no Cloudflare account:
 

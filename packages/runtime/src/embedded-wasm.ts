@@ -1,16 +1,21 @@
+import { createHash } from 'node:crypto';
+
 import { EMBEDDED_WASM_GLOBAL, standInDigest } from '@stayingupwind/core/embedded-wasm';
 
 /**
- * The WebAssembly a package carries in its own code, answered already compiled.
+ * The WebAssembly a package carries in its own code, or reads from a file, answered already compiled.
  *
  * workerd compiles no WebAssembly from bytes at run time — `Wasm code generation disallowed by
- * embedder` — so a package that decodes its module and hands it to `WebAssembly` failed on the first
- * request to reach it: Prisma 7 on its first query, shiki on the first block it highlights. The
- * adapter takes each such module out of the code and uploads it as a file of the Function's, which
- * Cloudflare compiles, and leaves a stand-in that names it (`standInFor`). Here the three ways of
- * compiling bytes — `new WebAssembly.Module`, `WebAssembly.compile` and `WebAssembly.instantiate` —
- * answer a stand-in with the module it names. Anything else goes to workerd as it came, and is
- * answered as it always was.
+ * embedder` — so a package that hands its module to `WebAssembly` as bytes failed on the first
+ * request to reach it: Prisma 7 on its first query, shiki on the first block it highlights, tiktoken
+ * as it is loaded. The adapter uploads each such module as one of the Function's, which Cloudflare
+ * compiles. One written in the code is taken out of it, and a stand-in left that names it
+ * (`standInFor`). One in a file is known by its digest: the file is there as it is, for a route may
+ * as well send it to a browser.
+ *
+ * Here the three ways of compiling bytes — `new WebAssembly.Module`, `WebAssembly.compile` and
+ * `WebAssembly.instantiate` — answer either with the module. Anything else goes to workerd as it
+ * came, and is answered as it always was.
  *
  * What is answered is the module itself: its imports, its exports and its custom sections are read
  * off it as they would have been, and it is an instance of the application's own
@@ -25,9 +30,9 @@ function bytesOf(source: unknown): Uint8Array | undefined {
   return source instanceof ArrayBuffer ? new Uint8Array(source) : undefined;
 }
 
-/** Leaves `WebAssembly` as it is in a Function whose code had no module to take out. */
+/** Leaves `WebAssembly` as it is in a Function that has no module to answer with. */
 export function installEmbeddedWasm(): void {
-  /** The modules `wasm.mjs` published, by the sha256 their stand-ins name them by. */
+  /** The modules `wasm.mjs` published, by sha256. */
   const modules = Reflect.get(globalThis, EMBEDDED_WASM_GLOBAL) as
     | ReadonlyMap<string, WebAssembly.Module>
     | undefined;
@@ -36,8 +41,8 @@ export function installEmbeddedWasm(): void {
   }
   const carried = (source: unknown): WebAssembly.Module | undefined => {
     const bytes = bytesOf(source);
-    const digest = bytes === undefined ? undefined : standInDigest(bytes);
-    return digest === undefined ? undefined : modules.get(digest);
+    if (bytes === undefined) return undefined;
+    return modules.get(standInDigest(bytes) ?? createHash('sha256').update(bytes).digest('hex'));
   };
   const compile = WebAssembly.compile.bind(WebAssembly);
   const instantiate = WebAssembly.instantiate.bind(WebAssembly);

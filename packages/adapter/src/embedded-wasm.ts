@@ -7,7 +7,7 @@ import { encodeUtf8 } from '@stayingupwind/core/util';
 import { type Plugin, RolldownMagicString } from 'rolldown';
 import { Visitor } from 'rolldown/utils';
 
-import { parseChunk } from './chunk-ast.ts';
+import { parseModule } from './chunk-ast.ts';
 import { type BundleTrace, compiledIn } from './dependencies.ts';
 import { type WasmCollector, wasmModuleName } from './wasm.ts';
 
@@ -255,7 +255,7 @@ function read(code: string): {
       const blob = decompressedBy(node);
       if (blob !== undefined) decompressions.push({ start: node.start, end: node.end, blob });
     },
-  }).visit(parseChunk(code));
+  }).visit(parseModule(code));
   /* eslint-enable @typescript-eslint/naming-convention */
   return { modules, decompressions };
 }
@@ -263,7 +263,7 @@ function read(code: string): {
 /** A module taken out of the code it was written in. */
 interface TakenModule {
   readonly sha256: string;
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
 }
 
 /** A module taken out of the code of `file`, which a bundle still names. */
