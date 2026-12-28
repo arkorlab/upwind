@@ -2,15 +2,15 @@ name: Native addon Functions
 
 on:
   pull_request:
-    # What these jobs run, and what installs it: for a pull request that changed none of it they
-    # repeat what `main` answered. A merge to `main` runs them whatever it changed, so an input this
-    # list misses is still met there. `packages/cache`, `deploy` and `host` are none: the adapter's
-    # build compiles them into the server of its output for Node.js (`target: 'node'`), which nothing
-    # here asks for and `native-runtime.yaml` builds and runs.
+    # The adapter build includes the native server and cache worker templates, so a change
+    # to their inputs can break the matrix even if the fixtures themselves stay the same.
     paths:
       - '.github/workflows/native-addon-functions.yaml'
       - 'packages/adapter/**'
+      - 'packages/cache/**'
       - 'packages/core/**'
+      - 'packages/deploy/**'
+      - 'packages/host/**'
       - 'packages/runtime/**'
       - 'tools/native-addon-*'
       - 'package.json'
