@@ -76,11 +76,12 @@ export function rewriteScript(
   let directory = false;
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index] ?? '';
+    if (keptWhole(kind, token)) {
+      continue;
+    }
     const valued = kind === 'dev' && /^(?:-p|--port|-H|--hostname)$/u.test(token);
     if (valued && rest[index + 1] !== undefined) {
       index += 1;
-    } else if (keptWhole(kind, token)) {
-      continue;
     } else if (directory || token.startsWith('-')) {
       const turbopack = /^--turbo(?:pack)?$/u.test(token)
         ? '; upwind dev runs Turbopack, Next.js’s default, so leaving it out changes nothing'
@@ -109,7 +110,7 @@ export function buildDirectory(script: string): string | undefined {
   }
   // A word after another option might be its value. Only --webpack is known to take none.
   const [dir, other] = words.slice(2).filter((word) => word !== WEBPACK_FLAG);
-  return other === undefined && !dir?.startsWith('-') ? dir : undefined;
+  return other === undefined && dir?.startsWith('-') === false ? dir : undefined;
 }
 
 /** How the edits of `package.json` are collected: set a key, say what changed, leave a step. */

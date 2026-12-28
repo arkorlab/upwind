@@ -17,7 +17,7 @@ const BUILDER = /(?:^|[/\\])(?:next|upwind)$/u;
  */
 export function scriptCommands(script: string): string[][] {
   const source = script.replaceAll(/\\\r?\n/gu, '').trim();
-  const parts = /[ \t]+|[&;|\r\n]+|'([^']*)'|"([^"]*)"|[^\s&;|'"]+/guy;
+  const parts = /[ \t]+|[&;|\r\n]+|'([^']*)'|"([^"]*)"|[^\s&;|'"]+/gu;
   const commands: string[][] = [];
   let words: string[] = [];
   let end = 0;

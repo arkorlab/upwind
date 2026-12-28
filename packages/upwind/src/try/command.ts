@@ -349,7 +349,7 @@ interface CheckJson {
 async function checked(trial: Trial, copy: Copied): Promise<void> {
   const [command, ...before] = trial.cli;
   const directory = path.relative(copy.app, copy.built);
-  const [, , shown] = checksInApp(copy.facts.manager.name, { directory });
+  const shown = checksInApp(copy.facts.manager.name, { directory })[2];
   const ended = await step(trial, copy, {
     name: 'check',
     shown,
