@@ -317,6 +317,7 @@ async function loadedInWorkerd(bundles: Readonly<Record<string, string>>): Promi
     }),
   );
   runtimes.push(runtime);
+  await runtime.ready;
   const response = await runtime.dispatchFetch('https://create-require.test/', {
     signal: AbortSignal.timeout(5000),
   });

@@ -24,6 +24,8 @@ export interface PageMetadataInput {
   readonly title: string;
   readonly description: string;
   readonly siteName: string;
+  /** The page's own card, by its path without a locale prefix. A page without one has the site's. */
+  readonly imagePath?: string;
   readonly imageAlt: string;
   /** The page's path without a locale prefix: `/` for the landing page, `/docs/…` for a doc. */
   readonly path?: string;
@@ -31,10 +33,8 @@ export interface PageMetadataInput {
   readonly type?: 'website' | 'article';
 }
 
-/** The Open Graph image is `app/[locale]/opengraph-image.tsx`; English is served on the bare path. */
-function ogImagePath(locale: Locale): string {
-  return localePath(locale, '/opengraph-image');
-}
+/** The site's card, `app/[locale]/opengraph-image.tsx`. */
+const SITE_IMAGE = '/opengraph-image';
 
 export function buildPageMetadata(input: PageMetadataInput): Metadata {
   // The landing page passes no path and is `/`; a documentation page passes its own.
@@ -43,7 +43,8 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
   const alternates = localeAlternates(path);
   const images = [
     {
-      url: ogImagePath(input.locale),
+      // English is served on the bare path.
+      url: localePath(input.locale, input.imagePath ?? SITE_IMAGE),
       width: OG_IMAGE_WIDTH,
       height: OG_IMAGE_HEIGHT,
       alt: input.imageAlt,

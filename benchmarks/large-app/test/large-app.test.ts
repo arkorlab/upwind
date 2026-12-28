@@ -168,6 +168,21 @@ describe('a build watched to its end', () => {
     assert.ok((run.phaseCpuMs.compile ?? 0) < 400);
   });
 
+  it('is refused where no split brings the application within the limit, and not for saying it splits', () => {
+    const failed = { exitCode: 1, signal: null, stopped: undefined };
+    const said =
+      'with every route in it, the app server bundle would be 69.2 MiB, over the 64.0 MiB limit. ';
+    assert.equal(outcomeOf(failed, `${said}Building 4 app Functions instead`), 'failed');
+    for (const reason of [
+      '/report does not fit in a Worker. With what every Worker of this application carries, ',
+      '3 of the 40 routes do not fit in a Worker. ',
+      'the routes of this application do not fit in 32 Workers of 64.0 MiB, ',
+      'no split of the routes brings this application within the 64.0 MiB limit: ',
+    ]) {
+      assert.equal(outcomeOf(failed, said + reason), 'refused: over the size limit');
+    }
+  });
+
   it('is ended where it holds more than it may, which is no result of the build', async () => {
     const run = await watch(
       `const held = Buffer.alloc(${300 * MIB}, 1); setTimeout(() => held.length, 20_000);`,

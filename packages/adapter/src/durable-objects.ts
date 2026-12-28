@@ -27,6 +27,8 @@ import {
   type BundleTrace,
   type FunctionDependencies,
   functionDependencies,
+  type Importers,
+  noteImporter,
 } from './dependencies.ts';
 import { dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
@@ -34,6 +36,7 @@ import { functionSize } from './function-size.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from './function.ts';
 import { nodeBuiltinRequires } from './node-requires.ts';
 import { objectWasm } from './object-wasm.ts';
+import { externalsPlugin } from './patches/index.ts';
 import { projectOnly } from './project-maps.ts';
 import { serverOnlyPlugin } from './server-only.ts';
 import {
@@ -218,6 +221,7 @@ export async function bundleWorkerClass(
   const read = new Set<string>();
   const wasm = objectWasm(beforeRead);
   const unresolved: string[] = [];
+  const importers: Importers = new Map();
   await using bundle = await rolldown({
     cwd: projectDir,
     input: entryId,
@@ -243,6 +247,9 @@ export async function bundleWorkerClass(
       // module, the entry and the host's prelude, `server-only` — is never watched as a file of
       // the project's.
       ...(beforeRead === undefined ? [] : [watchBuildSources(beforeRead)]),
+      externalsPlugin((specifier, importer) => {
+        noteImporter(importers, specifier, importer);
+      }),
       nodeBuiltinRequires(),
       wasm.plugin,
     ],
@@ -318,6 +325,8 @@ export async function bundleWorkerClass(
       externals: [...chunk.imports, ...chunk.dynamicImports].filter(
         (specifier) => !internalImports.has(specifier),
       ),
+      atStart: chunk.imports.filter((specifier) => !internalImports.has(specifier)),
+      importers,
       patches: [],
       stubs: [],
       wasmModules: [],
@@ -421,8 +430,8 @@ export async function buildWorkerClassFunctions(
       upload,
     );
     auditFunctionSize(kind, { ...upload, contents: record });
-    auditFunction(kind, { app: object.source }, record);
-    dependencies[kind] = record;
+    const warnings = auditFunction(kind, { app: object.source }, record);
+    dependencies[kind] = { ...record, ...(warnings.length > 0 && { warnings }) };
     if (object.map !== undefined) {
       const source =
         input.sourceMaps === 'project'

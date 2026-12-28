@@ -191,7 +191,7 @@ export function CheckPanel({
       {cli ? (
         <Icon name="copy" className="size-4" />
       ) : (
-        <AgentMarks small className="gap-1.5 max-[22.5rem]:hidden" />
+        <AgentMarks small className="gap-1.5 max-[23rem]:hidden" />
       )}
       {/* Both texts keep the one place, so the button is the same size before and after a press. */}
       <span className="grid justify-items-center *:col-start-1 *:row-start-1">
@@ -217,8 +217,8 @@ export function CheckPanel({
         </h2>
         {cli ? modeSwitch : null}
       </div>
-      {cli || copy.leadNote === undefined ? null : (
-        <p className={cx('mt-0.5 text-ui-body', muted)}>{copy.leadNote}</p>
+      {cli ? null : (
+        <p className={cx('mt-0.5 text-ui-body text-balance', muted)}>{copy.leadNote}</p>
       )}
       {tucked ? (
         // The prompt opens from the end of the button that copies it. Its handle is laid over that
@@ -251,12 +251,13 @@ export function CheckPanel({
           <div className="mt-3">{button}</div>
         </div>
       )}
-      {/* One line, before and after: what it says changes, and nothing under it moves. */}
+      {/* One line, before and after: what it says changes, and nothing under it moves. On the
+          narrowest phones it is one before and two after, so there it has the room for two. */}
       <p
         data-check-says
         aria-live="polite"
         className={cx(
-          'mt-2.5 text-ui-body text-pretty [word-break:auto-phrase]',
+          'mt-2.5 text-ui-body text-pretty [word-break:auto-phrase] max-[23rem]:min-h-11',
           outcome === undefined ? muted : 'font-medium',
         )}
       >

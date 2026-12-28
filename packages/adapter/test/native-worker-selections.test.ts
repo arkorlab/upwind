@@ -281,8 +281,6 @@ describe('retained native selection markers', () => {
       traces: [{ id: '/native', assets: { entry, binary } }],
       tree,
       bindings: nativeBindings(program),
-      nodeTarget: true,
-      guards: new Map(),
       markChild() {
         marks += 1;
         return 'unexpected-marker';

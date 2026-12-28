@@ -17,6 +17,21 @@ export const UPWIND_CACHE_HOST_MODULE_ENV = 'UPWIND_CACHE_HOST_MODULE';
 /** The CLI sets this to `1` when the deployment target can route to split Workers. */
 export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
 
+/**
+ * The CLI sets this to `1`, beside the one above, for a build it deploys or previews itself: the
+ * adapter then splits the routes of an application no single Worker could take, and of one whose
+ * project asks for it (`functions.split`). Every build the CLI runs has it said again, `1` or empty,
+ * so that none takes it from the environment of another. A host that names its own cache host or
+ * adapter is not told to split by size here: its adapter's `functions.split` says whether it does.
+ */
+export const UPWIND_BUILD_SPLIT_BY_SIZE_ENV = 'UPWIND_BUILD_SPLIT_BY_SIZE';
+
+/**
+ * The CLI sets this to `0`: what it deploys to runs no Function in a Node Container, so a build
+ * whose routes load a native Node.js addon stops, and says what to use instead.
+ */
+export const UPWIND_BUILD_NODE_CONTAINERS_ENV = 'UPWIND_BUILD_NODE_CONTAINERS';
+
 /** Which outputs the build leaves out of its Functions, beside a cache host named above. */
 export const UPWIND_UNSHIPPED_OUTPUTS_ENV = 'UPWIND_UNSHIPPED_OUTPUTS';
 

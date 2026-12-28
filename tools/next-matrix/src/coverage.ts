@@ -101,10 +101,12 @@ const NEXT_GO_RC5 = '16.5.0-rc.5';
 const GO_ROUTE_PATCHES = [LOAD_MANIFEST, TURBOPACK_RUNTIME, TURBOPACK_ROOT] as const;
 
 export const FIXTURE_COVERAGE = {
+  // The image route is what reaches `vercel-og-webpack`, in the route's own file, and what makes the
+  // Function carry the library's edge build, whose font `vercel-og-font` rewrites.
   'next-webpack': {
     bundler: 'webpack',
-    expected: [WEBPACK_RUNTIME],
-    chunks: [WEBPACK_RUNTIME],
+    expected: [WEBPACK_RUNTIME, 'vercel-og-webpack', 'vercel-og-font'],
+    chunks: [WEBPACK_RUNTIME, 'vercel-og-webpack'],
   },
   'next-go-proxy': {
     adapterFile: ADAPTER_FILE,

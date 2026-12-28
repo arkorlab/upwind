@@ -1,4 +1,5 @@
 import { PEOPLE } from '@/content/community.ts';
+import { avatarOf } from '@/lib/avatar.ts';
 import { avatarFile, personOf } from '@/lib/community.ts';
 import { identicon } from '@/lib/identicon.ts';
 
@@ -14,38 +15,11 @@ import { identicon } from '@/lib/identicon.ts';
 export const dynamic = 'force-static';
 export const dynamicParams = false;
 
-/** The widest a face is drawn, at two device pixels to a CSS pixel. */
-const SIDE = 400;
-const PATIENCE = 10_000;
-const TRIES = 3;
-
 /** A browser keeps a picture for a day. Without this it asks for all of them again at every visit. */
 const KEEP = 'public, max-age=86400';
 
 export function generateStaticParams(): { file: string }[] {
   return PEOPLE.map(({ login }) => ({ file: avatarFile(login) }));
-}
-
-async function askForAvatar(id: number): Promise<Response | undefined> {
-  try {
-    const response = await fetch(
-      `https://avatars.githubusercontent.com/u/${String(id)}?s=${String(SIDE)}&v=4`,
-      {
-        // Next.js keeps what one build fetched for the next, for a year: somebody's old picture too.
-        cache: 'no-store',
-        headers: { 'user-agent': 'upwind-website' },
-        signal: AbortSignal.timeout(PATIENCE),
-      },
-    );
-    const type = response.headers.get('content-type') ?? '';
-    return response.ok && type.startsWith('image/')
-      ? new Response(await response.arrayBuffer(), {
-          headers: { 'content-type': type, 'cache-control': KEEP },
-        })
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export async function GET(
@@ -59,13 +33,12 @@ export async function GET(
       headers: { 'content-type': 'text/plain; charset=utf-8' },
     });
   }
-  for (let attempt = 0; attempt < TRIES; attempt += 1) {
-    const picture = await askForAvatar(person.id);
-    if (picture !== undefined) {
-      return picture;
-    }
+  const avatar = await avatarOf(person);
+  if (avatar !== undefined) {
+    return new Response(avatar.data, {
+      headers: { 'content-type': avatar.type, 'cache-control': KEEP },
+    });
   }
   // Nobody keeps this one: the next deploy has the real picture again.
-  console.warn(`community: GitHub gave no picture for ${person.login}; the page shows its default`);
   return new Response(identicon(person.id), { headers: { 'content-type': 'image/svg+xml' } });
 }

@@ -343,6 +343,7 @@ describe('a class Worker with host modules, under workerd', () => {
     onTestFinished(async () => {
       await runtime.dispose();
     });
+    await runtime.ready;
     const response = await runtime.dispatchFetch('https://workflow.test/', {
       signal: AbortSignal.timeout(5000),
     });

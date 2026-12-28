@@ -1,7 +1,6 @@
-import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
-import { beneath } from './build-paths.ts';
+import { beneath, realPath } from './build-paths.ts';
 import type { BuildContext } from './collect.ts';
 import { PACKAGES_DIR } from './package-links.ts';
 import {
@@ -49,6 +48,8 @@ const TRACED_SPELLING = /(?:^|[\\/])node_modules[\\/].+\.d\.[cm]ts$/iu;
 const OTHER_EXTENSION = /\.(?![cm]ts$)\w+$/iu;
 /** The first character of a pattern that stands for others. */
 const WILDCARD = /[*?[{(]/u;
+/** Where packages are, all of them or a scope's, at the end of a path. */
+const HOLDS_PACKAGES = /[\\/]node_modules(?:[\\/]@[^\\/]+)?$/u;
 /**
  * A declaration file's name as code spells it: a path (`index.d.cts`), an extension (`.d.mts`), or
  * a pattern of either (`/\.d\.[cm]?ts$/`, `*.d.{ts,mts}`).
@@ -64,38 +65,31 @@ function directoryOf(projectDir: string, pattern: string): string {
   return path.resolve(projectDir, literal);
 }
 
-/** Whether a pattern that looks in `directory` may name any package's files, through a link or not. */
-function holdsPackages(directory: string, projectDir: string): boolean {
-  const name = path.basename(directory);
-  return (
-    beneath(directory, projectDir) !== undefined ||
-    name === PACKAGES_DIR ||
-    (name.startsWith('@') && path.basename(path.dirname(directory)) === PACKAGES_DIR)
-  );
-}
-
-function realPathOf(file: string): string | undefined {
-  try {
-    return realpathSync(file);
-  } catch {
-    return undefined;
-  }
+/**
+ * What the path of a declaration has in it where a pattern may have named it: the directory the
+ * pattern looks in, as the project names it and as it really is, for a package may be a link into a
+ * store. A store keeps each package apart, so a pattern that looks where packages are may have named
+ * any there is, or any of a scope.
+ */
+function placesNamed(projectDir: string, pattern: string): string[] {
+  // With no wildcard it may be a directory, and then it names all that is there: `highlight.js`.
+  if (WILDCARD.test(pattern) && OTHER_EXTENSION.test(pattern)) return [];
+  const directory = directoryOf(projectDir, pattern);
+  if (beneath(directory, projectDir) !== undefined) return [path.join(path.sep, PACKAGES_DIR)];
+  const packages = HOLDS_PACKAGES.exec(directory)?.[0];
+  return packages === undefined ? [directory, realPath(directory)] : [packages];
 }
 
 /** Whether a traced file is a stray: a declaration no pattern of the project's may have named. */
 function strayTest(build: Build): (logical: string, filePath: string) => boolean {
-  const { projectDir } = build;
-  const directories = Object.values(build.config?.outputFileTracingIncludes ?? {})
+  const places = Object.values(build.config?.outputFileTracingIncludes ?? {})
     .flat()
-    .filter((pattern) => !OTHER_EXTENSION.test(pattern))
-    .map((pattern) => directoryOf(projectDir, pattern));
-  if (directories.some((directory) => holdsPackages(directory, projectDir))) return () => false;
-  // A package a link leads to is traced where it really is.
-  const asked = directories.flatMap((directory) => realPathOf(directory) ?? []);
+    .flatMap((pattern) => placesNamed(build.projectDir, pattern))
+    .map((place) => path.join(place, path.sep));
   return (logical, filePath) => {
     if (!TRACED_SPELLING.test(logical)) return false;
-    const file = asked.length === 0 ? filePath : (realPathOf(filePath) ?? filePath);
-    return asked.every((directory) => beneath(directory, file) === undefined);
+    const whole = path.join(filePath, path.sep);
+    return places.every((place) => !whole.includes(place));
   };
 }
 
