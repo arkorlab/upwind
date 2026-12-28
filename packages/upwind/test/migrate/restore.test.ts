@@ -83,7 +83,8 @@ describe('a save during migration rollback', () => {
 
     const result = await restoreWhole(file, { before: 'before', after: 'after' });
 
-    assert.isNotString(result);
+    assert(typeof result === 'object');
+
     expect(readFileSync(file, 'utf8')).toBe(LATER);
     expect(readFileSync(result.recovery, 'utf8')).toBe('before');
   });
