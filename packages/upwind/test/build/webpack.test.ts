@@ -30,6 +30,21 @@ describe('a webpack build', () => {
     });
   });
 
+  it('keeps the requested bundler when reporting a build as JSON', () => {
+    const options = ['--webpack', '--report', '--json', '--target=node', 'site'];
+
+    expect(parseBuildRequest(options)).toStrictEqual({
+      answer: undefined,
+      options: {
+        projectDir: path.resolve('site'),
+        target: 'node',
+        webpack: true,
+        report: true,
+        json: true,
+      },
+    });
+  });
+
   it('still refuses the flags of `next build` that this command would ignore', () => {
     for (const flag of ['--turbopack', '--debug', '--profile', '--no-lint']) {
       expect(() => parseBuildRequest([flag])).toThrow(/Unknown option/u);
