@@ -172,7 +172,7 @@ describe('the server files an earlier build compiled', () => {
       text,
       record: bundleDependencies(project, distDir, code.app.trace),
       /** The WebAssembly it carries, by name. */
-      wasm: code.wasm.map(({ name }) => name),
+      wasm: code.wasm.map(({ module }) => module.name),
       /** Whether it carries the declarations a trace lists (`stray-declarations.ts`). */
       namesDeclarations: code.app.namesDeclarations,
       async load(name: string): Promise<unknown> {
@@ -247,7 +247,7 @@ describe('the server files an earlier build compiled', () => {
 
     expect(second.compiled).toStrictEqual([]);
     expect(second.text).not.toContain(ENGINE.toString('base64'));
-    expect(second.wasm).toStrictEqual(['wasm.mjs', name]);
+    expect(second.wasm).toStrictEqual([name]);
     expect(second.record.compiledWasmModules).toStrictEqual([
       { file: '.next/server/chunks/engine.js', module: name },
     ]);
@@ -255,7 +255,7 @@ describe('the server files an earlier build compiled', () => {
 
     const without = await build({ ...chunks, 'engine.js': 'exports.engine = undefined;' });
 
-    expect(without.wasm).toStrictEqual(['wasm.mjs']);
+    expect(without.wasm).toStrictEqual([]);
     expect(without.record.compiledWasmModules).toBeUndefined();
   });
 
@@ -316,9 +316,9 @@ describe('the server files an earlier build compiled', () => {
       const built = await build(asking);
       const fromNothing = await buildFromNothing(asking);
 
-      expect(before.record.externals).toStrictEqual(['added']);
+      expect(before.record.unresolved).toStrictEqual(['added']);
       expect(built.compiled).toStrictEqual(['asks.js', 'tries.js']);
-      expect(built.record.externals).toStrictEqual([]);
+      expect(built.record.unresolved).toStrictEqual([]);
       await expect(built.load('tries.js')).resolves.toStrictEqual({ added: 'added' });
       expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
     });
@@ -332,7 +332,7 @@ describe('the server files an earlier build compiled', () => {
 
       expect(built.compiled).toStrictEqual(['asks.js', 'tries.js']);
       // Asked for where nothing catches its absence, which the audit then refuses the Function for.
-      expect(built.record.externals).toStrictEqual(['added']);
+      expect(built.record.unresolved).toStrictEqual(['added']);
       await expect(built.load('tries.js')).resolves.toStrictEqual({ added: undefined });
       expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
     });
@@ -353,7 +353,7 @@ describe('the server files an earlier build compiled', () => {
       const second = await build(asking);
 
       expect(second.compiled).toStrictEqual([]);
-      expect(second.record.externals).toStrictEqual(['added']);
+      expect(second.record.unresolved).toStrictEqual(['added']);
       expect(functionOf(second)).toStrictEqual(functionOf(first));
     });
   });
