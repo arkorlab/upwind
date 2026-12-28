@@ -238,7 +238,9 @@ function pagesOf(
   const pages = new Map<string, StaticPage>();
   for (const page of staticPages(bundle)) {
     const { pathname } = page.document;
-    const asked = requestPathOf(pathname);
+    // A fixed page names a literal %2F, while a built parameter can use it for a slash.
+    const asked =
+      pathname === page.document.route ? escapedPathOf(pathname) : requestPathOf(pathname);
     const key = asked === undefined ? undefined : tableKey(asked);
     if (key === undefined) {
       throw new Error(`no request can name the page ${pathname}`);

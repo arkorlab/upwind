@@ -48,6 +48,7 @@ describe('a static site', () => {
           headers: { location: '/about?from=moved' },
         }),
         ...pageOutputs(dir, '/index', { group: 5 }),
+        ...pageOutputs(dir, '/docs/a%2Fb', { group: 8 }),
         ...pageOutputs(dir, '/posts/a%2Fb', { group: 6, route: '/posts/[slug]' }),
         ...pageOutputs(dir, '/posts/a b@c', { group: 7, route: '/posts/[slug]' }),
       ],
@@ -100,6 +101,7 @@ describe('a static site', () => {
       ['/about', '/about'],
       ['/about?utm=1', '/about'],
       ['/index', '/index'],
+      ['/docs/a%252Fb', '/docs/a%2Fb'],
       ['/posts/a%2Fb', '/posts/a%2Fb'],
       ['/posts/a%2fb', '/posts/a%2Fb'],
       ['/posts/a%20b@c', '/posts/a b@c'],
@@ -276,17 +278,23 @@ describe('a static site', () => {
   });
 
   describe('a path with nothing at it', () => {
-    it.each(['/missing', '/posts', '/posts/a/b', '/about.html', '/about.rsc', '/%', '/404.html'])(
-      'is the application’s own not-found: %s',
-      async (target) => {
-        await expect(ask(target)).resolves.toMatchObject({
-          status: 404,
-          type: HTML,
-          cache: NEVER,
-          body: 'file /404',
-        });
-      },
-    );
+    it.each([
+      '/missing',
+      '/docs/a%2Fb',
+      '/posts',
+      '/posts/a/b',
+      '/about.html',
+      '/about.rsc',
+      '/%',
+      '/404.html',
+    ])('is the application’s own not-found: %s', async (target) => {
+      await expect(ask(target)).resolves.toMatchObject({
+        status: 404,
+        type: HTML,
+        cache: NEVER,
+        body: 'file /404',
+      });
+    });
 
     it('tells a router only that nothing is there, and it loads the document', async () => {
       await expect(ask('/missing', { rsc: '1' })).resolves.toMatchObject({
