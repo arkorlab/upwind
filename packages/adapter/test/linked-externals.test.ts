@@ -521,7 +521,10 @@ export function load(file, name) {
 
     type Given = Partial<Parameters<typeof bundleLinkedExternals>[0]>;
 
-    /** What a build of the project carries of it, and the files it read to bundle that. */
+    /**
+     * What a build of the project carries of it, and the files it read to bundle that: by name, since
+     * the bundler reads those that one module imports in no set order.
+     */
     async function build(given?: Given) {
       read.length = 0;
       const wasm = new WasmCollector();
@@ -539,7 +542,8 @@ export function load(file, name) {
       const { native, ...rest } = linked;
       const code: string[] = [];
       for (const { file } of rest.modules) code.push(await readFile(file, 'utf8'));
-      return { ...rest, native: native.packages, code, wasm: wasm.modules, read: [...read] };
+      const files = read.toSorted((a, b) => a.localeCompare(b));
+      return { ...rest, native: native.packages, code, wasm: wasm.modules, read: files };
     }
 
     async function buildFromNothing(given?: Given) {
