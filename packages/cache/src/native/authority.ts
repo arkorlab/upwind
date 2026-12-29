@@ -453,26 +453,28 @@ export class NativeAuthority implements CacheHost {
       order: request.order,
       bytes,
     };
-    const result = accepted(
-      await this.#mutate<DataSetOutcome | Refusal>(
-        (tx) => {
-          return adoptDataUpload(
-            {
-              sql: this.#sql,
-              scopeId: this.#options.scopeId,
-              now: Date.now,
-              blobs: () => this.#files.blobs,
-            },
-            tx,
-            input,
-          );
-        },
-        false,
-        { carried: carriedValueOf(input) },
-      ),
+    const outcome = await this.#mutate<DataSetOutcome | Refusal>(
+      (tx) => {
+        return adoptDataUpload(
+          {
+            sql: this.#sql,
+            scopeId: this.#options.scopeId,
+            now: Date.now,
+            blobs: () => this.#files.blobs,
+          },
+          tx,
+          input,
+        );
+      },
+      false,
+      { carried: carriedValueOf(input) },
     );
-    if (result.retainedStorageRef !== storageRef) await this.#files.blobs.delete([storageRef]);
-    return result;
+    // No other write names this upload. One refused for want of room was left to the hourly sweep,
+    // and a full cache, which refuses the most, filled the rest of the disk with them.
+    if (isRefusal(outcome) || outcome.retainedStorageRef !== storageRef) {
+      await this.#files.blobs.delete([storageRef]);
+    }
+    return accepted(outcome);
   }
 
   async getTags(values: readonly string[]): Promise<TagInvalidations> {
