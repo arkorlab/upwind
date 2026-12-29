@@ -256,16 +256,16 @@ The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:ca
 
 The edge reads a project manifest per deployment, built from the bundle, and reads every `schemaVersion` below:
 
-| Version | Adds                                     | Written     |
-| ------- | ---------------------------------------- | ----------- |
-| 3, 4    | Earlier formats                          | —           |
-| 5       | `routerReferences`                       | —           |
-| 6       | Shared `tables`                          | default     |
-| 7       | Static-file keys that are request URLs   | when needed |
-| 8       | Paired Pages members and loading classes | when needed |
-| 9       | Compact tables                           | when needed |
-| 10      | Exact routing                            | when needed |
-| 11      | `localeRouting`, for an app with `i18n`  | when needed |
+| Version                              | Adds                                     | Written     |
+| ------------------------------------ | ---------------------------------------- | ----------- |
+| 3, 4                                 | Earlier formats                          | —           |
+| 5                                    | `routerReferences`                       | —           |
+| 6                                    | Shared `tables`                          | default     |
+| 7                                    | Static-file keys that are request URLs   | when needed |
+| 8                                    | Paired Pages members and loading classes | when needed |
+| 9                                    | Compact tables                           | when needed |
+| 10                                   | Exact routing                            | when needed |
+| 11 :badge[Next release]{tone="next"} | `localeRouting`, for an app with `i18n`  | when needed |
 
 Fields the edge routes by include `middleware`, `dynamicRoutes`, `trailingSlash`, `reservedRoutes`, `exactPathnames`, `exactFunctions`, `filesystemPages`, `headerRules`, `foldedHeaderRules`, `headersAsRendered` :badge[Next release]{tone="next"}, `localeRouting` :badge[Next release]{tone="next"}, `routerReferences`, `routesAsWritten` :badge[Next release]{tone="next"}, `images`, `htmlLimitedBots`, `htmlLimitedBotPrerenders`, `crawlersStreamed`, the `staticFile*` settings, `spelledPrefix`, `pagesDataPrefix`, `pagesDataBasePath`, `rootRewriteHint`, `documentRewriteHint`, `documentRewriteHints`, `gates` and `gatedPathnames`. The schema is `@stayingupwind/core/manifest`.
 
@@ -273,7 +273,7 @@ A field without a version of its own is one an edge may leave unread. :badge[Nex
 
 :badge[Next release]{tone="next"} **Update an edge before it takes an app with `i18n`.** One that does not know version 11 does not read the manifest: it passes every request to the Function, which does not hold the files under `/_next/static/`. `upwind deploy` updates the edge with each deployment.
 
-In an app with `i18n`, the rules in `reservedRoutes` and `headerRules` are not tried on the path a request asks for. Next.js's router puts the default locale, or the domain's own, in front of a path that names none, and a rule of `next.config` is tried on that. A rule marked `internal`, one `next build` wrote itself, is tried with that locale taken out again. The `i18n` field holds what this takes: the locales, their domains and the base path.
+In an app with `i18n`, the rules in `reservedRoutes` and `headerRules` are not tried on the path a request asks for. Next.js's router puts the default locale, or the domain's own, in front of a path that names none, and a rule of `next.config` is tried on that. A rule marked `internal`, one `next build` wrote itself, is tried with that locale taken out again. :badge[Next release]{tone="next"} `localeRouting` holds what this takes: the locales, their domains and the base path. With `detectsLocale`, a request for `/` that names no locale may be redirected to the one its visitor prefers, and the edge hands such a request on without running the middleware. 0.10.0 writes the locales, their domains and the base path as `i18n`, in a manifest of an earlier version, and an edge reads both.
 
 ### Route gate headers
 

@@ -256,16 +256,16 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 
 エッジはデプロイごとに、バンドルから生成されたプロジェクトマニフェストを読み込みます。以下の `schemaVersion` すべてに対応します。
 
-| バージョン | 追加内容                                  | 書き出す条件 |
-| ---------- | ----------------------------------------- | ------------ |
-| 3, 4       | 以前の形式                                | —            |
-| 5          | `routerReferences`                        | —            |
-| 6          | 共有の `tables`                           | デフォルト   |
-| 7          | リクエスト URL を使った静的ファイルのキー | 必要時       |
-| 8          | 対応する Pages メンバーと読み込み用クラス | 必要時       |
-| 9          | コンパクトなテーブル                      | 必要時       |
-| 10         | 完全一致のルーティング                    | 必要時       |
-| 11         | `i18n` があるアプリの `localeRouting`     | 必要時       |
+| バージョン                           | 追加内容                                  | 書き出す条件 |
+| ------------------------------------ | ----------------------------------------- | ------------ |
+| 3, 4                                 | 以前の形式                                | —            |
+| 5                                    | `routerReferences`                        | —            |
+| 6                                    | 共有の `tables`                           | デフォルト   |
+| 7                                    | リクエスト URL を使った静的ファイルのキー | 必要時       |
+| 8                                    | 対応する Pages メンバーと読み込み用クラス | 必要時       |
+| 9                                    | コンパクトなテーブル                      | 必要時       |
+| 10                                   | 完全一致のルーティング                    | 必要時       |
+| 11 :badge[次のリリース]{tone="next"} | `i18n` があるアプリの `localeRouting`     | 必要時       |
 
 エッジがルーティングに使うフィールドには `middleware`、`dynamicRoutes`、`trailingSlash`、`reservedRoutes`、`exactPathnames`、`exactFunctions`、`filesystemPages`、`headerRules`、`foldedHeaderRules`、`headersAsRendered` :badge[次のリリース]{tone="next"}、`localeRouting` :badge[次のリリース]{tone="next"}、`routerReferences`、`routesAsWritten` :badge[次のリリース]{tone="next"}、`images`、`htmlLimitedBots`、`htmlLimitedBotPrerenders`、`crawlersStreamed`、`staticFile*` の各設定、`spelledPrefix`、`pagesDataPrefix`、`pagesDataBasePath`、`rootRewriteHint`、`documentRewriteHint`、`documentRewriteHints`、`gates`、`gatedPathnames` があります。スキーマは `@stayingupwind/core/manifest` です。
 
@@ -273,7 +273,7 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 
 :badge[次のリリース]{tone="next"} **`i18n` のあるアプリを受け取る前に、エッジを更新してください。** バージョン 11 を知らないエッジは、そのマニフェストを読みません。すべてのリクエストを Function に渡しますが、Function は `/_next/static/` 以下のファイルを持っていません。`upwind deploy` は、デプロイごとにエッジも更新します。
 
-`i18n` を使うアプリでは、`reservedRoutes` と `headerRules` のルールをリクエストされたパスそのものとは照合しません。Next.js のルーターは、ロケールを含まないパスの前に既定ロケール（ドメインに固有のものがあればそのロケール）を付けます。`next.config` のルールはこのパスと照合します。`internal` が付いたルールは `next build` 自身が書いたもので、そのロケールを外したパスと照合します。`i18n` フィールドには、この処理に必要なロケール、ドメイン、ベースパスが入ります。
+`i18n` を使うアプリでは、`reservedRoutes` と `headerRules` のルールをリクエストされたパスそのものとは照合しません。Next.js のルーターは、ロケールを含まないパスの前に既定ロケール（ドメインに固有のものがあればそのロケール）を付けます。`next.config` のルールはこのパスと照合します。`internal` が付いたルールは `next build` 自身が書いたもので、そのロケールを外したパスと照合します。:badge[次のリリース]{tone="next"} この処理に必要なロケール、ドメイン、ベースパスは `localeRouting` に入ります。`detectsLocale` があれば、ロケールを含まない `/` へのリクエストを、訪問者が優先するロケールへリダイレクトすることがあります。エッジはそのリクエストを、middleware を実行せずに Function へ渡します。0.10.0 はロケール、ドメイン、ベースパスを `i18n` として、以前のバージョンのマニフェストに書きます。エッジはどちらも読みます。
 
 ### ルートゲートのヘッダー
 

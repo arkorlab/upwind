@@ -54,6 +54,34 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
 
+## What changes after 0.10.0 :badge[Next release]{tone="next"}
+
+These changes are on `main`, and ship with a release after 0.10.0. Upgrade all your Upwind packages together and build again. A deployment you made with an earlier release goes on being served, and `upwind rollback` and `upwind destroy` still know it.
+
+### Before you upgrade past 0.10.0
+
+- **Set a signing key if you use auth.** In production without a key of yours, every call to auth fails with an error that names the variable to set, `auth.api` in a page among them. In 0.10.0, only the route Upwind writes does. See [the signing key](/docs/storage/auth#the-signing-key).
+- **Check the case of your matchers.** A middleware matcher and a dynamic route match a path in the case you wrote it, as under `next start`: `/members/:path*` no longer covers `/Members/a`, and `/((?!api).*)` covers `/API/keys`. See [which requests a matcher covers](/docs/concepts/requests#which-requests-a-matcher-covers).
+- **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it.
+- **On Node.js, install `sharp` 0.35.4 or later** if you serve AVIF sources. An older one is no longer handed them, and they are served as they are. See [what the build writes](/docs/deploy/node#what-the-build-writes).
+- **A `--target=node` build refuses the classes** that `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name. 0.10.0 takes them, and nothing runs them.
+- **If you run your own host, update it before the apps.** It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
+
+### Also after 0.10.0
+
+- **Routing.** [Redirects](/docs/concepts/requests#headers-redirects-and-rewrites) of `next.config` are asked only of the path a visitor asked for, so a middleware may rewrite to a path that one claims. With `i18n`, the redirect of `/` to the locale a visitor prefers [comes before the middleware](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of). With `trailingSlash`, a rewrite finds its page with the slash or without it.
+- **Auth** works [under a Next.js `basePath`](/docs/storage/auth#your-own-base-path) and with `trailingSlash`. Its route serves every method, `github: {}` takes its credentials from the environment, and in development the first query creates the tables.
+- **Functions.** `request.signal` aborts when the client leaves, `fetch(url, { redirect: 'error' })` works, and a file input left empty is an empty `File`. See [the Workers runtime](/docs/develop/runtimes#the-workers-runtime).
+- **[The visitor's address](/docs/concepts/requests#the-visitors-address)** is under the same name however you run the app, and `x-forwarded-proto` says `http` when a visitor came over HTTP.
+- **Caching.** A deployment's cache holds [five times as many entries](/docs/concepts/caching#how-much-it-holds), and up to 100 GiB. A `revalidateTag` profile with [no `expire`](/docs/concepts/caching#tags-and-invalidation) serves the stale entry while it is made again.
+- **Images.** The optimizer reads [an absolute URL of your own site](/docs/concepts/requests#_nextimage), follows a source's redirects, and leaves an animated PNG animated.
+- **[`deploy.cspNonce`](/docs/deploy/cloudflare#which-scripts-carry-it)** covers pages rendered for the request, pages of the Pages Router, and not-found and error pages too.
+- **The Node.js server** limits neither [how long a route may take](/docs/deploy/node#slow-responses-and-open-streams) nor how many requests are in progress, no longer serves a page you have invalidated from memory, and [finishes the responses in progress](/docs/deploy/node#shutting-down) when it is stopped, however many signals arrive.
+- **Go and Python.** A condition of a [Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) can test a header with commas in it, such as `User-Agent`. A [Python function](/docs/develop/runtimes#python-functions) that fails or exits leaves the others running, and a project can ask for Python 3.15.
+- **Builds.** `deploymentId` in `next.config` need not be a `dpl_…`. A package that webpack's [`externals`](/docs/concepts/nextjs-support#webpack) leaves out may be missing where the code can do without it. A project with a [native addon](/docs/develop/runtimes#on-a-host-that-runs-containers) builds with only the Pages Router too.
+- **Cron jobs.** A schedule may say [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax), and Cloudflare lists a firing whose job failed as failed.
+- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** fails on a redirect that leads a browser round for ever, and judges a path that several conditional rules of `headers()` cover.
+
 ## What changed from 0.9.0
 
 Upgrade all your Upwind packages together and build again. See [Versioning](#versioning) for the install command and [the 0.10.0 release notes](https://github.com/arkorlab/upwind/releases/tag/v0.10.0) for the list of changes.

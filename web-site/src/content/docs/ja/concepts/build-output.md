@@ -109,7 +109,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。そのため、条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。:badge[次のリリース]{tone="next"} 0.10.0 のバンドルでは、`middlewareMatchers` を除いて、このパターンの両端が閉じています（`^beta$`）。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 
