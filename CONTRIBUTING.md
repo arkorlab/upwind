@@ -258,12 +258,13 @@ Before you tag, read what the tag leaves out:
 git log --first-parent --oneline <the bump's commit>..main
 ```
 
-A fix in that list waits for the release after this one. To ship it now, name it in
-`.github/release-notes/<tag>.md` in a pull request made from `main`, and tag that one's commit
-instead: the packages there say the same version. The workflow takes the notes from the tagged
-commit, so a line added to them later is not published. 0.11.0 was tagged without the fixes for three
-things 0.10.0 had broken ([#964](https://github.com/arkorlab/upwind/pull/964)), though these had been
-on `main`, and in the notes there, for almost six hours.
+Nothing in that list reaches anybody before the release after this one. Where a fix in it has to ship
+now, make a pull request from `main` that brings `.github/release-notes/<tag>.md` up to date with the
+whole list, and tag that one's commit instead: the packages there say the same version, and all of
+the list ships with it. The workflow takes the notes from the tagged commit, so a line added to them
+later is not published. 0.11.0 was tagged without the fixes for three things 0.10.0 had broken
+([#964](https://github.com/arkorlab/upwind/pull/964)), though these had been on `main`, and in the
+notes there, for almost six hours.
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`
 refuses a tag whose packages include one npm has never heard of, because there is no credential here
