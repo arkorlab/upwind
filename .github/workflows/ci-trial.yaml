@@ -1,0 +1,151 @@
+# For a measurement on the branch it is on, and no other: not to be merged.
+name: What a build costs in CI
+
+on:
+  push:
+    branches: [claude/project-thread-k5xdhy-ci-trial]
+
+permissions:
+  contents: read
+
+env:
+  UPWIND_TELEMETRY_DISABLED: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  NEXT_DEPLOYMENT_ID: dpl_R7j4hhuawX4MYjD6r7AaB
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node benchmarks/build-comparison/src/pack-workspace.ts --out "${{ runner.temp }}/tarballs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarballs
+          path: ${{ runner.temp }}/tarballs
+          retention-days: 1
+
+  first:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: ${{ runner.temp }}/tarballs
+      - run: bash trial/machine.sh
+      - run: bash trial/app.sh next
+      - run: bash trial/app.sh 0.10.0
+      - run: bash trial/app.sh main
+      - run: bash trial/build.sh first 0 4
+      - run: echo "FROM=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/app-next/.next/cache/turbopack
+            /tmp/app-next/.next/cache/upwind
+            /tmp/app-next/.next/cache/.tsbuildinfo
+          key: trial-next-${{ github.run_id }}
+      - run: echo "TRIAL save=next ms=$(($(date +%s%3N) - FROM))"
+      - run: echo "FROM=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/app-0.10.0/.next/cache/turbopack
+            /tmp/app-0.10.0/.next/cache/upwind
+            /tmp/app-0.10.0/.next/cache/.tsbuildinfo
+          key: trial-0.10.0-${{ github.run_id }}
+      - run: echo "TRIAL save=0.10.0 ms=$(($(date +%s%3N) - FROM))"
+      - run: echo "FROM=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/app-main/.next/cache/turbopack
+            /tmp/app-main/.next/cache/upwind
+            /tmp/app-main/.next/cache/.tsbuildinfo
+          key: trial-main-${{ github.run_id }}
+      - run: echo "TRIAL save=main ms=$(($(date +%s%3N) - FROM))"
+
+  later:
+    name: later (${{ matrix.cpus }} CPUs, ${{ matrix.round }})
+    needs: first
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        cpus: [4, 2]
+        round: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: ${{ runner.temp }}/tarballs
+      - run: bash trial/machine.sh
+      - run: bash trial/app.sh next
+      - run: bash trial/app.sh 0.10.0
+      - run: bash trial/app.sh main
+      - run: node trial/edit.mjs /tmp/app-next
+      - run: node trial/edit.mjs /tmp/app-0.10.0
+      - run: node trial/edit.mjs /tmp/app-main
+      - run: bash trial/build.sh none ${{ matrix.round }} ${{ matrix.cpus }}
+        if: ${{ contains(fromJSON('[2, 4]'), matrix.round) }}
+      - run: rm -rf /tmp/app-*/.next
+      - run: echo "FROM=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/app-next/.next/cache/turbopack
+            /tmp/app-next/.next/cache/upwind
+            /tmp/app-next/.next/cache/.tsbuildinfo
+          key: trial-next-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: echo "TRIAL restore=next ms=$(($(date +%s%3N) - FROM))"
+      - run: echo "FROM=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/app-0.10.0/.next/cache/turbopack
+            /tmp/app-0.10.0/.next/cache/upwind
+            /tmp/app-0.10.0/.next/cache/.tsbuildinfo
+          key: trial-0.10.0-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: echo "TRIAL restore=0.10.0 ms=$(($(date +%s%3N) - FROM))"
+      - run: echo "FROM=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/app-main/.next/cache/turbopack
+            /tmp/app-main/.next/cache/upwind
+            /tmp/app-main/.next/cache/.tsbuildinfo
+          key: trial-main-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: echo "TRIAL restore=main ms=$(($(date +%s%3N) - FROM))"
+      - run: bash trial/build.sh kept ${{ matrix.round }} ${{ matrix.cpus }}
+      - run: bash trial/build.sh none ${{ matrix.round }} ${{ matrix.cpus }}
+        if: ${{ !contains(fromJSON('[2, 4]'), matrix.round) }}
