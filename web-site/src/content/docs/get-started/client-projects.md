@@ -24,7 +24,7 @@ Return three items.
 
 - **A smaller bill.** Cloudflare's Workers Paid starts at $5 a month for the whole account, and does not charge for data transfer. Vercel Pro starts at $20 a month, plus $20 for each further paid seat. [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare)
 - **Their own account.** The app, its domain and its data are on the client's Cloudflare account, or on a server of theirs.
-- **Plain Next.js.** Any Next.js developer can take it over. It behaves as Next.js documents, with [0 failures in Next.js's own deployment tests](/docs/resources/comparison#nextjss-own-tests).
+- **Plain Next.js.** Any Next.js developer can take it over. We run Next.js's own deployment tests against Upwind [every night](/docs/concepts/nextjs-support#held-to-nextjss-own-tests).
 - **Releases they can undo.** A deploy switches over once the new version answers, and `upwind rollback` goes back to the one before.
 - **A way out.** Removing Upwind is one small diff.
 

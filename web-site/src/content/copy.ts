@@ -62,7 +62,6 @@ export interface Copy {
     readonly fromOpennext: string;
   };
   readonly proof: {
-    /** The first of the figures in words, with `{passed}` for how many cases it is out of. */
     readonly title: string;
     readonly body: string;
     /** Names the first column, for a reader who cannot see the table. */

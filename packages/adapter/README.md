@@ -2,8 +2,8 @@
 
 The Next.js deployment adapter behind [Upwind](https://upwind.surf): it turns the output of your own
 `next build` into a deployment for Cloudflare Workers or for Node.js, through Next.js's official
-Adapter API. [Next.js's own deployment tests](https://upwind.surf/docs/resources/comparison) pass on it
-without a failure.
+Adapter API. [Next.js's own deployment tests](https://upwind.surf/docs/concepts/nextjs-support#held-to-nextjss-own-tests)
+run against it every night.
 
 **To run an app, start with [`upwind`](https://www.npmjs.com/package/upwind).** `npx upwind@latest try`
 tries your app on a copy, and `npx upwind@latest migrate` adds this package and names it for you. This

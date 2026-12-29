@@ -199,6 +199,10 @@ They are dispatched by hand alone, one at a time: no pull request and no night's
 $ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=all
 ```
 
+**The comparison published from these targets is withdrawn.** [CORRECTIONS.md](CORRECTIONS.md) says what
+was wrong with it, and what of that is still so here. Publish no count or ranking from a run until it is
+settled.
+
 To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
 against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
 for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
