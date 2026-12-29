@@ -195,10 +195,10 @@ describe('the headers a request to an application with i18n is given', () => {
   });
 
   /**
-   * Next.js sends the cookie of every rule that matches (`resolve-routes.js`); the edge keeps one
-   * value a header, the later rule's.
+   * Next.js sends the cookie of every rule that matches (`resolve-routes.js`), each a field of its
+   * own. A map holds one value a name, the later rule's, so all of them are kept beside it.
    */
-  it("keeps the later rule's cookie, as for any other build", () => {
+  it('keeps the cookie of every rule that matches, as for any other build', () => {
     const cookies = ['first=1; Path=/', 'second=2; Path=/'];
     const { sourceRegex } = unlocalized('/:path*', {});
     const headerRules = cookies.map((cookie) => {
@@ -208,10 +208,14 @@ describe('the headers a request to an application with i18n is given', () => {
         headers: { 'Set-Cookie': cookie },
       };
     });
-    const later = { 'set-cookie': 'second=2; Path=/' };
+    const asked = new URL(PUBLIC_FILE, 'https://site.example');
 
-    expect(setOn({ headerRules }, PUBLIC_FILE)).toStrictEqual([later]);
-    expect(setOn({ i18n: true, headerRules }, PUBLIC_FILE)).toStrictEqual([later]);
+    for (const options of [{ headerRules }, { i18n: true, headerRules }]) {
+      const rules = headerRuleSetOf(fixtureBundle(options));
+      const set = headerRulesFor(rules, asked, new Headers());
+      expect(set.headers).toStrictEqual({ 'set-cookie': 'second=2; Path=/' });
+      expect(set.setCookies).toStrictEqual(cookies);
+    }
   });
 
   /**

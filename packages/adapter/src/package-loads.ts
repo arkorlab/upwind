@@ -381,7 +381,7 @@ function bundledLoadEdits(module: ParsedModule, root: string): Edit[] {
 }
 
 /** Has the bundler follow the loaders Turbopack left in the chunks of the packages it bundled. */
-export function bundledLoadsPlugin(root: string): Plugin {
+export function bundledLoadsPlugin(root: string, inspected?: Set<string>): Plugin {
   return {
     name: 'upwind-bundled-loads',
     transform: {
@@ -393,6 +393,8 @@ export function bundledLoadsPlugin(root: string): Plugin {
       handler(code, id) {
         const program = parseChunk(code);
         const module = { id, code, tree: walk(program), bindings: nativeBindings(program) };
+        // Even a missing file may appear by the next build. An edit embeds its absolute path.
+        inspected?.add(id);
         const edits = bundledLoadEdits(module, root);
         return edits.length === 0 ? null : { code: edited(code, edits) };
       },

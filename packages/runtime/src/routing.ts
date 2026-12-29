@@ -1,4 +1,4 @@
-import { type ResolveRoutesParams, type ResolveRoutesResult, resolveRoutes } from '@next/routing';
+import { type ResolveRoutesParams, type ResolveRoutesResult } from '@next/routing';
 import { isPagesDataRequestPath } from '@stayingupwind/core/bundle';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
@@ -19,6 +19,7 @@ import {
 import { misdirectedTo } from './placement.ts';
 import { isInternal } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
+import { resolveWithCookies } from './routing-cookies.ts';
 import { withRoutingHeaders } from './routing-headers.ts';
 import { routingRoutes } from './routing-routes.ts';
 import { HTTP_OK } from './serve.ts';
@@ -188,7 +189,7 @@ export async function internalRedirect(
     return undefined;
   }
   const pathname = internalPathname(config, url);
-  const routed = await resolveRoutes({
+  const routed = await resolveWithCookies({
     url: new URL(`${pathname}${url.search}`, url),
     buildId,
     basePath: config.basePath,

@@ -6,6 +6,7 @@ import {
   UPWIND_FUNCTION_LIMIT_BYTES_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
   UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
 } from '@stayingupwind/core/paas';
 
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
@@ -52,11 +53,12 @@ const EVERY_BUILD = { minBytes: LARGE_BODY_MIB * MIB, maxBytes: READER_MAX_MIB *
 const OVER_LIMIT = { minBytes: SMALLEST_BODY_KIB * KIB, maxBytes: READER_MAX_MIB * MIB } as const;
 
 /**
- * The build environment can declare split Worker routing and name a cache host that serves
- * outputs left out of the Functions.
+ * The build environment can declare split Worker routing, name the World a project's workflows run
+ * on, and name a cache host that serves outputs left out of the Functions.
  */
 interface EnvironmentOptions {
   readonly functions?: FunctionRoutingOptions;
+  readonly workflowWorldModule?: string;
   readonly cacheHostModule?: string;
   readonly unshippedOutputs?: 'prefetch-segments';
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies;
@@ -161,15 +163,19 @@ function functionRouting(): FunctionRoutingOptions {
  */
 export function environmentOptions(): EnvironmentOptions {
   const functions = functionRouting();
-  const routing: EnvironmentOptions = Object.keys(functions).length === 0 ? {} : { functions };
+  const worldModule = process.env[UPWIND_WORKFLOW_WORLD_MODULE_ENV] ?? '';
+  const beside: EnvironmentOptions = {
+    ...(Object.keys(functions).length > 0 && { functions }),
+    ...(worldModule !== '' && { workflowWorldModule: worldModule }),
+  };
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {
-    return routing;
+    return beside;
   }
   const unshipped = process.env[UPWIND_UNSHIPPED_OUTPUTS_ENV];
   const bodies = unshippedPrerenderBodies();
   return {
-    ...routing,
+    ...beside,
     cacheHostModule,
     ...(unshipped === 'prefetch-segments' && { unshippedOutputs: unshipped }),
     ...(bodies !== undefined && { unshippedPrerenderBodies: bodies }),

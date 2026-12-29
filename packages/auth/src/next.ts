@@ -9,9 +9,8 @@ import { missingProductionSecret } from './secret.ts';
  *
  * `upwind dev` and `upwind build` put a short route handler under `app` that imports the
  * project's auth config and hands the whole module to this. Everything that could be decided from
- * the config is decided here, at request time, rather than by whatever wrote the file — which is
- * what lets the generated route be identical in every project and never need rewriting when the
- * config changes.
+ * the config is decided here, at request time. A hand-written route has the same said of it, once it
+ * names the path it is mounted at.
  *
  * Three decisions, in order:
  *
@@ -90,7 +89,21 @@ function authOf(config: Record<string, unknown>): MountableAuth | undefined {
   return undefined;
 }
 
-async function answer(config: Record<string, unknown>, request: Request): Promise<Response> {
+/**
+ * What an auth instance may say of where it is served, for a route to be that place.
+ *
+ * Under a `basePath` of `next.config` there are two ways to say where the route upwind writes is: as a
+ * browser asks for it, and as the route sees it.
+ */
+function placesOf(basePath: string | undefined): readonly string[] {
+  return basePath === undefined ? [UPWIND_AUTH_BASE_PATH, servedAt()] : [basePath];
+}
+
+async function answer(
+  config: Record<string, unknown>,
+  places: readonly string[],
+  request: Request,
+): Promise<Response> {
   const mounted = authOf(config);
   if (mounted === undefined) {
     return refuse(
@@ -101,10 +114,9 @@ async function answer(config: Record<string, unknown>, request: Request): Promis
   // plain `betterAuth(…)`, whose own default is `/api/auth` — so this route is not where it is
   // mounted, and serving it here would hand Better Auth a request under a prefix it would strip
   // the wrong number of segments from. `defineAuth` always writes one, so the only configs this
-  // turns away are the ones that really are mounted somewhere else. Under a `basePath` of
-  // `next.config` there are two ways to say here: as a browser asks for it, and as this route sees it.
+  // turns away are the ones that really are mounted somewhere else.
   const { basePath } = mounted.options;
-  if (basePath !== UPWIND_AUTH_BASE_PATH && basePath !== servedAt()) {
+  if (basePath === undefined || !places.includes(basePath)) {
     return notFound();
   }
   const missing = missingProductionSecret(mounted.options);
@@ -124,7 +136,9 @@ async function answer(config: Record<string, unknown>, request: Request): Promis
  */
 export function toNextHandler(
   config: Record<string, unknown>,
+  options?: { readonly basePath: string },
 ): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>> {
-  const handler: RouteHandler = async (request) => answer(config, request);
+  const handler: RouteHandler = async (request) =>
+    answer(config, placesOf(options?.basePath), request);
   return { DELETE: handler, GET: handler, PATCH: handler, POST: handler, PUT: handler };
 }

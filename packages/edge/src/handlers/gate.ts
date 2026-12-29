@@ -44,7 +44,7 @@ import { documentGateKey } from '../memory/caches.ts';
 import { logWarn } from '../observability/logger.ts';
 import { inEdgeSpan } from '../observability/spans.ts';
 import { stripEdgeHeaders } from '../request-context.ts';
-import { appendConfigured, setConfigured } from './configured-headers.ts';
+import { appendConfigured, configuredEntries, setConfigured } from './configured-headers.ts';
 import {
   acceptsNonce,
   applyNonceToHeaders,
@@ -374,7 +374,7 @@ function layHeaderRules(input: GateInput, headers: Headers): void {
   }
   const { host, url, request } = input;
   const rules = headerRulesAsRouted({ host, forwarding }, manifest, url, request.headers);
-  for (const [name, value] of Object.entries(rules.headers)) {
+  for (const [name, value] of configuredEntries(rules)) {
     // Routing rules cannot distinguish a redirect's Location from an ordinary header rule.
     if (name === 'location') {
       continue;

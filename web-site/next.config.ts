@@ -62,6 +62,13 @@ const config: NextConfig = {
     : onVercel || environmentNamesAdapter
       ? {}
       : { adapterPath: installedAdapter }),
+  compiler: {
+    // This hook runs once before static generation, including on a plain next build on Vercel.
+    async runAfterProductionCompile({ projectDir }) {
+      const { writeAvatars } = await import('./scripts/avatars.ts');
+      await writeAvatars(projectDir, fetch);
+    },
+  },
   turbopack: {
     rules: {
       // A RegExp, which matches part of the path: Turbopack's project root can be the workspace's,
@@ -99,13 +106,18 @@ const config: NextConfig = {
    * The Agent Skill (`public/SKILL.md`, written by `scripts/skill.mjs`), as text: a file whose type
    * is not said is a download, which an agent's fetch tool may refuse to read.
    */
-  headers() {
-    return Promise.resolve([
+  async headers() {
+    // next dev skips the production hook. Draw local defaults without waiting for GitHub.
+    if (process.env.NODE_ENV === 'development') {
+      const { writeAvatars } = await import('./scripts/avatars.ts');
+      await writeAvatars(fileURLToPath(new URL('.', import.meta.url)));
+    }
+    return [
       {
         source: '/SKILL.md',
         headers: [{ key: 'content-type', value: 'text/markdown; charset=utf-8' }],
       },
-    ]);
+    ];
   },
   webpack(webpackConfig: { module: { rules: unknown[] } }) {
     webpackConfig.module.rules.push({

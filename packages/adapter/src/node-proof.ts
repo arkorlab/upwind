@@ -7,6 +7,7 @@ import { rolldown, type OutputChunk, type Plugin } from 'rolldown';
 
 import { appEntrySource } from './app-entry.ts';
 import { jsLiteral } from './codegen.ts';
+import { ssh2AddonsPlugin } from './database-pools.ts';
 import {
   AuditError,
   auditNodeFunction,
@@ -283,13 +284,14 @@ async function originalNodeGraph(input: NodeProofInput) {
     exports: new Map(),
   };
   const hostLoaders = originalHostLoadersPlugin(graph.sources);
+  const analyses = [ssh2AddonsPlugin(), hostLoaders.plugin, native.plugin];
   await using bundle = await rolldown({
     cwd: input.projectDir,
     input: entryFile,
     platform: 'node',
     treeshake: { annotations: false, commonjs: false },
     resolve: { conditionNames: ['node', 'default'] },
-    plugins: [originalNodeGraphPlugin(input, graph), hostLoaders.plugin, native.plugin],
+    plugins: [originalNodeGraphPlugin(input, graph), ...analyses],
     external(specifier) {
       if (!isBuiltin(specifier)) return false;
       graph.externals.add(specifier);

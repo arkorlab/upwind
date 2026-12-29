@@ -26,7 +26,11 @@ import {
 import { ensureStaticRoutes } from '../src/ensure-static.ts';
 import { nftAssets, nftChunks, nftWasm } from '../src/nft.ts';
 import { staticFileContentType } from '../src/static-content-type.ts';
-import { collectStaticFiles, rewriteTargetFiles } from '../src/static-files.ts';
+import {
+  collectStaticFiles,
+  partitionStaticFiles,
+  rewriteTargetFiles,
+} from '../src/static-files.ts';
 import { tracedFiles } from '../src/traced-files.ts';
 
 /**
@@ -379,6 +383,106 @@ describe('tracedWasm', () => {
       '/project/.next/server/chunks/add.wasm',
       '/project/node_modules/next/dist/compiled/@vercel/og/resvg.wasm',
     ]);
+  });
+});
+
+describe('tracedWasm beside next/og', () => {
+  let dir: string;
+  let og: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'adapter-og-wasm-'));
+    og = path.join(dir, 'node_modules', 'next', 'dist', 'compiled', '@vercel', 'og');
+    await mkdir(og, { recursive: true });
+    await writeFile(path.join(og, 'resvg.wasm'), '');
+    await writeFile(path.join(og, 'yoga.wasm'), '');
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('adds the module a webpack trace of the Node.js build leaves out', () => {
+    // What `next build --webpack` traces for an image route: the Node.js build and what that build
+    // reads. It reads `resvg.wasm` and carries yoga in its own code, so `yoga.wasm`, which the edge
+    // build a Function is given imports, is named nowhere, and the build stopped on it.
+    expect(
+      tracedWasm({
+        'og/index.node.js': path.join(og, 'index.node.js'),
+        'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+        'og/Geist-Regular.ttf': path.join(og, 'Geist-Regular.ttf'),
+      }),
+    ).toStrictEqual([path.join(og, 'resvg.wasm'), path.join(og, 'yoga.wasm')]);
+  });
+
+  it('adds both where a trace names the Node.js build alone', () => {
+    expect(tracedWasm({ 'og/index.node.js': path.join(og, 'index.node.js') })).toStrictEqual([
+      path.join(og, 'resvg.wasm'),
+      path.join(og, 'yoga.wasm'),
+    ]);
+  });
+
+  it('leaves a trace that names both as it is', () => {
+    // Turbopack's: the whole directory is traced, and nothing is added or repeated.
+    const assets = {
+      'og/index.edge.js': path.join(og, 'index.edge.js'),
+      'og/index.node.js': path.join(og, 'index.node.js'),
+      'og/yoga.wasm': path.join(og, 'yoga.wasm'),
+      'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+    };
+
+    expect(tracedWasm(assets)).toStrictEqual([
+      path.join(og, 'yoga.wasm'),
+      path.join(og, 'resvg.wasm'),
+    ]);
+  });
+
+  it('offers no file the package does not have', async () => {
+    // A collector reads what it is offered: a name that is not on disk would fail the build there.
+    await rm(path.join(og, 'yoga.wasm'));
+
+    expect(
+      tracedWasm({
+        'og/index.node.js': path.join(og, 'index.node.js'),
+        'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+      }),
+    ).toStrictEqual([path.join(og, 'resvg.wasm')]);
+  });
+
+  it('adds what is beside each copy of the library, once', async () => {
+    // Two packages of a workspace can each bring a Next.js of their own.
+    const second = path.join(dir, 'packages', 'docs', 'node_modules', 'next');
+    const other = path.join(second, 'dist', 'compiled', '@vercel', 'og');
+    await mkdir(other, { recursive: true });
+    await writeFile(path.join(other, 'yoga.wasm'), '');
+
+    expect(
+      tracedWasm({
+        'og/index.node.js': path.join(og, 'index.node.js'),
+        'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+        'docs/og/index.node.js': path.join(other, 'index.node.js'),
+        'again/og/index.node.js': path.join(other, 'index.node.js'),
+      }),
+    ).toStrictEqual([
+      path.join(og, 'resvg.wasm'),
+      path.join(og, 'yoga.wasm'),
+      path.join(other, 'yoga.wasm'),
+    ]);
+  });
+
+  it('adds nothing beside any other file', async () => {
+    const other = path.join(dir, 'node_modules', 'other');
+    await mkdir(other, { recursive: true });
+    await writeFile(path.join(other, 'yoga.wasm'), '');
+
+    expect(
+      tracedWasm({
+        // The edge build alone, another package's file of the same name, and the font.
+        'og/index.edge.js': path.join(og, 'index.edge.js'),
+        'other/index.node.js': path.join(other, 'index.node.js'),
+        'og/Geist-Regular.ttf': path.join(og, 'Geist-Regular.ttf'),
+      }),
+    ).toStrictEqual([]);
   });
 });
 
@@ -1788,6 +1892,37 @@ describe('imagesConfig', () => {
     await writeFile(path.join(distDir, 'images-manifest.json'), manifest({ unoptimized: true }));
 
     await expect(imagesConfig(context())).resolves.toBeUndefined();
+  });
+});
+
+function staticFileForPartition(pathname: string, byteLength: number): StaticFile {
+  return {
+    pathname,
+    blob: { sha256: 'a'.repeat(64), byteLength, contentType: 'text/plain' },
+    immutable: false,
+  };
+}
+
+describe('partitionStaticFiles', () => {
+  const small = staticFileForPartition('/docs/file', 256 * 1024);
+  const large = staticFileForPartition('/docs/file', 256 * 1024 + 1);
+  const chunk = staticFileForPartition('/docs/_next/static/chunks/a.js', 1);
+  const missing = staticFileForPartition('/docs/404', 512 * 1024);
+  const error = staticFileForPartition('/docs/500', 512 * 1024);
+  const files = [small, chunk, missing, large, small, error, chunk];
+
+  it('keeps order and repeated entries on both sides even when paths coincide', () => {
+    expect(partitionStaticFiles(files, '/docs', false)).toStrictEqual({
+      shippedStatic: [small, missing, small, error],
+      edgeOnly: [chunk, large, chunk],
+    });
+  });
+
+  it('leaves only error documents in the Function on a static export', () => {
+    expect(partitionStaticFiles(files, '/docs', true)).toStrictEqual({
+      shippedStatic: [missing, error],
+      edgeOnly: [small, chunk, large, small, chunk],
+    });
   });
 });
 

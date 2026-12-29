@@ -1,27 +1,27 @@
 ---
 title: リリース状況
-description: npm で公開中の Upwind 0.9.0 の内容、0.8.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
+description: npm で公開中の Upwind 0.10.0 の内容、0.8.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
 ---
 
 Upwind の開発は公開の `main` ブランチで進み、そこから npm にリリースされます。このページでは、現在 `npm install` で手に入るもの、前回のリリースからの変更点、プロジェクトで使用中のバージョンの確認方法を説明します。ドキュメントや README の記述、エージェントの提案が自分のプロジェクトに当てはまるかを判断するのに役立ちます。
 
-このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.9.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.9.0 に含まれます。
+このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.10.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.10.0 に含まれます。
 
 ## 現在のリリース
 
 | パッケージ               | npm バージョン | 公開日     |
 | ------------------------ | -------------- | ---------- |
-| `upwind`                 | `0.9.0`        | 2026-12-25 |
-| `create-upwind`          | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/adapter` | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/runtime` | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/core`    | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/sdk`     | `0.9.0`        | 2026-12-25 |
-| `@stayingupwind/auth`    | `0.9.0`        | 2026-12-25 |
+| `upwind`                 | `0.10.0`       | 2026-12-27 |
+| `create-upwind`          | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/adapter` | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/runtime` | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/core`    | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/sdk`     | `0.10.0`       | 2026-12-27 |
+| `@stayingupwind/auth`    | `0.10.0`       | 2026-12-27 |
 
-このほか、リポジトリーには**未公開**のパッケージが 6 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
+このほか、リポジトリーには**未公開**のパッケージが 7 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry`、`@stayingupwind/workflow` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
 
-リポジトリーの各 `package.json` に書かれたバージョンは `0.9.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
+リポジトリーの各 `package.json` に書かれたバージョンは `0.10.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
 
 ## 使用中のバージョンを確認する
 
@@ -29,12 +29,12 @@ CLI で確認できます。
 
 ::pm{type="exec" cmd="upwind --version"}
 
-バージョン番号 `0.9.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
+バージョン番号 `0.10.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   ...
 }
@@ -47,52 +47,22 @@ $ curl -s localhost:3000/__upwind
 
 1. `upwind`、`@stayingupwind/adapter`、あれば `@stayingupwind/sdk` と `@stayingupwind/auth` について、`node_modules` 以下の各 `package.json` から実際にインストールされたバージョンを読み取ってください。プロジェクトの package.json にあるバージョン範囲は使わないでください。プロジェクトのパッケージマネージャーで `upwind --version`（例は `pnpm exec upwind --version` や `npx upwind --version`）も実行してください。
 2. すべて同じバージョンかどうかを報告し、異なる場合はどれが違うのかを示してください。
-3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.8.0 からの変更点」と「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
+3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.9.0 からの変更点」「0.8.0 からの変更点」と「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
 4. それらのリリースで追加または変更されたものを、プロジェクト内で検索してください。対象は、`upwind` を実行する `package.json` のスクリプトと CI のステップ、プロジェクトが指定する Node.js のバージョン、`@stayingupwind/*` からのインポート、`next.config`、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` です。
 5. 見つかった項目ごとに、内容、場所、必要な Upwind のバージョン、または変更が必要になるバージョンを報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::
 
-## 0.9.0 より後の変更点 :badge[次のリリース]{tone="next"}
+## 0.9.0 からの変更点
 
-`main` にあり、0.9.0 の次のリリースに含まれる変更です。バンドルとマニフェストにはフィールドが増え、`i18n` を使うアプリのマニフェストはスキーマのバージョンが上がります。以前のリリースで作ったデプロイは引き続き配信でき、`upwind rollback` と `upwind destroy` でも扱えます。
+[0.10.0 のリリースノート](https://github.com/arkorlab/upwind/releases/tag/v0.10.0)を確認し、Upwind 関連のパッケージをまとめて更新してから、再ビルドしてください。
 
-### 0.9.0 より後へアップグレードする前に
+- `has` と `missing` のパターンは値全体と照合します。ヘッダーや Cookie の一部だけにマッチしていたルールを確認してください。
+- `@stayingupwind/auth` には `better-auth >=1.7.16 <2`、SDK の WebSocket には `ws >=8.23.4 <9` が必要です。Cloudflare で本番設定が有効になり、セッション Cookie の名前に `__Secure-` が付く場合は再ログインが必要です。
+- `deploy.bindings` に既存の KV、R2、D1 を指定できます。開発とプレビューには別のローカルストアを使います。パッケージ名を変えた場合は `deploy.name` に既存のプロジェクト名を指定してください。
 
-- **`@stayingupwind/auth` には独自の署名鍵が必要です。** 開発時以外は、`AUTH_SECRET` がない、空である、または Better Auth の公開済みの既定値である場合、サインインとセッションの読み取りがエラーになり、設定すべき項目を示します。デプロイする前に設定してください。ビルドには不要です。[認証](/docs/storage/auth)をご覧ください。
-- **デプロイにサインイン済みの人は、もう一度サインインが必要です。** デプロイのセッション Cookie が `Secure` になり、名前が `__Secure-…` に変わるためです。
-- **`@stayingupwind/auth` には `better-auth` 1.7.16 以降が必要です。** 2026 年 11 月 3 日の修正を含む最初のリリースです。`@stayingupwind/sdk` の WebSocket 用エントリーには `ws` 8.23.4 以降が必要です。
-- **パスは書かれたとおりに照合します。** ページが応答するのは自身のパスだけで、動的ルートとミドルウェアの matcher は大文字と小文字を区別します。大文字と小文字が違うリンクや、不要なエスケープを含むリンクは、`next start` で `404` になるものがここでも `404` になります。
-- **`has` と `missing` の値は全体を照合します。** Next.js と同じ動作で、`value: 'beta'` は `beta-2` に一致しません。先頭だけを一致させる場合は `beta.*` と書いてください。
-- **`public/` にある、名前がドットで始まるファイルは配信しません。** `public/.env` などが該当し、`next start` と同じ動作です。見つかったファイルはビルド時に表示します。[静的ファイル](/docs/concepts/build-output#staticfiles)をご覧ください。
-- **プロジェクトは、最後にデプロイしたパッケージのものとして扱います。** `@acme/web` と `@other/web` のように、2 つのパッケージが同じプロジェクト名になることがあります。その場合、設定に `deploy.name` がなければ、`upwind deploy`、`rollback`、`destroy` は何も変更せずに停止します。[Cloudflare にデプロイする](/docs/deploy/cloudflare)をご覧ください。
-- **Node.js で AVIF の画像を最適化するには `sharp` 0.35.4 以降が必要です。** それより古い場合は元の画像をそのまま返し、インストールすべきバージョンをビルド時に示します。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
-- **`--target=node` のビルドはクラスを拒否します。** `UPWIND_DURABLE_OBJECTS` と `UPWIND_CLOUDFLARE_WORKFLOWS` で登録したクラスは、このサーバーでは実行できないためです。
-- **ホストはアプリより先に更新してください。** すべての Function に互換性フラグ `fetch_redirect_error` と `enable_request_signal` が付きます。`@stayingupwind/core` が古いホストはこのバンドルを拒否します。古いエッジは `i18n` を使うアプリのマニフェストを読み取れず、`/_next/static/` 以下のファイルを配信できません。自分で `workerd` を動かすホストには 1.20261201.1 以降が必要です。[その他のホスト](/docs/deploy/other-hosts)をご覧ください。
-
-### 0.9.0 より後のその他の変更点
-
-| 分野                       | 変更点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ルーティング               | `next.config` のリダイレクトには、クライアントが要求したパスだけを対象に、ミドルウェアの実行前に応答します。リライト先のページやファイルは、末尾のスラッシュの有無にかかわらず見つかります。`i18n` と併用した App Router のページと Route Handler も応答し、ルートを開いた訪問者は何よりも先に自分のロケールへ移ります。`/404` と `/500` は自身のステータスを返し、プリレンダリング済みの App Router のページは Server Action ではない `POST` に `405` を返します。`experimental.caseSensitiveRoutes` にも対応します。エッジが自分のゾーンから取得するものは、ゾーンの Worker とセキュリティー設定を通ります。[リクエストの処理](/docs/concepts/requests#basepath-trailingslash-and-i18n) |
-| ヘッダー                   | `headers()` ルールのヘッダーは、ブラウザーで開いたページにもすべて付きます。リライト後のページに付くのは、要求されたパスのヘッダーだけです。自分で圧縮したファイルには、ルールで指定した `Content-Encoding` が付きます。ASCII 以外を含むヘッダーの値も、アプリが書いたとおりに届きます                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `deploy.cspNonce`          | Next.js がレンダリングするすべてのページに nonce が付きます。リクエスト時にレンダリングするページ、404 と 500 のページ、Pages Router のページ、リライト先のページも対象です。[Cloudflare にデプロイする](/docs/deploy/cloudflare)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| 訪問者                     | `upwind dev`、`upwind preview`、Node.js でも `x-forwarded-for` に訪問者のアドレスが入ります。平文の HTTP でアクセスした訪問者については、`x-forwarded-proto` が `http` になります。[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Partial Prefetching        | レンダリングの途中でクライアントが離れても、以後のレンダリングが遅くなりません                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| キャッシュ                 | 日本語のパスなど、タグが長いページも、ほかのページと同じようにキャッシュして無効化できます。`expire` のないプロファイルは古い内容を配信し続けます。デプロイのキャッシュの上限は 250,000 エントリーと 100 GiB で、上限に達しても保存を拒否せず、古いものから場所を空けます。[キャッシュ](/docs/concepts/caching)                                                                                                                                                                                                                                                                                                                                                                           |
-| 画像                       | `remotePatterns` がホストを許可していれば、自分のサイトの絶対 URL も最適化します。リモートの画像は `next start` と同じヘッダーで取得し、`s-maxage` を読み取ります。アニメーション PNG は動きを保ちます                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Node.js サーバー           | 無効化したページを最大 10 秒間配信し続けることがなくなりました。同時に 256 を超えるリクエストを処理でき、最初の 1 バイトまでに 30 秒を超えるルートや、16 KiB を超えるレスポンスヘッダーも扱えます。正常に停止すると終了コードは `0` です。[Node.js にデプロイする](/docs/deploy/node)                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Function                   | `fetch(url, { redirect: 'error' })` が使えます。応答前にクライアントが離れると `request.signal` が中断を伝えます。`205` を返せるようになり、空のままのファイル入力は `formData()` で空の `File` になります。shiki のようにコードの中に WebAssembly を持つパッケージがそのまま動き、読み込める Node.js の組み込みモジュールも増えます。パッケージが `util.debuglog` で書くデバッグ用の行は、`NODE_DEBUG` で指定するまでログに出ません。[ランタイム](/docs/develop/runtimes)                                                                                                                                                                                                                |
-| データベース               | MySQL、MongoDB、Redis のクライアントと、`postgres` 4、Prisma 7 をモジュールスコープで作れます。リクエストごとに専用の接続を使います。`postgres` 4 は暗号化した接続にも対応します。[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 既存のストア               | `deploy.bindings` に、アカウントにすでにある KV 名前空間、R2 バケット、D1 データベースをデータごと指定できます。`@stayingupwind/sdk` から名前で取得できます。[既存のストア](/docs/deploy/cloudflare#stores-you-already-have)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 外部サービスのクライアント | `nodemailer`、`axios`、`got` と、Stripe、OpenAI、Google、AWS のクライアントが、`node:http` と `node:tls` を使って Node.js と同じように動きます。[ランタイム](/docs/develop/runtimes#what-the-runtime-provides)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 認証                       | `basePath`、`trailingSlash`、`cacheComponents` と併用できます。ルートは `PUT`、`PATCH`、`DELETE` にも応答し、プロバイダーは `github: {}` と宣言できます                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ワークフロー               | Workflow SDK 5.12 以降、`workflows.experimentalRoutePrefix`、`next build --webpack` に対応します。[Workflows](/docs/storage/workflows)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Rust、Go、Python           | Rust のルートの panic と Python Function の `sys.exit()` は、そのリクエストだけの失敗になります。Go Proxy は `User-Agent` と `Accept` の条件を判定します。Python 3.15 を使え、途中で切れたアップロードを完全なものとして扱うことはありません                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ビルド                     | 独自の `deploymentId` があってもビルドは失敗しません。Pages Router のアプリでネイティブアドオンを使えます。ビルドを拒否するメッセージは、対象のファイル、行、パッケージを示します。Vercel では、`upwind build` が Node.js 22 でも動きます。大きなアプリのビルドで Upwind が使うメモリは大きく減ります。サイズ上限を超えた Function を拒否するメッセージは、サイズの大きいファイルとパッケージも示します — [大規模アプリケーション](/docs/develop/large-apps#how-much-memory-does-a-build-take)                                                                                                                                                                                            |
-| デプロイ                   | デプロイとロールバックは、プロジェクトの全デプロイを読み取ります。デプロイは、接続が切れて届かなかったものを送り直します。`0/5` のように 1 つの値に付けた cron の間隔は 5 分ごとの実行になり、400 以上を返したジョブは cron イベントの失敗として記録されます                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `upwind preview`           | `--check` は `i18n` や条件付きのヘッダールールがあるプロジェクトも判定し、終わらないリダイレクトを失敗にします。[ビルドをプレビューする](/docs/deploy/preview)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+:badge[次のリリース]{tone="next"} [プレビューの検査](/docs/deploy/preview#check-a-build)で、未接続のバインディングがあっても `OPTIONS` の 5xx が失敗になります。[試行結果](/docs/reference/cli#upwind-try)の `notVerified` に残るルートが増える場合があります。
 
 ## 0.8.0 からの変更点
 
@@ -169,7 +139,7 @@ $ curl -s localhost:3000/__upwind
   upwind: @stayingupwind/adapter 0.8.1 is installed, and this is upwind 0.9.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
-`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.9.0` を書き出します。1.0 より前の `^0.9.0` は npm では `>=0.9.0 <0.10.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
+`create-upwind` 0.10.0 は `upwind` と `@stayingupwind/adapter` を `^0.10.0`（`>=0.10.0 <0.11.0`）で指定します。:badge[次のリリース]{tone="next"} 新規プロジェクトでは移行時と同じく両方を作成ツールと同じバージョンに固定します。更新時はすべての Upwind パッケージをまとめて更新してください。
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 

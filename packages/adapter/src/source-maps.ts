@@ -175,6 +175,23 @@ async function withMap(
     : { code, map: flattened(map, mapFile), moduleType: 'js' };
 }
 
+/** The file `sourceMapsPlugin` reads the map of `code`, the text of the file `id`, from, where it has one. */
+function mapFileFor(id: string, code: string, kept: KeptMaps | undefined): string | undefined {
+  const left = kept?.mapFor(id);
+  // Not the map beside the chunk, where the hook left none that describes it: that one is stale.
+  return left?.seen === true ? left.file : mapFileOf(code, id);
+}
+
+/** The map `sourceMapsPlugin` hands over with `code`, the text of the file `id`, as it is on disk. */
+export async function inputMapOf(
+  id: string,
+  code: string,
+  kept?: KeptMaps,
+): Promise<string | undefined> {
+  const file = mapFileFor(id, code, kept);
+  return file === undefined ? undefined : readText(file);
+}
+
 /**
  * `kept` is what the build's `runAfterProductionCompile` left each chunk it saw (`kept-maps.ts`), and
  * is the word on that chunk's map: the map that describes it, or none — not the comment, which a
@@ -196,14 +213,8 @@ export function sourceMapsPlugin(kept?: KeptMaps): Plugin {
           // Not a file on disk: a virtual module another plugin resolved, which has no map.
           return null;
         }
-        const left = kept?.mapFor(id);
-        if (left?.seen === true) {
-          // Not the map beside the chunk, where the hook left none that describes it: that one is
-          // stale.
-          return withMap(code, left.file);
-        }
-        const named = mapFileOf(code, id);
-        return named === undefined ? null : withMap(code, named);
+        const file = mapFileFor(id, code, kept);
+        return file === undefined && kept?.mapFor(id).seen !== true ? null : withMap(code, file);
       },
     },
   };

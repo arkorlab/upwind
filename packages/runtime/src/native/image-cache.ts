@@ -249,6 +249,8 @@ class DiskImages {
   readonly #maxBytes: number | undefined;
   /** Each image kept, by its file's name, with its size: the one used longest ago first. */
   readonly #entries = new Map<string, number>();
+  readonly #reads = new Map<string, Promise<KeptImage | undefined>>();
+  readonly #writes = new Map<string, { image: KeptImage; done: Promise<void> }>();
   #total = 0;
   #limit: number | undefined;
   #indexed: Promise<void> | undefined;
@@ -292,6 +294,9 @@ class DiskImages {
       expiresAt: Date.now() + image.maxAge * MS_PER_SECOND,
     };
     const text = new TextEncoder().encode(JSON.stringify(header));
+    // An entry larger than the whole allowance would evict every other image, then itself.
+    this.#limit ??= this.#maxBytes ?? (await diskShareOf(this.#directory));
+    if (HEADER_LENGTH_BYTES + text.byteLength + image.bytes.byteLength > this.#limit) return;
     const length = new Uint8Array(HEADER_LENGTH_BYTES);
     new DataView(length.buffer).setUint32(0, text.byteLength);
     const bytes = Buffer.concat([length, text, image.bytes]);
@@ -314,10 +319,7 @@ class DiskImages {
       this.#writtenSinceLook += bytes.byteLength;
       await this.#evict();
     });
-    if (
-      this.#limit !== undefined &&
-      this.#writtenSinceLook > this.#limit / LOOK_AFTER_SHARE_DIVISOR
-    ) {
+    if (this.#writtenSinceLook > this.#limit / LOOK_AFTER_SHARE_DIVISOR) {
       // One look for every write that came to the share at once, begun by the first and taken back
       // from the count as it is (greptile): those queued behind it do not each begin another.
       this.#writtenSinceLook = 0;
@@ -349,11 +351,15 @@ class DiskImages {
   }
 
   /** `#write`, its failure said rather than thrown: what is kept is never what is answered. */
-  async #written(key: string, image: KeptImage): Promise<void> {
+  async #written(key: string, image: KeptImage, earlier: Promise<void> | undefined): Promise<void> {
     try {
+      // Distinct results for one key are committed in order, even if the second file is smaller.
+      if (earlier !== undefined) await earlier;
       await this.#write(key, image);
     } catch (error) {
       warn('image cache write failed', { detail: detailOf(error) });
+    } finally {
+      if (this.#writes.get(key)?.image === image) this.#writes.delete(key);
     }
   }
 
@@ -512,7 +518,7 @@ class DiskImages {
   }
 
   /** The image kept under `key`, where one is and its lifetime has not run out. */
-  async read(key: string): Promise<KeptImage | undefined> {
+  async #read(key: string): Promise<KeptImage | undefined> {
     this.#startIndexing();
     const name = fileNameOf(key);
     let bytes: Uint8Array;
@@ -539,16 +545,50 @@ class DiskImages {
     return entry.image;
   }
 
+  /** Share the disk read alone. Each caller makes its own response, including HEAD and 304. */
+  async read(key: string): Promise<KeptImage | undefined> {
+    const reading = this.#reads.get(key);
+    if (reading !== undefined) return reading;
+    const started = this.#read(key);
+    this.#reads.set(key, started);
+    try {
+      return await started;
+    } finally {
+      this.#reads.delete(key);
+    }
+  }
+
   /** Keep `image` under `key`, its write waited on where the request's work is; at most a cache's worth. */
   keep(key: string, image: KeptImage, waitUntil: (promise: Promise<unknown>) => void): void {
     if (image.bytes.byteLength > CACHEABLE_RESULT_BYTES || image.maxAge <= 0) return;
-    waitUntil(this.#written(key, image));
+    // Concurrent encodings already share their result (`encodingOnce`). A source can change
+    // between two misses, so only share the write if the bytes and all metadata still agree.
+    const writing = this.#writes.get(key);
+    if (writing !== undefined && sameImage(writing.image, image)) {
+      waitUntil(writing.done);
+      return;
+    }
+    // The metadata also identifies this write until it finishes. The byte buffer stays shared.
+    const entry = { ...image };
+    const done = this.#written(key, entry, writing?.done);
+    this.#writes.set(key, { image: entry, done });
+    waitUntil(done);
   }
 
   /** Stop looking the directory over. */
   stop(): void {
     clearInterval(this.#sweeper);
   }
+}
+
+function sameImage(left: KeptImage, right: KeptImage): boolean {
+  return (
+    left.etag === right.etag &&
+    left.maxAge === right.maxAge &&
+    left.contentType === right.contentType &&
+    left.fallback === right.fallback &&
+    (left.bytes === right.bytes || Buffer.compare(left.bytes, right.bytes) === 0)
+  );
 }
 
 /** Where this server keeps its images, once it has said so; none until then. */

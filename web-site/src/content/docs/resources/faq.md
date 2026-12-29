@@ -59,7 +59,7 @@ Yes, beside the App Router or on its own: `getStaticProps`, `getServerSideProps`
 
 ### Does it work with webpack?
 
-Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` build with webpack. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 
 ### Does it work on Windows?
 
@@ -89,7 +89,7 @@ Run `upwind build`, then `upwind preview --check`. It serves the build in the Wo
 
 ### Can I connect my existing KV namespace, R2 bucket or D1 database?
 
-:badge[Next release]{tone="next"} Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
+Yes. Name it in `deploy.bindings`, by its ID or its bucket name, and your app reads and writes it with the data it holds. The Workers that use it today go on using it. See [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have).
 
 With 0.9.0, there are two ways to keep the data you have:
 

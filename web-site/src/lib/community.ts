@@ -1,22 +1,13 @@
-import { PEOPLE, type Person } from '../content/community.ts';
+import type { Person } from '../content/community.ts';
 import { COMMUNITY_PATH, REPOSITORY_URL } from './site.ts';
 
-/**
- * Where a person's picture is served from: this site, never GitHub, so that a visitor's browser asks
- * GitHub nothing (`app/community/[file]/route.ts`). `.png` whatever the file is, as GitHub's own
- * `github.com/<login>.png` has it; the response says the type.
- */
+/** The PNG written at build time by scripts/avatars.ts. */
 export function avatarFile(login: string): string {
   return `${login}.png`;
 }
 
 export function avatarPath(login: string): string {
   return `${COMMUNITY_PATH}/${avatarFile(login)}`;
-}
-
-/** Whose picture a file is. */
-export function personOf(file: string): Person | undefined {
-  return PEOPLE.find(({ login }) => avatarFile(login) === file);
 }
 
 export function profileUrl(login: string): string {

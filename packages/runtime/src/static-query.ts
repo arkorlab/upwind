@@ -1,9 +1,9 @@
-import { resolveRoutes } from '@next/routing';
 import { builtNameOf } from '@stayingupwind/core/manifest';
 
 import { escapedNameOf } from './name-spellings.ts';
 import { renderQuery } from './render-query.ts';
 import { endedBody } from './request-body.ts';
+import { resolveWithCookies } from './routing-cookies.ts';
 import type { Store } from './store.ts';
 
 export type StaticQuery = (request: Request) => Promise<Record<string, string | string[]>>;
@@ -40,7 +40,7 @@ async function queryOf(
   const url = new URL(request.url);
   const ask = routerAsk(store, { url, skipMiddleware: true, skipHeaderRules: true });
   const { routes } = ask.handed;
-  const routed = await resolveRoutes({
+  const routed = await resolveWithCookies({
     ...ask.handed,
     headers: new Headers(request.headers),
     requestBody: endedBody(),

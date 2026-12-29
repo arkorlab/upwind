@@ -2,7 +2,12 @@ import type { ConfiguredHeaders, ProjectManifest } from '@stayingupwind/core/man
 import type { LinkLaying } from '@stayingupwind/core/paas';
 import type { PassthroughResponseContext } from '@stayingupwind/core/request';
 
-import { configuredFields, DOCUMENT_ENTITY_HEADERS, setConfigured } from './configured-headers.ts';
+import {
+  appendConfigured,
+  configuredFields,
+  DOCUMENT_ENTITY_HEADERS,
+  setConfigured,
+} from './configured-headers.ts';
 
 /**
  * The `Link` of a document the edge composes, which up to three name: a rule of `next.config` judged
@@ -12,6 +17,7 @@ import { configuredFields, DOCUMENT_ENTITY_HEADERS, setConfigured } from './conf
  */
 
 const LINK_HEADER = 'link';
+const SET_COOKIE_HEADER = 'set-cookie';
 
 /** How each of routing's goes out with the `Link` recorded with the page. */
 export interface DocumentLinks {
@@ -78,9 +84,10 @@ function layFields(
   rules: ConfiguredHeaders,
   scope: PassthroughResponseContext,
 ): readonly string[] {
-  return configuredFields(rules.headers, DOCUMENT_ENTITY_HEADERS).flatMap(([name, value]) =>
-    setConfigured(headers, name, value, scope) || !isHeaderName(name) ? [] : [name],
-  );
+  return configuredFields(rules, DOCUMENT_ENTITY_HEADERS).flatMap(([name, value]) => {
+    const lay = name === SET_COOKIE_HEADER ? appendConfigured : setConfigured;
+    return lay(headers, name, value, scope) || !isHeaderName(name) ? [] : [name];
+  });
 }
 
 /**

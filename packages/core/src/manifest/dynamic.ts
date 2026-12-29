@@ -389,7 +389,7 @@ function configuredHeaders(
     const forms = ahead !== undefined && rule.phase === 'beforeMiddleware' ? [all, ahead] : [all];
     for (const form of forms) {
       form.conditioned ||= conditioned;
-      applyHeaderSet(form.headers, set, filling, undefined, recoverySources);
+      applyHeaderSet(form, set, filling, { recoverySources });
     }
   }
   return configuredOf(all, ahead);
@@ -435,6 +435,7 @@ export function requestHeaderRulesFor(
     }
     const conditioned = rule.has !== undefined || rule.missing !== undefined;
     const filling = fillingOf(rule, match, manifest.routerReferences, { url, headers, reading });
+    const recoverySources = rule.documentRecoverySources;
     const forms =
       ahead !== undefined && rule.phase === 'beforeMiddleware'
         ? [{ response, document }, ahead]
@@ -443,22 +444,11 @@ export function requestHeaderRulesFor(
       form.response.conditioned ||= conditioned;
       form.document.conditioned ||= conditioned;
       if (rule.documentHeaders === undefined) {
-        applyHeaderSet(
-          form.response.headers,
-          rule.headers,
-          filling,
-          form.document.headers,
-          rule.documentRecoverySources,
-        );
+        const mirrored = form.document;
+        applyHeaderSet(form.response, rule.headers, filling, { mirrored, recoverySources });
       } else {
-        applyHeaderSet(form.response.headers, rule.headers, filling);
-        applyHeaderSet(
-          form.document.headers,
-          rule.documentHeaders,
-          filling,
-          undefined,
-          rule.documentRecoverySources,
-        );
+        applyHeaderSet(form.response, rule.headers, filling);
+        applyHeaderSet(form.document, rule.documentHeaders, filling, { recoverySources });
       }
     }
   }
@@ -481,23 +471,19 @@ export function foldedHeadersFor(
   if (manifest.foldedHeaderRules === undefined) {
     return undefined;
   }
-  const out: Record<string, string> = {};
+  const out = gathered();
   for (const compiled of compiledRules(manifest.foldedHeaderRules, 'i')) {
     const match = patternMatch(compiled, pathname);
     if (match === null) {
       continue;
     }
-    const set = compiled.rule.documentHeaders ?? compiled.rule.headers;
+    const { documentHeaders, documentRecoverySources, headers } = compiled.rule;
     // Folded into the page's route, so conditioned on nothing: there is no value of one to fill in.
-    applyHeaderSet(
-      out,
-      set,
-      { match, references: manifest.routerReferences, captured: NO_CAPTURES },
-      undefined,
-      compiled.rule.documentRecoverySources,
-    );
+    const filling = { match, references: manifest.routerReferences, captured: NO_CAPTURES };
+    const recoverySources = documentRecoverySources;
+    applyHeaderSet(out, documentHeaders ?? headers, filling, { recoverySources });
   }
-  return out;
+  return out.headers;
 }
 
 /**

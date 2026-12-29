@@ -57,6 +57,7 @@ const SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   ミドルウェア: ['middleware', 'proxy.ts'],
   ロールバック: ['rollback'],
   websocket: ['websockets'],
+  '/_upwind': ['/__upwind'],
 };
 
 /**
@@ -81,6 +82,16 @@ const COST: readonly string[] = [
   '無料プラン',
 ];
 const PAID_PLAN: readonly string[] = ['workers paid', 'paid plan', '有料プラン'];
+
+// A reader comparing adapters can name Next.js as the framework or next dev as a command.
+const DEV_COMMAND = /\b(?:upwind|next) dev\b/u;
+const NEXT_AND_UPWIND = /^(?=.*\bnext\b)(?=.*\bupwind\b)/u;
+// “open Next.js” and “open next dev” describe an action, not the OpenNext adapter.
+const OPEN_NEXT = /opennext|open next\b(?!\.js\b| dev\b)|オープンネクスト/u;
+const OTHER_ADAPTER = new RegExp(`vinext|ヴィネクスト|${OPEN_NEXT.source}`, 'u');
+const MIGRATION = /\bmigrat(?:e|ing|ion)\b|移行|乗り換え/u;
+const COMPARISON = ['compare', 'comparison', 'versus', '比較', '違い'];
+const DIRECT_COMPARISON = [...COMPARISON, 'difference', 'vs'];
 
 /**
  * Questions with one page for an answer. A query that holds any of the phrases puts that page first,
@@ -177,6 +188,14 @@ const INTENTS: readonly {
   },
   {
     phrases: ['opennext', 'オープンネクスト', 'open next'],
+    about: OPEN_NEXT,
+    unless: new RegExp([...COMPARISON, 'difference', '\\bvs\\b'].join('|'), 'u'),
+    slug: 'get-started/from-opennext',
+  },
+  {
+    // A migration question can include “configuration differences”.
+    phrases: ['migrate', 'migrating', 'migration', '移行', '乗り換え'],
+    about: OPEN_NEXT,
     slug: 'get-started/from-opennext',
   },
   {
@@ -184,7 +203,54 @@ const INTENTS: readonly {
     slug: 'deploy/cache-components',
   },
   {
-    phrases: ['vinext', 'ヴィネクスト', 'compare', 'comparison', 'versus', '比較', '違い'],
+    // Pasted warnings include a local path, so a literal search cannot find the example.
+    phrases: ['turbopack.root', 'next.js inferred your workspace root', 'multiple lockfiles'],
+    slug: 'resources/troubleshooting',
+    id: 'the-turbopackroot-warning',
+  },
+  {
+    phrases: [
+      'applying modifyconfig',
+      'is upwind running',
+      'upwind が動いて',
+      'upwindが動いて',
+      'upwind 動いて',
+    ],
+    unless: /turbopack\.root/u,
+    slug: 'develop/dev-server',
+    id: 'how-to-tell-upwind-is-running',
+  },
+  {
+    phrases: DIRECT_COMPARISON,
+    about: DEV_COMMAND,
+    unless: OTHER_ADAPTER,
+    slug: 'develop/dev-server',
+    id: 'how-to-tell-upwind-is-running',
+  },
+  {
+    phrases: DIRECT_COMPARISON,
+    about: NEXT_AND_UPWIND,
+    unless: new RegExp(`${DEV_COMMAND.source}|${OTHER_ADAPTER.source}`, 'u'),
+    slug: 'get-started/what-is-upwind',
+    id: 'what-changes-day-to-day',
+  },
+  {
+    phrases: DIRECT_COMPARISON,
+    about: OTHER_ADAPTER,
+    unless: MIGRATION,
+    slug: 'resources/comparison',
+  },
+  {
+    phrases: ['vinext', 'ヴィネクスト'],
+    unless: MIGRATION,
+    slug: 'resources/comparison',
+  },
+  {
+    phrases: COMPARISON,
+    unless: new RegExp(
+      `${DEV_COMMAND.source}|${NEXT_AND_UPWIND.source}|${OTHER_ADAPTER.source}`,
+      'u',
+    ),
     slug: 'resources/comparison',
   },
   {

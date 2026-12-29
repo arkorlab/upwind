@@ -14,7 +14,7 @@ A CI pipeline for an Upwind app has the same shape whatever it deploys to: build
 
 ## Build in CI
 
-A build needs no account and no credentials. This workflow builds on every push and keeps `.arkor/` for a later job or another system to deploy:
+A build needs no account and no credentials. This workflow checks every push and every pull request, and deploys nothing:
 
 ```yaml title=".github/workflows/build.yaml"
 name: Build
@@ -42,21 +42,21 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: arkor
-          path: .arkor
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
+          path: |
+            .next/cache/turbopack
+            .next/cache/upwind
+            .next/cache/.tsbuildinfo
+          key: next-${{ runner.os }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-
+      - run: pnpm build
 ```
 
 - **Every action is pinned to a full commit SHA**, with its release in a trailing comment. A tag such as `v7` can be moved to other code by the action's publisher, or by anyone who compromises the publisher; a commit cannot. These are the commits Upwind's own workflows use. Let Dependabot (`package-ecosystem: github-actions`) or Renovate propose newer ones, and read what changed before you take one.
 - **`cache: pnpm`** caches pnpm's store between runs. `pnpm/action-setup` must come before `actions/setup-node` for it to find pnpm.
+- **`actions/cache`** brings back what the last build compiled, so this one compiles only what has changed, and saves what this one compiled. Save only in a job like this one, which is given no secrets and whose build is not deployed: a pull request, from a fork too, can read what a build of its base branch saved. Name these three paths, because the whole of `.next/cache` also holds old answers of `fetch`. See [Build performance](/docs/develop/build-performance#keep-it-between-ci-runs).
 - **`NEXT_TELEMETRY_DISABLED`** turns off Next.js's telemetry only. `upwind` sends [anonymous usage data](/docs/reference/cli#upwind-telemetry) of its own, in CI too. Set `UPWIND_TELEMETRY_DISABLED: '1'` beside it to turn that off.
-- **`include-hidden-files: true`** is needed because `.arkor` starts with a dot, and `actions/upload-artifact` leaves hidden files out by default. A bundle with missing blobs cannot be served.
-- **`.next/` and `node_modules/` are not needed** by a host: `.arkor/` holds the bundled Functions and every file they serve.
 
 With npm, Yarn or Bun, drop `pnpm/action-setup`, set `cache` to `npm` or `yarn` (or use `oven-sh/setup-bun`, pinned to a commit in the same way, for Bun), and replace the install and build commands with `npm ci && npm run build`, `yarn install --immutable && yarn build`, or `bun install --frozen-lockfile && bun run build`.
 
@@ -169,6 +169,8 @@ jobs:
 Why each piece is there:
 
 - **`upwind deploy --build-only`**, not `upwind build`. A deploy's build chooses the deployment's id first, bundles the runtime cache's host into every Function, publishes no development storage while pages prerender, and writes `.arkor/upwind-deploy.json`. `--prebuilt` refuses anything else: ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first — `upwind build` leaves a build for `upwind preview`, which a deploy does not take``.
+- **This build saves no cache**, because it is deployed: what it keeps can hold the keys it made for Draft Mode and Server Actions. To compile only what has changed, restore what the [check above](#build-in-ci) saved. Put `actions/cache/restore` before the build, with the same `path`, `key` and `restore-keys`. See [Build performance](/docs/develop/build-performance#who-may-read-and-write-it).
+- **`include-hidden-files: true`** is needed because `.arkor` starts with a dot, and `actions/upload-artifact` leaves hidden files out by default. A bundle with missing blobs cannot be served.
 - **The deploy job still installs.** `--prebuilt` reads your `upwind.config.ts` through the project's own `@stayingupwind/adapter`, so it needs the checkout and `node_modules`; it does not build. `--ignore-scripts` stops install scripts, not the config: that runs in this job, as above.
 - **Secrets go to the deploy step only.** `deploy.secrets` names are read from the environment of the deploy, and uploaded with the deployment's Functions. Set each one in that step's `env`. The plan prints their names, never their values.
 - **`--message`** labels the deployment; `upwind deployments` shows it. It is at most 200 characters. Passing the commit through `GITHUB_SHA` rather than interpolating a commit message into the script keeps untrusted text out of the shell.
@@ -287,7 +289,34 @@ jobs:
 
 ## Deploy to another host
 
-For a host that takes `.arkor/` — not `upwind deploy` — keep the build-only workflow above and add the host's upload step to the artifact, or let the host build the repository itself. See [Other hosts](/docs/deploy/other-hosts). Build for such a host with your `build` script (`upwind build`); `upwind deploy --build-only` exists to feed `upwind deploy --prebuilt`.
+For a host that takes `.arkor/` — not `upwind deploy` — let the host build the repository itself, or build in CI and hand the directory over. See [Other hosts](/docs/deploy/other-hosts).
+
+To build in CI, add a second workflow like the one of [Build in CI](#build-in-ci), which runs only on the branch you deploy and has these steps after the install:
+
+```yaml title=".github/workflows/deploy.yaml (steps, after the install)"
+# Restores what the check saved, and saves nothing itself: this build is deployed.
+- uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: |
+      .next/cache/turbopack
+      .next/cache/upwind
+      .next/cache/.tsbuildinfo
+    key: next-${{ runner.os }}-${{ github.sha }}
+    restore-keys: next-${{ runner.os }}-
+- run: pnpm build
+- uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  with:
+    name: arkor
+    path: .arkor
+    include-hidden-files: true
+    if-no-files-found: error
+    retention-days: 7
+```
+
+Then add the host's own upload step, or have a later job or another system deploy the artifact.
+
+- **Build with your `build` script** (`upwind build`). `upwind deploy --build-only` exists to feed `upwind deploy --prebuilt`.
+- **`.next/` and `node_modules/` are not needed** by a host: `.arkor/` holds the bundled Functions and every file they serve.
 
 ## Troubleshooting
 
@@ -306,6 +335,10 @@ For a host that takes `.arkor/` — not `upwind deploy` — keep the build-only 
 ::::cards
 :::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
 Every setting and flag of `upwind deploy`.
+:::
+
+:::card{title="Build performance" href="/docs/develop/build-performance"}
+What the cache step keeps, what it leaves out, and why.
 :::
 
 :::card{title="Preview a build" href="/docs/deploy/preview"}

@@ -15,6 +15,7 @@ import {
   FALLBACK,
   markedRewrites,
 } from './rewritten-path.ts';
+import { markedCookies } from './routing-cookies.ts';
 import { dynamicRoutes, matcherRoutes, routingRoutes } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
@@ -54,14 +55,14 @@ const madeOf = new WeakMap<readonly RoutingRoute[], readonly Route[]>();
  * A table's rules in the shape `@next/routing` takes, each filling its destination in with the values
  * it captured as they are (`keepingValues`), and carrying the platform's marks: where a rewrite went
  * (`markedRewrites`), which rule put something of the request in the host it sends a request to
- * (`markedDestinations`), and where a redirect sends the client as the rule came to it
- * (`markedLocations`).
+ * (`markedDestinations`), where a redirect sends the client as the rule came to it
+ * (`markedLocations`), and each cookie a rule sets (`markedCookies`).
  */
 function markedAs(table: number): (routes: readonly Route[]) => RoutingRoute[] {
   return onceForEach((routes) => {
     const rules = routingRoutes(routes).map((route) => keepingValues(route));
     const rewrites = markedRewrites(rules, table);
-    const marked = markedLocations(markedDestinations(rewrites, table));
+    const marked = markedCookies(markedLocations(markedDestinations(rewrites, table)), table);
     madeOf.set(marked, routes);
     return marked;
   });
@@ -84,7 +85,9 @@ const matchers = onceForEach(matcherRoutes);
 export const casedRoutes = onceForEach((routes) =>
   dynamicRoutes(routes).map((route) => keepingParameters(route)),
 );
-const unmarked = onceForEach(routingRoutes);
+/** The phase a cookie of a rule that runs on a match is set in: after those of every table before. */
+const ON_MATCH = FALLBACK + 1;
+const onMatch = onceForEach((routes) => markedCookies(routingRoutes(routes), ON_MATCH));
 
 /** A pattern that holds of any path. */
 const ANY_PATH = '^';
@@ -275,7 +278,7 @@ export function routingTables(
     beforeFiles: beforeFiles(rewrites(routing.beforeFiles)),
     afterFiles: afterFiles(rewrites(routing.afterFiles)),
     dynamicRoutes: casedRoutes(store.dynamicRoutes),
-    onMatch: unmarked(routing.onMatch),
+    onMatch: onMatch(routing.onMatch),
     fallback: fallback(rewrites(routing.fallback)),
     shouldNormalizeNextData: routing.shouldNormalizeNextData,
   };

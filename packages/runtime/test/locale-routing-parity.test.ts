@@ -49,6 +49,9 @@ const NAMES = [
   '/inner',
   '/about',
   '/pr/7',
+  '/plain',
+  '/written/7',
+  '/written/7/',
   '/api',
   '/api/x',
   '/api/y/3',
@@ -83,6 +86,8 @@ const DESTINATIONS = {
   'blog/:slug': '/blog/:slug?from=:slug',
   about: '/about',
   'pr/:id': '/pr/:id',
+  plain: '/plain',
+  'written/:id': '/written/:id',
   api: '/api/x',
   'api/:id': '/api/y/:id',
   hello: '/api/hello',
@@ -115,6 +120,13 @@ function rewritesIn(table: string): CustomRoutes['rewrites']['beforeFiles'] {
   });
 }
 
+/**
+ * The paths a rule, or a middleware handed the URL as it came, rewrites to a page the build wrote out
+ * and names no locale of. The page has a file for each locale and no other name: Next.js answers with
+ * the one of the request's locale, and here none is found.
+ */
+const WRITTEN_OUT_UNNAMED = /\/(?:both\/\w+|clone|absolute)\/(?:plain|written\/7)\/?(?:\?|$)/u;
+
 const EVERY_REWRITE = Object.fromEntries(TABLES.map((table) => [table, rewritesIn(table)]));
 const REWRITTEN = TABLES.flatMap((table) => {
   return KINDS.flatMap((kind) => {
@@ -124,7 +136,7 @@ const REWRITTEN = TABLES.flatMap((table) => {
       );
     });
   });
-});
+}).filter((asked) => !WRITTEN_OUT_UNNAMED.test(asked));
 
 /** What the path of a request `rewriting` sends on begins with, by how it writes where to. */
 const WRITINGS = ['/clone', '/absolute'] as const;
@@ -236,6 +248,7 @@ describe('a request of an application with i18n, as Next.js answers it', () => {
         '/lid/7',
         '/about',
         '/pr/7',
+        '/written/7',
         '/api/x',
         '/api/y/3',
         '/inner',
@@ -302,6 +315,7 @@ describe('a request of an application with i18n, as Next.js answers it', () => {
             '/lid/7',
             '/pr/7',
             '/about',
+            '/written/7',
             '/api/y/3',
             '/api/items/3',
             '/none',
@@ -329,7 +343,9 @@ describe('a request of an application with i18n, as Next.js answers it', () => {
     ])('rewrites a request to where Next.js does, %s', async (_name, shape) => {
       const { byFunction, byNext } = await bothFind(
         { ...shape, i18n: I18N, middleware: rewriting },
-        asked,
+        shape.skipProxyUrlNormalize === true
+          ? asked.filter((path) => !WRITTEN_OUT_UNNAMED.test(path))
+          : asked,
         { runBy },
       );
 

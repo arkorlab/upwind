@@ -35,8 +35,9 @@ import {
  * live deployment's Functions hold a token to.
  */
 
-/** The Durable Object migration the authority's scopes are made by, and its class. */
-const CACHE_MIGRATION_TAG = 'upwind-v1';
+/** The first Durable Object migration of a Worker of the project's own, which makes its classes. */
+const FIRST_MIGRATION_TAG = 'upwind-v1';
+/** The class the authority's scopes are of. */
 const CACHE_SCOPE_CLASS = 'CacheScope';
 /** How a key's id follows the upload's digest in a tag. */
 const KEY_TAG = ':key-';
@@ -110,24 +111,29 @@ function made(): { readonly id: string; readonly secret: string } {
   };
 }
 
-/** The migration the cache's upload carries: the first, or none once it is applied. */
-async function cacheMigrations(input: InfraInput): Promise<WorkerMetadata['migrations']> {
-  const { scope, names, existing } = input;
-  const applied = existing.has(names.cache) ? await migrationTag(scope, names.cache) : undefined;
-  if (applied === CACHE_MIGRATION_TAG) {
+/** The migration a Worker's upload carries: the first, which makes its classes, or none once applied. */
+export async function firstMigration(
+  input: Pick<InfraInput, 'existing' | 'scope'>,
+  name: string,
+  classes: readonly string[],
+): Promise<WorkerMetadata['migrations']> {
+  const { scope, existing } = input;
+  const applied = existing.has(name) ? await migrationTag(scope, name) : undefined;
+  if (applied === FIRST_MIGRATION_TAG) {
     return undefined;
   }
   if (applied !== undefined) {
     throw new Error(
-      `${names.cache} has applied Durable Object migrations up to ${applied}, which no version of upwind deploy made; it is not this project's cache`,
+      `${name} has applied Durable Object migrations up to ${applied}, which no version of upwind deploy made; it is not this project's`,
     );
   }
-  return { new_tag: CACHE_MIGRATION_TAG, steps: [{ new_sqlite_classes: [CACHE_SCOPE_CLASS] }] };
+  return { new_tag: FIRST_MIGRATION_TAG, steps: [{ new_sqlite_classes: classes }] };
 }
 
-interface InfraUpload {
+export interface InfraUpload {
   readonly name: string;
   readonly script: WorkerScript;
+  readonly flags?: readonly string[] | undefined;
   readonly bindings: readonly WorkerBinding[];
   /** A key both cache Workers carry, and its id, which joins their tags. */
   readonly key?: { readonly id: string; readonly secret: string | undefined } | undefined;
@@ -135,9 +141,16 @@ interface InfraUpload {
 }
 
 /** Upload one Worker where its newest version is not tagged as this one; whether it was. */
-async function upload(input: InfraInput, worker: InfraUpload): Promise<boolean> {
+export async function uploadInfra(
+  input: Pick<InfraInput, 'existing' | 'scope'>,
+  worker: InfraUpload,
+): Promise<boolean> {
   const { scope, existing } = input;
-  const metadata = { compatibility_date: COMPATIBILITY_DATE, bindings: worker.bindings };
+  const metadata = {
+    compatibility_date: COMPATIBILITY_DATE,
+    ...(worker.flags !== undefined && { compatibility_flags: worker.flags }),
+    bindings: worker.bindings,
+  };
   const key = worker.key === undefined ? '' : `${KEY_TAG}${worker.key.id}`;
   const tag = `${infraTag(worker.script.script, metadata)}${key}`;
   const secret = worker.key?.secret;
@@ -196,7 +209,7 @@ export async function ensureInfra(input: InfraInput): Promise<InfraResult> {
         ...CACHE_LIMITS,
       ],
       key,
-      migrations: await cacheMigrations(input),
+      migrations: await firstMigration(input, names.cache, [CACHE_SCOPE_CLASS]),
     },
     {
       name: names.prefetch,
@@ -207,7 +220,7 @@ export async function ensureInfra(input: InfraInput): Promise<InfraResult> {
   ];
   const uploaded: string[] = [];
   for (const worker of uploads) {
-    if (await upload(input, worker)) {
+    if (await uploadInfra(input, worker)) {
       uploaded.push(worker.name);
     }
   }

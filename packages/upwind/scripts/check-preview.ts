@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { once } from 'node:events';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,6 +13,8 @@ import {
   packAll,
   succeed,
 } from './check-deploy-build.ts';
+import { expectWorkflows } from './check-workflows.ts';
+import { START_MS, withPreview } from './served-preview.ts';
 
 /**
  * `upwind preview` as an application outside this workspace runs it: the packages packed as a
@@ -36,24 +37,22 @@ import {
  * images transformed (`deploy.storage`, `deploy.images`) — the latter by Miniflare's binding, whose
  * encoder an installed project has to be able to load.
  *
+ * And the same of `fixtures/next-workflow`, whose workflows are run on the preview it serves
+ * (`check-workflows.ts`).
+ *
  * Nothing here holds a credential, so it runs wherever a pull request runs.
  *
  *   node scripts/check-preview.ts --out <dir>
  */
 
 const VERSION = 'v1';
+const WORKFLOW_VERSION = 'w1';
 
 function say(text: string): void {
   console.log(`check-preview: ${text}`);
 }
 /** How long a check may take: every route and file of the build, asked one after another. */
 const CHECK_MS = 600_000;
-/** How long a preview may take to start serving; its stack bundles nothing, but workerd starts. */
-const START_MS = 120_000;
-/** How long a stopped preview may take to end. */
-const STOP_MS = 30_000;
-/** What a preview says once it serves, with where. */
-const SERVING = /^upwind: serving \S+ at (\S+)/mu;
 /** What a preview says of a build made without the runtime cache's host, which `upwind build` puts in. */
 const NO_CACHE_HOST = "built without the runtime cache's host";
 const OK = 200;
@@ -208,14 +207,22 @@ function runOnOldNode(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): SpawnSyncReturns<string> {
+  // Vercel runs an entire next build, including compilation and prerendering. It needs the
+  // integration budget even when the version refusal needs only the CLI startup budget.
+  const timeout = args[0] === 'build' ? CHECK_MS : START_MS;
   const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
     cwd: dir,
     encoding: 'utf8',
     env: { ...process.env, ...env },
-    timeout: START_MS,
+    timeout,
   });
   if (result.error !== undefined) {
-    throw result.error;
+    throw new Error(
+      `upwind ${args[0] ?? ''} on ${OLD_NODE} failed with a ${String(timeout)} ms limit`,
+      {
+        cause: result.error,
+      },
+    );
   }
   process.stderr.write(result.stderr);
   return result;
@@ -262,18 +269,9 @@ async function buildOnVercel(dir: string): Promise<void> {
   await access(path.join(dir, VERCEL_TRACE));
 }
 
-/** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
+/** Serve the build, and ask it for a page, each path a deploy checks, and an image. */
 async function serveAndStop(dir: string): Promise<void> {
-  // The CLI itself, not a launcher before it, so that the signal reaches the process that serves.
-  const child = spawn(process.execPath, [cliOf(dir), 'preview', dir, '-p', '0'], {
-    cwd: dir,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>;
-  try {
-    const site = await servedAt(child.stdout, exited);
-    say(`serving at ${site.href}`);
+  await withPreview(dir, async (site) => {
     const home = await fetch(site);
     assert.equal(home.status, OK, `/ was answered ${String(home.status)}`);
     assert.ok((await home.text()).includes(homeOf(VERSION)), '/ is not the build that was made');
@@ -288,58 +286,22 @@ async function serveAndStop(dir: string): Promise<void> {
     await image.arrayBuffer();
     assert.equal(image.status, OK, `the image was answered ${String(image.status)}`);
     assert.equal(image.headers.get('content-type'), 'image/webp', 'the image was not transformed');
-    child.kill('SIGINT');
-    const [code, signal] = await within(exited, STOP_MS, 'the preview did not end on SIGINT');
-    assert.equal(signal, null, `the preview ended on ${String(signal)}, not on its own`);
-    assert.equal(code, 0, `the preview exited ${String(code)} on SIGINT`);
-    await assert.rejects(fetch(site), 'the preview still answers once it ended');
-    say('stopped on SIGINT, and its port with it');
-  } finally {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGKILL');
-    }
-  }
-}
-
-/** Where the preview says it serves, read from what it prints; it may not end first. */
-async function servedAt(stdout: NodeJS.ReadableStream, exited: Promise<unknown>): Promise<URL> {
-  const output = { printed: '' };
-  const found = new Promise<URL>((resolve) => {
-    stdout.on('data', (chunk: Buffer) => {
-      process.stdout.write(chunk);
-      output.printed += chunk.toString('utf8');
-      const match = SERVING.exec(output.printed);
-      if (match?.[1] !== undefined) {
-        resolve(new URL(match[1]));
-      }
-    });
   });
-  return within(
-    Promise.race([found, endedFirst(exited, output)]),
-    START_MS,
-    'the preview did not serve in time',
-  );
 }
 
-/** A preview that ended, which it should not have before it served. */
-async function endedFirst(
-  exited: Promise<unknown>,
-  output: { readonly printed: string },
-): Promise<never> {
-  await exited;
-  throw new Error(`the preview ended before it served:\n${output.printed}`);
-}
-
-async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  const { promise: late, reject } = Promise.withResolvers<never>();
-  const timer = setTimeout(() => {
-    reject(new Error(what));
-  }, ms);
-  try {
-    return await Promise.race([promise, late]);
-  } finally {
-    clearTimeout(timer);
-  }
+/**
+ * An application of the Workflow SDK's, installed and built as the other is, with its workflows run
+ * on what a preview serves: the World the build put in, on the Workers the command ships.
+ */
+async function runWorkflows(out: string): Promise<void> {
+  const dir = await copyFixture(out, WORKFLOW_VERSION);
+  say('installing and building an application with workflows');
+  succeed('npm', ['install', '--no-audit', '--no-fund'], dir);
+  succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
+  checkOnce(dir);
+  await withPreview(dir, async (site) => {
+    await expectWorkflows(site, null);
+  });
 }
 
 /** What each Function that holds routes weighs, as the build recorded it. */
@@ -399,6 +361,7 @@ async function main(): Promise<void> {
   await serveAndStop(dir);
   say(`building as on Vercel, on ${OLD_NODE}`);
   await buildOnVercel(dir);
+  await runWorkflows(out);
   say('building it where a Worker may hold less, and checking that build');
   await splitOnceTooLarge(dir);
 }

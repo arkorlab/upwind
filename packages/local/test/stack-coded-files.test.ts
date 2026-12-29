@@ -10,7 +10,8 @@ import { afterAll, assert, beforeAll, describe, expect, it } from 'vitest';
 
 import { checkStack } from '../src/check.ts';
 import { read, type Reading } from '../src/reading.ts';
-import { bundleStackScripts, type LocalStack, startStack } from '../src/stack.ts';
+import { bundleStackScripts } from '../src/stack-scripts.ts';
+import { type LocalStack, startStack } from '../src/stack.ts';
 
 /**
  * Files of `public/` compressed before the build, each told to a browser by the `Content-Encoding`

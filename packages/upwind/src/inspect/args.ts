@@ -33,7 +33,7 @@ export function parseInspectRequest(args: readonly string[]): InspectRequest {
   }
   const [asked, directory = '.', ...rest] = positionals;
   if (asked === undefined) {
-    throw new Error('`upwind inspect` takes the path to ask, such as `upwind inspect /blog`');
+    throw new Error('Choose a path to inspect. Try `upwind inspect /blog`.');
   }
   if (rest.length > 0) {
     throw new Error(

@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -11,7 +12,6 @@ import {
   isNodeContainerFunction,
   GO_PROXY_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
-  travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { middlewareMatchingOf } from '@stayingupwind/core/paas';
@@ -21,13 +21,14 @@ import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
+  beginBuild,
   type BuildConfig,
   configureBuildSourceMaps,
   configureBunWorkers,
-  refusePublicBuild,
   renderInOneProcessForStorage,
   writeCacheLife,
 } from './build-config.ts';
+import { noteServerFiles, noteWorkersBundle } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -82,6 +83,7 @@ import { posixOutputNames } from './output-names.ts';
 import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { applyConfigPlugins, checkedPlugins, type UpwindPlugin } from './plugins.ts';
 import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
@@ -94,7 +96,7 @@ import { rustStatusFilesOf } from './rust-routes/status-files.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import { staticBlobsOf } from './static-blobs.ts';
-import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
+import { collectStaticFiles, partitionStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
@@ -260,8 +262,10 @@ async function onBuildComplete(
   // the error documents, and small files outside `_next/static` (robots.txt, `public/`) a
   // middleware may rewrite to. Anything larger stays with the edge alone: a Function has a size
   // limit, and a public asset need not count against it.
-  const shippedStatic = staticFiles.filter((file) =>
-    travelsWithFunction(file, ctx.config.basePath, exported),
+  const { shippedStatic, edgeOnly } = partitionStaticFiles(
+    staticFiles,
+    ctx.config.basePath,
+    exported,
   );
 
   const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
@@ -285,15 +289,8 @@ async function onBuildComplete(
     ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
-    staticFiles: [
-      ...shippedStatic,
-      ...rewriteTargetFiles(
-        staticFiles.filter((file) => !shippedStatic.includes(file)),
-        // Which counts a rule's references by the parameters of its source.
-        rules,
-        config,
-      ),
-    ],
+    // The parameters of a rule's source are what the references of its destination are counted by.
+    staticFiles: [...shippedStatic, ...rewriteTargetFiles(edgeOnly, rules, config)],
   };
   const runtimeManifest = {
     ...baseRuntimeManifest,
@@ -363,6 +360,9 @@ async function onBuildComplete(
     split: functions.built.length > 1,
     distDir: ctx.distDir,
   });
+  // Here, where the middleware's Function and the workflow's are made as well: a page's edit leaves
+  // the files of all of them as they were.
+  noteServerFiles();
   const sourceMaps = [
     ...clientMaps,
     ...functions.built.flatMap((each) => each.built.sourceMaps),
@@ -432,6 +432,7 @@ async function onBuildComplete(
   console.log(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
+  noteWorkersBundle(bundle.functions);
   reportWhatTravels({
     target: 'cloudflare',
     nextVersion: ctx.nextVersion,
@@ -450,6 +451,8 @@ async function onBuildComplete(
 export interface AdapterOptions {
   /** The runtime built into this deployment; Cloudflare remains the default. */
   readonly target?: RuntimeTarget | undefined;
+  /** Run in order before Upwind applies its own settings and checks. */
+  readonly plugins?: readonly UpwindPlugin[] | undefined;
   /** Host registrations whose class code is built separately from every Next.js Function. */
   readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
   /** Host-owned Cloudflare Workflow registrations, built independently of application routes. */
@@ -703,11 +706,13 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
   }
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
   checkSplitOptions(options.functions?.split, hostLimit(options));
+  const plugins = checkedPlugins(options.plugins);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
   // What `getCapabilities` answered, for `onBuildComplete` to hold the build's outputs to.
   const capabilities = declaredCapabilities();
+  let finishTypeCheck: (() => void) | undefined;
   return {
     name: 'upwind',
     // Asked once by Next.js 16.5, after `modifyConfig` and before it writes the outputs, and read
@@ -719,24 +724,28 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     // the edge and the runtime can judge the list themselves (`servesBotsFromPrerenders`).
     getCapabilities: ({ config }) => capabilities.declare(config),
     async modifyConfig(config, context) {
-      const { phase } = context;
+      const { phase, nextVersion } = context;
       const projectDir = projectDirOf(context);
+      // A plugin's rewrites must still leave /__upwind to the dev server, and its build
+      // settings must go through the same checks as the project's.
+      if (plugins.length > 0) {
+        await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
+      }
       await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
+        // A custom adapter can choose Node.js without setting UPWIND_BUILD_TARGET.
+        // Tell this dev server only. Publishing a build variable would affect child processes.
+        channel('upwind:dev-target').publish(target);
         // `/__upwind` belongs to `upwind dev`, which is in front of this server. See `dev-prefix.ts`
         // for why a front door that already holds the path still wants the reservation, and why
         // this does nothing when no such server is there. Assigned only when there is something to
         // assign: a project that declares no rewrites must keep declaring none.
-        const reserved = reserveUpwindPrefix({
-          rewrites: config.rewrites,
-          basePath: config.basePath,
-          i18n: config.i18n,
-        });
+        const reserved = reserveUpwindPrefix(config);
         if (reserved !== undefined) {
           config.rewrites = reserved;
         }
       } else if (phase === 'phase-production-build') {
-        refusePublicBuild(config, projectDir);
+        finishTypeCheck = beginBuild(config, projectDir) ?? finishTypeCheck;
         // The CLI cannot inspect a custom adapter's target before loading next.config. Publish
         // the choice now so forked prerender workers skip any inherited Cloudflare preload.
         if (target === 'node') publishNativeBuildTarget();
@@ -752,7 +761,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         if (target === 'cloudflare') {
           replaceDeploymentId(config);
           checkCustomWebpackChunks(config);
-          renderInOneProcessForStorage(config, context.nextVersion);
+          renderInOneProcessForStorage(config, nextVersion);
           // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
           await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
           // postgres.js and `redis` reach the Function's bundler, which serves their clients per
@@ -777,6 +786,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       // First, before anything that can throw: what was declared is this build's alone, and is
       // forgotten here whatever becomes of the build. It reads no output name but in a warning.
       const botPrerenders = capabilities.botPrerendersOf(handed);
+      finishTypeCheck?.();
+      finishTypeCheck = undefined;
       // A Windows build hands some output names over `\`-separated; everything below reads `/`.
       const ctx = {
         ...handed,
@@ -807,6 +818,7 @@ export { bundleDurableObjects, type BundledDurableObject } from './durable-objec
 // What `upwind deploy` reads the project's configuration with: the reader its build uses.
 export { type DeployConfig, readProjectConfig, type UpwindConfig } from './project-config.ts';
 export type { RuntimeTarget } from './native/target.ts';
+export type { UpwindPlugin, UpwindPluginContext } from './plugins.ts';
 
 export {
   bundleCloudflareWorkflows,

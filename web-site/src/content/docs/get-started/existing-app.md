@@ -6,7 +6,55 @@ description: Install the CLI and the adapter, point two scripts and one line of 
 
 This guide adds Upwind to a Next.js app you already have: two dev dependencies, two scripts, one line of `next.config` and two lines of `.gitignore`. No page, route or component changes. When you are done, `upwind dev` serves your app behind the front door, and every build — `upwind build`, or a plain `next build` from CI — writes the deployment bundle `.arkor/`. To start from nothing instead, see the [Quick start](/docs/get-started/quick-start).
 
+Already set up? [Check the dev server and the build](#check-that-it-works). If you only ran `upwind try`, it changed just the temporary copy.
+
 **Evaluating Upwind for a client?** [Review a client project](/docs/get-started/client-projects) has a read-only prompt for your agent and a one-page memo to take to the client.
+
+## Everything that changes
+
+This is all that `upwind migrate` changed in a small app. **To leave, take the same lines out.**
+
+```diff title="package.json"
+   "scripts": {
+-    "dev": "next dev",
+-    "build": "next build",
++    "dev": "upwind dev",
++    "build": "upwind build",
+     "start": "next start"
+   },
+   "devDependencies": {
+-    "typescript": "^5.9.0"
++    "typescript": "^5.9.0",
++    "upwind": "0.10.0",
++    "@stayingupwind/adapter": "0.10.0"
+   }
+```
+
+```diff title="next.config.ts"
++import { createRequire } from 'node:module';
+ import type { NextConfig } from 'next';
+
+ const nextConfig: NextConfig = {
++  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),
+   reactStrictMode: true,
+ };
+```
+
+```diff title=".gitignore"
++# the deployment bundle a build writes
++/.arkor/
++# this machine's own copy of the project's storage
++/.upwind/
+```
+
+|                                                                           | Moving in                                                           | Moving out                                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Pages, routes and components                                              | No change                                                           | No change                                                                           |
+| The lines above                                                           | [One command](#let-upwind-migrate-do-it), or [by hand](#add-upwind) | [The same diff in reverse](#remove-upwind)                                          |
+| The build                                                                 | Your own `next build`, which writes a bundle as well                | Your own `next build`                                                               |
+| Vercel, if you deploy there                                               | [Builds the same commit as before](#deploy-on-vercel-too)           | Nothing to put back                                                                 |
+| [Workflows](/docs/storage/workflow-sdk) :badge[Next release]{tone="next"} | No change to their code                                             | No change to their code                                                             |
+| Your data                                                                 | On your own account or server                                       | Stays there, unless you [delete it too](/docs/deploy/deployments#destroy-a-project) |
 
 ## Before you begin
 
@@ -23,7 +71,7 @@ Check these first. Each one is a reason the steps below can fail.
 App Router and Pages Router are both served, in any mix. So are `proxy.ts` and the deprecated `middleware.ts`, `"use cache"` and Partial Prerendering, Server Actions, `next/image`, `next/og`, edge-runtime routes and WebAssembly. [What Upwind serves](/docs/concepts/nextjs-support) has the full list, and the short list of what it does not serve. Your npm packages come along as they are, and the few that need a native addon have [a replacement](/docs/develop/npm-packages#native-addons).
 
 :::note[Next.js versions with known security fixes]
-Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.9.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
+Upwind runs whatever Next.js your app installed, and refuses nothing. When that version is older than the newest release with security fixes Upwind knows of (16.5.2 for the 0.10.0 packages), `upwind dev` and the adapter both print a warning with a link to the advisory. Upgrade Next.js when you see it.
 :::
 
 :::prompt{title="Try Upwind on this app, in a copy" description="Paste into a coding agent working in the app's directory. It installs, builds and checks a temporary copy, which runs the app's code, and leaves your project as it is."}
@@ -48,6 +96,8 @@ npx upwind@latest try
 
 It copies your current commit to a temporary directory, sets Upwind up there, installs, builds, runs [`upwind preview --check`](/docs/deploy/preview), asks the home page, and deletes the copy. Your files stay as they are, nothing is deployed, and no account is needed. Commit your changes first to have them in the copy: only a project that is in no commit yet is copied as its files are. Dynamic pages and Route Handlers are not asked for by themselves, so name those that matter with `--path /blog/hello`, and read `notVerified` in the report for what was left out. Pass values for a test with `--env-file`. See [`upwind try`](/docs/reference/cli#upwind-try) for what the copy gets and leaves out.
 
+For a dynamic route, pass a real URL such as `--path /shop/blue`. A successful visit to a static page like `/shop/about` says nothing about product pages. :badge[Next release]{tone="next"} Check [`matchedRoute` in the JSON report](/docs/reference/cli#upwind-try) to see which route both requests reached.
+
 ## Let `upwind migrate` do it
 
 `upwind migrate` (also `upwind init`) reads your app and says what it would change before it changes anything:
@@ -66,11 +116,23 @@ It reports the Node.js and Next.js the app asks for, the package manager it is i
 
 It changes only these, and leaves everything else as it was, comments and formatting included:
 
-- `package.json`: `upwind` and `@stayingupwind/adapter` at the CLI's exact version, and `next dev` and `next build` in the `dev` and `build` scripts. A script with a flag that `upwind` does not take, a wrapper (`dotenv -- next dev`) or a second command is left as it is, with the step to take. :badge[Next release]{tone="next"} So is one of the two packages that is declared as `catalog:` in a pnpm, Yarn or Bun workspace: the step names the version to set in the catalog, and the file it is in.
-- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), in the file Next.js loads — `.js` before `.mjs`, `.ts` and `.mts` where there are several, which 0.10.0 and earlier take in another order — where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add, and so is one with settings on the same line as its `{`. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way. Where it is added, it names the adapter only while `VERCEL` is unset, as in [Deploy on Vercel too](#deploy-on-vercel-too): a project whose Vercel settings are all in the dashboard has neither file.
+- `package.json`: `upwind` and `@stayingupwind/adapter` at the CLI's exact version, and `next dev` and `next build` in the `dev` and `build` scripts. A script with a flag that `upwind` does not take, a wrapper (`dotenv -- next dev`) or a second command is left as it is, with the step to take. :badge[Next release]{tone="next"} So is one of the two packages that is declared as `catalog:` in a pnpm, Yarn or Bun workspace: the step names the version to set in the catalog.
+- `next.config.*`: the `adapterPath` line from [Configure `next.config`](#configure-nextconfig), in the file Next.js loads — `.js` before `.mjs`, `.ts` and `.mts` where there are several, which 0.10.0 and earlier take in another order — where the config is one object it can find at the top of the file: `export default { … }`, `module.exports = { … }`, or a `const` declared as one and exported. A wrapped or computed config, or one that spreads another object into itself (whose own `adapterPath` would win), is left with the line to add, and so is one with settings on the same line as its `{`. :badge[Next release]{tone="next"} One that the Workflow SDK's `withWorkflow(…)` wraps gets the line too, inside it. With `vercel.json` or `.vercel/` present, it is never added, so Vercel keeps building its own way. Where it is added, it names the adapter only while `VERCEL` is unset, as in [Deploy on Vercel too](#deploy-on-vercel-too): a project whose Vercel settings are all in the dashboard has neither file.
 - `.gitignore`: `/.arkor/` and `/.upwind/`.
 
-It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. It looks for them in every folder up to four levels down, whatever the workspace calls its folders, and does the same above an app that is in no workspace. Before an install, it takes the Next.js version from the lockfile (npm, pnpm, Yarn or Bun), and a `catalog:` from the lockfile or the catalog. A version it cannot tell, such as `latest` with no lockfile, is not taken for a supported one: it stops and says to install first. A file that changed while it was asking is not written. A write that fails partway says which files were written; run it again to finish. A run on its own result changes nothing.
+It does not upgrade Next.js or Node.js. On a version Upwind does not support, it says so and changes nothing. At a workspace's root with no Next.js of its own, it names the apps to run it in. It looks for them in every folder up to four levels down, whatever the workspace calls its folders, and does the same above an app that is in no workspace. Before an install, it takes the Next.js version from the lockfile (npm, pnpm, Yarn or Bun), and a `catalog:` from the lockfile or the catalog. A version it cannot tell, such as `latest` with no lockfile, is not taken for a supported one: it stops and says to install first. A file that changed while it was asking is not written. Through 0.10.0, a write that fails partway leaves the files already written in place. Check them and run it again to finish. A run on its own result changes nothing.
+
+**After switching branches**, check that the installed Next.js matches `package.json`. Through 0.10.0 the diagnosis gives the installed version precedence over the lockfile and the declared range. If they disagree, repeat the diagnosis after installing the dependencies of the branch you intend to build.
+
+**If the build script names a subdirectory**, such as `next build site`, check the paths before following `next` or `deployPlan`. Through 0.10.0, the script keeps `site`, but the suggested commands and the new ignore rules target the package directory. From there, run `npx upwind build site` and `npx upwind preview site --check` after installing. Check `site/next.config.*` and ignore `/site/.arkor/`, `/site/.upwind/` and `/site/.next/` in the package’s `.gitignore`.
+
+**Changes to the migration** :badge[Next release]{tone="next"}
+
+- If the installed Next.js falls outside the version range in `package.json` or its catalog, the diagnosis stops before writing. Install this branch’s dependencies and run the diagnosis again.
+- For a simple script such as `next build site`, Upwind reads the settings in `site` and includes `site` in the proposed commands. It applies the config change to `site/next.config.*` and adds the three rules above to the package’s `.gitignore`. A missing directory, an absolute path, a path outside the workspace or a symbolic link stops the migration. A sibling app in the same workspace is allowed. Check its config and ignore rules yourself.
+- A build with a wrapper, a second command or a target flag stays as written. Review the manual steps before using the proposed checks. They run `upwind build` directly for Workers and skip the additional commands.
+- Upwind keeps `catalog:` entries for the CLI and adapter. If the catalog does not pin them to this CLI’s exact version, update it yourself before installing.
+- If a write fails, Upwind tries to undo its earlier changes. A file edited in the meantime stays as it is. Check any paths left in `written` in the JSON report before trying again.
 
 It ends with your manual steps and the checks for a migration. Install, build and run `upwind preview --check` with the project's package manager. Save `upwind deploy --dry-run` for a first deployment because it can read Cloudflare credentials. In `--json` it is under `deployPlan`, apart from `next`.
 
@@ -82,8 +144,9 @@ From a new empty directory outside this project, so that npm does not read the p
 1. Report what it printed under "project", every Wrangler item it marked manual or not supported, and the change it shows for each file.
 2. If it says it changed nothing because of the Next.js or Node.js version, or because this is a workspace root, stop and tell me what it said.
 3. Ask me before running it again, from the same empty directory, with `--apply` in place of `--dry-run`. Do not answer its question yourself. Ask me too whether I trust this project: the install and the checks after it use its `.npmrc` and run its code.
-4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed at the end, in order, and report each one's result. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
-5. Do not change application code to make a check pass unless I ask.
+4. After I agree to both and it has written the changes, do the steps it left that the install or the build needs, then run the checks it listed in order and report each result. Only preview if this build succeeded and printed `wrote .arkor/bundle.json`. Leave out `upwind deploy --dry-run` unless I ask for a deployment: it can read Cloudflare credentials.
+5. Report the build and `upwind preview --check` results separately, including untested routes. Show me how to check the dev server at `/__upwind` and give me the command to open the build on local Workers for this app.
+6. Do not change application code to make a check pass unless I ask.
 :::
 
 ## Add Upwind
@@ -109,7 +172,7 @@ From a new empty directory outside this project, so that npm does not read the p
    ```
 
    - **`upwind dev`** runs your project's own Next.js dev server behind the front door. It takes `-p, --port` and `-H, --hostname` as `next dev` does, a directory, and `--remote-ai` for [Workers AI](/docs/storage/ai). Every other `next dev` flag — `--turbopack`, `--webpack`, `--experimental-https`, `--inspect` — is refused with an error rather than quietly ignored. Turbopack is Next.js 16's default anyway, so `next dev --turbopack` becomes plain `upwind dev`.
-   - **`upwind build`** runs your project's own `next build` with the adapter named. It takes a directory and `--target`, and nothing else: `next build`'s own flags (`--debug`, `--profile`, `--no-lint`, `--webpack`) are refused, not forwarded. A build that needs one runs `next build` itself — with `adapterPath` set in step 3, that build writes the same bundle.
+   - **`upwind build`** runs your project's own `next build` with the adapter named. It takes a directory and `--target`, and nothing else: `next build`'s own flags (`--debug`, `--profile`, `--no-lint`, `--webpack`) are refused, not forwarded. A build that needs one runs `next build` itself — with `adapterPath` set in step 3, that build writes the same bundle. :badge[Next release]{tone="next"} `--webpack` is the one flag it passes on, and `upwind deploy` does too: see [Webpack](#webpack).
    - **Leave your other scripts alone.** Upwind needs no `start` script; [Why is there no start script?](/docs/resources/faq#why-is-there-no-start-script) explains, and says what to add for a Node.js server. A script that runs OpenNext is the exception: see [Move from OpenNext](/docs/get-started/from-opennext).
 
    | Before                          | After                                                                         |
@@ -186,7 +249,7 @@ From a new empty directory outside this project, so that npm does not read the p
    ::pm{type="run" script="dev"}
 
    ```console nocopy
-     upwind 0.9.0 dev
+     upwind 0.10.0 dev
      - Local:     http://127.0.0.1:3000
      - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -195,31 +258,41 @@ From a new empty directory outside this project, so that npm does not read the p
      ✓ Next.js 16.5.3 ready in 971ms
    ```
 
-   Your app is at the same address as before. [Check that it works](#check-that-it-works) shows what to look at.
+   Open the app at the `Local` URL and [check the server at `/__upwind`](#check-that-it-works). `Applying modifyConfig from upwind` means Next.js loaded the adapter. A [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning) is separate.
 
-6. Build
+6. Stop the dev server with Ctrl-C and build
 
    ::pm{type="run" script="build"}
 
-   Alongside the usual `.next/`, the build writes `.arkor/`. If it fails, see [If the build fails](#if-the-build-fails).
+   Check that the build succeeded and printed `wrote .arkor/bundle.json` in this run. A Node.js build can leave a previous Workers bundle in `.arkor/`. If you didn't get a new Workers bundle, stop here and [check the build](#if-the-build-fails).
+
+7. Try the Workers build locally
+
+   ::pm{type="exec" cmd="upwind preview"}
+
+   Open the [preview](/docs/deploy/preview) URL. `next start` serves the regular Next.js build. `upwind preview` serves `.arkor/` on the Workers runtime on your machine, without a Cloudflare account.
+
+   If you have `proxy.ts` or `middleware.ts`, visit one URL covered by its [matcher](/docs/concepts/requests#middleware) and one outside it. For example, while signed out, check that a members-only page redirects to sign-in and a public page opens directly.
 :::::
 
 ## Check that it works
 
 ### The dev server
 
-`/__upwind/health` answers `200` once Next.js is ready, and `503` while it starts — which makes it the thing to wait on in a script or a CI job:
+The HTML and `/_next/static/…` URLs should look familiar. With `adapterPath` set, even `next dev` can log that it loaded the adapter. To check [Upwind's dev server](/docs/develop/dev-server#how-to-tell-upwind-is-running), stop any preview with Ctrl-C and run the `dev` script. Replace `http://127.0.0.1:3000` in both examples with the full `Local` URL it prints, including the hostname and port.
+
+For a quick look, run the command below. It checks once and shows `503` during startup or `200` when Next.js is ready. In CI, [wait for readiness with a timeout](/docs/develop/dev-server#wait-for-the-server-from-a-script).
 
 ```sh
-until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
+curl -i http://127.0.0.1:3000/__upwind/health
 ```
 
 `/__upwind` describes the run. Look at `adapter`: it is the path of the adapter `upwind dev` resolved from your project, and `null` when none was found.
 
 ```console
-$ curl -s localhost:3000/__upwind
+$ curl -s http://127.0.0.1:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -363,6 +436,16 @@ For the production build:
 `upwind build` passes no flags to `next build`, so a webpack build is always run directly, with `adapterPath` set in `next.config`:
 
 ::pm{type="exec" cmd="next build --webpack"}
+
+That is a [plain `next build`](/docs/concepts/caching#a-plain-next-build): on Workers it has no cache host, so nothing in it is revalidated or cached, and `upwind deploy` does not take it.
+
+:badge[Next release]{tone="next"} `upwind build` and `upwind deploy` take `--webpack` and pass it on to `next build`. The build is otherwise the one they always run, with the adapter and the runtime cache's host named, and a deploy takes it:
+
+::pm{type="exec" cmd="upwind build --webpack"}
+
+::pm{type="exec" cmd="upwind deploy --webpack"}
+
+Give the flag to every run that builds. Without it, the build is Turbopack's, and Next.js stops a Turbopack build of a `next.config` that has a `webpack` function. `upwind deploy --prebuilt` deploys what `upwind deploy --build-only --webpack` built. [`upwind migrate`](#let-upwind-migrate-do-it) keeps the flag when it rewrites a `next build --webpack` script, and [`upwind try`](#try-it-on-a-copy-first) builds with it.
 
 If you customize webpack's server `output.chunkFilename`, keep it a relative `.js` path under Next.js's `server/chunks` directory with no `.` or `..` segments, such as `lazy/[name].js`. The adapter refuses any other name, because the Worker looks chunks up by their traced file names.
 

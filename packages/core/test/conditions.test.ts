@@ -98,14 +98,15 @@ describe('route conditions', () => {
   });
 
   /**
-   * The Functions of a build an earlier adapter made hand the router each pattern as it is written,
-   * which takes a part of a value too, its own text, and an empty cookie. Read otherwise at the edge, a
-   * redirect one of them does not follow was taken to claim a page behind a gate.
+   * The Functions of a build an earlier adapter made hand the router each pattern as the build wrote
+   * it, which takes a part of a value too, and an empty cookie. Read otherwise at the edge, a redirect
+   * one of them does not follow was taken to claim a page behind a gate.
    */
   it.each([
     { condition: { type: 'header', key: 'x-role', value: 'admin' }, matches: true },
     { condition: { type: 'header', key: 'x-role', value: '^admin$' }, matches: false },
-    { condition: { type: 'header', key: 'x-text', value: '^a+$' }, matches: true },
+    // Its own text, which a pattern left open is only in a build of 0.9.0 or before.
+    { condition: { type: 'header', key: 'x-text', value: 'a+b' }, matches: true },
     { condition: { type: 'cookie', key: 'empty' }, matches: true },
     { condition: { type: 'header', key: 'x-none' }, matches: false },
   ] as const)(
@@ -113,7 +114,7 @@ describe('route conditions', () => {
     ({ condition, matches }) => {
       const headers = new Headers({
         'x-role': 'superadmin',
-        'x-text': '^a+$',
+        'x-text': 'a+b',
         'x-none': '',
         cookie: 'empty=',
       });
@@ -124,6 +125,39 @@ describe('route conditions', () => {
       expect(conditionsHold({ has: [condition] }, url, headers, 'router')).toBe(matches);
       expect(conditionsHold({ missing: [condition] }, url, headers, 'router')).toBe(!matches);
       expect(matcherConditionsHold({ has: [condition] }, url, headers, 'router')).toBe(matches);
+    },
+  );
+
+  /**
+   * Which adapter built a deployment its manifest does not say, and 0.9.0's Function takes a value for
+   * a match where it is the pattern's own text, as 0.10.0's does not; both match a cookie as it was
+   * sent, and those after them decode it. Read as the last of them does, and as any of them would have
+   * a middleware run. The edge takes no side between them (`pattern-cost.test.ts`).
+   */
+  it.each([
+    {
+      condition: { type: 'header', key: 'x-text', value: '^a+b$' },
+      sent: { 'x-text': '^a+b$' },
+      matches: false,
+    },
+    {
+      condition: { type: 'cookie', key: 'plan', value: '^pro$' },
+      sent: { cookie: 'plan=p%72o' },
+      matches: true,
+    },
+    {
+      condition: { type: 'cookie', key: 'plan', value: '^p%72o$' },
+      sent: { cookie: 'plan=p%72o' },
+      matches: false,
+    },
+  ] as const)(
+    'reads a rule its Functions read by their release as the last of them does: $condition',
+    ({ condition, sent, matches }) => {
+      const headers = new Headers(sent);
+
+      expect(conditionsHold({ has: [condition] }, url, headers, 'router')).toBe(matches);
+      expect(conditionsHold({ missing: [condition] }, url, headers, 'router')).toBe(!matches);
+      expect(matcherConditionsHold({ has: [condition] }, url, headers, 'router')).toBe(true);
     },
   );
 

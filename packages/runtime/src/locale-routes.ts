@@ -493,7 +493,7 @@ function landedOnName(
 /**
  * What routing came to by a dynamic route, or by nothing. A route matched with the locale taken off
  * the path (`LOCALE_GROUP`) is the Pages Router's own for that locale, where it is one of its pages;
- * one that names the locale is as it is (`isWrittenOut`); and one of anything else's has no locale,
+ * one that names the locale is as it is (`pageRoute`); and one of anything else's has no locale,
  * nor does the path it is answered at.
  */
 function landedOnRoute(app: Localized, routed: ResolveRoutesResult): ResolveRoutesResult {

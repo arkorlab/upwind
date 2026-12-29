@@ -74,6 +74,11 @@ const PORT: OptionSpec = {
 };
 const JSON_OUTPUT = 'Print the result as JSON on stdout';
 const BUILD_OPTIONS = 'Build options';
+/** The bundler of a build, on the two commands that build: the one option of `next build`'s they take. */
+const WEBPACK: OptionSpec = {
+  long: 'webpack',
+  description: 'Build with webpack, as next build --webpack does',
+};
 const DEPLOYMENT_OPTIONS = 'Deployment options';
 
 function docsOf(command: string): string {
@@ -84,11 +89,11 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
   {
     name: 'dev',
     section: 'Develop',
-    summary: 'Start the development server',
-    description: "Run your app's Next.js development server, with upwind in front of it.",
+    summary: 'Run `next dev` with local storage',
+    description: 'Get the same Next.js server as `next dev`, plus local storage.',
     usage: ['upwind dev [directory] [options]'],
     examples: [
-      ['upwind dev', 'Start on http://localhost:3000'],
+      ['upwind dev', 'Start on http://127.0.0.1:3000'],
       ['upwind dev -p 4000', 'Start on another port'],
     ],
     options: [
@@ -106,18 +111,22 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         advanced: true,
       },
     ],
-    notes: ['upwind answers /__upwind itself, with what it knows of the run.'],
+    notes: [
+      'Next.js serves pages and /_next. Open /__upwind for Upwind status.',
+      'Run `upwind build` then `upwind preview --check` to test on Workers locally.',
+    ],
     docs: docsOf('dev'),
   },
   {
     name: 'build',
     section: 'Develop',
-    summary: 'Build the app',
-    description: 'Build your app with the deployment adapter.',
+    summary: 'Package your Next.js app without deploying',
+    description: 'Run `next build` and package your app in .arkor/. Nothing gets deployed.',
     usage: ['upwind build [directory] [options]'],
     examples: [
       ['upwind build', 'Write the deployment bundle to .arkor/'],
       ['upwind build --target node', 'Build a Node.js server instead'],
+      ['upwind build --report', 'Build, and show what each part of it took'],
     ],
     options: [
       {
@@ -126,6 +135,9 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         description: 'What to build for: cloudflare or node',
         default: 'cloudflare',
       },
+      WEBPACK,
+      { long: 'report', description: 'Show the time, CPU and memory each part of the build took' },
+      { long: 'json', description: JSON_OUTPUT },
     ],
     notes: ['To deploy a build later, make it with `upwind deploy --build-only`.'],
     docs: docsOf('build'),
@@ -133,16 +145,16 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
   {
     name: 'preview',
     section: 'Develop',
-    summary: 'Serve the build locally, as it runs deployed',
-    description: 'Serve your build on this machine, the way a deployment serves it.',
+    summary: 'Try your last build on local Workers',
+    description: 'Run your last build on the Workers runtime without deploying.',
     usage: ['upwind preview [directory] [options]'],
     examples: [
       ['upwind preview', 'Serve the last build on http://localhost:3000'],
-      ['upwind preview --check', 'Request every route and file once, then exit'],
+      ['upwind preview --check', 'Check the build and configured paths, then exit'],
     ],
     options: [
       PORT,
-      { long: 'check', description: 'Request every route and file once, then exit' },
+      { long: 'check', description: 'Check the build and configured paths, then exit' },
       ENV_FILE,
       {
         long: 'crons',
@@ -152,17 +164,14 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
       { long: 'json', description: 'Print the --check result as JSON on stdout', advanced: true },
     ],
     advancedExamples: [['upwind preview --check --json', 'Print the check as JSON']],
-    notes: [
-      'It builds nothing: run `upwind build` first. With --check, it listens on any free port.',
-    ],
+    notes: ['Run `upwind build` first. Rebuild to pick up edits.'],
     docs: docsOf('preview'),
   },
   {
     name: 'inspect',
     section: 'Develop',
     summary: 'Show how the build serves one path',
-    description:
-      "Show how your build serves one path: its status, caching and the edge's decision.",
+    description: 'Check the response and cache behavior for one path on your local build.',
     usage: ['upwind inspect <path> [directory] [options]'],
     examples: [
       ['upwind inspect /', 'Inspect the home page'],
@@ -178,7 +187,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     name: 'start',
     section: 'Develop',
     summary: 'Serve a Node.js build',
-    description: 'Serve a build made with `upwind build --target node`, with Node.js.',
+    description: 'Start the Node.js server you made with `upwind build --target node`.',
     usage: ['upwind start [directory] [options]'],
     examples: [['upwind start', 'Serve the Node.js build on port 3000']],
     options: [
@@ -225,14 +234,14 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     name: 'deploy',
     section: 'Deploy',
     summary: 'Build and deploy to your Cloudflare account',
-    description: 'Build your app and deploy it to your Cloudflare account.',
+    description: 'Build and publish your app to Cloudflare. This updates your live site.',
     usage: ['upwind deploy [directory] [options]'],
     examples: [
       ['upwind deploy', 'Build and deploy this app'],
-      ['upwind deploy --dry-run', 'Show what would change, and change nothing'],
+      ['upwind deploy --dry-run', 'See the plan without changing anything on Cloudflare'],
     ],
     options: [
-      { long: 'dry-run', description: 'Show the plan, and change nothing' },
+      { long: 'dry-run', description: 'Check the plan without changing your Cloudflare account' },
       ENV_FILE,
       { long: 'message', value: 'text', description: 'Describe this deployment' },
       {
@@ -247,6 +256,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
         group: BUILD_OPTIONS,
         advanced: true,
       },
+      { ...WEBPACK, group: BUILD_OPTIONS, advanced: true },
       {
         long: 'keep',
         value: 'n',
@@ -315,40 +325,40 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
   {
     name: 'destroy',
     section: 'Deploy',
-    summary: 'Delete everything a deploy made',
-    description: 'Delete everything `upwind deploy` made for this project on your account.',
+    summary: 'Remove the live site and its deployments',
+    description: "Delete this site and all its deployments. We keep your app's storage by default.",
     usage: ['upwind destroy [directory] --yes [options]'],
     examples: [
-      ['upwind destroy --yes', 'Delete all but deploy.storage'],
-      ['upwind destroy --yes --include-storage', 'Delete deploy.storage too, with data'],
+      ['upwind destroy --yes', "Delete the site and keep your app's storage"],
+      ['upwind destroy --yes --include-storage', 'Also delete managed storage and its data'],
     ],
     options: [
-      { long: 'yes', description: 'Confirm the deletion; nothing is deleted without it' },
+      { long: 'yes', description: 'Confirm deletion. Required to delete anything.' },
       { long: 'include-storage', description: 'Also delete deploy.storage, with its data' },
     ],
     environment: [TOKEN, ACCOUNT],
-    notes: ['What deploy.bindings refers to is never deleted.'],
+    notes: ['Upwind never deletes resources you link with deploy.bindings.'],
     docs: docsOf('destroy'),
   },
   {
     name: 'try',
     section: 'Project',
     summary: 'Try upwind on a copy of your app',
-    description: 'Try upwind on a copy of your app: set up, install, build and check, then report.',
+    description: 'Build and check a copy of your latest commit. Your app stays in place.',
     usage: ['upwind try [directory] [options]'],
     examples: [
       ['npx upwind@latest try', 'Try this app, and leave it as it is'],
-      ['upwind try --path /blog/hello', 'Ask a page of its own, too'],
+      ['upwind try --path /blog/hello', 'Also check /blog/hello'],
     ],
     options: [
-      { long: 'path', value: 'path', description: 'Ask this page too', repeatable: true },
+      { long: 'path', value: 'path', description: 'Also check this path', repeatable: true },
       { ...ENV_FILE, description: 'Give the copy the variables in a file' },
       { long: 'keep', description: 'Keep the copy, and say where it is' },
       { long: 'json', description: JSON_OUTPUT },
     ],
     notes: [
       'It copies the current commit, deploys nothing, and needs no account.',
-      'A page given with --path has to be there: a 404 makes the app one that fails.',
+      'A 404 on a path you add with --path fails the check.',
     ],
     docs: docsOf('try'),
   },
@@ -357,10 +367,10 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     section: 'Project',
     aliases: ['init'],
     summary: 'Set up an existing Next.js app',
-    description: 'Set up an existing Next.js app for upwind, showing each change before making it.',
+    description: 'See what Upwind would change in your app. Use --dry-run to just look.',
     usage: ['upwind migrate [directory] [options]'],
     examples: [
-      ['npx upwind@latest migrate', 'Check this app; change it once you agree'],
+      ['npx upwind@latest migrate', 'Review the changes, then choose whether to apply them'],
       ['upwind migrate --dry-run', 'Show the changes, and write nothing'],
     ],
     options: [
@@ -374,7 +384,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
   {
     name: 'telemetry',
     section: 'Project',
-    summary: 'Show or change anonymous usage data',
+    summary: 'Manage anonymous usage reporting on this machine',
     description: 'Show or change whether upwind sends anonymous usage data from this machine.',
     usage: ['upwind telemetry [status | enable | disable]'],
     examples: [
@@ -383,7 +393,7 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     ],
     subcommands: [
       ['status', 'Show whether it is on, and why (the default)'],
-      ['enable', 'Turn it on on this machine'],
+      ['enable', 'Share anonymous usage data from this machine'],
       ['disable', 'Turn it off on this machine'],
     ],
     options: [],

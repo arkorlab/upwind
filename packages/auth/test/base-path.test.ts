@@ -75,10 +75,14 @@ describe('auth below the `basePath` of `next.config`', () => {
   });
 
   it('answers a route of the project’s own, at the whole path it configured', async () => {
-    const { POST: post } = toNextJsHandler(defineAuth(config({ basePath: '/docs/api/auth' })));
+    const basePath = '/docs/api/auth';
+    const auth = defineAuth(config({ basePath }));
+    const { POST: post } = toNextJsHandler(auth);
+    const { POST: checked } = toNextHandler({ auth }, { basePath });
+    const callbacks = [post, checked].map(async (answer) => callbackOf(answer, '/api/auth'));
 
-    await expect(callbackOf(post, '/api/auth')).resolves.toBe(
-      `${ORIGIN}/docs/api/auth/callback/github`,
+    await expect(Promise.all(callbacks)).resolves.toStrictEqual(
+      Array(2).fill(`${ORIGIN}/docs/api/auth/callback/github`),
     );
   });
 

@@ -3,8 +3,8 @@ import { CONNECTING_IP_HEADER } from '@stayingupwind/core/request';
 
 /**
  * How the stack's deploy agent (`./agent.ts`) is spoken to over its socket: a stored value by its
- * key after the store's route, a write's metadata in a header, and the two calls a deploy makes on
- * the cache authority.
+ * key after the store's route, a write's metadata in a header, the two calls a deploy makes on the
+ * cache authority, and the one it makes on the Workflow SDK's World.
  */
 export const AGENT_ROUTES = {
   /** `EDGE_STATE`: a value read, or written with its metadata. */
@@ -13,6 +13,8 @@ export const AGENT_ROUTES = {
   blob: '/blob/',
   seedScope: '/cache/seed-scope',
   seedEntries: '/cache/seed-entries',
+  /** A deployment the World is to let runs start on, and to know as the live one. */
+  workflows: '/workflows',
 } as const;
 
 /**

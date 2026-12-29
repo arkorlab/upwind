@@ -92,6 +92,8 @@
     "redis-5": "npm:redis@5.12.5",
     "rsvp": "catalog:",
     "sequelize-pool": "catalog:",
+    "ssh2": "catalog:",
+    "ssh2-1": "npm:ssh2@1.17.0",
     "tarn": "catalog:",
     "typescript": "catalog:",
     "undici": "catalog:",

@@ -191,6 +191,13 @@ export function nativeLoadsPlugin(
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
+  /** Whether there is a binary to look for the loads of: without one, no file is analysed. */
+  readonly analyses: boolean;
+  /**
+   * The files that were. What each became is a matter of the traces and of what is on disk beside it,
+   * and not of its text alone.
+   */
+  readonly analysed: ReadonlySet<string>;
   /** The loads that `code` kept: a chunk's, or a file's compiled apart from one, by its own syntax. */
   sites(code: string, syntax?: () => Program): Promise<readonly NativeSite[]>;
   /** The same for a Node.js target, which is refused where one of them cannot be told. */
@@ -201,6 +208,7 @@ export function nativeLoadsPlugin(
   );
   const loads = new Map<string, Pick<NativeSite, 'importer' | 'load'>>();
   const children = new Map<string, NativeChild>();
+  const analysed = new Set<string>();
   /**
    * Marks the loads of a module, each by the module and its place among the module's own. Numbered
    * together, they would go by which module was read first, which is another one each time, and a
@@ -282,6 +290,7 @@ export function nativeLoadsPlugin(
         // module without it is not parsed. What the analysis reads of TypeScript and JSX is not
         // their text, so they always are.
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
+        analysed.add(importer);
         if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
           throw new AuditError('native analysis source exceeds its limit');
         const target = options.nodeTarget === true ? 'node' : 'worker';
@@ -323,6 +332,8 @@ export function nativeLoadsPlugin(
         return { code: applyEdits(analysis.code, edits), moduleType: 'js' };
       },
     },
+    analyses: candidates,
+    analysed,
     // Markers are written by the transform above, which runs only when some trace offers a
     // binary. Where none does, a marker in the code is one the application spelled itself, and
     // the code says so in as many letters: Rolldown writes an identifier out decoded, however

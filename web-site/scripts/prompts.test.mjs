@@ -57,6 +57,24 @@ function inOrder(text, ...steps) {
   }
 }
 
+for (const relative of ['get-started/quick-start.md', 'ja/get-started/quick-start.md']) {
+  test(`${relative}: verify the new app in development and then test its Workers build locally`, async () => {
+    const { found } = await prompts(relative);
+    const [{ prompt }] = found;
+    // Port 3000 can be serving a different app, even another Upwind project.
+    assert.doesNotMatch(prompt, /:3000\b|upwind(?:@latest)? deploy\b/u);
+    inOrder(
+      prompt,
+      '`dev`',
+      '`/__upwind/health`',
+      '`projectDir`',
+      '`build`',
+      '`.arkor/bundle.json`',
+      '`upwind preview --check`',
+    );
+  });
+}
+
 for (const relative of ['get-started/client-projects.md', 'ja/get-started/client-projects.md']) {
   test(`${relative}: the read-only prompt names its one page once, as the exception it is`, async () => {
     const { found, markdownUrl, markdown, locale } = await prompts(relative);

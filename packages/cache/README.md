@@ -38,6 +38,14 @@ disk, and past that lets go of the entries longest without a new render. `./nati
 bundled beside the native server by the adapter. This path uses no Cloudflare runtime or service.
 Its suites run in the `native-cache` Vitest project.
 
+## Reading a newer record on Workers
+
+While KV catches up with a commit, a Function can find a newer delivery record in the data center's
+Cache API. The client keeps copies of up to 4 MiB for up to 120 seconds. It gives each read 100 ms
+in total to look up the copy, wait for room in the isolate and read the body. When that time runs
+out, `readNewerRecord` can return `undefined` even if the copy is present. The runtime continues
+without that copy. A miss alone does not tell you whether the commit succeeded.
+
 ## Entry points
 
 | Subpath                                                    | What it holds                                                                                                                        |

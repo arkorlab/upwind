@@ -71,9 +71,15 @@ export interface Application {
 const APP = ['/', '/dash', '/lid/[id]', '/blog/[slug]', '/[locale]/inner', '/api/x', '/api/y/[id]'];
 /** The one the build has prerendered. */
 const PRERENDERED = { pathname: '/blog/one', route: '/blog/[slug]', params: { slug: 'one' } };
-/** The routes of the Pages Router. */
+/** The routes of the Pages Router the build has code for. */
 const PAGES = ['/about', '/pr/[id]', '/api/hello', '/api/items/[id]'];
+/**
+ * And those it has none for: pages with neither `getStaticProps` nor `getServerSideProps`, which it
+ * writes out as a file for each locale, and by no name without one.
+ */
+const WRITTEN_OUT = ['/plain', '/written/[id]'];
 const FILES = ['/hello.txt', '/static-docs/a.txt'];
+const HTML = 'text/html; charset=utf-8';
 
 /** Where a request went, as either router says it. */
 export type Found =
@@ -171,7 +177,8 @@ function builtRule(next: Next, rule: Rule, converted: Converted | undefined): Ro
 
 /** The dynamic routes as the adapter is handed them, both routers' in one order. */
 function builtDynamicRoutes(next: Next, { basePath = '', app = [] }: Application): Route[] {
-  const dynamic = [...APP, ...app, ...PAGES].filter((route) => isDynamic(route));
+  const routes = [...APP, ...app, ...PAGES, ...WRITTEN_OUT];
+  const dynamic = routes.filter((route) => isDynamic(route));
   const suffix = String.raw`(\.rsc|\.segments/.+\.segment\.rsc|)(?:/)?$`;
   return next.sortPages(dynamic).map((route) => {
     const { namedRegex, routeKeys } = next.getNamedRouteRegex(route, { prefixRouteKeys: true });
@@ -250,12 +257,10 @@ async function storeOf(application: Application, next: Next, distDir: string): P
     prerenders: [
       { pathname: named(PRERENDERED.pathname), route: named(PRERENDERED.route), kind: 'app-page' },
     ],
-    staticFiles: FILES.map((file) => {
-      return {
-        pathname: named(file),
-        blob: { contentType: 'text/plain' },
-      };
-    }),
+    staticFiles: [
+      ...FILES.map((file) => fileAt(named(file), 'text/plain')),
+      ...inEachLocale(i18n, WRITTEN_OUT).map((page) => fileAt(named(page), HTML)),
+    ],
   };
   return {
     manifest,
@@ -267,11 +272,19 @@ async function storeOf(application: Application, next: Next, distDir: string): P
   } as unknown as Store;
 }
 
-/** A page of the Pages Router by each name the build gives it: its own, and each locale's. */
-function localizedPages({ locales }: I18n): string[] {
-  return PAGES.flatMap((route) =>
-    isApi(route) ? [] : [route, ...locales.map((locale) => `/${locale}${route}`)],
-  );
+function fileAt(pathname: string, contentType: string) {
+  return { pathname, blob: { contentType } };
+}
+
+/** The names of pages behind each locale. */
+function inEachLocale({ locales }: I18n, pages: readonly string[]): string[] {
+  return pages.flatMap((page) => locales.map((locale) => `/${locale}${page}`));
+}
+
+/** The pages of the Pages Router with code by each name the build gives them: their own, and each locale's. */
+function localizedPages(i18n: I18n): string[] {
+  const pages = PAGES.filter((route) => !isApi(route));
+  return [...pages, ...inEachLocale(i18n, pages)];
 }
 
 /** Values of a query, or parameters: of a key given more than one, all of them. */
@@ -428,13 +441,15 @@ function foundAs(
   const { name, asks, headers } = routed;
   const { config, entrypoints } = store.manifest;
   const bare = (pathname: string): string => pathname.slice(config.basePath.length) || '/';
-  if (store.staticFiles.has(name)) {
+  const file = store.staticFiles.get(name);
+  if (file !== undefined && file.blob.contentType !== HTML) {
     return { file: bare(name) };
   }
   const query = Object.entries(asks).filter((entry) => !isParameter(entry));
   const parameters = Object.entries(asks).filter((entry) => isParameter(entry));
   const page = bare(store.prerendersByPathname.get(name)?.route ?? name);
-  const isPage = entrypoints.find(({ pathname }) => pathname === name)?.kind === 'pages';
+  const isPage =
+    file !== undefined || entrypoints.find(({ pathname }) => pathname === name)?.kind === 'pages';
   const named = isPage && application.i18n.locales.find((one) => page.startsWith(`/${one}/`));
   return {
     page: typeof named === 'string' ? page.slice(`/${named}`.length) : page,
@@ -474,12 +489,19 @@ async function writtenBuild(application: Application, next: Next): Promise<strin
     const page = `${route === '/' ? '' : route}/${isApi(route) ? 'route' : 'page'}`;
     return [page, route] as const;
   });
-  const pages = [...PAGES.filter((route) => isApi(route)), ...localizedPages(i18n)];
+  const pages = [
+    ...[...PAGES.filter((route) => isApi(route)), ...localizedPages(i18n)].map(
+      (page) => [page, `pages${page}.js`] as const,
+    ),
+    ...inEachLocale(i18n, WRITTEN_OUT).map((page) => [page, `pages${page}.html`] as const),
+  ];
   writeFileSync(path.join(dir, 'BUILD_ID'), BUILD_ID);
   write('routes-manifest.json', {
     ...(await rulesOf(application, next)),
     dataRoutes: [],
-    dynamicRoutes: PAGES.filter((route) => isDynamic(route)).map((page) => ({ page })),
+    dynamicRoutes: [...PAGES, ...WRITTEN_OUT]
+      .filter((route) => isDynamic(route))
+      .map((page) => ({ page })),
   });
   write('app-path-routes-manifest.json', Object.fromEntries(appPages));
   write('server/preview-props.json', {});
@@ -488,10 +510,7 @@ async function writtenBuild(application: Application, next: Next): Promise<strin
     'server/app-paths-manifest.json',
     Object.fromEntries(appPages.map(([page]) => [page, `app${page}.js`])),
   );
-  write(
-    'server/pages-manifest.json',
-    Object.fromEntries(pages.map((page) => [page, `pages${page}.js`])),
-  );
+  write('server/pages-manifest.json', Object.fromEntries(pages));
   write('static/build/_buildManifest.js', {});
   for (const file of FILES) {
     write(`public${file}`, {});

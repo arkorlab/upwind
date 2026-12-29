@@ -7,6 +7,7 @@ import {
   type SourceMapRef,
   type StaticFile,
   staticFileLocalesOf,
+  travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import type { AdapterOutput } from 'next';
@@ -35,6 +36,27 @@ import { staticFileContentType } from './static-content-type.ts';
  * Its own module because the two belong together: which outputs are served is decided here, and
  * which are taken out of serving because they describe another file is the same decision.
  */
+
+/**
+ * Every file lives at the edge. Split out what the Function also carries in one pass, preserving
+ * the order and multiplicity of both groups for rewrite matching and the runtime manifest.
+ */
+export function partitionStaticFiles(
+  files: readonly StaticFile[],
+  basePath: string,
+  exported: boolean,
+): {
+  shippedStatic: StaticFile[];
+  edgeOnly: StaticFile[];
+} {
+  const shippedStatic: StaticFile[] = [];
+  const edgeOnly: StaticFile[] = [];
+  for (const file of files) {
+    if (travelsWithFunction(file, basePath, exported)) shippedStatic.push(file);
+    else edgeOnly.push(file);
+  }
+  return { shippedStatic, edgeOnly };
+}
 
 /**
  * `_next/static` from the build output, plus the files under `public/` that Next.js's own server

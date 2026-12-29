@@ -17,6 +17,7 @@ import type { ServiceBinding, TextBinding } from '@stayingupwind/deploy/bindings
 
 import { jsonImportsOf } from './json-imports.ts';
 import type { LocalModule, LocalWorker, ModuleType } from './miniflare.ts';
+import { WORLD_OBJECTS } from './workflow-world.ts';
 import { cloudflareWorkflowWorkers } from './workflows.ts';
 
 /**
@@ -35,6 +36,7 @@ const MODULE_TYPES: Readonly<Record<Exclude<FunctionModuleType, 'json'>, ModuleT
 /** Each Function runs as its name in the bundle under this prefix: `upwind-app`, `upwind-app-2`. */
 const SCRIPT_PREFIX = 'upwind-';
 const MIDDLEWARE = 'middleware';
+const WORKFLOW = 'workflow';
 
 /** What every Function of the deployment is bound to, as whatever deploys it binds each. */
 export interface FunctionBindings {
@@ -43,6 +45,8 @@ export interface FunctionBindings {
   readonly services: readonly ServiceBinding[];
   /** The application's own stores, each binding by the id of the store the stack keeps for it. */
   readonly stores?: FunctionStores | undefined;
+  /** The objects of the Workflow SDK's World, for a build that uses it. */
+  readonly durableObjects?: LocalWorker['durableObjects'];
   /** Customer variables available to native Workflow classes; platform bindings stay out. */
   readonly workflowText?: readonly TextBinding[] | undefined;
 }
@@ -59,6 +63,8 @@ export interface DeploymentFunctions {
   readonly workers: readonly LocalWorker[];
   /** Native execution and SDK bridges; none participates in the application's routing. */
   readonly backgroundWorkers?: readonly LocalWorker[];
+  /** The one of those the Workflow SDK's messages are delivered to, for a build that uses it. */
+  readonly workflow?: string;
 }
 
 /**
@@ -178,6 +184,7 @@ function functionWorker(
         return [binding.name, target];
       }),
     ),
+    ...(bindings.durableObjects !== undefined && { durableObjects: bindings.durableObjects }),
     ...bindings.stores,
   };
 }
@@ -195,27 +202,16 @@ function withGoProxy(bindings: FunctionBindings, service: string): FunctionBindi
   };
 }
 
+type FunctionsBundle = Pick<
+  DeploymentBundle,
+  'deploymentId' | 'durableObjects' | 'cloudflareWorkflows' | 'functions' | 'middleware'
+>;
+
 /**
- * The deployment's Functions as Workers of the stack, from the build's own blobs: every app
- * Function, the first (`app`) first, and the middleware's where the build has one — each given the
- * same bindings, as a deployed one is. A build with a workflow Function is refused: a stack runs no
- * workflow World for it, and would serve it as though its workflows ran. So is one with Durable
- * Objects of its own, which a stack runs none of: its Functions would be served without the
- * namespaces a deploy binds them to.
+ * Refuses a build with something a stack does not run. Durable Objects of its own are: its Functions
+ * would be served without the namespaces a deploy binds them to.
  */
-export function deploymentFunctions(
-  bundleDir: string,
-  bundle: Pick<
-    DeploymentBundle,
-    'deploymentId' | 'durableObjects' | 'cloudflareWorkflows' | 'functions' | 'middleware'
-  >,
-  bindings: FunctionBindings,
-): DeploymentFunctions {
-  if (bundle.functions.workflow !== undefined) {
-    throw new Error(
-      `${bundle.deploymentId} runs workflows, and a local stack runs no workflow World for it`,
-    );
-  }
+function refuseUnrun(bundle: FunctionsBundle): void {
   const objects = new Set((bundle.durableObjects ?? []).map((object) => object.name));
   const built = bundle.functions.durableObjects;
   if (built !== undefined) {
@@ -231,6 +227,22 @@ export function deploymentFunctions(
   if (bundle.functions.python !== undefined) {
     throw new Error('The Python Functions run in a container, which this local stack does not run');
   }
+}
+
+/**
+ * The deployment's Functions as Workers of the stack, from the build's own blobs: every app
+ * Function, the first (`app`) first, and the middleware's where the build has one — each given the
+ * same bindings, as a deployed one is. The workflow Function, of a build that uses the Workflow SDK, is
+ * among the background Workers: no visitor's request is for it.
+ */
+export function deploymentFunctions(
+  bundleDir: string,
+  bundle: FunctionsBundle,
+  given: FunctionBindings,
+): DeploymentFunctions {
+  refuseUnrun(bundle);
+  const { workflow } = bundle.functions;
+  const bindings = workflow === undefined ? given : { ...given, durableObjects: WORLD_OBJECTS };
   const blobs = path.join(bundleDir, 'blobs');
   const workflows = cloudflareWorkflowWorkers(blobs, bundle, bindings, functionWorker);
   const appBindings = workflows?.bindings ?? bindings;
@@ -262,6 +274,10 @@ export function deploymentFunctions(
   if (bundle.functions.goProxy !== undefined) {
     backgroundWorkers.push(functionWorker(blobs, guestName, bundle.functions.goProxy, appBindings));
   }
+  const workflowName = `${SCRIPT_PREFIX}${WORKFLOW}`;
+  if (workflow !== undefined) {
+    backgroundWorkers.push(functionWorker(blobs, workflowName, workflow, appBindings));
+  }
   return {
     app: {
       deploymentId: bundle.deploymentId,
@@ -273,5 +289,6 @@ export function deploymentFunctions(
     },
     workers,
     ...(backgroundWorkers.length > 0 && { backgroundWorkers }),
+    ...(workflow !== undefined && { workflow: workflowName }),
   };
 }

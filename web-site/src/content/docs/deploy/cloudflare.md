@@ -4,7 +4,7 @@ description: Put your app on a Cloudflare account of your own with `upwind deplo
 sidebar: Cloudflare
 ---
 
-`upwind deploy` puts your app on a Cloudflare account you own. **It uploads the new version beside the live one, asks it for the pages you name, and switches the traffic only once they answer**, so a build that fails them never takes over from the one that works. `upwind rollback` goes back.
+`upwind deploy` publishes your app to your Cloudflare account. **The first deployment goes live as soon as Cloudflare receives the edge Worker.** Upwind checks it afterward. On later deployments, Upwind checks the new version before switching traffic. If an update fails its checks, the current version keeps serving visitors. You can undo a successful update with `upwind rollback`.
 
 ```sh
 npx wrangler login             # or `cf auth login`, or an API token in CLOUDFLARE_API_TOKEN
@@ -141,7 +141,7 @@ upwind: the deploy stopped before building: nothing was built, nothing on the ac
   to see the plan without an account: upwind deploy --dry-run
 ```
 
-**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers. An app too large for one Worker is split across several, and the plan then lists each with its size :badge[Next release]{tone="next"}. See [Large apps](/docs/develop/large-apps). After the first deploy, the plan's `live:` line names the deployment this one would replace: `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)`. :badge[Next release]{tone="next"} (0.9.0 prints the version alone.) Without a token or a login, a dry run marks the counts that depend on the account as estimates.
+**The plan** separates this deployment's Functions, the five Workers that every deployment shares, what this deploy creates, the earlier deployments kept for rollback, and the most Workers the project holds at a switch. A first deploy of an app with one Function creates 6 Workers. :badge[Next release]{tone="next"} One that uses the [Workflow SDK](/docs/storage/workflow-sdk) has a workflow Function too, and two more Workers that every deployment shares: 9 in all. An app too large for one Worker is split across several, and the plan then lists each with its size :badge[Next release]{tone="next"}. See [Large apps](/docs/develop/large-apps). After the first deploy, the plan's `live:` line names the deployment this one would replace: `live: dpl_4fJq8ZrT2mKx9WbN3cYhV (version 6f1c… at 100%)`. :badge[Next release]{tone="next"} (0.9.0 prints the version alone.) Without a token or a login, a dry run marks the counts that depend on the account as estimates.
 
 `--prebuilt` deploys only a build that `upwind deploy --build-only` or `--dry-run` made, with the note that names it. A build from `upwind build` is not one.
 
@@ -319,9 +319,11 @@ A deploy runs no database migrations: a `d1` store starts empty, and the next de
 
 The edge also gets **Cron Triggers** for the project's cron jobs. See [Cron jobs](#cron-jobs).
 
+:badge[Next release]{tone="next"} An app that uses the Workflow SDK has three Workers more: `shop-workflow`, which keeps its runs in Durable Objects, `shop-workflow-dispatch`, and `shop-<label>-wf` for each deployment. See [Workflow SDK](/docs/storage/workflow-sdk#what-a-deploy-makes).
+
 ### How many Workers a project holds
 
-At most `functions × (keep + 2) + 5` Workers: each kept deployment's Functions, the live one's, the new one's while it is checked, and the five above. An app with one Function and the default `keep` of 5 holds up to 12. The plan prints this number, and a deploy is refused before anything changes when it would take the account past 500:
+At most `functions × (keep + 2) + 5` Workers: each kept deployment's Functions, the live one's, the new one's while it is checked, and the five above. An app with one Function and the default `keep` of 5 holds up to 12. :badge[Next release]{tone="next"} With the [Workflow SDK](/docs/storage/workflow-sdk), the workflow Function counts among the Functions and seven Workers are shared, so the same app holds up to 21, and one more for each older deployment whose runs have not ended. The plan prints this number, and a deploy is refused before anything changes when it would take the account past 500:
 
 - at its peak, before older deployments are cleaned up — delete Workers the account no longer needs;
 - or once cleaned up — lower `deploy.keep` (or `--keep`), or delete Workers the account no longer needs.
@@ -335,6 +337,7 @@ At most `functions × (keep + 2) + 5` Workers: each kept deployment's Functions,
 | `--dry-run`         | off                          | Build, check the build and read the account; print the plan; change nothing. Takes no lock. Without a token or a usable login, the account is not read.                                   |
 | `--build-only`      | off                          | Build for a deploy and stop. Prints `built <deployment> for a deploy; the account was not read, and nothing on it was checked`. Needs no credentials, and does not read `deploy.secrets`. |
 | `--prebuilt`        | off                          | Deploy what `--build-only` or `--dry-run` built, without building. Refused unless `.arkor/upwind-deploy.json` names the bundle in `.arkor/`. Cannot be combined with `--build-only`.      |
+| `--webpack`         | off                          | :badge[Next release]{tone="next"} Build with webpack: the build runs `next build --webpack`. Cannot be combined with `--prebuilt`. See [Webpack](/docs/get-started/existing-app#webpack). |
 | `--env-file <file>` | none                         | Give every variable in the file to every Function as a secret. May repeat; a later file wins. See [Secrets](#secrets).                                                                    |
 | `--keep <n>`        | `deploy.keep`, else `5`      | How many deployments before the live one to keep for this run. A whole number from 0 to 50.                                                                                               |
 | `--message <text>`  | `upwind deploy <deployment>` | What the edge's new version is noted as, and what `upwind deployments` shows. At most 200 characters.                                                                                     |
@@ -379,7 +382,7 @@ Your code reads them from `process.env`, as in development. The plan prints thei
 | No `__proto__` line in an env file                                                                                                                                                                                                    | ``<file> declares `__proto__`, which no Worker binding can be called``                                             |
 | At most 128 variables per Function, counting 4 the deployment binds, your secrets, and 1 more when `deploy.storage` names anything :badge[Next release]{tone="next"} or `deploy.bindings` names a store, a Worker or a Durable Object | `each Function would hold N variables and secrets, over the 128 a Worker may on Workers Paid`                      |
 
-The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, `NEXT_DEPLOYMENT_ID`, and the binding names in `deploy.storage`.
+The names a deployment binds for itself are `ARKOR_CACHE`, `ARKOR_CACHE_READ`, `ARKOR_CACHE_GATEWAY_URL`, `ARKOR_CACHE_READ_GATEWAY_URL`, `ARKOR_CACHE_TOKEN`, `ARKOR_RUNTIME`, `ARKOR_PREFETCH`, `ARKOR_RESOURCE_CHANGES`, `ARKOR_RESOURCES`, `NEXT_PRIVATE_RESPONSE_CACHE_TTL`, `NEXT_DEPLOYMENT_ID`, and the binding names in `deploy.storage`. :badge[Next release]{tone="next"} Only builds with a workflow Function also reserve `UPWIND_WORKFLOW_RUN`, `UPWIND_WORKFLOW_HOOK_TOKEN` and `UPWIND_WORKFLOW_PROJECT`.
 
 **A new secret value reaches your Functions only with a new deployment.** Secrets are uploaded with each deployment's Functions. Run `upwind deploy` again — it builds a new deployment. Deploying the live build again with `--prebuilt` changes nothing; a rolled-back deployment keeps the values it was deployed with.
 
@@ -497,18 +500,18 @@ export default {
 };
 ```
 
-| `type`                                 | Fields                                                                      | Bound as (Workers upload API)                                                  |
-| -------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `kv` :badge[Next release]{tone="next"} | `id`: the namespace's 32-hex id                                             | `kv_namespace`                                                                 |
-| `r2` :badge[Next release]{tone="next"} | `bucket`: its name; `jurisdiction`?, such as `eu`, for a bucket made in one | `r2_bucket`                                                                    |
-| `d1` :badge[Next release]{tone="next"} | `id`: the database's id, a UUID                                             | `d1`                                                                           |
-| `hyperdrive`                           | `id`: the configuration's 32-hex id                                         | `hyperdrive`                                                                   |
-| `service`                              | `service`: a Worker; `entrypoint`?                                          | `service`                                                                      |
-| `durable-object`                       | `className`, `scriptName`                                                   | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
-| `secrets-store-secret`                 | `storeId`, `secretName`                                                     | `secrets_store_secret`                                                         |
-| `images`                               | none                                                                        | `images`, for your own code; `deploy.images` still binds Images to the edge    |
+| `type`                 | Fields                                                                      | Bound as (Workers upload API)                                                  |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `kv`                   | `id`: the namespace's 32-hex id                                             | `kv_namespace`                                                                 |
+| `r2`                   | `bucket`: its name; `jurisdiction`?, such as `eu`, for a bucket made in one | `r2_bucket`                                                                    |
+| `d1`                   | `id`: the database's id, a UUID                                             | `d1`                                                                           |
+| `hyperdrive`           | `id`: the configuration's 32-hex id                                         | `hyperdrive`                                                                   |
+| `service`              | `service`: a Worker; `entrypoint`?                                          | `service`                                                                      |
+| `durable-object`       | `className`, `scriptName`                                                   | `durable_object_namespace` with `script_name`, a namespace another Worker owns |
+| `secrets-store-secret` | `storeId`, `secretName`                                                     | `secrets_store_secret`                                                         |
+| `images`               | none                                                                        | `images`, for your own code; `deploy.images` still binds Images to the edge    |
 
-### Stores you already have :badge[Next release]{tone="next"}
+### Stores you already have
 
 **Your app keeps the data it has.** Name a KV namespace or a D1 database by its id, and an R2 bucket by its name:
 
@@ -700,7 +703,7 @@ The project lock uses one R2 bucket while a command holds it, and two more manag
 These stop a deploy before the account is changed, each with its own message:
 
 - **Durable Objects of your own:** `the build has Durable Objects of its own (…), which a self-hosted deployment does not bind yet`. Deploy the classes in a Worker of their own, and bind its namespace with `deploy.bindings` (`type: 'durable-object'`, with `scriptName`). `upwind deploy --dry-run` proposes how to divide them: the Worker each class would live in, and the SQLite setup it would need.
-- **Workflows** with the Workflow SDK: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`.
+- **Workflows** with the Workflow SDK, in 0.9.0: `the build runs workflows, and a self-hosted deployment runs no workflow World yet`. :badge[Next release]{tone="next"} A deploy runs them: see [Workflow SDK](/docs/storage/workflow-sdk).
 - **Cloudflare Workflows:** `the build has Cloudflare Workflows, which require a host that provisions a scoped Workflow execution service`.
 - **Route gates:** ``the build declares route gates, which `upwind deploy` does not bind yet; deploy it with a host that binds those gates``.
 - **Functions that need a Container** (native dependencies): `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.` :badge[Next release]{tone="next"} The build stops first, and names [what to use in place of the addon](/docs/develop/npm-packages#native-addons).
@@ -723,6 +726,7 @@ What a deploy can find without a build is listed under `upwind: the deploy stopp
 | ``--prebuilt deploys what `upwind deploy --build-only` built, and nothing it built is here; build with it first — `upwind build` leaves a build for `upwind preview`, which a deploy does not take`` | Run `upwind deploy --build-only` first, or deploy without `--prebuilt`.                                                                                                                                                                                          |
 | `` the bundle in <dir> is <deployment>, and the deploy build note names …; build it again with `upwind deploy --build-only` ``                                                                       | `.arkor/` was rebuilt by something else after `--build-only`. Build it again.                                                                                                                                                                                    |
 | `the <name> Function was built without the runtime cache's host, so it would answer every cache read a miss…`                                                                                        | Deploy a build made by `upwind deploy` or `upwind deploy --build-only`, not `upwind build` or `next build`.                                                                                                                                                      |
+| :badge[Next release]{tone="next"} `the build uses the Workflow SDK, and was built without the World a deployment runs it on, so no workflow would start; …`                                          | Deploy a build made by `upwind deploy` or `upwind deploy --build-only`, not `next build`. See [Workflow SDK](/docs/storage/workflow-sdk).                                                                                                                        |
 | `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                                                                                                      | Set `X` in the environment or an env file, or remove it from `deploy.secrets`.                                                                                                                                                                                   |
 | `deploy.workersDev is false and deploy.hostnames names nothing, so nothing would reach the edge`                                                                                                     | Add a hostname, or turn `workersDev` back on.                                                                                                                                                                                                                    |
 | `deploy.storage names X, which the host binds in every Function itself`                                                                                                                              | Rename the binding.                                                                                                                                                                                                                                              |

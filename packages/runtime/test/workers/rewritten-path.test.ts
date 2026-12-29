@@ -2,7 +2,7 @@ import { type MiddlewareResult, resolveRoutes } from '@next/routing';
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { settleRewrites } from '../../src/rewritten-path.ts';
+import { settleRewrites, withEveryValue } from '../../src/rewritten-path.ts';
 import { routingTables } from '../../src/routing-tables.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../../src/store.ts';
 
@@ -31,6 +31,8 @@ const INTERCEPTION: Route = {
   has: [{ type: 'header', key: 'next-url' }],
 };
 const QUERY_ONLY: Route = { sourceRegex: '^/search$', destination: '/search?from=rule' };
+const QUERY_AND_PATH: Route = { sourceRegex: '^/lookup$', destination: '/result?from=rule' };
+const REPEATED: Route = { sourceRegex: '^/dupes$', destination: '/result?from=one&from=two' };
 const REDIRECT: Route = {
   sourceRegex: '^/old$',
   destination: '/new',
@@ -94,7 +96,18 @@ function storeOf(): Store {
     routing: {
       beforeMiddleware: [REDIRECT, AHEAD, AHEAD_OF_QUERY, AHEAD_OF_AWAY],
       middlewareMatchers: [{ sourceRegex: '^/foo(?:/.*)?$' }],
-      beforeFiles: [INTERCEPTION, QUERY_ONLY, THERE, BACK, ELSEWHERE, ABROAD, FOUND, PREVIEWED],
+      beforeFiles: [
+        INTERCEPTION,
+        QUERY_ONLY,
+        QUERY_AND_PATH,
+        REPEATED,
+        THERE,
+        BACK,
+        ELSEWHERE,
+        ABROAD,
+        FOUND,
+        PREVIEWED,
+      ],
       afterFiles: [USER, FIRST, SECOND, ASKED, PLAIN, UNDER_BASE],
       dynamicRoutes: [],
       onMatch: [],
@@ -108,6 +121,7 @@ function storeOf(): Store {
         pathname: '/en/(.)foo/p/1',
       },
       { id: '/search', kind: 'app-page' as const, pathname: '/search' },
+      { id: '/result', kind: 'app-page' as const, pathname: '/result' },
       { id: '/user', kind: 'app-page' as const, pathname: '/user' },
       { id: '/en/foo/user', kind: 'app-page' as const, pathname: '/en/foo/user' },
     ],
@@ -182,7 +196,7 @@ async function settledFor(
       return answer;
     },
   });
-  settleRewrites(result, request, { basePath, asked: url, from: url, rewrite });
+  settleRewrites(withEveryValue(result), request, { basePath, asked: url, from: url, rewrite });
   return result.resolvedHeaders ?? new Headers();
 }
 
@@ -295,6 +309,19 @@ describe('the query a rewritten payload was rendered with', () => {
 
   it('is all the page was rendered with: the client’s under the rule’s', async () => {
     await expect(queryFor('/u/bob?tab=posts&name=eve')).resolves.toBe('tab=posts&name=bob');
+  });
+
+  it('is said of a rule with a query of its own, whatever the client’s', async () => {
+    await expect(queryFor('/lookup?from=real')).resolves.toBe('from=rule');
+    await expect(queryFor('/lookup?foo=1')).resolves.toBe('foo=1&from=rule');
+    await expect(queryFor('/search')).resolves.toBe('from=rule');
+    await expect(queryFor('/search?from=rule')).resolves.toBeUndefined();
+  });
+
+  it('holds every value the rule gives a key', async () => {
+    await expect(queryFor('/dupes')).resolves.toBe('from=one&from=two');
+    await expect(queryFor('/dupes?from=mine&page=2')).resolves.toBe('from=one&from=two&page=2');
+    await expect(queryFor('/dupes?from=one&from=two')).resolves.toBeUndefined();
   });
 
   it('is what the last of a run of rewrites came to', async () => {

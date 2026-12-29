@@ -281,6 +281,8 @@ export async function readAccount(
   scope: AccountScope,
   names: ProjectNames,
   by: Deployer,
+  // Whether the deploy it is read for has workflows to run, and so Workers of their names to make.
+  wants: { readonly workflows?: boolean } = {},
 ): Promise<AccountView> {
   const [subdomain, scripts, namespaces, bucket] = await Promise.all([
     accountSubdomain(scope),
@@ -289,21 +291,31 @@ export async function readAccount(
     getBucket(scope, names.artifactsBucket),
   ]);
   const own = new Set([names.agent, names.cache, names.cacheRead, names.edge, names.prefetch]);
-  const projectWorkers = scripts
+  const world = new Set([names.workflow, names.workflowDispatch]);
+  const named = scripts
     .map((script) => script.id)
-    .filter((id) => own.has(id) || deploymentOfScript(names.project, id) !== undefined);
-  const [mark, live, foreign] = await Promise.all([
+    .filter(
+      (id) => own.has(id) || world.has(id) || deploymentOfScript(names.project, id) !== undefined,
+    );
+  const [mark, live, untagged] = await Promise.all([
     bucket === undefined ? undefined : getObject(scope, names.artifactsBucket, OWNER_KEY),
-    projectWorkers.includes(names.edge) ? liveOf(scope, names.edge) : undefined,
+    named.includes(names.edge) ? liveOf(scope, names.edge) : undefined,
     // Without the bucket none of them is taken for the project's, whoever made it.
     bucket === undefined
-      ? []
+      ? undefined
       : foreignWorkers(
           scope,
-          projectWorkers.filter((id) => own.has(id)),
+          named.filter((id) => own.has(id) || world.has(id)),
         ),
   ]);
   const owner = ownerOf(mark);
+  // A project is given a World with its first build that uses workflows, and until then a Worker of
+  // either of its names is the application's own business.
+  const passedOver = new Set(
+    wants.workflows === true ? [] : (untagged ?? named).filter((id) => world.has(id)),
+  );
+  const projectWorkers = named.filter((id) => !passedOver.has(id));
+  const foreign = (untagged ?? []).filter((id) => !passedOver.has(id));
   const edgeState = namespaces.filter((namespace) => namespace.title === names.edgeStateTitle);
   const cacheState = namespaces.filter((namespace) => namespace.title === names.cacheStateTitle);
   const { refusals: ofPackage, takenOver } = deployedByAnother(names, owner, by);

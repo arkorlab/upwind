@@ -77,14 +77,7 @@ export {
   isNodeContainerFunction,
 } from './function-contract.ts';
 
-export {
-  type RouteHas,
-  routeHasSchema,
-  type RouterReferences,
-  routerReferencesSchema,
-  splitFunctionNameSchema,
-} from './carried.ts';
-export { DEPLOYMENT_ID_PREFIX, deploymentIdSchema } from './deployment-id.ts';
+export type { RouteHas, RouterReferences } from './carried.ts';
 
 /**
  * The deployment bundle: what the Next.js adapter writes at the end of `next build`, and the only

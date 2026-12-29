@@ -4,7 +4,7 @@ function commonLengths(
   b: readonly string[],
 ): (i: number, j: number) => number {
   const columns = b.length + 1;
-  const lengths = new Int32Array((a.length + 1) * columns);
+  const lengths = new Uint16Array((a.length + 1) * columns);
   const at = (i: number, j: number): number => lengths[i * columns + j] ?? 0;
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
@@ -20,9 +20,14 @@ interface DiffLine {
   readonly text: string;
 }
 
-/** Every line of both texts, marked kept, taken out or put in; what goes said before what comes. */
+/**
+ * Only compare nearby lines, so two changes thousands of dependencies apart cost no more than
+ * two nearby changes and a walk through the untouched lines. Distant moves may be printed as a
+ * removal and insertion instead of being aligned. No change is omitted.
+ */
+const WINDOW = 128;
+
 function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
-  const length = commonLengths(a, b);
   const out: DiffLine[] = [];
   let i = 0;
   let j = 0;
@@ -33,23 +38,34 @@ function compared(a: readonly string[], b: readonly string[]): DiffLine[] {
       out.push({ mark: ' ', text: left });
       i += 1;
       j += 1;
-    } else if (
-      left !== undefined &&
-      (right === undefined || length(i + 1, j) >= length(i, j + 1))
-    ) {
-      out.push({ mark: '-', text: left });
-      i += 1;
-    } else {
-      out.push({ mark: '+', text: right ?? '' });
-      j += 1;
+      continue;
+    }
+    const from = i;
+    const to = j;
+    const length = commonLengths(a.slice(i, i + WINDOW), b.slice(j, j + WINDOW));
+    // A long insertion, deletion or rewrite is handled a window at a time. Resume the linear
+    // scan once we reach unchanged lines.
+    while (i - from < WINDOW && j - to < WINDOW && a[i] !== b[j]) {
+      const old = a[i];
+      const next = b[j];
+      if (
+        old !== undefined &&
+        (next === undefined || length(i - from + 1, j - to) >= length(i - from, j - to + 1))
+      ) {
+        out.push({ mark: '-', text: old });
+        i += 1;
+      } else {
+        out.push({ mark: '+', text: next ?? '' });
+        j += 1;
+      }
     }
   }
   return out;
 }
 
 /**
- * The same, with only what is between the lines both begin and end with compared: that takes memory
- * by the lines of one times the lines of the other, and a file may be long and its change short.
+ * Keep the common prefix and suffix in place before comparing. Even a large block inserted in
+ * the middle of a file then needs no search to locate the line after it.
  */
 function marked(a: readonly string[], b: readonly string[]): DiffLine[] {
   const shorter = Math.min(a.length, b.length);

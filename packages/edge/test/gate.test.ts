@@ -822,27 +822,48 @@ function behindRedirect(value: string): typeof GATED {
  * value of any length.
  */
 describe('a gated route behind a redirect the request does not meet', () => {
+  /** One built since its rules read as Next.js's do takes no pattern's own text for a match of it. */
+  it('is not what the request is for where the build reads the rule as Next.js does', async () => {
+    const { gates, asked } = gatesAnswering(() => passing());
+
+    const { functionAsked } = await routed(
+      navigation('/posts/abc', { headers: { 'x-plan': '^pro$' } }),
+      { ...behindRedirect('^pro$'), routesAsWritten: true },
+      hostWith(gates),
+    );
+
+    expect(asked).toStrictEqual([]);
+    expect(functionAsked).toStrictEqual(['/posts/abc']);
+  });
+
   /**
-   * The router of a build from before its rules read as Next.js's do (`routesAsWritten`) takes the
-   * pattern's own text for a match of it, and serves the page: the page's gate is asked. One built
-   * since redirects the request, and no route's gate is.
+   * One an earlier adapter built takes the pattern's own text for a match, up to 0.9.0, or a cookie as
+   * it was sent, up to 0.10.0, and serves the page. Which release that was its manifest does not say,
+   * and the page of the one that does goes out with no gate asked where the edge takes it for the other.
    */
   it.each([
-    { reads: 'an earlier build', routesAsWritten: undefined, gated: [POST] },
-    { reads: 'a build that reads as Next.js does', routesAsWritten: true as const, gated: [] },
-  ])(
-    'is read as its Function reads the pattern’s own text: $reads',
-    async ({ routesAsWritten, gated }) => {
+    ['a header that is the pattern’s own text', 'header', { 'x-plan': '^pro$' }],
+    ['a cookie that is the pattern’s value once decoded', 'cookie', { cookie: 'x-plan=p%72o' }],
+  ] as const)(
+    'is answered by nothing of the application’s where the release it was built with decides: %s',
+    async (_, type, headers) => {
       const { gates, asked } = gatesAnswering(() => passing());
+      const plan = { type, key: 'x-plan', value: '^pro$' };
+      const site = {
+        ...GATED,
+        reservedRoutes: [{ sourceRegex: POST_PATTERN, has: [plan], beforeFiles: true as const }],
+      };
 
-      const { functionAsked } = await routed(
-        navigation('/posts/abc', { headers: { 'x-plan': '^pro$' } }),
-        { ...behindRedirect('^pro$'), routesAsWritten },
+      const { response, functionAsked } = await routed(
+        navigation('/posts/abc', { headers }),
+        site,
         hostWith(gates),
       );
 
-      expect(asked.map(({ route }) => route)).toStrictEqual(gated);
-      expect(functionAsked).toHaveLength(1);
+      expect(response.status).toBe(503);
+      expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe('error;reason=gate-pattern-budget');
+      expect(asked).toStrictEqual([]);
+      expect(functionAsked).toStrictEqual([]);
     },
   );
 

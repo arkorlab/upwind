@@ -1,10 +1,11 @@
+import { directOnDemandRoute } from '@stayingupwind/core/bundle';
 import {
   type ServedStack,
   startStack,
   type StackOptions,
   BROWSER_NAVIGATION,
 } from '@stayingupwind/local';
-import { ciOf, note } from '@stayingupwind/telemetry';
+import { note } from '@stayingupwind/telemetry';
 
 import { readSecrets, reservedNames } from '../deploy/env.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
@@ -12,7 +13,7 @@ import { recordStage } from '../diagnostics.ts';
 import { setJson, toJson } from '../output.ts';
 import { ageOf, buildToServe } from '../preview/build.ts';
 import { storageOf, storesOf } from '../preview/command.ts';
-import { drawsInPlace, type Progress, startProgress } from '../preview/progress.ts';
+import { stderrProgress } from '../preview/progress.ts';
 import { readPreviewSettings } from '../preview/settings.ts';
 import { printable } from '../printable.ts';
 import {
@@ -75,15 +76,6 @@ async function ask(
   }
 }
 
-function progressOf(): Progress {
-  return startProgress({
-    isTTY: drawsInPlace(process.stderr, ciOf(process.env).isCi),
-    write: (text) => {
-      process.stderr.write(text);
-    },
-  });
-}
-
 /** How the answers fail, where any does: none came, or one came that is no page served well. */
 function failureOf(answers: readonly (InspectedAnswer | string)[]): string | undefined {
   if (answers.some((answer) => typeof answer === 'string')) {
@@ -93,6 +85,29 @@ function failureOf(answers: readonly (InspectedAnswer | string)[]): string | und
     (answer) => typeof answer !== 'string' && FAILED_OUTCOMES.has(answer.outcome),
   );
   return failed ? 'answered-badly' : undefined;
+}
+
+/** Credit a route only if both complete responses came from the app and agree on the route. */
+function matchedRouteOf(
+  { bundle, manifest }: ServedStack,
+  url: URL,
+  answers: readonly (InspectedAnswer | string)[],
+): string | undefined {
+  if (
+    answers.some((answer) => {
+      return (
+        typeof answer === 'string' ||
+        answer.outcome !== 'answered' ||
+        answer.edge.decision !== 'passthrough'
+      );
+    })
+  ) {
+    return undefined;
+  }
+  const routes = REQUESTS.map(([, headers]) =>
+    directOnDemandRoute(bundle, manifest, url, new Headers(headers)),
+  );
+  return routes.every((route) => route === routes[0]) ? routes[0] : undefined;
 }
 
 /** What `upwind inspect` exits with. */
@@ -117,9 +132,9 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(storesOf(settings)),
+    reserved: reservedNames(storesOf(settings), build.bundle),
   });
-  const progress = progressOf();
+  const progress = stderrProgress();
   const stackOptions: StackOptions = {
     bundleDir: build.bundleDir,
     port: 0,
@@ -135,9 +150,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
       });
     },
   };
-  progress.phase(
-    'starting the stack: the edge, the runtime cache and the Functions, under workerd',
-  );
+  progress.phase('Starting Workers locally. This can take a minute.');
   let stack: ServedStack;
   try {
     stack = await (io.start ?? startStack)(stackOptions);
@@ -145,7 +158,7 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     progress.stop();
     recordStage('stack-unstarted');
     throw new Error(
-      `the build could not be served here: ${error instanceof Error ? error.message : String(error)}`,
+      `Couldn't start your build locally. ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
@@ -154,18 +167,18 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
     if (url.origin !== new URL(stack.url).origin) {
       // `refusalOfPath` keeps every other host out; this says so where a URL parser disagrees.
       throw new Error(
-        '`upwind inspect` asks the build served here, and that path names another host',
+        'That path points to a different host. Try a local path like `upwind inspect /blog`.',
       );
     }
     const answers: (InspectedAnswer | string)[] = [];
     for (const request of REQUESTS) {
-      progress.phase(`asking ${options.path} — ${request[0]}`);
+      progress.phase(`Testing ${options.path} — ${request[0]}`);
       answers.push(await ask(url, request));
     }
     progress.stop();
     console.log(
       printable(
-        `upwind: ${options.path} of ${stack.deploymentId}, as this machine serves the build — nothing deployed was asked`,
+        `upwind: Here's how your local build ${stack.deploymentId} handled ${options.path}`,
       ),
     );
     // What the answers say is the app's, and printed with its control characters escaped: a header
@@ -176,10 +189,12 @@ export async function runInspect(options: InspectOptions, io: InspectIo = {}): P
       );
     }
     console.log(
-      "  x-nextjs-cache is Next.js's own cache, behind the edge: a HIT there does not say the edge served the answer from storage. What no header says is unknown.",
+      '  A HIT in x-nextjs-cache means Next.js used its cache. See “Upwind edge” for how Upwind served the request.',
     );
+    const matchedRoute = matchedRouteOf(stack, url, answers);
     setJson({
       path: options.path,
+      ...(matchedRoute !== undefined && { matchedRoute }),
       deploymentId: stack.deploymentId,
       answers: toJson(
         answers.map((answer) => (typeof answer === 'string' ? { error: answer } : answer)),

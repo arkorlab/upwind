@@ -8,6 +8,7 @@ import type { ProjectSplit } from '../src/project-config.ts';
 const KIB = 1024;
 const MIB = KIB * KIB;
 const HOST = '/project/.upwind/deploy/cache-host.mjs';
+const WORLD = '/project/node_modules/upwind/dist/shipped/workflow-world.mjs';
 /** What a build beside a named host may leave to its reader unless told otherwise. */
 const OVER_LIMIT = { minBytes: 16 * KIB, maxBytes: 32 * MIB, when: 'over-limit' };
 /** A host that takes a Worker at 60 MiB at most. */
@@ -34,6 +35,21 @@ describe("the default export's options", () => {
     vi.stubEnv('UPWIND_CACHE_HOST_MODULE', '');
 
     expect(environmentOptions()).toStrictEqual({ functions: { splitRouting: true } });
+  });
+
+  it('are the World the CLI runs workflows on, whether or not it names a cache', () => {
+    vi.stubEnv('UPWIND_WORKFLOW_WORLD_MODULE', WORLD);
+    vi.stubEnv('UPWIND_CACHE_HOST_MODULE', '');
+
+    expect(environmentOptions()).toStrictEqual({ workflowWorldModule: WORLD });
+
+    vi.stubEnv('UPWIND_CACHE_HOST_MODULE', HOST);
+
+    expect(environmentOptions()).toStrictEqual({
+      workflowWorldModule: WORLD,
+      cacheHostModule: HOST,
+      unshippedPrerenderBodies: OVER_LIMIT,
+    });
   });
 
   it('split routes by size only where the build is also said to be its host’s own to serve', () => {

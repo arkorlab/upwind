@@ -6,10 +6,12 @@ import { NEXT_INFINITE_SECONDS } from '@stayingupwind/core/cache';
 import { UPWIND_LOCAL_RESOURCES_ENV } from '@stayingupwind/core/paas';
 import type { NextAdapter } from 'next';
 
+import { noteStart } from './build-notes.ts';
 import { refusePublicDistDir } from './build-paths.ts';
 import { orDefault } from './collect.ts';
 import { keepMapsThrough } from './kept-maps.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
+import { beginTypeCheck } from './type-check.ts';
 
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
@@ -127,12 +129,29 @@ export function configureBuildSourceMaps(config: BuildConfig, sourceMaps: Source
 }
 
 /**
- * Refuse a `distDir` in the served `public/` (`refusePublicDistDir`) before the build empties the
- * directory and writes to it. Not a static export's, which is where the finished site goes: its
- * build is written to `.next`.
+ * Where Next.js writes this build. The `distDir` of a static export is where the finished site goes,
+ * and its build is in `.next`, whatever that says.
  */
-export function refusePublicBuild(config: BuildConfig, projectDir: string): void {
-  if (config.output !== 'export') {
-    refusePublicDistDir(projectDir, orDefault(config.distDir, '.next'));
-  }
+function buildDirOf(config: BuildConfig, projectDir: string): string {
+  const distDir = config.output === 'export' ? undefined : config.distDir;
+  return path.resolve(projectDir, orDefault(distDir, '.next'));
+}
+
+/**
+ * Where the build that has begun is written, for the processes it starts: each of them reads the
+ * configuration as well, and what is done once for a build has been done by the first.
+ */
+const BEGUN_ENV = 'UPWIND_BUILD_BEGUN';
+
+/**
+ * What comes before everything else of a production build. A build in the served `public/` is refused
+ * before it empties the directory and writes to it.
+ */
+export function beginBuild(config: BuildConfig, projectDir: string): (() => void) | undefined {
+  const distDir = buildDirOf(config, projectDir);
+  refusePublicDistDir(projectDir, distDir);
+  if (process.env[BEGUN_ENV] === distDir) return undefined;
+  process.env[BEGUN_ENV] = distDir;
+  noteStart(config, distDir);
+  return beginTypeCheck(config, projectDir, distDir);
 }

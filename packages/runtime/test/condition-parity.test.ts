@@ -1,4 +1,4 @@
-import { resolveRoutes, type Route, type RouteHas } from '@next/routing';
+import { type Route, type RouteHas } from '@next/routing';
 import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { middlewareApplies } from '@stayingupwind/core/paas';
 import { withCookiesRead } from '@stayingupwind/core/request';
@@ -6,6 +6,7 @@ import { generateInterceptionRoutesRewrites } from 'next/dist/lib/generate-inter
 import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.js';
 import { describe, expect, it } from 'vitest';
 
+import { resolveWithCookies } from '../src/routing-cookies.ts';
 import { matcherRoutes, routingRoutes, wholeValueOnly } from '../src/routing-routes.ts';
 
 interface Example {
@@ -151,6 +152,14 @@ function judgedAtEdge(rule: Parameters<typeof routingRoutes>[0][number], example
   ).headers;
 }
 
+function city(value: string, field: string): Route {
+  return {
+    sourceRegex: '^/page$',
+    has: [{ type: 'cookie', key: 'city', value }],
+    headers: { [field]: 'yes' },
+  };
+}
+
 /** `rule` with the example's condition, as one it asks for or as one it asks to be missing. */
 function conditioned(rule: Route, { condition }: Example, missing: boolean): Route {
   return { ...rule, ...(missing ? { missing: [condition] } : { has: [condition] }) };
@@ -188,7 +197,7 @@ async function routed(
   routes: { readonly beforeMiddleware?: Route[]; readonly middlewareMatchers?: Route[] },
 ): Promise<{ readonly invoked: boolean; readonly headers: Headers }> {
   let invoked = false;
-  const { resolvedHeaders } = await resolveRoutes({
+  const { resolvedHeaders } = await resolveWithCookies({
     url: urlOf(example),
     headers: new Headers(example.headers),
     requestBody: new ReadableStream({
@@ -381,6 +390,11 @@ describe('a cookie the request repeats, at the edge and in the Function', () => 
     { cookie: 'role=admin; role=admin', has: true, missing: false },
     { cookie: 'role=admin; role=', has: true, missing: true },
     { cookie: 'role=guest; role=guest', has: false, missing: true },
+    // One sent escaped is read decoded, repeated or not.
+    { cookie: 'role=%61dmin; role=guest', has: true, missing: true },
+    { cookie: 'role=guest; role=%61dmin', has: true, missing: true },
+    { cookie: 'role=%61dmin', has: true, missing: false },
+    { cookie: 'role=%2561dmin', has: false, missing: true },
   ])('is read by every value: $cookie', async ({ cookie, ...runs }) => {
     const example = { ...admin, headers: { cookie } };
     const url = urlOf(example);
@@ -416,6 +430,74 @@ async function held(
  * Asked of every pattern with every value, in a header, a query key and a cookie, of Next.js too.
  */
 describe('a pattern of a rule, against a value of each kind', () => {
+  it.each([
+    ['New%20York', 'New York'],
+    ['New%2520York', 'New York'],
+    ['New%2520York', 'New%20York'],
+    ['New+York', 'New York'],
+    [encodeURIComponent('東京'), '東京'],
+    [encodeURIComponent('São Paulo'), 'São Paulo'],
+    ['Paris%2FLyon', 'Paris/Lyon'],
+    ['a%3Bb%3Dc', 'a;b=c'],
+    ['a%xx', 'a%xx'],
+    ['', '.*'],
+  ])('decodes city=%s exactly once before matching %s', async (raw, value) => {
+    const condition = { type: 'cookie', key: 'city', value } as const;
+    const example: Example = { condition, headers: { cookie: `city=${raw}` } };
+    const holds = heldByNext(example, false);
+
+    await expect(held(example, false)).resolves.toStrictEqual({ router: holds, edge: holds });
+    await expect(held(example, true)).resolves.toStrictEqual({ router: !holds, edge: !holds });
+  });
+
+  it('is met by the last of a repeated cookie, once it is decoded', async () => {
+    const condition = { type: 'cookie', key: 'city', value: 'New York' } as const;
+    const met = (cookie: string) => held({ condition, headers: { cookie } }, false);
+
+    await expect(met('city=New%20York; city=Paris')).resolves.toStrictEqual({
+      router: false,
+      edge: false,
+    });
+    await expect(met('city=Paris; city=New%20York')).resolves.toStrictEqual({
+      router: true,
+      edge: true,
+    });
+  });
+
+  it('matches the cookies before and after middleware without changing their wire values', async () => {
+    const sent = 'city=New%20York';
+    const changed = `city=${encodeURIComponent('東京')}`;
+    const request = new Headers({ cookie: sent });
+    const forwarded = new Headers({ cookie: changed });
+    let seen: string | null = null;
+    const result = await resolveWithCookies({
+      url: new URL('https://app.example.test/page'),
+      headers: request,
+      requestBody: new ReadableStream(),
+      buildId: 'b',
+      basePath: '',
+      pathnames: ['/page'],
+      routes: {
+        beforeMiddleware: routingRoutes([city('New York', 'x-before')]),
+        beforeFiles: routingRoutes([city('東京', 'x-after')]),
+        afterFiles: [],
+        dynamicRoutes: [],
+        onMatch: [],
+        fallback: [],
+      },
+      invokeMiddleware: ({ headers }) => {
+        seen = headers.get('cookie');
+        return Promise.resolve({ requestHeaders: forwarded });
+      },
+    });
+
+    expect(seen).toBe(sent);
+    expect(request.get('cookie')).toBe(sent);
+    expect(forwarded.get('cookie')).toBe(changed);
+    expect(result.resolvedHeaders?.get('x-before')).toBe('yes');
+    expect(result.resolvedHeaders?.get('x-after')).toBe('yes');
+  });
+
   const patterns = [
     undefined,
     '',

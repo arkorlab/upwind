@@ -5,6 +5,7 @@ import {
   type ConditionReading,
 } from '../request/conditions.ts';
 import { allowRecoveryScript } from '../request/csp.ts';
+import type { Gathered } from './configured-headers.ts';
 import type { HeaderRule } from './schema.ts';
 
 /**
@@ -173,18 +174,35 @@ export function fillingOf(
   return { match, references, captured };
 }
 
+/** Where else a rule's headers go beside the form they are gathered in, and what one of them permits. */
+interface HeaderSetOptions {
+  /** The document's form, which is given each header with the recovery script permitted in it. */
+  readonly mirrored?: Gathered;
+  readonly recoverySources?: Readonly<Record<string, string>> | undefined;
+}
+
+/** A Set-Cookie field cannot be comma-joined. Keep every one, including any Expires comma. */
+function writeField(out: Gathered, name: string, value: string): void {
+  if (name === 'set-cookie') {
+    const earlier = out.headers[name];
+    if (earlier !== undefined) {
+      out.setCookies ??= [earlier];
+      out.setCookies.push(value);
+    }
+  }
+  out.headers[name] = value;
+}
+
 /**
  * The headers `set` names laid on `out`, filled in, each policy allowing the recovery script by the
  * source `recoverySources` names for it. Where a rule sets a document what it sets any other answer,
  * the document's are `mirrored`: they allow the script, and `out` keeps each policy as it is written.
  */
-// eslint-disable-next-line max-params -- optional mirroring and policy sources reuse the same interpolation loop
 export function applyHeaderSet(
-  out: Record<string, string>,
+  out: Gathered,
   set: Readonly<Record<string, string>>,
   { match, references, captured }: Filling,
-  mirrored?: Record<string, string>,
-  recoverySources?: Readonly<Record<string, string>>,
+  { mirrored, recoverySources }: HeaderSetOptions = {},
 ): void {
   for (const [name, value] of Object.entries(set)) {
     const key = interpolateHeader(name, match, references, captured).toLowerCase();
@@ -198,10 +216,10 @@ export function applyHeaderSet(
         ? interpolated
         : (allowRecoveryScript({ [key]: interpolated }, source)[key] ?? interpolated);
     if (mirrored === undefined) {
-      out[key] = permitted;
+      writeField(out, key, permitted);
     } else {
-      out[key] = interpolated;
-      mirrored[key] = permitted;
+      writeField(out, key, interpolated);
+      writeField(mirrored, key, permitted);
     }
   }
 }

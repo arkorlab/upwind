@@ -1,8 +1,9 @@
-import { type ResolveRoutesParams, type Route as RoutingRoute, resolveRoutes } from '@next/routing';
+import { type ResolveRoutesParams, type Route as RoutingRoute } from '@next/routing';
 import { isPagesDataRequestPath, type Route } from '@stayingupwind/core/bundle';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
 import { keepingValues } from './destination-values.ts';
+import { resolveWithCookies } from './routing-cookies.ts';
 import { redirects, routingRoutes } from './routing-routes.ts';
 import type { Store } from './store.ts';
 
@@ -189,7 +190,7 @@ export async function claimedAhead(
     return false;
   }
   const { config, buildId, routing } = store.manifest;
-  const asked = await resolveRoutes({
+  const asked = await resolveWithCookies({
     url: routed.url,
     buildId,
     basePath: config.basePath,

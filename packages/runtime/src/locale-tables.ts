@@ -140,28 +140,28 @@ function pageOf({ page }: BehindLocale): string {
   return path.replace(SUFFIX_REFERENCE, '');
 }
 
-/** Whether the build has a page of the application's default locale by a name. */
-function isPageOfLocale(store: Store, name: string): boolean {
-  const { basePath, i18n } = store.manifest.config;
-  return store.pathnames.includes(`${basePath}/${i18n?.defaultLocale ?? ''}${name}`);
+/** The kind of code the page a route leads to runs; `undefined` where the build has none for it. */
+function kindOf(store: Store, behind: BehindLocale): EntrypointKind | undefined {
+  return kindsOf(store).get(`${store.manifest.config.basePath}${pageOf(behind)}`);
 }
 
 /** Whether a route is the App Router's: by its entrypoint, or else as no page of any locale's. */
 function isAppRoute(store: Store, behind: BehindLocale): boolean {
-  const name = pageOf(behind);
-  const kind = kindsOf(store).get(`${store.manifest.config.basePath}${name}`);
+  const { basePath, i18n } = store.manifest.config;
+  const kind = kindOf(store, behind);
   return kind === undefined
-    ? !isPageOfLocale(store, name)
+    ? !store.pathnames.includes(`${basePath}/${i18n?.defaultLocale ?? ''}${pageOf(behind)}`)
     : kind === 'app-page' || kind === 'app-route';
 }
 
 /**
- * Whether a route leads to a page of the Pages Router the build wrote out as a file for each locale,
- * and has no code for: there is none by a name without one, so the route is matched as the build
- * wrote it, and names the page of the locale it matched.
+ * A route of the Pages Router as it is matched. The build writes a page with neither `getStaticProps`
+ * nor `getServerSideProps` out as a file for each locale, and has no code for it, and nothing by its
+ * name without a locale: matched so, every request for one was answered 404. Its route stays as the
+ * build wrote it, and names the page of the locale it is matched behind.
  */
-function isWrittenOut(store: Store, behind: BehindLocale): boolean {
-  return !store.pathnames.includes(`${store.manifest.config.basePath}${pageOf(behind)}`);
+function pageRoute(store: Store, behind: BehindLocale): Route {
+  return kindOf(store, behind) === undefined ? behind.route : unlocalized(store, behind);
 }
 
 /** What a route begins with, which Next.js orders the routes by: a fixed segment, `[x]`, `[...x]`. */
@@ -209,11 +209,10 @@ function readAs(store: Store, reading: AppReading, route: Route): readonly Ranke
   const first = firstSegmentOf(behind.page);
   const rankOf = (matched: Matched): number =>
     EITHER_ORDER.findIndex((tried) => tried.includes(`${matched} ${first}`));
-  const bare = unlocalized(store, behind);
   if (!isAppRoute(store, behind)) {
-    return [{ route: isWrittenOut(store, behind) ? route : bare, rank: rankOf('page') }];
+    return [{ route: pageRoute(store, behind), rank: rankOf('page') }];
   }
-  const inferred = { route: bare, rank: rankOf('bare') };
+  const inferred = { route: unlocalized(store, behind), rank: rankOf('bare') };
   const spelled = { route: literal(store, behind), rank: rankOf('spelled') };
   return {
     inferred: [inferred],

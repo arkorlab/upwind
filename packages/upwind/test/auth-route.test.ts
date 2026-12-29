@@ -51,6 +51,14 @@ const FORMER_0_10 = `${HEADER}
 export const { GET, POST } = toNextHandler(config);
 `;
 
+/** The same route for an `auth.mts`, which Next.js finds by its whole name alone. */
+const forMts = (route: string): string =>
+  route.replace(
+    "import * as config from '../../../../auth';",
+    () => `// @ts-ignore TS5097: Next.js needs the .mts extension even without allowImportingTsExtensions.
+import * as config from '../../../../auth.mts';`,
+  );
+
 /** An auth config that is upwind's to serve. */
 const CONFIG = "export { defineAuth } from '@stayingupwind/auth';";
 
@@ -90,14 +98,45 @@ describe('the generated auth route', () => {
   }
 
   it.each([
-    ['auth.ts', 'route.ts'],
-    ['auth.mjs', 'route.js'],
-  ])('is written for a project with an %s, as a %s', async (config, route) => {
+    ['auth.ts', 'route.ts', CURRENT],
+    ['auth.mts', 'route.ts', forMts(CURRENT)],
+    ['auth.mjs', 'route.js', CURRENT],
+  ])('is written for a project with an %s, as a %s', async (config, route, written) => {
     await rm(path.join(dir, 'auth.ts'));
     await writeFile(path.join(dir, config), CONFIG);
     await prepareAuth(dir);
 
-    await expect(readFile(routeFile(route), 'utf8')).resolves.toBe(CURRENT);
+    await expect(readFile(routeFile(route), 'utf8')).resolves.toBe(written);
+  });
+
+  it('keeps the generated import in step with renames to and from .mts', async () => {
+    const ts = path.join(dir, 'auth.ts');
+    const mts = path.join(dir, 'auth.mts');
+    await prepareAuth(dir);
+    await rename(ts, mts);
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(forMts(CURRENT));
+
+    await rename(mts, ts);
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(CURRENT);
+
+    await rename(ts, mts);
+    await prepareAuth(dir);
+    await rm(mts);
+    await prepareAuth(dir);
+
+    expect(existsSync(routeFile())).toBe(false);
+  });
+
+  it('leaves a modified .mts route alone after the config changes', async () => {
+    const edited = `${forMts(CURRENT)}export const maxDuration = 30;\n`;
+    await commit(edited);
+    await prepareAuth(dir);
+
+    await expect(readFile(routeFile(), 'utf8')).resolves.toBe(edited);
   });
 
   /**
@@ -149,6 +188,7 @@ describe('the generated auth route', () => {
   it.each([
     ['as it was written', FORMER],
     ['as 0.10.0 wrote it', FORMER_0_10],
+    ['as it was for an `auth.mts` that has been renamed since', forMts(FORMER_0_10)],
     ['with the line endings of a Windows checkout', onWindows(FORMER)],
   ])('is brought up to date from an earlier release, %s', async (_state, text) => {
     await commit(text);

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { type Plugin, RolldownMagicString } from 'rolldown';
 
 import { jsLiteral } from './codegen.ts';
-import { CHANGED_FILES, changeOf } from './driver-changes.ts';
+import { CHANGED_FILES, changeOf, SSH2_ADDON_LOADS } from './driver-changes.ts';
 
 /**
  * The database drivers whose module-scope clients a Function serves one per request
@@ -259,13 +259,39 @@ function driverEntry(
   }
 }
 
+/** The runtime's module with what the packages are served by. */
+function scopeModule(): string {
+  return fileURLToPath(import.meta.resolve('@stayingupwind/runtime/database-pools'));
+}
+
+/** Changes the files of packages that `files` names, as `driver-changes.ts` has each. */
+function changing(
+  files: readonly RegExp[],
+  packages: Map<string, OwningPackage | undefined>,
+): Pick<Plugin, 'transform'> {
+  const scope = jsLiteral(scopeModule());
+  return {
+    transform: {
+      filter: { id: [...files] },
+      async handler(code, id) {
+        const owner = await owningPackage(id, packages);
+        if (owner === undefined) return null;
+        const file = path.relative(owner.directory, id).split(path.sep).join('/');
+        const change = changeOf(owner, file);
+        if (change === undefined) return null;
+        return { code: change(new RolldownMagicString(code), scope) };
+      },
+    },
+  };
+}
+
 /**
  * Resolve the drivers as this module describes, in an app Function's bundle and in the bundle of
  * the ES modules its chunks link (`linked-externals.ts`), so that either way a chunk asks for one —
  * a `require` or an `import()`, by name or by Turbopack's link — it gets the same module.
  */
 export function databasePoolsPlugin(): Plugin {
-  const scope = fileURLToPath(import.meta.resolve('@stayingupwind/runtime/database-pools'));
+  const scope = scopeModule();
   const packages = new Map<string, OwningPackage | undefined>();
   return {
     name: 'upwind-database-pools',
@@ -285,17 +311,7 @@ export function databasePoolsPlugin(): Plugin {
         return driverEntry(source, owner, resolved.id, kind);
       },
     },
-    transform: {
-      filter: { id: [...CHANGED_FILES] },
-      async handler(code, id) {
-        const owner = await owningPackage(id, packages);
-        if (owner === undefined) return null;
-        const file = path.relative(owner.directory, id).split(path.sep).join('/');
-        const change = changeOf(owner.name, file);
-        if (change === undefined) return null;
-        return { code: change(new RolldownMagicString(code), jsLiteral(scope)) };
-      },
-    },
+    ...changing(CHANGED_FILES, packages),
     load: {
       filter: { id: /^\0upwind-database-pool:/u },
       handler(id) {
@@ -304,6 +320,15 @@ export function databasePoolsPlugin(): Plugin {
       },
     },
   };
+}
+
+/**
+ * ssh2 without its addons, for the analysis that says which addons a Node Container has to have
+ * (`node-proof.ts`). That one is only read: the Container carries ssh2 as it is published, and each
+ * addon the install compiled, which ssh2 loads there.
+ */
+export function ssh2AddonsPlugin(): Plugin {
+  return { name: 'upwind-ssh2-addons', ...changing([SSH2_ADDON_LOADS], new Map()) };
 }
 
 /** The part of the config this module touches, as Next.js declares it. */
@@ -326,6 +351,7 @@ const EXTERNALIZED = [
   '@redis/client',
   'rsvp',
   'sequelize',
+  'ssh2',
   'undici',
 ];
 

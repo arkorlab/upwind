@@ -703,8 +703,6 @@ function headerValue(value: string | readonly string[]): string {
   return typeof value === 'string' ? value : value.join(', ');
 }
 
-export { headerPhases } from './rule-headers.ts';
-
 /**
  * The response headers the page answers every request at its own path with: what its render set, and
  * what an unconditional rule of `next.config` that names it adds. For what a deployment decides of

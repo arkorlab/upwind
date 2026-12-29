@@ -24,6 +24,8 @@ describe('dedicated proof fixture selection', () => {
       'next-workflow',
       'next-workflow-latest',
       'next-use-cache-concurrency',
+      'next-ssh2',
+      'next-ssh2-webpack',
       'next-prerender-on-demand',
       'next-parity',
     ]);

@@ -2,6 +2,22 @@ name: Native addon Functions
 
 on:
   pull_request:
+    # The adapter build includes the native server and cache worker templates, so a change
+    # to their inputs can break the matrix even if the fixtures themselves stay the same.
+    paths:
+      - '.github/workflows/native-addon-functions.yaml'
+      - 'packages/adapter/**'
+      - 'packages/cache/**'
+      - 'packages/core/**'
+      - 'packages/deploy/**'
+      - 'packages/host/**'
+      - 'packages/runtime/**'
+      - 'tools/native-addon-*'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - 'vitest.config.ts'
   push:
     branches: [main]
 

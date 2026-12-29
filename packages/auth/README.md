@@ -91,10 +91,9 @@ here and in a deployment. A provider that names any credential of its own is lef
 Declared no providers at all? Then it answers to `upwind`:
 
 ```ts
-import { DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
+import { createAuthClient, DEV_PROVIDER_ID } from '@stayingupwind/auth/client';
 
-import { authClient } from './auth-client';
-
+const authClient = createAuthClient();
 await authClient.signIn.social({ provider: DEV_PROVIDER_ID });
 ```
 
@@ -114,9 +113,10 @@ Your own tests need none: a run with `NODE_ENV=test` signs with a random key of 
 
 ## In production
 
-Better Auth keeps some of its rules for production, and a deployment has them all: a limit on how
-often one visitor may ask, `Secure` cookies, and no default key, at whatever `basePath`. It reads
-`NODE_ENV` for that as it is evaluated, and the Function has set it by then.
+**Since 0.10.0.** On Cloudflare, the Function sets `NODE_ENV` before Better Auth reads it. This
+enables Better Auth's production defaults for rate limits, `Secure` cookies and signing keys.
+See [what changes from 0.9.0](https://upwind.surf/docs/storage/auth#what-production-turns-on)
+before upgrading.
 
 The limit goes by the visitor's address in `x-forwarded-for`, which upwind writes itself and no
 request can claim. On the Node.js server behind a proxy there is no such address, and all visitors
@@ -137,17 +137,29 @@ export const auth = defineAuth({ rateLimit: { storage: 'database' } });
 app/%5F%5Fupwind/auth/[...all]/route.ts
 ```
 
-It hands `auth.ts` to `@stayingupwind/auth/next` and answers every method Better Auth's plugins use,
-and it is yours: commit it, edit it, or delete `auth.ts` and it goes too. Once you have changed it,
-upwind never touches it again.
+The route passes `auth.ts` to `@stayingupwind/auth/next`, and answers every method Better Auth's
+plugins use. You can commit or edit it. If you delete `auth.ts`, Upwind removes the route on the next
+run only if you left the route unchanged.
 (The `%5F` is Next.js's own escape — a folder whose name starts with `_` is private and would not be
 routable.)
 
 With `trailingSlash: true` in `next.config`, every path it serves ends in a slash, and it answers there
 too.
 
-If you set a `basePath` of your own, that route answers `404` and mounting becomes yours — **and so
-does telling the client**, which otherwise keeps asking `/__upwind/auth`:
+On 0.10.0, rename `auth.mts` to `auth.ts` if Next.js cannot resolve `../../../../auth` or
+TypeScript reports `TS2307`.
+
+**Next release.** Upwind imports `../../../../auth.mts` explicitly for `auth.mts`, with a
+single `@ts-ignore` for projects without `allowImportingTsExtensions`. Renaming the config
+to or from `auth.mts` updates an unedited generated route. If you edited it, update the
+import yourself.
+
+With `cacheComponents: true` on 0.9.0, remove `export const dynamic = 'force-dynamic';` from
+the generated route before building. Since 0.10.0, Upwind omits that line and replaces
+an unedited route from 0.9.0.
+
+If you choose a `basePath` other than `/__upwind/auth`, the generated route answers `404`.
+Mount the handler yourself and set the same path on the client.
 
 ```ts
 // auth.ts
@@ -205,10 +217,9 @@ so there is nothing to create locally.
 
 **Its tables are created for you in development, and only there, and only in that database.** The first
 query waits for them, whether it comes from the route, from a handler you mounted yourself or from
-`auth.api` in a page. A
-database you configured yourself is yours to migrate — upwind has no standing to run DDL against
-something a team may share — and a deployed Function never migrates anything: that belongs to
-whatever deploys it. Use Better Auth's own CLI for both.
+`auth.api` in a page. A database you configured yourself is yours to migrate — upwind has no standing
+to run DDL against something a team may share — and a deployed Function never migrates anything: that
+belongs to whatever deploys it. Use Better Auth's own CLI for both.
 
 ## What it costs
 

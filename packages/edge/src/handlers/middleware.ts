@@ -33,7 +33,7 @@ import { inEdgeSpan } from '../observability/spans.ts';
 import { stampLogCorrelation } from '../request-context.ts';
 import type { EdgeContext } from '../strategies/context.ts';
 import { layCookiesAhead } from './answer-cookies.ts';
-import { layConfiguredUnder } from './configured-headers.ts';
+import { configuredEntries, layConfiguredUnder } from './configured-headers.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
 import {
   EXTERNAL_REWRITE_TIMEOUT_MS,
@@ -611,7 +611,7 @@ function layRouted(
   configured: ConfiguredHeaders,
 ): void {
   const rules = new Headers();
-  for (const [name, value] of Object.entries(configured.headers)) {
+  for (const [name, value] of configuredEntries(configured)) {
     try {
       rules.append(name, value);
     } catch {

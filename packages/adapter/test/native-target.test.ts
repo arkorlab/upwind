@@ -179,6 +179,8 @@ describe('native target selection', () => {
     vi.stubEnv('UPWIND_BUILD_TARGET', '');
     vi.stubEnv('UPWIND_CACHE_HOST_MODULE', '/generated/cache-host.mjs');
     vi.stubEnv('UPWIND_BUILD_CACHE_HOST_MODULE', '/generated/cache-host.mjs');
+    // Named beside it, and of no consequence here: only what writes a deployment reads it.
+    vi.stubEnv('UPWIND_WORKFLOW_WORLD_MODULE', '/generated/workflow-world.mjs');
     const adapter = createAdapter({ target: 'node' });
 
     await adapter.modifyConfig?.({ experimental: {} } as Config, BUILD);

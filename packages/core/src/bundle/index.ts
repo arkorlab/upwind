@@ -101,7 +101,7 @@ export {
   pagesDataPathnameAtPrefix,
   underBasePath,
 } from './pages-data.ts';
-export { onDemandEntrypoints } from './on-demand.ts';
+export { directOnDemandRoute, onDemandEntrypoints } from './on-demand.ts';
 export { queryDependent } from './query.ts';
 export { completeAppPageBody } from './page-bodies.ts';
 export { partialFallbackUpgradeOf } from './partial-fallback.ts';

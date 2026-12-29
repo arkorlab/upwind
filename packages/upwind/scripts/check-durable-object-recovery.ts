@@ -98,7 +98,11 @@ export async function checkProbeFailure(
         })(),
         new Promise<never>((_resolve, reject) => {
           deadline = setTimeout(() => {
-            reject(new Error('local probe fixture cleanup did not finish'));
+            reject(
+              new Error(
+                `Durable Objects ${failureMode} probe cleanup timed out after ${String(CLEANUP_TIMEOUT_MS)} ms`,
+              ),
+            );
           }, CLEANUP_TIMEOUT_MS);
         }),
       ]);

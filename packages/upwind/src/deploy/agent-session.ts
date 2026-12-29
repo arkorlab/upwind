@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
+import { WORKFLOW_PROJECT_BINDING, WORKFLOW_PROJECT_CLASS } from '@stayingupwind/workflow/protocol';
+
 import {
   type AgentClient,
   agentClient,
@@ -30,6 +32,7 @@ import {
   shippedForm,
 } from './uploads.ts';
 import {
+  AGENT_LIVE,
   AGENT_RETIRES,
   AGENT_SEEDS,
   DESTROY_MODE,
@@ -89,9 +92,13 @@ export interface AgentInput {
   readonly seeds: readonly string[];
   /** The deployments whose scope of the runtime cache the run may retire (`AGENT_RETIRES`). */
   readonly retires: readonly string[];
+  /** The deployment a run confirms, live before it began (`AGENT_LIVE`). */
+  readonly live?: string | undefined;
   readonly existing: ReadonlySet<string>;
   /** Whether the cache is there to bind; a project being destroyed may have lost it already. */
   readonly withCache: boolean;
+  /** Whether the World of the project's workflows is there to bind, as for a project that has some. */
+  readonly withWorld: boolean;
   readonly fetch?: typeof fetch | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   readonly now?: (() => number) | undefined;
@@ -137,9 +144,20 @@ function bindingsOf(input: AgentInput, key: string): WorkerBinding[] {
           } as const,
         ]
       : []),
+    ...(input.withWorld
+      ? [
+          {
+            type: 'durable_object_namespace',
+            name: WORKFLOW_PROJECT_BINDING,
+            class_name: WORKFLOW_PROJECT_CLASS,
+            script_name: input.names.workflow,
+          } as const,
+        ]
+      : []),
     { type: 'plain_text', name: 'AGENT_MODE', text: input.mode },
     ...namedIn(AGENT_SEEDS, input.seeds),
     ...namedIn(AGENT_RETIRES, input.retires),
+    ...namedIn(AGENT_LIVE, input.live === undefined ? [] : [input.live]),
     { type: 'secret_text', name: 'AGENT_KEY', text: key },
   ];
 }

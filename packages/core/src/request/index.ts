@@ -46,6 +46,7 @@ export { type PatternFlags, routeFlagsOf } from './compiled-patterns.ts';
 export {
   anyConditionHolds,
   conditionsHold,
+  encodedCookieMatch,
   ruleValuePattern,
   wholeValuePattern,
   withCookiesRead,

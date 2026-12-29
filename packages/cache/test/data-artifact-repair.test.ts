@@ -36,6 +36,8 @@ import { withRepairAlarms } from './support/repair-alarm.ts';
 
 const NOW = 1_800_000_000_000;
 const ABOVE_CARRIED_BYTES = 65 * 1024;
+// Keep the worker project's integration budget. These cases perform multiple SQLite and R2
+// writes, each of which may have to wait for Miniflare to flush its storage.
 const KIND = 'data:fetch';
 
 /** Real gateway upload/adoption and real DO tables; only its dispatch transport is in process. */

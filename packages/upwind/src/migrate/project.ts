@@ -3,10 +3,19 @@ import path from 'node:path';
 import { UPWIND_CONFIG_FILES } from '../config-files.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { appsBelow, declaredAbove, holdsApp, isWorkspaceRoot, NEXT_CONFIGS } from './apps.ts';
-import { exists, installedVersion, isRecord, readText, recordIn, stringsOf } from './files.ts';
-import { CATALOG, CATALOG_FILES, catalogRange, type Locked, lockedVersion } from './locked.ts';
+import {
+  directoryIssue,
+  exists,
+  installedVersion,
+  isRecord,
+  readText,
+  recordIn,
+  stringsOf,
+} from './files.ts';
+import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
+import { buildDirectory } from './scripts.ts';
 import { sourceFilesWith } from './source-files.ts';
 import { nextFacts, nodeFacts } from './support.ts';
 import { namesSecret } from './upwind-config.ts';
@@ -63,20 +72,15 @@ export interface ProjectFacts {
     readonly note: string;
   };
   readonly scripts: Readonly<Record<string, string>>;
+  /** Where the build script looks for routes and config, relative to the package. */
+  readonly buildDirectory: string;
+  readonly buildDirectoryIssue: string | undefined;
+  readonly catalogs: Readonly<Record<string, string | undefined>>;
   readonly installed: {
     readonly upwind: string | undefined;
     readonly adapter: string | undefined;
     readonly sdk: string | undefined;
   };
-  /** Where either of upwind's packages is declared as `catalog:`: the range a catalog gives each. */
-  readonly catalog:
-    | {
-        /** The file the catalogs are in, relative to the project. */
-        readonly file: string;
-        readonly upwind: string | undefined;
-        readonly adapter: string | undefined;
-      }
-    | undefined;
   readonly vercel: {
     readonly config: boolean;
     readonly crons: number;
@@ -164,7 +168,7 @@ async function nodeAsked(
 }
 
 /** What the project brings from Vercel: its file, its cron jobs, a linked project. */
-async function vercelOf(projectDir: string): Promise<ProjectFacts['vercel']> {
+async function vercelOf(projectDir: string, at: string): Promise<ProjectFacts['vercel']> {
   const text = await readText(path.join(projectDir, 'vercel.json'));
   let crons = 0;
   if (text !== undefined) {
@@ -176,10 +180,13 @@ async function vercelOf(projectDir: string): Promise<ProjectFacts['vercel']> {
     }
   }
   return {
-    config: text !== undefined,
+    config:
+      text !== undefined || (at !== projectDir && (await exists(path.join(at, 'vercel.json')))),
     crons,
     cronSecretIn: crons > 0 ? await sourceFilesWith(projectDir, CRON_SECRET) : [],
-    linked: await exists(path.join(projectDir, '.vercel')),
+    linked:
+      (await exists(path.join(projectDir, '.vercel'))) ||
+      (at !== projectDir && (await exists(path.join(at, '.vercel')))),
   };
 }
 
@@ -235,23 +242,25 @@ async function nextOf(
   });
 }
 
-/** The catalogs upwind's packages are declared from; none where neither is, or with npm. */
-async function catalogOf(
+/** Resolve only directories named literally by the script, within this package or its workspace. */
+async function siteOf(
+  root: string,
   projectDir: string,
-  { upwind = '', adapter = '' }: ProjectFacts['installed'],
-  workspace: { readonly root: string | undefined; readonly manager: Manager },
-): Promise<ProjectFacts['catalog']> {
-  const { root = '.', manager } = workspace;
-  const file = CATALOG_FILES[manager];
-  if (file === undefined || [upwind, adapter].every((range) => !range.startsWith(CATALOG))) {
-    return undefined;
-  }
-  const at = path.resolve(projectDir, root);
-  return {
-    file: path.join(root, file),
-    upwind: await catalogRange(at, manager, 'upwind', upwind),
-    adapter: await catalogRange(at, manager, '@stayingupwind/adapter', adapter),
-  };
+  scripts: ProjectFacts['scripts'],
+): Promise<{
+  readonly directory: string;
+  readonly site: string;
+  readonly issue: string | undefined;
+}> {
+  const named = buildDirectory(scripts['build'] ?? '') ?? '.';
+  const directory = path.posix.normalize(named).replace(/\/$/u, '') || '.';
+  const site = path.resolve(projectDir, directory);
+  const relative = path.relative(root, site).split(path.sep).join('/');
+  const issue = path.isAbsolute(named)
+    ? 'it is an absolute path'
+    : await directoryIssue(root, relative);
+
+  return { directory, site, issue };
 }
 
 /** Everything `upwind migrate` reads of the project, read and never run. */
@@ -267,13 +276,39 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     lockfiles,
     isApp: here,
   });
-  const installed = {
-    upwind: value === undefined ? undefined : declared(value, 'upwind'),
-    adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),
-    sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
+  const scripts = stringsOf(value?.['scripts']);
+  const root = path.resolve(projectDir, workspaceRoot ?? '.');
+  const { directory, site, issue } = await siteOf(root, projectDir, scripts);
+  // Commands always run from the package. Record file names from there too, for the report and
+  // for the edit that needs to replace the same file it read.
+  const siteFile = (file: string): string => path.posix.join(directory, file);
+  const nextConfig =
+    issue === undefined
+      ? await firstOf(
+          projectDir,
+          NEXT_CONFIGS.map((file) => siteFile(file)),
+        )
+      : undefined;
+  const upwindConfig =
+    issue === undefined
+      ? await firstOf(
+          projectDir,
+          UPWIND_CONFIG_FILES.map((file) => siteFile(file)),
+        )
+      : undefined;
+  const vercel = await vercelOf(issue === undefined ? site : projectDir, projectDir);
+  const openNext = await openNextOf(issue === undefined ? site : projectDir, {
+    dependency: value !== undefined && declared(value, '@opennextjs/cloudflare') !== undefined,
+    nextConfig: nextConfig?.text,
+  });
+  const catalog = async (name: string): Promise<string | undefined> => {
+    return await catalogRange(
+      root,
+      manager.name,
+      name,
+      value === undefined ? '' : (declared(value, name) ?? ''),
+    );
   };
-  const nextConfig = await firstOf(projectDir, NEXT_CONFIGS);
-  const upwindConfig = await firstOf(projectDir, UPWIND_CONFIG_FILES);
   const workspaceApps = here ? [] : await appsBelow(projectDir);
   return {
     packageJson: manifest === undefined ? undefined : { file: MANIFEST, ...manifest },
@@ -284,19 +319,29 @@ export async function readProject(projectDir: string): Promise<ProjectFacts> {
     workspaceApps,
     node: nodeFacts(await nodeAsked(projectDir, value)),
     next,
-    scripts: stringsOf(value?.['scripts']),
-    installed,
-    catalog: await catalogOf(projectDir, installed, { root: workspaceRoot, manager: manager.name }),
-    vercel: await vercelOf(projectDir),
+    scripts,
+    buildDirectory: directory,
+    buildDirectoryIssue: issue,
+    catalogs: {
+      upwind: await catalog('upwind'),
+      '@stayingupwind/adapter': await catalog('@stayingupwind/adapter'),
+    },
+    installed: {
+      upwind: value === undefined ? undefined : declared(value, 'upwind'),
+      adapter: value === undefined ? undefined : declared(value, '@stayingupwind/adapter'),
+      sdk: value === undefined ? undefined : declared(value, '@stayingupwind/sdk'),
+    },
+    vercel: { ...vercel, cronSecretIn: vercel.cronSecretIn.map((file) => siteFile(file)) },
     // Not its text, which is the project's own and would be in the JSON report.
     upwindConfig: upwindConfig && {
       file: upwindConfig.file,
       namesCronSecret: namesSecret(upwindConfig.file, upwindConfig.text, CRON_SECRET),
     },
-    openNext: await openNextOf(projectDir, {
-      dependency: value !== undefined && declared(value, '@opennextjs/cloudflare') !== undefined,
-      nextConfig: nextConfig?.text,
-    }),
+    openNext: {
+      ...openNext,
+      config: openNext.config === undefined ? undefined : siteFile(openNext.config),
+      contextCalls: openNext.contextCalls.map((file) => siteFile(file)),
+    },
     nextConfig,
     gitignore: await readIf(projectDir, '.gitignore'),
   };

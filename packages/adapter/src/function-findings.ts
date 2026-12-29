@@ -1,9 +1,9 @@
 import { isBuiltin } from 'node:module';
 
 import type { BundleDependencies, DependencyWarning } from './dependencies.ts';
+import { escapeRegExp } from './escape-regexp.ts';
 import type { HoldersOf } from './external-importers.ts';
 import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
-import { escapeRegExp } from './escape-regexp.ts';
 
 /**
  * What the audit of a Function (`auditFunction`) finds in each of its bundles that would fail there:

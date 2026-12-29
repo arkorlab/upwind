@@ -67,6 +67,14 @@ describe('the tables of the database upwind chose', () => {
         return answer(signUp(OWN_PATH));
       },
     ],
+    [
+      'such a route with the checks of upwind’s',
+      async () => {
+        const auth = defineAuth(config({ basePath: OWN_PATH }));
+        const { POST: answer } = toNextHandler({ auth }, { basePath: OWN_PATH });
+        return answer(signUp(OWN_PATH));
+      },
+    ],
     ['auth.api', async () => defineAuth(config()).api.signUpEmail({ body: NEW_USER })],
     [
       'the context',

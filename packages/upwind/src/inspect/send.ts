@@ -103,7 +103,8 @@ export function send(
       });
     });
     const expired = (): void => {
-      reject(errorOf(deadline.reason));
+      const phase = answered ? 'reading the response body' : 'waiting for response headers';
+      reject(new DOMException(`timed out after ${String(deadlineMs)} ms ${phase}`, 'TimeoutError'));
       request.destroy();
     };
     deadline.addEventListener('abort', expired, { once: true });

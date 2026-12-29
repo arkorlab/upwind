@@ -17,6 +17,7 @@ import {
   bindingProblems,
   checkBindings,
   ownStoreProblems,
+  ownWorldProblems,
 } from './existing-bindings.ts';
 import { projectNames } from './names.ts';
 import { capacityProblems, describePlan, planJson } from './plan-view.ts';
@@ -73,7 +74,7 @@ async function buildToDeploy(options: DeployOptions): Promise<number | undefined
     );
     return 1;
   }
-  const built = await buildForDeploy(options.projectDir);
+  const built = await buildForDeploy(options.projectDir, {}, options);
   if ('exitCode' in built) {
     return built.exitCode;
   }
@@ -265,13 +266,21 @@ function modeOf(options: DeployOptions): string {
   return options.buildOnly ? 'build-only' : 'deploy';
 }
 
+/**
+ * The run that builds the same again, with the flag where the build was webpack's: without it the
+ * next run builds with Turbopack, which a project with a `webpack` function of its own fails at.
+ */
+function buildsAgain(options: DeployOptions): string {
+  return options.webpack === true ? 'upwind deploy --webpack' : 'upwind deploy';
+}
+
 /** What a dry run ends with once nothing stops it: that it changed nothing, and what deploys it. */
 function endDryRun(options: DeployOptions, plan: Preflight): number {
   stageIs('dry-run');
   console.log('upwind: a dry run: nothing on the account was changed');
   if (!options.prebuilt && plan.ownedDurableObjects === undefined) {
     console.log(
-      '  next: `upwind deploy --prebuilt` deploys this same build; `upwind deploy` builds it again',
+      `  next: \`upwind deploy --prebuilt\` deploys this same build; \`${buildsAgain(options)}\` builds it again`,
     );
   }
   return 0;
@@ -291,11 +300,11 @@ function preflightForDeploy(
 }
 
 /**
- * The bindings of `deploy.bindings` to a store of the project's own, which are refused. By all that
- * the project's mark records (`recordedStores`): a store that a stopped deploy made and did not
- * record is one that a destroy finds and deletes with the rest.
+ * The bindings of `deploy.bindings` to a store of the project's own, or to a Worker its workflows run
+ * on, which are refused. The stores by all that the project's mark records (`recordedStores`): one that
+ * a stopped deploy made and did not record is one that a destroy finds and deletes with the rest.
  */
-async function ownStoresBound(
+async function ownResourcesBound(
   scope: AccountScope,
   { bindings, project }: DeploySettings,
   account: AccountView,
@@ -305,7 +314,10 @@ async function ownStoresBound(
   }
   const names = projectNames(project);
   const made = account.owner === undefined ? {} : await recordedStores(scope, names, account.owner);
-  return ownStoreProblems(bindings, names, made);
+  return [
+    ...ownWorldProblems(bindings, names, account.projectWorkers),
+    ...ownStoreProblems(bindings, names, made),
+  ];
 }
 
 /** What `upwind deploy` exits with. */
@@ -416,9 +428,13 @@ export async function runDeploy(
   const inspectAccount = async (
     account: AccountView,
     from: AccountScope,
-  ): Promise<number | undefined> => inspect(account, await ownStoresBound(from, settings, account));
+  ): Promise<number | undefined> =>
+    inspect(account, await ownResourcesBound(from, settings, account));
   if (options.dryRun) {
-    return (await inspectAccount(await readAccount(scope, names, settings), scope)) ?? 0;
+    const account = await readAccount(scope, names, settings, {
+      workflows: plan.bundle.functions.workflow !== undefined,
+    });
+    return (await inspectAccount(account, scope)) ?? 0;
   }
   if ((bound?.problems.length ?? 0) > 0) {
     // Refused before the lock, which is the first thing a deploy writes.

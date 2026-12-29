@@ -1,6 +1,6 @@
 import type { CachePolicy, CacheTiming, Deadline, Duration } from './schema.ts';
 
-export type { CachePolicy, CachePolicySource, CacheTiming, Deadline, Duration } from './schema.ts';
+export type { CachePolicy, CacheTiming, Deadline, Duration } from './schema.ts';
 
 /**
  * Time as the cache records it.

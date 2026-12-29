@@ -2,9 +2,10 @@ name: Deploy to Cloudflare
 
 # `upwind deploy` against a real Cloudflare account: three builds of `fixtures/next-minimal`
 # deployed to one project in turn, with what each has to show checked between them, rolled back and
-# forward again, trimmed by retention, deployed a second time unchanged — and the project destroyed
-# at the end, whatever happened before (`packages/upwind/scripts/check-deploy.ts` says what each
-# step checks).
+# forward again, trimmed by retention, deployed a second time unchanged; then three builds of
+# `fixtures/next-workflow` over them, each leaving runs in flight for the next to be deployed past —
+# and the project destroyed at the end, whatever happened before
+# (`packages/upwind/scripts/check-deploy.ts` says what each step checks).
 #
 # Apart from CI, for the same reasons as `deploy-tests.yaml`: it needs credentials, which a pull
 # request from a fork must never be given, and it deploys, which takes minutes and an account. It
@@ -80,7 +81,7 @@ jobs:
           fi
 
   build:
-    name: Build three deployments
+    name: Build the deployments
     needs: credentials
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -101,7 +102,7 @@ jobs:
       # Before packing: the adapter's `exports` name its `dist/` in `publishConfig`, which a pack
       # takes as it stands. The CLI builds its own as it is packed (`prepack`).
       - run: pnpm build
-      # The packs, and three copies of the fixture installed from them and built for a deploy.
+      # The packs, and three copies of each fixture installed from them and built for a deploy.
       - run: pnpm check:deploy-cloudflare build --out "$RUNNER_TEMP/deploy-cloudflare"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

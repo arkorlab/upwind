@@ -1,4 +1,4 @@
-import { resolveRoutes, type ResolveRoutesResult } from '@next/routing';
+import { type ResolveRoutesResult } from '@next/routing';
 import { CACHE_OUTCOME_HEADER, MIDDLEWARE_SET_COOKIE_HEADER } from '@stayingupwind/core/paas';
 import { releaseStream } from '@stayingupwind/core/util';
 
@@ -6,6 +6,8 @@ import { afterBody } from './after-body.ts';
 import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgedRedirects, edgeJudgesHeaderRules } from './incoming.ts';
+import { kindsOf } from './locale-tables.ts';
+import { possibleServerAction } from './methods.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
 import { namesClass } from './name-spellings.ts';
 import { withLocationSettled } from './redirect-locations.ts';
@@ -14,6 +16,7 @@ import { endedBody } from './request-body.ts';
 import { askedOf } from './resolved.ts';
 import { settleRewrites } from './rewritten-path.ts';
 import { routerAsk } from './router-ask.ts';
+import { resolveWithCookies, settleCookies } from './routing-cookies.ts';
 import {
   giveWayToMiddleware,
   withRoutingHeaders,
@@ -60,18 +63,35 @@ export function untraced(): MiddlewareTrace {
 }
 
 /**
+ * Whether a request may be a Server Action sent to the page that holds it, `name`, by the name of the
+ * page's route. Next.js sends one there whose page the client has left
+ * (`createForwardedActionResponse`, `server/app-render/action-handler.ts`), and runs it whatever values
+ * the route is closed to (`isPossibleServerAction`, `build/templates/app-page-runtime.ts`).
+ */
+function mayBeForwardedAction(store: Store, request: Request, name: string): boolean {
+  const page = store.slashSpellings.get(name) ?? name;
+  return possibleServerAction(request) && kindsOf(store).get(page) === 'app-page';
+}
+
+/**
  * What routing came to, unless that is a dynamic route found by its own name (`namesClass`), with no
  * pattern of a route matching the request, which then came to nothing. The router is handed the name
  * of each template and class for a pattern to land on, and finds a path that spells one by it, as it
  * finds a page: `/closed/[slug]`, of a route with `dynamicParams = false`, whose pattern takes
  * nothing but a draft's request, rendered the page of the value `[slug]` where Next.js answers 404.
+ * A Server Action Next.js itself sends there is let through (`mayBeForwardedAction`).
  */
-function butForOwnName(store: Store, routed: ResolveRoutesResult): ResolveRoutesResult {
+function butForOwnName(
+  store: Store,
+  request: Request,
+  routed: ResolveRoutesResult,
+): ResolveRoutesResult {
   const { resolvedHeaders, resolvedPathname, routeMatches, status } = routed;
   if (
     resolvedPathname === undefined ||
     routeMatches !== undefined ||
-    !namesClass(store, resolvedPathname)
+    !namesClass(store, resolvedPathname) ||
+    mayBeForwardedAction(store, request, resolvedPathname)
   ) {
     return routed;
   }
@@ -104,12 +124,13 @@ export async function routingOf(
   const { url, i18n, routes } = ask.handed;
   // What a middleware the edge ran set, where the rules ahead of it are judged here all the same.
   const handed = skipHeaderRules ? null : asked.headers.get(MIDDLEWARE_SET_COOKIE_HEADER);
-  const routed = await resolveRoutes({
+  const routed = await resolveWithCookies({
     ...ask.handed,
     requestBody: asked.body ?? endedBody(),
     headers: asked.headers,
     invokeMiddleware: middlewareInvoker(input, store, trace, { url, i18n, ask: ask.middleware }),
   });
+  settleCookies(routed.resolvedHeaders);
   giveWayToMiddleware(routed.resolvedHeaders, handed);
   if (trace.response !== undefined) {
     return answeredItself(trace, routed);
@@ -121,7 +142,7 @@ export async function routingOf(
     from: url,
     rewrite: trace.rewrite,
   });
-  return butForOwnName(store, kept);
+  return butForOwnName(store, request, kept);
 }
 
 /** What routing came to, with the request's query passed on where a rule sends the client or the request. */

@@ -395,6 +395,7 @@ describe('externalizeDatabaseDrivers', () => {
       '@redis/client',
       'rsvp',
       'sequelize',
+      'ssh2',
       'undici',
     ];
     // Nothing installed where the project is: a workspace package's copy is still linked.

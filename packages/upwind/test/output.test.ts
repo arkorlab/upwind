@@ -67,6 +67,71 @@ async function builtProject(): Promise<string> {
   return dir;
 }
 
+describe('what a command will do before it gets to work', () => {
+  it('explains why a saved preference to share data does not override the environment', () => {
+    const result = run(['telemetry', 'enable'], {
+      DO_NOT_TRACK: '1',
+      UPWIND_TELEMETRY_CONFIG_DIR: projectDir(),
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Saved your preference');
+    expect(result.stdout).toContain('Telemetry is off because DO_NOT_TRACK is set.');
+    expect(result.stdout).not.toContain('Telemetry is on');
+  });
+
+  it('tells a dry run with a prebuilt app apart from building or going live', async () => {
+    const result = run(['deploy', await builtProject(), '--dry-run', '--prebuilt']);
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("We'll use your existing build to show what would change.");
+    expect(result.stderr).toContain('Nothing there will change.');
+    expect(result.stderr).not.toContain('live site');
+  });
+
+  it.each([
+    ['preview', 'URL for your last build'],
+    ['preview --check', 'check it, then exit'],
+    ['inspect /', 'your local build'],
+    ['start', 'the server in .arkor/node/'],
+    ['build', 'Nothing gets deployed'],
+    ['build --target node', 'package a Node.js server'],
+  ])('explains %s even when the project is missing a prerequisite', (command, guidance) => {
+    const result = run([...command.split(' '), projectDir()], {
+      VERCEL: '',
+      UPWIND_BUILD_TARGET: '',
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(guidance);
+    expect(result.stdout).not.toContain(guidance);
+  });
+
+  it('leaves the human introduction out of a JSON check', () => {
+    const result = run(['preview', '--check', '--json', projectDir()]);
+
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      command: 'preview',
+      ok: false,
+      diagnostics: { stage: 'no-build', next: 'upwind build' },
+    });
+    expect(result.stderr).not.toContain('check it, then exit');
+  });
+
+  it('spells out the storage choice before asking for confirmation', () => {
+    const dir = projectDir();
+    const keep = run(['destroy', dir]);
+    const remove = run(['destroy', dir, '--include-storage']);
+
+    expect(keep.status).toBe(1);
+    expect(remove.status).toBe(1);
+    expect(keep.stderr).toContain('keeps its D1, KV and R2 storage');
+    expect(remove.stderr).toContain('Nothing was deleted');
+    expect(remove.stderr).toContain('managed D1 and KV data');
+    expect(remove.stderr).toContain('run it with --yes');
+  });
+});
+
 describe('`upwind deploy --json`', () => {
   it('prints one JSON object of the plan on stdout, and the plan in words on stderr', async () => {
     const dir = await builtProject();
@@ -100,6 +165,7 @@ describe('`upwind deploy --json`', () => {
         workers: { create: { estimate: true, first: 6, later: 1 }, projectAtMost: 12 },
       },
     });
+
     expect(result.stderr).toMatch(/upwind: shop, deployment dpl_/u);
   });
 
@@ -117,6 +183,7 @@ describe('`upwind deploy --json`', () => {
       problems: [expect.stringMatching(/CLOUDFLARE_API_TOKEN is not set/u)],
       diagnostics: { command: 'deploy', stage: 'no-credentials', error: 'exit-1' },
     });
+
     expect(result.stderr).toMatch(/the deploy stopped before building/u);
     // The summary names no path of the project's, here or on stderr.
     expect(JSON.stringify(parsed['diagnostics'])).not.toContain(dir);
@@ -172,8 +239,16 @@ describe('arguments a command with --json could not use', () => {
       exitCode: 1,
       error: { message: expect.stringContaining('--keep takes a whole number') as unknown },
     });
+
     expect({ plain: plain.stdout, after: after.stdout }).toStrictEqual({ plain: '', after: '' });
-    expect(run(['build', '--json']).stdout).toBe('');
+    expect(JSON.parse(run(['build', '--json', '--target=edge']).stdout)).toMatchObject({
+      command: 'build',
+      ok: false,
+      exitCode: 1,
+      error: { message: expect.stringContaining('`--target` must be') as unknown },
+    });
+    // A command that has no such result.
+    expect(run(['dev', '--json']).stdout).toBe('');
   });
 });
 

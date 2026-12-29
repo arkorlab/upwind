@@ -54,7 +54,9 @@ and writes nothing. Ask which app when there are several, do not upgrade Next.js
 
 ## `upwind dev`
 
-`upwind dev` runs a Next.js development server behind upwind's own front door.
+You get the same Next.js server as `next dev`, including Fast Refresh. Upwind adds local
+storage and answers `/__upwind` on the same port. Your pages still come from Next.js.
+Nothing gets deployed.
 
 ```bash
 pnpm add -D upwind
@@ -69,17 +71,51 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
-```
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+In the next release, look for **Local** to open your app and **Status** to check Upwind
+(`Internal` in 0.10.0). Here's what a first run looks like in an interactive terminal.
 
+```text
+  🐬 upwind dev <version>
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
+
+  Applying modifyConfig from upwind
+  Upwind handles /__upwind. Next.js serves your pages and /_next.
   ✓ Next.js 16.5.3 ready in 1127ms
+
+  Test on Workers locally after Ctrl-C
+    pnpm upwind build && pnpm upwind preview --check
 ```
 
-A deployment has an edge in front of it, and the platform's own paths are the edge's to serve. Under
-`next dev` there is no edge. `upwind dev` is that front door locally: it holds the port, answers
-`/__upwind` itself, and hands every other request to Next.js.
+When a config change restarts the server, you'll see the current URL and readiness again.
+Upwind skips the introduction and the suggested commands on these restarts.
+
+Open the `/__upwind` URL above to check that Upwind is running. Look for `"ready": true` and
+the version of Next.js. The adapter path is the one the CLI suggested to Next.js. An `adapterPath`
+in `next.config` takes precedence. `Applying modifyConfig from upwind` means Next.js is loading the
+Upwind adapter. Under `upwind dev` the adapter reserves `/__upwind` in the dev server's routing.
+
+Next.js still renders your pages, serves `/_next` and handles Fast Refresh.
+If you see a [`turbopack.root` warning](https://upwind.surf/docs/resources/troubleshooting#the-turbopackroot-warning),
+Next.js is telling you which folders it can load code from. If it picked the right workspace,
+you can leave your lockfiles alone.
+
+Want to try your app on Workers locally? Stop the dev server and run these commands.
+
+```bash
+pnpm upwind build
+pnpm upwind preview --check
+```
+
+Check that this build wrote a Workers bundle to `.arkor/bundle.json`. A Node.js build can
+leave an older Workers bundle there. To try the Workers build in a browser, run
+`pnpm upwind preview` and open the URL it prints.
+When you start dev again with a bundle in `.arkor/`, the banner shows how to preview that
+last build. Rebuild to include changes made since.
 
 ## What it wraps
 
@@ -219,6 +255,12 @@ The project's own `next build`, with the adapter named and with the project's st
 bundle under `.arkor/` is `@stayingupwind/adapter`'s work and the build is Next.js's; what was
 missing was the thing `upwind dev` already does, which is to say _which_ adapter, resolved from the
 project rather than from wherever this CLI is installed.
+
+`upwind build --webpack` runs `next build --webpack`: the one flag of `next build`'s that is passed
+on, since Next.js chooses its bundler from the command line alone, and stops a Turbopack build of a
+`next.config` that has a `webpack` function. The build is otherwise the same one, which a
+`next build --webpack` the project runs itself is not: that one is told of no host for the runtime
+cache, which is next, so every cache read in it is a miss, and `upwind deploy` does not take it.
 
 The adapter is also told of the runtime cache's host, which goes into every Function the build
 writes, as it goes into a deployment's: where a runtime cache is bound — under `upwind preview`, or
@@ -420,6 +462,9 @@ nothing, so a change is seen once the project is built again, and it deploys not
 - **`deploy.images` has the edge transform images** as Cloudflare Images does for a deployment, here
   by Miniflare's Images binding: the same widths and formats, in bytes of its own encoder. Without
   it, each image is answered as it is.
+- **The Workflow SDK's runs go on as they do deployed**, on the World a deployment keeps them in
+  (`packages/workflow`), here under Miniflare: steps, sleeps, retries, hooks and streams. They last
+  until the preview stops.
 - **Native Cloudflare Workflows run from the build's artifacts**, with their own execution Workers
   and the project's declared KV, R2 and D1 stores. Instance operations use the SDK; state lasts until
   the preview stops. Builds without these Workflows keep the existing delivery stack.
@@ -480,6 +525,8 @@ proposal and remain untouched.
   adapter through the environment, so that the project's `next.config` needs no change; and with no
   storage published while pages prerender: a deployment's pages are never rendered from a
   development database. `--build-only` builds and stops, for a job that holds no credentials;
+  `--webpack` makes the build webpack's, as it does for `upwind build`, and is refused where
+  nothing is built;
   `--prebuilt` deploys what that build left, in a job that does.
 - **An app too large for one Worker becomes several.** The project says nothing for it: an app that
   is over the limit in one Function, its largest prerendered pages left out of it, is built as
@@ -530,8 +577,9 @@ proposal and remain untouched.
   `--dry-run` needs neither: without one it says the account was not read, and with one it reads
   the account, and changes nothing on it.
 - **The plan keeps apart what a first deploy takes for one number**: this deployment's Functions,
-  the five Workers every deployment shares, what this deploy creates, the deployments kept to roll
-  back to, and the most the project holds at a switch — estimates where the account was not read.
+  the five Workers every deployment shares (seven where the application uses the Workflow SDK), what
+  this deploy creates, the deployments kept to roll back to, and the most the project holds at a
+  switch — estimates where the account was not read.
 - **The result leads with the URL, the time it took and each check**, then what the cleanup did,
   and tells apart a new deployment live, one live already, one not switched to, and one switched to
   and not confirmed (exit `3`). `deploy.checks` takes `{ path, expect: [200] }` beside a path, for a
@@ -563,14 +611,15 @@ export default {
 
 For a project named `shop`, the account holds:
 
-|                                                     | What it is                                                                                                                                                                                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `shop-edge`                                         | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`. |
-| `shop-<deployment>-app`, `-app-2`…, `-mw`           | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                       |
-| `shop-cache`, `shop-cache-read`, `shop-prefetch`    | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                |
-| `shop-agent`                                        | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes. |
-| `upwind:shop:edge-state`, `upwind:shop:cache-state` | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                     |
-| `shop-artifacts`                                    | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                     |
+|                                                                   | What it is                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shop-edge`                                                       | The edge. Each deployment is a version of it, with that deployment's pointer fixed in it, so nothing is read before a visitor's first byte that the version could have been given. On `workers.dev` unless `deploy.workersDev` is `false`.                          |
+| `shop-<deployment>-app`, `-app-2`…, `-mw`                         | Each deployment's Functions. On neither `workers.dev` nor a preview URL: only the edge reaches them.                                                                                                                                                                |
+| `shop-cache`, `shop-cache-read`, `shop-prefetch`                  | The runtime cache's authority and read gateway, and the Worker a Function reads the files its build left out of it from. Reached by service bindings alone.                                                                                                         |
+| `shop-agent`                                                      | What a deploy writes the stores through, on `workers.dev`, answering only a key the running deploy set and discards when it ends. The key writes files by digest, and the runtime cache only of the deployments that run makes or deletes.                          |
+| `shop-workflow`, `shop-workflow-dispatch`, `shop-<deployment>-wf` | For an application that uses the Workflow SDK alone. The World its runs are kept in, in Durable Objects, across deployments; what hands their messages to the deployment each began on; and each deployment's workflow Function. Reached by service bindings alone. |
+| `upwind:shop:edge-state`, `upwind:shop:cache-state`               | KV namespaces: what the edge serves by, and the runtime cache's state.                                                                                                                                                                                              |
+| `shop-artifacts`                                                  | The R2 bucket of every deployment's files, with a mark saying it is the project's. A deploy uses nothing of that name it did not make.                                                                                                                              |
 
 A Worker is the project's only where a deploy uploaded one of its versions, each of which it tags.
 One under a name above that no deploy did, as a Worker of your own may be once a destroy has freed
@@ -595,6 +644,7 @@ nothing, so a new secret's value reaches the Functions with a new build.
 Once a deployment is live, a deploy keeps it, every deployment the edge's traffic is with, and the
 newest `deploy.keep` others (`--keep`, for one run) whose version of the edge can still be given
 the traffic again; the rest lose their Functions, and their scope of the runtime cache. One whose
+workflow runs have not all ended keeps the Function they run on until they have. One whose
 version of the edge this version of upwind cannot read, as a newer one may make it, is left as it
 is, and said. Cloudflare keeps the newest hundred versions of the edge for a deployment to choose
 among, so nothing older can be gone back to, whatever is kept. Every deployment's files stay in the
@@ -604,7 +654,8 @@ The token needs, on the account: **Workers Scripts: Edit**, **Workers KV Storage
 R2 Storage: Edit**, and **D1: Edit** where `deploy.storage` names a database. A custom domain is
 attached to `shop-edge` by hand, in Cloudflare, and named in `deploy.hostnames`.
 
-`upwind destroy --yes` deletes everything a deploy made for the project, its edge first. The storage
+`upwind destroy --yes` deletes everything a deploy made for the project, its edge first, and every
+run of its workflows with it, finished or not. The storage
 `deploy.storage` names holds the application's data, and is deleted only with `--include-storage`.
 
 ### Cron jobs
@@ -645,11 +696,12 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
 
 - **`upwind deployments`** lists the project's deployments, the one deployed most recently first: the
   live one, one held at none of the traffic while a run checks it, those kept — their edge version
-  and Functions still there, so a rollback tries them — those whose Functions are gone, those
-  deployed before the runtime cache's key was reset (`key reset`), and those a newer version of
-  upwind made that this one cannot read (`unreadable`). It reads the Workers API alone and changes
-  nothing on the account, so a deployment it lists as kept may still be refused by a rollback, for a
-  bundle the bucket no longer keeps or a cache scope a stopped cleanup retired.
+  and Functions still there, so a rollback tries them — those whose Functions are gone, or gone but
+  for the one that finishes their workflow runs (`runs left`), those deployed before the runtime
+  cache's key was reset (`key reset`), and those a newer version of upwind made that this one cannot
+  read (`unreadable`). It reads the Workers API alone and changes nothing on the account, so a
+  deployment it lists as kept may still be refused by a rollback, for a bundle the bucket no longer
+  keeps or a cache scope a stopped cleanup retired.
 - **`upwind rollback`** gives the edge's traffic back to an older deployment — one first deployed
   before the live one, the one live most recently among those first, or the one `--to` names. Run
   again, it goes further back: a deployment gone back to is no newer for it. One that cannot be
@@ -683,9 +735,10 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   A request that breaks off before Cloudflare has all of it is no such request: it was not made, so it
   is made again on a new connection, for at least two minutes, and never keeps the lock.
   What a deployment is staged with, its files, its Functions and its cache's seeds, leaves the same
-  made twice as once. So it is made again where its answer is lost, and where it is a `500`, which a
-  first deploy can meet while the Workers and stores it just made are not there yet. Once it is taken
-  the lock is released as usual; if it never is, the lock is kept.
+  made twice as once, and so does telling the World of the project's workflows of a deployment. So
+  each is made again where its answer is lost, and where it is a `500`, which a first deploy can meet
+  while the Workers and stores it just made are not there yet. Once it is taken the lock is released
+  as usual; if it never is, the lock is kept.
   First stop every deploy, rollback and destroy of this project on every host, including CI jobs
   that may resume. For an uncertain write, confirm its provider-side outcome has settled; a negative
   read alone does not prove an old operation finished. Then confirm the named bucket is empty and delete
@@ -750,6 +803,7 @@ and asks nothing.
 | `-p`, `--port`                                                                        | `dev`, `preview`, `start`                                       |
 | `-H`, `--hostname`                                                                    | `dev`, `start`                                                  |
 | `--target`                                                                            | `build`                                                         |
+| `--webpack`                                                                           | `build`, `deploy`                                               |
 | `--origin`, `--cache-dir`, `--keepAliveTimeout`                                       | `start`                                                         |
 | `--remote-ai`                                                                         | `dev`                                                           |
 | `--check`, `--crons`                                                                  | `preview`                                                       |
@@ -782,9 +836,11 @@ to a command or an option's name.
 Under `upwind dev`, a port already in use moves up, up to ten times, as `next dev` does; `upwind
 preview` refuses one, as `next start` does. `next dev`'s other flags —
 `--experimental-https`, `--inspect`, `--turbopack`, `--webpack` — are refused rather than quietly
-ignored. Development uses Next.js's default, Turbopack. To pass a bundler flag to a production
-build, set `adapterPath` in `next.config` as shown above and invoke Next.js directly. For Webpack
-SSR and PPR on Workers with Next.js's default Node.js route runtime, run `pnpm exec next build --webpack`.
+ignored. Development uses Next.js's default, Turbopack, and so does a production build unless it is
+asked for webpack: for Webpack SSR and PPR on Workers with Next.js's default Node.js route runtime,
+which is experimental, build with `pnpm upwind build --webpack` and deploy with
+`pnpm upwind deploy --webpack`. No other flag of `next build`'s is passed on: for one, set
+`adapterPath` in `next.config` as shown above and invoke Next.js directly.
 
 `upwind telemetry` says whether this machine reports anonymous usage data, which it does until it is
 turned off, in CI too. `upwind telemetry disable` turns it off for `upwind` and `create-upwind`

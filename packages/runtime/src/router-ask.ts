@@ -1,6 +1,9 @@
 import type { ResolveRoutesParams, ResolveRoutesResult } from '@next/routing';
 
 import { handedToRouter } from './locale-routes.ts';
+import { namesOf } from './name-spellings.ts';
+import { withEveryValue } from './rewritten-path.ts';
+import { redirects } from './routing-routes.ts';
 import { type LeftOut, type RoutingTables, routingTables } from './routing-tables.ts';
 import { landedOnPage, pathnamesFor } from './routing.ts';
 import type { Store } from './store.ts';
@@ -30,8 +33,25 @@ export interface RouterAsk {
   readonly handed: Omit<ResolveRoutesParams, 'headers' | 'invokeMiddleware' | 'requestBody'>;
   /** In an application with `i18n` alone. */
   readonly middleware?: MiddlewareAsk;
-  /** What the router came to, as the build names it. */
+  /** What the router came to, as the build names it, with every value its query has. */
   readonly readBack: (routed: ResolveRoutesResult) => ResolveRoutesResult;
+}
+
+/**
+ * `@next/routing` looks up a pathname by scanning the array. An exact name from the store's index
+ * is the only candidate it can visit where nothing can change the path before that lookup and
+ * no dynamic route can name another output. A hit stops routing before afterFiles or fallback.
+ */
+function candidates(store: Store, url: URL, routes: RoutingTables): string[] {
+  const { pathname } = url;
+  const isOnlyOne =
+    routes.middlewareMatchers?.length === 0 &&
+    routes.beforeFiles.length === 0 &&
+    routes.dynamicRoutes.length === 0 &&
+    !pathname.startsWith(`${store.manifest.config.basePath}/_next/data/`) &&
+    routes.beforeMiddleware.every((rule) => rule.destination === undefined || redirects(rule)) &&
+    namesOf(store).has(pathname);
+  return isOnlyOne ? [pathname] : pathnamesFor(store, url);
 }
 
 /**
@@ -46,8 +66,8 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
   if (configured === null || configured === undefined) {
     const routes = routingTables(store, url, asked, { headers });
     return {
-      handed: { url, buildId, basePath, pathnames: pathnamesFor(store, url), routes },
-      readBack: (routed) => landedOnPage(store, routed),
+      handed: { url, buildId, basePath, pathnames: candidates(store, url, routes), routes },
+      readBack: (routed) => landedOnPage(store, withEveryValue(routed)),
     };
   }
   const tables = (at: URL): RoutingTables =>
@@ -64,6 +84,6 @@ export function routerAsk(store: Store, asked: AskedOfRouter): RouterAsk {
       asked: url,
       rewritten: (to) => (to.origin === url.origin ? rewrittenTo(to) : to),
     },
-    readBack: settled,
+    readBack: (routed) => settled(withEveryValue(routed)),
   };
 }

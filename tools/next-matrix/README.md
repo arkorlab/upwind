@@ -1,12 +1,12 @@
 # `@upwind-tools/next-matrix`
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
-`fixtures/next-external-output`, `fixtures/next-webpack`,
-`fixtures/next-websocket`, `fixtures/next-use-cache-concurrency`,
-`fixtures/next-prerender-on-demand`, `fixtures/next-parity` and the instrumentation fixtures with each
-Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
-`deploymentBundleSchema`, every patch the fixture was written to reach appears in
-`.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
+`fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
+`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand`, `fixtures/next-parity`,
+`fixtures/next-ssh2` and the instrumentation fixtures with each Next.js it is given, and holds each
+build to what the adapter promises: the bundle parses against `deploymentBundleSchema`, every patch the
+fixture was written to reach appears in `.arkor/dependencies.json`, and the outputs that fixture exists
+to produce are there.
 
 Other applications are proofs of one feature, each held to the Next.js releases it was written for
 (`proofVersions` in `src/coverage.ts`). A run builds one only when `--fixture` names it, and refuses
@@ -30,6 +30,8 @@ an App Router handler and a Pages API handler that each load a lazy server chunk
 Two visitors receive the build's shell bytes followed by HTML containing their own request header.
 During the first request, the dynamic component waits for a fetch that the test intercepts.
 The test reads the complete shell from the response stream before letting the fetch return.
+It then asks for an image from `next/og`, which has to come back as a PNG: Webpack writes the
+library's import into the route's own file and traces one of its two WebAssembly modules.
 
 The `next-websocket` fixture answers upgrades from Route Handlers — `WebSocketPair`, `ws`, Socket.IO
 and a Durable Object — behind a `proxy.js` and a rewrite. The checks open each socket in Miniflare
@@ -56,6 +58,13 @@ redirect, the page, its cookies and the headers a browser or the client's router
 without. What is left out of the comparison is written where it is, with the reason. Releases before
 16.5, whose `next start` reads a path with a locale another way, are compared without `i18n`.
 Pull-request CI builds it with the installed version, which takes some minutes.
+
+The `next-ssh2` fixture runs a command over SSH from a Route Handler. The checks start ssh2's own
+server on this machine and have the built Function connect to it from Miniflare. ssh2 has two native
+addons that it goes on without, and a Function has neither, whatever the install has: the Turbopack
+build is of an install that compiled both, and `next-ssh2-webpack` of one that ran no install script.
+The first is then built for Node.js as well, where ssh2 has to have its addon.
+Pull-request CI builds both with the installed version.
 
 The `next-workflow` fixture is an application with a workflow of Vercel's Workflow SDK, whose engine
 has to be found where the SDK keeps it. It is built with the release it pins (5.5) and, as
@@ -109,8 +118,9 @@ the catalog's single Next.js — the one thing the matrix exists to look past.
 package, which is far cheaper and covers most of the same ground. Two things are only reachable
 from a real build:
 
-- the seven patches that rewrite what `next build` **writes** rather than what Next.js ships —
-  `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, the two that are the
+- the eight patches that rewrite what `next build` **writes** rather than what Next.js ships —
+  `turbopack-runtime`, `webpack-runtime`, `turbopack-root`, `vercel-og`, `vercel-og-webpack` (the
+  same import where webpack writes it, in a route's own file), the two that are the
   Turbopack WebAssembly loader in the two shapes a supported version can hold it (`wasm-loader`
   from 16.3, `runtime-wasm-loader` in 16.2), and `workflow-quickjs-modules`, which hands the
   Workflow SDK its engine where the SDK reads it from files (5.12 and later). No reading of a

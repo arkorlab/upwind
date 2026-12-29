@@ -93,7 +93,8 @@ describe('the Workflow SDK in a webpack build', () => {
 
   async function install(name: string, files: Readonly<Record<string, string>>): Promise<void> {
     const dir = path.join('node_modules', name);
-    await write(path.join(dir, 'package.json'), JSON.stringify({ name, main: 'index.js' }));
+    const manifest = JSON.stringify({ name, version: '5.12.0', main: 'index.js' });
+    await write(path.join(dir, 'package.json'), manifest);
     for (const [file, contents] of Object.entries(files)) {
       await write(path.join(dir, file), contents);
     }

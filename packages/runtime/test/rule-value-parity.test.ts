@@ -363,6 +363,45 @@ describe('a rewrite within the application', () => {
     expect(sent).toStrictEqual(await nextSends({ rewrites }, asked));
     expect(sent).toStrictEqual({ page: '/t/acme', query: { tenant: 'acme' } });
   });
+
+  /**
+   * `@next/routing` sets each pair of a destination's query over the one before it, and a page was
+   * told of the last value alone.
+   */
+  describe('whose query gives a key more than one value', () => {
+    const repeating: Rule[] = [
+      { source: '/tagged/:id', destination: '/page?tag=all&tag=:id' },
+      { source: '/over/:id', destination: '/once/:id?tag=one&tag=two' },
+      { source: '/once/:id', destination: '/page?tag=:id' },
+      { source: '/kept/:id', destination: '/on?tag=:id&tag=two' },
+      { source: '/on', destination: '/page?other=1' },
+      { source: '/again/:id', destination: '/more/:id?tag=one&tag=two' },
+      { source: '/more/:id', destination: '/page?tag=:id&tag=three&tag=:id' },
+    ];
+
+    it.each(VALUES)('hands on every value as Next.js does: %s', async (value) => {
+      const id = spelled(value);
+      const { byFunction, byNext } = await bothSend({ rewrites: repeating }, [
+        `/tagged/${id}`,
+        `/tagged/${id}?tag=mine&page=2`,
+        `/over/${id}`,
+        `/kept/${id}`,
+        `/again/${id}?tag=mine&tag=yours`,
+      ]);
+
+      expect(byFunction).toStrictEqual(byNext);
+    });
+
+    it('hands them on in the order they are written', async () => {
+      const asked = { path: '/again/b?tag=mine&page=2' };
+
+      await expect(functionSends({ rewrites: repeating }, asked)).resolves.toStrictEqual({
+        page: '/page',
+        // A value of the path that names no segment of the destination's goes into its query too.
+        query: { id: 'b', tag: 'b & three & b', page: '2' },
+      });
+    });
+  });
 });
 
 describe('a rewrite to another origin', () => {
@@ -371,6 +410,7 @@ describe('a rewrite to another origin', () => {
     { source: '/extq/:id', destination: 'https://api.example/u?from=app&id=:id' },
     { source: '/extall/:rest*', destination: 'https://api.example/:rest*' },
     { source: '/chained/:id', destination: '/out?v=:id' },
+    { source: '/repeated/:id', destination: '/out?v=all&v=:id' },
     { source: '/out', destination: 'https://api.example/out?from=app' },
     { source: '/exth', has: [FROM_HEADER], destination: 'https://api.example/u?got=:v' },
     { source: '/extp', has: [FROM_QUERY], destination: 'https://api.example/u/:v/end' },
@@ -384,6 +424,7 @@ describe('a rewrite to another origin', () => {
       `/extq/${id}`,
       `/extall/a/${id}`,
       `/chained/${id}`,
+      `/repeated/${id}?v=mine`,
     ]);
 
     expect(byFunction).toStrictEqual(byNext);

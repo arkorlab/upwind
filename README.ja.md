@@ -18,7 +18,7 @@ Next.js 公式の Adapter API で動き、`next build`、Cache Components、ス�
 
 ## Upwind を選ぶ理由
 
-**Next.js のとおりに動きます。** Next.js には、デプロイ先で正しく動くかを確かめる公式のテストがあります。Upwind は 4,786 件に合格し、失敗は 0 件です。
+**Next.js のデプロイテストで動作を確認しました。** Node.js 24 と workerd でローカル実行した 4,905 件のうち、Upwind は 4,786 件に合格し、失敗は 0 件でした。[残りの 119 件](tools/deploy-tests/REVIEWED.md)は合否の集計から除いています。
 
 <a href="https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests-ja.png" width="100%" alt="Next.js 公式のデプロイテストの失敗数: Upwind 0 件、OpenNext 1,109 件、vinext 1,147 件"></a>
 
@@ -29,9 +29,9 @@ Next.js 公式の Adapter API で動き、`next build`、Cache Components、ス�
 - **いつもの `next build` でそのまま動きます。** Next.js 公式の Adapter API で、ビルドの出力を受け取ります。フォークや再実装ではないので、アプリを書き換えずに済みます。
 - **Cache Components と PPR が Workers で動きます。** プリレンダリング済みのシェルをストレージからすぐに送り、残りをストリーミングします。[4 つの確認すべて](https://upwind.surf/ja/docs/resources/comparison#cache-components)に合格したのは、3 つのうち Upwind だけです。
 - **Worker のサイズ上限は Upwind が引き受けます。** 0.10.0 の次のリリースから、1 つの Cloudflare Worker に収まらないアプリは、デプロイ時に自動で複数の Worker に分割します。設定もコードの変更も要りません。[大規模アプリケーション](https://upwind.surf/ja/docs/develop/large-apps)
-- **ビルドがいちばん速く終わります。** 同じ小さなアプリのビルドに、Upwind は 2.9 秒、vinext は 4.4 秒、OpenNext は 9.1 秒かかりました。[測定の報告](benchmarks/build-comparison/REPORT.md)（英語）
-- **Vercel Pro より安く始められます。** Upwind は無料です。Cloudflare の [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) は月 5 ドルから、[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからです。Cloudflare ではデータ転送料がかからず、[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。
-- **ベンダーロックインはありません。** Upwind は小さな差分で外せます。同じアプリを Node.js サーバー向けにもビルドでき、Vercel へのデプロイも続けられます。
+- **小規模なアプリのクリーンビルドは 3 つの中で最短でした。** 5 回の中央値は Upwind が 2.9 秒、vinext が 4.4 秒、OpenNext が 9.0 秒でした。[測定の報告](benchmarks/build-comparison/REPORT.md)（英語）
+- **Vercel Pro より安く始められます。** Upwind は無料です。Cloudflare の [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) は月 5 ドルから、[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからです。Cloudflare はデータ転送に課金せず、[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。
+- **ベンダーロックインはありません。** Upwind を削除するときの差分はわずかです。同じアプリを Node.js サーバー向けにもビルドでき、Vercel へのデプロイも続けられます。
 
 ## 今のアプリで試す
 
@@ -41,7 +41,7 @@ Next.js 公式の Adapter API で動き、`next build`、Cache Components、ス�
 npx upwind@latest try
 ```
 
-アプリの最後のコミットを一時ディレクトリにコピーし、そこでインストール、ビルド、動作確認を行って、動いたことを報告します。元のプロジェクトは変わりません。デプロイはせず、Cloudflare アカウントも要りません。
+一時コピーでインストール、ビルド、動作確認を行います。アプリのコードも実行します。現在のコミットからコピーするので、試したい変更は先にコミットしてください。まだコミットのないアプリでは、[手元のファイルをコピーします](https://upwind.surf/ja/docs/reference/cli#upwind-try)。元のプロジェクトは変わりません。デプロイはせず、Cloudflare アカウントも要りません。
 
 新しい Next.js アプリでは、次のように報告します（一部）。
 
@@ -104,7 +104,7 @@ npm create upwind@latest <name>
 | **キャッシュ**             | `"use cache"`、ISR、`revalidateTag`、`updateTag`、`fetch` のキャッシュ                                                                                                                                                 |
 | **リクエスト**             | `proxy.ts`、`middleware.ts`、Edge ランタイム、i18n、Draft Mode、WebSocket                                                                                                                                              |
 | **画像**                   | `next/image`、`next/og`。`deploy.images: true` で Cloudflare が画像を変換します                                                                                                                                        |
-| **ストレージ**             | D1、KV、R2。手元では[設定が要りません](https://upwind.surf/ja/docs/storage/overview)                                                                                                                                   |
+| **ストレージ**             | D1、KV、R2。[今あるデータ](https://upwind.surf/ja/docs/deploy/cloudflare#stores-you-already-have)もそのまま使えます。手元では[設定が要りません](https://upwind.surf/ja/docs/storage/overview)                          |
 | **データベース**           | PostgreSQL（`pg`、`postgres`、Drizzle、Prisma）、MySQL（`mysql2`、Drizzle）、MongoDB（`mongodb`、Mongoose）、Redis（`redis`、`ioredis`）。[それぞれの接続方法](https://upwind.surf/ja/docs/storage/external-databases) |
 | **サービス**               | cron ジョブ、Better Auth でのサインイン                                                                                                                                                                                |
 | **ほかの言語**             | [Rust](https://upwind.surf/ja/docs/develop/rust) の Route Handler、WebAssembly。[Go](https://upwind.surf/ja/docs/develop/go) の Route Handler は実験的に対応                                                           |
@@ -137,7 +137,7 @@ cd my-app
 npm run dev
 ```
 
-TypeScript と Tailwind CSS を使う Next.js 16 のアプリができます。`npm run dev` で動くのはプロジェクトの `next dev` で、データベース、キーバリューストア、バケットもすぐに使えます。[クイックスタート](https://upwind.surf/ja/docs/get-started/quick-start)
+TypeScript と Tailwind CSS を使う Next.js 16 のアプリができます。ページを描画するのはいつもの Next.js です。`npm run dev` が表示する `/__upwind` の URL で Upwind の起動状況を確認できます。手元の Workers で試すには、開発サーバーを停止し、`npm run build`、`npm run preview` の順に実行します。[クイックスタート](https://upwind.surf/ja/docs/get-started/quick-start)
 
 ## デプロイする
 
@@ -149,7 +149,7 @@ npx upwind deploy --dry-run    # デプロイで作るものを表示する
 npx upwind deploy
 ```
 
-公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてから、トラフィックを切り替えます。設定に書いた D1、KV、R2 の作成と、cron ジョブの登録も行います。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
+公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてから、トラフィックを切り替えます。今ある D1、KV、R2 をつなぎ、設定に書いた新しいストアを作り、cron ジョブも登録します。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
 
 **Node.js サーバーへ。** Cloudflare アカウントは要りません。
 

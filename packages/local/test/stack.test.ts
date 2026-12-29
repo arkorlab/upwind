@@ -191,6 +191,7 @@ export default {
         deployment: env.NEXT_DEPLOYMENT_ID,
         runtime: env.ARKOR_RUNTIME,
         value: env.TEST_VALUE,
+        run: env.UPWIND_WORKFLOW_RUN,
       });
     }
     const scope = ${JSON.stringify(CACHE_INTERNAL_ORIGIN)} + '/v1/scopes/' + env.NEXT_DEPLOYMENT_ID;
@@ -415,6 +416,7 @@ describe('a local stack', () => {
       env: {
         PORT: '0',
         TEST_VALUE: 'the application’s',
+        UPWIND_WORKFLOW_RUN: 'scheduled',
         ARKOR_CACHE: 'the application’s too',
         // A name of the host's contract the stack binds nothing under: still never the application's.
         ARKOR_RESOURCE_CHANGES: 'the application’s as well',
@@ -469,6 +471,7 @@ describe('a local stack', () => {
       deployment: stack.deploymentId,
       runtime: 'workerd',
       value: 'the application’s',
+      run: 'scheduled',
     });
   });
 

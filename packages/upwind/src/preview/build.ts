@@ -7,7 +7,9 @@ import { note } from '@stayingupwind/telemetry';
 import { FAILED_SINCE, failedSince } from '../build/failed.ts';
 import { assertWorkerCliBundle, BUNDLE_PATH } from '../deploy/preflight.ts';
 import { recordStage } from '../diagnostics.ts';
+import { localChecks } from '../local-checks.ts';
 import { setJson } from '../output.ts';
+import { terminal } from '../terminal.ts';
 import { staleness } from './staleness.ts';
 
 /** The build of a project that a preview or an inspection serves, and whether it is still its last. */
@@ -55,9 +57,16 @@ export async function buildToServe(
   if (build === undefined) {
     note({ stage: 'no-build' });
     recordStage('no-build');
-    console.error(
-      `upwind: ${BUNDLE_PATH} is not in ${projectDir}; build the project first, with \`upwind build\``,
-    );
+    const screen = terminal(process.stderr);
+    const command = localChecks(projectDir).build;
+    const reason = `upwind: Couldn't read ${BUNDLE_PATH} in ${projectDir}.`;
+    if (screen.interactive) {
+      console.error(reason);
+      console.error(screen.indent('Create a Workers build first, then try again.'));
+      console.error(`    ${screen.cyan(command)}`);
+    } else {
+      console.error(`${reason} Run \`${command}\` to create a Workers build, then try again.`);
+    }
     return undefined;
   }
   if (judged && (await failedSince(build.bundleDir))) {

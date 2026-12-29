@@ -19,6 +19,12 @@ import { EXTERNAL, redirects } from './routing-routes.ts';
  */
 const REWRITE_MARK = 'x-arkor-rewrite-';
 const REWRITE_MARK_NAME = /^x-arkor-rewrite-(?<table>\d+)-(?<rule>\d+)$/u;
+/**
+ * Where a rewrite that gives a key of its query several values leaves its destination a second time,
+ * as the application reads it (`withEveryValue`), which the other mark does not hold where a value was
+ * read off the request (`onItsWayOut`).
+ */
+const REPEATED_MARK = `${REWRITE_MARK}repeated-`;
 /** The tables that rewrite, in the order routing applies them; a middleware runs after the first. */
 export const BEFORE_MIDDLEWARE = 0;
 export const BEFORE_FILES = 1;
@@ -39,16 +45,31 @@ const REWRITTEN_QUERY_HEADER = 'x-nextjs-rewritten-query';
 export function markedRewrites(routes: readonly RoutingRoute[], table: number): RoutingRoute[] {
   return routes.map((route, rule) => {
     const { destination } = route;
-    return destination === undefined || redirects(route)
-      ? route
-      : {
-          ...route,
-          headers: {
-            ...route.headers,
-            [`${REWRITE_MARK}${table}-${rule}`]: onItsWayOut(destination),
-          },
-        };
+    if (destination === undefined || redirects(route)) {
+      return route;
+    }
+    const at = `${table}-${rule}`;
+    return {
+      ...route,
+      headers: {
+        ...route.headers,
+        [`${REWRITE_MARK}${at}`]: onItsWayOut(destination),
+        ...(repeatsKey(destination) && { [`${REPEATED_MARK}${at}`]: destination }),
+      },
+    };
   });
+}
+
+/** The query of a rewrite's destination within the application. */
+function parametersOf(destination: string): URLSearchParams {
+  const [, query] = destination.split('?', 2);
+  return new URLSearchParams(query);
+}
+
+/** Whether a destination's query gives a key more than one value. */
+function repeatsKey(destination: string): boolean {
+  const keys = [...parametersOf(destination).keys()];
+  return new Set(keys).size < keys.length;
 }
 
 /** A rewrite routing applied: its table, its rule, and the destination its mark was filled in with. */
@@ -71,16 +92,52 @@ function appliedRewrites(headers: Headers): Applied[] {
 }
 
 /**
- * Where the router takes a request at `at` that a rewrite within the application holds for
- * (`applyDestination`): to the path it names, each value of its query set over the request's own.
+ * What routing came to, with every value a rewrite gives a key of the query, as Next.js hands them to
+ * the page (`prepareDestination`). `@next/routing` sets each pair of a destination's query over the
+ * one before it (`applyDestination`): `/user?from=one&from=two` came to the page as `from=two`.
+ *
+ * A key holds what the last rewrite to set it gave it, and nothing a dynamic route names its
+ * parameters by is a key a rule sets.
+ */
+export function withEveryValue(routed: ResolveRoutesResult): ResolveRoutesResult {
+  const { invocationTarget: target, resolvedHeaders: headers } = routed;
+  if (
+    target === undefined ||
+    headers === undefined ||
+    [...headers.keys()].every((name) => !name.startsWith(REPEATED_MARK))
+  ) {
+    return routed;
+  }
+  const given = new Map<string, string | string[]>();
+  for (const { table, rule, to } of appliedRewrites(headers)) {
+    const parameters = parametersOf(headers.get(`${REPEATED_MARK}${table}-${rule}`) ?? to);
+    for (const key of parameters.keys()) {
+      given.set(key, parameters.getAll(key));
+    }
+  }
+  const repeated = [...given].filter(([, values]) => values.length > 1);
+  const query = { ...target.query, ...Object.fromEntries(repeated) };
+  return { ...routed, resolvedQuery: query, invocationTarget: { ...target, query } };
+}
+
+/**
+ * Where Next.js takes a request at `at` that a rewrite within the application holds for
+ * (`prepareDestination`): to the path it names, with what its query gives a key in place of what the
+ * request held under it.
  */
 function rewritten(at: URL, to: string): URL {
   const target = new URL(at);
-  const [pathname = '', query] = to.split('?', 2);
+  const [pathname = ''] = to.split('?', 1);
   target.pathname = pathname;
-  const parameters = new URLSearchParams(query);
-  for (const [key, value] of parameters) {
-    target.searchParams.set(key, value);
+  const { searchParams } = target;
+  const given = new Set<string>();
+  for (const [key, value] of parametersOf(to)) {
+    if (given.has(key)) {
+      searchParams.append(key, value);
+    } else {
+      searchParams.set(key, value);
+      given.add(key);
+    }
   }
   return target;
 }
@@ -158,8 +215,10 @@ function settleRewrittenPath(
     return;
   }
   const inOrder = appliedRewrites(headers);
-  for (const { table, rule } of inOrder) {
-    headers.delete(`${REWRITE_MARK}${String(table)}-${String(rule)}`);
+  for (const name of [...headers.keys()]) {
+    if (name.startsWith(REWRITE_MARK)) {
+      headers.delete(name);
+    }
   }
   // A middleware's rewrite to another origin is answered from there: nothing is said of it.
   if (

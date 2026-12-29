@@ -118,6 +118,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/develop/large-apps.md'),
     ja: async () => import('@/content/docs/ja/develop/large-apps.md'),
   },
+  'develop/build-performance': {
+    en: async () => import('@/content/docs/develop/build-performance.md'),
+    ja: async () => import('@/content/docs/ja/develop/build-performance.md'),
+  },
   'develop/static-export': {
     en: async () => import('@/content/docs/develop/static-export.md'),
     ja: async () => import('@/content/docs/ja/develop/static-export.md'),
@@ -157,6 +161,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'storage/ai': {
     en: async () => import('@/content/docs/storage/ai.md'),
     ja: async () => import('@/content/docs/ja/storage/ai.md'),
+  },
+  'storage/workflow-sdk': {
+    en: async () => import('@/content/docs/storage/workflow-sdk.md'),
+    ja: async () => import('@/content/docs/ja/storage/workflow-sdk.md'),
   },
   'storage/workflows': {
     en: async () => import('@/content/docs/storage/workflows.md'),

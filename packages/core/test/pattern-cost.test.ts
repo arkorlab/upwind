@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { compiledRules, patternOf } from '../src/request/compiled-patterns.ts';
-import { anyConditionHolds } from '../src/request/conditions.ts';
+import { anyConditionHolds, conditionsHold } from '../src/request/conditions.ts';
 import {
   budgetPatterns,
   execWithin,
@@ -419,6 +419,44 @@ describe('a bounded test', () => {
 
     expect(() => anyConditionHolds([condition], url, crafted)).toThrow(PatternBudgetExceededError);
     expect(anyConditionHolds([condition], url, new Headers({ 'x-crafted': 'abc!' }))).toBe(true);
+  });
+
+  /**
+   * The edge asks a gate only of a request no redirect takes first, and an earlier adapter's Functions
+   * read a rule by their release, which their manifest does not say: 0.10.0's match a cookie as it was
+   * sent. Taken for the redirect's, `plan=p%72o` had the edge ask no gate, and the Function, whose
+   * redirect does not hold for it, rendered the page behind one.
+   */
+  it.each([
+    [{ type: 'cookie', key: 'plan', value: '^pro$' }, { cookie: 'plan=p%72o' }],
+    [{ type: 'cookie', key: 'plan', value: '^p%72o$' }, { cookie: 'plan=p%72o' }],
+    [{ type: 'header', key: 'x-text', value: '^a+b$' }, { 'x-text': '^a+b$' }],
+  ] as const)(
+    'takes no side between the releases that read a rule otherwise: %j for %j',
+    (condition, sent) => {
+      const url = new URL('https://example.com/');
+      const headers = new Headers(sent);
+
+      expect(() => conditionsHold({ has: [condition] }, url, headers, 'router')).toThrow(
+        PatternBudgetExceededError,
+      );
+      expect(() => conditionsHold({ missing: [condition] }, url, headers, 'router')).toThrow(
+        PatternBudgetExceededError,
+      );
+      expect(() => conditionsHold({ has: [condition] }, url, headers, 'next')).not.toThrow();
+    },
+  );
+
+  it('answers for a rule every release reads alike', () => {
+    const condition = { type: 'cookie' as const, key: 'plan', value: '^pro$' };
+    const url = new URL('https://example.com/');
+    const holds = (cookie: string): boolean =>
+      conditionsHold({ has: [condition] }, url, new Headers({ cookie }), 'router');
+
+    expect(holds('plan=pro')).toBe(true);
+    // Escaped or not, it is not `pro`.
+    expect(holds('plan=f%72ee')).toBe(false);
+    expect(holds('other=p%72o')).toBe(false);
   });
 });
 
