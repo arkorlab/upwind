@@ -6,7 +6,9 @@
  * Memory is read from `/proc`. `rssBytes` is the sum of every process's resident set, which counts
  * the pages of a file two processes have mapped twice; `anonBytes` is their anonymous memory, which
  * no two share, in memory or swapped out. A heap, a native allocation and an `ArrayBuffer` are all
- * anonymous memory.
+ * anonymous memory. `heldBytes` is that and the most any of them has mapped of files, which are the
+ * same for nearly all of them, Node.js and Next.js's compiler: what the build needs of a machine,
+ * and what `upwind build` says it held.
  *
  * Processor time is the kernel's own account of every process that was waited for, exact to 10 ms.
  * That of a phase is what each process had used when it was last seen, up to a sample before.
@@ -40,12 +42,15 @@ interface ProcessMemory {
   readonly parent: number;
   readonly rssBytes: number;
   readonly anonBytes: number;
+  readonly fileBytes: number;
   readonly hwmBytes: number;
 }
 
 export interface Peak {
   readonly rssBytes: number;
   readonly anonBytes: number;
+  /** Left out by a harness that did not count it yet. */
+  readonly heldBytes?: number | undefined;
   /** The most one process of the build held, by the kernel's own high-water mark. */
   readonly processRssBytes: number;
 }
@@ -97,6 +102,7 @@ function memoryOf(pid: number): ProcessMemory | undefined {
     parent: number('PPid'),
     rssBytes: bytes('VmRSS'),
     anonBytes: bytes('RssAnon') + bytes('RssShmem') + bytes('VmSwap'),
+    fileBytes: bytes('RssFile'),
     hwmBytes: bytes('VmHWM'),
   };
 }
@@ -148,6 +154,7 @@ function larger(peak: Peak | undefined, seen: Peak): Peak {
   return {
     rssBytes: Math.max(peak.rssBytes, seen.rssBytes),
     anonBytes: Math.max(peak.anonBytes, seen.anonBytes),
+    heldBytes: Math.max(peak.heldBytes ?? 0, seen.heldBytes ?? 0),
     processRssBytes: Math.max(peak.processRssBytes, seen.processRssBytes),
   };
 }
@@ -191,7 +198,7 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
   const cpu = new Map<number, number>();
   let phaseCpuStarted = 0;
   const bundledBytes: Record<string, number> = {};
-  let peak: Peak = { rssBytes: 0, anonBytes: 0, processRssBytes: 0 };
+  let peak: Peak = { rssBytes: 0, anonBytes: 0, heldBytes: 0, processRssBytes: 0 };
   let samples = 0;
   let stopped: WatchedRun['stopped'];
   const programs = new Programs();
@@ -240,9 +247,11 @@ export function runWatched(spec: WatchedCommand): Promise<WatchedRun> {
       if (memory === undefined || memory.rssBytes === 0) return [];
       return programs.has(each, memory.parent, pids) ? [{ pid: each, ...memory }] : [];
     });
+    const anonBytes = processes.reduce((sum, each) => sum + each.anonBytes, 0);
     const seen: Peak = {
       rssBytes: processes.reduce((sum, { rssBytes }) => sum + rssBytes, 0),
-      anonBytes: processes.reduce((sum, { anonBytes }) => sum + anonBytes, 0),
+      anonBytes,
+      heldBytes: anonBytes + Math.max(0, ...processes.map(({ fileBytes }) => fileBytes)),
       processRssBytes: Math.max(0, ...processes.map(({ hwmBytes }) => hwmBytes)),
     };
     peak = larger(peak, seen);
