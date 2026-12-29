@@ -846,9 +846,14 @@ jobs:
                 "${name}" "${pkg_version}" "${name}" "${pkg_version}" "${predicate}"
             done < "${RUNNER_TEMP}/packages.tsv"
             echo
-            # GitHub's own changelog, asked for rather than left to `--generate-notes`, so that it
-            # goes *below* what this release is and the whole body is settled before a person looks.
-            gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="${TAG}" --jq .body
+            # A reviewed changelog in the signed tree can describe the upgrade without listing
+            # every merged PR. Keep GitHub's generated changelog for tags without one.
+            changelog=".github/release-notes/${TAG}.md"
+            if [ -f "${changelog}" ]; then
+              cat "${changelog}"
+            else
+              gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="${TAG}" --jq .body
+            fi
           } > "${notes}"
 
           # An unmatched glob stays a literal here, and `gh` would refuse it as a file it cannot

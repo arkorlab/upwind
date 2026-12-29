@@ -71,7 +71,7 @@ routes were tested with Bun 1.4.5 on Next.js 16.4.6 and 16.5.1.
 `@stayingupwind/adapter` installed — which is what builds the deployment — gets the second half of the
 arrangement below as well, where the prefix is reserved inside Next.js's own routing.
 
-In the next release, look for **Local** to open your app and **Status** to check Upwind
+In 0.11.0, look for **Local** to open your app and **Status** to check Upwind
 (`Internal` in 0.10.0). Here's what a first run looks like in an interactive terminal.
 
 ```text
@@ -199,7 +199,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

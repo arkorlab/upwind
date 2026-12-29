@@ -1281,41 +1281,6 @@ server of its protocol in the test process, for requests in turn and at once,
 `test/unfinished-work.test.ts` for requests that are answered before their clients are done, and
 `test/silent-servers.test.ts` against a server that says nothing.
 
-## SSH connections
-
-`ssh2` has two native addons and goes on without them: `sshcrypto.node`, which its install script
-compiles, and `cpu-features`, an optional dependency. It loads each in a `try` whose `catch` is
-empty. Which of them an install compiles depends on the package manager and on Node.js. A Function
-built for Cloudflare runs ssh2 without them, whatever the install has:
-
-- **`modifyConfig`** adds `ssh2` to `serverExternalPackages`, as it does `postgres`, where the
-  project neither lists it already nor transpiles it. Next.js cannot put a compiled addon in a
-  chunk, and fails before the adapter has a part in the build.
-- **The Function's bundler** leaves the two loads out of ssh2's own files, of 1.x and 2.x
-  (`driver-changes.ts`). On Workers alone they would fail and be caught, but a host that runs
-  Containers would take the route to one for them. Where a route does go to one, for another
-  package's addon, the analysis of what the Container has to have (`node-proof.ts`) leaves them out
-  as well, as it refuses a load that is caught. `cpu-features` that the application asks for itself
-  is an [addon](#native-nodejs-addons) like any other.
-- **ssh2 compresses with the class behind a stream of `node:zlib`'s**, which it takes from the
-  stream's private handle. workerd's has `initialize` for `init` and `setErrorHandler` for
-  `onerror`, so ssh2 is given one with both names. Only a connection that asks for
-  `algorithms.compress` uses it.
-
-No cipher, MAC or key exchange is replaced: they are `node:crypto`'s, as on any server without the
-addons. What workerd does not have, ChaCha20-Poly1305 and 2.0's ML-KEM, ssh2 finds missing by itself
-and does not offer. No connection reaches a `Server` in a Function, though its `listen()` reports no
-error, and an SSH agent answers on a Unix socket, which a Function cannot open.
-
-`next dev`, the prerendering in `next build`, the `node` target and native Node Functions run ssh2 as
-the install left it. Where it compiled the addons, these take `ssh2` in the project's own
-`serverExternalPackages`, which Next.js asks for with any adapter or none. With
-`next build --webpack`, Next.js leaves a package out only where the project directory resolves the
-same copy. A project that has ssh2 through `node-ssh` depends on that release of it as well: under
-pnpm always, and under npm where it has another of its own.
-`test/ssh2.test.ts` bundles 1.17 and 2.0 as each install leaves them and as each bundler loads them,
-and connects with both from workerd to ssh2's own server.
-
 ## MCP route handlers
 
 On Cloudflare, `@next/mcp` validates tool schemas with the MCP SDK's Workers validator. The SDK's

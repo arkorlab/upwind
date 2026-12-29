@@ -149,7 +149,7 @@ too.
 On 0.10.0, rename `auth.mts` to `auth.ts` if Next.js cannot resolve `../../../../auth` or
 TypeScript reports `TS2307`.
 
-**Next release.** Upwind imports `../../../../auth.mts` explicitly for `auth.mts`, with a
+**From 0.11.0**, Upwind imports `../../../../auth.mts` explicitly for `auth.mts`, with a
 single `@ts-ignore` for projects without `allowImportingTsExtensions`. Renaming the config
 to or from `auth.mts` updates an unedited generated route. If you edited it, update the
 import yourself.
