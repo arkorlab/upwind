@@ -62,13 +62,14 @@ $ curl -s localhost:3000/__upwind
 
 - **リンクとマッチャーの大文字と小文字を確認してください。** 動的ルートとミドルウェアのマッチャーは、`next start` と同じく、書いたとおりの大文字と小文字でパスを照合します。0.11.0 では `/members/[id]` が応答する `/Members/a` は `404` になり、`/members/:path*` にも一致しません。[マッチャーの対象になるリクエスト](/docs/concepts/requests#which-requests-a-matcher-covers)をご覧ください。
 - **`i18n` を使うアプリ**のホームページでミドルウェアを実行する場合は、マッチャーに `/` も指定してください。`/((?!api).*)` だけでは一致しなくなります。`/` はアップグレードの前に足せます。`/((?!api).*)` が 0.11.0 でも対象にしない `/fr` にも一致します。
+- **リライトのパラメーターをクエリーから読むコードを確認してください。** リライト先のパスでパラメーターを使わない場合、別のオリジン、エッジランタイムのハンドラー、Go のハンドラーには、`next start` と同じく `path=a&path=b` で届きます。0.11.0 では `path=a/b` で届きます。この値をスラッシュで分けているコードは、すべての値を読むように変えてください。[リライトがクエリーに足す値](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。
 - **Node.js で AVIF の元画像を配信する場合は、Next.js 16.3.4 以降を使ってください。** `sharp` 0.35.4 以降がインストールされます。それより古い `sharp` には AVIF を渡さなくなり、元の画像をそのまま配信します。ビルド時に警告が表示されます。[ビルドが書き出すもの](/docs/deploy/node#what-the-build-writes)をご覧ください。
 - **`--target=node` のビルドは、`UPWIND_DURABLE_OBJECTS` と `UPWIND_CLOUDFLARE_WORKFLOWS` で指定したクラスを拒否します。** 0.11.0 はビルドを通しますが、そのクラスは実行されません。
 - **自分でホストを運用している場合は、アプリより先にホストを更新してください。** 0.11.0 のパッケージで作ったホストは、新しいビルドの互換性フラグを知らないため、ビルドを受け付けません。`workerd` 1.20261201.1 以降と、`i18n` のあるアプリには[バージョン 11 のマニフェスト](/docs/reference/protocol#the-manifest)を読めるエッジが必要です。[配信する](/docs/deploy/other-hosts#serve-it)をご覧ください。
 
 ### 0.11.0 より後のその他の変更点
 
-- **ルーティング**。`next.config` の[リダイレクト](/docs/concepts/requests#headers-redirects-and-rewrites)は、訪問者がリクエストしたパスにだけ適用します。そのため、リダイレクトの対象になるパスへミドルウェアで書き換えられます。`i18n` を使うアプリの `/` を訪問者が優先するロケールへ送るリダイレクトは、[ミドルウェアより先](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)になります。`trailingSlash` を使うアプリの書き換えは、末尾のスラッシュの有無にかかわらずページを見つけます。
+- **ルーティング**。`basePath` か `trailingSlash` を使うアプリでも、[リライトがクエリーに足す値](/docs/concepts/requests#headers-redirects-and-rewrites)がページと API ルートに届きます。`i18n` を使うアプリの `/` を訪問者が優先するロケールへ送るリダイレクトは、[ミドルウェアより先](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)になります。`trailingSlash` を使うアプリの書き換えは、末尾のスラッシュの有無にかかわらずページを見つけます。
 - **認証**は、[Next.js の `basePath`](/docs/storage/auth#your-own-base-path) や `trailingSlash` を使うアプリでも動きます。ルートはすべてのメソッドに応答し、`github: {}` の認証情報は環境変数から渡され、開発時のテーブルは最初のクエリーで作成されます。
 - **Function**。クライアントが離れると `request.signal` が中止され、`fetch(url, { redirect: 'error' })` が使え、空のままのファイル入力は空の `File` になります。[Workers ランタイム](/docs/develop/runtimes#the-workers-runtime)をご覧ください。
 - **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、アプリの実行方法にかかわらず同じ名前のヘッダーに入ります。HTTP でアクセスした訪問者の `x-forwarded-proto` は `http` になります。
@@ -77,7 +78,7 @@ $ curl -s localhost:3000/__upwind
 - **[`deploy.cspNonce`](/docs/deploy/cloudflare#which-scripts-carry-it)** は、リクエストごとにレンダリングするページ、Pages Router のページ、not-found ページとエラーページにも効きます。
 - **Node.js サーバー**は、[ルートの処理時間](/docs/deploy/node#slow-responses-and-open-streams)にも、同時に処理するリクエストの数にも上限を設けません。無効化したページをメモリーから返すこともなくなります。停止するときは、シグナルが何回届いても[処理中の応答](/docs/deploy/node#shutting-down)を最後まで送ります。
 - **Go と Python**。[Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) の条件で、`User-Agent` のようにカンマを含むヘッダーを調べられます。[Python 関数](/docs/develop/runtimes#python-functions)が失敗または終了しても、ほかの関数は動き続けます。Python 3.15 も指定できます。
-- **ビルド**。`next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。webpack の [`externals`](/docs/concepts/nextjs-support#webpack) で除外したパッケージは、なくても動くコードなら、インストールされていなくてもビルドできます。[ネイティブアドオン](/docs/develop/runtimes#on-a-host-that-runs-containers)を使うプロジェクトは、Pages Router だけでもビルドできます。
+- **ビルド**。`next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。[ネイティブアドオン](/docs/develop/runtimes#on-a-host-that-runs-containers)を使うプロジェクトは、Pages Router だけでもビルドできます。
 - **cron ジョブ**。スケジュールに [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax) を指定できます。ジョブが失敗すると、Cloudflare でもその実行が失敗として表示されます。
 - **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** は、ブラウザーが永遠に回り続けるリダイレクトを失敗にします。条件付きの `headers()` のルールが複数当てはまるパスも判定します。
 

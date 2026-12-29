@@ -203,6 +203,17 @@ on and off (2 cases, gated at line 122). Proxy, which has no matcher, runs for t
 request itself, as the documentation says it runs for every request; upstream records that on Vercel
 it runs only for the image service's fetch of the source.
 
+### `docs-route-selection`
+
+A deploy gate: "keeps the reserved Pages error route inaccessible" (1 case, gated at line 75).
+`/_error`, asked for by its own path, answers 404, as under `next start` and as
+[the documentation says](https://nextjs.org/docs/pages/building-your-application/routing/custom-error#caveats);
+upstream records that a Vercel deployment built with the adapter answers it with 200, and so did this
+adapter up to 0.11.0, whose runs had the case fail as upstream expects. Its suite is the same file in
+every 16.5 release. Read at 16.5.3 under Node.js 24, on `node` (run
+[52524364840](https://github.com/arkorlab/upwind/actions/runs/52524364840)) and on `cloudflare`
+([52524361472](https://github.com/arkorlab/upwind/actions/runs/52524361472)).
+
 ### Runtime logs read with Vercel's CLI
 
 `otel-middleware-trace` (each of its cases that runs: 30, with 6 skipped), `otel-span-end` (6 of 8)

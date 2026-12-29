@@ -10,6 +10,8 @@ import { getResolveRoutes } from 'next/dist/server/lib/router-utils/resolve-rout
 import { stringifyQuery } from 'next/dist/server/server-route-utils.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { withAddedNamed } from '../../adapter/src/added-parameters.ts';
+import { sourceParser } from '../../adapter/src/rule-source.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 
@@ -51,9 +53,12 @@ interface Asked {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+/** A query as a page reads it. */
+type Query = Readonly<Record<string, string | readonly string[]>>;
+
 /** Where a request went: a page, with its path and its query as it reads them, or another URL. */
 type Sent =
-  | { readonly page: string; readonly query: Readonly<Record<string, string>> }
+  | { readonly page: string; readonly query: Query }
   | { readonly url: string; readonly query: readonly (readonly [string, string])[] };
 
 /** What the build's adapter compiles a rule with, beside its types (`build-complete.ts`). */
@@ -73,15 +78,17 @@ const { convertRedirects, convertRewrites } = createRequire(import.meta.url)(
 };
 
 const TEMPORARY = 307;
+const parse = sourceParser({ projectDir: import.meta.dirname });
 
 function builtRewrite(rule: Rule): Route {
   const [converted] = convertRewrites([rule], ['nextInternalLocale']);
-  return {
+  const route = {
     source: rule.source,
     sourceRegex: modifyRouteRegex(converted?.src ?? ''),
     destination: converted?.dest,
     has: rule.has,
   };
+  return withAddedNamed(route, rule, parse);
 }
 
 function builtRedirect(rule: Rule): Route {
@@ -108,11 +115,10 @@ function loaded(type: 'before_files_rewrite' | 'redirect', rules: readonly Rule[
 }
 
 /** A query as a page reads it: of a key given more than once, every value of it. */
-function read(query: Readonly<Record<string, unknown>>): Record<string, string> {
-  const values = Object.entries(query).map(([key, value]) => {
-    const text = Array.isArray(value) ? value.join(' & ') : String(value);
-    return [key, text] as const;
-  });
+function read(query: Readonly<Record<string, unknown>>): Query {
+  const values = Object.entries(query).map(
+    ([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)] as const,
+  );
   return Object.fromEntries(values);
 }
 
@@ -245,7 +251,7 @@ async function functionSends(config: Config, { path, headers = {} }: Asked): Pro
   if (routed.externalRewrite !== undefined) {
     return away(routed.externalRewrite.href);
   }
-  const { nxtPall, ...query } = routed.resolvedQuery ?? {};
+  const { nxtPall, ...query } = routed.invocationTarget?.query ?? {};
   return { page: `/${String(nxtPall)}`, query: read(query) };
 }
 
@@ -398,8 +404,72 @@ describe('a rewrite within the application', () => {
       await expect(functionSends({ rewrites: repeating }, asked)).resolves.toStrictEqual({
         page: '/page',
         // A value of the path that names no segment of the destination's goes into its query too.
-        query: { id: 'b', tag: 'b & three & b', page: '2' },
+        query: { id: 'b', tag: ['b', 'three', 'b'], page: '2' },
       });
+    });
+  });
+
+  /**
+   * `next build` writes a parameter no part of the destination's path takes into its query as text
+   * (`path=$1`), and a page was told `a/b` where Next.js hands it `['a', 'b']`, or an empty text over
+   * the client's own where it says nothing.
+   */
+  describe('whose query is given a parameter that repeats, or that a request may leave out', () => {
+    const adding: Rule[] = [
+      { source: '/any/:path*', destination: '/page?by=rule' },
+      { source: '/some/:path+', destination: '/page' },
+      { source: '/maybe/:path?', destination: '/page?by=rule' },
+      { source: '/dashed{-:path([a-z])}*', destination: '/page' },
+      { source: '/both/:id/:path*', destination: '/page' },
+      { source: '/said/:path*', destination: '/page?from=:path*' },
+      { source: '/itself/:path*', destination: '/page?path=:path*' },
+      { source: '/first/:path*', destination: '/second?one=1' },
+      { source: '/second', destination: '/page?two=2' },
+      { source: '/over/:path*', destination: '/any/x/y' },
+      { source: '/gone/:path*', destination: '/any' },
+    ];
+
+    it.each(VALUES)('hands on its values as Next.js does: %s', async (value) => {
+      const id = spelled(value);
+      const { byFunction, byNext } = await bothSend({ rewrites: adding }, [
+        `/any/${id}`,
+        `/any/a/${id}/${id}`,
+        `/some/${id}`,
+        `/some/${id}/b`,
+        `/maybe/${id}`,
+        `/both/${id}`,
+        `/both/a/${id}/b`,
+        `/said/a/${id}`,
+        `/itself/a/${id}`,
+        `/first/a/${id}`,
+        `/over/${id}`,
+        `/gone/a/${id}`,
+        // The client's own by that name stands only where the path has none.
+        `/any/a?path=${id}`,
+        `/any?path=${id}`,
+        `/any?path=${id}&path=mine`,
+        `/maybe?path=${id}`,
+        `/first?path=${id}`,
+      ]);
+
+      expect(byFunction).toStrictEqual(byNext);
+    });
+
+    it.each([
+      ['/any/a/b', { by: 'rule', path: ['a', 'b'] }],
+      ['/any/a', { by: 'rule', path: ['a'] }],
+      ['/any', { by: 'rule' }],
+      ['/any?path=own', { by: 'rule', path: 'own' }],
+      ['/maybe/a', { by: 'rule', path: 'a' }],
+      ['/maybe', { by: 'rule' }],
+      ['/dashed-a-b', { path: ['a', 'b'] }],
+      ['/itself/a/b', { path: 'a/b' }],
+      ['/first/a/b', { one: '1', two: '2', path: ['a', 'b'] }],
+    ])('hands a page asked for as %s its values, and no more', async (asked, query) => {
+      const sent = await functionSends({ rewrites: adding }, { path: asked });
+
+      expect(sent).toStrictEqual({ page: '/page', query });
+      expect(sent).toStrictEqual(await nextSends({ rewrites: adding }, { path: asked }));
     });
   });
 });
@@ -425,6 +495,26 @@ describe('a rewrite to another origin', () => {
       `/extall/a/${id}`,
       `/chained/${id}`,
       `/repeated/${id}?v=mine`,
+    ]);
+
+    expect(byFunction).toStrictEqual(byNext);
+  });
+
+  it.each(VALUES)('hands on each value of a parameter that repeats: %s', async (value) => {
+    const id = spelled(value);
+    const adding: Rule[] = [
+      { source: '/list/:path*', destination: 'https://api.example/u?from=app' },
+      { source: '/list-then/:path*', destination: '/out?one=1' },
+      { source: '/out', destination: 'https://api.example/out?from=app' },
+    ];
+    const { byFunction, byNext } = await bothSend({ rewrites: adding }, [
+      '/list',
+      `/list/${id}`,
+      `/list/a/${id}`,
+      `/list/a/${id}?path=mine`,
+      `/list?path=${id}`,
+      `/list-then/${id}/b`,
+      `/list-then?path=${id}&path=b`,
     ]);
 
     expect(byFunction).toStrictEqual(byNext);

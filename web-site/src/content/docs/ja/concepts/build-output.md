@@ -109,7 +109,9 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。そのため、条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。:badge[次のリリース]{tone="next"} 0.10.0 と 0.11.0 のバンドルでは、`middlewareMatchers` を除いて、このパターンの両端が閉じています（`^beta$`）。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority?, added? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。`added` だけは Upwind が加えます。そのため、条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。:badge[次のリリース]{tone="next"} 0.10.0 と 0.11.0 のバンドルでは、`middlewareMatchers` を除いて、このパターンの両端が閉じています（`^beta$`）。
+
+`added` は、Next.js が `destination` のクエリーに自分でパラメーターを加えたリライトに付きます。たとえば `/blog/:path*` から `/post` へのリライトは、`/post?path=$1` と書き出されます。`added` は `{ path: '/' }` のように、加えられた各パラメーターと、その値どうしの間に入る文字を示します。これにより、ページには値を配列で渡し、リクエストに値がなければ何も渡しません。[ヘッダー、リダイレクト、リライト](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。:badge[次のリリース]{tone="next"} 0.11.0 以前のバンドルには `added` がありません。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 

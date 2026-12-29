@@ -60,8 +60,10 @@ const madeOf = new WeakMap<readonly RoutingRoute[], readonly Route[]>();
  */
 function markedAs(table: number): (routes: readonly Route[]) => RoutingRoute[] {
   return onceForEach((routes) => {
-    const rules = routingRoutes(routes).map((route) => keepingValues(route));
-    const rewrites = markedRewrites(rules, table);
+    const rules = routingRoutes(routes).map((route, place) =>
+      keepingValues(route, routes[place]?.added),
+    );
+    const rewrites = markedRewrites(rules, table, routes);
     const marked = markedCookies(markedLocations(markedDestinations(rewrites, table)), table);
     madeOf.set(marked, routes);
     return marked;

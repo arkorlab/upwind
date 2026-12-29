@@ -76,6 +76,12 @@ const ASKED: Route = {
 };
 /** The same page under another path, with nothing said of the query. */
 const PLAIN: Route = { sourceRegex: '^/plain$', destination: '/user' };
+/** The same page, its query given a parameter that repeats, as `next build` adds one. */
+const LISTED: Route = {
+  sourceRegex: '^/list(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$',
+  destination: '/user?by=rule&path=$1',
+  added: { path: '/' },
+};
 
 /** A page under the base path, which no segment of its own path is. */
 const UNDER_BASE: Route = {
@@ -108,7 +114,7 @@ function storeOf(): Store {
         FOUND,
         PREVIEWED,
       ],
-      afterFiles: [USER, FIRST, SECOND, ASKED, PLAIN, UNDER_BASE],
+      afterFiles: [USER, FIRST, SECOND, ASKED, PLAIN, LISTED, UNDER_BASE],
       dynamicRoutes: [],
       onMatch: [],
       fallback: [],
@@ -200,7 +206,7 @@ async function settledFor(
   return result.resolvedHeaders ?? new Headers();
 }
 
-/** The path said for a request, and whether the host's mark is left beside it. */
+/** The path said for a request, and whether a mark of the host's is left beside it. */
 async function headersFor(path: string, headers: Record<string, string>) {
   const settled = await settledFor(path, headers);
   return { path: settled.get(PATH_HEADER) ?? undefined, marked: carriesMark(settled) };
@@ -322,6 +328,23 @@ describe('the query a rewritten payload was rendered with', () => {
     await expect(queryFor('/dupes')).resolves.toBe('from=one&from=two');
     await expect(queryFor('/dupes?from=mine&page=2')).resolves.toBe('from=one&from=two&page=2');
     await expect(queryFor('/dupes?from=one&from=two')).resolves.toBeUndefined();
+  });
+
+  /**
+   * The client of Next.js 16.2 reads of a key given twice the last value alone: said as two, the
+   * payload of `/list/a/b` was shown for `/list/c/b`.
+   */
+  it('holds a list as the one text the path held it as', async () => {
+    await expect(queryFor('/list/a/b')).resolves.toBe('by=rule&path=a%2Fb');
+    await expect(queryFor('/list/b')).resolves.toBe('by=rule&path=b');
+    await expect(queryFor('/list/a%2Fb/c')).resolves.toBe('by=rule&path=a%252Fb%2Fc');
+  });
+
+  /** Said as empty, `/list?path=one` and `/list?path=two` were one page to the client. */
+  it('holds the client’s own where the path has nothing for a parameter', async () => {
+    await expect(queryFor('/list')).resolves.toBe('by=rule');
+    await expect(queryFor('/list?path=one')).resolves.toBe('path=one&by=rule');
+    await expect(queryFor('/list/a?path=one')).resolves.toBe('path=a&by=rule');
   });
 
   it('is what the last of a run of rewrites came to', async () => {

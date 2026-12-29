@@ -11,6 +11,7 @@ import {
   appRouteParameters,
   isReadOffPath,
   landedParameters,
+  namesParameter,
   readsAsUnresolved,
   resolvedParams,
   routeQuery,
@@ -105,16 +106,45 @@ function isHandedTarget(store: Store, target: Target, url: URL): boolean {
 }
 
 /**
+ * Whether Next.js's handler comes to the query of a rewrite of `next.config` by itself: it applies the
+ * rules to the URL it is handed (`handleRewrites`, in `RouteModule.prepare`). Not under a `basePath`,
+ * which is off that URL by then and still on the rules; nor of a path that ends in a slash, or in an
+ * application that keeps one, whose rules are not matched with it. An App Router page's does not in
+ * an application with `i18n` either, whose rules expect a locale, nor where a key of the query has
+ * the name of one of the page's parameters: it takes the key for the parameter, and out of the query
+ * (`/post/[id]`, of a rewrite to `/post/:id?id=named`).
+ */
+function findsQueryItself(
+  store: Store,
+  route: string,
+  { url: { pathname }, rewrite }: Asked,
+  { query }: RenderParameters,
+): boolean {
+  const { basePath, i18n, trailingSlash } = store.manifest.config;
+  if (
+    rewrite !== undefined ||
+    basePath !== '' ||
+    trailingSlash ||
+    (pathname !== '/' && pathname.endsWith('/'))
+  ) {
+    return false;
+  }
+  const isLocalized = i18n !== null && i18n !== undefined;
+  return (
+    answeringKind(store, route) !== 'app-page' ||
+    !(isLocalized || namesParameter(store, route, query))
+  );
+}
+
+/**
  * What a rewrite made of the request, for the page it led to: the query routing ended on — the
  * client's, with what the rewrite added — which the URL the page is handed as its own does not say
  * (`handlerUrl`). `undefined` where the request was not rewritten, or not to a page.
  *
  * Next.js's own server hands the query over so (`requestMeta.query`). Its handlers find it again
- * without, by applying the rules of `next.config` to the URL they are handed (`handleRewrites`, in
- * `RouteModule.prepare`), but not under a `basePath`, which is off that URL by then and still on the
- * rules; nor with `trailingSlash`, whose slash the rules are not matched with; nor for an App Router
- * page of an application with `i18n`, whose rules expect a locale. A page's `searchParams`, or a
- * `getServerSideProps`'s `query`, then held only what the client had asked with.
+ * without in an application that sets none of what keeps the rules from them (`findsQueryItself`),
+ * and are left to: they read a rule as the server does to the letter. In any other, a page's
+ * `searchParams`, or a `getServerSideProps`'s `query`, held only what the client had asked with.
  *
  * An App Router page is handed the client's URL whole for a middleware's rewrite too: what it renders
  * `useSearchParams` with has to be what the browser reads off its own address, or the page fails to
@@ -275,7 +305,8 @@ function withValuesEscaped(
 /**
  * The parameters and the query a render is handed apart from its URL, which cannot say them: a
  * catch-all's with a slash inside one of its values (`appRouteParameters`), what a rewrite came to
- * (`rewrittenParameters`), and a value spelled as its own placeholder (`spelledParameters`) — for a
+ * (`rewrittenParameters`), but for a page that is handed nothing else and finds it itself
+ * (`findsQueryItself`), and a value spelled as its own placeholder (`spelledParameters`) — for a
  * resume alone, where the handler reads it off the path it is handed.
  */
 function renderParametersOf(
@@ -292,7 +323,10 @@ function renderParametersOf(
   }
   const spelled = spelledParameters(store, route, pathname);
   const rewritten = rewrittenParameters(store, route, target, asked);
-  if (rewritten !== undefined) {
+  if (
+    rewritten !== undefined &&
+    (spelled !== undefined || !findsQueryItself(store, route, asked, rewritten))
+  ) {
     return spelled !== undefined && rewritten.params === undefined
       ? { params: spelled, query, rewritten: true }
       : rewritten;

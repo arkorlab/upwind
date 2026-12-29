@@ -1,9 +1,13 @@
-import { createRequire } from 'node:module';
-import path from 'node:path';
-
 import { ROOT_GROUP, type Route, SLASHED_GROUP } from '@stayingupwind/core/bundle';
 
 import type { BuildContext } from './collect.ts';
+import {
+  isParameter,
+  type Parameter,
+  type ParseSource,
+  sourceParser,
+  type Token,
+} from './rule-source.ts';
 
 /**
  * The slash before a parameter of a rule that a request may leave out.
@@ -24,18 +28,6 @@ import type { BuildContext } from './collect.ts';
  * pattern captures where the request leaves them all out (`ROOT_GROUP`).
  */
 
-/** A parameter of a rule's `source`, as `path-to-regexp` parses it (`Key`). */
-interface Parameter {
-  readonly name: string | number;
-  readonly prefix: string;
-  readonly suffix: string;
-  readonly pattern: string;
-  readonly modifier: string;
-}
-type Token = string | Parameter;
-type Parse = (source: string, options: { readonly delimiter: string }) => Token[];
-
-const PATH_TO_REGEXP = 'next/dist/compiled/path-to-regexp';
 const SYNTAX = /[!$()*+./:=?[\\\]^{|}]/gu;
 const REFERENCE = /(?<slash>\/?)\$(?<place>\d+)/gu;
 const FILLED_SEGMENT = /\/\$(\d+)/gu;
@@ -112,10 +104,6 @@ function patternOf(tokens: readonly Token[], { names, alone }: Slashed): string 
   // Made of the build's own configuration, at build time, as the build makes it.
   // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp
   return new RegExp(String.raw`^${root}${body.join('')}(?:\/)?$`).source;
-}
-
-function isParameter(token: Token): token is Parameter {
-  return typeof token !== 'string';
 }
 
 /** Whether a request may leave a parameter out, and the slash before it with it. */
@@ -206,7 +194,7 @@ function headersReferring(headers: NonNullable<Route['headers']>, slashed: Slash
   return referred;
 }
 
-function withSlashes(route: Route, parse: () => Parse): Route {
+function withSlashes(route: Route, parse: ParseSource): Route {
   const { source } = route;
   const target = targetOf(route);
   if (
@@ -217,7 +205,7 @@ function withSlashes(route: Route, parse: () => Parse): Route {
   ) {
     return route;
   }
-  const tokens = parse()(source, { delimiter: '/' });
+  const tokens = parse(source);
   const slashed = slashedIn(
     target,
     tokens.filter((token) => isParameter(token)),
@@ -244,14 +232,7 @@ export function withOptionalSlashes<T extends Tables>(
   routing: T,
   ctx: Pick<BuildContext, 'projectDir'>,
 ): T {
-  let loaded: { readonly parse: Parse } | undefined;
-  const parse = (): Parse => {
-    // The application's own copy, which is the one that wrote the patterns.
-    loaded ??= createRequire(path.join(ctx.projectDir, 'package.json'))(PATH_TO_REGEXP) as {
-      readonly parse: Parse;
-    };
-    return loaded.parse;
-  };
+  const parse = sourceParser(ctx);
   const read = (table: readonly Route[]): Route[] => table.map((rule) => withSlashes(rule, parse));
   return {
     ...routing,

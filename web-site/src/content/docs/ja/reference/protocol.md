@@ -303,7 +303,7 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 | `x-arkor-seq`, `x-arkor-record-revision`                                                                               | Function が Cache API に保持するキャッシュレコードのコピー                            |
 | `x-arkor-claimed-at`, `x-arkor-kept-at`, `x-arkor-revision`                                                            | エッジと Function がキャッシュするスコープのリビジョンのコピー                        |
 | `x-arkor-image-max-age`, `x-arkor-image-service-failed`                                                                | エッジの画像キャッシュエントリー                                                      |
-| `x-arkor-rewrite-<table>-<rule>`                                                                                       | ランタイムが各書き換え先を記録する印。送信前に確定                                    |
+| `x-arkor-rewrite-<table>-<rule>`, `x-arkor-rewrite-repeated-<table>-<rule>`, `x-arkor-rewrite-added-<table>-<rule>`    | ランタイムが各書き換え先とクエリーを記録する印。送信前に確定                          |
 
 ## 関連ページ
 

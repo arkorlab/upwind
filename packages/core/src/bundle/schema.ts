@@ -207,6 +207,14 @@ export const routeSchema = z.object({
   missing: z.array(uploadedRouteHasSchema).optional(),
   status: responseStatusSchema.optional(),
   priority: z.boolean().optional(),
+  /**
+   * The keys of `destination`'s query that `next build` added for a parameter of `source` a request
+   * may repeat or leave out (`/page?path=$1`, for `/blog/:path*` to `/page`), each with what stands
+   * between two of its values: nothing, for one that has a single value. Next.js hands a page the
+   * values of one that repeats as a list, and nothing of one the request left out. Absent on a rule
+   * that adds none, and in a bundle from before this was recorded, whose text is read as it is.
+   */
+  added: z.record(z.string(), z.string()).optional(),
 });
 export type Route = z.infer<typeof routeSchema>;
 

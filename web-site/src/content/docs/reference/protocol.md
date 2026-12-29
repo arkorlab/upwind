@@ -303,7 +303,7 @@ These `x-arkor-*` names are used between the runtime or edge and the host's cach
 | `x-arkor-seq`, `x-arkor-record-revision`                                                                               | Copies of cache records the Function keeps in the Cache API                       |
 | `x-arkor-claimed-at`, `x-arkor-kept-at`, `x-arkor-revision`                                                            | The edge's and Function's cached copies of a scope's revision                     |
 | `x-arkor-image-max-age`, `x-arkor-image-service-failed`                                                                | The edge's image cache entries                                                    |
-| `x-arkor-rewrite-<table>-<rule>`                                                                                       | The runtime's marks of where each rewrite went, settled before anything is sent   |
+| `x-arkor-rewrite-<table>-<rule>`, `x-arkor-rewrite-repeated-<table>-<rule>`, `x-arkor-rewrite-added-<table>-<rule>`    | The runtime's marks of each rewrite's path and query, settled before it is sent   |
 
 ## Related
 

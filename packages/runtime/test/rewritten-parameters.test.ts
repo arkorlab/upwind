@@ -2,6 +2,7 @@ import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 
 import { resolveRoutes } from '@next/routing';
+import type { Route } from '@stayingupwind/core/bundle';
 import { defaultConfig } from 'next/dist/server/config-shared.js';
 import { stripInternalQueries } from 'next/dist/server/internal-utils.js';
 import { setRequestMeta } from 'next/dist/server/request-meta.js';
@@ -11,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { routingI18n } from '../src/locale-paths.ts';
 import { type Asked, resolvedOf } from '../src/resolved.ts';
+import { withEveryValue } from '../src/rewritten-path.ts';
 import { routingTables } from '../src/routing-tables.ts';
 import { baseRequestMeta, entryRequestMeta, type RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
@@ -21,9 +23,9 @@ import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.t
  *
  * Next.js's handler finds the query a rule of `next.config` added by applying the rules again to the
  * URL it is handed (`handleRewrites`, in `RouteModule.prepare`), and does not find it under a
- * `basePath`, with `trailingSlash`, or for an App Router page of an application with `i18n`: the page
- * was rendered as though the rule had added nothing. The real preparation runs here, over what the
- * runtime hands it.
+ * `basePath`, with a slash at the end, or for an App Router page of an application with `i18n`: the
+ * page was rendered as though the rule had added nothing. The real preparation runs here, over what
+ * the runtime hands it, so that a page is held to the same query in every application.
  */
 
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
@@ -41,7 +43,7 @@ interface App {
   /** The rule's source and destination, as `next.config` spells them; none for an app without. */
   readonly rule?: { readonly source: string; readonly destination: string };
   /** The rule as the build compiles it for the router. */
-  readonly compiled?: { readonly sourceRegex: string; readonly destination: string };
+  readonly compiled?: Pick<Route, 'added' | 'destination' | 'sourceRegex'>;
 }
 
 const NEXT_KINDS: Readonly<Record<Kind, string>> = {
@@ -168,7 +170,7 @@ async function rendered(app: App, path: string, middlewareRewrite?: string) {
   const { config } = store.manifest;
   const url = new URL(path, ORIGIN);
   const rewrite = middlewareRewrite === undefined ? undefined : new URL(middlewareRewrite, ORIGIN);
-  const routed = await resolveRoutes({
+  const answer = await resolveRoutes({
     url: rewrite ?? url,
     buildId: 'probe',
     basePath: config.basePath,
@@ -179,6 +181,7 @@ async function rendered(app: App, path: string, middlewareRewrite?: string) {
     routes: routingTables(store, url, { skipMiddleware: false, skipHeaderRules: false }),
     invokeMiddleware: () => Promise.resolve({}),
   });
+  const routed = withEveryValue(answer);
   if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
     throw new Error('the request did not resolve');
   }
@@ -241,6 +244,34 @@ const APPS: readonly { readonly label: string; readonly app: App; readonly path:
   },
 ];
 
+/**
+ * `/list/:path*`, rewritten to `/page` with a query of the rule's own, to which `next build` adds the
+ * parameter as one text (`Route.added`).
+ */
+function listed(app: Pick<App, 'kind' | 'basePath' | 'trailingSlash' | 'i18n'>): App {
+  const { basePath = '', i18n } = app;
+  const [locale, place] = i18n === undefined ? ['', 1] : ['(?:/(en|ja))?', 2];
+  return {
+    ...app,
+    rule: { source: '/list/:path*', destination: '/page?by=rule' },
+    compiled: {
+      sourceRegex: `^${basePath}${locale}/list(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$`,
+      destination: `${basePath}/page?by=rule&path=$${String(place)}`,
+      added: { path: '/' },
+    },
+  };
+}
+
+/** What `/list/:path*` gives a page's query, for the rest of a path and a query of the client's own. */
+const LISTS = [
+  { rest: '/a/b', search: '', held: { path: ['a', 'b'] } },
+  { rest: '/a', search: '', held: { path: ['a'] } },
+  { rest: '/a%2Fb/c', search: '', held: { path: ['a%2Fb', 'c'] } },
+  { rest: '/a', search: '?path=own', held: { path: ['a'] } },
+  { rest: '', search: '', held: {} },
+  { rest: '', search: '?path=own', held: { path: 'own' } },
+] as const;
+
 describe('the query of a page a rule of next.config rewrote the request to', () => {
   it.each(APPS)('holds what the rule added, in $label', async ({ app, path }) => {
     const { url, query } = await rendered(aliased(app), `${path}?y=client&both=client`);
@@ -254,6 +285,36 @@ describe('the query of a page a rule of next.config rewrote the request to', () 
     const { query } = await rendered(aliased({ ...app, kind: 'pages' }), `${path}?y=client`);
 
     expect(query).toStrictEqual({ y: 'client', x: 'rule', both: 'rule' });
+  });
+
+  /** The value reached the page as one text, `a/b`, and as an empty one where the path has none. */
+  it.each(
+    APPS.flatMap((row) => {
+      return LISTS.map(({ rest, search, held }) => {
+        const { basePath = '', trailingSlash = false } = row.app;
+        return {
+          ...row,
+          held,
+          path: `${basePath}/list${rest}${trailingSlash ? '/' : ''}${search}`,
+        };
+      });
+    }),
+  )(
+    'holds a parameter that repeats as a list for $path, in $label',
+    async ({ app, path, held }) => {
+      const ofApp = await rendered(listed(app), path);
+      const ofPages = await rendered(listed({ ...app, kind: 'pages' }), path);
+
+      expect(ofApp.query).toStrictEqual({ by: 'rule', ...held });
+      expect(ofPages.query).toStrictEqual({ by: 'rule', ...held });
+    },
+  );
+
+  it('is handed to a page asked for with a slash, which the rules are not matched with', async () => {
+    const { metadata, query } = await rendered(listed({}), '/list/a/b/');
+
+    expect(metadata).toMatchObject({ rewritten: true });
+    expect(query).toStrictEqual({ by: 'rule', path: ['a', 'b'] });
   });
 
   it('holds each value of a key named twice', async () => {
@@ -290,13 +351,16 @@ describe('the parameters of a page a rule of next.config rewrote the request to'
     expect(query).toStrictEqual({ y: 'client', from: 'rule' });
   });
 
-  it('are not taken from a query of the rule by a parameter’s name, which stays a query', async () => {
-    const app = chosen('/docs', '/dyn/$1?id=named');
-    const { params, query } = await rendered(app, '/docs/pick/five');
+  it.each(['', '/docs'])(
+    'are not taken from a query of the rule by a parameter’s name, which stays a query (base path %j)',
+    async (basePath) => {
+      const app = chosen(basePath, '/dyn/$1?id=named');
+      const { params, query } = await rendered(app, `${basePath}/pick/five`);
 
-    expect(params).toStrictEqual({ id: 'five' });
-    expect(query).toStrictEqual({ id: 'named' });
-  });
+      expect(params).toStrictEqual({ id: 'five' });
+      expect(query).toStrictEqual({ id: 'named' });
+    },
+  );
 });
 
 describe('a page a middleware rewrote the request to', () => {
@@ -336,6 +400,22 @@ describe('what a request says of a rewrite', () => {
   it.each([
     { label: 'a page asked for by its own address', app: {}, path: '/page?y=client' },
     { label: 'a member of a dynamic route', app: {}, path: '/dyn/five?y=client' },
+    // Next.js's handler reads the rule itself there, as its own server reads it to the letter.
+    {
+      label: 'a page a rule of next.config leads to in an application with no such setting',
+      app: listed({}),
+      path: '/list/a/b?y=client',
+    },
+    {
+      label: 'an API route one leads to',
+      app: listed({ kind: 'pages-api' }),
+      path: '/list/a/b?y=client',
+    },
+    {
+      label: 'a page of the Pages Router one leads to, with locales',
+      app: listed({ kind: 'pages', i18n: I18N }),
+      path: '/ja/list/a/b?y=client',
+    },
     {
       label: 'a page asked for without the default locale',
       app: { kind: 'pages', i18n: I18N },
@@ -349,7 +429,8 @@ describe('what a request says of a rewrite', () => {
   });
 
   it('is no part of a render of the route’s entry, which every visitor is answered with', async () => {
-    const { entry, metadata } = await rendered(aliased({}), '/alias?y=client');
+    const app = aliased({ basePath: '/docs' });
+    const { entry, metadata } = await rendered(app, '/docs/alias?y=client');
 
     expect(metadata).toMatchObject({ rewritten: true, query: { y: 'client', x: 'rule' } });
     expect(entry).not.toHaveProperty('query');

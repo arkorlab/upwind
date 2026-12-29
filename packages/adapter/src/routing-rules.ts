@@ -4,10 +4,12 @@ import path from 'node:path';
 
 import type { DeploymentBundle, Route } from '@stayingupwind/core/bundle';
 
+import { isOwnQuery, withAddedNamed, withoutPairs } from './added-parameters.ts';
 import type { BuildContext } from './collect.ts';
 import { escapeRegExp } from './escape-regexp.ts';
 import { exists } from './fs.ts';
 import { withOptionalSlashes } from './optional-parameters.ts';
+import { sourceParser } from './rule-source.ts';
 
 /**
  * The rules of `next.config` as Next.js's own router reads them.
@@ -102,22 +104,13 @@ function outsideNextPaths(route: Route, basePath: string): Route {
 const ADDED_LOCALE = /^nextInternalLocale=\$\d+$/u;
 
 /**
- * A rewrite of an application with `i18n`, without the locale in its destination's query. The
- * conversion adds each parameter no part of the destination uses, and `next start` leaves this one
- * out (`prepareDestination`): another origin was sent it, and so was a page.
+ * A rewrite without what the conversion adds to its destination's query and `next start` does not
+ * (`prepareDestination`), of all the parameters no part of the destination uses: the locale, in an
+ * application with `i18n`, which another origin was sent, and so was a page; and what a condition on
+ * the query found there, which the request's own query has (`isOwnQuery`).
  */
-function withoutInternalLocale(route: Route): Route {
-  if (route.destination?.includes(`${LOCALE_PARAMETER}=$`) !== true) {
-    return route;
-  }
-  const [beforeHash = '', ...hash] = route.destination.split('#');
-  const [target = '', ...query] = beforeHash.split('?');
-  const pairs = query
-    .join('?')
-    .split('&')
-    .filter((pair) => !ADDED_LOCALE.test(pair));
-  const settled = pairs.length === 0 ? target : `${target}?${pairs.join('&')}`;
-  return { ...route, destination: [settled, ...hash].join('#') };
+function withoutAddedAnyway(route: Route): Route {
+  return withoutPairs(route, (pair) => ADDED_LOCALE.test(pair) || isOwnQuery(pair, route.has));
 }
 
 /** What ends the path of a destination: its query, or its fragment. */
@@ -314,16 +307,19 @@ export async function rulesAsRead<T extends Routing>(
     loaded ??= createRequire(path.join(ctx.projectDir, 'package.json'))(CONVERTERS) as Converters;
     return loaded;
   };
+  const parse = sourceParser(ctx);
   const read = (table: keyof WrittenRules): Route[] => {
     return routing[table].map((route, index) => {
-      const rule = written?.[table][index];
       // The tables are the manifest's, in its order; a rule that is not is left as it came.
+      const listed = written?.[table][index];
+      const rule = listed?.source === route.source ? listed : undefined;
       const named =
-        rule !== undefined && rule.source === route.source && hasOtherNames(rule)
+        rule !== undefined && hasOtherNames(rule)
           ? convertedAgain(route, rule, converters())
           : route;
-      const settled = withoutTrailingSlash(withoutInternalLocale(named), ctx.config);
-      return withLocationEscaped(settled);
+      const settled = withoutTrailingSlash(withoutAddedAnyway(named), ctx.config);
+      const said = rule === undefined ? settled : withAddedNamed(settled, rule, parse);
+      return withLocationEscaped(said);
     });
   };
   return {

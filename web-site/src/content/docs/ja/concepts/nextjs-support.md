@@ -133,7 +133,7 @@ webpack のサーバー用 `output.chunkFilename` をカスタマイズする場
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように例外を投げます。:badge[次のリリース]{tone="next"} 0.11.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
+webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように例外を投げます。0.10.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
 
 webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
 

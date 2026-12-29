@@ -1,4 +1,5 @@
 import type { Route as RoutingRoute } from '@next/routing';
+import type { Route } from '@stayingupwind/core/bundle';
 
 import {
   type Capture,
@@ -66,6 +67,17 @@ type Filled = (read: Read) => string;
 /** Writes a value into a part of a destination, by what of the request it was read off. */
 type Write = (value: string, from: ReadOff) => string;
 
+/** What a destination takes in. */
+interface TakenIn {
+  /** The values its rule may capture. */
+  readonly captures: readonly Capture[];
+  /**
+   * The keys of its query that `next build` added for one of them, each with what stands between two
+   * of its values (`Route.added`).
+   */
+  readonly added: ReadonlyMap<string, string>;
+}
+
 function part(text: string, captures: readonly Capture[], write: Write): Filled {
   const pieces = piecesOf(text, captures);
   return (read) => {
@@ -88,7 +100,7 @@ function cutAt(text: string, mark: string): readonly [string, string] {
  * handler (`nxtP…`): each decoded once, as Next.js's own route matcher decodes it. Its path is the
  * name of an output, which routing looks up as it is spelled.
  */
-function namingParameters(text: string, captures: readonly Capture[]): Filled {
+function namingParameters(text: string, { captures }: TakenIn): Filled {
   const [path, query] = cutAt(text, '?');
   const output = part(path, captures, asItIs);
   const parameters = part(query, captures, (value) => queryValue(decoded(value)));
@@ -151,11 +163,45 @@ function pathWithin(path: string, captures: readonly Capture[]): Filled {
   };
 }
 
+/**
+ * A pair of a rewrite's query. One `next build` added is given as Next.js gives it: a pair for each
+ * of its values, and none where the request left the parameter out, which leaves what the request's
+ * own query has under its name, or a rule ahead of this one gave it.
+ */
+function pairOf(pair: string, { captures, added }: TakenIn, write: Write): Filled {
+  const [start, value] = piecesOf(pair, captures);
+  const key = typeof start === 'string' ? start.slice(0, -1) : '';
+  const between = added.get(key);
+  if (between === undefined || value === undefined || typeof value === 'string') {
+    return part(pair, captures, write);
+  }
+  return (read) => {
+    const text = read(value);
+    const values = between === '' ? [text] : text.split(between);
+    return text === '' ? '' : values.map((one) => `${key}=${write(one, value.from)}`).join('&');
+  };
+}
+
+/** The query of a rewrite's destination. */
+function queryOf(query: string, taken: TakenIn, write: Write): Filled {
+  if (taken.added.size === 0) {
+    return part(query, taken.captures, write);
+  }
+  const pairs = query
+    .slice(1)
+    .split('&')
+    .map((pair) => pairOf(pair, taken, write));
+  return (read) => {
+    const given = pairs.map((filled) => filled(read)).filter((pair) => pair !== '');
+    return given.length === 0 ? '' : `?${given.join('&')}`;
+  };
+}
+
 /** A rewrite within the application, whose query the application reads. */
-function within(text: string, captures: readonly Capture[]): Filled {
+function within(text: string, taken: TakenIn): Filled {
   const [path, query] = cutAt(text, '?');
-  const target = pathWithin(path, captures);
-  const parameters = part(query, captures, (value, from) => queryValue(held(value, from)));
+  const target = pathWithin(path, taken.captures);
+  const parameters = queryOf(query, taken, (value, from) => queryValue(held(value, from)));
   return (read) => printable(`${target(read)}${parameters(read)}`);
 }
 
@@ -163,10 +209,10 @@ function within(text: string, captures: readonly Capture[]): Filled {
  * The same with its query as it goes on to another origin, where a rule after it sends the request:
  * what the path held as `a%20b` is `a%20b` to the application, and `a b` to whoever is asked next.
  */
-function withinThenAway(text: string, captures: readonly Capture[]): Filled {
+function withinThenAway(text: string, taken: TakenIn): Filled {
   const [path, query] = cutAt(text, '?');
-  const target = pathWithin(path, captures);
-  const parameters = part(query, captures, inSentQuery);
+  const target = pathWithin(path, taken.captures);
+  const parameters = queryOf(query, taken, inSentQuery);
   return (read) => printable(`${target(read)}${parameters(read)}`);
 }
 
@@ -187,12 +233,13 @@ function urlPartsOf(text: string): {
  * A rewrite to another origin. A value in its host is written as it is, and the URL held to the host
  * the rule names (`keptToTheirHosts`), as is a redirect's.
  */
-function elsewhere(text: string, captures: readonly Capture[]): Filled {
+function elsewhere(text: string, taken: TakenIn): Filled {
   const { authority, path, query, fragment } = urlPartsOf(text);
+  const { captures } = taken;
   const parts = [
     part(authority, captures, asItIs),
     part(path, captures, inPath),
-    part(query, captures, inSentQuery),
+    queryOf(query, taken, inSentQuery),
     part(fragment, captures, asItIs),
   ];
   return (read) => printable(parts.map((filled) => filled(read)).join(''));
@@ -204,7 +251,7 @@ function elsewhere(text: string, captures: readonly Capture[]): Filled {
  * value gives the path is the redirect's. Where a value stands in the host as well, what comes out is
  * compared with what the rule wrote (`keptToTheirHosts`), and its slashes stay.
  */
-function redirect(text: string, captures: readonly Capture[]): Filled {
+function redirect(text: string, { captures }: TakenIn): Filled {
   const { authority, path, query, fragment } = urlPartsOf(text);
   const host = part(authority, captures, asItIs);
   const target = part(path, captures, (value, from) =>
@@ -253,15 +300,15 @@ class Destination extends String {
   }
 }
 
-/** What fills in a destination made of `text`, which takes in `captures`. */
-type Fill = (text: string, captures: readonly Capture[]) => Filled;
+/** What fills in a destination made of `text`, which takes in `taken`. */
+type Fill = (text: string, taken: TakenIn) => Filled;
 
 /** `text`, which the router is to fill in as `fill` has it, and as `away` has it on its way out. */
-function filledBy(fill: Fill, text: string, captures: readonly Capture[], away?: Fill): string {
-  const filled = fill(text, captures);
+function filledBy(fill: Fill, text: string, taken: TakenIn, away?: Fill): string {
+  const filled = fill(text, taken);
   // The router has a destination typed as a string, and reads one by a string's methods alone.
-  return takesIn(text, captures)
-    ? (new Destination(text, filled, away?.(text, captures)) as unknown as string)
+  return takesIn(text, taken.captures)
+    ? (new Destination(text, filled, away?.(text, taken)) as unknown as string)
     : filled(() => '');
 }
 
@@ -287,29 +334,28 @@ function capturing(route: RoutingRoute, captures: readonly Capture[]): string {
 
 /**
  * A rule of `next.config` whose destination, or `Location`, the router fills in with each value kept
- * whole. A rule that sends a request nowhere is the rule itself.
+ * whole, and with what `next build` added to its query (`added`) given as Next.js gives it. A rule
+ * that sends a request nowhere is the rule itself.
  */
-export function keepingValues(route: RoutingRoute): RoutingRoute {
+export function keepingValues(route: RoutingRoute, added: Route['added'] = {}): RoutingRoute {
   const { destination, headers = {} } = route;
   const leaves = redirects(route);
   if (destination === undefined && !leaves) {
     return route;
   }
-  const captures = capturesOf(route);
-  const out: RoutingRoute = { ...route, sourceRegex: capturing(route, captures) };
+  const taken: TakenIn = { captures: capturesOf(route), added: new Map(Object.entries(added)) };
+  const out: RoutingRoute = { ...route, sourceRegex: capturing(route, taken.captures) };
   if (destination !== undefined && (leaves || EXTERNAL.test(destination))) {
-    out.destination = filledBy(leaves ? redirect : elsewhere, destination, captures);
+    out.destination = filledBy(leaves ? redirect : elsewhere, destination, taken);
   } else if (destination !== undefined) {
-    out.destination = filledBy(within, destination, captures, withinThenAway);
+    out.destination = filledBy(within, destination, taken, withinThenAway);
   }
   if (leaves) {
     out.headers = Object.fromEntries(
-      Object.entries(headers).map(([name, value]) => {
-        return [
-          name,
-          name.toLowerCase() === 'location' ? filledBy(redirect, value, captures) : value,
-        ];
-      }),
+      Object.entries(headers).map(([name, value]) => [
+        name,
+        name.toLowerCase() === 'location' ? filledBy(redirect, value, taken) : value,
+      ]),
     );
   }
   return out;
@@ -318,7 +364,9 @@ export function keepingValues(route: RoutingRoute): RoutingRoute {
 /** A dynamic route whose destination the router names the route's parameters in, each kept whole. */
 export function keepingParameters(route: RoutingRoute): RoutingRoute {
   const { destination } = route;
-  return destination === undefined
-    ? route
-    : { ...route, destination: filledBy(namingParameters, destination, capturesOf(route)) };
+  if (destination === undefined) {
+    return route;
+  }
+  const taken: TakenIn = { captures: capturesOf(route), added: new Map() };
+  return { ...route, destination: filledBy(namingParameters, destination, taken) };
 }

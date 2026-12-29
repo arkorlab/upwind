@@ -118,18 +118,19 @@ function ofEachRouter(
 }
 
 describe('the parameters sent to a Go route', () => {
+  const route = '/shop/items/[...id]';
+  const manifest = manifestOf(route, []);
+  const store = {
+    ...storeFrom({
+      ...manifest,
+      config: { ...manifest.config, basePath: '/shop' },
+      entrypoints: [{ id: route, kind: 'app-route', pathname: route, runtime: 'go' }],
+      prerenders: [],
+    }),
+    goRoutes: new Set([route]),
+  };
+
   it('passes a Go handler the final escaped destination and only the application query', () => {
-    const route = '/shop/items/[...id]';
-    const manifest = manifestOf(route, []);
-    const store = {
-      ...storeFrom({
-        ...manifest,
-        config: { ...manifest.config, basePath: '/shop' },
-        entrypoints: [{ id: route, kind: 'app-route', pathname: route, runtime: 'go' }],
-        prerenders: [],
-      }),
-      goRoutes: new Set([route]),
-    };
     const target = {
       pathname: '/shop/items/a%2Fb/c',
       query: { nxtPid: 'a/b/c', nxtIkey: 'secret', tag: ['one', 'two'], id: 'from-rewrite' },
@@ -222,7 +223,28 @@ describe('the parameters a class route holds in its path', () => {
       rewrite: undefined,
     });
 
-    expect(page).toStrictEqual({ url: '/manual?ref=1', params: { locale: 'en' }, query: {} });
+    expect(page).toStrictEqual({
+      url: '/manual?ref=1&nxtPslug=&nxtPlocale=en',
+      params: undefined,
+      query: undefined,
+    });
+  });
+
+  /** Named in the URL, `slug` took the client's own `?slug=own` with it: the page was told of none. */
+  it('names it beside a query of the client’s own by the name of a parameter', async () => {
+    const store = storeOf();
+    const { route, target } = await routed(store, '/en/docs?slug=own');
+
+    const page = handed(store, route, target, {
+      url: new URL('/manual?slug=own', ORIGIN),
+      rewrite: undefined,
+    });
+
+    expect(page).toStrictEqual({
+      url: '/manual?slug=own',
+      params: { locale: 'en' },
+      query: { slug: 'own' },
+    });
   });
 
   it('hands the path routing ended on as it was, which says the locale itself', async () => {
@@ -390,7 +412,7 @@ describe('the values a prerendered route holds, whatever its parameter', () => {
       { url: new URL('/manual', ORIGIN), rewrite: undefined },
     );
 
-    expect(page.app).toStrictEqual({ url: '/manual', params: {}, query: {} });
+    expect(page.app).toMatchObject({ url: '/manual?nxtPslug=', params: undefined });
     expect(page.pages).toBe('/manual?nxtPslug=');
   });
 

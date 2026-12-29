@@ -167,7 +167,10 @@ describe('a parameter a request may leave out', () => {
     ];
     const tables = await tablesOf({ rewrites, headers });
 
-    expect(tables.beforeFiles).toStrictEqual(rewrites.map((rule) => handed('rewrites', rule)));
+    // But for what is said of a parameter in the query (`added-parameters.ts`).
+    expect(tables.beforeFiles.map((rule) => ({ ...rule, added: undefined }))).toStrictEqual(
+      rewrites.map((rule) => ({ ...handed('rewrites', rule), added: undefined })),
+    );
     expect(tables.beforeMiddleware).toStrictEqual(headers.map((rule) => handed('headers', rule)));
   });
 

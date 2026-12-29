@@ -406,6 +406,19 @@ export function landedParameters(
   return metadataParametersOf(store, route, pathname, { built: false, all: true });
 }
 
+/** Whether `query` holds a key by the name of one of the parameters `route` declares. */
+export function namesParameter(
+  store: Store,
+  route: string,
+  query: Readonly<Record<string, unknown>>,
+): boolean {
+  const template = store.prerendersByPathname.get(route)?.route ?? route;
+  return template.split('/').some((segment) => {
+    const name = parameterOf(segment)?.name;
+    return name !== undefined && Object.hasOwn(query, name);
+  });
+}
+
 /** Whether `value` is spelled as the placeholder of the parameter `name`. */
 function spelledAsPlaceholder(name: string, value: string | readonly string[]): boolean {
   if (typeof value === 'string') {

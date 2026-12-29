@@ -1,4 +1,5 @@
 import type { ResolveRoutesResult, Route as RoutingRoute } from '@next/routing';
+import type { Route } from '@stayingupwind/core/bundle';
 import { RSC_CACHE_BUSTING_QUERY, withoutPathPrefix } from '@stayingupwind/core/request';
 
 import { onItsWayOut } from './destination-values.ts';
@@ -25,6 +26,11 @@ const REWRITE_MARK_NAME = /^x-arkor-rewrite-(?<table>\d+)-(?<rule>\d+)$/u;
  * read off the request (`onItsWayOut`).
  */
 const REPEATED_MARK = `${REWRITE_MARK}repeated-`;
+/**
+ * Where a rewrite says which of those keys `next build` added for a parameter a request may repeat or
+ * leave out, and what stands between two of its values, as a query (`path=%2F`, for `/blog/:path*`).
+ */
+const ADDED_MARK = `${REWRITE_MARK}added-`;
 /** The tables that rewrite, in the order routing applies them; a middleware runs after the first. */
 export const BEFORE_MIDDLEWARE = 0;
 export const BEFORE_FILES = 1;
@@ -41,20 +47,28 @@ const REWRITTEN_QUERY_HEADER = 'x-nextjs-rewritten-query';
  * fills its destination in, and applies the rules of a table in order. The mark is the destination
  * itself, filled in with each value as a URL holds it (`keepingValues`), which a header can carry —
  * and its query as it goes on to another origin, which is the one thing the query is read for.
+ * `written` has the bundle's rules the table was made of, each at its place.
  */
-export function markedRewrites(routes: readonly RoutingRoute[], table: number): RoutingRoute[] {
+export function markedRewrites(
+  routes: readonly RoutingRoute[],
+  table: number,
+  written: readonly Pick<Route, 'added'>[],
+): RoutingRoute[] {
   return routes.map((route, rule) => {
     const { destination } = route;
     if (destination === undefined || redirects(route)) {
       return route;
     }
     const at = `${table}-${rule}`;
+    const added = new URLSearchParams(written[rule]?.added).toString();
+    const repeated = added !== '' || repeatsKey(destination);
     return {
       ...route,
       headers: {
         ...route.headers,
         [`${REWRITE_MARK}${at}`]: onItsWayOut(destination),
-        ...(repeatsKey(destination) && { [`${REPEATED_MARK}${at}`]: destination }),
+        ...(repeated && { [`${REPEATED_MARK}${at}`]: destination }),
+        ...(added !== '' && { [`${ADDED_MARK}${at}`]: added }),
       },
     };
   });
@@ -94,7 +108,12 @@ function appliedRewrites(headers: Headers): Applied[] {
 /**
  * What routing came to, with every value a rewrite gives a key of the query, as Next.js hands them to
  * the page (`prepareDestination`). `@next/routing` sets each pair of a destination's query over the
- * one before it (`applyDestination`): `/user?from=one&from=two` came to the page as `from=two`.
+ * one before it (`applyDestination`): `/user?from=one&from=two` came to the page as `from=two`. A
+ * parameter that repeats, added to the query of its rule, is a list there, were it of one value:
+ * `/blog/a`, of `/blog/:path*` to `/page`, has the page read `['a']`.
+ *
+ * `resolvedQuery` has what the query is as the text of a URL, where a parameter `next build` added is
+ * all the request's path held for it (`path=a/b`), empty where that is nothing.
  *
  * A key holds what the last rewrite to set it gave it, and nothing a dynamic route names its
  * parameters by is a key a rule sets.
@@ -104,19 +123,31 @@ export function withEveryValue(routed: ResolveRoutesResult): ResolveRoutesResult
   if (target === undefined || headers === undefined) {
     return routed;
   }
-  const given = new Map<string, string[]>();
+  const lists = new Map<string, string[]>();
+  const texts = new Map<string, string>();
   for (const { table, rule, to } of appliedRewrites(headers)) {
-    const parameters = parametersOf(headers.get(`${REPEATED_MARK}${table}-${rule}`) ?? to);
+    const at = `${table}-${rule}`;
+    const parameters = parametersOf(headers.get(`${REPEATED_MARK}${at}`) ?? to);
+    const added = new URLSearchParams(headers.get(`${ADDED_MARK}${at}`) ?? '');
     for (const key of parameters.keys()) {
-      given.set(key, parameters.getAll(key));
+      const values = parameters.getAll(key);
+      // A single value is the router's own, which has it as the application reads it.
+      lists.delete(key);
+      texts.delete(key);
+      if (values.length > 1 || (added.get(key) ?? '') !== '') {
+        lists.set(key, values);
+      }
+    }
+    for (const [key, between] of added) {
+      texts.set(key, parameters.getAll(key).join(between));
     }
   }
-  const repeated = [...given].filter(([, values]) => values.length > 1);
-  if (repeated.length === 0) {
+  if (lists.size === 0 && texts.size === 0) {
     return routed;
   }
-  const query = { ...target.query, ...Object.fromEntries(repeated) };
-  return { ...routed, resolvedQuery: query, invocationTarget: { ...target, query } };
+  const query = { ...target.query, ...Object.fromEntries(lists) };
+  const resolvedQuery = { ...query, ...Object.fromEntries(texts) };
+  return { ...routed, resolvedQuery, invocationTarget: { ...target, query } };
 }
 
 /**
@@ -217,6 +248,7 @@ function settleRewrittenPath(
   for (const { table, rule } of inOrder) {
     headers.delete(`${REWRITE_MARK}${table}-${rule}`);
     headers.delete(`${REPEATED_MARK}${table}-${rule}`);
+    headers.delete(`${ADDED_MARK}${table}-${rule}`);
   }
   // A middleware's rewrite to another origin is answered from there: nothing is said of it.
   if (
@@ -288,9 +320,14 @@ export function settleRewrites(routed: ResolveRoutesResult, request: Headers, at
  * is the URL the client asked for: a middleware's rewrite says its own query (`server/web/adapter.ts`),
  * which a rule after it may have added to. Next.js's own server says the query of the rule's
  * destination alone, so that `/u/bob?page=1` and `/u/bob?page=2` are one page to its client.
+ *
+ * A list is said as the one text the path held it as (`path=a/b`), which tells pages apart in every
+ * version: of a key given twice, the client of Next.js 16.2 reads the last value alone, and showed
+ * `/blog/a/b` for `/blog/c/b`. A parameter the path left out is not said as empty, for the page is
+ * rendered with what the request's own query has under that name.
  */
 function settleRewrittenQuery(routed: ResolveRoutesResult, request: Headers, askedFor: URL): void {
-  const { resolvedHeaders, invocationTarget } = routed;
+  const { resolvedHeaders, invocationTarget, resolvedQuery = {} } = routed;
   if (
     resolvedHeaders === undefined ||
     invocationTarget === undefined ||
@@ -298,7 +335,8 @@ function settleRewrittenQuery(routed: ResolveRoutesResult, request: Headers, ask
   ) {
     return;
   }
-  const rendered = renderQuery(invocationTarget.query);
+  const texts = Object.entries(resolvedQuery).filter(([, text]) => text !== '');
+  const rendered = renderQuery({ ...invocationTarget.query, ...Object.fromEntries(texts) });
   Reflect.deleteProperty(rendered, RSC_CACHE_BUSTING_QUERY);
   const asked = new URLSearchParams(askedFor.search);
   asked.delete(RSC_CACHE_BUSTING_QUERY);

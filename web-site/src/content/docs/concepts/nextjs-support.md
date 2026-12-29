@@ -133,7 +133,7 @@ If you customize webpack's server `output.chunkFilename`, it must produce a rela
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` throws in the Function, as it does under Node.js. :badge[Next release]{tone="next"} In 0.11.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
+A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` throws in the Function, as it does under Node.js. In 0.10.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
 
 Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
 
