@@ -174,6 +174,8 @@ Upwind 0.10.0 以降は、0.9.0 以前に生成したルートが未編集なら
 
 `basePath` が `/__upwind/auth` と異なる場合、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。このハンドラーを使う場合は、開発用のデフォルトの D1 データベースでも[テーブル](#tables)を自分で作成する必要があります。
 
+**設定ファイルが `auth.mts` の場合**は、以下の 2 つのルートの例で `import { auth } from '../../../../auth.mts';` と書いてください。Next.js プロジェクトで `noEmit: true` を使っている場合は、`tsconfig.json` の `compilerOptions` に `allowImportingTsExtensions: true` を設定します。
+
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
 

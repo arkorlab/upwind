@@ -52,13 +52,13 @@ An entry that cannot be read, because the disk was full or the build was stopped
 
 ### When every type is checked again
 
-With `incremental` in `tsconfig.json`, TypeScript checks the files that have changed, and those that a change concerns. It can miss an import that leads to another file than before while no file has changed, because an alias was moved for example. So a build checks every type again where one of these is not what it was in the build before:
+With `incremental` in `tsconfig.json`, TypeScript checks the files that changed and those affected by the change. Reassigning an alias can change which file an import loads without changing either file. TypeScript can miss that change. Upwind 0.11.0 checks every type again if any of the following has changed since the previous build.
 
-- `tsconfig.json`, or a file it extends;
-- the `exports`, `imports`, `types` and similar fields in `package.json` for the app or a package it uses in the same repository;
-- the name a package in the repository is linked by, or an alias such as `"unit": "npm:count@1"`.
+- `tsconfig.json` or a file it extends.
+- The `exports`, `imports`, `types` or similar fields in `package.json` for the app or a package it uses, including installed packages.
+- The name or target of a workspace link, a package alias such as `"unit": "npm:count@1"` or a link in `node_modules` to a package in the type-check record.
 
-:badge[Next release]{tone="next"} Upwind also checks the import settings of installed packages and which version each link in `node_modules` points to. A build that was killed, that ran without Upwind, or that was still running when one of these changed leaves no word of what they were, so the one after it may check every type as well. A build that found a type error does: the next one checks what you changed to mend it.
+:badge[Next release]{tone="next"} When the build exits, Upwind checks whether the settings above changed during the build, even if TypeScript reported a type error. If a build was interrupted, ran without Upwind or saw those settings change while it ran, the next build may check every type again.
 
 ### How much room it takes
 
@@ -208,7 +208,7 @@ The same application, as a repository whose main checkout has been built once. E
 Measured on the day, the machine and the versions of the table above, the two versions in turns. None of the 264 builds failed, and each held its own change and no other's.
 
 - **To start from another checkout** saves the most, and Next.js's own option does most of it. It works in 0.9.0 too: ten changes took 117 seconds of CPU time in place of 395.
-- **Reusing the server files and type checks in 0.11.0** brings CPU time for those ten changes down to 75 seconds.
+- **Reusing compiled server files** brought CPU time for those ten changes down to 75 seconds. We measured this before Upwind could reuse type checks across worktrees.
 - **Plan memory for every build that runs at the same time.** Each of the four held about 1.9 GiB in 0.9.0. With the changes in 0.11.0 that is 1.3 GiB, and 0.8 GiB where the worktrees start from another checkout.
 - **It takes less of the disk.** Ten worktrees left 0.9 GiB there, and 1.4 GiB where each started from nothing.
 

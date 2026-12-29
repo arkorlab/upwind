@@ -123,7 +123,10 @@ Upwind は Cloudflare Workers 向けに webpack 出力のビルドに実験的�
 
 `next build --webpack` を直接実行した場合は、[通常の `next build`](/docs/concepts/caching#a-plain-next-build) と同様にランタイムキャッシュのホストが指定されず、`upwind deploy` でデプロイできません。
 
-上記の機能を使うには、`upwind build --webpack` でビルドし、`upwind deploy --webpack` でデプロイします。どちらもアダプターとランタイムキャッシュのホストを指定します。
+上記の機能を使うには、`upwind build --webpack` でビルドし、`upwind deploy --webpack` でデプロイします。`upwind` と `@stayingupwind/adapter` のバージョンをそろえてください。
+
+- `upwind build` は、プロジェクトのアダプターに[ランタイムキャッシュのホストを指定します](/docs/concepts/caching#what-upwind-build-names)。ただし、`NEXT_ADAPTER_PATH` か `UPWIND_CACHE_HOST_MODULE` が設定済みなら、この自動設定は行いません。自動設定時にバージョンが異なると、警告を出し、ホストを指定せずにビルドを続けます。キャッシュの読み取りは毎回ミスになります。
+- `upwind deploy` ではバージョンの一致が必須です。キャッシュホストには Upwind のものを指定します。
 
 webpack のサーバー用 `output.chunkFilename` をカスタマイズする場合、生成するのは相対パスの `.js` ファイルで、Next.js の `server/chunks` ディレクトリー配下に置く必要があります。たとえば `lazy/[name].js` です。Function はトレースしたファイル名をキーにしたテーブルからチャンクを探すため、`.` や `..` のセグメント、バックスラッシュを含む名前や、ほかの拡張子だとビルドに失敗します。
 

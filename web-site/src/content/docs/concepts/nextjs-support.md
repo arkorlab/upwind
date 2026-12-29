@@ -123,7 +123,10 @@ Upwind builds webpack output for Cloudflare Workers, experimentally. What it cov
 
 As with a [plain `next build`](/docs/concepts/caching#a-plain-next-build), running `next build --webpack` directly leaves out the runtime cache host. `upwind deploy` cannot deploy that build.
 
-Run `upwind build --webpack` to build and `upwind deploy --webpack` to deploy. Both commands configure the adapter and the runtime cache host.
+Run `upwind build --webpack` to build and `upwind deploy --webpack` to deploy. Install matching versions of `upwind` and `@stayingupwind/adapter`.
+
+- `upwind build` [sets the runtime cache host](/docs/concepts/caching#what-upwind-build-names) for the project's own adapter unless you set `NEXT_ADAPTER_PATH` or `UPWIND_CACHE_HOST_MODULE`. If the versions differ, automatic setup prints a warning and continues without a host. Every cache read then misses.
+- `upwind deploy` requires matching versions and supplies its own cache host.
 
 If you customize webpack's server `output.chunkFilename`, it must produce a relative `.js` path under Next.js's `server/chunks` directory, such as `lazy/[name].js`. The Function finds chunks through a table keyed by the traced filenames, so a name with `.` or `..` segments, a backslash or another extension fails the build:
 

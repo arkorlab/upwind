@@ -74,7 +74,7 @@ export default {
 
 What limits `keep`:
 
-- **Workers.** A project holds up to `functions × (keep + 2) + 5` Workers (`+ 7` with the [Workflow SDK](/docs/storage/workflow-sdk)), and an account at most 500. [An app split into several Functions](/docs/develop/large-apps) multiplies quickly: with the default `keep` of 5, one of 8 Functions holds up to 61. A deploy refuses a `keep` the account cannot hold.
+- **Workers.** Allow `functions × (keep + 2) + 5` Workers for the project. With the [Workflow SDK](/docs/storage/workflow-sdk#when-you-deploy-again), count the workflow Function among the Functions per deployment, use `+ 7` in place of `+ 5` and add one Worker for each older deployment beyond `keep` whose workflow Function remains for unfinished runs. Without workflows, [an app split into 8 Functions](/docs/develop/large-apps) needs room for 61 Workers at the default `keep` of 5. A deploy refuses a `keep` that would take the account over 500 Workers.
 - **Cloudflare's 100 versions.** Cloudflare keeps the newest 100 versions of the edge for a deployment to choose from. Nothing older can be rolled back to, whatever `keep` says.
 - **Files are never deleted.** Every deployment's files stay in the `<name>-artifacts` bucket, because what one deployment's pages ask for may be another's too. The bucket grows with every deploy; it is deleted only by `upwind destroy`.
 

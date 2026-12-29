@@ -108,7 +108,7 @@ Vercel の Workflow SDK を使うこの Next.js アプリを、`upwind deploy` �
    デプロイが公開されると、すぐに実行を開始できます。
 :::
 
-SDK は、実行の状態とキューを保存する場所を **World** と呼びます。Upwind は Durable Objects で作った World を備えていて、`upwind build` と `upwind deploy` のビルドは必ずこれを使います。
+SDK は、実行の状態とキューを保存する場所を **World** と呼びます。`upwind deploy` は Durable Objects で作った World を提供します。プレビュー用の `upwind build` でも、[既定のアダプターとキャッシュホストを使う条件](/docs/storage/workflows#the-world-is-the-hosts)を満たすと、同じ World が組み込まれます。
 
 ### 実行の様子を見る
 
@@ -188,7 +188,7 @@ AI SDK の永続エージェントである [`@ai-sdk/workflow`](https://www.npm
 
 - **`experimental_lock()` と `experimental_rateLimit()`。** この World の仕様バージョンは 8 です。レート制限には 10、ロックには 11 が必要です。
 - **`basePath` やルートの接頭辞の下にある Webhook。** SDK は `webhook.url` に接頭辞を入れず、その URL は 404 を返します。サイトの URL、接頭辞、`/.well-known/workflow/v1/webhook/`、`webhook.token` をつないで、自分で組み立ててください。
-- **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。webpack で World を含めてビルドするには、`upwind build --webpack` または `upwind deploy --webpack` を使ってください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
+- **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。`upwind deploy --webpack` を使うか、[World を自動選択する条件](/docs/storage/workflows#the-world-is-the-hosts)を満たした上で `upwind build --webpack` を実行してください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
 
 耐久性の低い方式に黙って切り替えることはありません。実行をメモリーだけに置くこともありません。
 

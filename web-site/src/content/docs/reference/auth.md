@@ -174,6 +174,8 @@ Warnings the CLI prints, and keeps going:
 
 If `basePath` differs from `/__upwind/auth`, the generated route answers `404`. Mount the handler with Better Auth's `toNextJsHandler` and set the same path on the client. This handler leaves [table creation](#tables) to you, even for the default D1 database in development.
 
+**If your config is `auth.mts`**, use `import { auth } from '../../../../auth.mts';` in both route examples below. In a Next.js project with `noEmit: true`, set `allowImportingTsExtensions: true` under `compilerOptions` in `tsconfig.json`.
+
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
 

@@ -82,6 +82,8 @@ description: Better Auth と `@stayingupwind/auth` を使ってサインイン�
    }
    ```
 
+   **`auth.mts` を選んだ場合**は、アカウントページをはじめ、このガイドで `@/auth` を読み込む箇所を `import { auth } from '@/auth.mts';` に変更してください。Next.js プロジェクトで `noEmit: true` を使っている場合は、`tsconfig.json` の `compilerOptions` に `allowImportingTsExtensions: true` を設定します。Upwind が生成するルートには自動で拡張子が付きます。
+
    ```tsx title="app/account/page.tsx"
    import { headers } from 'next/headers';
 
@@ -180,6 +182,8 @@ export const { GET, POST } = toNextHandler(config);
 ### 独自のベースパス
 
 `basePath` に `/__upwind/auth` 以外を指定したら、自分でルートをマウントし、クライアントにも同じパスを指定してください。
+
+`auth.mts` を使う場合は、以下のルートの例でも拡張子を付けます。1 つ目は `@/auth.mts`、2 つ目は `../../../../auth.mts` から読み込んでください。[セットアップ](#set-it-up)と同じく `allowImportingTsExtensions` を有効にします。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';

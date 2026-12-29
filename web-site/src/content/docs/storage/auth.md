@@ -82,6 +82,8 @@ Do not edit the generated route file, and do not add `AUTH_SECRET` or OAuth cred
    }
    ```
 
+   **If you chose `auth.mts`**, use `import { auth } from '@/auth.mts';` on the account page and wherever this guide imports `@/auth`. In a Next.js project with `noEmit: true`, set `allowImportingTsExtensions: true` under `compilerOptions` in `tsconfig.json`. Upwind handles the extension in the route it generates.
+
    ```tsx title="app/account/page.tsx"
    import { headers } from 'next/headers';
 
@@ -180,6 +182,8 @@ A project with only `pages/` gets a warning instead: ``upwind: <path to auth.ts>
 ### Your own base path
 
 If you choose a `basePath` other than `/__upwind/auth`, mount the handler yourself and set the same path on the client.
+
+With `auth.mts`, keep the extension in both route examples below. Use `@/auth.mts` in the first and `../../../../auth.mts` in the second. Enable `allowImportingTsExtensions` as in [Set it up](#set-it-up).
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';

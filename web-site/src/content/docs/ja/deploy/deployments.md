@@ -74,7 +74,7 @@ export default {
 
 `keep` を決める際は次の点に注意してください。
 
-- **Worker 数**。プロジェクトあたり最大 `functions × (keep + 2) + 5` 個の Worker を保持し（[Workflow SDK](/docs/storage/workflow-sdk) を使う場合は `+ 7`）、アカウント全体の上限は 500 個です。[アプリを複数の Function に分割する](/docs/develop/large-apps)と、すぐに数が増えます。`keep` が既定の 5 なら、8 個の Function に分割したアプリは最大 61 個を保持します。アカウントに収まらない `keep` はデプロイ時に拒否されます。
+- **Worker 数**。プロジェクトあたり `functions × (keep + 2) + 5` 個の Worker を見込みます。[Workflow SDK](/docs/storage/workflow-sdk#when-you-deploy-again) を使う場合は、デプロイごとの Function 数にワークフロー用の Function を含め、式の `+ 5` を `+ 7` にします。さらに、`keep` の範囲外で未完了の実行のためにワークフロー用の Function が残るデプロイ 1 件につき、Worker を 1 個加えます。ワークフローを使わずに[アプリを 8 個の Function に分割する](/docs/develop/large-apps)場合、`keep` が既定の 5 なら 61 個分が必要です。アカウント全体で 500 個を超える `keep` はデプロイ時に拒否されます。
 - **Cloudflare の 100 バージョン制限**。Cloudflare でデプロイに選べるエッジのバージョンは最新 100 件です。`keep` の設定にかかわらず、それより古いものにはロールバックできません。
 - **ファイルは削除されません**。同じファイルを複数のデプロイのページが要求することがあるため、全デプロイのファイルが `<name>-artifacts` バケットに残ります。バケットはデプロイのたびに大きくなり、削除されるのは `upwind destroy` の実行時だけです。
 

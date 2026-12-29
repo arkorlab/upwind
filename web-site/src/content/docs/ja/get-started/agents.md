@@ -212,7 +212,7 @@ git worktree add ../my-app-login -b fix-login
 - **ローカルストレージはエージェントごとに別で、空から始まります。** `.upwind/` は worktree の中にあるため、ほかのエージェントのデータを読んだり壊したりしません。それぞれで[テーブルを作成](/docs/storage/database#create-your-tables)してください。
 - **2 つ目の開発サーバーは、次のポートを使います。** [上で説明したとおりです](#know-where-the-port-is)。エージェントには、`3000` と決めつけず、アドレスを読み取らせてください。
 - **最初のビルドは、既存の結果から始められます。** `next.config` に 1 行加えると、新しい worktree は[別のチェックアウトがコンパイルした結果](/docs/develop/build-performance#start-a-new-worktree-from-another-checkout)を使います。アプリ全体をコンパイルし直しません。
-- **同時に動くビルドは、それぞれがメモリを使います。** 必要な量の目安は、[4 つ同時に動かした実測値](/docs/develop/build-performance#several-changes)をご覧ください。自分のアプリが使う量は、[ビルドの最後の行](/docs/develop/build-performance#see-what-a-build-took)に表示されます。
+- **同時に動くビルドは、それぞれがメモリを使います。** 必要な量の目安は、[4 つ同時に動かした実測値](/docs/develop/build-performance#several-changes)をご覧ください。Linux では、[ビルド結果の要約](/docs/develop/build-performance#see-what-a-build-took)にピーク時のメモリ使用量が表示されます。
 
 ブランチをプッシュしたら、`git worktree remove ../my-app-login` で、ビルドの結果やローカルのデータごとディレクトリーを削除できます。
 
