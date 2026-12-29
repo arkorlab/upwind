@@ -337,19 +337,29 @@ function whereImportsLead(
   return { configuration, scopes, noteFor };
 }
 
+/** What a `node_modules` or a scope in one has by names that packages go by, which `.cache` is not. */
+function packagesIn(directory: string): string[] {
+  return readdirSync(directory)
+    .filter((name) => !name.startsWith('.'))
+    .map((name) => path.join(directory, name));
+}
+
 /**
  * Whether a directory has said what it says since before `ms`: nothing of that has been written since,
  * and nothing put in the directory or taken out, which a `package.json` or `node_modules` that is not
  * there may have been. Nor was the directory itself put in the place of another. One that is gone has
  * nothing to say, as none of the files that it was asked for are left.
+ *
+ * Its packages are asked one by one, as a link among them may lead to another link, wherever that is.
  */
 function hasSaidSince(ms: number, directory: string): boolean {
   const modules = path.join(directory, NODE_MODULES);
-  const names = existsSync(modules) ? readdirSync(modules) : [];
-  const scoped = names
-    .filter((name) => name.startsWith('@'))
-    .map((name) => path.join(modules, name));
-  return [directory, path.join(directory, 'package.json'), modules, ...scoped].every(
+  const packages = existsSync(modules) ? packagesIn(modules) : [];
+  const scoped = packages
+    .filter((file) => path.basename(file).startsWith('@'))
+    .flatMap((scope) => packagesIn(scope));
+  const manifest = path.join(directory, 'package.json');
+  return [directory, manifest, modules, ...packages, ...scoped].every(
     (file) => (changedMs(file) ?? 0) < ms,
   );
 }

@@ -412,7 +412,20 @@ const PLACES: readonly Place[] = [
     after: { 'packages/units/node_modules/@shop/unit': '->../../../../lib/label' },
   },
   {
-    place: 'the links that a package has no more',
+    place: 'a link that a package has no more',
+    before: { ...linking('unit', '->../../../lib/count'), 'node_modules/unit': '->../lib/label' },
+    after: { 'packages/units/node_modules/unit': GONE },
+  },
+  {
+    place: 'one in a scope that it has no more',
+    before: {
+      ...linking('@shop/unit', '->../../../../lib/count'),
+      'node_modules/@shop/unit': '->../../lib/label',
+    },
+    after: { 'packages/units/node_modules/@shop/unit': GONE },
+  },
+  {
+    place: 'the `node_modules` that it has no more',
     before: { ...linking('unit', '->../../../lib/count'), 'node_modules/unit': '->../lib/label' },
     after: { 'packages/units/node_modules': GONE },
   },
@@ -671,18 +684,43 @@ describe('the type check of a build', () => {
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
     });
 
-    it('finds the type error where the link that another leads to was changed as well', async () => {
-      const manifest = { 'packages/units/package.json': '->../../lib/unit.json' };
-      await put(main, { ...MANIFEST_LINK, 'lib/unit.json': '->count.json', ...manifest });
-      begin(main);
+    it.each([
+      {
+        of: 'a `package.json`',
+        before: {
+          ...MANIFEST_LINK,
+          'lib/unit.json': '->count.json',
+          'packages/units/package.json': '->../../lib/unit.json',
+        },
+        after: { 'lib/unit.json': '->label.json' },
+      },
+      {
+        of: 'a package',
+        before: { ...linking('unit', '->../../../links/unit'), 'links/unit': '->../lib/count' },
+        after: { 'links/unit': '->../lib/label' },
+      },
+      {
+        of: 'a package in a scope',
+        before: {
+          ...linking('@shop/unit', '->../../../../links/unit'),
+          'links/unit': '->../lib/count',
+        },
+        after: { 'links/unit': '->../lib/label' },
+      },
+    ])(
+      'finds the type error where the link that the one of $of leads to was changed',
+      async ({ before, after }) => {
+        await put(main, before);
+        begin(main);
 
-      expect(check(main).errors).toStrictEqual([]);
+        expect(check(main).errors).toStrictEqual([]);
 
-      await put(main, { 'lib/unit.json': '->label.json' });
-      end();
+        await put(main, after);
+        end();
 
-      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
-    });
+        expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      },
+    );
 
     it('finds the type error after a build that was killed once it had checked the types', async () => {
       const { 'package.json': own = '', ...files } = NO_PACKAGE.before;
@@ -816,6 +854,19 @@ describe('the type check of a build', () => {
       end();
 
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      expect(build(main).looked).toStrictEqual(new Set());
+    });
+
+    it('starts from the first record where a tool put something in a `.cache` meanwhile', async () => {
+      const cache = 'packages/units/node_modules/.cache';
+      await put(main, { ...UNLINKED.before, [`${cache}/first`]: '' });
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, { [`${cache}/second`]: '' });
+      end();
+
       expect(build(main).looked).toStrictEqual(new Set());
     });
 
