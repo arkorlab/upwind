@@ -68,8 +68,8 @@ It depends on the packages on npm, as your app would:
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.9.0",
-    "upwind": "^0.9.0"
+    "@stayingupwind/adapter": "^0.10.0",
+    "upwind": "^0.10.0"
   }
 }
 ```

@@ -385,11 +385,13 @@ describe('externalizeDatabaseDrivers', () => {
     const drivers = [
       '@neondatabase/serverless',
       'bluebird',
+      'bottleneck',
       'es6-promise',
       'ioredis',
       'mariadb',
       'mysql2',
       'nodemailer',
+      'p-queue',
       'postgres',
       'redis',
       '@redis/client',
