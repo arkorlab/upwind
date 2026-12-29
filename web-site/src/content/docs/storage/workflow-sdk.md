@@ -182,7 +182,7 @@ Each of these ran in an app built by Next.js 16.5.3, once with each of `workflow
 Three newer APIs work too, in the versions that have them:
 
 - **`start(workflow, args, { hook })`**, since 5.9.0, creates the run and its hook together. If another run already holds the token, no new run starts: `start()` throws a `HookConflictError` that names the run that has it.
-- **`createHook({ minRetention })`**, since 5.9.0, reserves a token for up to 30 days, even if the run ends sooner. Until then, an ended run's hook can still be read, but takes no more payloads.
+- **`createHook({ minRetention })`**, since 5.9.0, reserves a token for up to 30 days, even if the run ends sooner. Until then, an ended run's hook can still be read, but takes no more payloads. Declare it with `const`: `using` disposes of the hook at the end of its scope, which gives the token back at once.
 - **`run.delete()` and `deleteRuns()`**, since 5.7.0, erase the payloads and streams of finished runs. They skip active runs. Reading an erased result throws `RunExpiredError`.
 
 Before 5.9.0, the first option is `experimental_hook`, from 5.4.0 on, and the second is `experimental_minRetention`.
