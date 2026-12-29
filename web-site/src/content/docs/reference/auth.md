@@ -62,7 +62,7 @@ export const auth = defineAuth({
 
 ### What counts as a configured signing key
 
-A signing key is configured when any of these is set. An empty environment variable counts as unset. In the options of 0.10.0 and earlier, any value but `undefined` counts, `''` included. :badge[Next release]{tone="next"} A blank value and the default key in Better Auth's source count as unset too, in the options as in the environment.
+A signing key is configured when any of these is set. An empty environment variable counts as unset. In the options of 0.11.0 and earlier, any value but `undefined` counts, `''` included. :badge[Next release]{tone="next"} A blank value and the default key in Better Auth's source count as unset too, in the options as in the environment.
 
 | Where       | Name                                                         |
 | ----------- | ------------------------------------------------------------ |
@@ -153,7 +153,7 @@ const { GET: handler } = toNextHandler(config);
 export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };
 ```
 
-:badge[Next release]{tone="next"} The route serves every method. Up to 0.10.0 it ends in `export const { GET, POST } = toNextHandler(config);`, so `PUT`, `PATCH` and `DELETE`, which some of Better Auth's plugins use, answer `405`. Write the last two statements as above to serve them.
+:badge[Next release]{tone="next"} The route serves every method. Up to 0.11.0 it ends in `export const { GET, POST } = toNextHandler(config);`, so `PUT`, `PATCH` and `DELETE`, which some of Better Auth's plugins use, answer `405`. Write the last two statements as above to serve them.
 
 **On 0.10.0, use `auth.ts` for TypeScript.** Upwind detects `auth.mts`, but Next.js 16.5.3 and TypeScript with `moduleResolution: "bundler"` cannot resolve the extensionless import above. Rename the file to `auth.ts` if you see `Can't resolve '../../../../auth'` or `TS2307`.
 
@@ -178,9 +178,9 @@ Warnings the CLI prints, and keeps going:
 
 ### A base path of your own
 
-If `basePath` differs from `/__upwind/auth`, the generated route answers `404`. Mount the handler with Better Auth's `toNextJsHandler` and set the same path on the client. In 0.10.0 and earlier, such a handler leaves [table creation](#tables) to you, even for the default D1 database in development.
+If `basePath` differs from `/__upwind/auth`, the generated route answers `404`. Mount the handler with Better Auth's `toNextJsHandler` and set the same path on the client. In 0.11.0 and earlier, such a handler leaves [table creation](#tables) to you, even for the default D1 database in development.
 
-:badge[Next release]{tone="next"} With a Next.js `basePath` such as `/docs`, name the whole path on both sides, `/docs/api/auth`, and leave the route file where it is. Next.js takes `/docs` off the request it hands a route, and `defineAuth`'s handler puts it back. In 0.10.0 and earlier, such a mount answers `404` to everything unless [your route puts it back](/docs/storage/auth#your-own-base-path).
+:badge[Next release]{tone="next"} With a Next.js `basePath` such as `/docs`, name the whole path on both sides, `/docs/api/auth`, and leave the route file where it is. Next.js takes `/docs` off the request it hands a route, and `defineAuth`'s handler puts it back. In 0.11.0 and earlier, such a mount answers `404` to everything unless [your route puts it back](/docs/storage/auth#your-own-base-path).
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -202,6 +202,16 @@ import { createAuthClient } from '@stayingupwind/auth/client';
 export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```
 
+On 0.11.0, mount it with `toNextHandler` instead to keep automatic table creation for the default D1 database in development. Pass the same `basePath` to all three calls, and open that path followed by `/get-session` before a page calls `auth.api`.
+
+```ts title="app/api/auth/[...all]/route.ts"
+import { toNextHandler } from '@stayingupwind/auth/next';
+
+import { auth } from '../../../../auth';
+
+export const { GET, POST } = toNextHandler({ auth }, { basePath: '/api/auth' });
+```
+
 ## toNextHandler(config)
 
 ```ts
@@ -214,14 +224,14 @@ function toNextHandler(
 ): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>>;
 ```
 
-Takes the auth config module's namespace and returns one handler under the name of each method. :badge[Next release]{tone="next"} `PUT`, `PATCH` and `DELETE` are among them; in 0.10.0 and earlier, only `GET` and `POST` are. :badge[Next release]{tone="next"} `options.basePath` names a path of your own that you mount the handler at, the Next.js `basePath` included; 0.10.0 and earlier take no second argument. On each request the handler does the following, in order:
+Takes the auth config module's namespace and returns one handler under the name of each method. :badge[Next release]{tone="next"} `PUT`, `PATCH` and `DELETE` are among them; in 0.11.0 and earlier, only `GET` and `POST` are. `options.basePath` names a path of your own that you mount the handler at, the Next.js `basePath` included; 0.10.0 and earlier take no second argument. On each request the handler does the following, in order:
 
-| Step | Check                                                                                                                                                                                       | Answer when it fails                                                                                                                                                                                                                                      |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `config.auth`, else `config.default`, is an object with a `handler` function and an `options` object                                                                                        | `500`, `text/plain; charset=utf-8`, `cache-control: no-store`: ``@stayingupwind/auth: the auth config beside this app exports no Better Auth instance. Export it as `auth`, or as the module's default:`` followed by `export const auth = defineAuth();` |
-| 2    | The auth instance's `basePath` is exactly `/__upwind/auth`. :badge[Next release]{tone="next"} Or that path with the Next.js `basePath` in front, or the path you gave as `options.basePath` | `404`, empty, `cache-control: no-store`                                                                                                                                                                                                                   |
-| 3    | The run has a signing key, where it needs one                                                                                                                                               | `500`, same headers, the message of [`missingProductionSecret`](#missingproductionsecretoptions)                                                                                                                                                          |
-| 4    | —                                                                                                                                                                                           | `auth.handler(request)`. In development, the tables are created first (see [Tables](#tables))                                                                                                                                                             |
+| Step | Check                                                                                                                                                                                                      | Answer when it fails                                                                                                                                                                                                                                      |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `config.auth`, else `config.default`, is an object with a `handler` function and an `options` object                                                                                                       | `500`, `text/plain; charset=utf-8`, `cache-control: no-store`: ``@stayingupwind/auth: the auth config beside this app exports no Better Auth instance. Export it as `auth`, or as the module's default:`` followed by `export const auth = defineAuth();` |
+| 2    | The auth instance's `basePath` is exactly `/__upwind/auth`, or the path you gave as `options.basePath` instead. :badge[Next release]{tone="next"} Or `/__upwind/auth` with the Next.js `basePath` in front | `404`, empty, `cache-control: no-store`                                                                                                                                                                                                                   |
+| 3    | The run has a signing key, where it needs one                                                                                                                                                              | `500`, same headers, the message of [`missingProductionSecret`](#missingproductionsecretoptions)                                                                                                                                                          |
+| 4    | —                                                                                                                                                                                                          | `auth.handler(request)`. In development, the tables are created first (see [Tables](#tables))                                                                                                                                                             |
 
 A plain `betterAuth(…)` export works too if it sets the matching `basePath` explicitly.
 
@@ -298,7 +308,7 @@ Upwind creates Better Auth's tables by running its migrations, but only when:
 
 :badge[Next release]{tone="next"} The database's first query waits for them, whatever makes it: the generated route, a handler you mounted yourself, `auth.api` or `auth.$context`. They run once per auth instance and process, so a plugin you add to `auth.ts` gets its tables too. If they fail, the error reaches whoever asked, and the next query tries again. With the default options the tables are `user`, `session`, `account` and `verification`, with indexes on `session.userId`, `account.userId` and `verification.identifier`.
 
-In 0.10.0 and earlier, only `toNextHandler` migrates, before the first request it handles at `/__upwind/auth`. `auth.api` in a page or an action does not, and neither does a handler you mounted yourself. Better Auth checks the schema on an instance's first query and keeps a mismatch until a migration on that instance, so whatever is asked before such a request answers `Database schema mismatch` (`Missing tables user, session, account, verification`) until the dev server restarts.
+In 0.11.0 and earlier, only `toNextHandler` migrates, before the first request it handles. `auth.api` in a page or an action does not, and neither does Better Auth's `toNextJsHandler`. Better Auth checks the schema on an instance's first query and keeps a mismatch until a migration on that instance, so whatever is asked before such a request answers `Database schema mismatch` (`Missing tables user, session, account, verification`) until the dev server restarts.
 
 A database you configured, and every deployed database, is yours to migrate with Better Auth's CLI. The default database is the run's only D1 database, so the [SDK's rule](/docs/reference/sdk#errors) applies: with none or more than one, the first query throws.
 

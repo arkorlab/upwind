@@ -1565,9 +1565,9 @@ describe('a path that escapes what the application named itself', () => {
   );
 
   /**
-   * The Functions of 0.9.0 answer `/%64ashboard` with the page, and those of 0.10.0 answer it 404,
-   * which nothing in a manifest of either says. A page written as a file is found by both, as one of
-   * a static export is, which has no Function to ask.
+   * The Functions of 0.9.0 answer `/%64ashboard` with the page, and those of 0.10.0 and 0.11.0 answer
+   * it 404, which nothing in a manifest of theirs says. A page written as a file is found by all of
+   * them, as one of a static export is, which has no Function to ask.
    */
   it('leaves what earlier adapters read each their own way to their Functions', () => {
     const before = named(undefined);

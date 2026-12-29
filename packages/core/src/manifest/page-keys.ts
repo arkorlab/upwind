@@ -111,12 +111,12 @@ export function matchedAlike(
  * `/docs/h%65llo` the member `/docs/hello`, unless `/docs/hello` is a page of its own.
  *
  * A deployment an earlier adapter built is read as the Functions of 0.9.0 read a path, which find a
- * page wherever those of 0.10.0 do. Where no delimiter is escaped, the path is read as spelled and
- * then decoded. Where one is, the readings differ, and the order is Next.js's: its filesystem check
- * finds a page of its own (`isOwnPage`) as spelled and then decoded whole, ahead of any dynamic route
- * (`getItem`, `server/lib/router-utils/filesystem.ts`); a dynamic route then finds a member as
- * spelled, or by its built name (`builtNameOf`), reading an escaped slash as part of the value it is
- * in.
+ * page wherever those of 0.10.0 and 0.11.0 do. Where no delimiter is escaped, the path is read as
+ * spelled and then decoded. Where one is, the readings differ, and the order is Next.js's: its
+ * filesystem check finds a page of its own (`isOwnPage`) as spelled and then decoded whole, ahead of
+ * any dynamic route (`getItem`, `server/lib/router-utils/filesystem.ts`); a dynamic route then finds
+ * a member as spelled, or by its built name (`builtNameOf`), reading an escaped slash as part of the
+ * value it is in.
  * `/docs/a%2fb` is the member `/docs/a%2Fb` (the value `a/b`), `/docs/c%2Fd` no member of a route
  * at `/docs/c/d`, and `/docs/a%2Fb` the page `/docs/a/b` where that is a page of its own. Decoded
  * whole for a member, an escaped slash was a separator, and the request was answered as another
@@ -277,9 +277,9 @@ function memberKey(
  * The key `record` holds the page under that the edge answers a path with itself: the one
  * `pageKeyOf` finds, where the path writes it as Next.js finds a page. The Functions of the earlier
  * adapters do not agree on any other spelling: those of 0.9.0 answer `/%61bout` with `/about`,
- * those of 0.10.0 answer it 404, and no manifest says which it has. So the page is left to them
- * there. Which Function is asked, and which gate ahead of it, goes by `pageKeyOf`, which finds a page
- * for every spelling one of them does.
+ * those of 0.10.0 and 0.11.0 answer it 404, and no manifest says which it has. So the page is left
+ * to them there. Which Function is asked, and which gate ahead of it, goes by `pageKeyOf`, which
+ * finds a page for every spelling one of them does.
  */
 export function servedPageKey(
   record: Readonly<Record<string, unknown>>,

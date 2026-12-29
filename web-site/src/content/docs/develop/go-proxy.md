@@ -200,7 +200,7 @@ The Proxy runs when any matcher selects the request. `Config` is read statically
 
 **Repeated query keys.** A condition tests every value of a repeated key, as `proxy.ts` does from Next.js 16.5.2 ([GHSA-v3w4-h9c5-whmh](https://github.com/vercel/next.js/security/advisories/GHSA-v3w4-h9c5-whmh)), whichever release the app builds with. `Has` holds when any value matches; `Missing` finds the key only when every value matches; an empty value never matches. With `?resource=private&resource=public`, in either order, `Has: Key "resource", Value "private"` selects the request. Do not let a query condition decide whether authorization runs: match the path, and check every value inside the Proxy.
 
-**Case.** :badge[Next release]{tone="next"} A path is matched with case, as under `next start`: `/ACCOUNT/settings` does not match `/account/:path*`. In 0.10.0 and earlier it does on a Worker.
+**Case.** :badge[Next release]{tone="next"} A path is matched with case, as under `next start`: `/ACCOUNT/settings` does not match `/account/:path*`. In 0.11.0 and earlier it does on a Worker.
 
 ### Conditions on a Worker
 
@@ -213,7 +213,7 @@ A condition must not decide on a value that Go reads differently. So, when a mat
 
 Every candidate matcher is checked before any decides, so the order of matchers changes nothing. Query and host conditions are not checked this way.
 
-In 0.10.0 and earlier, a comma is refused too: in a header a condition tests, and anywhere in the `Cookie` header when a condition tests a cookie. Browsers send commas in `User-Agent`, `Accept` and `Accept-Language`, so a matcher that tests one of these answers most visitors with the `400`. There, read these headers inside the Proxy, as the [example](#a-complete-example) does.
+In 0.11.0 and earlier, a comma is refused too: in a header a condition tests, and anywhere in the `Cookie` header when a condition tests a cookie. Browsers send commas in `User-Agent`, `Accept` and `Accept-Language`, so a matcher that tests one of these answers most visitors with the `400`. There, read these headers inside the Proxy, as the [example](#a-complete-example) does.
 
 In an app with [Go Route Handlers](/docs/develop/go) as well, the routes apply the same checks to the same headers and cookies, even to a request the Proxy's conditions skipped. Their answer is `400` with `Bad Request` or `Go proxy conditions require unambiguous request headers`.
 
@@ -281,8 +281,8 @@ A host deploys the guest — `goProxy` when present, else `middleware` — first
 | `expected a static Config literal in proxy.go`                                                   | Give `var Config` a `proxy.Config{…}` literal value.                                                                                                                                                                                                        |
 | Go cannot find the package `nextjs.org/go/proxy`                                                 | There is no `go.mod`, or it lacks the `nextjs.org/go` lines. Run `go mod init` where there is none; `next dev` or `next build` adds the lines.                                                                                                              |
 | ``Import `next/go/proxy` is no longer supported``                                                | The Proxy imports the SDK by its name before Next.js 16.5.1. Import `nextjs.org/go/proxy`.                                                                                                                                                                  |
-| Visitors get `400 Bad Request` on some pages                                                     | A matcher tests a cookie that the request carries twice. In 0.10.0 and earlier, also one that tests a header whose value has a comma (`User-Agent`, `Accept`, `Accept-Language`), or a cookie beside one that has a comma: read these in the Proxy instead. |
-| The Proxy runs for `/ACCOUNT` on Workers and not under `next start`                              | In 0.10.0 and earlier, Workers match a path in any case ([Matchers](#matchers)).                                                                                                                                                                            |
+| Visitors get `400 Bad Request` on some pages                                                     | A matcher tests a cookie that the request carries twice. In 0.11.0 and earlier, also one that tests a header whose value has a comma (`User-Agent`, `Accept`, `Accept-Language`), or a cookie beside one that has a comma: read these in the Proxy instead. |
+| The Proxy runs for `/ACCOUNT` on Workers and not under `next start`                              | In 0.11.0 and earlier, Workers match a path in any case ([Matchers](#matchers)).                                                                                                                                                                            |
 | The Proxy works under `upwind dev` but not when deployed                                         | Development runs native Go. Check `upwind preview` for state kept between requests, files outside `/tmp`, and folded headers.                                                                                                                               |
 
 ## A complete example

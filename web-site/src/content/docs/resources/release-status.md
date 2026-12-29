@@ -54,21 +54,19 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
 
-## What changes after 0.10.0 :badge[Next release]{tone="next"}
+## What changes after 0.11.0 :badge[Next release]{tone="next"}
 
-These changes are on `main`, and ship with a release after 0.10.0. Upgrade all your Upwind packages together and build again. A deployment you made with an earlier release goes on being served, and `upwind rollback` and `upwind destroy` still know it.
+These changes are on `main`, and ship with a release after 0.11.0. Upgrade all your Upwind packages together and build again. A deployment you made with an earlier release goes on being served, and `upwind rollback` and `upwind destroy` still know it.
 
-What else is new has the same badge on its own page: [large apps](/docs/develop/large-apps) are split across several Workers, and the [Workflow SDK](/docs/storage/workflow-sdk) runs on your own account.
+### Before you upgrade past 0.11.0
 
-### Before you upgrade past 0.10.0
-
-- **Check the case of your links and matchers.** A dynamic route and a middleware matcher match a path in the case you wrote it, as under `next start`. `/Members/a`, which `/members/[id]` answers in 0.10.0, is a `404`, and `/members/:path*` does not cover it. See [which requests a matcher covers](/docs/concepts/requests#which-requests-a-matcher-covers).
-- **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it. You can do so before you upgrade: `/` covers `/fr` too, which `/((?!api).*)` leaves out in 0.10.0 as well.
+- **Check the case of your links and matchers.** A dynamic route and a middleware matcher match a path in the case you wrote it, as under `next start`. `/Members/a`, which `/members/[id]` answers in 0.11.0, is a `404`, and `/members/:path*` does not cover it. See [which requests a matcher covers](/docs/concepts/requests#which-requests-a-matcher-covers).
+- **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it. You can do so before you upgrade: `/` covers `/fr` too, which `/((?!api).*)` leaves out in 0.11.0 as well.
 - **On Node.js, use Next.js 16.3.4 or later** if you serve AVIF sources. It installs `sharp` 0.35.4 or later. An older `sharp` is no longer handed them: they are served as they are, and the build warns you. See [what the build writes](/docs/deploy/node#what-the-build-writes).
-- **A `--target=node` build refuses the classes** that `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name. 0.10.0 takes them, and nothing runs them.
-- **If you run your own host, update it before the apps.** One built from 0.10.0's packages refuses a new build, whose compatibility flags it does not know. It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
+- **A `--target=node` build refuses the classes** that `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name. 0.11.0 takes them, and nothing runs them.
+- **If you run your own host, update it before the apps.** One built from 0.11.0's packages refuses a new build, whose compatibility flags it does not know. It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
 
-### Also after 0.10.0
+### Also after 0.11.0
 
 - **Routing.** [Redirects](/docs/concepts/requests#headers-redirects-and-rewrites) of `next.config` are asked only of the path a visitor asked for, so a middleware may rewrite to a path that one claims. With `i18n`, the redirect of `/` to the locale a visitor prefers [comes before the middleware](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of). With `trailingSlash`, a rewrite finds its page with the slash or without it.
 - **Auth** works [under a Next.js `basePath`](/docs/storage/auth#your-own-base-path) and with `trailingSlash`. Its route serves every method, `github: {}` takes its credentials from the environment, and in development the first query creates the tables.
@@ -81,7 +79,7 @@ What else is new has the same badge on its own page: [large apps](/docs/develop/
 - **Go and Python.** A condition of a [Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) can test a header with commas in it, such as `User-Agent`. A [Python function](/docs/develop/runtimes#python-functions) that fails or exits leaves the others running, and a project can ask for Python 3.15.
 - **Builds.** `deploymentId` in `next.config` need not be a `dpl_…`. A package that webpack's [`externals`](/docs/concepts/nextjs-support#webpack) leaves out may be missing where the code can do without it. A project with a [native addon](/docs/develop/runtimes#on-a-host-that-runs-containers) builds with only the Pages Router too.
 - **Cron jobs.** A schedule may say [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax), and Cloudflare lists a firing whose job failed as failed.
-- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** fails on a redirect that leads a browser round for ever, and on a 5xx from `OPTIONS` even with unavailable bindings. It judges a path that several conditional rules of `headers()` cover. [`upwind try`](/docs/reference/cli#upwind-try) may keep more routes in `notVerified`.
+- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** fails on a redirect that leads a browser round for ever, and judges a path that several conditional rules of `headers()` cover.
 
 ## What changed from 0.9.0
 

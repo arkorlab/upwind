@@ -54,21 +54,19 @@ $ curl -s localhost:3000/__upwind
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::
 
-## 0.10.0 より後の変更点 :badge[次のリリース]{tone="next"}
+## 0.11.0 より後の変更点 :badge[次のリリース]{tone="next"}
 
-次の変更は `main` に入っていて、0.10.0 より後のリリースに含まれます。Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。以前のリリースで作ったデプロイは引き続き配信され、`upwind rollback` と `upwind destroy` の対象にもなります。
+次の変更は `main` に入っていて、0.11.0 より後のリリースに含まれます。Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。以前のリリースで作ったデプロイは引き続き配信され、`upwind rollback` と `upwind destroy` の対象にもなります。
 
-ほかの新機能には、それぞれのページで同じバッジが付いています。たとえば、[大規模なアプリ](/docs/develop/large-apps)は複数の Worker に分割され、[Workflow SDK](/docs/storage/workflow-sdk) は自分のアカウントで動きます。
+### 0.11.0 からアップグレードする前の確認
 
-### 0.10.0 からアップグレードする前の確認
-
-- **リンクとマッチャーの大文字と小文字を確認してください。** 動的ルートとミドルウェアのマッチャーは、`next start` と同じく、書いたとおりの大文字と小文字でパスを照合します。0.10.0 では `/members/[id]` が応答する `/Members/a` は `404` になり、`/members/:path*` にも一致しません。[マッチャーの対象になるリクエスト](/docs/concepts/requests#which-requests-a-matcher-covers)をご覧ください。
-- **`i18n` を使うアプリ**のホームページでミドルウェアを実行する場合は、マッチャーに `/` も指定してください。`/((?!api).*)` だけでは一致しなくなります。`/` はアップグレードの前に足せます。`/((?!api).*)` が 0.10.0 でも対象にしない `/fr` にも一致します。
+- **リンクとマッチャーの大文字と小文字を確認してください。** 動的ルートとミドルウェアのマッチャーは、`next start` と同じく、書いたとおりの大文字と小文字でパスを照合します。0.11.0 では `/members/[id]` が応答する `/Members/a` は `404` になり、`/members/:path*` にも一致しません。[マッチャーの対象になるリクエスト](/docs/concepts/requests#which-requests-a-matcher-covers)をご覧ください。
+- **`i18n` を使うアプリ**のホームページでミドルウェアを実行する場合は、マッチャーに `/` も指定してください。`/((?!api).*)` だけでは一致しなくなります。`/` はアップグレードの前に足せます。`/((?!api).*)` が 0.11.0 でも対象にしない `/fr` にも一致します。
 - **Node.js で AVIF の元画像を配信する場合は、Next.js 16.3.4 以降を使ってください。** `sharp` 0.35.4 以降がインストールされます。それより古い `sharp` には AVIF を渡さなくなり、元の画像をそのまま配信します。ビルド時に警告が表示されます。[ビルドが書き出すもの](/docs/deploy/node#what-the-build-writes)をご覧ください。
-- **`--target=node` のビルドは、`UPWIND_DURABLE_OBJECTS` と `UPWIND_CLOUDFLARE_WORKFLOWS` で指定したクラスを拒否します。** 0.10.0 はビルドを通しますが、そのクラスは実行されません。
-- **自分でホストを運用している場合は、アプリより先にホストを更新してください。** 0.10.0 のパッケージで作ったホストは、新しいビルドの互換性フラグを知らないため、ビルドを受け付けません。`workerd` 1.20261201.1 以降と、`i18n` のあるアプリには[バージョン 11 のマニフェスト](/docs/reference/protocol#the-manifest)を読めるエッジが必要です。[配信する](/docs/deploy/other-hosts#serve-it)をご覧ください。
+- **`--target=node` のビルドは、`UPWIND_DURABLE_OBJECTS` と `UPWIND_CLOUDFLARE_WORKFLOWS` で指定したクラスを拒否します。** 0.11.0 はビルドを通しますが、そのクラスは実行されません。
+- **自分でホストを運用している場合は、アプリより先にホストを更新してください。** 0.11.0 のパッケージで作ったホストは、新しいビルドの互換性フラグを知らないため、ビルドを受け付けません。`workerd` 1.20261201.1 以降と、`i18n` のあるアプリには[バージョン 11 のマニフェスト](/docs/reference/protocol#the-manifest)を読めるエッジが必要です。[配信する](/docs/deploy/other-hosts#serve-it)をご覧ください。
 
-### 0.10.0 より後のその他の変更点
+### 0.11.0 より後のその他の変更点
 
 - **ルーティング**。`next.config` の[リダイレクト](/docs/concepts/requests#headers-redirects-and-rewrites)は、訪問者がリクエストしたパスにだけ適用します。そのため、リダイレクトの対象になるパスへミドルウェアで書き換えられます。`i18n` を使うアプリの `/` を訪問者が優先するロケールへ送るリダイレクトは、[ミドルウェアより先](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)になります。`trailingSlash` を使うアプリの書き換えは、末尾のスラッシュの有無にかかわらずページを見つけます。
 - **認証**は、[Next.js の `basePath`](/docs/storage/auth#your-own-base-path) や `trailingSlash` を使うアプリでも動きます。ルートはすべてのメソッドに応答し、`github: {}` の認証情報は環境変数から渡され、開発時のテーブルは最初のクエリーで作成されます。
@@ -81,7 +79,7 @@ $ curl -s localhost:3000/__upwind
 - **Go と Python**。[Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) の条件で、`User-Agent` のようにカンマを含むヘッダーを調べられます。[Python 関数](/docs/develop/runtimes#python-functions)が失敗または終了しても、ほかの関数は動き続けます。Python 3.15 も指定できます。
 - **ビルド**。`next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。webpack の [`externals`](/docs/concepts/nextjs-support#webpack) で除外したパッケージは、なくても動くコードなら、インストールされていなくてもビルドできます。[ネイティブアドオン](/docs/develop/runtimes#on-a-host-that-runs-containers)を使うプロジェクトは、Pages Router だけでもビルドできます。
 - **cron ジョブ**。スケジュールに [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax) を指定できます。ジョブが失敗すると、Cloudflare でもその実行が失敗として表示されます。
-- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** は、ブラウザーが永遠に回り続けるリダイレクトを失敗にします。`OPTIONS` の 5xx も、未接続のバインディングの有無にかかわらず失敗になります。条件付きの `headers()` のルールが複数当てはまるパスも判定します。[`upwind try`](/docs/reference/cli#upwind-try) の `notVerified` に残るルートが増える場合があります。
+- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** は、ブラウザーが永遠に回り続けるリダイレクトを失敗にします。条件付きの `headers()` のルールが複数当てはまるパスも判定します。
 
 ## 0.9.0 からの変更点
 

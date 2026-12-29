@@ -208,8 +208,8 @@ describe('the class of a path in another case', () => {
 
 /**
  * `/posts/n%65w` is the page `/posts/new` to the Functions of 0.9.0, and the member `new` of the class
- * beside it to those of 0.10.0, as to Next.js. A manifest does not say which of the two it is of, and
- * the shell of either served for the other is another page's.
+ * beside it to those of 0.10.0 and 0.11.0, as to Next.js. A manifest does not say which of the two it
+ * is of, and the shell of either served for the other is another page's.
  */
 describe('a path that decodes to the name of a page of its own', () => {
   const shells = [entryOf(POST), { ...entryOf(NEW_POST), function: 'app-2' as const }];

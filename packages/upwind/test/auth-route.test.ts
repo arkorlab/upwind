@@ -46,7 +46,7 @@ export const dynamic = 'force-dynamic';
 export const { GET, POST } = toNextHandler(config);
 `;
 
-/** What 0.10.0 wrote. */
+/** What 0.10.0 and 0.11.0 wrote. */
 const FORMER_0_10 = `${HEADER}
 export const { GET, POST } = toNextHandler(config);
 `;
@@ -187,7 +187,7 @@ describe('the generated auth route', () => {
 
   it.each([
     ['as it was written', FORMER],
-    ['as 0.10.0 wrote it', FORMER_0_10],
+    ['as 0.10.0 and 0.11.0 wrote it', FORMER_0_10],
     ['as it was for an `auth.mts` that has been renamed since', forMts(FORMER_0_10)],
     ['with the line endings of a Windows checkout', onWindows(FORMER)],
   ])('is brought up to date from an earlier release, %s', async (_state, text) => {
@@ -256,7 +256,7 @@ describe('the generated auth route', () => {
   it.each([
     ['as it is written now', CURRENT],
     ['as an earlier release wrote it', FORMER],
-    ['as 0.10.0 wrote it', FORMER_0_10],
+    ['as 0.10.0 and 0.11.0 wrote it', FORMER_0_10],
     ['with the line endings of a Windows checkout', onWindows(CURRENT)],
   ])('goes with the auth config, %s', async (_state, text) => {
     await commit(text);

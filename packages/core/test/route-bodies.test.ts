@@ -275,8 +275,8 @@ describe('host delivery of a complete route body', () => {
         body: isDocument ? undefined : body,
         ...winners,
       });
-      // Read as the member by the Functions of 0.10.0 and as the page by those of 0.9.0: theirs to
-      // answer, and still asked of the page's Function, behind its gate.
+      // Read as the member by the Functions of 0.10.0 and 0.11.0, and as the page by those of 0.9.0:
+      // theirs to answer, and still asked of the page's Function, behind its gate.
       expect(read('/docs/a%2Fb')).toStrictEqual({
         kind: 'passthrough',
         document: undefined,

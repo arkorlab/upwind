@@ -123,11 +123,12 @@ describe('the manifest of a build with i18n', () => {
 });
 
 /**
- * What 0.10.0 published of such a build, which an edge goes on serving until it is deployed again: at
- * the version it had, with which path its rules are matched on as `i18n`. For an edge from before it,
- * it holds what no condition limits a second time, beside its routes and on its files.
+ * What 0.10.0 and 0.11.0 published of such a build, which an edge goes on serving until it is
+ * deployed again: at the version it had, with which path its rules are matched on as `i18n`. For an
+ * edge from before it, it holds what no condition limits a second time, beside its routes and on its
+ * files.
  */
-describe('a manifest 0.10.0 wrote of a build with i18n', () => {
+describe('a manifest 0.10.0 or 0.11.0 wrote of a build with i18n', () => {
   const HELD = { 'x-every': 'yes' };
   const FILE = {
     sha256: '2'.repeat(64),

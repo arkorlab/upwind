@@ -267,9 +267,10 @@ describe('the page a path names, of a deployment that reads it as written', () =
 
 /**
  * The page the edge answers a path with itself (`servedPageKey`). The Functions of 0.9.0 find a page
- * of its own at every path that decodes to its name, those of 0.10.0 at the one a URL writes it as,
- * and a manifest says no more than that it is of one of them: served by the first reading, a page of
- * the second's went out at paths its own Functions answer 404, past a Proxy that compares the path.
+ * of its own at every path that decodes to its name, those of 0.10.0 and 0.11.0 at the one a URL
+ * writes it as, and a manifest says no more than that it is of one of them: served by the first
+ * reading, a page of the second's went out at paths its own Functions answer 404, past a Proxy that
+ * compares the path.
  */
 describe('the page the edge answers a path with', () => {
   const { routesAsWritten, ...earlier } = WRITTEN;

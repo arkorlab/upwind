@@ -436,11 +436,11 @@ function withoutRuleHeaders(entry: unknown): unknown {
 }
 
 /**
- * A manifest 0.10.0 wrote for an application with `i18n`, by the names one is written with since. It
- * carries every rule of `next.config` as they do, and says which path each is matched on as `i18n`,
- * for `localeRouting`. The headers no condition limits it holds a second time, beside its routes
- * (`foldedHeaderRules`) and on its files (`staticFileHeaders`), for an edge from before it: laid over
- * what the rules set on a request, those would take their place.
+ * A manifest 0.10.0 or 0.11.0 wrote for an application with `i18n`, by the names one is written with
+ * since. It carries every rule of `next.config` as they do, and says which path each is matched on as
+ * `i18n`, for `localeRouting`. The headers no condition limits it holds a second time, beside its
+ * routes (`foldedHeaderRules`) and on its files (`staticFileHeaders`), for an edge from before it:
+ * laid over what the rules set on a request, those would take their place.
  */
 function withLocaleRouting(manifest: Stored): Stored {
   const { i18n, ...rest } = manifest;
@@ -467,8 +467,8 @@ function withLocaleRouting(manifest: Stored): Stored {
  * A stored manifest as it is read: what its routes name by place in `tables` put back, so a
  * manifest reads the same however it was stored. Every route sharing a value is handed the one
  * object. A manifest without `tables`, or of a version before them (`namesPlaces`), is handed back
- * as it is, but for one that names its locales as 0.10.0 did (`withLocaleRouting`), and so is
- * anything that is not a manifest at all, for the schema to refuse.
+ * as it is, but for one that names its locales as 0.10.0 and 0.11.0 did (`withLocaleRouting`), and
+ * so is anything that is not a manifest at all, for the schema to refuse.
  */
 export function fromStoredManifest(parsed: unknown, sharedInputs?: WeakSet<WeakKey>): unknown {
   if (!isRecord(parsed)) return parsed;

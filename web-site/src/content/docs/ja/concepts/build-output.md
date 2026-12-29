@@ -109,7 +109,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。そのため、条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。:badge[次のリリース]{tone="next"} 0.10.0 のバンドルでは、`middlewareMatchers` を除いて、このパターンの両端が閉じています（`^beta$`）。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、すべてのフィールドを Next.js が書き出したまま保持します。そのため、条件の `value` のパターンには両端の指定がありません（`^beta$` ではなく `beta`）。バンドルを配信する側が、Next.js 自身のサーバーと同じく値の全体と照合します。[条件](/docs/concepts/requests#headers-redirects-and-rewrites)をご覧ください。:badge[次のリリース]{tone="next"} 0.10.0 と 0.11.0 のバンドルでは、`middlewareMatchers` を除いて、このパターンの両端が閉じています（`^beta$`）。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 
@@ -292,7 +292,7 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `mainModule`         | エントリーモジュール。app Function と middleware Function はすべて `index.mjs`                                                                                                                                                                                                                                               |
 | `modules`            | モジュールごとの `{ name, type, blob }`。`type` は `esm`、`commonjs`、`text`、`json`、`wasm`、`data` のいずれか                                                                                                                                                                                                              |
 | `compatibilityDate`  | `YYYY-MM-DD` 形式の日付。アダプターは `2026-09-15` に固定。`2024-09-23` より前の日付はスキーマが拒否                                                                                                                                                                                                                         |
-| `compatibilityFlags` | `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"}。スキーマは安全なフラグだけを許可。Go プロキシーでは `request_signal_passthrough` を追加。0.10.0 以前では `enable_request_signal` を追加するのは Go ルートと Go プロキシーだけ |
+| `compatibilityFlags` | `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"}。スキーマは安全なフラグだけを許可。Go プロキシーでは `request_signal_passthrough` を追加。0.11.0 以前では `enable_request_signal` を追加するのは Go ルートと Go プロキシーだけ |
 
 app Function に含まれるモジュールは次のとおりです。
 

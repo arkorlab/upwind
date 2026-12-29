@@ -51,7 +51,7 @@ sidebar: プロトコル
 | `x-middleware-set-cookie` | Cookie                       | `x-arkor-middleware-done` に併記。レンダリング時に読み取れるよう、ミドルウェアが設定した Cookie を渡す |
 | `content-security-policy` | `script-src 'nonce-<nonce>'` | `deploy.cspNonce` を使う場合に、Next.js がスクリプトに付ける nonce :badge[次のリリース]{tone="next"}   |
 
-エッジは、プロキシーが付けるヘッダーもアプリが読み取れるように書き込みます。`x-forwarded-for`（訪問者のアドレス）、`x-forwarded-host`、`x-forwarded-proto`、`via` です。リクエストの URL も同じホストとスキームになります。:badge[次のリリース]{tone="next"} スキームは訪問者が使ったもの（`http` または `https`）です。0.10.0 までは常に `https` です。
+エッジは、プロキシーが付けるヘッダーもアプリが読み取れるように書き込みます。`x-forwarded-for`（訪問者のアドレス）、`x-forwarded-host`、`x-forwarded-proto`、`via` です。リクエストの URL も同じホストとスキームになります。:badge[次のリリース]{tone="next"} スキームは訪問者が使ったもの（`http` または `https`）です。0.11.0 までは常に `https` です。
 
 ### パスの値
 
@@ -250,7 +250,7 @@ Node.js の Function は 1 つの変数 `ARKOR_NODE_RUNTIME` で設定します�
 
 `UPWIND_PYTHON` へのリクエストのうち、長さのわからないアップロードには `x-upwind-python-body: chunked` も付きます。Function 自身がアップロードをチャンクに分け、HTTP のチャンクの中に入れて送ったことを示し、サーバーが元に戻します。ホストはこのヘッダーと本文をそのまま渡します。:badge[次のリリース]{tone="next"}
 
-Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__`、`__UPWIND_PYTHON_ROUTES__`、`__UPWIND_RUST_STATUS_FILES__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"} です。Go プロキシーがあれば `request_signal_passthrough` を追加します。0.10.0 以前では、Go ルートか Go プロキシーがある場合にだけ `enable_request_signal` を追加します。
+Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arkor:cache-host` です。ビルド時に `__ARKOR_FUNCTION_KIND__`（`'app'`、`'middleware'`、`'workflow'` のいずれか）、`__ARKOR_FUNCTION_NAME__`、`__ARKOR_WORKFLOW_SDK__`（デプロイ内のいずれかの Function に Workflow SDK が含まれるかどうか）、`__ARKOR_BUNDLE_ROOT__`、`__UPWIND_GO_ROUTES__`、`__UPWIND_GO_PROXY__`、`__UPWIND_PYTHON_ROUTES__`、`__UPWIND_RUST_STATUS_FILES__` を定義します。各 Function の互換性日付は `2026-09-15`、フラグは `nodejs_compat` と `global_fetch_strictly_public`、および `fetch_redirect_error` と `enable_request_signal` :badge[次のリリース]{tone="next"} です。Go プロキシーがあれば `request_signal_passthrough` を追加します。0.11.0 以前では、Go ルートか Go プロキシーがある場合にだけ `enable_request_signal` を追加します。
 
 ## マニフェスト
 
@@ -273,7 +273,7 @@ Function のモジュールは `arkor:app`、`arkor:edge`、`arkor:wasm`、`arko
 
 :badge[次のリリース]{tone="next"} **`i18n` のあるアプリを受け取る前に、エッジを更新してください。** バージョン 11 を知らないエッジは、そのマニフェストを読みません。すべてのリクエストを Function に渡しますが、Function は `/_next/static/` 以下のファイルを持っていません。`upwind deploy` は、デプロイごとにエッジも更新します。
 
-`i18n` を使うアプリでは、`reservedRoutes` と `headerRules` のルールをリクエストされたパスそのものとは照合しません。Next.js のルーターは、ロケールを含まないパスの前に既定ロケール（ドメインに固有のものがあればそのロケール）を付けます。`next.config` のルールはこのパスと照合します。`internal` が付いたルールは `next build` 自身が書いたもので、そのロケールを外したパスと照合します。:badge[次のリリース]{tone="next"} この処理に必要なロケール、ドメイン、ベースパスは `localeRouting` に入ります。`detectsLocale` があれば、ロケールを含まない `/` へのリクエストを、訪問者が優先するロケールへリダイレクトすることがあります。エッジはそのリクエストを、middleware を実行せずに Function へ渡します。0.10.0 はロケール、ドメイン、ベースパスを `i18n` として、以前のバージョンのマニフェストに書きます。エッジはどちらも読みます。
+`i18n` を使うアプリでは、`reservedRoutes` と `headerRules` のルールをリクエストされたパスそのものとは照合しません。Next.js のルーターは、ロケールを含まないパスの前に既定ロケール（ドメインに固有のものがあればそのロケール）を付けます。`next.config` のルールはこのパスと照合します。`internal` が付いたルールは `next build` 自身が書いたもので、そのロケールを外したパスと照合します。:badge[次のリリース]{tone="next"} この処理に必要なロケール、ドメイン、ベースパスは `localeRouting` に入ります。`detectsLocale` があれば、ロケールを含まない `/` へのリクエストを、訪問者が優先するロケールへリダイレクトすることがあります。エッジはそのリクエストを、middleware を実行せずに Function へ渡します。0.10.0 と 0.11.0 はロケール、ドメイン、ベースパスを `i18n` として、以前のバージョンのマニフェストに書きます。エッジはどちらも読みます。
 
 ### ルートゲートのヘッダー
 

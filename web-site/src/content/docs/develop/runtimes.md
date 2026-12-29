@@ -32,14 +32,14 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 | `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
 | `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
 | `fetch_redirect_error`         | on           | :badge[Next release]{tone="next"} `fetch(url, { redirect: 'error' })` fails when the server redirects, as on Node.js. Without it, that `fetch()` always throws, before anything is sent.                                                                                               |
-| `enable_request_signal`        | on           | :badge[Next release]{tone="next"} `request.signal` aborts when the client leaves before your answer, as from `next start`. In 0.10.0 and earlier, only with [Go](/docs/develop/go).                                                                                                    |
+| `enable_request_signal`        | on           | :badge[Next release]{tone="next"} `request.signal` aborts when the client leaves before your answer, as from `next start`. In 0.11.0 and earlier, only with [Go](/docs/develop/go).                                                                                                    |
 
 `global_fetch_strictly_public` applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. The edge has it too, for what it [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). In a build with a [Go Proxy](/docs/develop/go-proxy), the Functions also get `request_signal_passthrough`.
 
 ### What the runtime provides
 
 - **Web APIs**: `fetch`, `Request`, `Response`, `Headers`, `URL`, streams, `crypto.subtle`, `TextEncoder`, `structuredClone`, `WebSocketPair`.
-- **Forms read as on Node.js.** :badge[Next release]{tone="next"} `formData()` gives an empty `File` for a file input left empty. In 0.10.0 and earlier, it gives an empty string.
+- **Forms read as on Node.js.** :badge[Next release]{tone="next"} `formData()` gives an empty `File` for a file input left empty. In 0.11.0 and earlier, it gives an empty string.
 - **Node.js built-ins**, under `nodejs_compat`. Under that flag every built-in import resolves, but the ones `workerd` does not implement are stubs that throw when used. So the build compares imports with a list known to work (see [Unknown imports](#unknown-imports)).
 - **Requests to other servers**, with `fetch`, or with `node:http` and `node:https`, as many packages make them. Redirects, timeouts, uploads, compressed answers and cookies are as on Node.js, so the clients of Stripe, OpenAI, Google and AWS, and `axios`, `node-fetch`, `undici` and `got` 14 and later, run as they are. So does `ws`, for a connection to another server's WebSocket.
 - **Connections over TCP**, with `node:net` and `node:tls`. The [drivers of PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) work as on Node.js, and `nodemailer` sends mail over ports 465 and 587. Cloudflare blocks port 25. With 0.9.0, send mail with `nodemailer@9` over port 465.
@@ -195,9 +195,9 @@ With 0.10.0 such a build fails, or is refused by what would run it: by `upwind d
 
 The adapter can build the app Function with the addon as a **Node Container** artifact, for a host that runs Containers. Independent routes stay on Workers, and static files and prerenders are still served by the edge. An addon in `proxy.ts` or `middleware.ts` cannot go into one.
 
-:badge[Next release]{tone="next"} A refused load is named by its file, its line and the call, with the reason after them: `@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`. In 0.10.0 and earlier, the message is the reason alone.
+:badge[Next release]{tone="next"} A refused load is named by its file, its line and the call, with the reason after them: `@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`. In 0.11.0 and earlier, the message is the reason alone.
 
-:badge[Next release]{tone="next"} A project with only the Pages Router builds as one with an `app/` directory does. In 0.10.0 and earlier, the build refuses nearly every such project over the code of its pages and API routes, with a message that mostly ends in `refusing native publication`.
+:badge[Next release]{tone="next"} A project with only the Pages Router builds as one with an `app/` directory does. In 0.11.0 and earlier, the build refuses nearly every such project over the code of its pages and API routes, with a message that mostly ends in `refusing native publication`.
 
 The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3, and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
@@ -221,7 +221,7 @@ class handler(BaseHTTPRequestHandler):
 - **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
 - **A function that fails or exits**, with `sys.exit()` too, answers 500 with its traceback in the log, and the other functions go on. :badge[Next release]{tone="next"}
 - **An upload that was cut off** never looks complete: reading it raises `ConnectionResetError`, and an ASGI application receives `http.disconnect`. :badge[Next release]{tone="next"}
-- **[The visitor's address](/docs/concepts/requests#the-visitors-address)** is `REMOTE_ADDR` in a WSGI application, `client` in an ASGI application's scope and `client_address` in a `handler`, the last two with port 0. Where it is not known, they are `''`, `None` and `('', 0)`. :badge[Next release]{tone="next"} In 0.10.0 and earlier they hold an internal address, the same for every visitor.
+- **[The visitor's address](/docs/concepts/requests#the-visitors-address)** is `REMOTE_ADDR` in a WSGI application, `client` in an ASGI application's scope and `client_address` in a `handler`, the last two with port 0. Where it is not known, they are `''`, `None` and `('', 0)`. :badge[Next release]{tone="next"} In 0.11.0 and earlier they hold an internal address, the same for every visitor.
 - **The build refuses** a dynamic segment (`api/users/[id].py`), `basePath`, a static export, two functions that answer one path, and a path the Next.js app answers too.
 
 They run in a container, so the build succeeds but needs a host that runs Containers:

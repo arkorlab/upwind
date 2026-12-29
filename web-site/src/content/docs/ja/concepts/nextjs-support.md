@@ -133,7 +133,7 @@ webpack のサーバー用 `output.chunkFilename` をカスタマイズする場
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
-webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように例外を投げます。:badge[次のリリース]{tone="next"} 0.10.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
+webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように例外を投げます。:badge[次のリリース]{tone="next"} 0.11.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
 
 webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
 
@@ -214,7 +214,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 - **静的エクスポートの不変アセット。** 16.4 より前の Next.js では、静的エクスポート時にアダプターが `supportsImmutableAssets` を要求しても、後で無効化されます。その場合、アダプターはビルド時のルーティングルールから不変アセットを判別します。
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
-- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.10.0 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
+- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.11.0 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
 
 ### 16.5
 

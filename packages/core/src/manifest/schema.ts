@@ -733,10 +733,10 @@ const projectFields = {
    * then finds a page, its gate and its middleware so. Absent on a manifest of an earlier adapter's
    * deployment, whose Functions match without regard to case, as the edge then does: read otherwise,
    * it would judge a request by one page and hand it to a Function that answers with another. They
-   * find a page decoded whole, but for those of 0.10.0, which find it by that one path, and which of
-   * the two a manifest does not say: the edge answers with a page what both find it by, and leaves
-   * any other path to them (`servedPageKey`). A reader that does not know the field drops it, and
-   * reads every path as it did — so no schema version turns on it.
+   * find a page decoded whole, but for those of 0.10.0 and 0.11.0, which find it by that one path, and
+   * which of the two a manifest does not say: the edge answers with a page what both find it by, and
+   * leaves any other path to them (`servedPageKey`). A reader that does not know the field drops it,
+   * and reads every path as it did — so no schema version turns on it.
    */
   routesAsWritten: z.literal(true).optional(),
   /**
@@ -747,10 +747,10 @@ const projectFields = {
    * dynamic routes: a class of pages with a locale in front is still its Function's to pick.
    *
    * Written at a version of its own, which is refused without it (`LOCALE_ROUTING_SCHEMA_VERSION`).
-   * On a manifest of a version before that, it is what 0.10.0 wrote as `i18n`, read by this name
-   * (`fromStoredManifest`). Absent on one of any other build, and on one of a build with `i18n` from
-   * before either, which carries the rules `next build` writes itself alone and folded the rest into
-   * its routes' headers (`foldedHeaderRules`) and its files' (`staticFileHeaders`).
+   * On a manifest of a version before that, it is what 0.10.0 and 0.11.0 wrote as `i18n`, read by this
+   * name (`fromStoredManifest`). Absent on one of any other build, and on one of a build with `i18n`
+   * from before them all, which carries the rules `next build` writes itself alone and folded the rest
+   * into its routes' headers (`foldedHeaderRules`) and its files' (`staticFileHeaders`).
    */
   localeRouting: localeRoutingSchema.optional(),
   /**
