@@ -7,7 +7,7 @@ import { fails, judge } from './judge.ts';
 import { populationOf } from './population.ts';
 import { type JestSuite, jestSuite, listedSuites } from './results.ts';
 import { isNodeLine, REVIEWED } from './reviewed.ts';
-import { isCompared, isLocal, targetOf, TARGET_ENV } from './target.ts';
+import { isLocal, targetOf, TARGET_ENV } from './target.ts';
 import { describe, laneOf, type ShardVerdict, shardFails } from './verdicts.ts';
 
 /**
@@ -20,8 +20,8 @@ import { describe, laneOf, type ShardVerdict, shardFails } from './verdicts.ts';
  * (`runner-exit-code.txt`), stopped at its step's time limit or never started.
  *
  * Another adapter's shard (`target.ts`) is judged the same way, and its failures are results: they do
- * not fail it. The suites it had no application for, from the deploy hooks' records (`--records`), are
- * named in the verdict.
+ * not fail it. The suites with an application that was not built or not served, from the deploy hooks'
+ * records (`--records`), are named in the verdict, for this adapter as for another.
  *
  * Where it ran, from the environment: the target (`TARGET`), the Node.js of its lane where it has one
  * (`NODE`), the shard (`SHARD`), the commit of Next.js (`NEXT_COMMIT`), and which suites the run
@@ -109,10 +109,9 @@ const verdict: ShardVerdict = {
   shard,
   runnerFinished: existsSync(path.join(resultsDir, 'runner-exit-code.txt')),
   ended: endedByWatchdog(),
-  ...(isCompared(target) &&
-    values.records !== undefined && {
-      stopped: readRecords(values.records, new Set(listed)).stopped,
-    }),
+  ...(values.records !== undefined && {
+    stopped: readRecords(values.records, new Set(listed)).stopped,
+  }),
   ...(population === 'skipped' && { population }),
 };
 writeFileSync(path.join(resultsDir, 'verdict.json'), `${JSON.stringify(verdict, undefined, 2)}\n`);

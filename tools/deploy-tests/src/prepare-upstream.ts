@@ -18,7 +18,9 @@ const PREFETCH_BROWSER = `        let searchPrefetch = Promise.resolve()
             if (!isAppDir || isNextDev) return
             searchPrefetch = page.waitForResponse((response) =>
               new URL(response.url()).pathname === '/search' &&
-              response.request().headers()['next-router-prefetch'] === '1'
+              (response.request().headers()['next-router-prefetch'] === '1' ||
+                (response.request().headers()['rsc'] === '1' &&
+                  response.request().headers()['x-vinext-rsc-render-mode'] === 'prefetch-loading-shell'))
             ).then(async (response) => {
               expect(response.ok()).toBe(true)
               expect(await response.finished()).toBeNull()

@@ -22,12 +22,15 @@ const suite = /\.test\.[jt]sx?$/u.test(running)
   ? running.slice(running.indexOf('test/'))
   : undefined;
 
-/** The first app Function, and those a split put beside it (`functions.split`). */
+/**
+ * The first app Function, and those a split put beside it (`functions.split`). The artifact of a build
+ * for Node.js has no Functions, and is one server.
+ */
 function functionsIn(file: string): number {
   const { functions } = JSON.parse(readFileSync(file, 'utf8')) as {
-    readonly functions: { readonly split?: Readonly<Record<string, unknown>> };
+    readonly functions?: { readonly split?: Readonly<Record<string, unknown>> };
   };
-  return 1 + Object.keys(functions.split ?? {}).length;
+  return 1 + Object.keys(functions?.split ?? {}).length;
 }
 
 if (directory !== undefined && directory !== '' && suite !== undefined && stage !== undefined) {

@@ -22,6 +22,7 @@ deployment it is.
 | `cloudflare`         | Cloudflare's runtime, on this machine: the local stack `upwind preview` serves on — the edge, the runtime cache, the prefetch Worker and the Functions, on workerd                 |
 | `node`               | Node.js, on this machine: the native server `upwind start` runs                                                                                                                    |
 | `account`            | Cloudflare itself: a Worker per application on an account, deployed by `upwind deploy`, by OpenNext's command or by vinext's ([On a Cloudflare account](#on-a-cloudflare-account)) |
+| `next`               | Node.js's runtime, on this machine, by `next start` with no adapter: what the others are read against ([To compare with](#to-compare-with))                                        |
 | `opennext`, `vinext` | Cloudflare's runtime, on this machine, by the preview of the adapter named, which builds the application too ([To compare with](#to-compare-with))                                 |
 
 `cloudflare` and `node`, on this machine, need no credential and no project. For `cloudflare`, the build is the one
@@ -186,25 +187,77 @@ and serve it by the adapter's own local preview: `opennextjs-cloudflare preview`
 R2 and runs `wrangler dev`, and `vite preview` with Cloudflare's plugin. Both run on workerd with every
 binding simulated beside it, as `cloudflare` does for this adapter, and none needs an account. The
 project is set up as [on an account](#on-a-cloudflare-account): as each adapter's documentation says,
-with what vinext's own script for this suite gives an application, and no undocumented option. Two things
-are for the suite alone, and change nothing an application does: vinext's preview runs with no
+with what vinext's own script for this suite gives an application, and no undocumented option. Where a
+suite hands over a workspace, it is set up in the application's own directory, or told where that is
+(`src/account/project.ts`). OpenNext's Worker runs ahead of its static files, which its guide says to
+have where public files are behind middleware, rewrites and headers, as they are in Next.js; its
+template leaves them ahead of the Worker, which costs less. Each application is told the port it is
+served on (`PORT`), as `next start` tells it. Three things are for the suite alone, and change nothing
+an application does: OpenNext's configuration is in a directory no fixture's type check reads, vinext's preview runs with no
 inspector, whose one port two previews at once would both take, and the `type` that `vinext init`
 writes to `package.json` is taken out after the build, so that Next.js's harness can still read the
 application's `next.config.js`. Images are transformed by the local stand-in for
 Cloudflare Images, as `cloudflare`'s are.
 
-They are dispatched by hand alone, one at a time: no pull request and no night's run takes them.
+`next` serves each application with no adapter: its own `next build`, and `next start` on Node.js. It
+is what the others are read against. A case that Next.js's own server fails too asks for more than
+Next.js, and that is known without a look at any adapter's result.
+
+They are dispatched by hand alone: no pull request and no night's run takes them.
 
 ```console
-$ gh workflow run deploy-tests.yaml --ref <branch> -f target=opennext -f tests=all
+$ gh workflow run deploy-tests.yaml --ref <branch> -f target=compare -f tests=all
 ```
 
-To compare, dispatch `cloudflare` on the same commit with the same `nextjsRef`. Every run is read
-against the same [`REVIEWED.md`](REVIEWED.md), so a case that asks what only Vercel does is set apart
-for each adapter alike, and only where it fails the way recorded. A failure of theirs is a result and
-does not fail the shard; a suite that left no result, or none that can be read, does. The verdict also names the suites whose
-application was not built, or was built and not served. The results are the run's artifacts, for a
-month, and are not kept in Git.
+`-f bundler=webpack` builds every application with webpack instead of Turbopack, which Next.js 16
+builds with unless told otherwise. The suites then expect webpack's output, and some register other
+cases, so its results are compared by case and never added to a run with Turbopack. OpenNext's own
+end-to-end applications are built with webpack first and with Turbopack second. vinext builds with
+Vite, and takes no bundler.
+
+`-f vinextCache=response-store` gives vinext the Workers Response Store, the cache its documentation
+recommends, instead of KV, which it documents as well. A comparison has KV: the local preview has no
+Workers Cache, which the Response Store is built on, so on this machine an application gets less from
+it than on an account (`src/account/vinext.ts`).
+
+`-f nextAdapter=0` tells the suites that no adapter of Next.js made the deployment. Upstream registers
+some cases, and expects some answers, only of one that an adapter made (`NEXT_ENABLE_ADAPTER=1`, the
+default here). OpenNext and vinext are not adapters in that sense, and neither is `next start`, so a
+comparison says how many of its cases are of this kind.
+
+`-f edgeRoutes=nodejs` is for a diagnosis alone. It writes every Edge route of an application as one of
+Node.js before anything builds it (`src/edge-to-node.ts`). OpenNext supports no Edge route, and one of
+them stops the build of a whole suite that is about something else; this says what that suite comes to
+otherwise. Read it beside a run of `next` with the same input.
+
+To compare, dispatch `compare`: `cloudflare`, `opennext`, `vinext` and `next` in one run, from one
+commit, with one `nextjsRef`. Name the release of Upwind as well, `-f upwindRef=v0.9.0`: the other
+adapters are measured as npm has them, and without it the run is of this commit's own packages, which no
+reader can install. The run ends in one comparison (`src/comparison.ts`), in its summary and
+as an artifact, `comparison-<run>-<attempt>`: `comparison.json`, and `comparison.csv` with every case
+that ran. It counts the cases `next` passes, for every adapter, and no other case for any. So whether a
+case counts is known without a look at an adapter's result, this one's included, and a limit of
+Cloudflare's runtime or of its local simulation is a failure of whoever meets it. It refuses runs of
+different commits, releases or cases. The report job's log has every case that some target failed as
+well, and the SHA-256 of `comparison.csv`: anyone can read a log, and it says the same as the artifact.
+
+Compare by that alone, and not by the verdicts of the shards. Those read each run against
+[`REVIEWED.md`](REVIEWED.md), which holds failures of this adapter that were looked into: it says
+whether this adapter got worse, and a case it sets aside where this adapter fails may be one another
+adapter passes.
+
+A case can pass on `next` in one run and fail in another. Run `next` again and give the comparison both:
+such a case is then counted for nobody.
+
+```console
+$ node tools/deploy-tests/src/write-comparison.ts --dir <artifacts of the run> \
+    --reference <artifacts of another run of next> --output <directory>
+```
+
+A failure of another adapter is a result and does not fail its shard; a suite that left no result, or
+none that can be read, does. The verdict also names the suites whose application was not built, or was
+built and not served: some of them ask for exactly that, and have no failed case. The results are the
+run's artifacts, for a month, and are not kept in Git.
 
 What it does not say: how an adapter does once deployed. A local preview has one isolate and one
 location, and a failure can be the preview's own; read the shard's log before calling it the

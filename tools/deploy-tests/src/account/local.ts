@@ -1,10 +1,11 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { EnvEntry } from '../client.ts';
-import type { ComparedTarget } from '../target.ts';
+import type { PreviewedTarget } from '../target.ts';
 import { writeConfig } from './opennext.ts';
-import { nameOutput, viteConfig, withoutInspector } from './vinext.ts';
+import { packageOf } from './project.ts';
+import { applicationOf, nameOutput, outputConfig, viteConfig, withoutInspector } from './vinext.ts';
 
 /**
  * An application another adapter built, served on this machine by that adapter's own local preview:
@@ -26,28 +27,56 @@ export interface Preview {
   readonly ready: string;
 }
 
-/** Give the built application its variables. */
+/**
+ * Give the built application its variables, and beside them the port it is served on. `next start` and
+ * upwind's local stack both publish `PORT` to the application, and a fixture that fetches from itself
+ * finds its own address by it (`on-demand-prerender-error-boundary`); no preview does. One the
+ * application or its suite sets stays as it is.
+ */
 export function configurePreview(
-  target: ComparedTarget,
-  appDir: string,
-  env: readonly EnvEntry[],
+  target: PreviewedTarget,
+  root: string,
+  given: readonly EnvEntry[],
+  port: number,
 ): void {
+  // First, so that one of the same name after it holds.
+  const env = [{ name: 'PORT', value: String(port), secret: false }, ...given];
   if (target === 'opennext') {
-    writeConfig(appDir, NAME, env, true);
+    writeConfig(root, NAME, env, true);
   } else {
+    const appDir = previewedIn(target, root);
+    // A second preview, on another port, starts from what the build left and not from the first's.
+    asBuilt(outputConfig(appDir));
     nameOutput(appDir, NAME, env);
     const file = viteConfig(appDir);
+    asBuilt(file);
     writeFileSync(file, withoutInspector(readFileSync(file, 'utf8')));
+  }
+}
+
+/** The directory an adapter previews its build in: where it was set up. */
+export function previewedIn(target: PreviewedTarget, root: string): string {
+  return target === 'opennext' ? packageOf(root) : applicationOf(root);
+}
+
+/** Put a file back as the build left it, which is as it is the first time. */
+function asBuilt(file: string): void {
+  const built = `${file}.built`;
+  if (existsSync(built)) {
+    copyFileSync(built, file);
+  } else {
+    copyFileSync(file, built);
   }
 }
 
 /** The adapter's preview command, on the ports given. */
 export function previewCommand(
-  target: ComparedTarget,
-  appDir: string,
+  target: PreviewedTarget,
+  root: string,
   ports: { readonly server: number; readonly inspector: number },
 ): Preview {
-  const bin = (name: string): string => path.join(appDir, 'node_modules', '.bin', name);
+  const bin = (name: string): string =>
+    path.join(previewedIn(target, root), 'node_modules', '.bin', name);
   const server = String(ports.server);
   return target === 'opennext'
     ? {

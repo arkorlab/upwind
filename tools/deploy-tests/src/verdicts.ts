@@ -17,8 +17,10 @@ export interface ShardVerdict extends Verdict {
    */
   readonly ended?: readonly string[];
   /**
-   * The suites with an application another adapter did not build, or did not serve once built
-   * (`account/records.ts`): why every case of theirs that needed it failed. Absent for upwind's.
+   * The suites with an application that was not built, or not served once built
+   * (`account/records.ts`): why every case of theirs that needed it failed, unless the suite expects
+   * its build to fail. Absent in a verdict from before it was kept, and in one of upwind's from before
+   * upwind was asked the same.
    */
   readonly stopped?: Readonly<Record<string, Stopped>>;
   /** What Next.js skips in deploy mode, where the run took that (`population.ts`); absent otherwise. */
@@ -133,7 +135,7 @@ export function describe(
   if (never.length > 0) {
     lines.push(
       '',
-      `**${counted(never.length, 'suite')} with no application to test:**`,
+      `**${counted(never.length, 'suite')} with an application that was not built or not served**, builds the suite expects to fail among them:`,
       '',
       ...never,
     );

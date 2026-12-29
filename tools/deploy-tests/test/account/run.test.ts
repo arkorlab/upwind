@@ -3,9 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { run } from '../../src/account/run.ts';
+import { applicationEnv, NO_NEXT_ADAPTER, run } from '../../src/account/run.ts';
 
 describe('a command of a deployment', () => {
   let root: string;
@@ -37,5 +37,21 @@ describe('a command of a deployment', () => {
     await expect(run('sh', ['-c', 'exit 3'], options)).rejects.toThrow('sh -c exited 3');
     await expect(run('sh', ['-c', 'true'], options)).resolves.toBeUndefined();
     await expect(run(path.join(root, 'nothing'), [], options)).rejects.toThrow('ENOENT');
+  });
+});
+
+describe('the environment of a build by another adapter', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('names no Next.js adapter, and says there is none', () => {
+    // As the suites themselves run: they register the cases of a deployment by an adapter.
+    vi.stubEnv('NEXT_ENABLE_ADAPTER', '1');
+    vi.stubEnv('NEXT_ADAPTER_PATH', '/upwind/adapter.js');
+    const environment = applicationEnv(NO_NEXT_ADAPTER);
+
+    expect(environment).toMatchObject({ NEXT_ENABLE_ADAPTER: '0' });
+    expect(environment).not.toHaveProperty('NEXT_ADAPTER_PATH');
   });
 });

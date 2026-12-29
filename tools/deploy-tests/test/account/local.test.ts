@@ -26,10 +26,13 @@ describe('an application another adapter previews on this machine', () => {
 
   it('has its variables and its images from OpenNext’s configuration', () => {
     const appDir = application();
-    configurePreview('opennext', appDir, ENV);
+    configurePreview('opennext', appDir, ENV, 4001);
     const config: unknown = JSON.parse(readFileSync(path.join(appDir, 'wrangler.jsonc'), 'utf8'));
 
-    expect(config).toMatchObject({ vars: { FEATURE: 'on' }, images: { binding: 'IMAGES' } });
+    expect(config).toMatchObject({
+      vars: { PORT: '4001', FEATURE: 'on' },
+      images: { binding: 'IMAGES' },
+    });
   });
 
   it('has its variables beside the bindings vinext built it with', () => {
@@ -40,12 +43,26 @@ describe('an application another adapter previews on this machine', () => {
     writeFileSync(file, JSON.stringify({ name: 'app', env: { IMAGES: { type: 'images' } } }));
     const vite = path.join(appDir, 'vite.config.ts');
     writeFileSync(vite, 'export default { plugins: [vinext(), cloudflare({ a: 1 })] };\n');
-    configurePreview('vinext', appDir, ENV);
+    configurePreview('vinext', appDir, ENV, 4000);
+    // Again, on another port, where another process took the first.
+    configurePreview('vinext', appDir, ENV, 4001);
 
     expect(readFileSync(vite, 'utf8')).toMatch(/cloudflare\(\{\s*inspectorPort: false,\s*a: 1/u);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
-      env: { FEATURE: { type: 'text', value: 'on' }, IMAGES: { type: 'images' } },
+      env: {
+        PORT: { type: 'text', value: '4001' },
+        FEATURE: { type: 'text', value: 'on' },
+        IMAGES: { type: 'images' },
+      },
     });
+  });
+
+  it('keeps a PORT the application or its suite sets', () => {
+    const appDir = application();
+    configurePreview('opennext', appDir, [{ name: 'PORT', value: '1', secret: false }], 4001);
+    const config: unknown = JSON.parse(readFileSync(path.join(appDir, 'wrangler.jsonc'), 'utf8'));
+
+    expect(config).toMatchObject({ vars: { PORT: '1' } });
   });
 
   it('has no inspector where the plugin was given no options, as for the Pages Router', () => {

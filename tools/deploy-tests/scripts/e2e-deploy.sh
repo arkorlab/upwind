@@ -15,12 +15,13 @@ tool_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Where the application is served: a host (the default), a Cloudflare account, or this machine —
 # Cloudflare's runtime, by a local stack on workerd, or Node.js's, by the native server `upwind start`
-# runs; or Cloudflare's as OpenNext or vinext previews its own build there.
+# runs; or Cloudflare's as OpenNext or vinext previews its own build there; or Node.js's by `next
+# start`, with no adapter at all.
 target="${ADAPTER_TEST_TARGET:-host}"
 case "$target" in
-  host | account | cloudflare | node | opennext | vinext) ;;
+  host | account | cloudflare | node | opennext | vinext | next) ;;
   *)
-    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare, node, opennext or vinext when set' >&2
+    echo 'ADAPTER_TEST_TARGET must be host, account, cloudflare, node, opennext, vinext or next when set' >&2
     exit 1
     ;;
 esac
@@ -30,15 +31,15 @@ esac
 # adapter's below is not run for it.
 own_build=1
 case "$target" in
-  opennext | vinext) own_build=0 ;;
+  opennext | vinext | next) own_build=0 ;;
   account) if [ "${ADAPTER_TEST_ADAPTER:-}" != upwind ]; then own_build=0; fi ;;
 esac
 
-# How far this got, for a run on an account or of another adapter to tell a build an adapter does not
-# take from a deployment that failed, and the bundle this adapter's build left, which says whether it
-# split the application (`src/account/record.ts`).
+# How far this got, for any run but a host's to tell a build an adapter does not take from a
+# deployment that failed, and the bundle this adapter's build left, which says whether it split the
+# application (`src/account/record.ts`). This adapter's own is asked the same as the others.
 stage=build
-if [ "$target" = account ] || [ "$own_build" = 0 ]; then
+if [ "$target" != host ]; then
   trap 'node "${tool_dir}/src/account/record.ts" "$stage" "${bundle_file:-}" || true' EXIT
 fi
 
@@ -273,9 +274,17 @@ case "${JEST_SUITE_NAME:-}" in
   # such a wait reaches another one, which holds nothing. Built with VERCEL=1, use cache: remote is
   # the cache of the deployment itself, shared by every isolate as on Vercel, and kept stale until
   # its expire as there. Next.js 16.5.3 reads VERCEL nowhere else this fixture reaches.
+  #
+  # Not for `next start`, which is one process: the fixture names that handler for it, since the cache
+  # Next.js has there drops a stale entry, and says so (`next.config.ts`). Two of its cases failed on
+  # `next start` with VERCEL=1, and so counted for no adapter.
   *test/e2e/app-dir/non-ascii-cache-item-name/* | *test/e2e/app-dir/use-cache-streaming-revalidation/*)
-    export VERCEL=1
-    echo 'a fixture that leaves its cache to the deployment only on Vercel: built with VERCEL=1' >&2
+    if [ "$target" = next ] && [[ "$JEST_SUITE_NAME" == *use-cache-streaming-revalidation/* ]]; then
+      echo 'a fixture with a cache handler for next start: built and served with it' >&2
+    else
+      export VERCEL=1
+      echo 'a fixture that leaves its cache to the deployment only on Vercel: built with VERCEL=1' >&2
+    fi
     ;;
 esac
 
@@ -304,6 +313,17 @@ serve() {
   stage=served
   printf '%s\n' "$url"
 }
+
+# A diagnosis, and never the comparison: the application's Edge routes on Node.js, whatever builds it
+# (`src/edge-to-node.ts`).
+case "${ADAPTER_TEST_EDGE_ROUTES:-as-written}" in
+  as-written) ;;
+  nodejs) node "${tool_dir}/src/edge-to-node.ts" "$PWD" ;;
+  *)
+    echo 'ADAPTER_TEST_EDGE_ROUTES must be as-written or nodejs when set' >&2
+    exit 1
+    ;;
+esac
 
 if [ "$own_build" = 0 ]; then
   node "${tool_dir}/src/main.ts" build 2>&1 | tee .adapter-build-output.log >&2

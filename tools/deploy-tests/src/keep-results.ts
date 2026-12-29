@@ -17,7 +17,11 @@ import { keptSuite, listedSuites } from './results.ts';
  * was made and when this shard ended, the selection and how many pieces it was cut into, this
  * shard, where each application was served and with which cache, and the commits of Next.js and of
  * this adapter. A run of what Next.js skips in deploy mode (`POPULATION`, `population.ts`) says so;
- * a run of the suite as upstream selects it says nothing, and its metadata is as it always was.
+ * a run of the suite as upstream selects it says nothing, and its metadata is as it always was. So
+ * does one built with webpack (`BUNDLER`), and one with Turbopack, Next.js's default, does not; one of
+ * a release of Upwind rather than of the commit's own (`UPWIND_REF`); and one whose suites were told
+ * that no adapter of Next.js made the deployment (`NEXT_ENABLE_ADAPTER`), or whose applications had
+ * their Edge routes on Node.js (`EDGE_ROUTES`).
  */
 const { values } = parseArgs({
   options: {
@@ -71,6 +75,12 @@ const metadata = {
   },
   shard: whole('SHARD'),
   ...(population !== 'upstream' && { population }),
+  ...(process.env['BUNDLER'] === 'webpack' && { bundler: 'webpack' }),
+  ...(process.env['TARGET'] === 'vinext' && { vinextCache: required('VINEXT_CACHE') }),
+  ...(['cloudflare', 'node'].includes(process.env['TARGET'] ?? '') &&
+    (process.env['UPWIND_REF'] ?? '') !== '' && { upwind: process.env['UPWIND_REF'] }),
+  ...(process.env['NEXT_ENABLE_ADAPTER'] === '0' && { nextAdapter: false }),
+  ...(process.env['EDGE_ROUTES'] === 'nodejs' && { edgeRoutes: 'nodejs' }),
 };
 mkdirSync(output, { recursive: true });
 writeFileSync(path.join(output, 'metadata.json'), `${JSON.stringify(metadata, undefined, 2)}\n`);

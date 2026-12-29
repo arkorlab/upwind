@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { pinned } from '../../src/account/manifest.ts';
 import { wranglerConfig } from '../../src/account/opennext.ts';
 import { checkMetadata } from '../../src/account/upload.ts';
-import { aheadOfNext, namedOutput, vinextManifest } from '../../src/account/vinext.ts';
+import {
+  aheadOfNext,
+  cacheFlags,
+  cacheOf,
+  namedOutput,
+  vinextManifest,
+} from '../../src/account/vinext.ts';
 
 const NAME = 'dt-20123456789-6lrojz3cm';
 const ENV = [{ name: 'FEATURE', value: 'on', secret: false }] as const;
@@ -59,6 +65,27 @@ describe("a test application's packages for vinext", () => {
     vinextManifest(manifest, ['app']);
 
     expect(manifest).toStrictEqual({ dependencies: { react: '19.0.0' } });
+  });
+});
+
+describe('the cache an application is given by vinext', () => {
+  const store = '@cloudflare/workers-response-store';
+
+  it('is KV, with no package of its own, unless a run asks for another', () => {
+    expect([cacheOf(''), cacheOf('kv')]).toStrictEqual(['kv', 'kv']);
+    expect(cacheFlags('kv')).toStrictEqual(['--cdn-cache=data-cache', '--data-cache=kv']);
+    expect(vinextManifest({}, ['app']).devDependencies).not.toHaveProperty(store);
+  });
+
+  it('is Workers Response Store as `vinext init` sets it up, which has a package beside it', () => {
+    expect(cacheFlags(cacheOf('response-store'))).toContain(
+      '--response-store-mode=service-binding',
+    );
+    expect(vinextManifest({}, ['pages'], 'response-store').devDependencies).toHaveProperty(store);
+  });
+
+  it('is no other', () => {
+    expect(() => cacheOf('static-assets')).toThrow('must be kv or response-store');
   });
 });
 

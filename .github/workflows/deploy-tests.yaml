@@ -5,7 +5,7 @@ name: Deploy tests
 # the supported release's.
 run-name: >-
   ${{ github.event_name != 'schedule'
-  && format('{0}: Next.js {1}, {2}', inputs.target, inputs.nextjsRef, inputs.tests == 'all' && inputs.population || 'chosen suites')
+  && format('{0}{1}: Next.js {2}, {3}', inputs.target, inputs.bundler == 'webpack' && ' with webpack' || '', inputs.nextjsRef, inputs.tests == 'all' && inputs.population || 'chosen suites')
   || github.event.schedule == '23 17 * * *' && 'Nightly: the supported Next.js release'
   || github.event.schedule == '23 18 * * *' && 'Nightly: the newest Next.js canary'
   || 'Nightly: the suites Next.js leaves out when deployed' }}
@@ -25,7 +25,8 @@ run-name: >-
 # `check:deploy-tests-local`), and a branch that wants the suite is dispatched.
 #
 # Dispatched by hand alone, `opennext` and `vinext` run the same suites on the runner, built and
-# previewed on workerd by those adapters, to compare with `cloudflare`. No night's run takes them, and
+# previewed on workerd by those adapters, to compare with `cloudflare`, and `next` runs them with no
+# adapter, under `next start`: what any of them is read against. No night's run takes them, and
 # their failures are results rather than failed shards; what they came to is in the run's artifacts.
 #
 # What follows of projects and queues is a host's: on the runner each application has a server of its
@@ -67,7 +68,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext'
+        description: 'Where each application is served: a host, or the runner on Cloudflare or Node.js — or, to compare, on Cloudflare by OpenNext or vinext, or on Node.js by `next start` with no adapter, or `compare` for `cloudflare` and those three in one run'
         default: 'host'
         type: choice
         options:
@@ -76,6 +77,8 @@ on:
           - node
           - opennext
           - vinext
+          - next
+          - compare
       nextjsRef:
         description: "Next.js release tag to test against (`v16.5.3`, `v16.6.0-canary.1`) — inside the adapter's supported range"
         default: 'v16.5.3'
@@ -121,6 +124,38 @@ on:
         options:
           - upstream
           - skipped
+      bundler:
+        description: 'What `next build` bundles with, and what the suites expect of it: Turbopack, the default of Next.js 16, or webpack'
+        default: 'turbopack'
+        type: choice
+        options:
+          - turbopack
+          - webpack
+      vinextCache:
+        description: 'For `vinext`: the cache its applications are set up with, KV or the Workers Response Store its documentation recommends'
+        default: 'kv'
+        type: choice
+        options:
+          - kv
+          - response-store
+      upwindRef:
+        description: "For `cloudflare`, `node` and `compare`: the release of Upwind to test, by its tag (`v0.9.0`), or empty for this commit's own"
+        default: ''
+        type: string
+      nextAdapter:
+        description: 'Whether the suites are told that an adapter of Next.js made the deployment (`NEXT_ENABLE_ADAPTER`), and expect what they expect of one'
+        default: '1'
+        type: choice
+        options:
+          - '1'
+          - '0'
+      edgeRoutes:
+        description: "For a diagnosis: the applications' Edge routes as they are written, or on Node.js"
+        default: 'as-written'
+        type: choice
+        options:
+          - as-written
+          - nodejs
 
 permissions: {}
 
@@ -171,6 +206,11 @@ jobs:
       cache: ${{ steps.plan.outputs.cache }}
       started-at: ${{ steps.plan.outputs.started-at }}
       population: ${{ steps.plan.outputs.population }}
+      bundler: ${{ steps.plan.outputs.bundler }}
+      vinext-cache: ${{ steps.plan.outputs.vinext-cache }}
+      upwind: ${{ steps.plan.outputs.upwind }}
+      next-adapter: ${{ steps.plan.outputs.next-adapter }}
+      edge-routes: ${{ steps.plan.outputs.edge-routes }}
     steps:
       - name: Work out the shards
         id: plan
@@ -186,6 +226,11 @@ jobs:
           CACHE: ${{ inputs.cache }}
           NODE: ${{ inputs.node }}
           POPULATION: ${{ inputs.population }}
+          BUNDLER: ${{ inputs.bundler }}
+          VINEXT_CACHE: ${{ inputs.vinextCache }}
+          UPWIND_REF: ${{ inputs.upwindRef }}
+          NEXT_ADAPTER: ${{ inputs.nextAdapter }}
+          EDGE_ROUTES: ${{ inputs.edgeRoutes }}
           # Counted, never printed: the count is not a project anybody can name, the ids are.
           PROJECT_IDS: ${{ secrets.ADAPTER_TEST_PROJECT_IDS }}
           PROJECT_ID: ${{ secrets.ADAPTER_TEST_PROJECT_ID }}
@@ -235,6 +280,11 @@ jobs:
             esac
           else
             targets="$TARGET"
+            # Everything a comparison is of, from one commit and in one run: what each came to is then of
+            # the same harness, the same suites and the same day.
+            if [ "$TARGET" = 'compare' ]; then
+              targets='cloudflare opennext vinext next'
+            fi
             nodes="${NODE:-24}"
             nextjs="$NEXTJS_REF"
             population="${POPULATION:-upstream}"
@@ -253,8 +303,8 @@ jobs:
             exit 1
           fi
           case "$targets" in
-            host | cloudflare | node | opennext | vinext | 'cloudflare node') ;;
-            *) echo "target must be host, cloudflare, node, opennext or vinext, not '$targets'" >&2; exit 1 ;;
+            host | cloudflare | node | opennext | vinext | next | 'cloudflare node' | 'cloudflare opennext vinext next') ;;
+            *) echo "target must be host, cloudflare, node, opennext, vinext, next or compare, not '$targets'" >&2; exit 1 ;;
           esac
           # The Node.js each application is built and served under. The harness itself runs on 24
           # (the job's own steps). A host builds and serves on its own runtime, so it takes 24 alone.
@@ -271,6 +321,53 @@ jobs:
           case "$population" in
             upstream | skipped) ;;
             *) echo "population must be upstream or skipped, not '$population'" >&2; exit 1 ;;
+          esac
+          # What builds the applications. A night's run names none, and vinext has a bundler of its own:
+          # the suites would expect webpack's output of it, and it would build with Vite all the same.
+          bundler="${BUNDLER:-turbopack}"
+          case "$bundler" in
+            turbopack) ;;
+            webpack)
+              case " $targets " in
+                *' vinext '*)
+                  echo 'vinext builds with Vite: bundler must be turbopack there, the default' >&2
+                  exit 1
+                  ;;
+              esac
+              ;;
+            *) echo "bundler must be turbopack or webpack, not '$bundler'" >&2; exit 1 ;;
+          esac
+          # Which of its caches vinext's applications are set up with.
+          vinext_cache="${VINEXT_CACHE:-kv}"
+          case "$vinext_cache" in
+            kv | response-store) ;;
+            *) echo "vinextCache must be kv or response-store, not '$vinext_cache'" >&2; exit 1 ;;
+          esac
+          # Which Upwind: a release by its tag, or what this commit has. A comparison names one, since
+          # the other adapters are measured as npm has them. A host builds with the adapter alone and is
+          # tested with this commit's.
+          upwind="${UPWIND_REF:-}"
+          if [ -n "$upwind" ]; then
+            if [[ ! "$upwind" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+              echo "upwindRef must be a release tag of Upwind — vMAJOR.MINOR.PATCH — not '$upwind'" >&2
+              exit 1
+            fi
+            case " $targets " in
+              *' cloudflare '* | *' node '*) ;;
+              *) echo 'upwindRef is for the targets that test Upwind on the runner: cloudflare, node or compare' >&2; exit 1 ;;
+            esac
+          fi
+          # What the suites are told made the deployment. A night's run names none.
+          next_adapter="${NEXT_ADAPTER:-1}"
+          case "$next_adapter" in
+            0 | 1) ;;
+            *) echo "nextAdapter must be 0 or 1, not '$next_adapter'" >&2; exit 1 ;;
+          esac
+          # Whether the applications are the suites' own, or have their Edge routes on Node.js.
+          edge_routes="${EDGE_ROUTES:-as-written}"
+          case "$edge_routes" in
+            as-written | nodejs) ;;
+            *) echo "edgeRoutes must be as-written or nodejs, not '$edge_routes'" >&2; exit 1 ;;
           esac
           selection="$(printf '%s' "$TESTS" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
           if [ -z "$selection" ]; then
@@ -438,6 +535,11 @@ jobs:
             echo "cache=$cache"
             echo "started-at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
             echo "population=$population"
+            echo "bundler=$bundler"
+            echo "vinext-cache=$vinext_cache"
+            echo "upwind=$upwind"
+            echo "next-adapter=$next_adapter"
+            echo "edge-routes=$edge_routes"
           } >>"$GITHUB_OUTPUT"
           # One shard asked for by name is one job: nothing of the rest of the split runs, so nothing
           # about how many could have run at once is true of it.
@@ -457,6 +559,22 @@ jobs:
           if [ "$population" = skipped ]; then
             echo "what Next.js skips in deploy mode: the deploy manifest's exclusions, and the cases its suites register otherwise or not at all when deployed" \
               >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # Said as well, since the suites register other cases for webpack than for Turbopack.
+          if [ "$bundler" = webpack ]; then
+            echo 'every application built with webpack' >>"$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$upwind" ]; then
+            echo "Upwind as released: $upwind" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # Said as well, since the suites register other cases, and expect other answers of some.
+          if [ "$next_adapter" = 0 ]; then
+            echo 'the suites are told that no adapter of Next.js made the deployment' \
+              >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # Said as well, since the applications are then not the suites'.
+          if [ "$edge_routes" = nodejs ]; then
+            echo "a diagnosis: the applications' Edge routes run on Node.js" >>"$GITHUB_STEP_SUMMARY"
           fi
           # Said as well, since a cached build answers caching suites a release's adapter fails.
           if [ "$cache" = hosted ]; then
@@ -485,6 +603,25 @@ jobs:
         with:
           path: adapter
           persist-credentials: false
+      # Upwind as it was released, where the run names a release: its packages, with the lockfile they
+      # were locked by, in place of this commit's, under this commit's harness. What is tested is then
+      # what a project gets from npm, as it is for the adapters it is compared with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.plan.outputs.upwind != '' && (matrix.target == 'cloudflare' || matrix.target == 'node')
+        with:
+          ref: ${{ format('refs/tags/{0}', needs.plan.outputs.upwind) }}
+          path: upwind-release
+          persist-credentials: false
+      - name: Take Upwind as it was released
+        if: needs.plan.outputs.upwind != '' && (matrix.target == 'cloudflare' || matrix.target == 'node')
+        run: |
+          set -euo pipefail
+          for part in packages package.json pnpm-lock.yaml pnpm-workspace.yaml; do
+            rm -rf "adapter/$part"
+            mv "upwind-release/$part" "adapter/$part"
+          done
+          rm -rf upwind-release
+          echo "Upwind $(node -p "require('./adapter/packages/upwind/package.json').version")"
       # Upstream's own manifest selects the suites, and this repository rewrites no expectation of
       # theirs. Two steps below add to the checkout: one synchronizes the shared Form test with its
       # prefetch, and what Next.js skips in deploy mode is written as a manifest of its own and copies
@@ -600,9 +737,12 @@ jobs:
         working-directory: nextjs
         env:
           NEXT_TEST_MODE: deploy
-          NEXT_ENABLE_ADAPTER: 1
+          NEXT_ENABLE_ADAPTER: ${{ needs.plan.outputs.next-adapter }}
           NEXT_EXTERNAL_TESTS_FILTERS: ${{ needs.plan.outputs.population == 'skipped' && format('{0}/deploy-results/skipped-manifest.json', runner.temp) || 'test/deploy-tests-manifest.json' }}
-          IS_TURBOPACK_TEST: 1
+          # Which bundler `next build` takes, and which one's output the suites expect: Next.js reads them
+          # itself (`packages/next/src/lib/bundler.ts`).
+          IS_TURBOPACK_TEST: ${{ needs.plan.outputs.bundler != 'webpack' && '1' || '' }}
+          IS_WEBPACK_TEST: ${{ needs.plan.outputs.bundler == 'webpack' && '1' || '' }}
           NEXT_TEST_JOB: 1
           NEXT_TEST_SKIP_RESULT_CACHE: 1
           TESTS: ${{ needs.plan.outputs.tests }}
@@ -638,7 +778,7 @@ jobs:
           minutes=340
           if [ "$TARGET" != 'host' ]; then
             minutes=$((count * 2))
-            case "$TARGET" in opennext | vinext) minutes=$((count * 4)) ;; esac
+            case "$TARGET" in opennext | vinext | next) minutes=$((count * 4)) ;; esac
             if [ "$minutes" -lt 30 ]; then minutes=30; fi
             if [ "$minutes" -gt 340 ]; then minutes=340; fi
           fi
@@ -715,10 +855,12 @@ jobs:
           # A few suites expect a deployment an adapter made to answer otherwise than one Vercel's own
           # builder made, and read it to know which they are testing: with it set, they expect the
           # adapter's answers; without it, the builder's.
-          NEXT_ENABLE_ADAPTER: 1
+          NEXT_ENABLE_ADAPTER: ${{ needs.plan.outputs.next-adapter }}
           NEXT_EXTERNAL_TESTS_FILTERS: ${{ needs.plan.outputs.population == 'skipped' && format('{0}/deploy-results/skipped-manifest.json', runner.temp) || 'test/deploy-tests-manifest.json' }}
           NEXT_TELEMETRY_DISABLED: 1
-          IS_TURBOPACK_TEST: 1
+          # As the listing above has them.
+          IS_TURBOPACK_TEST: ${{ needs.plan.outputs.bundler != 'webpack' && '1' || '' }}
+          IS_WEBPACK_TEST: ${{ needs.plan.outputs.bundler == 'webpack' && '1' || '' }}
           NEXT_TEST_JOB: 1
           # As the listing above has it, so that the two select the same suites.
           NEXT_TEST_SKIP_RESULT_CACHE: 1
@@ -728,12 +870,16 @@ jobs:
           NEXT_TEST_CLEANUP_SCRIPT_PATH: ${{ github.workspace }}/adapter/tools/deploy-tests/scripts/e2e-cleanup.sh
           # Where each application is served: a host, or this runner (`tools/deploy-tests/src/target.ts`).
           ADAPTER_TEST_TARGET: ${{ matrix.target }}
-          # Where the deploy hook records how far each application got, for another adapter's.
+          # Where the deploy hook records how far each application got, on the runner's targets.
           ADAPTER_TEST_RECORDS_DIR: ${{ runner.temp }}/deploy-records
           # The Node.js each application is built and served under, where it is not the harness's 24.
           ADAPTER_TEST_NODE_DIR: ${{ steps.application-node.outputs.dir }}
           # The runtime cache a host's builds are given, as the plan read it (`e2e-deploy.sh`).
           ADAPTER_TEST_CACHE: ${{ needs.plan.outputs.cache }}
+          # Which of its caches vinext's applications are set up with (`src/account/vinext.ts`).
+          ADAPTER_TEST_VINEXT_CACHE: ${{ needs.plan.outputs.vinext-cache }}
+          # Whether the applications' Edge routes are run on Node.js instead (`src/edge-to-node.ts`).
+          ADAPTER_TEST_EDGE_ROUTES: ${{ needs.plan.outputs.edge-routes }}
           # The host to deploy to, and nothing on the runner's targets. Secrets rather than anything
           # written down here: which host runs this suite is whoever dispatched it, and a project id in a
           # log is a project somebody can name. The token itself is not among them — it is in the file
@@ -817,6 +963,11 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ needs.plan.outputs.total }}
           POPULATION: ${{ needs.plan.outputs.population }}
+          BUNDLER: ${{ needs.plan.outputs.bundler }}
+          VINEXT_CACHE: ${{ needs.plan.outputs.vinext-cache }}
+          UPWIND_REF: ${{ needs.plan.outputs.upwind }}
+          NEXT_ENABLE_ADAPTER: ${{ needs.plan.outputs.next-adapter }}
+          EDGE_ROUTES: ${{ needs.plan.outputs.edge-routes }}
         run: |
           set -euo pipefail
           NEXT_COMMIT="$(git -C nextjs rev-parse HEAD)" FINISHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
@@ -863,7 +1014,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: tools/deploy-tests/src
+          sparse-checkout: tools/deploy-tests
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -880,3 +1031,14 @@ jobs:
           MATRIX: ${{ needs.plan.outputs.matrix }}
           POPULATION: ${{ needs.plan.outputs.population }}
         run: node tools/deploy-tests/src/report-results.ts --dir "$RUNNER_TEMP/deploy-results"
+      # Only a run of every target has the reference beside what it is of (`src/comparison.ts`).
+      - name: Compare the adapters on the cases Next.js itself passes
+        if: ${{ contains(needs.plan.outputs.matrix, '"target":"next"') && contains(needs.plan.outputs.matrix, '"target":"opennext"') }}
+        run: node tools/deploy-tests/src/write-comparison.ts --dir "$RUNNER_TEMP/deploy-results" --output "$RUNNER_TEMP/comparison"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ contains(needs.plan.outputs.matrix, '"target":"next"') && contains(needs.plan.outputs.matrix, '"target":"opennext"') }}
+        with:
+          name: comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/comparison
+          if-no-files-found: error
+          retention-days: 90

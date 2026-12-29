@@ -5,8 +5,11 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 
-import { configurePreview, PREVIEW_ENV, previewCommand } from './account/local.ts';
+import { configurePreview, previewedIn, PREVIEW_ENV, previewCommand } from './account/local.ts';
+import { startCommand } from './account/next.ts';
+import { NO_NEXT_ADAPTER } from './account/run.ts';
 import { bundleProject } from './bundle-project.ts';
+import type { EnvEntry } from './client.ts';
 import { deploymentEnvironment } from './fixture-env.ts';
 import { withinHook } from './hook.ts';
 import { CLOUDFLARE_SERVING, NODE_LISTENING } from './local-protocol.ts';
@@ -16,7 +19,7 @@ import { isCompared, type LocalTarget } from './target.ts';
  * A fixture served on this machine, for the targets that need no host (`target.ts`): on Cloudflare's
  * runtime, by a local stack on workerd (`serve-cloudflare.ts`), or on Node.js's, by the native server
  * `upwind start` runs; or, built by another adapter, by that adapter's own preview
- * (`account/local.ts`). Each is a process of its own, started apart from the deploy hook so that it
+ * (`account/local.ts`), and with none by `next start` (`account/next.ts`). Each is a process of its own, started apart from the deploy hook so that it
  * outlives it — the suite's tests run after the hook has printed the URL and exited — and stopped by
  * the cleanup hook, through the file that names it.
  *
@@ -67,6 +70,7 @@ const SERVED_BY: Readonly<Record<LocalTarget, string>> = {
   node: 'Node.js, by `upwind start`',
   opennext: "Cloudflare's runtime, by OpenNext's preview",
   vinext: "Cloudflare's runtime, by vinext's preview",
+  next: 'Node.js, by `next start`',
 };
 
 /** How long the native server keeps an idle connection open, for the suites' clients. */
@@ -102,10 +106,15 @@ async function commandOf(
   target: LocalTarget,
   projectDir: string,
   envFile: string,
+  entries: readonly EnvEntry[],
 ): Promise<Command> {
+  if (target === 'next') {
+    return startCommand(projectDir, await freePort(), SUITE_KEEP_ALIVE_MS);
+  }
   if (isCompared(target)) {
-    const ports = { server: await freePort(), inspector: await freePort() };
-    return previewCommand(target, projectDir, ports);
+    const [server, inspector] = await Promise.all([freePort(), freePort()]);
+    configurePreview(target, projectDir, entries, server);
+    return previewCommand(target, projectDir, { server, inspector });
   }
   const file = process.execPath;
   if (target === 'cloudflare') {
@@ -135,6 +144,22 @@ async function commandOf(
   };
 }
 
+/**
+ * What the build had that a server evaluating `next.config` again needs too. `VERCEL` is the hook's for
+ * two fixtures alone (`e2e-deploy.sh`), whose configuration names a cache handler of its own without it:
+ * built with it and served without, `next start` read a handler that keeps nothing, and the reference
+ * failed a case (`non-ascii-cache-item-name`) that Next.js passes.
+ */
+function whatTheBuildHad(): Readonly<Record<string, string>> {
+  const names = ['NEXT_DEPLOYMENT_ID', '__NEXT_NODE_NATIVE_TS_LOADER_ENABLED', 'VERCEL'];
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value] as const];
+    }),
+  );
+}
+
 /** The environment a server process starts with: what it needs to run, and the application's own. */
 export function serverEnvironment(
   target: LocalTarget,
@@ -148,16 +173,28 @@ export function serverEnvironment(
   if (target === 'vinext') {
     // Its preview evaluates the application's `next.config` again, which may refuse to load without
     // what the build had: `deployment-skew`'s throws when it finds no deployment id.
-    const deploymentId = process.env['NEXT_DEPLOYMENT_ID'];
     return {
       ...application,
       ...base,
       ...PREVIEW_ENV,
-      ...(deploymentId !== undefined && { NEXT_DEPLOYMENT_ID: deploymentId }),
+      ...NO_NEXT_ADAPTER,
+      ...whatTheBuildHad(),
     };
   }
   if (target === 'opennext') {
     return { ...base, ...PREVIEW_ENV };
+  }
+  if (target === 'next') {
+    // `next start` evaluates `next.config` again, with what the build had, and is the application's
+    // own process besides.
+    return {
+      ...application,
+      ...base,
+      NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_PRIVATE_TEST_MODE: 'e2e',
+      ...NO_NEXT_ADAPTER,
+      ...whatTheBuildHad(),
+    };
   }
   // The native server reads the application's environment as its own process's; the stack hands
   // its Functions the file's, and its own process needs none of it.
@@ -296,6 +333,31 @@ export async function servedBeside(bound: string): Promise<boolean> {
   return hostname === '127.0.0.1' && (await accepts(new URL(`http://[::1]:${port}`)));
 }
 
+class PreviewPortCollisionError extends Error {
+  constructor(message: string, options: ErrorOptions) {
+    super(message, options);
+    this.name = 'PreviewPortCollisionError';
+  }
+}
+
+/** A reported bind conflict on a port we picked. Never retry a failure after readiness. */
+export function previewPortCollision(output: string, args: readonly string[]): boolean {
+  const message = stripVTControlCharacters(output);
+  return args.some((arg, index) => {
+    if (arg !== '--port' && arg !== '--inspector-port') return false;
+    const port = args[index + 1];
+    if (port === undefined || !/^[1-9]\d*$/u.test(port)) return false;
+    return (
+      message.includes(`Address already in use (127.0.0.1:${port}).`) ||
+      message.includes(`Port ${port} is already in use`) ||
+      // As `next start` has it.
+      message
+        .split('\n')
+        .some((line) => line.includes('EADDRINUSE') && line.trimEnd().endsWith(`:${port}`))
+    );
+  });
+}
+
 /** Serve the fixture here; its URL, once it answers. */
 export async function serveLocally(input: LocalServeInput): Promise<string> {
   const { appDir, target } = input;
@@ -304,15 +366,24 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
     : await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], target);
   const { entries, said } = await deploymentEnvironment(projectDir, process.env);
   input.log(`the environment: ${said}`);
-  if (isCompared(target)) {
-    configurePreview(target, appDir, entries);
-  }
-  const application = Object.fromEntries(
-    entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
-  );
   const end = withinHook(Date.now() + START_MS, input.deadline);
   for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
-    const bound = await startServer(input, projectDir, application, end);
+    let bound: string;
+    try {
+      bound = await startServer(input, projectDir, entries, end);
+    } catch (error) {
+      if (
+        !(error instanceof PreviewPortCollisionError) ||
+        attempt + 1 >= START_ATTEMPTS ||
+        Date.now() >= end
+      ) {
+        throw error;
+      }
+      // startServer has already stopped the whole process group. Retain the failed
+      // attempt in the hook log before the next launch replaces the runtime log.
+      input.log(`preview port collision on attempt ${String(attempt + 1)}: ${error.message}`);
+      continue;
+    }
     if (!(await servedBeside(bound))) {
       const url = handedOut(bound);
       input.log(`served at ${url}`);
@@ -328,13 +399,16 @@ export async function serveLocally(input: LocalServeInput): Promise<string> {
 async function startServer(
   input: LocalServeInput,
   projectDir: string,
-  application: Readonly<Record<string, string>>,
+  entries: readonly EnvEntry[],
   end: number,
 ): Promise<string> {
   const { appDir, target } = input;
+  const application = Object.fromEntries(
+    entries.flatMap(({ name, value }) => (value === null ? [] : [[name, value] as const])),
+  );
   const envFile = path.join(appDir, ENV_FILE);
   writeFileSync(envFile, JSON.stringify(application), { mode: PRIVATE_FILE_MODE });
-  const { file, args, ready } = await commandOf(target, projectDir, envFile);
+  const { file, args, ready } = await commandOf(target, projectDir, envFile, entries);
   const logFile = path.join(appDir, RUNTIME_LOG);
   // Each server's own log, begun afresh: a server started again in the same directory would otherwise
   // find the address an earlier one said, and wait on a port nothing serves any more (greptile).
@@ -344,7 +418,7 @@ async function startServer(
     // A group of its own (`detached`), so that the cleanup hook stops what it started — workerd under
     // the stack, the server under `upwind start` — and not the harness that started the hook.
     child = spawn(file, args, {
-      cwd: appDir,
+      cwd: target !== 'next' && isCompared(target) ? previewedIn(target, appDir) : appDir,
       detached: true,
       env: serverEnvironment(target, application),
       stdio: ['ignore', output, output],
@@ -363,7 +437,16 @@ async function startServer(
     await accepting(bound, end);
     return bound;
   } catch (error) {
+    const outputText = printedIn(logFile);
+    const collision =
+      isCompared(target) &&
+      child.exitCode !== null &&
+      addressIn(outputText, ready) === undefined &&
+      previewPortCollision(outputText, args);
     await stopLocally(appDir);
+    if (collision && error instanceof Error) {
+      throw new PreviewPortCollisionError(error.message, { cause: error });
+    }
     throw error;
   }
 }

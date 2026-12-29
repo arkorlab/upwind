@@ -300,6 +300,7 @@ describe('workflow security', () => {
         CACHE: '',
         NODE: '',
         POPULATION: '',
+        BUNDLER: '',
         PROJECT_IDS: '',
         PROJECT_ID: '',
         GITHUB_OUTPUT: output,
@@ -460,6 +461,104 @@ describe('workflow security', () => {
     },
   );
 
+  it('builds with Turbopack where a dispatch names no bundler, and says so where it names webpack', () => {
+    const unsaid = plan('v16.4.3', { TARGET: 'opennext' });
+    const webpack = plan('v16.4.3', { TARGET: 'opennext', BUNDLER: 'webpack' });
+
+    expect(unsaid.status).toBe(0);
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('bundler=turbopack\n');
+    expect(unsaid.summary).not.toContain('webpack');
+    expect(webpack.status).toBe(0);
+    expect(readFileSync(webpack.output, 'utf8')).toContain('bundler=webpack\n');
+    expect(webpack.summary).toContain('every application built with webpack');
+  });
+
+  it.each([
+    { target: 'opennext', bundler: 'rspack', says: 'bundler must be turbopack or webpack' },
+    {
+      target: 'opennext',
+      bundler: 'webpack\ntotal=9',
+      says: 'bundler must be turbopack or webpack',
+    },
+    { target: 'vinext', bundler: 'webpack', says: 'vinext builds with Vite' },
+    { target: 'compare', bundler: 'webpack', says: 'vinext builds with Vite' },
+  ])('refuses to build with $bundler for $target', ({ target, bundler, says }) => {
+    const result = plan('v16.4.3', { TARGET: target, BUNDLER: bundler });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(says);
+    expect(existsSync(result.output)).toBe(false);
+  });
+
+  it("has vinext's cache as a dispatch asks for it, and no other than the two it knows", () => {
+    const asked = plan('v16.4.3', { TARGET: 'vinext', VINEXT_CACHE: 'response-store' });
+    const unsaid = plan('v16.4.3', { TARGET: 'vinext' });
+    const unknown = plan('v16.4.3', { TARGET: 'vinext', VINEXT_CACHE: 'kv\ntotal=9' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('vinext-cache=response-store\n');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('vinext-cache=kv\n');
+    expect(unknown.status).not.toBe(0);
+    expect(existsSync(unknown.output)).toBe(false);
+  });
+
+  it('tests a release of Upwind where a dispatch names one, by its tag alone', () => {
+    const asked = plan('v16.4.3', { TARGET: 'compare', UPWIND_REF: 'v0.9.0' });
+    const unsaid = plan('v16.4.3', { TARGET: 'compare' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('upwind=v0.9.0\n');
+    expect(asked.summary).toContain('Upwind as released: v0.9.0');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('upwind=\n');
+  });
+
+  it.each([
+    { target: 'compare', ref: 'main', says: 'must be a release tag of Upwind' },
+    { target: 'compare', ref: 'v0.9.0\ntotal=9', says: 'must be a release tag of Upwind' },
+    { target: 'opennext', ref: 'v0.9.0', says: 'upwindRef is for the targets that test Upwind' },
+  ])('refuses the release $ref of Upwind for $target', ({ target, ref, says }) => {
+    const result = plan('v16.4.3', { TARGET: target, UPWIND_REF: ref });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(says);
+    expect(existsSync(result.output)).toBe(false);
+  });
+
+  it('leaves the Edge routes of the applications as written, unless a dispatch says otherwise', () => {
+    const asked = plan('v16.4.3', { TARGET: 'opennext', EDGE_ROUTES: 'nodejs' });
+    const unsaid = plan('v16.4.3', { TARGET: 'opennext' });
+    const unknown = plan('v16.4.3', { TARGET: 'opennext', EDGE_ROUTES: 'none' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('edge-routes=nodejs\n');
+    expect(asked.summary).toContain('a diagnosis');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('edge-routes=as-written\n');
+    expect(unknown.status).not.toBe(0);
+    expect(existsSync(unknown.output)).toBe(false);
+  });
+
+  it('tells the suites that an adapter made the deployment, unless a dispatch says otherwise', () => {
+    const asked = plan('v16.4.3', { TARGET: 'next', NEXT_ADAPTER: '0' });
+    const unsaid = plan('v16.4.3', { TARGET: 'next' });
+    const unknown = plan('v16.4.3', { TARGET: 'next', NEXT_ADAPTER: '1\ntotal=9' });
+
+    expect(readFileSync(asked.output, 'utf8')).toContain('next-adapter=0\n');
+    expect(readFileSync(unsaid.output, 'utf8')).toContain('next-adapter=1\n');
+    expect(unknown.status).not.toBe(0);
+    expect(existsSync(unknown.output)).toBe(false);
+  });
+
+  it('tells the listing and the run of the suites the same bundler and the same adapter', () => {
+    const workflow = deployTestsWorkflow();
+    const given = (name: string) =>
+      workflow.split('\n').filter((line) => line.trimStart().startsWith(`${name}:`));
+
+    expect(new Set(given('IS_TURBOPACK_TEST')).size).toBe(1);
+    expect(given('IS_TURBOPACK_TEST')).toHaveLength(2);
+    expect(new Set(given('IS_WEBPACK_TEST')).size).toBe(1);
+    expect(given('IS_WEBPACK_TEST')).toHaveLength(2);
+    expect(new Set(given('NEXT_ENABLE_ADAPTER')).size).toBe(1);
+    // And what is kept of the run says which it was.
+    expect(given('NEXT_ENABLE_ADAPTER')).toHaveLength(3);
+  });
+
   it.each([
     { listed: 'sixteen projects', ids: projects(16), total: 8, parallel: 8 },
     { listed: 'three projects', ids: projects(3), total: 6, parallel: 1 },
@@ -524,7 +623,7 @@ describe('workflow security', () => {
     expect(result.summary).toContain('cloudflare under Node.js 24 26');
   });
 
-  it.each(['opennext', 'vinext'])(
+  it.each(['opennext', 'vinext', 'next'])(
     'takes %s where a dispatch asks for it, and no night does',
     (name) => {
       const asked = plan('v16.4.3', { TARGET: name });
@@ -534,9 +633,20 @@ describe('workflow security', () => {
       expect(readFileSync(asked.output, 'utf8')).toContain(
         `matrix=${JSON.stringify({ include: lanes([name], ['24'], 1) })}\n`,
       );
-      expect(readFileSync(night.output, 'utf8')).not.toContain(name);
+      expect(readFileSync(night.output, 'utf8')).not.toContain(`"target":"${name}"`);
     },
   );
+
+  it('runs everything a comparison is of in one run, where a dispatch asks for it', () => {
+    const result = plan('v16.4.3', { TARGET: 'compare', SHARDS: '64' });
+    const targets = ['cloudflare', 'opennext', 'vinext', 'next'];
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(result.output, 'utf8')).toContain(
+      `matrix=${JSON.stringify({ include: lanes(targets, ['24'], 64) })}\n`,
+    );
+    expect(result.summary).toContain('cloudflare opennext vinext next under Node.js 24');
+  });
 
   it.each(['22', '26 24', '24\nmatrix={}', 'latest'])(
     'refuses a Node.js the lanes do not have: %j',
