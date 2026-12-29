@@ -62,10 +62,9 @@ What else is new has the same badge on its own page: [large apps](/docs/develop/
 
 ### Before you upgrade past 0.10.0
 
-- **Set a signing key if you use auth.** In production without a key of yours, every call to auth fails with an error that names the variable to set, `auth.api` in a page among them. In 0.10.0, only the route Upwind writes does. See [the signing key](/docs/storage/auth#the-signing-key).
-- **Check the case of your matchers.** A middleware matcher and a dynamic route match a path in the case you wrote it, as under `next start`: `/members/:path*` no longer covers `/Members/a`, and `/((?!api).*)` covers `/API/keys`. See [which requests a matcher covers](/docs/concepts/requests#which-requests-a-matcher-covers).
-- **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it.
-- **On Node.js, install `sharp` 0.35.4 or later** if you serve AVIF sources. An older one is no longer handed them, and they are served as they are. See [what the build writes](/docs/deploy/node#what-the-build-writes).
+- **Check the case of your links and matchers.** A dynamic route and a middleware matcher match a path in the case you wrote it, as under `next start`. `/Members/a`, which `/members/[id]` answers in 0.10.0, is a `404`, and `/members/:path*` does not cover it. See [which requests a matcher covers](/docs/concepts/requests#which-requests-a-matcher-covers).
+- **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it. You can do so before you upgrade: `/` covers `/fr` too, which `/((?!api).*)` leaves out in 0.10.0 as well.
+- **On Node.js, use Next.js 16.3.4 or later** if you serve AVIF sources. It installs `sharp` 0.35.4 or later. An older `sharp` is no longer handed them: they are served as they are, and the build warns you. See [what the build writes](/docs/deploy/node#what-the-build-writes).
 - **A `--target=node` build refuses the classes** that `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name. 0.10.0 takes them, and nothing runs them.
 - **If you run your own host, update it before the apps.** It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
 
