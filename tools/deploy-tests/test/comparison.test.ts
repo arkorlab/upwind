@@ -11,13 +11,18 @@ import {
 
 const SUITE = 'test/e2e/a.test.ts';
 
+/** For `results`: a case upstream expects to fail, whose body completed. */
+const REFUSED = 'refused';
+
 function results(statuses: Readonly<Record<string, string>>): Results {
   const cases = Object.entries(statuses).map(([fullName, status]) => {
     return {
       ancestorTitles: [],
       title: fullName,
       fullName,
-      status,
+      ...(status === REFUSED
+        ? { status: 'failed', failure: 'failing-test-passed' as const }
+        : { status }),
     };
   });
   return new Map([
@@ -41,13 +46,22 @@ describe('a comparison of adapters', () => {
       registered: 3,
       skipped: 1,
       ran: 2,
-      standings: { comparable: 1, 'beyond-nextjs': 1, unsteady: 0 },
+      standings: { comparable: 1, gated: 0, 'beyond-nextjs': 1, unsteady: 0 },
     });
+    const none = { passed: 0, failed: 0 };
     // What this adapter passes and Next.js does not is no point for it, and what it fails and Next.js
     // passes is one against it, whatever the reason.
     expect(comparison.targets).toEqual({
-      cloudflare: { comparable: { passed: 0, failed: 1 }, raw: { passed: 1, failed: 1 } },
-      opennext: { comparable: { passed: 1, failed: 0 }, raw: { passed: 1, failed: 1 } },
+      cloudflare: {
+        comparable: { passed: 0, failed: 1 },
+        gated: none,
+        raw: { passed: 1, failed: 1 },
+      },
+      opennext: {
+        comparable: { passed: 1, failed: 0 },
+        gated: none,
+        raw: { passed: 1, failed: 1 },
+      },
     });
   });
 
@@ -102,7 +116,34 @@ describe('a comparison of adapters', () => {
       ),
       '',
     ]);
-    expect(describeComparison(comparison)).toContain('| vinext | 0 | 1 | 0.0% | 0 | 1 |');
+    expect(describeComparison(comparison)).toContain('| vinext | 0 | 1 | 0.0% | 0 of 0 | 0 | 1 |');
+  });
+
+  it('reads a case upstream expects to fail by its body, apart from the others', () => {
+    const { cases, comparison } = compare(
+      [results({ error: REFUSED, header: 'passed' })],
+      new Map([
+        // `/_error` as it should not be: Jest passes the case, since its body failed.
+        ['cloudflare', results({ error: 'passed', header: 'passed' })],
+        ['vinext', results({ error: REFUSED, header: REFUSED })],
+      ]),
+    );
+
+    expect(cases.map(({ fullName, standing }) => [fullName, standing])).toStrictEqual([
+      ['error', 'gated'],
+      // Next.js's own server does not do what this one asks, and Jest's pass there is none.
+      ['header', 'beyond-nextjs'],
+    ]);
+    expect(comparison.targets['cloudflare']).toStrictEqual({
+      comparable: { passed: 0, failed: 0 },
+      gated: { passed: 0, failed: 1 },
+      raw: { passed: 2, failed: 0 },
+    });
+    expect(comparison.targets['vinext']).toStrictEqual({
+      comparable: { passed: 0, failed: 0 },
+      gated: { passed: 1, failed: 0 },
+      raw: { passed: 0, failed: 2 },
+    });
   });
 
   it('tells cases that met no application from cases that failed', () => {

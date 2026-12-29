@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { type Count, LISTED_CASE, LOGGED_COMPARISON, type Standing } from './comparison.ts';
+import { LISTED_CASE, LOGGED_COMPARISON, type Standing, type TargetCounts } from './comparison.ts';
 
 /** A line of `listingOf`, read back: a case some target failed, or one that is not compared. */
 export interface ListedCase {
@@ -19,7 +19,7 @@ export interface LoggedComparison {
     readonly ran: number;
     readonly standings: Readonly<Record<Standing, number>>;
   };
-  readonly targets: Readonly<Record<string, { readonly comparable: Count; readonly raw: Count }>>;
+  readonly targets: Readonly<Record<string, TargetCounts>>;
   readonly listingSha256: string;
   readonly [key: string]: unknown;
 }
@@ -31,7 +31,7 @@ export interface ComparisonRecord {
 
 /** GitHub puts the time before every line of a job's log. */
 const LOGGED_AT = /^\u{FEFF}?\d{4}-\d{2}-\d{2}T[\d:.]+Z /u;
-const LISTED = /^case ([\da-f]{12}) (comparable|beyond-nextjs|unsteady) (\d+) (\S+) (.+)$/u;
+const LISTED = /^case ([\da-f]{12}) (comparable|gated|beyond-nextjs|unsteady) (\d+) (\S+) (.+)$/u;
 
 export function listedCases(listing: string): ListedCase[] {
   return listing
@@ -61,15 +61,20 @@ export function disagreements({ comparison, listing }: ComparisonRecord): string
   const expected: [what: string, listed: number, counted: number][] = [
     ['ids', new Set(listed.map(({ id }) => id)).size, listed.length],
     ['cases beyond Next.js', count('beyond-nextjs'), standings['beyond-nextjs']],
+    ['gated cases', count('gated'), standings.gated],
     ['unsteady cases', count('unsteady'), standings.unsteady],
-    ['standings', standings.comparable + standings['beyond-nextjs'] + standings.unsteady, ran],
+    [
+      'standings',
+      standings.comparable + standings.gated + standings['beyond-nextjs'] + standings.unsteady,
+      ran,
+    ],
   ];
-  for (const [target, { comparable, raw }] of Object.entries(comparison.targets)) {
-    const failed = listed.filter((entry) => entry.failed.includes(target));
-    const compared = failed.filter(({ standing }) => standing === 'comparable');
+  for (const [target, { comparable, gated, raw }] of Object.entries(comparison.targets)) {
+    const failures = (standing: Standing): number =>
+      listed.filter((entry) => entry.standing === standing && entry.failed.includes(target)).length;
     expected.push(
-      [`${target}: failures`, compared.length, comparable.failed],
-      [`${target}: every failure`, failed.length, raw.failed],
+      [`${target}: failures`, failures('comparable'), comparable.failed],
+      [`${target}: gated failures`, failures('gated'), gated.failed],
       [`${target}: cases compared`, comparable.passed + comparable.failed, standings.comparable],
       [`${target}: every case`, raw.passed + raw.failed, ran],
     );

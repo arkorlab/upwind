@@ -218,7 +218,9 @@ Vite, and takes no bundler.
 `-f vinextCache=response-store` gives vinext the Workers Response Store, the cache its documentation
 recommends, instead of KV, which it documents as well. A comparison has KV: the local preview has no
 Workers Cache, which the Response Store is built on, so on this machine an application gets less from
-it than on an account (`src/account/vinext.ts`).
+it than on an account (`src/account/vinext.ts`). `static-assets` has vinext render pages in the build and
+serve them from a cache that is only read, which it documents for output that does not change: a run says
+what waits on pages rendered in the build, and is no setup for a suite that revalidates.
 
 `-f nextAdapter=0` tells the suites that no adapter of Next.js made the deployment. Upstream registers
 some cases, and expects some answers, only of one that an adapter made (`NEXT_ENABLE_ADAPTER=1`, the
@@ -237,8 +239,10 @@ reader can install. The run ends in one comparison (`src/comparison.ts`), in its
 as an artifact, `comparison-<run>-<attempt>`: `comparison.json`, and `comparison.csv` with every case
 that ran. It counts the cases `next` passes, for every adapter, and no other case for any. So whether a
 case counts is known without a look at an adapter's result, this one's included, and a limit of
-Cloudflare's runtime or of its local simulation is a failure of whoever meets it. It refuses runs of
-different commits, releases or cases. The report job's log has every case that some target failed as
+Cloudflare's runtime or of its local simulation is a failure of whoever meets it. The few cases upstream
+expects to fail once an adapter has deployed them (`test.failing`) stand apart, read by their body: Jest
+passes one where its body fails, so an adapter that answers as Next.js does would be marked down for it.
+It refuses runs of different commits, releases or cases. The report job's log has every case that some target failed as
 well, with the SHA-256 of those lines: a log can be read by anyone, and long after an artifact is gone.
 `src/record-comparison.ts` makes the files of a record from it, and refuses a log that does not agree
 with its own counts and digest.

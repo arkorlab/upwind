@@ -14,10 +14,14 @@ import type { KeptSuite } from './results.ts';
  *
  * Here a case counts for every adapter, or for none. It counts where `next build` and `next start`,
  * with no adapter, pass it. A case they fail asks for something Next.js does not do by itself — a
- * header or a log of Vercel's, an export `next start` does not serve, a body upstream expects to fail
- * once deployed (`test.failing`) — and the adapters' results of it are kept and not counted. A case
+ * header or a log of Vercel's, an export `next start` does not serve — and the adapters' results of it are kept and not counted. A case
  * they pass is counted whatever made an adapter fail it, a limit of Cloudflare's runtime or of its
  * local simulation included: those are reasons to give beside a number, not to leave it out.
+ *
+ * A few cases upstream expects to fail once an adapter has deployed them (`test.failing`), and Jest
+ * passes such a case where its body fails, and fails it where the body completes. An adapter that does
+ * what Next.js does would lose a point there, and one that does not would gain it. So these stand apart,
+ * read by their body: `next start` answers 404 for `/_error`, and so should whoever says the same.
  */
 
 /** One run of one target: each suite by its path. */
@@ -26,9 +30,10 @@ export type Results = ReadonlyMap<string, KeptSuite>;
 /**
  * Whether a case counts: `comparable` where Next.js's own server passed it in every run there is of
  * it, `beyond-nextjs` where it passed it in none, and `unsteady` where it did both, which says that
- * its result is not of the adapter alone.
+ * its result is not of the adapter alone. `gated` is a case upstream expects to fail once deployed
+ * whose body Next.js's own server completes in every run.
  */
-export type Standing = 'comparable' | 'beyond-nextjs' | 'unsteady';
+export type Standing = 'comparable' | 'gated' | 'beyond-nextjs' | 'unsteady';
 
 type Outcome = 'passed' | 'failed';
 
@@ -41,13 +46,21 @@ export interface ComparedCase {
   readonly standing: Standing;
   /** In how many of the reference's runs it passed. */
   readonly referencePassed: number;
-  /** By target. */
+  /** By target, and for a case upstream expects to fail, whether its body completed. */
   readonly outcomes: Readonly<Record<string, Outcome>>;
 }
 
 export interface Count {
   readonly passed: number;
   readonly failed: number;
+}
+
+export interface TargetCounts {
+  readonly comparable: Count;
+  /** By the case's body, and never added to the comparable ones. */
+  readonly gated: Count;
+  /** Every case that ran, as Jest has it. */
+  readonly raw: Count;
 }
 
 export interface Comparison {
@@ -60,8 +73,7 @@ export interface Comparison {
     readonly ran: number;
     readonly standings: Readonly<Record<Standing, number>>;
   };
-  /** Of the comparable cases; `raw` of every case that ran. */
-  readonly targets: Readonly<Record<string, { readonly comparable: Count; readonly raw: Count }>>;
+  readonly targets: Readonly<Record<string, TargetCounts>>;
 }
 
 const NOT_RUN: ReadonlySet<string> = new Set(['disabled', 'pending', 'skipped', 'todo']);
@@ -82,30 +94,39 @@ interface Entry {
   readonly fullName: string;
   readonly nth: number;
   readonly status: string;
+  /** Whether Jest refused it because upstream expects it to fail and its body completed. */
+  readonly refused: boolean;
 }
 
 function entriesOf(results: Results): ReadonlyMap<string, Entry> {
   const entries = new Map<string, Entry>();
   for (const [suite, { cases }] of results) {
     const seen = new Map<string, number>();
-    for (const { fullName, status } of cases) {
+    for (const { failure, fullName, status } of cases) {
       const nth = (seen.get(fullName) ?? 0) + 1;
       seen.set(fullName, nth);
-      entries.set(caseId(suite, fullName, nth), { suite, fullName, nth, status });
+      entries.set(caseId(suite, fullName, nth), {
+        suite,
+        fullName,
+        nth,
+        status,
+        refused: failure === 'failing-test-passed',
+      });
     }
   }
   return entries;
 }
 
-function standingOf(passed: number, runs: number): Standing {
+function standingOf(passed: number, runs: number, gated: boolean): Standing {
   if (passed === runs) {
-    return 'comparable';
+    return gated ? 'gated' : 'comparable';
   }
   return passed === 0 ? 'beyond-nextjs' : 'unsteady';
 }
 
-function outcome(status: string): Outcome {
-  return status === 'passed' ? 'passed' : 'failed';
+function outcome(entry: Entry | undefined, gated: boolean): Outcome {
+  const completed = gated ? entry?.refused : entry?.status === 'passed';
+  return completed === true ? 'passed' : 'failed';
 }
 
 function countOf(cases: readonly ComparedCase[], target: string): Count {
@@ -153,16 +174,18 @@ export function compare(
   const cases = [...first]
     .filter(([, { status }]) => !NOT_RUN.has(status))
     .map(([id, { suite, fullName, nth }]): ComparedCase => {
-      const referencePassed = runs.filter((run) => run.get(id)?.status === 'passed').length;
+      // Jest says so only where a body completes, and once is enough: it is the case that is marked.
+      const gated = every.some(([, entries]) => entries.get(id)?.refused === true);
+      const referencePassed = runs.filter((run) => outcome(run.get(id), gated) === 'passed').length;
       return {
         id,
         suite,
         fullName,
         nth,
-        standing: standingOf(referencePassed, runs.length),
+        standing: standingOf(referencePassed, runs.length, gated),
         referencePassed,
         outcomes: Object.fromEntries(
-          [...measured].map(([name, entries]) => [name, outcome(entries.get(id)?.status ?? '')]),
+          [...measured].map(([name, entries]) => [name, outcome(entries.get(id), gated)]),
         ),
       };
     })
@@ -171,8 +194,14 @@ export function compare(
   const standing = (name: Standing): ComparedCase[] =>
     cases.filter((entry) => entry.standing === name);
   const comparable = standing('comparable');
-  const counts = [...measured.keys()].map((name) => {
-    const count = { comparable: countOf(comparable, name), raw: countOf(cases, name) };
+  const gated = standing('gated');
+  const counts = [...measured].map(([name, entries]) => {
+    const passed = [...entries.values()].filter(({ status }) => status === 'passed').length;
+    const count: TargetCounts = {
+      comparable: countOf(comparable, name),
+      gated: countOf(gated, name),
+      raw: { passed, failed: cases.length - passed },
+    };
     return [name, count] as const;
   });
   return {
@@ -185,6 +214,7 @@ export function compare(
         ran: cases.length,
         standings: {
           comparable: comparable.length,
+          gated: gated.length,
           'beyond-nextjs': standing('beyond-nextjs').length,
           unsteady: standing('unsteady').length,
         },
@@ -197,18 +227,18 @@ export function compare(
 
 /** A comparison as the job's summary has it. */
 export function describeComparison({ cases, references, targets }: Comparison): string {
-  const rows = Object.entries(targets).map(([name, { comparable, raw }]) => {
+  const rows = Object.entries(targets).map(([name, { comparable, gated, raw }]) => {
     const share = ((PERCENT * comparable.passed) / Math.max(1, cases.standings.comparable)).toFixed(
       1,
     );
-    return `| ${name} | ${String(comparable.passed)} | ${String(comparable.failed)} | ${share}% | ${String(raw.passed)} | ${String(raw.failed)} |`;
+    return `| ${name} | ${String(comparable.passed)} | ${String(comparable.failed)} | ${share}% | ${String(gated.passed)} of ${String(cases.standings.gated)} | ${String(raw.passed)} | ${String(raw.failed)} |`;
   });
   return `## The adapters on the same cases
 
-${String(cases.ran)} cases ran, and ${String(cases.skipped)} more are skipped by Next.js itself. ${String(cases.standings.comparable)} are compared: the ones \`next build\` and \`next start\` pass with no adapter (${String(references)} run(s) of them). ${String(cases.standings['beyond-nextjs'])} fail there as well and are counted for nobody, and so are ${String(cases.standings.unsteady)} that passed there in some runs only.
+${String(cases.ran)} cases ran, and ${String(cases.skipped)} more are skipped by Next.js itself. ${String(cases.standings.comparable)} are compared: the ones \`next build\` and \`next start\` pass with no adapter (${String(references)} run(s) of them). ${String(cases.standings['beyond-nextjs'])} fail there as well and are counted for nobody, and so are ${String(cases.standings.unsteady)} that passed there in some runs only. ${String(cases.standings.gated)} upstream expects to fail once an adapter has deployed them, and Next.js's own server does what they ask: they stand apart, by whether their body completed.
 
-| Target | Passed | Failed | Share passed | Every case: passed | Every case: failed |
-| --- | ---: | ---: | ---: | ---: | ---: |
+| Target | Passed | Failed | Share passed | Expected to fail, and completed | Every case: passed | Every case: failed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
 ${rows.join('\n')}
 `;
 }

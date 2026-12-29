@@ -84,8 +84,16 @@ describe('the cache an application is given by vinext', () => {
     expect(vinextManifest({}, ['pages'], 'response-store').devDependencies).toHaveProperty(store);
   });
 
+  it('is Static Assets for output that does not change, with KV for data', () => {
+    expect(cacheFlags(cacheOf('static-assets'))).toStrictEqual([
+      '--cdn-cache=static-assets',
+      '--data-cache=kv',
+    ]);
+    expect(vinextManifest({}, ['app'], 'static-assets').devDependencies).not.toHaveProperty(store);
+  });
+
   it('is no other', () => {
-    expect(() => cacheOf('static-assets')).toThrow('must be kv or response-store');
+    expect(() => cacheOf('d1')).toThrow('must be kv, response-store or static-assets');
   });
 });
 

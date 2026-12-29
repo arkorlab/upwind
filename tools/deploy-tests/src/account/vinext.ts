@@ -55,31 +55,37 @@ const RESPONSE_STORE = '@cloudflare/workers-response-store';
  * The cache an application is set up with. `kv` holds responses and data in Workers KV alone;
  * `response-store` is Workers Response Store as `vinext init` sets it up by default, in a Worker beside
  * the application's, which vinext's documentation recommends
- * (https://github.com/cloudflare/vinext/blob/vinext%401.4.9/docs/caching.mdx).
+ * (https://github.com/cloudflare/vinext/blob/vinext%401.4.9/docs/caching.mdx). `static-assets` is for
+ * build output that does not change: pages rendered in the build and served by a cache that is only
+ * read, with KV for data. It answers with the status of a page as the build found it, and revalidates
+ * no page.
  */
-export type VinextCache = 'kv' | 'response-store';
+export type VinextCache = 'kv' | 'response-store' | 'static-assets';
 
 /** The cache a run is of (`ADAPTER_TEST_VINEXT_CACHE`). */
 export function cacheOf(value = process.env['ADAPTER_TEST_VINEXT_CACHE']): VinextCache {
   if (value === undefined || value === '' || value === 'kv') {
     return 'kv';
   }
-  if (value === 'response-store') {
+  if (value === 'response-store' || value === 'static-assets') {
     return value;
   }
-  throw new Error(`ADAPTER_TEST_VINEXT_CACHE must be kv or response-store, not '${value}'`);
+  throw new Error(
+    `ADAPTER_TEST_VINEXT_CACHE must be kv, response-store or static-assets, not '${value}'`,
+  );
 }
 
 /** What `vinext init` is told of a cache. */
 export function cacheFlags(cache: VinextCache): readonly string[] {
-  return cache === 'kv'
-    ? ['--cdn-cache=data-cache', '--data-cache=kv']
-    : [
-        '--cdn-cache=response-store',
-        '--response-store-mode=service-binding',
-        '--data-cache=none',
-        '--no-warm-cache',
-      ];
+  if (cache === 'response-store') {
+    return [
+      '--cdn-cache=response-store',
+      '--response-store-mode=service-binding',
+      '--data-cache=none',
+      '--no-warm-cache',
+    ];
+  }
+  return [`--cdn-cache=${cache === 'kv' ? 'data-cache' : cache}`, '--data-cache=kv'];
 }
 
 const OUTPUT = path.join('.cloudflare', 'output', 'v1', 'workers', 'default');
@@ -199,8 +205,8 @@ async function build(
       '--platform=cloudflare',
       ...cacheFlags(cache),
       // As both commands of its guide for Cloudflare have it: a deployment there does not serve what
-      // `--prerender` makes, with either of these caches.
-      '--no-prerender',
+      // `--prerender` makes, except with the cache that is made of it.
+      cache === 'static-assets' ? '--prerender' : '--no-prerender',
       // The Images binding reaches every image an account keeps, so no application is given it there.
       `--image-optimization=${images ? 'cloudflare-images' : 'none'}`,
       '--no-install',
