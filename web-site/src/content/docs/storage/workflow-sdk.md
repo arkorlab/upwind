@@ -237,7 +237,7 @@ An app split into several Functions still has one workflow Function a deployment
 
 - **A step's result is recorded once.** From then on the step is not run again, whatever restarts.
 - **A step can run more than once before that.** If its Worker stops after the work and before the record, the step runs again. This is the SDK's rule on every World: make a step safe to repeat, for example by sending `getStepMetadata().stepId` as the idempotency key of a payment.
-- **A run goes on after a restart.** When Cloudflare restarts an object or a Worker, or you deploy, the run goes on from its last recorded step, within about a minute.
+- **A run goes on after a restart.** When Cloudflare restarts an object or a Worker, or you deploy, the run goes on from its last recorded step, within about two minutes.
 - **A hook's payload is stored before `resumeHook()` returns**, and a run sleeps on a Durable Object's alarm. Neither needs a Worker to stay up.
 - **A token belongs to one run at a time**, across the whole project. A second hook with it fails with `HookConflictError`.
 
