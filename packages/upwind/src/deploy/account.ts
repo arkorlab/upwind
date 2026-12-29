@@ -292,18 +292,27 @@ async function liveOf(scope: AccountScope, edge: string): Promise<AccountView['l
   return { versions: await Promise.all(versions) };
 }
 
+async function inventoryOf(scope: AccountScope, names: ProjectNames, purpose: 'plan' | 'destroy') {
+  const [subdomain, scripts, listed, bucket] = await Promise.all([
+    accountSubdomain(scope),
+    listScripts(scope),
+    purpose === 'destroy' ? undefined : listKvNamespaces(scope),
+    getBucket(scope, names.artifactsBucket),
+  ]);
+  // Without the bucket there is no ownership record authorizing destroy to touch KV.
+  // A static site has no bucket and its token need not be able to list namespaces.
+  const namespaces = listed ?? (bucket === undefined ? [] : await listKvNamespaces(scope));
+  return { subdomain, scripts, namespaces, bucket };
+}
+
 /** Read the account, changing nothing on it. */
 export async function readAccount(
   scope: AccountScope,
   names: ProjectNames,
   by: Deployer,
+  purpose: 'plan' | 'destroy' = 'plan',
 ): Promise<AccountView> {
-  const [subdomain, scripts, namespaces, bucket] = await Promise.all([
-    accountSubdomain(scope),
-    listScripts(scope),
-    listKvNamespaces(scope),
-    getBucket(scope, names.artifactsBucket),
-  ]);
+  const { subdomain, scripts, namespaces, bucket } = await inventoryOf(scope, names, purpose);
   const own = fixedWorkers(names);
   const projectWorkers = projectWorkersOf(names, scripts, own);
   const [mark, live, foreign] = await Promise.all([

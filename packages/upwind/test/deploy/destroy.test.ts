@@ -457,6 +457,47 @@ describe('`upwind destroy`', () => {
       expect(sorted(account.fake.buckets.keys())).toStrictEqual([]);
     });
 
+    it('needs no KV access to delete only the static site under the project lock', async () => {
+      const dir = await deployableProject(PROJECT);
+      const id = await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/storage\/kv\/namespaces/u }, 403, { times: Infinity });
+      const from = account.fake.requests.length;
+
+      await expect(destroy(dir)).resolves.toBe(0);
+      expect(account.fake.requests.slice(from).map(({ path }) => path)).not.toContain(
+        '/accounts/account-1/storage/kv/namespaces',
+      );
+      expect(writes(account, from)).toStrictEqual([
+        'POST /r2/buckets',
+        `DELETE /workers/workers/${id}`,
+        `DELETE /r2/buckets/${projectLockBucket(NAMES)}`,
+      ]);
+      expect(account.fake.scripts.has(NAMES.staticSite)).toBe(false);
+    });
+
+    it('leaves both Workers when the standard Worker has no bucket to prove ownership', async () => {
+      const dir = await deployableProject(PROJECT);
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      ownWorker(account, NAMES.edge);
+
+      await expect(destroy(dir)).resolves.toBe(1);
+      expect(errors.join('\n')).toContain('no shop-artifacts');
+      expect(sorted(account.fake.scripts.keys())).toStrictEqual([NAMES.edge, NAMES.staticSite]);
+    });
+
+    it('still stops before deleting either site when a standard project cannot list KV', async () => {
+      const dir = await deployed();
+      await staticWorker(account, [STATIC_ASSETS_TAG]);
+      account.fake.fail({ path: /\/storage\/kv\/namespaces/u }, 403, { times: Infinity });
+      const from = account.fake.requests.length;
+
+      await expect(destroy(dir)).rejects.toThrow(/403/u);
+      expect(writes(account, from)).toStrictEqual([
+        'POST /r2/buckets',
+        `DELETE /r2/buckets/${projectLockBucket(NAMES)}`,
+      ]);
+    });
+
     it('goes from an account whose R2 is refused, where nothing else of the project is', async () => {
       const dir = await deployableProject(PROJECT);
       const id = await staticWorker(account, [STATIC_ASSETS_TAG]);

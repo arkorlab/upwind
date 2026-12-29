@@ -246,7 +246,10 @@ async function destroyAll(
   account: AccountView,
   input: { readonly options: DestroyOptions; readonly io: DestroyIo },
 ): Promise<LeftStore[]> {
-  const mark: OwnerMark = account.owner ?? { v: 1, project: names.project, made: {}, pending: [] };
+  if (account.bucket === undefined || account.owner === undefined) {
+    return [];
+  }
+  const mark = account.owner;
   // Read before anything is deleted: the stores a stopped deploy made and never recorded.
   const recorded = await recordedStores(scope, names, mark);
   for (const name of workersOf(names, account)) {
@@ -254,7 +257,7 @@ async function destroyAll(
     await deleteScript(scope, name, { force: true });
   }
   const { subdomain } = account;
-  if (subdomain !== undefined && account.bucket !== undefined) {
+  if (subdomain !== undefined) {
     await emptyBucket(scope, names, { ...account, subdomain }, input.io);
   }
   await deleteScript(scope, names.agent, { force: true });
@@ -265,12 +268,10 @@ async function destroyAll(
     }
   }
   const left = await applicationStores(scope, recorded, input.options.includeStorage);
-  if (account.bucket !== undefined) {
-    await settleBucket(scope, names, {
-      left,
-      mark: { ...mark, made: recorded, pending: [] },
-    });
-  }
+  await settleBucket(scope, names, {
+    left,
+    mark: { ...mark, made: recorded, pending: [] },
+  });
   return left;
 }
 
@@ -348,7 +349,7 @@ async function destroyProject(
 ): Promise<number> {
   const { options, io } = input;
   const { scope } = held;
-  const account = await readAccount(scope, names, settings);
+  const account = await readAccount(scope, names, settings, 'destroy');
   const refused = await refusalOf(scope, names, account);
   if (refused !== undefined) {
     console.error(`upwind: ${refused}`);
