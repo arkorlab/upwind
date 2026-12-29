@@ -13,15 +13,15 @@ import { parseChunk } from './chunk-ast.ts';
  * whatever has the runtime. The flow route does, in a Function of its own, and so does an application
  * that imports `workflow/runtime`, which is where `getWorld()` is: a page that lists the runs asks for
  * it, and so does the `instrumentation.ts` the SDK has a project write to start a World of its own. No
- * workflow runs in the application's Function, so nothing there calls what was imported, and refusing
- * the build for it is refusing code that never runs.
+ * workflow runs in the application's Function, so nothing there calls what was imported, and a build
+ * that told of it would send whoever reads that looking for a route that fails, where none does.
  *
- * What another package has `node:vm` for is what the audit is there to refuse, so who asks for it is
+ * What another package has `node:vm` for is what the audit is there to tell of, so who asks for it is
  * looked up. Turbopack and webpack both write a chunk as a table of modules, each a function under an
  * id. A module Node.js has is one of them, which the others ask for by its id, or a `require` in the
  * one module that wants it. Neither bundler says which package a module came from, and the SDK's are
  * told by what is in them. Where a chunk reads otherwise than this, nobody in it is known to be the
- * SDK, and the audit refuses the build as it did.
+ * SDK, and the audit tells of its `node:vm` as of any other.
  */
 
 /**
