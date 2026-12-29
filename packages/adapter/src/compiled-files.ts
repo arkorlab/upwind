@@ -66,6 +66,9 @@ export const BATCH_BYTES = BATCH_MIB * KIB * KIB;
 const FILES = '__upwindFiles';
 const REQUESTS = '__upwindRequests';
 
+/** Says of a question that a plugin asks it, on its way to answer a file's request (`resolving`). */
+const ANSWERING = 'upwind-answering';
+
 /** What stands in a text for a module of the bundle, until the call that asks for it is written. */
 const REQUEST_MARKER = '__upwind_request_';
 const MARKED_REQUEST =
@@ -429,6 +432,11 @@ class Requests {
    * is left to the Function's own resolver — a built-in, a module nobody installed — is left in the
    * file as it was asked for, and reported by the same plugins that report it to the bundle. An ES
    * module is not compiled apart: what it imports and exports is the bundle's to link.
+   *
+   * What a plugin asks on its way to an answer is no request of the file's, and is answered as it is
+   * in the bundle. Marked as one, `next/package.json` was nowhere to look for `styled-jsx` from, and
+   * an application pnpm had installed, where only Next.js sees it, was left without
+   * (`styledJsxPlugin`).
    */
   get resolving(): Plugin {
     const marker = this.#marker.bind(this);
@@ -440,14 +448,18 @@ class Requests {
         if (inputFormat === 'es') unsupported.add(id);
       },
       async resolveId(source, importer, options) {
-        if (importer === undefined) return null;
-        const { kind } = options;
+        const { kind, custom } = options;
+        if (importer === undefined || custom?.[ANSWERING] === true) return null;
         if (kind !== 'require-call' && kind !== 'dynamic-import') {
           unsupported.add(importer);
           return { id: source, external: true };
         }
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
-        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+        const resolved = await this.resolve(source, importer, {
+          ...options,
+          skipSelf: true,
+          custom: { ...custom, [ANSWERING]: true },
+        });
         note(importer, { kind, specifier: source, became: resolutionOf(resolved) });
         if (resolved?.external !== false) return null;
         return {
