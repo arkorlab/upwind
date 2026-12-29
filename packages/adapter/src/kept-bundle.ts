@@ -123,7 +123,7 @@ export class KeptBundle {
   }
 
   #fileAt(place: string): string {
-    return place.startsWith(GENERATED) ? place : path.join(this.#distDir, place);
+    return place.startsWith(GENERATED) ? place : path.resolve(this.#distDir, place);
   }
 
   #whatBecame(resolved: ResolvedId | null): Request['became'] {
