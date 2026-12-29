@@ -29,6 +29,8 @@ export interface Measured extends Pick<
   /** The packages that ran, each with a digest of its files. */
   readonly installed: Readonly<Record<string, { readonly version: string; readonly dist: string }>>;
   readonly bundler: string;
+  /** Next.js alone ran, as in an application without Upwind. */
+  readonly withoutUpwind?: boolean | undefined;
   /** The adapter alone ran, on a build that was kept; and into Functions of at most this many MiB. */
   readonly saved?: boolean | undefined;
   readonly splitMib?: string | undefined;
@@ -43,6 +45,7 @@ const HEADINGS = [
   'Routes',
   'Pages',
   'Server JS, MiB',
+  'Peak memory, MiB',
   'Peak RSS, MiB',
   'of the adapter, MiB',
   'Adapter, s',
@@ -69,12 +72,16 @@ const CAME_AFTER: Readonly<Record<Before, readonly string[]>> = {
   nothing: [],
   build: ['nothing changed'],
   edit: ['a page edited'],
+  'edit-handler': ['a route handler edited'],
+  'edit-shared': ['a module of every route edited'],
+  'edit-config': ['next.config edited'],
   restore: ['a page edited', 'CI cache'],
 };
 
 /** What was run: a whole build that found nothing of another, unless it says otherwise. */
-function build({ after = 'nothing', bundler, saved, splitMib }: Measured): string {
+function build({ after = 'nothing', bundler, withoutUpwind, saved, splitMib }: Measured): string {
   const said = [
+    ...(withoutUpwind === true ? ['without Upwind'] : []),
     ...(saved === true ? ['adapter alone'] : []),
     ...(splitMib === undefined ? [] : [`split at ${splitMib} MiB`]),
     ...CAME_AFTER[after],
@@ -90,6 +97,14 @@ function results(runs: readonly Pick<Measured, 'outcome'>[]): string {
 
 function known(values: readonly (number | undefined)[]): number[] {
   return values.filter((value) => value !== undefined);
+}
+
+/** The most memory the builds held, with the files their processes share counted once. */
+function heldBy(runs: readonly Pick<Measured, 'peak'>[]): string {
+  return spread(
+    known(runs.map(({ peak }) => peak.heldBytes)).map((bytes) => bytes / MIB),
+    0,
+  );
 }
 
 /** What ran, whatever the run was called: a median is of runs of the same programs. */
@@ -110,6 +125,7 @@ export function rows(measured: readonly Measured[]): string[][] {
       String(first.app.routes + first.app.handlers),
       String(first.app.pages),
       (Math.max(...runs.map(({ server }) => server.bytes)) / MIB).toFixed(0),
+      heldBy(runs),
       spread(
         runs.map(({ peak }) => peak.rssBytes / MIB),
         0,
@@ -148,6 +164,7 @@ const CHANGES_HEADINGS = [
   'All of them, s',
   'One build, s',
   'CPU, s',
+  'Peak memory, MiB',
   'Peak RSS, MiB',
   'Disk, MiB',
   'Result',
@@ -157,7 +174,7 @@ const CHANGES_HEADINGS = [
 export function rowsOfChanges(measured: readonly MeasuredChanges[]): string[][] {
   const groups = Map.groupBy(measured, (run) =>
     JSON.stringify([
-      [run.label, run.seeded, run.changes, run.atOnce, run.builds],
+      [run.label, run.withoutUpwind === true, run.seeded, run.changes, run.atOnce, run.builds],
       programs(run),
       run.app,
     ]),
@@ -168,7 +185,7 @@ export function rowsOfChanges(measured: readonly MeasuredChanges[]): string[][] 
       outcome: faults.length === 0 ? 'built' : faults.join('; '),
     }));
     return [
-      first.label,
+      first.withoutUpwind === true ? `${first.label} (without Upwind)` : first.label,
       first.seeded ? 'another checkout' : 'nothing',
       String(first.changes),
       String(first.atOnce),
@@ -185,6 +202,7 @@ export function rowsOfChanges(measured: readonly MeasuredChanges[]): string[][] 
         runs.map(({ cpuMs }) => cpuMs / SECOND),
         1,
       ),
+      heldBy(runs),
       spread(
         runs.map(({ peak }) => peak.rssBytes / MIB),
         0,
