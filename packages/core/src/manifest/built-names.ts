@@ -121,13 +121,13 @@ export function encodedNameOf(path: string, basePath = ''): string | undefined {
 
 /**
  * Whether a file of the build is a page Next.js wrote as one (`/about`), and no file of `public/`:
- * HTML under a name with no extension, where the adapter types a file of `public/` by its extension.
- * Next.js renders such a page by its own name alone, and answers its name unescaped 404.
+ * HTML under a name that does not end in `.html`, which is what the adapter types a file of
+ * `public/` by. A page's name may hold a dot of its own: a version's (`/v1.0`), or those of a route
+ * that takes a path of any length (`/docs/[...slug]`). Next.js renders such a page by its own name
+ * alone, and answers its name unescaped 404.
  */
 export function isPageFile(name: string, contentType: string): boolean {
-  return (
-    contentType.startsWith('text/html') && !name.slice(name.lastIndexOf('/') + 1).includes('.')
-  );
+  return contentType.startsWith('text/html') && !name.toLowerCase().endsWith('.html');
 }
 
 /** The base an escape writes a byte in. */

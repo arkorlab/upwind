@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -230,6 +230,28 @@ describe('the files of a build compiled apart from their bundle', () => {
     await expect(a?.builtIn()).resolves.toStrictEqual([path.sep, '/']);
     expect(text.split('count+=1')).toHaveLength(2);
     expect(code.app.trace.externals).toStrictEqual(['node:path']);
+  });
+
+  it('have what only Next.js depends on from beside it, where the project cannot see it', async () => {
+    // As pnpm installs them: the project sees Next.js, and Next.js what it depends on.
+    const store = 'node_modules/.pnpm/next@16.5.3/node_modules';
+    await written({
+      [`${store}/next/package.json`]: '{"name":"next","version":"16.5.3"}',
+      [`${store}/styled-jsx/index.js`]: "exports.style = 'the style beside it';",
+      [`${store}/styled-jsx/style.js`]: "module.exports = require('./index.js').style;",
+    });
+    await symlink(
+      '.pnpm/next@16.5.3/node_modules/next',
+      path.join(projectDir, 'node_modules/next'),
+    );
+    const { load, code } = await built({
+      'page.js': "exports.styles = [require('styled-jsx/style.js'), require('styled-jsx').style];",
+    });
+
+    expect(load('page.js')).toStrictEqual({
+      styles: ['the style beside it', 'the style beside it'],
+    });
+    expect(code.app.trace.unresolved).toStrictEqual([]);
   });
 
   it('have a module of Workers itself from the bundle, which asks `process` for it', async () => {
