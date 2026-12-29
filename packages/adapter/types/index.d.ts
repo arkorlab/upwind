@@ -148,7 +148,7 @@ interface SplitOptions {
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */
 export interface AdapterOptions {
   readonly target?: RuntimeTarget | undefined;
-  /** Run in order before Upwind applies its own settings and checks. */
+  /** Run in order before Upwind's settings. Phinbel runs last unless registered explicitly. */
   readonly plugins?: readonly UpwindPlugin[] | undefined;
   readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
   readonly cloudflareWorkflows?: readonly CloudflareWorkflowDeclaration[] | undefined;

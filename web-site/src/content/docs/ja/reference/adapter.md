@@ -105,7 +105,7 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 | オプション                    | 型                                                                                                            | デフォルト                                     | 説明                                                                                                                                                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `target`                      | `'cloudflare' \| 'node'`                                                                                      | `UPWIND_BUILD_TARGET`、なければ `'cloudflare'` | ビルド対象のランタイム。`'node'` では Function の代わりに [Node.js サーバー](#the-nodejs-target)を書き出す                                                                                                         |
-| `plugins`                     | `readonly UpwindPlugin[]`                                                                                     | `[]`                                           | :badge[次のリリース]{tone="next"} Next.js が設定を読み込むたびに、指定した順に実行するプラグイン。                                                                                                                 |
+| `plugins`                     | `readonly UpwindPlugin[]`                                                                                     | Phinbel（Cloudflare 向けの本番ビルド）         | :badge[次のリリース]{tone="next"} Next.js が設定を読み込むたびに、指定した順に実行するプラグイン。Phinbel が未登録なら、Upwind が最後に追加します。                                                                |
 | `durableObjects`              | `DurableObjectDeclaration[]`                                                                                  | `UPWIND_DURABLE_OBJECTS`                       | ホストが登録した Durable Object クラス。クラスごとに独立した Function にビルド。[詳細](#durable-objects)                                                                                                           |
 | `cloudflareWorkflows`         | `CloudflareWorkflowDeclaration[]`                                                                             | `UPWIND_CLOUDFLARE_WORKFLOWS`                  | ホストが登録した Cloudflare Workflow クラス。[詳細](#cloudflare-workflows)                                                                                                                                         |
 | `cacheHostModule`             | `string`（絶対パス）                                                                                          | なし                                           | `arkor:cache-host` の解決先モジュール。アプリ用 Function のランタイムに組み込まれ、キャッシュの読み書きはこれを経由する                                                                                            |
@@ -147,6 +147,12 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 | `@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`                                               | 相対パスを指定                                              |
 
 ### plugins :badge[次のリリース]{tone="next"}
+
+Cloudflare 向けの本番ビルドでは、[Phinbel](https://github.com/arkorlab/phinbel#built-in-rules) が対応する依存パッケージから Workers で動作する実装を選びます。Upwind は登録されたプラグインの後に Phinbel を実行し、その結果に独自の設定を適用します。開発時の動作、ブラウザー向けのバンドル、Node.js ターゲットには影響しません。
+
+既定では、`ssh2` の圧縮に Workers のネイティブ実装を使います。`transpilePackages` に `ssh2` を指定すると、Phinbel がこのパッケージも処理します。
+
+`phinbel` という名前のプラグインを登録済みなら、登録した順序と設定で実行され、既定のプラグインは追加されません。組み込みルールを無効にするには、アプリ直下の `phinbel.config.json` に `{ "registry": false }` と書きます。
 
 アダプターモジュールで `createAdapter` にプラグインを渡します。以下の例では、本番ビルドで `X-Powered-By` ヘッダーを無効にします。
 

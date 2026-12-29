@@ -172,6 +172,10 @@ strictPeerDependencies: true
 # pinned; these dependencies do not run on a deployed Function's request path.
 # Zod v4's bounded collection validation is patched for CVE-2023-54404 in 4.6.6.
 overrides:
+  # Phinbel needs only the types of the adapter it is built into.
+  'phinbel>@stayingupwind/adapter': '-'
+  # Phinbel's XZ codec build tools pin 2.2.0. GHSA-46jr-4wx8-v453 and GHSA-rvq5-wwqv-78pq.
+  '@modelcontextprotocol/server@2.2.0': 2.3.0
   # GHSA-g3hv-75wg-m249: these lint consumers use the maintained matcher API. 11.0.10 for
   # GHSA-3924-r96c-gp9w as well.
   'eslint>minimatch': 11.0.10

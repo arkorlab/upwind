@@ -1,4 +1,5 @@
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { execSync } from 'node:child_process';
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +25,8 @@ const OUT_DIR = path.join(ROOT, 'dist');
 const EXTERNAL = [
   // Resolved to a path and bundled into the Function, never imported here.
   '@stayingupwind/runtime',
+  // Phinbel locates its loaders and replacements relative to its own module.
+  '#phinbel/upwind',
   // The bundlers and parsers the adapter drives.
   // `rolldown` by pattern, not by name: `rolldown/parseAst` is a subpath, and inlining it drags
   // in the loader that finds rolldown's native binding — which then looks for it beside *this*
@@ -65,8 +68,53 @@ export const { ${names.join(', ')} } = adapter;
 `;
 }
 
+/**
+ * Until Phinbel publishes to npm, build the pinned source archive with the tools in our
+ * lockfile. Only the Upwind entry, its loaders and their replacements go into the adapter.
+ * Preserve Phinbel's package scope for its browser mappings and internal imports.
+ */
+async function buildPhinbel(): Promise<void> {
+  const source = fileURLToPath(new URL('.', import.meta.resolve('phinbel/package.json')));
+  const manifest = 'package.json';
+  const project = 'tsconfig.json';
+  const dir = path.join(OUT_DIR, 'phinbel');
+  await mkdir(dir, { recursive: true });
+  for (const file of ['src', 'scripts', manifest, 'NOTICE', 'LICENSE-APACHE', 'LICENSE-MIT']) {
+    await cp(path.join(source, file), path.join(dir, file), { recursive: true });
+  }
+  const tsconfig = JSON.parse(await readFile(path.join(source, project), 'utf8')) as {
+    compilerOptions: Record<string, unknown>;
+  };
+  await writeFile(
+    path.join(dir, project),
+    JSON.stringify({
+      compilerOptions: {
+        ...tsconfig.compilerOptions,
+        paths: { '@stayingupwind/adapter': ['../../types/index.d.ts'] },
+      },
+      include: [
+        'src/upwind.ts',
+        'src/upwind-loader.cts',
+        'src/upwind-imports.cts',
+        'src/source-loader.cts',
+        'src/adapters/**/*',
+      ],
+    }),
+  );
+  // eslint-disable-next-line sonarjs/no-os-command-from-path -- npm from the Node installation running this build.
+  execSync('npm run build', { cwd: dir, stdio: 'inherit' });
+  for (const file of ['src', 'scripts', project]) {
+    await rm(path.join(dir, file), { recursive: true });
+  }
+  const { type, browser, imports } = JSON.parse(
+    await readFile(path.join(dir, manifest), 'utf8'),
+  ) as Record<string, unknown>;
+  await writeFile(path.join(dir, manifest), JSON.stringify({ type, browser, imports }));
+}
+
 async function main(): Promise<void> {
   await rm(OUT_DIR, { recursive: true, force: true });
+  await buildPhinbel();
   const build = await rolldown({
     input: {
       adapter: path.join(ROOT, 'src/index.ts'),

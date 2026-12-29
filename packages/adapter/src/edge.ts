@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { realpath, writeFile } from 'node:fs/promises';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 
@@ -15,6 +15,7 @@ import { edgeProcessPlugin } from './edge-process.ts';
 import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
+import { workerServerFiles } from './manifests.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
 import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
 import { namesDeclaration } from './stray-declarations.ts';
@@ -216,12 +217,27 @@ function instrumentationLoader(input: EdgeInstrumentation): string[] {
   ];
 }
 
-/**
- * How the edge bundle is built. The Turbopack output it carries is self-contained — every
- * dependency is already inlined for the edge target — so the only plugin is the one that reports
- * what is left to the Function's own resolver, for the audit to judge. Whatever Rolldown cannot
- * resolve is reported the same way.
- */
+/** Edge routes read the same manifest from a script Next.js writes beside the JSON file. */
+function edgeServerFiles(file: string): Plugin {
+  const prefix = 'self.__SERVER_FILES_MANIFEST=';
+  return {
+    name: 'upwind-edge-server-files',
+    transform: {
+      filter: { id: /[\\/]required-server-files\.js$/u },
+      handler(code, id) {
+        if (id !== file || !code.startsWith(prefix)) return null;
+        try {
+          return prefix + workerServerFiles(code.slice(prefix.length));
+        } catch {
+          // A script that does more than assign the JSON must still run as it was written.
+          return null;
+        }
+      },
+    },
+  };
+}
+
+/** The edge bundle carries the self-contained chunks Next.js built for the edge runtime. */
 export function edgeBundleOptions(
   projectDir: string,
   entryFile: string,
@@ -232,6 +248,7 @@ export function edgeBundleOptions(
     readonly hostInstrumentation?: boolean;
     /** The files Next.js built for the edge runtime, which read its `process` (`edge-process.ts`). */
     readonly chunks?: readonly string[];
+    readonly workerManifest?: string;
     /** Takes the WebAssembly out of the code (`embedded-wasm.ts`). */
     readonly embeddedWasm?: Plugin | undefined;
   } = {},
@@ -258,9 +275,8 @@ export function edgeBundleOptions(
     plugins: [
       globalObjectPlugin(),
       externalsPlugin(onExternal),
-      // No patch reaches this bundle, so there is nothing for the map to be wrong about; see
-      // `sourceMapsPlugin` for why order matters where one does.
       ...(settings.sourceMaps === undefined ? [] : [sourceMapsPlugin(settings.sourceMaps.kept)]),
+      ...(settings.workerManifest === undefined ? [] : [edgeServerFiles(settings.workerManifest)]),
       ...(settings.embeddedWasm === undefined ? [] : [settings.embeddedWasm]),
       // Turbopack writes an edge entry's chunks as it writes the app's (`const-export-setters.ts`).
       constExportSettersPlugin(),
@@ -351,6 +367,7 @@ export async function bundleEdge(
   );
   const externals: Importers = new Map();
   const embedded: EmbeddedWasm[] = [];
+  const manifest = path.join(input.distDir, 'required-server-files.js');
   await using bundle = await rolldown(
     edgeBundleOptions(
       input.projectDir,
@@ -360,6 +377,9 @@ export async function bundleEdge(
       },
       {
         ...(input.wasm !== undefined && {
+          ...(input.entries.some(({ files }) => files.includes(manifest)) && {
+            workerManifest: await realpath(manifest),
+          }),
           embeddedWasm: embeddedWasmPlugin((module) => {
             embedded.push(module);
           }),

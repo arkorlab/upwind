@@ -15,12 +15,32 @@ import { evaluatesInFunction } from './patches/load-manifest.ts';
 export interface TextModule {
   readonly name: string;
   readonly contents: string;
+  /** A smaller Worker copy. Node Containers also carry the physical file and check its bytes. */
+  readonly workerContents?: string;
   /**
    * For a route's own manifest, the file it was made from; none for a manifest every route reads.
    * The trace of the route whose module reads it names that file, which is how a build that splits
    * its routes across Functions gives it to the Function holding that route alone (`split.ts`).
    */
   readonly routeFile?: string | undefined;
+}
+
+/**
+ * Next.js serializes the compiler settings alongside the config a route reads on its first
+ * request. Phinbel's loader options are repeated for each package entry. Neither the loader
+ * rules nor the list of packages to compile are read after compilation, on either runtime.
+ */
+export function workerServerFiles(contents: string): string {
+  const manifest = JSON.parse(contents) as null | {
+    config?: { transpilePackages?: string[]; turbopack?: { rules?: unknown } };
+  };
+  const config = manifest?.config;
+  if (config?.transpilePackages === undefined && config?.turbopack?.rules === undefined) {
+    return contents;
+  }
+  delete config.transpilePackages;
+  delete config.turbopack?.rules;
+  return JSON.stringify(manifest);
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -240,7 +260,15 @@ export async function collectManifests(
   files.push(...(await jsonFilesIn(distDir)), ...(await jsonFilesIn(path.join(distDir, 'server'))));
   const modules: TextModule[] = [];
   for (const file of files) {
-    modules.push({ name: moduleName(paths, file), contents: await readFile(file, 'utf8') });
+    const name = moduleName(paths, file);
+    const contents = await readFile(file, 'utf8');
+    modules.push({
+      name,
+      contents,
+      ...(file === path.join(distDir, 'required-server-files.json') && {
+        workerContents: workerServerFiles(contents),
+      }),
+    });
   }
   const routeDirs = ['app', 'pages', 'manifests'].map((dir) => path.join(distDir, 'server', dir));
   for (const routeDir of routeDirs) {

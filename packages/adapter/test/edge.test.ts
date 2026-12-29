@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,8 @@ import path from 'node:path';
 import { rolldown } from 'rolldown';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type EdgeEntry, edgeBundleOptions, edgeEntrySource } from '../src/edge.ts';
+import { bundleEdge, type EdgeEntry, edgeBundleOptions, edgeEntrySource } from '../src/edge.ts';
+import { WasmCollector } from '../src/wasm.ts';
 
 /**
  * The Worker's edge bundle: the table that loads an entrypoint built for Next.js's edge runtime.
@@ -115,6 +116,53 @@ describe('edgeEntrySource', () => {
       version: 1,
       config: { experimental: { trustHostHeader: true } },
     });
+  });
+
+  async function withServerFiles(suffix: string): Promise<string> {
+    const distDir = path.join(dir, '.next');
+    await mkdir(distDir);
+    const file = path.join(distDir, 'required-server-files.js');
+    const config = {
+      deploymentId: 'dpl_example',
+      transpilePackages: ['bufferutil'],
+      turbopack: { rules: { '*.js': { loaders: ['phinbel-loader'] } } },
+    };
+    await writeFile(file, `self.__SERVER_FILES_MANIFEST=${JSON.stringify({ config })}${suffix}`);
+    const { outFile } = await bundleEdge({
+      kind: 'app',
+      projectDir: dir,
+      distDir,
+      workDir: dir,
+      wasm: new WasmCollector(),
+      entries: [
+        {
+          id: '/api/og',
+          entryKey: ENTRY_KEY,
+          handlerExport: 'handler',
+          files: [file, await chunk('entry.js', true)],
+          wasm: [],
+          inlineAssets: [],
+          env: {},
+        },
+      ],
+    });
+
+    return fs.promises.readFile(outFile, 'utf8');
+  }
+
+  it('keeps the loader options out of the script an edge route runs in a Worker', async () => {
+    const code = await withServerFiles('');
+
+    expect(code).toContain('dpl_example');
+    expect(code).not.toContain('phinbel-loader');
+    expect(code).not.toContain('bufferutil');
+  });
+
+  it('leaves a server manifest script with further statements intact', async () => {
+    const code = await withServerFiles(';self.another = "further";');
+
+    expect(code).toContain('phinbel-loader');
+    expect(code).toContain('further');
   });
 
   /**

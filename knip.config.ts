@@ -24,11 +24,19 @@ const config: KnipConfig = {
     'packages/adapter': {
       entry: [
         'src/native/server.ts',
+        // Phinbel loads these through its own entry and the compiler's loader paths.
+        'dist/phinbel/dist/{config.js,core.js,next-boundary.js,webpack.js,*.cjs,adapters/**/*.{js,cjs}}',
         'src/rust-routes/instances.mjs',
         'src/rust-routes/webpack-wasm-loader.mjs',
         'test/published-types.ts',
       ],
       ignoreDependencies: [
+        // Phinbel's codec inputs, resolver-selected fallback and Webpack plugin factory.
+        '@agntn/compressions',
+        'readable-stream',
+        'crc-universal',
+        'unplugin',
+        'webpack',
         '@neondatabase/serverless',
         '@shikijs/engine-oniguruma',
         'arkor',

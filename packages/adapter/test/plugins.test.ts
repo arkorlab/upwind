@@ -1,7 +1,11 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { NextAdapter } from 'next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createAdapter, type UpwindPlugin } from '../src/index.ts';
+import defaultAdapter, { createAdapter, type UpwindPlugin } from '../src/index.ts';
 
 const BUILD = {
   phase: 'phase-production-build',
@@ -14,6 +18,91 @@ describe('adapter plugins', () => {
   type Config = Parameters<ModifyConfig>[0];
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it('installs Phinbel in the default Turbopack build and keeps native SSH compression', async () => {
+    vi.stubEnv('TURBOPACK', '1');
+    const config = { experimental: {} } as Config;
+    await defaultAdapter.modifyConfig?.(config, BUILD);
+
+    expect(config.transpilePackages).toContain('fast-crc32c');
+    expect(config.turbopack.rules?.['**/node_modules/fast-crc32c/loader.js']).toMatchObject({
+      condition: { all: ['production', { not: 'browser' }] },
+      loaders: [{ loader: expect.stringMatching(/upwind-loader\.cjs$/u) as unknown }],
+    });
+    expect(config.transpilePackages).not.toContain('ssh2');
+    expect(config.serverExternalPackages).toContain('ssh2');
+  });
+
+  it('respects project externals and applies the Webpack plugin only to server builds', async () => {
+    vi.stubEnv('TURBOPACK', undefined);
+    const custom = createAdapter({
+      plugins: [
+        {
+          name: 'external',
+          modifyConfig(config) {
+            config.serverExternalPackages = ['bufferutil'];
+            config.transpilePackages = ['ssh2'];
+          },
+        },
+      ],
+    });
+    const config = { experimental: {} } as Config;
+    await custom.modifyConfig?.(config, BUILD);
+
+    expect(config.transpilePackages).not.toContain('bufferutil');
+    expect(config.transpilePackages).toContain('ssh2');
+    expect(config.serverExternalPackages).not.toContain('ssh2');
+
+    for (const isServer of [false, true]) {
+      const base = { plugins: [] };
+      config.webpack?.(base, { isServer, dev: false } as Parameters<
+        NonNullable<Config['webpack']>
+      >[1]);
+
+      expect(base.plugins).toHaveLength(isServer ? 1 : 0);
+    }
+  });
+
+  it('keeps an explicit Phinbel registration in place and skips the default', async () => {
+    const hook = vi.fn();
+    const custom = createAdapter({ plugins: [{ name: 'phinbel', modifyConfig: hook }] });
+    const config = { experimental: {} } as Config;
+    await custom.modifyConfig?.(config, BUILD);
+
+    expect(hook).toHaveBeenCalledExactlyOnceWith(config, { ...BUILD, target: 'cloudflare' });
+    expect(config.transpilePackages).toBeUndefined();
+    expect(config.webpack).toBeUndefined();
+  });
+
+  it('reads the app registry only for Cloudflare production builds', async () => {
+    const projectDir = await mkdtemp(path.join(tmpdir(), 'upwind-phinbel-'));
+    const file = path.join(projectDir, 'phinbel.config.json');
+    const context = { ...BUILD, projectDir };
+    try {
+      await writeFile(file, '{"registry":false}');
+      const config = { experimental: {} } as Config;
+      await defaultAdapter.modifyConfig?.(config, context);
+
+      expect(config.transpilePackages).toBeUndefined();
+      expect(config.webpack).toBeUndefined();
+
+      await writeFile(file, '{"mode":"invalid"}');
+
+      await expect(defaultAdapter.modifyConfig?.({} as Config, context)).rejects.toThrow(
+        'plugin "phinbel" failed in modifyConfig',
+      );
+
+      await defaultAdapter.modifyConfig?.({ experimental: {} } as Config, {
+        ...context,
+        phase: 'phase-development-server',
+      });
+      vi.stubEnv('UPWIND_BUILD_TARGET', 'node');
+      const node = createAdapter({ target: 'node' });
+      await node.modifyConfig?.({ experimental: {} } as Config, context);
+    } finally {
+      await rm(projectDir, { recursive: true, force: true });
+    }
+  });
 
   it('awaits each edit on the same config before applying the host settings', async () => {
     const plugins: readonly UpwindPlugin[] = [

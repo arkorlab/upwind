@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -191,6 +191,29 @@ describe('build output paths in the Function', () => {
     expect(() => {
       assertBuildPaths(project, dist, path.join(project, '.arkor'));
     }).not.toThrow();
+  });
+
+  it('omits compiler settings only from the Worker copy of the server manifest', async () => {
+    const file = path.join(dist, 'required-server-files.json');
+    const runtime = { cacheHandler: './cache.js', turbopack: { root: project } };
+    const config = {
+      ...runtime,
+      transpilePackages: ['bufferutil'],
+      turbopack: { ...runtime.turbopack, rules: { '*.js': { loaders: ['phinbel-loader'] } } },
+    };
+    const contents = JSON.stringify({ version: 1, config }, null, 2);
+    await writeFile(file, contents);
+    await writeFile(path.join(dist, 'routes-manifest.json'), contents);
+
+    const modules = await collectManifests(project, dist, 'deployment', 'compileFunction');
+
+    expect(modules).toContainEqual({
+      name: '.upwind-build/required-server-files.json',
+      contents,
+      workerContents: JSON.stringify({ version: 1, config: runtime }),
+    });
+    expect(modules).toContainEqual({ name: '.upwind-build/routes-manifest.json', contents });
+    await expect(readFile(file, 'utf8')).resolves.toBe(contents);
   });
 
   it('collects the prerender manifest the 16.6 canaries write for each route', async () => {

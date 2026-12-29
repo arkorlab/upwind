@@ -310,7 +310,10 @@ async function addFunctionData(
     modules.push({
       name: manifest.name,
       type: 'text',
-      blob: await input.blobStore.putText(manifest.contents, contentTypeFor(manifest.name)),
+      blob: await input.blobStore.putText(
+        manifest.workerContents ?? manifest.contents,
+        contentTypeFor(manifest.name),
+      ),
     });
   }
   // Prerenders and static files are already in this build's store. A split or a layout with fewer
