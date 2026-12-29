@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -19,6 +19,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { beginBuild, type BuildConfig } from '../src/build-config.ts';
 import { git, repository } from './checkouts.ts';
 
+vi.mock(import('node:fs'), { spy: true });
+
 /**
  * What the type check of a build starts from: TypeScript's record of the one before it, while that
  * holds, and in a new worktree the record of another checkout of the repository, where the project
@@ -27,6 +29,8 @@ import { git, repository } from './checkouts.ts';
 
 const RECORD = '.next/cache/.tsbuildinfo';
 const HOUR_MS = 3_600_000;
+/** The directories of a small application's packages, and more than a build could look through. */
+const MANY = 5000;
 const SEEDED = { experimental: { turbopackSeedCacheFromWorktree: true }, typescript: {} };
 const ALONE = { experimental: {}, typescript: {} };
 
@@ -96,18 +100,26 @@ function check(project: string): { readonly looked: Set<string>; readonly errors
 }
 
 /** The start of a production build of a project with this `next.config`. */
-function begin(project: string, config: unknown = SEEDED): (() => void) | undefined {
+function begin(project: string, config: unknown = SEEDED): void {
   // Each is a build of its own, which another process would run.
   vi.stubEnv('UPWIND_BUILD_BEGUN', '');
-  return beginBuild(config as BuildConfig, project);
+  beginBuild(config as BuildConfig, project);
+}
+
+/** What the processes of the builds that have begun are still to do as they end, the last one last. */
+const ending: (() => void)[] = [];
+
+/** The end of the process of the build that began last. */
+function end(): void {
+  ending.pop()?.();
 }
 
 /** A build, as far as types go. */
 function build(project: string, config: unknown = SEEDED): ReturnType<typeof check> {
-  const finish = begin(project, config);
-  const result = check(project);
-  finish?.();
-  return result;
+  begin(project, config);
+  const checked = check(project);
+  end();
+  return checked;
 }
 
 /** Has `project` hold the record of a check that a build made `hours` ago. */
@@ -117,19 +129,37 @@ async function recordIn(project: string, text: string, hours: number): Promise<v
   await writeFile(file, text);
   const written = new Date(Date.now() - hours * HOUR_MS);
   await utimes(file, written, written);
+  end();
 }
 
 const recordOf = async (project: string): Promise<string> =>
   readFile(path.join(project, RECORD), 'utf8');
 
+/** The time that a file written now has. */
+async function timeOnDisk(project: string): Promise<number> {
+  const file = path.join(path.dirname(project), 'clock');
+  await writeFile(file, '');
+  const { ctimeMs } = await stat(file);
+  return ctimeMs;
+}
+
+/** In place of what is in a file: that there is none any more, nor a directory of the name. */
+const GONE = 'gone';
+
 /** Writes these files in `project`; a value that starts with `->` is a link, as an install makes it. */
 async function put(project: string, files: Readonly<Record<string, string>>): Promise<void> {
   for (const [name, text] of Object.entries(files)) {
     const file = path.join(project, name);
+    const isLink = text.startsWith('->');
+    // A file is written over, by which its directory stays as it was.
+    if (isLink || text === GONE) await rm(file, { recursive: true, force: true });
+    if (text === GONE) continue;
     await mkdir(path.dirname(file), { recursive: true });
-    await rm(file, { force: true });
-    await (text.startsWith('->') ? symlink(text.slice(2), file) : writeFile(file, text));
+    await (isLink ? symlink(text.slice(2), file) : writeFile(file, text));
   }
+  // The clock of a disk goes in steps, and what is written after this is to have a later time.
+  const time = await timeOnDisk(project);
+  await vi.waitUntil(async () => (await timeOnDisk(project)) > time, { interval: 1 });
 }
 
 /**
@@ -185,6 +215,7 @@ const LINKED: Place = {
   },
 };
 
+/** A package that nothing links: the files of a record alone say that it is there. */
 const UNLINKED: Place = {
   place: 'the `imports` of a package that nothing links',
   before: {
@@ -224,6 +255,27 @@ const INNER_LINK: Place = {
   after: { 'packages/units/node_modules/unit': '->label' },
 };
 
+/** One that is a package no more, and has its imports led by the package around it. */
+const NO_PACKAGE: Place = {
+  place: 'the `package.json` that a package has no more',
+  before: {
+    ...UNLINKED.before,
+    'package.json': '{ "imports": { "#unit": "./packages/units/src/label.ts" } }',
+  },
+  after: { 'packages/units/package.json': GONE },
+};
+
+/** One that has a link of its own, by this name. */
+const linking = (name: string, link: string): Readonly<Record<string, string>> => {
+  return {
+    'units.ts': "import './packages/units/src/units';\n",
+    'lib/count/index.ts': COUNT,
+    'lib/label/index.ts': LABEL,
+    'packages/units/src/units.ts': importing(name, '../../../lib/count', '../../../lib/label'),
+    [`packages/units/node_modules/${name}`]: link,
+  };
+};
+
 const PLACES: readonly Place[] = [
   ALIAS,
   {
@@ -259,9 +311,41 @@ const PLACES: readonly Place[] = [
     after: { 'package.json': '{ "imports": { "#unit": "./label.ts" } }' },
   },
   LINKED,
+  {
+    place: 'the `exports` of one whose files have the names of its link',
+    before: { ...LINKED.before, 'tsconfig.json': tsconfig({ preserveSymlinks: true }) },
+    after: LINKED.after,
+  },
+  {
+    place: 'the `types` of a package that are outside of it',
+    before: {
+      'units.ts': importing('units', './lib/count', './lib/label'),
+      'lib/count.ts': COUNT,
+      'lib/label.ts': LABEL,
+      'packages/units/package.json': '{ "types": "../../lib/count.ts" }',
+      'node_modules/units': '->../packages/units',
+    },
+    after: { 'packages/units/package.json': '{ "types": "../../lib/label.ts" }' },
+  },
   UNLINKED,
+  NO_PACKAGE,
   INSTALLED,
   INNER_LINK,
+  {
+    place: 'a link to a package of the repository in one that nothing links',
+    before: linking('unit', '->../../../lib/count'),
+    after: { 'packages/units/node_modules/unit': '->../../../lib/label' },
+  },
+  {
+    place: 'one in a scope there',
+    before: linking('@shop/unit', '->../../../../lib/count'),
+    after: { 'packages/units/node_modules/@shop/unit': '->../../../../lib/label' },
+  },
+  {
+    place: 'the links that a package has no more',
+    before: { ...linking('unit', '->../../../lib/count'), 'node_modules/unit': '->../lib/label' },
+    after: { 'packages/units/node_modules': GONE },
+  },
   {
     place: 'a pnpm link to one of two versions of a package',
     before: {
@@ -302,6 +386,11 @@ describe('the type check of a build', () => {
     root = await realpath(temporary);
     main = path.join(root, 'main');
     said.length = 0;
+    ending.length = 0;
+    vi.spyOn(process, 'once').mockImplementation((event, listener) => {
+      if (String(event) === 'exit') ending.push(listener as () => void);
+      return process;
+    });
     for (const method of ['log', 'warn'] as const) {
       vi.spyOn(console, method).mockImplementation((line: string) => {
         said.push(line);
@@ -356,6 +445,14 @@ describe('the type check of a build', () => {
     await expect(recordOf(third)).resolves.toBe('of main again');
   });
 
+  it('starts from the record of a checkout where another build has begun', () => {
+    build(main);
+    begin(main);
+
+    expect(build(worktree('agent')).looked).toStrictEqual(new Set());
+    expect(said).toStrictEqual([startsFrom(main)]);
+  });
+
   it('has a record as old where it was taken as where it was made', async () => {
     await recordIn(main, 'of main', 3);
     const agent = worktree('agent');
@@ -387,18 +484,42 @@ describe('the type check of a build', () => {
 
     await recordIn(main, 'of main', 1);
     await put(agent, { [RECORD]: 'its own' });
+    end();
     begin(agent);
 
     await expect(recordOf(agent)).resolves.toBe('its own');
     expect(said).toStrictEqual([]);
   });
 
-  it('looks at everything where the record was cut off as it was taken', async () => {
+  it('starts from no record that is another than the one it was noted of', async () => {
     build(main);
     const whole = await recordOf(main);
+    // As one is that a build is writing, or has written and been killed.
     await put(main, { [RECORD]: whole.slice(0, whole.length / 2) });
 
-    expect(build(worktree('agent'))).toStrictEqual({ looked: new Set(SOURCES), errors: [] });
+    expect(build(worktree('agent')).looked).toStrictEqual(new Set(SOURCES));
+    expect(said).toStrictEqual([]);
+    expect(build(main).looked).toStrictEqual(new Set(SOURCES));
+  });
+
+  it('starts from none that was written anew as it was taken', () => {
+    build(main);
+    vi.mocked(copyFileSync).mockImplementationOnce((_, to) => {
+      writeFileSync(to, 'another');
+    });
+
+    expect(build(worktree('agent')).looked).toStrictEqual(new Set(SOURCES));
+    expect(said).toStrictEqual([
+      '@stayingupwind/adapter: this worktree checks the types of every file, as the check of another checkout could not be taken: Error: it is being made anew over there',
+    ]);
+  });
+
+  it('has a worktree keep the record it took where the build that took it was killed', () => {
+    build(main);
+    const agent = worktree('agent');
+    begin(agent);
+
+    expect(build(agent).looked).toStrictEqual(new Set());
     expect(said).toStrictEqual([startsFrom(main)]);
   });
 
@@ -452,29 +573,86 @@ describe('the type check of a build', () => {
       },
     );
 
-    it.each([UNLINKED, INSTALLED, INNER_LINK])(
-      'never stamps a check with a later change to $place',
+    it.each(PLACES)(
+      'finds the type error by $place, changed as the types were checked',
       async ({ before, after }) => {
         await put(main, before);
-        const finish = begin(main);
+        begin(main);
 
         expect(check(main).errors).toStrictEqual([]);
 
         await put(main, after);
-        finish?.();
+        end();
 
         expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
       },
     );
 
+    it('finds the type error after a build that was killed once it had checked the types', async () => {
+      const { 'package.json': own = '', ...files } = NO_PACKAGE.before;
+      await put(main, { 'package.json': own });
+      build(main);
+      await put(main, files);
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, NO_PACKAGE.after);
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('finds the type error after a build that did not say what its configuration was', async () => {
+      await put(main, { ...ALIAS.before, ...ALIAS.after });
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+
+      // As `next build` alone leaves a record: of the file as it is now, and an alias as it is not.
+      const edited = `${BESIDE['units.ts']}// Edited.\n`;
+      await put(main, { ...ALIAS.before, 'units.ts': edited });
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, ALIAS.after);
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('finds the type error after a second build that was refused for this one', async () => {
+      await put(main, ALIAS.before);
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      const record = await recordOf(main);
+      await put(main, ALIAS.after);
+      begin(main);
+      end();
+      // Next.js has one build at a time in a directory. The first writes its record after that.
+      await put(main, { [RECORD]: record });
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('starts from the record of a build that found another type error', async () => {
+      await put(main, { ...UNLINKED.before, 'price.ts': "export const price: string = '1';\n" });
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+
+      await put(main, { 'price.ts': 'export const price: number = 1;\n' });
+
+      expect(build(main)).toStrictEqual({ looked: new Set(['cart.ts', 'price.ts']), errors: [] });
+    });
+
     it('rechecks when a package only came into existence during the build', async () => {
-      const finish = begin(main);
+      begin(main);
       await put(main, UNLINKED.before);
 
       expect(check(main).errors).toStrictEqual([]);
 
       await put(main, UNLINKED.after);
-      finish?.();
+      end();
 
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
       expect(build(main).looked).toStrictEqual(new Set());
@@ -507,6 +685,17 @@ describe('the type check of a build', () => {
       expect(build(second)).toStrictEqual({ looked: new Set(), errors: [] });
       expect(said).toStrictEqual([startsFrom(main)]);
     });
+  });
+
+  it('starts from the first record of a repository with thousands of directories', async () => {
+    const other = path.join(main, 'node_modules/.pnpm');
+    for (let count = 0; count < MANY; count += 1) {
+      mkdirSync(path.join(other, String(count)), { recursive: true });
+    }
+    await put(main, UNLINKED.before);
+
+    expect(build(main).errors).toStrictEqual([]);
+    expect(build(main).looked).toStrictEqual(new Set());
   });
 
   it('looks at what is new where a directory comes in that is no package', async () => {
@@ -597,9 +786,9 @@ describe('the type check of a build', () => {
     const [first, second] = [worktree('first'), worktree('second')];
     await Promise.all([main, first].map(async (checkout) => put(checkout, files)));
     await put(second, { 'units/package.json': '{ "name": "other" }' });
-    await put(main, { [RECORD]: named });
     begin(main);
     await put(main, { [RECORD]: named });
+    end();
     begin(first);
     begin(second);
 
@@ -608,8 +797,9 @@ describe('the type check of a build', () => {
   });
 
   it('discards a record that does not say which files it is about', async () => {
-    const text = '{ "version": "99.0.0" }';
-    await put(main, { [RECORD]: text });
+    begin(main);
+    await put(main, { [RECORD]: '{ "version": "99.0.0" }' });
+    end();
     begin(main);
     const agent = worktree('agent');
     begin(agent);
