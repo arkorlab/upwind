@@ -6,8 +6,8 @@ name: Deploy tests on Cloudflare
 # Cloudflare account"). `deploy-tests.yaml` runs the same suite without one: on a runner, or on a host.
 #
 # An inventory and not a gate: a suite that fails is a result. The run fails where the run itself did
-# not work — a suite that left no result, an operation the token or the relay refused, something
-# still on the account at the end (`tools/deploy-tests/src/account/summary.ts`).
+# not work — a missing result, an API wait that prevented measurement, an operation the token or
+# the relay refused, or something left on the account (`tools/deploy-tests/src/account/summary.ts`).
 #
 # **What the token can do, and who holds it.** Deploying a Worker takes a token that can write every
 # Worker of the account, and each application is somebody else's code, installed and built here. So no
@@ -57,7 +57,7 @@ on:
         default: ''
         type: string
       parallel:
-        description: 'Maximum jobs at once, 1 to 8. With a Function limit for upwind, at most 3 share the API budget.'
+        description: 'Maximum jobs at once, 1 to 8. Runs including upwind allow up to 7, or 2 with a Function limit.'
         default: '4'
         type: string
       functionLimit:

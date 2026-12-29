@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 /**
  * How many requests to Cloudflare's API a job makes, and when.
  *
- * Cloudflare takes 1,200 requests in five minutes from one token and then refuses every one for the
+ * Cloudflare takes 1,200 requests in five minutes per user and then refuses every one for the
  * next five; R2's share of that is the account's, whichever token asks. So a run keeps to a part of
  * it, cut evenly between the jobs that run at once, and a request past a job's part waits here until
  * it fits. Every attempt counts, one that was refused and is made again included.
@@ -32,7 +32,7 @@ export class Budget {
   /** When each request still in the window was made, the oldest first. */
   readonly #made: number[] = [];
   /** What is held for each deployment that was let in and has not used it yet. */
-  readonly #held = new Map<string, { remaining: number; until: number }>();
+  readonly #held = new Map<string, { remaining: number; until: number; pending: number }>();
   /** The order hooks first asked in, even when a later hook polls more often. */
   readonly #waiting = new Map<string, number>();
   #pausedUntil = 0;
@@ -90,7 +90,7 @@ export class Budget {
     }
     let held = 0;
     for (const [name, reservation] of this.#held) {
-      if (reservation.until <= now) this.#held.delete(name);
+      if (reservation.pending === 0 && reservation.until <= now) this.#held.delete(name);
       else held += reservation.remaining;
     }
     if (this.#held.has(app)) {
@@ -108,7 +108,7 @@ export class Budget {
       return false;
     }
     this.#waiting.delete(app);
-    this.#held.set(app, { remaining: needed, until: now + this.#windowMs });
+    this.#held.set(app, { remaining: needed, until: now + this.#windowMs, pending: 0 });
     return true;
   }
 
@@ -120,11 +120,23 @@ export class Budget {
 
   /** Every request waits this long, since Cloudflare said so. */
   pause(ms: number): void {
-    this.#pausedUntil = Math.max(this.#pausedUntil, this.#now() + ms);
+    const now = this.#now();
+    const until = now + ms;
+    if (until <= this.#pausedUntil) return;
+    // Retry-After can last a full window. Only count time the deployment
+    // could make requests as idle, even when several refusals overlap.
+    const added = until - Math.max(now, this.#pausedUntil);
+    for (const held of this.#held.values()) {
+      if (held.until > now) held.until += added;
+    }
+    this.#pausedUntil = until;
   }
 
   /** Wait for a request's place, and take it. */
   async take(app?: string): Promise<void> {
+    // A request can spend a whole window behind another one in line.
+    const held = app === undefined ? undefined : this.#held.get(app);
+    if (held !== undefined) held.pending += 1;
     const before = this.#line;
     const { promise, resolve } = Promise.withResolvers<undefined>();
     this.#line = promise;
@@ -132,6 +144,7 @@ export class Budget {
       await before;
       await this.#next(app);
     } finally {
+      if (held !== undefined) held.pending -= 1;
       resolve(undefined);
     }
   }

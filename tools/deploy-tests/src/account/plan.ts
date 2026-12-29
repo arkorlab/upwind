@@ -1,4 +1,4 @@
-import { ADAPTERS, MAX_FUNCTIONS, upwindRequests } from './adapter.ts';
+import { ADAPTERS, largestUpwindRequests, OTHER_ADAPTER_REQUESTS } from './adapter.ts';
 
 /**
  * What a run on a Cloudflare account is, from what it was dispatched with: which adapters, how many
@@ -12,7 +12,7 @@ import { ADAPTERS, MAX_FUNCTIONS, upwindRequests } from './adapter.ts';
  */
 const RUN_BUDGET = 600;
 const MAX_SHARDS = 64;
-/** At eight, a job's part of the budget is still one deployment of the adapter that asks most. */
+/** The dispatch input's upper bound. The adapter can lower it further. */
 const MAX_PARALLEL = 8;
 /** What Cloudflare takes a Worker at, uncompressed, which is the most a Function may be held to. */
 const MAX_FUNCTION_MIB = 64;
@@ -83,7 +83,9 @@ export function planOf(given: Readonly<Record<string, string | undefined>>): Pla
   const limit = valueOf('FUNCTION_LIMIT');
   // A forced split can take more than a job's usual share. Give it room before
   // starting the CLI, whose own request timeout is shorter than the API window.
-  const largest = upwindRequests(limit !== '' && adapters.includes('upwind') ? MAX_FUNCTIONS : 1);
+  const largest = adapters.includes('upwind')
+    ? largestUpwindRequests(limit !== '')
+    : OTHER_ADAPTER_REQUESTS;
   const parallel = Math.min(
     whole('parallel', valueOf('PARALLEL'), MAX_PARALLEL),
     include.length,

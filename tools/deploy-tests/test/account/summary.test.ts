@@ -53,6 +53,24 @@ describe('how a suite did', () => {
     expect(outcomeOf({ ...kept(A), status: 'failed' }, undefined)).toBe('failed');
     expect(outcomeOf(undefined, undefined)).toBe('no result');
   });
+
+  it.each(['interrupted', 'runtimeError'] as const)(
+    'keeps a suite failure (%s) alongside an unmeasured case',
+    (flag) => {
+      const suite = kept(A, 'failed');
+      const failed = {
+        ...suite,
+        [flag]: true,
+        cases: suite.cases.map((entry) => ({ ...entry, failure: 'api-budget' as const })),
+      };
+      const results = shard('upwind', [failed], { listed: [A], stopped: { [A]: 'deploy' } });
+      const { text, problems } = summarize([results], expected('upwind'), versions);
+
+      expect(outcomeOf(failed, undefined)).toBe('failed');
+      expect(text).toContain('| upwind | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 1 |');
+      expect(problems).toStrictEqual([`upwind 1: \`${A}\` left 1 case(s) unmeasured (api-budget)`]);
+    },
+  );
 });
 
 describe('the summary of a run', () => {

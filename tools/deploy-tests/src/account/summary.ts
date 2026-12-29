@@ -8,7 +8,7 @@ import type { RelayReport } from './relay.ts';
  *
  * It is an inventory and no gate. A suite that fails, or an application an adapter does not build,
  * is a result. What fails the run is what makes its results say less than they seem to: a suite
- * that left none, an operation the token or the relay refused, or something left on the account.
+ * that left none, a case blocked by an API wait, a refused operation or something left on the account.
  */
 
 /** Where an application stopped that was never served. */
@@ -65,6 +65,9 @@ const OUTCOMES = [
 const MAX_ROWS = 1500;
 
 export function outcomeOf(suite: KeptSuite | undefined, stopped: Stopped | undefined): Outcome {
+  if (suite !== undefined && (suite.interrupted || suite.runtimeError)) {
+    return 'failed';
+  }
   if (
     suite !== undefined &&
     suite.cases.some((entry) => blockedByApi(entry)) &&

@@ -23,7 +23,7 @@ const READINESS_PATH = '/__upwind/deployment';
 const NO_FILE = '/_next/static/none';
 
 /** The directory `upwind deploy` is run in: a project's settings, around the build that is there. */
-async function projectFor(deployment: Deployment, installed: string): Promise<string> {
+async function projectFor(deployment: Deployment, installed: string) {
   const { appDir, name, host } = deployment;
   const built = await bundleProject(appDir, process.env['NEXT_DEPLOYMENT_ID'], 'account');
   const bundle = await readBundle(built);
@@ -59,7 +59,7 @@ async function projectFor(deployment: Deployment, installed: string): Promise<st
   );
   symlinkSync(path.join(installed, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
   symlinkSync(path.join(built, '.arkor'), path.join(dir, '.arkor'), 'dir');
-  return dir;
+  return { dir, deploymentId: bundle.deploymentId, cost: upwindRequests(bundle.functions) };
 }
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
@@ -68,10 +68,8 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
     throw new Error(`${INSTALLED_ENV} does not say where upwind is installed`);
   }
   const { name, relay, deadline } = deployment;
-  const dir = await projectFor(deployment, installed);
-  const { deploymentId, functions } = await readBundle(dir);
-  const count = 1 + Object.keys(functions.split ?? {}).length;
-  await relay.admitted(name, upwindRequests(count), deadline);
+  const { dir, deploymentId, cost } = await projectFor(deployment, installed);
+  await relay.admitted(name, cost, deadline);
   const variables = Object.fromEntries(deployment.env.map((entry) => [entry.name, entry.value]));
   await run(
     process.execPath,

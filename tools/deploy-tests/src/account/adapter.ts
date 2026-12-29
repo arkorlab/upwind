@@ -11,11 +11,25 @@ export const ADAPTER_ENV = 'ADAPTER_TEST_ADAPTER';
  * checks and deletion. The two 32-Function apps in run 52438031565 took 356 requests. */
 const UPWIND_BASE = 70;
 const PER_EXTRA_FUNCTION = 4;
-export const MAX_FUNCTIONS = 32;
+// The plan runs without installed packages. Match MAX_APP_FUNCTIONS in core and
+// the other Workers in functionScripts in the CLI.
+const MAX_APP_FUNCTIONS = 32;
+const AUXILIARY = ['middleware', 'goProxy', 'workflow'] as const;
 export const OTHER_ADAPTER_REQUESTS = 30;
 
-export function upwindRequests(functions: number): number {
-  return UPWIND_BASE + PER_EXTRA_FUNCTION * (functions - 1);
+export function upwindRequests(
+  functions: Partial<Record<(typeof AUXILIARY)[number], unknown>> & {
+    readonly split?: Readonly<Record<string, unknown>> | undefined;
+  },
+): number {
+  const extra = Object.keys(functions.split ?? {}).length;
+  const auxiliary = AUXILIARY.filter((role) => functions[role] !== undefined).length;
+  return UPWIND_BASE + PER_EXTRA_FUNCTION * (extra + auxiliary);
+}
+
+export function largestUpwindRequests(forcedSplit: boolean): number {
+  const extra = forcedSplit ? MAX_APP_FUNCTIONS - 1 : 0;
+  return UPWIND_BASE + PER_EXTRA_FUNCTION * (extra + AUXILIARY.length);
 }
 
 export function adapterName(env: NodeJS.ProcessEnv = process.env): AdapterName {

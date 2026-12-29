@@ -473,7 +473,7 @@ Every application gets a Worker, a route and storage of its own, called
 things delete, and only what has exactly that form: the relay, what its own shard made; `cleanup`, what
 the run made; `sweep`, before a run, what is over a day old. Nothing else on the account is ever deleted.
 
-Cloudflare refuses an account's every request for five minutes past
+Cloudflare blocks a user's API requests for five minutes after
 [1,200 in five minutes](https://developers.cloudflare.com/fundamentals/api/reference/limits/). A run
 keeps to 600, cut evenly between the jobs that run at once, and waits as long as a `429` tells it to
 (`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 21 with
@@ -481,10 +481,12 @@ OpenNext and 16 with vinext, against an account held in memory. Each additional 
 upwind four more requests.
 
 Deployments wait their turn in the order they first asked. A hook that stops polling loses its
-place after 30 seconds. A reservation with no requests for five minutes expires. Every actual
-request still counts for five minutes. The relay reserves 70 requests for upwind plus four per
-additional Function, and 30 for either other adapter. With `functionLimit` set for upwind, at most
-three jobs run together so each has room for an application split across 32 Functions.
+place after 30 seconds. A reservation expires after five idle minutes. Time spent waiting for a
+request slot or for `Retry-After` does not count as idle. Every actual request still counts for
+five minutes. The relay reserves 70 requests for upwind plus four per additional Function, including
+middleware, Go proxy and workflow Functions, and 30 for either other adapter. Runs including upwind
+allow up to seven jobs at once. With `functionLimit` set, they allow two so each job has room for
+32 app Functions and the auxiliary Workers.
 
 ### How to read its results
 

@@ -1,9 +1,11 @@
+import { MAX_APP_FUNCTIONS } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
 import { upwindRequests } from '../../src/account/adapter.ts';
 import { planOf } from '../../src/account/plan.ts';
 
 const SMOKE = 'test/e2e/hello-world/hello-world.test.ts';
+const auxiliary = { middleware: {}, goProxy: {}, workflow: {} };
 const given = {
   REF: 'refs/heads/main',
   ADAPTER: 'all',
@@ -47,19 +49,31 @@ describe('the plan of a run', () => {
       const plan = planOf({ ...given, TESTS: 'all', PARALLEL: String(parallel) });
 
       expect(plan.jobBudget * plan.parallel).toBeLessThanOrEqual(600);
-      expect(plan.jobBudget).toBeGreaterThanOrEqual(upwindRequests(1));
+      expect(plan.jobBudget).toBeGreaterThanOrEqual(upwindRequests(auxiliary));
     }
   });
 
-  it('fits a 32-Function deploy in one window even at the highest requested parallelism', () => {
+  it('reserves room for the Workers a build actually has', () => {
+    expect(upwindRequests({})).toBe(70);
+    expect(upwindRequests({ middleware: {} })).toBe(74);
+    expect(upwindRequests({ middleware: {}, goProxy: {} })).toBe(78);
+    expect(upwindRequests(auxiliary)).toBe(82);
+  });
+
+  it('fits the largest forced split and its auxiliary Workers in one window', () => {
     const input = { ...given, TESTS: 'all', FUNCTION_LIMIT: '3', PARALLEL: '8' };
     const plan = planOf(input);
+    const split = Object.fromEntries(
+      Array.from({ length: MAX_APP_FUNCTIONS - 1 }, (_, index) => [`app-${String(index + 2)}`, {}]),
+    );
+    const cost = upwindRequests({ ...auxiliary, split });
 
-    expect(plan.parallel).toBe(3);
-    expect(plan.jobBudget).toBeGreaterThanOrEqual(upwindRequests(32));
+    expect(cost).toBe(206);
+    expect(plan.parallel).toBe(2);
+    expect(plan.jobBudget).toBeGreaterThanOrEqual(cost);
     expect(plan.jobBudget * plan.parallel).toBeLessThanOrEqual(600);
     expect(planOf({ ...input, ADAPTER: 'vinext' }).parallel).toBe(8);
-    expect(planOf({ ...input, FUNCTION_LIMIT: '' }).parallel).toBe(8);
+    expect(planOf({ ...input, FUNCTION_LIMIT: '' }).parallel).toBe(7);
   });
 
   it('holds a Function to the MiB named, and to nothing of its own where none are', () => {
