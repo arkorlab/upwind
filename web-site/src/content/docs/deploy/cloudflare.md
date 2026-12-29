@@ -582,7 +582,7 @@ Before it builds, a deploy refuses a binding name that is also a storage name, a
 
 **On your machine**, `upwind dev` and `upwind preview` use local storage for [each store you name](#stores-you-already-have). They have no access to your account and leave the other bindings unset. Test code that needs those bindings on the deployment's `workers.dev` address before pointing your domain at it.
 
-**Anything else, through a Worker.** Reach a queue, or any other resource you already have, through a Worker that has it bound, with a `service` binding. With 0.9.0, a KV namespace, an R2 bucket and a D1 database are reached that way too, or [`deploy.storage`](#storage) makes a store and you [copy the data](/docs/get-started/from-opennext#copy-your-data) in.
+**Anything else, through a Worker.** Reach a queue, or any other resource you already have, through a Worker that has it bound, with a `service` binding.
 
 ## Cron jobs
 

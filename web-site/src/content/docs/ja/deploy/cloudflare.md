@@ -582,7 +582,7 @@ declare module 'cloudflare:workers' {
 
 **手元では、** `upwind dev` と `upwind preview` が[指定したストア](#stores-you-already-have)ごとにローカルのストレージを使います。どちらもアカウントにアクセスせず、ほかのリソースはバインドしません。ほかのバインディングが必要なコードは、ドメインを向ける前にデプロイ先の `workers.dev` のアドレスでテストしてください。
 
-**そのほかは Worker を通して使います**。キューなどの既存のリソースは、それをバインドした Worker を用意し、`service` バインディングで呼び出します。0.9.0 では、KV 名前空間、R2 バケット、D1 データベースも同じ方法で使うか、[`deploy.storage`](#storage) でストアを作って[データをコピー](/docs/get-started/from-opennext#copy-your-data)します。
+**そのほかは Worker を通して使います**。キューなどの既存のリソースは、それをバインドした Worker を用意し、`service` バインディングで呼び出します。
 
 ## cron ジョブ
 

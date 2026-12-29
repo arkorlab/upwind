@@ -91,12 +91,7 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 できます。`deploy.bindings` に ID かバケット名で書けば、入っているデータごと、アプリから読み書きできます。今そのストアを使っている Worker も、そのまま使い続けられます。[すでにあるストアを使う](/docs/deploy/cloudflare#stores-you-already-have)をご覧ください。
 
-0.9.0 で今のデータを使い続ける方法は 2 つあります。
-
-- **コピーする。** `deploy.storage` に書いたストアは `upwind deploy` が作り、同じプロジェクトのその後のデプロイもすべて同じストアを使います。D1、KV、R2 のコピーに使うコマンドは[データをコピーする](/docs/get-started/from-opennext#copy-your-data)にあります。
-- **今の場所に置いたまま使う。** そのストアをバインドした Worker から、Service Binding でアプリに応答できます。Service Binding は [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定します。
-
-`deploy.storage` に書くのは名前と種類で、既存のストアの ID は指定できません。このプロジェクトが作っていない同名のストアがアカウントにある場合は、そのストアには触れずにデプロイを止めます。
+`deploy.storage` は、新しいストアを作るためのものです。書くのは名前と種類で、既存のストアの ID は指定できません。このプロジェクトが作っていない同名のストアがアカウントにある場合は、そのストアには触れずにデプロイを止めます。
 
 ### 今使っている PostgreSQL・MySQL・MongoDB・Redis はそのまま使えますか？
 

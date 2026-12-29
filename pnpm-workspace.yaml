@@ -71,6 +71,11 @@ catalog:
   bluebird: 3.7.2
   es6-promise: 4.2.8
   rsvp: 4.8.5
+  # What an application, GitHub's client and HubSpot's among others, runs its jobs in a few at a
+  # time. Each is served one per request (`job-queues.ts` in `@stayingupwind/runtime`): the adapter's
+  # suite runs them in workerd. Tests only.
+  bottleneck: 2.19.5
+  p-queue: 10.0.0
   # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
   # (`http2-wrapper.ts`). Tests only.
   http2-wrapper: 2.2.1
