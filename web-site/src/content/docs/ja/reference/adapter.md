@@ -46,11 +46,11 @@ export default createAdapter({
 | `@stayingupwind/adapter`                | アダプターとヘルパー（`./dist/index.js`）                                                                                                      | 独立した `.d.ts` |
 | `@stayingupwind/adapter/project-config` | `findProjectConfigFile`、`readProjectConfigFile`。[設定リファレンス](/docs/reference/configuration#reading-the-file-from-your-own-tools)を参照 | 独立した `.d.ts` |
 
-| 項目         | 値                                                                                                                                                                 |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                                                |
-| Node.js      | `>=24`                                                                                                                                                             |
-| 依存関係     | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
+| 項目         | 値                                                                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| ピア依存関係 | `next >=16.2.0 <17`                                                                                                                      |
+| Node.js      | `>=24`                                                                                                                                   |
+| 依存関係     | 最新の一覧は[アダプターの package.json](https://github.com/arkorlab/upwind/blob/main/packages/adapter/package.json) を参照してください。 |
 
 メインエントリーは、`./project-config` と同じく `dist/index.js` と並べて独立した型宣言を同梱します。`createAdapter`、`AdapterOptions`、`UpwindConfig`、`DeployConfig` など、エクスポートするものすべてが対象です。どちらのエントリーも `exports` の `types` 条件から見つかるため、`moduleResolution` が `bundler`、`node16`、`nodenext` なら宣言を参照でき、`node10` では参照できません。
 
@@ -105,7 +105,7 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 | オプション                    | 型                                                                                                            | デフォルト                                     | 説明                                                                                                                                                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `target`                      | `'cloudflare' \| 'node'`                                                                                      | `UPWIND_BUILD_TARGET`、なければ `'cloudflare'` | ビルド対象のランタイム。`'node'` では Function の代わりに [Node.js サーバー](#the-nodejs-target)を書き出す                                                                                                         |
-| `plugins`                     | `readonly UpwindPlugin[]`                                                                                     | `[]`                                           | :badge[次のリリース]{tone="next"} Next.js が設定を読み込むたびに、指定した順に実行するプラグイン。                                                                                                                 |
+| `plugins`                     | `readonly UpwindPlugin[]`                                                                                     | Phinbel（Cloudflare 向けの本番ビルド）         | :badge[次のリリース]{tone="next"} Next.js が設定を読み込むたびに、指定した順に実行するプラグイン。Phinbel が未登録なら、Upwind が最後に追加します。                                                                |
 | `durableObjects`              | `DurableObjectDeclaration[]`                                                                                  | `UPWIND_DURABLE_OBJECTS`                       | ホストが登録した Durable Object クラス。クラスごとに独立した Function にビルド。[詳細](#durable-objects)                                                                                                           |
 | `cloudflareWorkflows`         | `CloudflareWorkflowDeclaration[]`                                                                             | `UPWIND_CLOUDFLARE_WORKFLOWS`                  | ホストが登録した Cloudflare Workflow クラス。[詳細](#cloudflare-workflows)                                                                                                                                         |
 | `cacheHostModule`             | `string`（絶対パス）                                                                                          | なし                                           | `arkor:cache-host` の解決先モジュール。アプリ用 Function のランタイムに組み込まれ、キャッシュの読み書きはこれを経由する                                                                                            |
@@ -147,6 +147,14 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 | `@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`                                               | 相対パスを指定                                              |
 
 ### plugins :badge[次のリリース]{tone="next"}
+
+Cloudflare 向けの本番ビルドでは、[Phinbel](https://github.com/arkorlab/phinbel#built-in-rules) が対応する依存パッケージから Workers で動作する実装を選びます。Upwind は登録されたプラグインの後に Phinbel を実行し、その結果に独自の設定を適用します。開発時の動作、ブラウザー向けのバンドル、Node.js ターゲットには影響しません。
+
+既定では、`ssh2` の圧縮に Workers のネイティブ実装を使います。`transpilePackages` に `ssh2` を指定すると、Phinbel がこのパッケージも処理します。
+
+ホストが `NEXT_ADAPTER_PATH` を指定する場合は、[Turbopack のルート](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory)内にインストールした `@stayingupwind/adapter` を使ってください。ルート外のアダプターに同梱された代替モジュールを Turbopack は解決できません。
+
+`phinbel` という名前のプラグインを登録済みなら、登録した順序と設定で実行され、既定のプラグインは追加されません。組み込みルールを無効にするには、アプリ直下の `phinbel.config.json` に `{ "registry": false }` と書きます。
 
 アダプターモジュールで `createAdapter` にプラグインを渡します。以下の例では、本番ビルドで `X-Powered-By` ヘッダーを無効にします。
 

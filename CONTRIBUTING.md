@@ -149,6 +149,9 @@ builds whole applications and serves them, fixtures and the site among them, and
 sources, since an application's own bundler reads them and neither can therefore name `src` in
 `exports`. A sibling that imports one of them resolves it to declarations that do not exist until
 `build` has run, so everything type-aware comes after it — and `pnpm -r` builds in dependency order.
+The adapter build also compiles Phinbel's loaders from a pinned source archive. Run
+`pnpm --filter @stayingupwind/adapter build` before testing the adapter from source if you skipped
+the workspace build.
 Only packages that write artifacts have a `build` script. Keep `tsc --noEmit` checks in `typecheck`
 so that each runs once. With the declarations in place, these checks are independent. The root
 `typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.

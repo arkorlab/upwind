@@ -365,9 +365,12 @@ const EXTERNALIZED = [
  * one: Next.js refuses a package listed both ways, and a transpiled package is bundled into the
  * chunks whatever is said here.
  */
-export function externalizeDatabaseDrivers(config: ExternalPackagesConfig): void {
+export function externalizeDatabaseDrivers(
+  config: ExternalPackagesConfig,
+  packages: readonly string[] = EXTERNALIZED,
+): void {
   const own = config.serverExternalPackages ?? [];
-  const drivers = EXTERNALIZED.filter(
+  const drivers = packages.filter(
     (name) => !own.includes(name) && config.transpilePackages?.includes(name) !== true,
   );
   if (drivers.length > 0) config.serverExternalPackages = [...own, ...drivers];

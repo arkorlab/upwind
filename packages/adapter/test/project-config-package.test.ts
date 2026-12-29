@@ -22,6 +22,7 @@ async function installedPackage(): Promise<string> {
   const manifest = JSON.parse(await readFile(path.join(PACKAGE, 'package.json'), 'utf8')) as {
     name: string;
     type: string;
+    imports: unknown;
     publishConfig: { exports: unknown };
   };
   await writeFile(
@@ -29,6 +30,7 @@ async function installedPackage(): Promise<string> {
     JSON.stringify({
       name: manifest.name,
       type: manifest.type,
+      imports: manifest.imports,
       exports: manifest.publishConfig.exports,
     }),
   );
@@ -118,6 +120,46 @@ describe('the published main entry', () => {
     await Promise.all(
       directories.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
     );
+  });
+
+  it('loads Phinbel and executes a Turbopack replacement from the installed adapter', async () => {
+    const root = await installedPackage();
+    const pkg = path.join(root, 'node_modules/@node-rs/crc32');
+    await mkdir(pkg, { recursive: true });
+    await writeFile(
+      path.join(pkg, 'package.json'),
+      JSON.stringify({
+        name: '@node-rs/crc32',
+        version: '1.10.8',
+        type: 'commonjs',
+        main: 'index.js',
+      }),
+    );
+    await writeFile(path.join(pkg, 'index.js'), 'throw new Error("loaded the native entry")');
+    await writeFile(
+      path.join(root, 'smoke.mjs'),
+      `import { readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import adapter from '@stayingupwind/adapter';
+const require = createRequire(import.meta.url);
+const config = { experimental: {} };
+await adapter.modifyConfig(config, {
+  phase: 'phase-production-build', nextVersion: '16.5.3', projectDir: process.cwd(),
+});
+const [{ loader, options }] = config.turbopack.rules['**/node_modules/@node-rs/crc32/index.js'].loaders;
+const resourcePath = require.resolve('@node-rs/crc32');
+const source = await readFile(resourcePath, 'utf8');
+const replacement = await require(loader).call({ resourcePath, getOptions: () => options }, source);
+await writeFile(resourcePath, replacement);
+console.log(require('@node-rs/crc32').crc32('123456789'));`,
+    );
+
+    const { stdout } = await execFile(process.execPath, ['smoke.mjs'], {
+      cwd: root,
+      env: { ...process.env, TURBOPACK: '1' },
+    });
+
+    expect(stdout.trim()).toBe('3421780262');
   });
 
   it.each([

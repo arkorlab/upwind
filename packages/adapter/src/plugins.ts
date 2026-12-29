@@ -1,5 +1,6 @@
 import type { NextAdapter } from 'next';
 
+import { externalizeDatabaseDrivers } from './database-pools.ts';
 import type { RuntimeTarget } from './native/target.ts';
 
 // Next.js has already normalized the config here. For example, htmlLimitedBots is a string
@@ -27,13 +28,27 @@ export interface UpwindPlugin {
   modifyConfig?: (config: NextConfig, context: UpwindPluginContext) => void | Promise<void>;
 }
 
+// Only a Workers build needs the compilers and the project's Phinbel config. Keep the import
+// inside the hook so a failed load carries the same plugin name and cause as a failed edit.
+const defaultPhinbel: UpwindPlugin = {
+  name: 'phinbel',
+  async modifyConfig(config, context) {
+    if (context.target !== 'cloudflare' || context.phase !== 'phase-production-build') return;
+    // Upwind already handles ssh2 with workerd's native compression. Bundling it through
+    // Next instead would ship a second, JavaScript implementation in the Function.
+    externalizeDatabaseDrivers(config, ['ssh2']);
+    const { phinbel }: { phinbel: () => UpwindPlugin } = await import('#phinbel/upwind');
+    const plugin = phinbel();
+    await plugin.modifyConfig?.(config, context);
+  },
+};
+
 /** Adapter modules are often plain JavaScript. Check all registrations before any hook runs. */
-export function checkedPlugins(value: unknown): readonly UpwindPlugin[] {
-  if (value === undefined) return [];
+export function checkedPlugins(value: unknown = []): readonly UpwindPlugin[] {
   if (!Array.isArray(value)) {
     throw new TypeError('@stayingupwind/adapter: plugins must be an array');
   }
-  return Array.from(value, (plugin: unknown, index): UpwindPlugin => {
+  const plugins = Array.from(value, (plugin: unknown, index): UpwindPlugin => {
     if (
       typeof plugin !== 'object' ||
       plugin === null ||
@@ -54,6 +69,10 @@ export function checkedPlugins(value: unknown): readonly UpwindPlugin[] {
     }
     return plugin as UpwindPlugin;
   });
+  // Let project plugins declare externals first. An explicit registration keeps its own
+  // options and position, including a configuration that disables every built-in rule.
+  if (plugins.every(({ name }) => name !== defaultPhinbel.name)) plugins.push(defaultPhinbel);
+  return plugins;
 }
 
 /** A plugin can reject with any value, including one whose string conversion throws. */

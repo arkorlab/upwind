@@ -27,6 +27,9 @@
     "NOTICE"
   ],
   "type": "module",
+  "imports": {
+    "#phinbel/upwind": "./dist/phinbel/dist/upwind.js"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./project-config": "./src/project-config.ts"
@@ -49,19 +52,38 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.21",
+    "@babel/traverse": "^7.29.20",
     "@jridgewell/sourcemap-codec": "catalog:",
     "@jridgewell/trace-mapping": "catalog:",
+    "@noble/ciphers": "2.5.0",
     "@stayingupwind/core": "workspace:*",
     "@stayingupwind/runtime": "workspace:*",
+    "base64-js": "1.5.1",
+    "brotli-lib": "0.2.0",
+    "crc-32": "1.2.2",
+    "crc-universal": "1.0.5",
+    "enhanced-resolve": "^5.27.3",
+    "es-module-lexer": "^3.0.6",
+    "esbuild": "^0.28.2",
     "jsonc-parser": "catalog:",
+    "nanoid": "3.3.20",
     "oxc-parser": "catalog:",
+    "pako": "3.0.3",
+    "phinbel-buffer": "npm:buffer@6.0.3",
     "rolldown": "catalog:",
-    "smol-toml": "catalog:"
+    "smol-toml": "catalog:",
+    "unconfig": "^7.5.0",
+    "unplugin": "^3.8.0",
+    "uuid": "14.0.3",
+    "zstdify": "1.4.0"
   },
   "devDependencies": {
+    "@agntn/compressions": "0.2.1",
     "@neondatabase/serverless": "catalog:",
     "@oxc-project/types": "catalog:",
     "@shikijs/engine-oniguruma": "catalog:",
+    "@types/babel__traverse": "^7.28.0",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
     "bluebird": "catalog:",
@@ -88,8 +110,10 @@
     "p-queue-6": "npm:p-queue@6.6.2",
     "p-queue-9": "npm:p-queue@9.3.0",
     "pg": "catalog:",
+    "phinbel": "https://codeload.github.com/arkorlab/phinbel/tar.gz/07f73acc0e3b60ff25c1c64a6203c0b74164a74df53f9f4c0daaec106c83af3f",
     "postgres": "catalog:",
     "postgres-4": "npm:postgres@4.3.0",
+    "readable-stream": "4.8.0",
     "redis": "catalog:",
     "redis-4": "npm:redis@4.7.1",
     "redis-5": "npm:redis@5.12.5",
@@ -103,6 +127,7 @@
     "undici-6": "npm:undici@6.29.2",
     "undici-7": "npm:undici@7.30.5",
     "vitest": "catalog:",
+    "webpack": "5.114.4",
     "ws": "catalog:",
     "ws-7": "npm:ws@7.5.16"
   },

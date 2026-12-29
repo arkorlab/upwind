@@ -480,7 +480,7 @@ function reportWhatTravels(
 export interface AdapterOptions {
   /** The runtime built into this deployment; Cloudflare remains the default. */
   readonly target?: RuntimeTarget | undefined;
-  /** Run in order before Upwind applies its own settings and checks. */
+  /** Run in order before Upwind's settings. Phinbel runs last unless registered explicitly. */
   readonly plugins?: readonly UpwindPlugin[] | undefined;
   /** Host registrations whose class code is built separately from every Next.js Function. */
   readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
@@ -756,9 +756,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       const projectDir = projectDirOf(context);
       // A plugin's rewrites must still leave /__upwind to the dev server, and its build
       // settings must go through the same checks as the project's.
-      if (plugins.length > 0) {
-        await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
-      }
+      await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
       await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
         // A custom adapter can choose Node.js without setting UPWIND_BUILD_TARGET.
