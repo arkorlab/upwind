@@ -42,7 +42,7 @@ Nothing else is carried over. Every build checks the types, prerenders the pages
 
 A file that loads a native addon is compiled by every build, because what it becomes depends on the binaries beside it.
 
-The packages that your server files use are bundled together, with the parts of Next.js that run them. A build bundles them again when they would come out otherwise :badge[Next release]{tone="next"}: a package was installed, updated, patched or removed, or a server file asks for another one than before. Every build does so where one of the packages loads a native addon, or a module by a name it puts together as it runs, and where the Function carries source maps. The ES module packages that Next.js leaves out of your server code, as `serverExternalPackages` has it do, are bundled by every build too.
+The packages that your server files use are bundled together, with the parts of Next.js that run them. A build bundles them again when they would come out otherwise :badge[Next release]{tone="next"}: a package was installed, updated, patched or removed, or a server file asks for another one than before. Every build does so where one of the packages loads a native addon, or a module by a name it puts together as it runs, and where the Function carries source maps.
 
 The runtimes are the same in every build, and are compiled again when you update Next.js or Upwind.
 
