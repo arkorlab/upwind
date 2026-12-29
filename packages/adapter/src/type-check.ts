@@ -404,11 +404,13 @@ export function beginTypeCheck(
     process.once('exit', () => {
       try {
         if (writtenMs(record) === recordedMs) return;
+        // Of the record before, or by a second build that was refused for this one.
+        remove(note);
         const now = whereImportsLead(projectDir, distDir, tsconfigPath);
         const made = now.noteFor(record);
         if (made !== undefined && isAsItWas(before, now, beganMs)) writeFileSync(note, made);
       } catch {
-        // The record is left with a note that is not of it, and the next build checks everything.
+        // The record is left without a note, and the next build checks everything.
       }
     });
   } catch {

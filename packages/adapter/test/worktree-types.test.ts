@@ -635,6 +635,22 @@ describe('the type check of a build', () => {
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
     });
 
+    it('finds the type error where this one wrote its record as a second was refused', async () => {
+      await put(main, ALIAS.before);
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      const record = await recordOf(main);
+      await put(main, ALIAS.after);
+      begin(main);
+      await put(main, { [RECORD]: record });
+      end();
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
     it('starts from the record of a build that found another type error', async () => {
       await put(main, { ...UNLINKED.before, 'price.ts': "export const price: string = '1';\n" });
 
