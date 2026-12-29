@@ -37,7 +37,6 @@ description: npm パッケージは、インストールしたまま Upwind で�
 | AI                      | `ai`、`openai`、`@anthropic-ai/sdk`、`@langchain/openai`、`gpt-tokenizer`、`js-tiktoken`                                                                                                                                                                                                                     | `tiktoken`                                         |
 | 外部サービス            | `stripe`、`@aws-sdk/client-s3`、`@supabase/supabase-js`、`firebase-admin/auth`、`octokit`、`@slack/web-api`、`@notionhq/client`、`algoliasearch`、`inngest`、`twilio`、`google-auth-library`、`@google-cloud/storage`、`@elastic/elasticsearch`、`@vercel/blob`、`@qdrant/js-client-rest`、`@discordjs/rest` | `grammy`、`telegraf`、`pusher`                     |
 | HTTP                    | `got`、`ky`、`form-data`、`axios`、`node-fetch`、`superagent`、`undici`、`eventsource`、`ws`（クライアントとして）                                                                                                                                                                                           |                                                    |
-| SSH と SFTP             |                                                                                                                                                                                                                                                                                                              | `ssh2`、`ssh2-sftp-client`、`node-ssh`             |
 | サインインとパスワード  | `better-auth`、`jose`、`jsonwebtoken`、`iron-session`、`bcryptjs`、`otplib`、`@simplewebauthn/server`、`crypto-js`、`hash-wasm`                                                                                                                                                                              |                                                    |
 | HTML                    | `cheerio`、`linkedom`、`sanitize-html`、`turndown`、`@mozilla/readability`                                                                                                                                                                                                                                   | `jsdom`、`isomorphic-dompurify`                    |
 | Markdown とコード       | `marked`、`markdown-it`、`unified`（`remark-parse`、`remark-gfm`、`remark-rehype`、`rehype-stringify`）、`gray-matter`、`highlight.js`、`prismjs`、`katex`、`shiki`                                                                                                                                          | `prettier`、`@babel/core`                          |
@@ -52,7 +51,7 @@ description: npm パッケージは、インストールしたまま Upwind で�
 | ログ                    | `pino`、`pino-pretty`、`winston`、`consola`                                                                                                                                                                                                                                                                  |                                                    |
 | ブロックチェーン        | `ethers`、`viem`、`@solana/web3.js`                                                                                                                                                                                                                                                                          |                                                    |
 
-データベースのドライバーと ORM は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases) のページにまとめています。`ssh2` を使うときの注意点は、[SSH 接続](/docs/develop/runtimes#ssh-connections-with-ssh2)をご覧ください。
+データベースのドライバーと ORM は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases) のページにまとめています。
 
 ### `next.config` に名前を書くパッケージ
 
@@ -68,7 +67,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-:badge[次のリリース]{tone="next"} この設定があれば、Workers でも動きます。`ssh2` は、Workers 向けのビルドが自動で追加します。`next dev` と Node.js 向けのビルドで使う場合は、`ssh2` も書いてください。
+:badge[次のリリース]{tone="next"} この設定があれば、Workers でも動きます。
 
 ## パッケージが読むファイル :badge[次のリリース]{tone="next"}
 
