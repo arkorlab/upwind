@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -255,7 +256,8 @@ describe('arguments a command with --json could not use', () => {
 describe('a JSON result too long for a pipe', () => {
   it('is written whole before a run that ends with process.exit ends', () => {
     // As `preview --check` and `inspect` end: the result, then `process.exit` at once.
-    const output = path.join(import.meta.dirname, '../src/output.ts');
+    // An address: Node.js takes `C:` ahead of a path for the name of a protocol.
+    const output = pathToFileURL(path.join(import.meta.dirname, '../src/output.ts')).href;
     const script = [
       `const { finishJson, setJson, startJsonOutput } = await import(${JSON.stringify(output)});`,
       "startJsonOutput('preview');",

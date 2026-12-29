@@ -11,7 +11,7 @@ import { BuildWatch } from '../../src/build/watch.ts';
 
 const MIB = 1_048_576;
 const FROM = 1_800_000_000_000;
-const TURBOPACK = 'cache/turbopack/v16.5.3-975316f4';
+const TURBOPACK = path.join('cache', 'turbopack', 'v16.5.3-975316f4');
 
 /** A line of Next.js's trace: spans in microseconds, begun so many milliseconds into the build. */
 function traced(...spans: readonly (readonly [name: string, atMs: number, ms: number])[]): string {
@@ -104,7 +104,7 @@ describe('the report of a build', () => {
     build({ notes: { distDir: distDir(), caches } }).reused?.nextCache;
 
   it('knows the cache Turbopack read from the others that are there', () => {
-    const older = 'cache/turbopack/v16.5.2-11111111';
+    const older = path.join('cache', 'turbopack', 'v16.5.2-11111111');
     // Next.js keeps the cache of its version before for some days, and webpack's is not Turbopack's.
     write(`${older}/00000001.sst`, 'compiled before', FROM - 60_000);
     write('cache/webpack/server-production/0.pack', 'compiled before', FROM - 60_000);
