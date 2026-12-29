@@ -6,8 +6,8 @@ name: Deploy tests on Cloudflare
 # Cloudflare account"). `deploy-tests.yaml` runs the same suite without one: on a runner, or on a host.
 #
 # An inventory and not a gate: a suite that fails is a result. The run fails where the run itself did
-# not work — a suite that left no result, an operation the token or the relay refused, something
-# still on the account at the end (`tools/deploy-tests/src/account/summary.ts`).
+# not work — a missing result, an API wait that prevented measurement, an operation the token or
+# the relay refused, or something left on the account (`tools/deploy-tests/src/account/summary.ts`).
 #
 # **What the token can do, and who holds it.** Deploying a Worker takes a token that can write every
 # Worker of the account, and each application is somebody else's code, installed and built here. So no
@@ -57,7 +57,7 @@ on:
         default: ''
         type: string
       parallel:
-        description: 'Jobs at once, 1 to 8: they share what a run may ask of the API'
+        description: 'Maximum jobs at once, 1 to 8. Runs including upwind allow up to 7, or 2 with a Function limit.'
         default: '4'
         type: string
       functionLimit:
@@ -313,6 +313,15 @@ jobs:
           path: ${{ runner.temp }}/deploy-results
           if-no-files-found: error
           retention-days: 30
+      # Save the evidence first. Re-running failed jobs must repeat the affected
+      # shards as well as the report, without repeating every successful shard.
+      - name: Flag cases blocked by the API
+        if: steps.results.outputs.blocked != ''
+        env:
+          BLOCKED: ${{ steps.results.outputs.blocked }}
+        run: |
+          echo "::error::$BLOCKED cases could not be measured. Re-run failed jobs."
+          exit 1
 
   # What this run left where a shard was cut off before its relay could delete it, or `preflight`; it
   # fails where something of the run's is still there at the end.

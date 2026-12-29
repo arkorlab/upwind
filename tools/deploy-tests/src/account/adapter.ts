@@ -7,6 +7,31 @@ export type AdapterName = (typeof ADAPTERS)[number];
 
 export const ADAPTER_ENV = 'ADAPTER_TEST_ADAPTER';
 
+/** A deployment and its deletion. Each extra Worker needs an upload, subdomain
+ * checks and deletion. The two 32-Function apps in run 52438031565 took 356 requests. */
+const UPWIND_BASE = 70;
+const PER_EXTRA_FUNCTION = 4;
+// The plan runs without installed packages. Match MAX_APP_FUNCTIONS in core and
+// the other Workers in functionScripts in the CLI.
+const MAX_APP_FUNCTIONS = 32;
+const AUXILIARY = ['middleware', 'goProxy', 'workflow'] as const;
+export const OTHER_ADAPTER_REQUESTS = 30;
+
+export function upwindRequests(
+  functions: Partial<Record<(typeof AUXILIARY)[number], unknown>> & {
+    readonly split?: Readonly<Record<string, unknown>> | undefined;
+  },
+): number {
+  const extra = Object.keys(functions.split ?? {}).length;
+  const auxiliary = AUXILIARY.filter((role) => functions[role] !== undefined).length;
+  return UPWIND_BASE + PER_EXTRA_FUNCTION * (extra + auxiliary);
+}
+
+export function largestUpwindRequests(forcedSplit: boolean): number {
+  const extra = forcedSplit ? MAX_APP_FUNCTIONS - 1 : 0;
+  return UPWIND_BASE + PER_EXTRA_FUNCTION * (extra + AUXILIARY.length);
+}
+
 export function adapterName(env: NodeJS.ProcessEnv = process.env): AdapterName {
   const value = env[ADAPTER_ENV];
   const name = ADAPTERS.find((known) => known === value);
@@ -55,10 +80,9 @@ export interface BuildOptions {
 }
 
 export interface Adapter {
-  /** About how many requests a deployment and its deletion make of Cloudflare's API. */
-  readonly cost: number;
   /** Install and build the application; nothing for upwind, whose build the hook has done. */
   readonly build?: (appDir: string, options: BuildOptions) => Promise<Built>;
+  /** Ask the relay for room once the build is known, before the first API call. */
   readonly deploy: (deployment: Deployment) => Promise<Deployed>;
 }
 

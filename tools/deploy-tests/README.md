@@ -473,18 +473,33 @@ Every application gets a Worker, a route and storage of its own, called
 things delete, and only what has exactly that form: the relay, what its own shard made; `cleanup`, what
 the run made; `sweep`, before a run, what is over a day old. Nothing else on the account is ever deleted.
 
-Cloudflare refuses an account's every request for five minutes past
+Cloudflare blocks a user's API requests for five minutes after
 [1,200 in five minutes](https://developers.cloudflare.com/fundamentals/api/reference/limits/). A run
 keeps to 600, cut evenly between the jobs that run at once, and waits as long as a `429` tells it to
 (`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 21 with
-OpenNext and 16 with vinext, against an account held in memory; two more Functions took upwind eight
-more.
+OpenNext and 16 with vinext, against an account held in memory. Each additional Function took
+upwind four more requests.
+
+Deployments wait their turn in the order they first asked. A hook that stops polling loses its
+place after 30 seconds. A reservation expires after five idle minutes. Time spent waiting for a
+request slot or for `Retry-After` does not count as idle. Every actual request still counts for
+five minutes. The relay reserves 70 requests for upwind plus four per additional Function, including
+middleware, Go proxy and workflow Functions, and 30 for either other adapter. Runs including upwind
+allow up to seven jobs at once. With `functionLimit` set, they allow two so each job has room for
+32 app Functions and the auxiliary Workers.
 
 ### How to read its results
 
-It is an inventory and not a gate. A suite that fails, or an application an adapter does not build, is a
-result, and the run stays green. It is red where the run did not work: a suite that left no result, an
-operation that was refused, or something still on the account.
+A suite that fails, or an application an adapter does not build, is a result, and the run stays green.
+The run fails if a suite left no result, the relay or token refused an operation, something remained
+on the account or a case could not be measured because of an API wait.
+
+**Cases unmeasured (API)** counts cases whose deploy hook ran out of time waiting for the request
+budget (`api-budget`) or whose upwind deployment failed with an API timeout (`api-timeout`). Jest
+marks these cases as failed. The report keeps them separate from passes and failures, even when
+other cases in the same suite ran. Worker validation errors and ordinary assertion failures still
+count. The report names each affected suite and shard. Use **Re-run failed jobs** to repeat those
+shards after their results have been saved. The report uses the latest artifact of each shard.
 
 The summary has each adapter's counts, the versions and settings they were made with, and the suites that
 came out differently between adapters. The manifest and the way of counting are the same for all three;

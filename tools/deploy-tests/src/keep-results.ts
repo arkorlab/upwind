@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { populationOf } from './population.ts';
-import { keptSuite, listedSuites } from './results.ts';
+import { blockedByApi, keptSuite, listedSuites } from './results.ts';
 
 /**
  * Keeps a shard's results for a compatibility record in `--output` (`results.ts`): who measured
@@ -78,13 +78,15 @@ writeFileSync(path.join(output, 'metadata.json'), `${JSON.stringify(metadata, un
 const listing = path.join(output, 'expected-tests.txt');
 const suites = existsSync(listing) ? listedSuites(readFileSync(listing, 'utf8')) : [];
 let kept = 0;
+let blocked = 0;
 for (const suite of suites) {
   const file = path.join(nextDir, `${suite}.results.json`);
   if (!existsSync(file)) {
     continue;
   }
   try {
-    const result = keptSuite(suite, JSON.parse(readFileSync(file, 'utf8')));
+    const result = keptSuite(suite, JSON.parse(readFileSync(file, 'utf8')), metadata.target);
+    blocked += result.cases.filter(blockedByApi).length;
     const target = path.join(output, 'results', `${suite}.json`);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, `${JSON.stringify(result)}\n`);
@@ -95,3 +97,7 @@ for (const suite of suites) {
   }
 }
 console.log(`keep-results: ${String(kept)} of ${String(suites.length)} suite(s) left a result`);
+const outputs = process.env['GITHUB_OUTPUT'];
+if (outputs !== undefined && outputs !== '' && blocked > 0 && metadata.target === 'account') {
+  appendFileSync(outputs, `blocked=${String(blocked)}\n`);
+}

@@ -85,6 +85,58 @@ describe('the budget', () => {
     expect(budget.admit('c', 60)).toBe(true);
   });
 
+  it('excludes overlapping Retry-After pauses from the idle time of a reservation', async () => {
+    const { budget, clock } = budgetOf(100);
+
+    expect(budget.admit('a', 70)).toBe(true);
+
+    await budget.take('a');
+    budget.pause(WINDOW_MS);
+    clock.now += 1000;
+    budget.pause(WINDOW_MS);
+    clock.now += WINDOW_MS;
+
+    expect(budget.used).toBe(0);
+    expect(budget.admit('b', 70)).toBe(false);
+
+    clock.now += WINDOW_MS;
+
+    expect(budget.admit('b', 70)).toBe(true);
+  });
+
+  it('keeps a reservation while its request queues behind a full window', async () => {
+    let now = 0;
+    const waiting = Promise.withResolvers<undefined>();
+    const resume = Promise.withResolvers<undefined>();
+    const budget = new Budget({
+      limit: 3,
+      now: () => now,
+      wait: () => {
+        waiting.resolve(undefined);
+        return resume.promise;
+      },
+    });
+
+    expect(budget.admit('a', 3)).toBe(true);
+
+    await take(budget, 3);
+    const first = budget.take();
+    const second = budget.take('a');
+    await waiting.promise;
+    now = WINDOW_MS;
+
+    expect(budget.admit('b', 1)).toBe(false);
+
+    resume.resolve(undefined);
+    await Promise.all([first, second]);
+
+    expect(budget.admit('b', 1)).toBe(false);
+
+    budget.settle('a');
+
+    expect(budget.admit('b', 1)).toBe(true);
+  });
+
   it('lets one in that needs more than the whole, where the whole is free', async () => {
     const { budget } = budgetOf(10);
 
@@ -94,6 +146,54 @@ describe('the budget', () => {
     await take(budget, 1);
 
     expect(budget.admit('b', 70)).toBe(false);
+  });
+
+  it('gives the next opening to the oldest waiting deployment even if another polls first', async () => {
+    const { budget, clock } = budgetOf(150);
+    await take(budget, 90);
+    clock.now = WINDOW_MS - 2000;
+
+    expect(budget.admit('first', 70)).toBe(false);
+    expect(budget.admit('second', 30)).toBe(false);
+
+    clock.now = WINDOW_MS;
+
+    expect(budget.admit('second', 30)).toBe(false);
+    expect(budget.admit('first', 70)).toBe(true);
+    expect(budget.admit('second', 30)).toBe(true);
+  });
+
+  it('removes a cancelled or abandoned waiter without forgiving real requests', async () => {
+    const { budget, clock } = budgetOf(100);
+    await take(budget, 40);
+
+    expect(budget.admit('cancelled', 70)).toBe(false);
+
+    budget.settle('cancelled');
+
+    expect(budget.admit('small', 30)).toBe(true);
+    expect(budget.admit('abandoned', 70)).toBe(false);
+
+    clock.now += 31_000;
+
+    expect(budget.admit('next', 30)).toBe(true);
+    expect(budget.used).toBe(40);
+  });
+
+  it('reclaims a killed deployment after an idle window, counting its last real request', async () => {
+    const { budget, clock } = budgetOf(100);
+
+    expect(budget.admit('a', 70)).toBe(true);
+
+    clock.now = WINDOW_MS - 1000;
+    await budget.take('a');
+    clock.now = WINDOW_MS;
+
+    expect(budget.admit('b', 70)).toBe(false);
+
+    clock.now += WINDOW_MS;
+
+    expect(budget.admit('b', 70)).toBe(true);
   });
 
   it.each([0, -1, 1.5, NaN])('refuses a limit of %s', (limit) => {
