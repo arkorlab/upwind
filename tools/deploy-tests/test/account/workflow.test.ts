@@ -159,13 +159,19 @@ describe('the workflow that takes `upwind deploy` through its steps on that acco
   });
 
   it('builds nothing in the job that holds it, and runs no install script there', () => {
+    // Every step before the one that is given it, whichever of its keys comes first: one that is
+    // written in a way this does not read is there as nothing, and not left out.
     const others = check
       .steps('deploy')
-      .flatMap((step) => /^ {6}- run: (.*)$/mu.exec(step)?.[1] ?? [])
+      .map((step) => /^ {6}[ -] (?:run|uses): ([^\n@]*)/mu.exec(step)?.[1])
       .slice(0, -1);
 
     expect(others).toStrictEqual([
+      'actions/checkout',
+      'pnpm/action-setup',
+      'actions/setup-node',
       'pnpm install --frozen-lockfile --ignore-scripts',
+      'actions/download-artifact',
       // With npm's own `--ignore-scripts` (`installAll` in `check-deploy.ts`).
       'pnpm check:deploy-cloudflare install --dir "$RUNNER_TEMP/deploy-cloudflare"',
     ]);

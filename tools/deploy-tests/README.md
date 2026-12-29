@@ -487,7 +487,8 @@ keeps to 600, cut evenly between the jobs that run at once, and waits as long as
 (`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 21 with
 OpenNext and 16 with vinext, against an account held in memory. Each additional Function took
 upwind four more requests. A whole run of `deploy-cloudflare.yaml` took 632 there. It keeps to no
-number, and waits when it is told to.
+number. It waits as long as a `429` tells it to where a request can be made again, and is red where
+one cannot, as the upload of a version.
 
 Deployments wait their turn in the order they first asked. A hook that stops polling loses its
 place after 30 seconds. A reservation expires after five idle minutes. Time spent waiting for a
