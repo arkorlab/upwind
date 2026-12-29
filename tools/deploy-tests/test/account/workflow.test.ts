@@ -4,47 +4,76 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * What keeps the token of `deploy-tests-account.yaml` where it is, held in the workflow's own text:
- * each of these is one line somebody could add without anything else failing.
+ * What keeps the token of the test account where it is, held in the text of the two workflows that are
+ * given it: each of these is one line somebody could add without anything else failing.
  */
 
-const file = path.resolve(
-  import.meta.dirname,
-  '../../../../.github/workflows/deploy-tests-account.yaml',
-);
-/** Without its comments, which name what a step does not do. */
-const text = readFileSync(file, 'utf8').replaceAll(/^ *#.*\n/gmu, '');
-const jobs = new Map(
-  text
-    .slice(text.indexOf('\njobs:\n') + '\njobs:\n'.length)
-    .split(/^(?= {2}\w+:$)/mu)
-    .map((body) => [/^ {2}(\w+):$/mu.exec(body)?.[1] ?? '', body]),
-);
+/** A workflow of this repository's, as its tests read it. */
+class Workflow {
+  /** Without its comments, which name what a step does not do. */
+  readonly text: string;
+  readonly jobs: ReadonlyMap<string, string>;
+
+  constructor(name: string) {
+    const file = path.resolve(import.meta.dirname, '../../../../.github/workflows', name);
+    this.text = readFileSync(file, 'utf8').replaceAll(/^ *#.*\n/gmu, '');
+    this.jobs = new Map(
+      this.text
+        .slice(this.text.indexOf('\njobs:\n') + '\njobs:\n'.length)
+        .split(/^(?= {2}\w+:$)/mu)
+        .map((body) => [/^ {2}(\w+):$/mu.exec(body)?.[1] ?? '', body]),
+    );
+  }
+
+  /** What starts it, by the lines that say so. */
+  triggers(): string[] {
+    const { text } = this;
+    const triggers = text.slice(text.indexOf('\non:\n'), text.indexOf('\npermissions:'));
+    return triggers.match(/^ {2}\w+:.*$/gmu) ?? [];
+  }
+
+  job(name: string): string {
+    return this.jobs.get(name) ?? '';
+  }
+
+  steps(name: string): string[] {
+    return this.job(name)
+      .split(/^(?= {6}- )/mu)
+      .slice(1);
+  }
+
+  /** The jobs that read a secret. */
+  holdTheToken(): string[] {
+    return [...this.jobs].filter(([, body]) => body.includes('secrets.')).map(([name]) => name);
+  }
+
+  /** The steps of a job that are given one. */
+  givenTheToken(name: string): string[] {
+    return this.steps(name).filter((step) => step.includes('secrets.'));
+  }
+}
+
+const suites = new Workflow('deploy-tests-account.yaml');
+const { text } = suites;
 const HOLDS_THE_TOKEN = ['sweep', 'preflight', 'suite', 'cleanup'];
 
 function job(name: string): string {
-  return jobs.get(name) ?? '';
+  return suites.job(name);
 }
 
 function steps(name: string): string[] {
-  return job(name)
-    .split(/^(?= {6}- )/mu)
-    .slice(1);
+  return suites.steps(name);
 }
 
 describe('the workflow that deploys to an account', () => {
   it('is dispatched by hand, and by nothing else', () => {
-    const triggers = text.slice(text.indexOf('\non:\n'), text.indexOf('\npermissions:'));
-
-    expect(triggers.match(/^ {2}\w+:/gmu)).toStrictEqual(['  workflow_dispatch:']);
+    expect(suites.triggers()).toStrictEqual(['  workflow_dispatch:']);
     expect(text).toMatch(/^permissions: \{\}$/mu);
     expect(job('plan')).toMatch(/REF: \$\{\{ github\.ref \}\}/u);
   });
 
   it('reads the token only in jobs under the environment that is for `main`', () => {
-    const reading = [...jobs].filter(([, body]) => body.includes('secrets.')).map(([name]) => name);
-
-    expect(reading).toStrictEqual(HOLDS_THE_TOKEN);
+    expect(suites.holdTheToken()).toStrictEqual(HOLDS_THE_TOKEN);
 
     for (const name of HOLDS_THE_TOKEN) {
       expect(job(name)).toContain('name: cloudflare-suite\n');
@@ -53,7 +82,7 @@ describe('the workflow that deploys to an account', () => {
 
   it('gives it to one step of each, and to the relay alone beside the suite', () => {
     for (const name of HOLDS_THE_TOKEN) {
-      const given = steps(name).filter((step) => step.includes('secrets.'));
+      const given = suites.givenTheToken(name);
 
       expect(given).toHaveLength(1);
       expect(given[0]).toContain(
@@ -95,5 +124,39 @@ describe('the workflow that deploys to an account', () => {
 
     expect(scripts).toStrictEqual([]);
     expect(text.match(/\$\{\{ inputs\.\w+ \}\}/gu)).toHaveLength(7);
+  });
+});
+
+describe('the workflow that takes `upwind deploy` through its steps on that account', () => {
+  const check = new Workflow('deploy-cloudflare.yaml');
+
+  it('runs on `main`, and never on a pull request', () => {
+    expect(check.triggers()).toStrictEqual(['  push:', '  workflow_dispatch:']);
+    expect(check.text).toContain('  push:\n    branches: [main]\n');
+    expect(check.text).toMatch(/^permissions: \{\}$/mu);
+    expect(check.job('build')).toContain("if: github.ref == 'refs/heads/main'\n");
+  });
+
+  it('gives the token to the one step that deploys, under the environment that is for `main`', () => {
+    expect(check.holdTheToken()).toStrictEqual(['deploy']);
+    expect(check.job('deploy')).toContain('name: cloudflare-suite\n');
+
+    const given = check.givenTheToken('deploy');
+
+    expect(given).toHaveLength(1);
+    expect(given[0]).toContain('- run: pnpm check:deploy-cloudflare run --dir ');
+  });
+
+  it('builds nothing in the job that holds it, and runs no install script there', () => {
+    const others = check
+      .steps('deploy')
+      .flatMap((step) => /^ {6}- run: (.*)$/mu.exec(step)?.[1] ?? [])
+      .slice(0, -1);
+
+    expect(others).toStrictEqual([
+      'pnpm install --frozen-lockfile --ignore-scripts',
+      // With npm's own `--ignore-scripts` (`installAll` in `check-deploy.ts`).
+      'pnpm check:deploy-cloudflare install --dir "$RUNNER_TEMP/deploy-cloudflare"',
+    ]);
   });
 });
