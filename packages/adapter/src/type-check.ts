@@ -21,7 +21,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse as parseJsonc } from 'jsonc-parser';
 
 import { type BuildContext, orDefault } from './collect.ts';
-import { isUnder } from './fs.ts';
+import { isUnder, lastChangedMs } from './fs.ts';
 import { startsFromAnother, takeLatest } from './worktree-files.ts';
 
 /**
@@ -72,19 +72,17 @@ function writtenMs(file: string): number | undefined {
 }
 
 /**
- * When a file was written or put where it is, or something was put in or taken out of a directory;
- * nothing where there is none. Of a link that is when it was made as well: it may have led elsewhere
- * until then. Throws where no time tells: of a link to what is gone, or to what another link leads to.
+ * When what is at a path last changed (`lastChangedMs`); nothing where there is nothing. Of a link that
+ * is when it was made as well: it may have led elsewhere until then. Throws where no time tells: of a
+ * link to what is gone, or to what another link leads to.
  */
 function changedMs(file: string): number | undefined {
   const own = lstatSync(file, { throwIfNoEntry: false });
   if (own === undefined) return undefined;
-  const last = Math.max(own.ctimeMs, own.mtimeMs);
-  if (!own.isSymbolicLink()) return last;
+  if (!own.isSymbolicLink()) return lastChangedMs(own);
   const target = path.resolve(realpathSync.native(path.dirname(file)), readlinkSync(file));
   if (realpathSync.native(file) !== target) throw new Error(`${file} leads by another link`);
-  const found = statSync(target);
-  return Math.max(last, found.ctimeMs, found.mtimeMs);
+  return Math.max(lastChangedMs(own), lastChangedMs(statSync(target)));
 }
 
 /** Removes a file that may not be there, or be under something that is no directory. */
