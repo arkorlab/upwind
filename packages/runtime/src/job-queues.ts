@@ -58,8 +58,8 @@ function isInUse({ pending, size }: Instance): boolean {
 
 type Method = (...args: unknown[]) => unknown;
 
-/** Has what `queue` tells its listeners told to those the application gave `own` as well. */
-function tellAlso(own: Instance, queue: Instance): void {
+/** `queue`, which tells the listeners the application gave `own` what it tells its own. */
+function tellingAlso(own: Instance, queue: Instance): Instance {
   // An `EventTarget` since release 10, an event emitter before.
   const name = 'emit' in queue ? 'emit' : 'dispatchEvent';
   const tell = queue[name] as Method;
@@ -67,31 +67,38 @@ function tellAlso(own: Instance, queue: Instance): void {
     Reflect.apply(tell, queue, event);
     return Reflect.apply(own[name] as Method, own, event);
   };
+  return queue;
 }
 
 export function scopedPQueue(RealQueue: InstanceClass): InstanceClass {
   return class PQueue extends servedClass(RealQueue, P_QUEUE) {
+    /** Whether anybody has started it: one that is paused until it can be run is not paused again. */
+    #isStarted = false;
+
     constructor(...args: unknown[]) {
       super(...args);
       // Releases 7.4 to 9 keep it in a field.
       if (memberOf(RealQueue, 'timeout') === undefined) serveField(this, 'timeout');
-      const make = (): Instance => {
-        const queue = new RealQueue(...args);
-        tellAlso(this, queue);
-        return queue;
-      };
-      const first = make();
+      const first = tellingAlso(this, new RealQueue(...args));
       const setUp = asMade(() => {
         const { concurrency, isPaused, timeout } = first;
         return { isPaused, settings: { concurrency, timeout } };
       });
       const create = (): Instance => {
         const { isPaused, settings } = setUp();
-        const queue = Object.assign(make(), settings);
-        Reflect.apply(queue[isPaused === true ? 'pause' : 'start'] as Method, queue, []);
-        return queue;
+        const queue = Object.assign(new RealQueue(...args), settings);
+        const isWaiting = isPaused === true && !this.#isStarted;
+        Reflect.apply(queue[isWaiting ? 'pause' : 'start'] as Method, queue, []);
+        // Not before. As it is set up it says that it is idle, and a listener that asked it for its
+        // size then would have the request make another.
+        return tellingAlso(this, queue);
       };
       serve(this, perRequest<Instance>(first, create, isInUse));
+    }
+
+    start(): unknown {
+      this.#isStarted = true;
+      return Reflect.apply(super['start'] as Method, this, []);
     }
   };
 }

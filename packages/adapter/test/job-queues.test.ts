@@ -40,16 +40,25 @@ function running(queue) {
   return { queue, add: (job) => queue.add(job) };
 }
 
+/** A listener that asks the queue it is told of, which is the request's own. */
+function whatIsLeft(name, queue) {
+  return () => {
+    told[name + ':left'] = queue.size + queue.pending;
+  };
+}
+
 const MAKE = {
   'p-queue'(name) {
     const queue = new PQueue({ concurrency: 3 });
     queue.concurrency = 1;
     queue.addEventListener('active', count(name));
+    queue.addEventListener('idle', whatIsLeft(name, queue));
     return running(queue);
   },
   'p-queue-9'(name) {
     const queue = new PQueue9({ concurrency: 1, autoStart: false }).start();
     queue.on('active', count(name));
+    queue.on('idle', whatIsLeft(name, queue));
     return running(queue);
   },
   'p-queue-6'(name) {
@@ -204,6 +213,14 @@ const ROUTES = {
   keys({ queue }, _job, visit) {
     queue.key(visit);
     return queue.keys();
+  },
+  async 'asking-again'({ queue }, _job, visit) {
+    const limiter = queue.key(visit);
+    await scheduler.wait(100);
+    queue.key('another');
+    const isTheSame = queue.key(visit) === limiter;
+    await queue.deleteKey(visit);
+    return [isTheSame, queue.key(visit) === limiter];
   },
 };
 
@@ -370,12 +387,15 @@ describe.each(PIPELINES)(
       );
     });
 
-    it('wait, for each request, where the application has them paused', async () => {
-      const answers = await visits('/starting/paused');
+    it('wait where the application has them paused, until a request starts them', async () => {
+      await expect(application.get('/starting/paused')).resolves.toStrictEqual({
+        ...ANSWER,
+        body: { said: [JOBS, 'said', 'said', 'said'], most: 1 },
+      });
 
-      expect(answers).toStrictEqual(
-        answers.map(() => ({ ...ANSWER, body: { said: [JOBS, 'said', 'said', 'said'], most: 1 } })),
-      );
+      const answers = await visits('/asking/paused');
+
+      expect(answers).toStrictEqual(answers.map(() => ANSWER));
     });
 
     it('tell the listeners they have been given in place of others', async () => {
@@ -399,6 +419,12 @@ describe.each(PIPELINES)(
 
       await expect(application.get('/keys/keys/second')).resolves.toMatchObject({
         body: { said: ['second'] },
+      });
+    });
+
+    it('are the same for a request that asks a group again, until it deletes the key', async () => {
+      await expect(application.get('/asking-again/keys/again')).resolves.toMatchObject({
+        body: { said: [true, false] },
       });
     });
 

@@ -1,4 +1,4 @@
-import { asMade, lasting, perRequest } from './per-request.ts';
+import { asMade, eachRequest, lasting, perRequest } from './per-request.ts';
 import {
   type Instance,
   type InstanceClass,
@@ -141,6 +141,8 @@ function groupOf(RealGroup: InstanceClass, Limiter: InstanceClass): InstanceClas
   return class Group extends RealGroup {
     /** When each key was last asked for, the one it is longest ago for first. */
     readonly #asked = new Map<string, number>();
+    /** Each request's by their keys, forgotten or not: its next job may still have one to wait for. */
+    readonly #given = eachRequest(new Map<string, unknown>(), () => new Map<string, unknown>());
 
     constructor(...args: unknown[]) {
       super(...args);
@@ -148,15 +150,26 @@ function groupOf(RealGroup: InstanceClass, Limiter: InstanceClass): InstanceClas
     }
 
     key(name = ''): unknown {
+      const instances = this['instances'] as Instance;
+      const given = this.#given();
+      if (given.has(name)) instances[name] = given.get(name);
       const now = Date.now();
       this.#asked.delete(name);
       this.#asked.set(name, now);
       for (const [idle, asked] of this.#asked) {
         if (now - asked <= (this['timeout'] as number)) break;
         this.#asked.delete(idle);
-        Reflect.deleteProperty(this['instances'] as Instance, idle);
+        Reflect.deleteProperty(instances, idle);
       }
-      return Reflect.apply(super['key'] as Method, this, [name]);
+      const limiter: unknown = Reflect.apply(super['key'] as Method, this, [name]);
+      given.set(name, limiter);
+      return limiter;
+    }
+
+    async deleteKey(name = ''): Promise<unknown> {
+      const isDeleted: unknown = await Reflect.apply(super['deleteKey'] as Method, this, [name]);
+      this.#given().delete(name);
+      return isDeleted;
     }
   };
 }

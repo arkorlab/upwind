@@ -1314,9 +1314,11 @@ A limit is one request's, as the size of a pool is. Limiters that count in Redis
 visitor.
 
 The queue an application makes runs no job itself. Each request's is set up as the application has set
-that one up at module scope, and what the request changes of it afterwards is its own. What any of them
-tells its listeners, the application's are told. A `Group` forgets the keys that nobody has asked for in
-its `timeout` as it is asked for another: its own timer ends with the request it was made in.
+that one up at module scope, and waits where it is paused there, until a request has started it. What the
+request changes otherwise is its own. What any of them tells its listeners, the application's are told.
+
+A `Group` forgets the keys that nobody has asked for in its `timeout` as it is asked for another: its own
+timer ends with the request it was made in. A request that asks again is given what it was given before.
 
 `bottleneck/es5.js`, which is all of Bottleneck in one file, is bundled as the modules it is made of.
 
