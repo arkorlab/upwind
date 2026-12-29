@@ -102,6 +102,7 @@ export class NativeAuthority implements CacheHost {
       const authority = new NativeAuthority(options, database);
       await authority.#files.init();
       authority.leftOutIds = await authority.#seed();
+      authority.#limits = authority.#limitsNow();
       await authority.#pipeline.rearm(Date.now());
       const due = await authority.#storage.getAlarm();
       if (due !== null) authority.#schedule(due);
@@ -146,7 +147,9 @@ export class NativeAuthority implements CacheHost {
       },
     });
     this.#tables = initializeScope(this.#sql, Date.now(), NO_HISTORY);
-    this.#limits = nativeLimits(options.directory, this.#tables ? this.#sql : undefined);
+    // The seed finds a place for each page of the build's, whatever the disk has left: refused one,
+    // the server did not start.
+    this.#limits = { ...this.#limitsNow(), entriesPerScope: Infinity };
     this.#alarm = new Alarm(this.#storage);
     this.#repairs = new RepairRunner({
       storage: this.#storage,
@@ -264,9 +267,14 @@ export class NativeAuthority implements CacheHost {
     this.#timer.unref();
   }
 
+  #limitsNow(): ScopeLimits {
+    const { directory, seed } = this.#options;
+    return nativeLimits(directory, this.#tables ? this.#sql : undefined, seed?.entries.length);
+  }
+
   // Keep synchronous dependency setup failures behind #runTick's await boundary.
   async #tick(): Promise<void> {
-    this.#limits = nativeLimits(this.#options.directory, this.#tables ? this.#sql : undefined);
+    this.#limits = this.#limitsNow();
     await maintainNativeCache({
       ...this.#deps(),
       storage: this.#storage,

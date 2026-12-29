@@ -43,10 +43,12 @@ export async function maintainNativeCache(host: NativeMaintenance): Promise<void
   }
   await host.settle();
   // The share shrinks as others fill the disk, and no write of the cache's own says so.
-  const over = (readScope(host.sql)?.body_bytes ?? 0) - host.limits.bodyBytesPerScope;
-  if (over > 0) {
+  const scope = readScope(host.sql);
+  const bytes = (scope?.body_bytes ?? 0) - host.limits.bodyBytesPerScope;
+  const entries = (scope?.entry_count ?? 0) > host.limits.entriesPerScope;
+  if (entries || bytes > 0) {
     host.transaction(() => {
-      wantRoom(host.sql, { bytes: over });
+      wantRoom(host.sql, { bytes: Math.max(0, bytes), entries });
     });
   }
   const due = retentionDue(host.sql, now, false, host.limits.retentionIntervalMs);

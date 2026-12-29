@@ -167,7 +167,7 @@ A build with `--target=node` keeps its cache on disk, in one process. `cacheHost
 - `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
 - One process owns a deployment's cache; a second process that opens it is refused.
 - A new build is a new deployment, with a new scope.
-- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.10.0, the server has the limits of a deployment there: 50,000 entries, 2 GiB and 600 renders of each kind a minute.
+- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to about half of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.10.0, the server has the limits of a deployment there: 50,000 entries, 2 GiB and 600 renders of each kind a minute.
 
 See [Node.js](/docs/deploy/node).
 

@@ -9,7 +9,7 @@ import { buildGenerationIdFor, deriveEntry, policyFromBuild } from '@stayingupwi
 import type { SeedEntryInput } from '@stayingupwind/host/cache';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_CACHE_VARS } from '../../src/env.ts';
+import { DEFAULT_CACHE_VARS, OWN_ACCOUNT_CACHE_VARS } from '../../src/env.ts';
 import { NativeAuthority } from '../../src/native/authority.ts';
 import { nativeLimits } from '../../src/native/limits.ts';
 
@@ -20,7 +20,11 @@ const SECOND_MS = 1000;
 const SECONDS_MS = 3000;
 const MINUTE_MS = 60_000;
 /** The bytes of each page's document. */
-const PAGE_BYTES = 1000;
+const PAGE_BYTES = 100_000;
+/** What an entry is taken to need beside its bodies. */
+const ENTRY_BYTES = 4096;
+/** A document hardly longer than its path, as short values are. */
+const SHORT = 0;
 /** What the build made each of its pages of. */
 const BUILT = new TextEncoder().encode('<p>build</p>');
 
@@ -79,16 +83,17 @@ async function builtPage(pathname: string): Promise<SeedEntryInput> {
   };
 }
 
-/** Render and publish a page, as the first request for it does. */
-async function publish(host: NativeAuthority, pathname: string) {
+/** Render and publish a page of so many bytes, as the first request for it does. */
+async function publish(host: NativeAuthority, pathname: string, length = PAGE_BYTES) {
   const lease = await host.startAttempt({ entry: descriptorOf(pathname), reason: 'miss' });
   if (lease.kind !== 'leased') throw new Error(`${pathname} is rendered by another`);
   const { attemptId, fencingToken } = lease;
+  const document = new TextEncoder().encode(pathname.padEnd(length));
   const html = await host.uploadArtifact({
     attemptId,
     fencingToken,
     role: 'html',
-    bytes: new TextEncoder().encode(pathname.padEnd(PAGE_BYTES)),
+    bytes: document,
     contentType: 'text/html',
   });
   const commit = await host.commit(attemptId, {
@@ -111,7 +116,7 @@ async function publish(host: NativeAuthority, pathname: string) {
           headers: {},
           compute: 'static',
           response: 'complete',
-          htmlSize: PAGE_BYTES,
+          htmlSize: document.byteLength,
           artifacts: [{ ...html, role: 'html', contentType: 'text/html' }],
         },
       ],
@@ -257,35 +262,86 @@ describe('the limits of a cache that is one server’s own', () => {
     });
   });
 
-  it('make room for a page past it within seconds, not at the next upkeep', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  it('keep it to that share by its entries too, of which short ones are hardly more', async () => {
+    const directory = await directoryOf();
+    const built = ['/blog/built'];
+    const first = await open(directory, built);
+    const pages = [...built, '/blog/first', '/blog/second', '/blog/third'];
+    for (const pathname of pages) await publish(first, pathname, SHORT);
     vi.spyOn(console, 'warn').mockImplementation(() => {
       // That the cache is full is said in the test above.
     });
-    disk.free = PAGE_BYTES * 8;
-    const host = await open(await directoryOf());
-    // The upkeep a server starts with finds nothing to do, and sets the timer of the next.
-    await vi.advanceTimersByTimeAsync(SECOND_MS);
-    await vi.waitFor(() => {
-      expect(vi.getTimerCount()).toBe(1);
-    });
-    await publish(host, '/blog/first');
-    await publish(host, '/blog/second');
-
-    await expect(publish(host, '/blog/third')).rejects.toThrow('as many bytes as it may: 2000');
-
-    await vi.advanceTimersByTimeAsync(SECONDS_MS);
+    // A quarter of what is free or taken by the entries made at runtime: places for two and more.
+    disk.free = ENTRY_BYTES * 8;
+    const host = await reopenLater(directory, built);
 
     await vi.waitFor(async () => {
-      await expect(heldOf(host, ['/blog/first', '/blog/second'])).resolves.toStrictEqual([
+      await expect(heldOf(host, pages)).resolves.toStrictEqual([
+        '/blog/built',
         '/blog/second',
+        '/blog/third',
       ]);
     });
   });
 
-  it('have no share of a disk that does not say how large it is', () => {
+  it('refuse no page the build made, whatever the disk has left', async () => {
+    const directory = await directoryOf();
+    const built = ['/blog/built-1', '/blog/built-2', '/blog/built-3'];
+    disk.free = 0;
+    const first = await open(directory, built);
+
+    await expect(heldOf(first, built)).resolves.toStrictEqual(built);
+
+    // Started again, it holds more than its share has places for: that keeps it from starting no more.
+    disk.free = Infinity;
+    const roomy = await reopenLater(directory, built);
+    await publish(roomy, '/blog/first', SHORT);
+    disk.free = 0;
+    const full = await reopenLater(directory, built);
+
+    await expect(heldOf(full, built)).resolves.toStrictEqual(built);
+  });
+
+  it.each([
+    { full: 'bytes', length: PAGE_BYTES, free: PAGE_BYTES * 8, limit: 200_000 },
+    { full: 'entries', length: SHORT, free: ENTRY_BYTES * 8, limit: 2 },
+  ])(
+    'make room for a page past its $full within seconds, not at the next upkeep',
+    async ({ full, length, free, limit }) => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.spyOn(console, 'warn').mockImplementation(() => {
+        // That the cache is full is said in the tests above.
+      });
+      disk.free = free;
+      const host = await open(await directoryOf());
+      // The upkeep a server starts with finds nothing to do, and sets the timer of the next.
+      await vi.advanceTimersByTimeAsync(SECOND_MS);
+      await vi.waitFor(() => {
+        expect(vi.getTimerCount()).toBe(1);
+      });
+      await publish(host, '/blog/first', length);
+      await publish(host, '/blog/second', length);
+
+      await expect(publish(host, '/blog/third', length)).rejects.toThrow(
+        `as many ${full} as it may: ${limit}`,
+      );
+
+      await vi.advanceTimersByTimeAsync(SECONDS_MS);
+
+      await vi.waitFor(async () => {
+        await expect(heldOf(host, ['/blog/first', '/blog/second'])).resolves.toStrictEqual([
+          '/blog/second',
+        ]);
+      });
+    },
+  );
+
+  it('are those of an account on a disk that does not say how large it is', () => {
     Object.assign(disk, { blocks: 0, free: 0 });
 
-    expect(nativeLimits('/cache', undefined).bodyBytesPerScope).toBe(Infinity);
+    expect(nativeLimits('/cache', undefined, 1000)).toMatchObject({
+      entriesPerScope: 1000 + OWN_ACCOUNT_CACHE_VARS.QUOTA_ENTRIES_PER_SCOPE,
+      bodyBytesPerScope: OWN_ACCOUNT_CACHE_VARS.QUOTA_BODY_BYTES_PER_SCOPE,
+    });
   });
 });
