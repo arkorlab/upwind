@@ -352,10 +352,10 @@ export function keepingValues(route: RoutingRoute, added: Route['added'] = {}): 
   }
   if (leaves) {
     out.headers = Object.fromEntries(
-      Object.entries(headers).map(([name, value]) => [
-        name,
-        name.toLowerCase() === 'location' ? filledBy(redirect, value, taken) : value,
-      ]),
+      Object.entries(headers).map(([name, value]) => {
+        const leads = name.toLowerCase() === 'location';
+        return [name, leads ? filledBy(redirect, value, taken) : value];
+      }),
     );
   }
   return out;
