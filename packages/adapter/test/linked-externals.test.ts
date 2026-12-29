@@ -39,7 +39,7 @@ vi.mock(import('rolldown'), async (importOriginal) => {
   };
 });
 
-const byName = (names: readonly string[]) => names.toSorted((a, b) => a.localeCompare(b));
+const byName = (names: readonly string[] = []) => names.toSorted((a, b) => a.localeCompare(b));
 
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
