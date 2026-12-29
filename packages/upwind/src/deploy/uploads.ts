@@ -37,10 +37,10 @@ export const UNREACHED: ScriptSubdomain = { enabled: false, previews_enabled: fa
  */
 export const OWN_TAG = 'upwind:';
 
-/** What the tag of every Durable Object migration a deploy makes begins with, whichever upwind's. */
-const MIGRATION_TAG_PREFIX = 'upwind-v';
 /** The first migration of a Worker of the project's own, which makes its classes. */
-export const FIRST_MIGRATION_TAG = `${MIGRATION_TAG_PREFIX}1`;
+export const FIRST_MIGRATION_TAG = 'upwind-v1';
+/** The tag of every Durable Object migration a deploy makes, whichever upwind's. */
+const MIGRATION_TAG = /^upwind-v\d+$/u;
 
 const encoder = new TextEncoder();
 const TAG_DIGITS = 16;
@@ -63,7 +63,7 @@ export function migrationRefusal(name: string, applied: string | undefined): str
     return undefined;
   }
   // Cloudflare refuses a version that lacks a class the Worker has, with no word of what to do.
-  return applied.startsWith(MIGRATION_TAG_PREFIX)
+  return MIGRATION_TAG.test(applied)
     ? `${name} was deployed by a newer upwind than this one, which gave it Durable Object classes this one does not know (${applied}); deploy with that version or a later one`
     : `${name} has applied Durable Object migrations up to ${applied}, which no version of upwind deploy made; it is not this project's`;
 }

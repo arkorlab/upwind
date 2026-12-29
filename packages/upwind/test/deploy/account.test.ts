@@ -199,6 +199,9 @@ describe('reading the account', () => {
     await expect(problemsOver(ours, 'upwind-v2')).resolves.toStrictEqual([
       `${NAMES.workflow} was deployed by a newer upwind than this one, which gave it Durable Object classes this one does not know (upwind-v2); deploy with that version or a later one`,
     ]);
+    await expect(problemsOver(ours, 'upwind-vendor')).resolves.toStrictEqual([
+      `${NAMES.workflow} has applied Durable Object migrations up to upwind-vendor, which no version of upwind deploy made; it is not this project's`,
+    ]);
     // The application's own Worker of that name, which this deploy has no use for.
     await expect(problemsOver('my own', 'v2')).resolves.toStrictEqual([]);
   });
