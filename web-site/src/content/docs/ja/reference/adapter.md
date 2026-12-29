@@ -61,6 +61,8 @@ export default createAdapter({
 | `default`                                                                                | `NextAdapter`   | ホスト固有のオプションはなく、環境変数で設定するアダプター（[デフォルトエクスポート](#the-default-export)を参照）                                         |
 | `createAdapter(options?)`                                                                | 関数            | ホストが設定するアダプター。[createAdapter(options)](#createadapteroptions) を参照                                                                        |
 | `AdapterOptions`                                                                         | 型              | `createAdapter` のオプション                                                                                                                              |
+| `UpwindPlugin`                                                                           | 型              | :badge[次のリリース]{tone="next"} 設定を変更するプラグイン                                                                                                |
+| `UpwindPluginContext`                                                                    | 型              | :badge[次のリリース]{tone="next"} フックが受け取るフェーズ、Next.js のバージョン、プロジェクトのディレクトリー、ターゲット                                |
 | `OUT_DIR_NAME`                                                                           | `'.arkor'`      | プロジェクト配下の出力ディレクトリー                                                                                                                      |
 | `BUNDLE_FILE`                                                                            | `'bundle.json'` | `OUT_DIR_NAME` 内のバンドルのファイル名                                                                                                                   |
 | `bundleDurableObjects(projectDir, declarations, options?)`                               | 関数            | ローカルツール用に Durable Object クラスをバンドルし、`BundledDurableObject[]`（`declaration`、`source`、`inputs`、`wasmModules`、`trace`、`map?`）を返す |
@@ -103,6 +105,7 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 | オプション                    | 型                                                                                                            | デフォルト                                     | 説明                                                                                                                                                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `target`                      | `'cloudflare' \| 'node'`                                                                                      | `UPWIND_BUILD_TARGET`、なければ `'cloudflare'` | ビルド対象のランタイム。`'node'` では Function の代わりに [Node.js サーバー](#the-nodejs-target)を書き出す                                                                                                         |
+| `plugins`                     | `readonly UpwindPlugin[]`                                                                                     | `[]`                                           | :badge[次のリリース]{tone="next"} Next.js が設定を読み込むたびに、指定した順に実行するプラグイン。                                                                                                                 |
 | `durableObjects`              | `DurableObjectDeclaration[]`                                                                                  | `UPWIND_DURABLE_OBJECTS`                       | ホストが登録した Durable Object クラス。クラスごとに独立した Function にビルド。[詳細](#durable-objects)                                                                                                           |
 | `cloudflareWorkflows`         | `CloudflareWorkflowDeclaration[]`                                                                             | `UPWIND_CLOUDFLARE_WORKFLOWS`                  | ホストが登録した Cloudflare Workflow クラス。[詳細](#cloudflare-workflows)                                                                                                                                         |
 | `cacheHostModule`             | `string`（絶対パス）                                                                                          | なし                                           | `arkor:cache-host` の解決先モジュール。アプリ用 Function のランタイムに組み込まれ、キャッシュの読み書きはこれを経由する                                                                                            |
@@ -141,6 +144,31 @@ function createAdapter(options?: AdapterOptions): NextAdapter;
 | `@stayingupwind/adapter: unshippedPrerenderBodies requires a nonempty cacheHostModule exporting createBundleBlobReader`           | `cacheHostModule` がない                              |
 | `@stayingupwind/adapter: edgeInstrumentationModules must be absolute module paths`                                                | 相対パスを指定                                        |
 | `@stayingupwind/adapter: classInstrumentationModules must be absolute module paths`                                               | 相対パスを指定                                        |
+
+### plugins :badge[次のリリース]{tone="next"}
+
+アダプターモジュールで `createAdapter` にプラグインを渡します。以下の例では、本番ビルドで `X-Powered-By` ヘッダーを無効にします。
+
+```ts title="host-adapter.ts"
+import { createAdapter, type UpwindPlugin } from '@stayingupwind/adapter';
+
+const headers = {
+  name: 'headers',
+  modifyConfig(config, { phase }) {
+    if (phase === 'phase-production-build') config.poweredByHeader = false;
+  },
+} satisfies UpwindPlugin;
+
+export default createAdapter({ plugins: [headers] });
+```
+
+`name` には空白だけではない名前を指定します。`modifyConfig` は省略できます。Next.js が設定を読み込むたびに、Upwind は各フックを登録順に呼び出し、返された Promise の完了を待ちます。フックは Next.js が正規化した同じ設定オブジェクトを直接変更します。戻り値で設定を置き換えることはできません。フックが失敗すると、Upwind はプラグイン名を示してそこで処理を止めます。
+
+読み取り専用の `context` には、Next.js の `phase` と `nextVersion`、プロジェクトの絶対パス `projectDir`、選択された `target`（`cloudflare` または `node`）が入ります。Upwind はフックの実行後に設定を検査し、独自の設定を適用します。`upwind dev` が `UPWIND_DEV_ADDRESS` を設定すると、プラグインの書き換え規則より先に `/__upwind` が予約されます。この変数を設定せずに `next dev` を実行した場合は、書き換え規則がそのまま使われます。プラグイン自体は配信用の Function に含まれません。
+
+`distDir`、`basePath`、`adapterPath` は `next.config` で指定してください。フックが呼ばれる時点で Next.js は出力先の検査、開発用ディレクトリーやアセットのパスの決定、アダプターの読み込みを終えています。これらの設定と、Next.js が `distDir` から決める `distDirRoot` は読み取り専用です。フックで変更するとエラーになります。
+
+Next.js 16.3 以降では、Next.js が `projectDir` を渡します。16.2 では、ビルド時は Next.js が記録したディレクトリーを使い、`upwind dev` は起動時にアプリの絶対パスを `UPWIND_PROJECT_DIR` で渡します。16.2 の開発サーバーを別のツールで起動する場合は、この変数に対象アプリの絶対パスを指定するか、変数を解除してアプリのディレクトリーで実行してください。絶対パスの指定がなければ、作業ディレクトリーが使われます。
 
 ### target
 

@@ -15,6 +15,7 @@ const duplicates =
 
 describe('completeNextStartup', () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -25,8 +26,20 @@ describe('completeNextStartup', () => {
       return Promise.resolve();
     };
 
-    await expect(prepareForDev(prepare)).resolves.toBe('node');
-    await expect(prepareForDev(() => Promise.resolve())).resolves.toBeUndefined();
+    await expect(prepareForDev('/app', prepare)).resolves.toBe('node');
+    await expect(prepareForDev('/app', () => Promise.resolve())).resolves.toBeUndefined();
+  });
+
+  it('provides the app directory only during preparation, even when startup fails', async () => {
+    vi.stubEnv('UPWIND_PROJECT_DIR', '/other');
+    const prepare = () => {
+      expect(process.env['UPWIND_PROJECT_DIR']).toBe('/repo/apps/web');
+
+      return Promise.reject(new Error('startup failed'));
+    };
+
+    await expect(prepareForDev('/repo/apps/web', prepare)).rejects.toThrow('startup failed');
+    expect(process.env['UPWIND_PROJECT_DIR']).toBe('/other');
   });
 
   it('explains an ignored root once without repeating local paths', async () => {
