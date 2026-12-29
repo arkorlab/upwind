@@ -4,16 +4,16 @@ description: Next.js アプリを vinext から Upwind に移す方法です。�
 sidebar: vinext から移行
 ---
 
-vinext のデプロイを動かしたまま、ブランチで Upwind に移行できます。ページのコードは変わりません。変わるのはビルドです。vinext は Next.js の API を Vite 上で再実装していますが、Upwind では Next.js 自身がアプリをビルドします。
+vinext のデプロイを動かしたまま、ブランチで Upwind に移行できます。vinext は Next.js の API を Vite 上で再実装しています。Upwind では、アプリの `next build` を使ってビルドします。
 
-- **Next.js のとおりに動きます。** Upwind は Next.js 自身のデプロイ用テストで 1 件も失敗しません。vinext 1.4.9 の失敗は [1,147 件](/docs/resources/comparison#nextjss-own-tests)で、Cache Components とプリフェッチに関するものが多くあります。
-- **ビルドが速くなります。** 同じアプリのクリーンビルドは、[vinext の 4.4 秒に対して 2.9 秒](/docs/resources/comparison#build-time-and-upload-size)でした。
-- **Partial Prerendering のシェルをビルド時に作ります。** 静的シェルは一度だけ作られ、ストレージから配信されます。vinext は[リクエストのたびにレンダリングします](/docs/resources/comparison#cache-components)。
-- **新しいデプロイは、確認に通ってから切り替わります。** `upwind rollback` で以前のデプロイに戻せます。
+- **アプリで使う機能に対応していますか？** [Next.js の対応状況](/docs/concepts/nextjs-support)と [Upwind のデプロイテストの結果](/docs/concepts/nextjs-support#held-to-nextjss-own-tests)をご覧ください。
+- **ビルド時間を比較できます。** 小さなアプリを Upwind 0.9.0 と vinext 1.4.9 でビルドし、[クリーンビルドと再ビルドの時間](/docs/resources/comparison#build-time-and-upload-size)を測りました。
+- **Partial Prerendering のシェルをビルド時に作ります。** Upwind は静的シェルをストレージから配信し、残りをストリーミングします。[Cache Components のサンプルを試す](/docs/deploy/cache-components)
+- **アプリを更新するときは、新しいバージョンを確認してから切り替えます。** `upwind rollback` で以前のデプロイに戻せます。
 
 ## まず試す
 
-`package.json` に `next` があれば、アプリが Upwind で動くかどうかを 1 つのコマンドで確かめられます。`vinext init` で設定したアプリには `next` が残っています。
+`package.json` に `next` があれば、アプリを変更する前に手元でビルドを試せます。`vinext init` で設定したアプリには `next` が残っています。
 
 ```sh
 npx upwind@latest try
@@ -130,7 +130,7 @@ npx upwind@latest try
 
 ::::cards
 :::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
-Next.js 自身のテスト、Cache Components、ビルド時間を 3 つで比べた結果です。
+ビルドの仕組み、対応するバージョン、デプロイ先を比較できます。
 :::
 
 :::card{title="Cloudflare にデプロイする" href="/docs/deploy/cloudflare"}

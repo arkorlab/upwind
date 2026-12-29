@@ -33,28 +33,15 @@ export const REASONS = [
 ] as const satisfies readonly Destination<string>[];
 export type Reason = (typeof REASONS)[number]['id'];
 
-/**
- * What was measured on all three, as the table `resources/comparison` opens with has it: the tools in
- * its order, and each row's figures with the heading of that page that says how they were come by.
- */
-export const PROOF_TOOLS = ['Upwind', 'OpenNext', 'vinext'] as const;
-export const PROOF_ROWS = [
-  { id: 'tests', hash: 'nextjss-own-tests', figures: ['0', '1,109', '1,147'] },
-  { id: 'cache', hash: 'cache-components', figures: ['4 / 4', '3 / 4', '3 / 4'] },
-  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.0', '4.4'] },
-] as const satisfies readonly {
-  readonly id: string;
-  readonly hash: string;
-  readonly figures: readonly string[];
-}[];
-export type ProofRow = (typeof PROOF_ROWS)[number]['id'];
-/** How many cases of the first row Upwind passed, from the same page: 0 failures of how many. */
-export const PROOF_PASSED = '4,786';
-/** The page that reports them, and what was measured: its versions and its days. */
-export const PROOF_REPORT = 'resources/comparison' satisfies DocsSlug;
-export const PROOF_SUBJECT = {
-  versions: 'Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2, vinext 1.4.9',
-  dates: '2026-12-25 / 2026-12-26',
+/** The local workerd run documented in Next.js support. Excludes pending cases. */
+export const DEPLOY_TESTS = {
+  versions: 'Upwind 0.9.0 · Next.js 16.5.3',
+  date: '2026-12-26',
+  cases: '4,905',
+  counted: '4,786',
+  excluded: '119',
+  slug: 'concepts/nextjs-support' satisfies DocsSlug,
+  hash: 'held-to-nextjss-own-tests',
 } as const;
 
 /** The commands, in the order they are run. Each is a heading of the CLI's reference. */

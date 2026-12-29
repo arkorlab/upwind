@@ -1,6 +1,6 @@
 ---
 title: Next.js の対応状況
-description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストで 1 件も失敗しません。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
+description: Next.js `>=16.2.0 <17` で使える機能と制約、バンドラー、セキュリティー修正の基準、デプロイテストの結果と再現手順を紹介します。
 sidebar: Next.js の対応状況
 ---
 
@@ -55,14 +55,29 @@ sidebar: Next.js の対応状況
 
 ## Next.js 自身のテストで確かめています
 
-Next.js には、デプロイしたアプリが Vercel 上と同じように動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲットの両方で毎晩実行しています。**Upwind は 1 件も失敗しません。**
+[毎晩のテスト](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)では、Next.js のデプロイ用テストを workerd と Node.js で実行しています。
 
-| 配信方法                                                              | 合格  | 失敗 | 集計の対象外 |
-| --------------------------------------------------------------------- | ----- | ---- | ------------ |
-| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,786 | 0    | 119          |
-| Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,803 | 0    | 102          |
+**2026-12-26 の CI 集計。** [Upwind 0.9.0](https://github.com/arkorlab/upwind/tree/fd7aef262fa5370133a86a15c667fbd394aa3853)、Next.js 16.5.3、Node.js 24 でテスト用のアプリをビルドし、GitHub Actions のランナー上でローカル配信しました。Next.js のデプロイ用マニフェストが選んだ 1,288 ファイルのうち、Jest が `pending` とした 6,161 件を除いた 4,905 件が各実行の対象です。
 
-Upwind 0.9.0 と Next.js 16.5.3 を組み合わせた、2026-12-26 の結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
+| CI の判定    | [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983/job/160686772187) | [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688/job/160699983716) |
+| ------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 合格         | 4,776                                                                                   | 4,793                                                                                   |
+| Deploy gates | 10                                                                                      | 10                                                                                      |
+| 失敗         | 0                                                                                       | 0                                                                                       |
+| 判定対象外   | 119                                                                                     | 102                                                                                     |
+
+**集計の読み方。** 当初の合格数（workerd は 4,786 件、Node.js は 4,803 件）には、それぞれ「Deploy gates」の 10 件を含めていました。Next.js が失敗を想定しているものの、実際にはアサーションを満たしたケースです。Vercel 固有のインフラ、テスト自体、実行環境などに起因するケースは[理由を記録](https://github.com/arkorlab/upwind/blob/v0.9.0/tools/deploy-tests/REVIEWED.md)して合否から除いています。
+
+失敗を想定したテストは、アサーションが失敗しても Jest が合格と判定することがあります。たとえば、別途 workerd で確認したところ、`GET /_error` は[期待する 404 に対して 200 を返しました](https://github.com/arkorlab/upwind/blob/f798aa7880a7456ef70021d900e75bd8032bfe07/benchmarks/compatibility-audit/reproductions/upwind/README.md)。元の実行では、このケースは合格に含まれています。
+
+**再現手順。** フォークで [Deploy tests](https://github.com/arkorlab/upwind/blob/v0.9.0/.github/workflows/deploy-tests.yaml) をタグ `v0.9.0` で実行します。`target` は `cloudflare`（ローカルの workerd）または `node`、`nextjsRef=v16.5.3`、`tests=all`、`population=upstream`、`node=24`、`shards=64`、`concurrency=2` を指定します。[テストの準備と判定方法](https://github.com/arkorlab/upwind/tree/v0.9.0/tools/deploy-tests#how-a-run-on-this-machine-is-judged)も公開しています。
+
+元の成果物をダウンロードできる間は、タグ `v0.9.0` のチェックアウトで次のように再集計できます。Node.js 版は実行 ID を `51972299688` に替え、別の空のディレクトリーを使ってください。
+
+```sh
+gh run download 51968340983 -R arkorlab/upwind -D results
+node tools/deploy-tests/src/report-results.ts --dir results
+```
 
 ## 対応する Next.js のバージョン
 

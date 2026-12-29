@@ -1,5 +1,5 @@
 import type { AgentGoal } from '@/lib/analytics/events.ts';
-import type { Command, FooterGroup, ProofRow, Reason, Served, ServedGroup } from '@/lib/landing.ts';
+import type { Command, FooterGroup, Reason, Served, ServedGroup } from '@/lib/landing.ts';
 
 /**
  * Every word this site puts on a screen.
@@ -47,10 +47,7 @@ export interface Copy {
     readonly title: readonly string[];
     /** Where it runs, then what it is built on and what the reader keeps. */
     readonly body: readonly string[];
-    /**
-     * What the tests of Upwind came to, on a link to the page that shows it: not a check of the
-     * reader's app. `{passed}` is how many cases passed.
-     */
+    /** Link to the deployment suite, separate from the trial of the reader's app. */
     readonly badge: string;
   };
   /** Why Upwind: the reasons, and what was measured. */
@@ -62,14 +59,10 @@ export interface Copy {
     readonly fromOpennext: string;
   };
   readonly proof: {
-    /** The first of the figures in words, with `{passed}` for how many cases it is out of. */
     readonly title: string;
     readonly body: string;
-    /** Names the first column, for a reader who cannot see the table. */
-    readonly measure: string;
-    readonly rows: Readonly<Record<ProofRow, string>>;
-    /** A time of the table, where `{n}` is the number. */
-    readonly seconds: string;
+    readonly counted: string;
+    readonly excluded: string;
     readonly report: string;
     /** What is run every day, beside what was measured once. */
     readonly daily: { readonly title: string; readonly body: string; readonly runs: string };

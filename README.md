@@ -18,20 +18,18 @@ Built on the official Next.js Adapter API, Upwind keeps your `next build`, Cache
 
 ## Why Upwind
 
-**Tested with Next.js’s deployment suite.** In a local run on Node.js 24 and workerd, Upwind passed 4,786 of 4,905 cases and failed none. The remaining 119 were [excluded from both counts](tools/deploy-tests/REVIEWED.md).
+**Tested nightly with Next.js’s deployment suite.** In [the 2026-12-26 run](https://github.com/arkorlab/upwind/actions/runs/51968340983), we tested Upwind 0.9.0 with Next.js 16.5.3 locally on Node.js 24 and workerd.
 
-<a href="https://upwind.surf/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests.png" width="100%" alt="Failed Next.js deployment tests: Upwind 0, OpenNext 1,109, vinext 1,147."></a>
+<a href="https://upwind.surf/docs/concepts/nextjs-support#held-to-nextjss-own-tests"><img src=".github/assets/tests.png" width="100%" alt="4,905 Next.js 16.5.3 deployment test cases in scope for Upwind 0.9.0"></a>
 
-One grain of sand for each failed test. The runs are public: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983), [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) and [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096).
-
-<sub>Next.js 16.5.3, Upwind 0.9.0, @opennextjs/cloudflare 1.21.2 and vinext 1.4.9, on 2026-12-25 and 2026-12-26. [How it was measured](https://upwind.surf/docs/resources/comparison#nextjss-own-tests) · [Run it yourself](tools/deploy-tests/README.md#to-compare-with)</sub>
+Each grain represents one case in scope. CI classified 4,786 as passes, including tests marked as expected failures, and excluded 119. [How to read and reproduce the results](https://upwind.surf/docs/concepts/nextjs-support#held-to-nextjss-own-tests)
 
 - **It is your usual `next build`.** Next.js hands Upwind the output through its official Adapter API. Upwind is not a fork or a reimplementation, so your app needs no rewrite.
-- **Cache Components and PPR work on Workers.** The prerendered shell comes from storage at once, and the rest streams in. Of the three, only Upwind passes [all four checks](https://upwind.surf/docs/resources/comparison#cache-components).
+- **Cache Components and PPR work on Workers.** The prerendered shell comes from storage at once, and the rest streams in. [Run the example](https://upwind.surf/docs/deploy/cache-components)
 - **Upwind handles the Worker size limit.** From 0.11.0, an app too large for one Cloudflare Worker is split across several as you deploy it, with nothing to configure and no change to your code. [Large applications](https://upwind.surf/docs/develop/large-apps)
-- **It had the shortest clean build of the three on a small app.** The median of five runs was 2.9 s with Upwind, 4.4 s with vinext and 9.0 s with OpenNext. [The report](benchmarks/build-comparison/REPORT.md)
+- **Clean builds on a small app.** On 2026-12-26 the median of five runs was 2.9 s with Upwind 0.9.0, 4.4 s with vinext 1.4.9 and 9.0 s with OpenNext 1.21.2. [The report](benchmarks/build-comparison/REPORT.md)
 - **The starting price is lower than Vercel Pro’s.** Upwind is free. Cloudflare's [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) starts at $5 a month, [Vercel Pro](https://vercel.com/docs/plans/pro-plan) at $20. Cloudflare does not charge for data transfer, and [its network](https://www.cloudflare.com/network/) is in more than 330 cities.
-- **There is no lock-in.** Removing Upwind is one small diff. The same app builds for a Node.js server, and can go on deploying to Vercel.
+- **You can switch back.** Undo the adapter and CLI changes and replace any Upwind services you chose to use. The same app builds for a Node.js server, and can go on deploying to Vercel.
 
 ## Try it on your app
 

@@ -129,6 +129,6 @@ Try it on a copy of your app first, without changing a file.
 :::
 
 :::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
-The same checks on Cache Components, with each tool.
+How each tool builds the app and what it documents about Cache Components.
 :::
 ::::

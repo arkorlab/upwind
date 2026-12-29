@@ -28,12 +28,12 @@ export const ANSWERS = {
       en: {
         question: 'Will my app run on it?',
         answer:
-          'One command tells you, on Next.js 16.2 and any later 16.x. `npx upwind@latest try` builds a copy of your app with Upwind, asks for its pages and reports what answered. App Router, Pages Router, Server Actions, `proxy.ts`, `next/image` and Cache Components are all supported.',
+          'Try it locally on Next.js 16.2 or a later 16.x. `npx upwind@latest try` builds a copy of your app with Upwind, asks for its pages and reports what answered. App Router, Pages Router, Server Actions, `proxy.ts`, `next/image` and Cache Components are all supported.',
       },
       ja: {
         question: '今のアプリは|動きますか？',
         answer:
-          'Next.js 16.2 以降の 16 系なら、コマンド 1 つで分かります。`npx upwind@latest try` が、アプリのコピーを Upwind でビルドし、ページにアクセスして、結果を報告します。App Router、Pages Router、Server Actions、`proxy.ts`、`next/image`、Cache Components のどれにも対応しています。',
+          'Next.js 16.2 以降の 16 系なら、手元で試せます。`npx upwind@latest try` が、アプリのコピーを Upwind でビルドし、ページにアクセスして、結果を報告します。App Router、Pages Router、Server Actions、`proxy.ts`、`next/image`、Cache Components のどれにも対応しています。',
       },
     },
   },
@@ -112,7 +112,7 @@ export const ANSWERS = {
       ja: {
         question: '本番で使えますか？',
         answer:
-          '使えます。このサイトも Upwind で動いています。Next.js 公式のデプロイテストを毎晩実行し、`upwind deploy` は新しいバージョンの応答を確かめてから切り替えます。npm のリリースにはすべて、ビルド元のコミットを示す署名付きの記録が付いています。',
+          '使えます。このサイトも Upwind で動いています。Next.js のデプロイテストを毎晩実行し、`upwind deploy` は新しいバージョンの応答を確かめてから切り替えます。npm のリリースにはすべて、ビルド元のコミットを示す署名付きの記録が付いています。',
         wait: 'Upwind はまだ 0.x です。1.0 を待つなら、GitHub でスターをつけておくと見返しやすく、Watch で Releases を選ぶと新しいリリースの通知が届きます。',
       },
     },
@@ -123,12 +123,12 @@ export const ANSWERS = {
       en: {
         question: 'What if I change my mind?',
         answer:
-          '`upwind rollback` puts the previous deployment back. To leave Upwind, undo one small diff: two dev dependencies, two scripts and one line of `next.config`.',
+          '`upwind rollback` puts the previous deployment back. To leave Upwind, undo the adapter and CLI changes and replace any Upwind services you use.',
       },
       ja: {
         question: '合わなかったら、|元に戻せますか？',
         answer:
-          '戻せます。前のデプロイには `upwind rollback` で戻ります。Upwind をやめるときは、開発依存関係 2 つ、スクリプト 2 つ、`next.config` の 1 行を元に戻します。',
+          '戻せます。前のデプロイには `upwind rollback` で戻ります。Upwind をやめるときは、アダプターと CLI の変更を戻し、Upwind 独自のサービスを使っていれば置き換えます。',
       },
     },
   },

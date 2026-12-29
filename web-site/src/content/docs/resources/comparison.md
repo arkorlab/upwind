@@ -1,18 +1,10 @@
 ---
 title: Upwind vs OpenNext vs vinext
-description: Three ways to run Next.js on Cloudflare Workers, with the results of Next.js's own deployment tests, Cache Components checks and build times for each, what you gain over Vercel, and how to choose.
+description: Compare three ways to run a Next.js app on Cloudflare Workers by build workflow, supported versions, storage configuration, build time and upload size.
 sidebar: Compared with OpenNext and vinext
 ---
 
-All three run a Next.js app on Cloudflare Workers. **Upwind stays closest to Next.js:** it fails none of Next.js's own deployment tests, it is the only one that passes all four of our Cache Components checks, and its build is the shortest.
-
-|                                                                  | Upwind     | OpenNext 1.21.2 | vinext 1.4.9 |
-| ---------------------------------------------------------------- | ---------- | --------------- | ------------ |
-| [Next.js's own deployment tests](#nextjss-own-tests), failed     | **0**      | 1,109           | 1,147        |
-| [Cache Components](#cache-components), checks passed             | **4 of 4** | 3 of 4          | 3 of 4       |
-| [Clean build](#build-time-and-upload-size) of the same small app | **2.9 s**  | 9.0 s           | 4.4 s        |
-
-The difference comes from what does the building:
+All three tools run Next.js apps on Cloudflare Workers. Start with how each builds your app.
 
 - **Upwind** runs your own `next build`, and Next.js hands it the output through its Adapter API.
 - **OpenNext** runs your own `next build`, and then converts the standalone output for Workers.
@@ -22,16 +14,16 @@ Upwind is ours. Facts about the other projects come from their own packages and 
 
 ## OpenNext or vinext?
 
-Between those two, OpenNext keeps your own `next build` and also takes Next.js 15. vinext builds in half the time and uploads less, and replaces `next build` with its own implementation on Vite. On Next.js's own tests they are close: 1,109 failures and 1,147.
+OpenNext lets you keep `next build` and configure bindings in Wrangler. It also supports Next.js 15 from 15.5.31. If you want to build with Vite, check [vinext’s documentation](#sources) for the Next.js APIs your app uses.
 
-**Upwind does not make you pick one half.** It keeps your own `next build`, as OpenNext does, it builds faster than vinext, and it fails none of those tests. For an app on Next.js 16.2 or later, start with Upwind.
+On [the small app we measured](#build-time-and-upload-size), vinext built faster and uploaded fewer bytes than OpenNext. Try your own routes and caching patterns before choosing.
 
 ## Which one to choose
 
 | Your situation                                                                       | Start with                                                                                                         |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| You want your app to do on Workers what it does with Next.js                         | Upwind. [No failure in Next.js's own tests](#nextjss-own-tests)                                                    |
-| You use Cache Components, or are about to                                            | Upwind. [The only one that passes every check](#cache-components)                                                  |
+| You want to keep `next build`                                                        | Upwind for the Adapter API or OpenNext for conversion of standalone output                                         |
+| You use Cache Components                                                             | [Check shell generation, streaming and tag revalidation](#cache-components)                                        |
 | You are on Vercel, and want to pay less or to serve from Cloudflare's larger network | Upwind. [What you gain](#from-vercel-to-cloudflare)                                                                |
 | You want one app for Workers and for a Node.js server of your own                    | Upwind. [The Node.js target](/docs/deploy/node)                                                                    |
 | You are on Next.js 15 and cannot upgrade yet                                         | [OpenNext](https://opennext.js.org/cloudflare)                                                                     |
@@ -56,7 +48,7 @@ Upwind takes the Next.js app you run on Vercel to Cloudflare Workers, with your 
 | **Connects to Next.js by** | The Adapter API                                                     | The standalone output                                                                                                              | Its own implementation of the API                                                                                       |
 | **Next.js versions**       | `>=16.2.0 <17`                                                      | `>=15.5.31 <16` or `>=16.5.2`                                                                                                      | Targets 16.x                                                                                                            |
 | **Bundler**                | Turbopack. Webpack is experimental for server-rendered routes       | That of your `next build`                                                                                                          | Vite 8                                                                                                                  |
-| **Cache Components**       | Supported. [An example to run](/docs/deploy/cache-components)       | Its build warns that they are "not fully supported on Cloudflare yet"; Cloudflare's guide lists PPR and `"use cache"` as supported | Incomplete, by its own README: `"use cache"` is "partially implemented"                                                 |
+| **Cache Components**       | Supported. [An example to run](/docs/deploy/cache-components)       | Its build warns that they are "not fully supported on Cloudflare yet"; Cloudflare's guide lists PPR and `"use cache"` as supported | Its README describes the scope. `"use cache"` is "partially implemented"                                                |
 | **Storage in your code**   | `@stayingupwind/sdk` for D1, KV and R2, which `upwind deploy` makes | `getCloudflareContext()`                                                                                                           | `import { env } from 'cloudflare:workers'`                                                                              |
 | **Existing KV, R2 and D1** | Bound through `deploy.bindings`                                     | Bound through your Wrangler configuration                                                                                          | Bound through your Cloudflare configuration                                                                             |
 | **Runs on**                | Cloudflare Workers, Node.js, and hosts that take the bundle         | Cloudflare Workers. OpenNext has separate adapters for other platforms                                                             | Cloudflare Workers and Node.js; others through Nitro                                                                    |
@@ -68,33 +60,17 @@ Upwind takes the Next.js app you run on Vercel to Cloudflare Workers, with your 
 
 ### Next.js's own tests
 
-**Upwind failed none of them.** Next.js keeps a suite that checks in detail whether an app builds and behaves in a deployment as it should. On 2026-12-25 and 2026-12-26 we ran the one of Next.js 16.5.3 against all three: 1,288 test files, and 4,905 cases after those that Next.js itself skips for deployments.
+We’re revalidating our cross-adapter compatibility benchmarks so others can reproduce the results with representative configurations for each adapter. We’ll publish the updated comparison once validation is complete.
 
-| Result of a case      | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
-| --------------------- | ------------ | --------------- | ------------ |
-| Passed                | 4,786        | 3,715           | 3,674        |
-| Failed                | 0            | 1,109           | 1,147 ¹      |
-| Not counted as either | 119          | 81              | 84           |
+[Upwind’s results and reproduction steps](/docs/concepts/nextjs-support#held-to-nextjss-own-tests) cover the nightly suite and how we count cases.
 
-- ¹ One of these came from our setup, and passes now that we have corrected it.
-
-We run the suite against Upwind every night, and fix what it finds. Many failures of the other two are in Cache Components and prefetching and, for OpenNext, in the Edge runtime, which it [does not support yet](https://opennext.js.org/cloudflare/get-started). They include every case of an app that the tool could not build or serve: 108 test files with OpenNext, and 38 with vinext.
-
-**How we ran it.** We set up all three ourselves, and each tool's own local runtime served the apps, on Node.js 24 and workerd. "Not counted" are cases that need Vercel's infrastructure, or that the environment or the test itself prevents: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). "Passed" includes the cases that Next.js expects to fail when deployed and that passed all the same: 10 for Upwind, 6 for OpenNext and 7 for vinext. The runs are public: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983), [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) and [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096). [The tool that ran them](https://github.com/arkorlab/upwind/tree/main/tools/deploy-tests#to-compare-with) is in our repository.
+**Historical runs.** In the December 25–26, 2026 runs for [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983), [OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043) and [vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096), a single build or startup failure could affect many cases. We [fixed the preview setup](https://github.com/arkorlab/upwind/pull/863) to pass the build environment variables to vinext. [`deployment-skew` passed on rerun](https://github.com/arkorlab/upwind/actions/runs/51758237948). We did not repeat the full comparison then.
 
 ### Cache Components
 
-**Upwind is the only one of the three that passed all four checks.** We built a small app with Cache Components on 2026-12-26, and served it locally:
+In [Upwind’s example](/docs/deploy/cache-components), the build prerenders a shell that streams from storage before the dynamic content arrives. In your app, check tag revalidation separately for the shell and for entries read at request time.
 
-| Check                      | Upwind 0.9.0 | OpenNext 1.21.2 | vinext 1.4.9 |
-| -------------------------- | ------------ | --------------- | ------------ |
-| Static shell arrives first | pass         | pass ²          | fail ³       |
-| Dynamic content streams    | pass         | pass ²          | pass         |
-| `"use cache"` holds        | pass         | pass ²          | pass         |
-| Revalidation by tag        | pass         | fail            | pass         |
-
-- ² With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. Without it, all four checks failed.
-- ³ vinext renders the shell on request, not in the build.
+Our [2026-12-26 check](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md) combined two questions. Did the shell arrive first? Did the build prerender it? With vinext the shell arrived first, and the server generated it on request.
 
 ### Build time and upload size
 
@@ -105,15 +81,15 @@ We run the suite against Upwind every night, and fix what it finds. Many failure
 | `next build`, with no adapter | 2.0 s       | 0.7 s                  | 574 MiB     | none                        |
 | Upwind 0.9.0                  | 2.9 s       | 1.7 s                  | 861 MiB     | 5.66 MiB                    |
 | vinext 1.4.9                  | 4.4 s       | 3.1 s                  | 1,069 MiB   | 3.28 MiB                    |
-| OpenNext 1.21.2 ⁴             | 9.0 s       | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
+| OpenNext 1.21.2 ¹             | 9.0 s       | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
 
-- ⁴ Including the Wrangler step that makes its Worker, 1.2 s.
+- ¹ Including the Wrangler step that makes its Worker, 1.2 s.
 
 [The full report](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md) has the method, every range, and how to run it yourself.
 
 ## Try Upwind beside what you have
 
-`upwind try` says whether your app works with Upwind. It builds and checks a temporary copy, and changes nothing in the app:
+`upwind try` builds a temporary copy and reports which routes responded locally. It leaves your app unchanged.
 
 ```sh
 npx upwind@latest try
@@ -126,7 +102,7 @@ Tell me which way of running this Next.js app on Cloudflare Workers fits it best
 
 1. Read the installed Next.js version, the bundler the build uses, whether `cacheComponents` is on, every Cloudflare binding and whether it points at a resource that already exists, and where the app is deployed today.
 2. If the installed Next.js is 16.2 or a later 16.x, run `npx upwind@latest try` in the app's directory. It builds and checks a temporary copy, and changes nothing in the app. Keep what it prints.
-3. Read https://upwind.surf/docs/resources/comparison.md for the results of Next.js's own deployment tests, the Cache Components checks and the build times of all three, and each project's own current documentation for the versions and features this app needs.
+3. Read https://upwind.surf/docs/resources/comparison.md for the build workflows, storage bindings and measured build times, and each project's own current documentation for the versions and features this app needs.
 4. Recommend one for this app. Say what the app would gain, what has to change in it, and the first command to run. Where a tool cannot run this app, say why.
 
 Link the source of every claim about a tool.

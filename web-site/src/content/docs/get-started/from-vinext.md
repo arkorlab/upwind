@@ -4,16 +4,16 @@ description: Move a Next.js app from vinext to Upwind — back to your own `next
 sidebar: From vinext
 ---
 
-Move an app from vinext to Upwind on a branch, while your vinext deployment keeps serving. Your pages stay as they are. What changes is the build: Next.js itself builds the app again, where vinext rebuilds the Next.js API on Vite.
+Move an app from vinext to Upwind on a branch, while your vinext deployment keeps serving. vinext implements the Next.js API on Vite. With Upwind, your app's own `next build` produces the output.
 
-- **It behaves as Next.js does.** Upwind fails none of Next.js's own deployment tests. vinext 1.4.9 [fails 1,147](/docs/resources/comparison#nextjss-own-tests), many of them in Cache Components and prefetching.
-- **It builds faster.** A clean build of the same app took [2.9 s against 4.4 s](/docs/resources/comparison#build-time-and-upload-size).
-- **Partial Prerendering comes from the build.** The static shell is made once and sent from storage, where vinext [renders it on request](/docs/resources/comparison#cache-components).
-- **A deployment is checked before it takes the traffic**, and `upwind rollback` goes back to an earlier one.
+- **Check the features your app uses.** Review [Next.js support](/docs/concepts/nextjs-support) and [Upwind's deployment test results](/docs/concepts/nextjs-support#held-to-nextjss-own-tests).
+- **Compare build times.** We [timed clean builds and rebuilds](/docs/resources/comparison#build-time-and-upload-size) of one small app with Upwind 0.9.0 and vinext 1.4.9.
+- **Partial Prerendering starts at build time.** Upwind serves the static shell from storage and streams the rest. [Try the Cache Components example](/docs/deploy/cache-components).
+- **Upwind checks updates before switching traffic.** `upwind rollback` takes you back to an earlier deployment.
 
 ## Try it first
 
-If `next` is in your `package.json`, one command answers whether the app works with Upwind. An app set up with `vinext init` still has it:
+If `next` is in your `package.json`, you can try the build locally before changing your app. An app set up with `vinext init` still has it:
 
 ```sh
 npx upwind@latest try
@@ -130,7 +130,7 @@ A store in `deploy.storage` is new and starts empty: [copy the data](/docs/get-s
 
 ::::cards
 :::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
-Next.js's own tests, Cache Components and build times for all three.
+How each tool builds your app, which versions it supports and where it runs.
 :::
 
 :::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}
