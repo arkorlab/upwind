@@ -67,7 +67,7 @@ Vercel の Workflow SDK を使うこの Next.js アプリを、`upwind deploy` �
 1. `node_modules/workflow/package.json` から、インストール済みの `workflow` のバージョンを読んでください。5.0.0 より古ければ、そこで止まって知らせてください。先に更新が必要で、4 から 5 への更新はそれだけで 1 つの変更です。
 2. `next.config` が `workflow/next` の `withWorkflow` で設定をラップしていること、`adapterPath` が `@stayingupwind/adapter` を解決することを確認してください。アダプターがなければ、https://upwind.surf/docs/get-started/existing-app の説明どおりに追加してください。
 3. プロジェクトと env ファイルから `WORKFLOW_TARGET_WORLD` と `setWorld(` を探してください。表示するのは名前だけにし、秘密の値は表示しないでください。`@workflow/world-postgres` のようなプロジェクト独自の World を指定していたら、そこで止まって知らせてください。そこに保存された実行は移らないので、どうするかは私が決めます。
-4. ワークフローから `experimental_lock` と `experimental_rateLimit` を探し、使っている箇所をすべて挙げてください。Upwind の World はどちらにもまだ対応していません。フックの `minRetention` が 30 日を超えている箇所も報告してください。
+4. `experimental_lock`、`experimental_rateLimit`、`experimental_force`、`experimental_dynamic` を探し、使っている箇所をすべて挙げてください。Upwind の World はどれにもまだ対応していません。フックの `minRetention` が 30 日を超えている箇所も報告してください。
 5. `upwind build` を実行し、空いているポートで `upwind preview` を起動してください。アプリのルートからワークフローを 1 つ開始し、終わるまで状態を読み、実行の ID、状態、結果を報告してください。ワークフローを開始するルートがどれも実際に送信、課金、変更をするものなら、呼び出さずに知らせてください。
 6. プレビューを止めてください。`upwind deploy --dry-run` を実行し、実行計画のうち `this deployment:`、`shared by every deployment:`、`workflows:` で始まる行を見せてください。
 
@@ -179,15 +179,21 @@ Next.js 16.5.3 でビルドしたアプリで、`workflow` 5.0.0、5.1.0、5.5.0
 
 AI SDK の永続エージェントである [`@ai-sdk/workflow`](https://www.npmjs.com/package/@ai-sdk/workflow) の `WorkflowAgent` は、5.13.2 で確かめました。ツールを呼び出し、続けて回答を呼び出し元にストリーミングできます。
 
-利用している SDK のバージョンに次の API があれば、Upwind の World で使えます。
+次の 3 つの新しい API も、対応するバージョンの SDK で使えます。
 
-- `start(workflow, args, { hook })` は、実行とフックを同時に作成します。別の実行がすでにトークンを保持していれば、新たな実行は作りません。
-- `createHook({ minRetention })` でトークンを最長 30 日間予約できます。実行が先に終わっても、予約は指定した期限まで続きます。
-- `run.delete()` と `deleteRuns()` は、終了した実行のペイロードとストリームを削除します。進行中の実行は対象外です。実行の記録は終了から 30 日間残ります。
+- **`start(workflow, args, { hook })`（5.9.0 以降）** は、実行とフックを同時に作成します。別の実行がすでにトークンを保持していれば、新たな実行は作りません。`start()` は、保持している実行を示す `HookConflictError` をスローします。
+- **`createHook({ minRetention })`（5.9.0 以降）** は、トークンを最長 30 日間予約します。実行が先に終わっても予約は続きます。実行が終わった後のフックは、読むことはできますが、ペイロードを受け取りません。
+- **`run.delete()` と `deleteRuns()`（5.7.0 以降）** は、終了した実行のペイロードとストリームを削除します。進行中の実行は対象外です。削除した結果を読むと、`RunExpiredError` がスローされます。
+
+5.9.0 より前のバージョンでは、1 つ目のオプションは `experimental_hook`（5.4.0 以降）、2 つ目は `experimental_minRetention` という名前です。
+
+**データを削除しても、実行の記録は残ります。** 名前、ID、フックのトークン、時刻、状態、属性が、終了から 30 日間残ります。また、Cloudflare は [Durable Object の履歴](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)を 30 日間保持していて、その間は内容を復元できます。削除したデータがそこからも消えるのは、30 日後です。
 
 ### まだ動かないもの
 
 - **`experimental_lock()` と `experimental_rateLimit()`。** この World の仕様バージョンは 8 です。レート制限には 10、ロックには 11 が必要です。
+- **`createHook({ experimental_force: true })`。** トークンを保持している実行から、それを引き継ぐ機能です。引き継ごうとした実行は失敗します。
+- **[動的ワークフロー](https://workflow-sdk.dev/docs/advanced/dynamic-workflows)。** ソースコードを `start()` に渡す機能です。開始は拒否されます。
 - **`basePath` やルートの接頭辞の下にある Webhook。** SDK は `webhook.url` に接頭辞を入れず、その URL は 404 を返します。サイトの URL、接頭辞、`/.well-known/workflow/v1/webhook/`、`webhook.token` をつないで、自分で組み立ててください。
 - **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。webpack で World を含めてビルドするには、`upwind build --webpack` または `upwind deploy --webpack` を使ってください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
 
@@ -270,6 +276,7 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 最後の列は、同じ実行を 1 か月に 10 万回行ったときに、プランの $5 に上乗せされる金額の見積もりです。数えた量に、2026 年 12 月 27 日時点の Cloudflare の公開価格を掛けています。アカウントのほかの処理が、プランに含まれる分を使っていないものとして計算しました。実際の請求額ではありません。3 ステップの実行は、終わってからの 30 日間、28 KB のストレージを使います。
 
 - **増えやすいのは、ストリームのチャンクです。** SDK がまとめて送らないかぎり、チャンク 1 つごとに、リクエスト 1 回と 1 行の書き込みがかかります。[ほかの環境変数と同じように](/docs/develop/environment-variables#secrets-on-cloudflare) `WORKFLOW_STREAM_FLUSH_INTERVAL_MS=250` をデプロイに渡すと、SDK はステップの書き込みを最大 250 ミリ秒ためてから送ります。読む側に届くのも、その分だけ遅れます。これは [SDK の設定](https://workflow-sdk.dev/docs/configuration/runtime-tuning#workflow_stream_flush_interval_ms)で、指定しなければ 0 です。
+- **新しい API で増える費用はわずかです。** フックと同時に実行を開始すると、書き込みが 5 行増えますが、リクエストは増えません。別の実行がトークンを保持していて拒否された開始は、10 リクエストです。実行のデータの削除は、1 リクエストです。
 - **オブジェクトは、動いている時間について 128 MB で課金されます。** ステップが動いている間は、オブジェクトも動いています。モデルの応答を 1 分待つステップには、1 分の費用がかかります。
 
 単価は Cloudflare の [Durable Objects の料金](https://developers.cloudflare.com/durable-objects/platform/pricing/)を参照してください。
