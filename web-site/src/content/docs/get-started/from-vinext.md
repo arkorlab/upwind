@@ -6,9 +6,9 @@ sidebar: From vinext
 
 Move an app from vinext to Upwind on a branch, while your vinext deployment keeps serving. Your pages stay as they are. What changes is the build: Next.js itself builds the app again, where vinext rebuilds the Next.js API on Vite.
 
-- **It behaves as Next.js does.** Upwind fails none of Next.js's own deployment tests. vinext 1.4.9 [fails 1,147](/docs/resources/comparison#nextjss-own-tests), many of them in Cache Components and prefetching.
+- **It is held to Next.js's own tests.** We run Next.js's deployment test suite against Upwind [every night](/docs/concepts/nextjs-support#held-to-nextjss-own-tests).
 - **It builds faster.** A clean build of the same app took [2.9 s against 4.4 s](/docs/resources/comparison#build-time-and-upload-size).
-- **Partial Prerendering comes from the build.** The static shell is made once and sent from storage, where vinext [renders it on request](/docs/resources/comparison#cache-components).
+- **Partial Prerendering comes from the build.** The static shell is made once and sent from storage. In [the app we tried](/docs/resources/comparison#cache-components), vinext's was not made in the build.
 - **A deployment is checked before it takes the traffic**, and `upwind rollback` goes back to an earlier one.
 
 ## Try it first
@@ -130,7 +130,7 @@ A store in `deploy.storage` is new and starts empty: [copy the data](/docs/get-s
 
 ::::cards
 :::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
-Next.js's own tests, Cache Components and build times for all three.
+What sets the three apart, what we saw of Cache Components, and build times.
 :::
 
 :::card{title="Deploy to Cloudflare" href="/docs/deploy/cloudflare"}

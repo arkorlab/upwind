@@ -7,9 +7,9 @@ Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), an
 command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
-- **It behaves as Next.js does.** Next.js ships its own test suite for deployments. On Next.js 16.5.3,
-  Upwind passes 4,786 of the tests and fails none. OpenNext fails 1,109, and vinext 1,147.
-  [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
+- **It is held to Next.js's own tests.** Next.js ships its own test suite for deployments, and we run it
+  against Upwind every night, on Cloudflare's runtime and on Node.js.
+  [What it covers, and what does not pass](https://upwind.surf/docs/concepts/nextjs-support#held-to-nextjss-own-tests)
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
   [Run the example](https://upwind.surf/docs/deploy/cache-components)

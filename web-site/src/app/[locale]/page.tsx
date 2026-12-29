@@ -32,7 +32,6 @@ import { docsHref } from '@/lib/docs/paths.ts';
 import {
   COMMANDS,
   GOAL_GUIDES,
-  PROOF_PASSED,
   PROOF_REPORT,
   PROOF_ROWS,
   PROOF_SUBJECT,
@@ -118,7 +117,7 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
             href={`${docsHref(locale, PROOF_REPORT)}#nextjss-own-tests`}
             className="inline-block font-medium text-balance underline-offset-4 hover:underline"
           >
-            <Phrases>{copy.hero.badge.replace('{passed}', PROOF_PASSED)}</Phrases>{' '}
+            <Phrases>{copy.hero.badge}</Phrases>{' '}
             <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
           </Link>
         </div>
@@ -206,9 +205,7 @@ function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy 
                   </Link>
                 </th>
                 {row.figures.map((figure, index) => (
-                  <td key={PROOF_TOOLS[index]}>
-                    {row.id === 'build' ? proof.seconds.replace('{n}', figure) : figure}
-                  </td>
+                  <td key={PROOF_TOOLS[index]}>{proof.seconds.replace('{n}', figure)}</td>
                 ))}
               </tr>
             ))}
@@ -270,7 +267,7 @@ function Agents({ locale, copy }: { readonly locale: Locale; readonly copy: Copy
 function stepTitle(name: StepName, copy: Copy): string {
   return {
     why: copy.why.title,
-    proof: copy.proof.title.replace('{passed}', PROOF_PASSED),
+    proof: copy.proof.title,
     agents: copy.agent.title,
   }[name];
 }

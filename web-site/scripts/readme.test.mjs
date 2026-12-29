@@ -5,13 +5,11 @@ import test from 'node:test';
 import { paintDune } from '../src/brand/upwind/sand.ts';
 import { en } from '../src/content/en.ts';
 import { ja } from '../src/content/ja.ts';
-import { PROOF_PASSED, PROOF_ROWS, PROOF_SUBJECT, PROOF_TOOLS } from '../src/lib/landing.ts';
+import { PROOF_ROWS, PROOF_SUBJECT } from '../src/lib/landing.ts';
 
 const figures = (row) => PROOF_ROWS.find(({ id }) => id === row).figures;
 
 const everyFigure = (words) => [
-  PROOF_PASSED,
-  ...PROOF_TOOLS.map((tool, index) => `${tool} ${figures('tests')[index]}`),
   ...figures('build').map((seconds) => words.proof.seconds.replace('{n}', seconds)),
   ...PROOF_SUBJECT.versions.split(', '),
   ...PROOF_SUBJECT.dates.split(' / '),
@@ -21,8 +19,6 @@ const everyFigure = (words) => [
 for (const [file, stated] of [
   ['README.md', everyFigure(en)],
   ['README.ja.md', everyFigure(ja)],
-  // npm's page for the command line, which gives the test results alone.
-  ['packages/upwind/README.md', [PROOF_PASSED, ...figures('tests').slice(1)]],
 ]) {
   test(`${file} gives the figures the landing page shows`, async () => {
     const readme = await readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
@@ -33,10 +29,9 @@ for (const [file, stated] of [
   });
 }
 
-test('a dune has one grain for each test that failed, and no two touch', () => {
+test('a dune has one grain for each thing counted, and no two touch', () => {
   const [grain, width, height] = [4, 600, 300];
-  for (const figure of figures('tests').slice(1)) {
-    const count = Number(figure.replace(',', ''));
+  for (const count of [500, 1200]) {
     const pixels = { data: new Uint32Array(width * height), width, height };
     paintDune(pixels, {
       colour: [255, 255, 255],

@@ -203,7 +203,10 @@ Cloudflare Images, as `cloudflare`'s are.
 is what the others are read against. A case that Next.js's own server fails too asks for more than
 Next.js, and that is known without a look at any adapter's result.
 
-They are dispatched by hand alone: no pull request and no night's run takes them.
+They are dispatched by hand alone: no pull request and no night's run takes them. The comparison published
+before 2026-12-29 is withdrawn, and [CORRECTIONS.md](CORRECTIONS.md) says what was wrong with it.
+[`benchmarks/deployment-tests`](../../benchmarks/deployment-tests) has the records since, and is where a
+published count comes from.
 
 ```console
 $ gh workflow run deploy-tests.yaml --ref <branch> -f target=compare -f tests=all
