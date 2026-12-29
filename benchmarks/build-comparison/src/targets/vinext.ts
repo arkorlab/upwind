@@ -101,8 +101,8 @@ export const vinext: Target = {
   gaps: [
     {
       fixture: 'cache-components',
-      feature: 'static-shell-first',
-      why: 'vinext 1.4.9 has no partial prerendering. A page with a request-time hole is rendered whole for each request: the shell does reach the client before the delayed parts, but it is rendered on demand, and its `"use cache"` entry is made by the running Worker rather than by the build. With `prerender` on, the build records `/` as skipped ("dynamic"). The package’s README lists Cache Components and partial shells as a known gap.',
+      feature: 'shell-prerendered',
+      why: 'The shell reaches the client before the delayed parts, but the running Worker makes it: vinext 1.4.9 does not store the shell of a page that has a request-time hole. With `prerender: { routes: "*" }` as well, the build skips `/` and the result is the same. The package’s README lists partial shells and resume behavior among its known gaps.',
     },
   ],
 };

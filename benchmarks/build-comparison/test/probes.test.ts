@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 
 import { type FixtureName, runProbes } from '../src/probes/index.ts';
 import { type Fault, startFakeApp } from './fake-app.ts';
@@ -54,26 +54,43 @@ const CORE_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   ['asset-answered-with-a-page', ['assets']],
 ];
 
+const TAG_FEATURES = [
+  'tag-stale-runtime',
+  'tag-expire-runtime',
+  'tag-stale-shell',
+  'tag-expire-shell',
+] as const;
+
 const CACHE_COMPONENTS_CASES: readonly (readonly [Fault, readonly string[]])[] = [
   [
     'http-500',
     [
       'assets',
       'cache-components',
+      'shell-first',
+      'shell-prerendered',
       'source-edit',
-      'static-shell-first',
       'streaming',
-      'tag-revalidation',
+      ...TAG_FEATURES,
     ],
   ],
-  ['truncated-document', ['assets', 'source-edit', 'static-shell-first', 'streaming']],
-  ['document-as-text', ['cache-components', 'static-shell-first', 'streaming', 'tag-revalidation']],
-  ['buffered-document', ['static-shell-first', 'streaming']],
-  ['shell-rendered-on-demand', ['static-shell-first']],
+  ['truncated-document', ['assets', 'shell-first', 'source-edit', 'streaming']],
+  [
+    'document-as-text',
+    ['cache-components', 'shell-first', 'shell-prerendered', 'streaming', ...TAG_FEATURES],
+  ],
+  ['buffered-document', ['shell-first', 'streaming']],
+  // A shell made on request still arrives first. Reporting this as a shell that does not is what
+  // the comparison published on 2026-12-26 got wrong about vinext.
+  ['shell-rendered-on-demand', ['shell-prerendered']],
   ['dynamic-parts-prerendered', ['streaming']],
-  ['entries-not-cached', ['cache-components', 'tag-revalidation']],
-  ['revalidation-ignored', ['tag-revalidation']],
-  ['revalidation-clears-everything', ['tag-revalidation']],
+  ['entries-not-cached', ['cache-components', ...TAG_FEATURES]],
+  ['revalidation-ignored', TAG_FEATURES],
+  ['revalidation-clears-everything', TAG_FEATURES],
+  ['expiry-serves-stale-once', ['tag-expire-runtime', 'tag-expire-shell']],
+  ['shell-tag-ignored', ['tag-stale-shell', 'tag-expire-shell']],
+  // What OpenNext 1.21.2 does. The page's assets and its streaming are not at fault for it.
+  ['page-breaks-when-shell-expires', ['tag-expire-shell']],
   ['stale-prerendered-shell', ['source-edit']],
   ['stale-edit-token', ['source-edit']],
   ['missing-asset', ['assets']],
@@ -94,11 +111,14 @@ for (const [fault, expected] of CORE_CASES) {
   });
 }
 
-for (const [fault, expected] of CACHE_COMPONENTS_CASES) {
-  test(`cache-components: ${fault} fails ${expected.join(', ')} and nothing else`, async () => {
-    assert.deepEqual(await failedFeatures('cache-components', [fault]), [...expected].sort());
-  });
-}
+// Side by side: each waits on timers, and a tag that replaces nothing is polled for 20 s.
+describe('cache-components faults', { concurrency: 6 }, () => {
+  for (const [fault, expected] of CACHE_COMPONENTS_CASES) {
+    test(`${fault} fails ${expected.join(', ')} and nothing else`, async () => {
+      assert.deepEqual(await failedFeatures('cache-components', [fault]), [...expected].sort());
+    });
+  }
+});
 
 test('a build of an older source fails when the harness expects the new edit token', async () => {
   assert.deepEqual(await failedFeatures('core', [], 'bench-edit-r1-0123abcd'), ['source-edit']);

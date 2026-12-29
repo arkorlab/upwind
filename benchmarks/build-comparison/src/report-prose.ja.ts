@@ -107,4 +107,14 @@ export const JA_PROSE: Readonly<Record<string, string>> = {
     'フレームワークのビルドは、`opennextjs-cloudflare build` が実行する `next build` が書き出す `.next/trace-build` の `next-build` スパンです。アダプターの処理は、このコマンドの残りすべて（前段の設定の読み込み、後段のパッチとバンドル、そのあいだの `pnpm` と Next.js の CLI の起動。これらは切り分けられません）に、デプロイがアップロードするバンドルを作る `wrangler deploy --dry-run` の全体を加えたものです。',
   'One `vite build`, which bundles, prerenders and writes the Workers output; it prints no timestamps and has no adapter step, so the whole command is the framework build.':
     '`vite build` 1 回で、バンドル、プリレンダー、Workers 向け出力の書き出しまでを行います。タイムスタンプを出力せず、アダプターの段階もないため、コマンド全体をフレームワークのビルドとしています。',
+  'Without it Next.js 16.5.3 asks `node:zlib` to inflate the page’s resume data with a 500 MiB limit, `workerd` refuses any limit above 128 MiB, Next.js falls back to a data-only resume, and the dynamic parts never reach the document: only the shell does.':
+    'この設定がないと、Next.js 16.5.3 はページの再開用データを 500 MiB の上限で展開するよう `node:zlib` に求めますが、`workerd` は 128 MiB を超える上限を受け付けません。Next.js はデータのみの再開にフォールバックし、動的な部分がドキュメントに届かなくなるため、届くのはシェルだけになります。',
+  'Revalidating the tag of the `"use cache"` entry in the prerendered shell never replaces the shell: the request that regenerates it hangs in `workerd` and is cancelled. The tag of the entry read at request time does work. The build itself warns that Cache Components are not fully supported on Cloudflare yet.':
+    'プリレンダー済みシェルに含まれる `"use cache"` エントリーのタグを再検証しても、シェルは置き換わりません。シェルを再生成するリクエストが `workerd` 内でハングし、キャンセルされます。リクエスト時に読むエントリーのタグは機能します。ビルド自体も、Cache Components は Cloudflare ではまだ完全には対応していないと警告します。',
+  'For the same reason, once the shell is expired rather than marked stale there is no old one to serve, and the page answers 500.':
+    '同じ原因で、シェルを古いものとして扱うのではなく失効させると、代わりに返せる古いシェルがないため、ページは 500 を返します。',
+  'Passes only with the undocumented `maxPostponedStateSize` setting above, as does every other feature that reads a dynamic part of the page.':
+    '上記の、ドキュメントにない `maxPostponedStateSize` を設定した場合にだけ合格します。ページの動的な部分を読むほかの機能も同じです。',
+  'The shell reaches the client before the delayed parts, but the running Worker makes it: vinext 1.4.9 does not store the shell of a page that has a request-time hole. With `prerender: { routes: "*" }` as well, the build skips `/` and the result is the same. The package’s README lists partial shells and resume behavior among its known gaps.':
+    'シェルは遅延する部分より先にクライアントへ届きますが、作るのは実行中の Worker です。vinext 1.4.9 は、リクエスト時に決まる部分を含むページのシェルを保存しません。`prerender: { routes: "*" }` を加えてもビルドは `/` を対象外にし、結果は同じです。パッケージの README は、部分的なシェルと再開の動作を既知の未対応項目に挙げています。',
 };
