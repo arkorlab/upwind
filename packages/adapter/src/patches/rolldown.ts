@@ -7,7 +7,6 @@ import type { Plugin } from 'rolldown';
 import { buildPaths } from '../build-paths.ts';
 import { jsLiteral } from '../codegen.ts';
 import { arkorWasmGlobal, type WasmCollector } from '../wasm.ts';
-import { isVmTheSdks } from '../workflow-vm.ts';
 import {
   isStubbedModule,
   NODE_MODULE_MODULE,
@@ -60,15 +59,21 @@ function watched(ctx: PatchContext): {
   };
 }
 
+/** All that decided what a file became: its text, and the fields of the context that were read. */
+export interface PatchesRead {
+  readonly text: string;
+  readonly fields: readonly (keyof PatchContext)[];
+}
+
 /**
- * `onRead` is told what the patches read of `ctx` for a file, as they said whether it is theirs and as
- * they were applied: what, besides the file's own text, decided what the file became (`kept-files.ts`).
+ * `onRead` is told what the patches read for a file, as they said whether it is theirs and as they
+ * were applied, for whoever keeps what the file became (`kept-files.ts`, `kept-bundle.ts`).
  */
 export function patchesPlugin(
   patches: readonly Patch[],
   ctx: PatchContext,
   onApplied?: (applied: AppliedPatch) => void,
-  onRead?: (file: string, read: readonly (keyof PatchContext)[]) => void,
+  onRead?: (file: string, read: PatchesRead) => void,
 ): Plugin {
   const external = buildPaths(ctx.projectDir, ctx.distDir).external;
   const enabled = patches.filter((patch) => patch.externalOutputOnly !== true || external);
@@ -88,7 +93,8 @@ export function patchesPlugin(
         if (matching.length === 0) {
           return null;
         }
-        let source = await readFile(id, 'utf8');
+        const text = await readFile(id, 'utf8');
+        let source = text;
         let patched = false;
         for (const patch of matching) {
           // A file without the marker cannot depend on the patch's path check. For example,
@@ -97,15 +103,14 @@ export function patchesPlugin(
             continue;
           }
           if (patch.matchesFile !== undefined && !patch.matchesFile(id, context.ctx)) {
-            onRead?.(id, context.taken());
             continue;
           }
           const result = patch.apply(source, id, context.ctx);
-          onRead?.(id, context.taken());
           onApplied?.({ patch: patch.name, file: id, result });
           source = result.contents;
           patched = true;
         }
+        onRead?.(id, { text, fields: context.taken() });
         return patched ? { code: source, moduleType: 'js' } : null;
       },
     },
@@ -120,10 +125,10 @@ export interface StubOptions {
   /** The workflow Function, whose server modules' `node:vm` is stubbed whoever imports it. */
   readonly workflowFunction?: boolean | undefined;
   /**
-   * The files of the build that hold this Function's code: in any but the workflow one, their
-   * `node:vm` is stubbed where the Workflow SDK alone imports it (`isVmTheSdks`).
+   * Whether the Workflow SDK alone imports `node:vm` in the files of the build that hold this
+   * Function's code (`workflow-vm.ts`): it is stubbed there then, in any but the workflow one.
    */
-  readonly serverFiles?: readonly string[] | undefined;
+  readonly isVmTheSdks?: (() => Promise<boolean>) | undefined;
   /**
    * Whether a request may carry preview data this build signed: true where the build has a Pages
    * Router route, which is what sets it. False, the library that verifies it is not carried
@@ -211,19 +216,14 @@ const SERVER_MODULE = /[/\\]server[/\\](?:(?:app|chunks|pages)[/\\]|instrumentat
  */
 function vmStubs({
   workflowFunction = false,
-  serverFiles = [],
+  isVmTheSdks,
 }: StubOptions): (source: string, importer: string | undefined) => Promise<boolean> {
-  let sdksAlone: Promise<boolean> | undefined;
   return async (source, importer) => {
     if (importer === undefined || !NODE_VM_MODULE.test(source) || !SERVER_MODULE.test(importer)) {
       return false;
     }
-    if (workflowFunction) {
-      return true;
-    }
     // One answer for the Function: one use of it that is not the SDK's is enough to refuse it all.
-    sdksAlone ??= isVmTheSdks(serverFiles);
-    return sdksAlone;
+    return workflowFunction || (await isVmTheSdks?.()) === true;
   };
 }
 
@@ -301,7 +301,9 @@ const MODULE_QUERY = '?module';
  * `WebAssembly.Module` would build cleanly and then fail on the first call of `f`.
  *
  * A `.wasm` no trace offered fails the build: shipping a module the Function does not carry would
- * leave the global undefined, and the route would fail on its first request instead.
+ * leave the global undefined, and the route would fail on its first request instead. One that was
+ * offered is carried for the bundle that comes to hold the import (`traceOf`), and not for being
+ * asked about: a bundle that was kept is asked about, and may be left aside.
  */
 export function wasmModulePlugin(
   wasm: WasmCollector,
@@ -327,7 +329,6 @@ export function wasmModulePlugin(
           );
         }
         const global = arkorWasmGlobal(sha256);
-        wasm.publish(sha256, global);
         onResolved?.(resolved.id, global);
         return `${WASM_ID_PREFIX}${global}`;
       },

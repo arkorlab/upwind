@@ -195,3 +195,12 @@ export async function isVmTheSdks(files: readonly string[]): Promise<boolean> {
   }
   return requiring.length > 0;
 }
+
+/** The same, read out of `files` once whoever asks it: each bundle of the Function's code may. */
+export function vmIsTheSdksOnce(files: readonly string[]): () => Promise<boolean> {
+  let answer: Promise<boolean> | undefined;
+  return () => {
+    answer ??= isVmTheSdks(files);
+    return answer;
+  };
+}

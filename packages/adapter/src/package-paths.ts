@@ -35,6 +35,19 @@ import type { TracedFile } from './traced-files.ts';
 const LIBRARY_FILE = /(?:^|\/)node_modules\/typescript\/lib\/lib\.d\.ts$/u;
 
 /**
+ * Where TypeScript's libraries are among the files a Function holds, by the directory of each on this
+ * machine. It is all that those files say of where a package's modules are (`packagePlaces`).
+ */
+export function librariesIn(files: readonly TracedFile[]): Map<string, string> {
+  const libraries = new Map<string, string>();
+  for (const { filePath, name } of files) {
+    if (!LIBRARY_FILE.test(name)) continue;
+    libraries.set(path.dirname(realpathSync(filePath)), path.posix.dirname(name));
+  }
+  return libraries;
+}
+
+/**
  * Where the Function has a package's module be: at its path in the project, where the package's files
  * go as well. But for TypeScript's, which are beside its library, as `@typescript/vfs` looks for it:
  * declarations are held by the names a trace gives them (`package-links.ts`).
@@ -43,11 +56,7 @@ export function packagePlaces(
   paths: BuildPaths,
   files: readonly TracedFile[],
 ): (file: string) => string | undefined {
-  const libraries = new Map<string, string>();
-  for (const { filePath, name } of files) {
-    if (!LIBRARY_FILE.test(name)) continue;
-    libraries.set(path.dirname(realpathSync(filePath)), path.posix.dirname(name));
-  }
+  const libraries = librariesIn(files);
   return (file) => {
     const library = libraries.get(path.dirname(file));
     return library === undefined
@@ -107,8 +116,14 @@ function resolvedName(node: Node, bindings: NativeBindings): string | undefined 
     : undefined;
 }
 
-/** Tells the modules of packages where they are: `placeOf` says it of a file, in the Function. */
-export function packagePathsPlugin(placeOf: (file: string) => string | undefined): Plugin {
+/**
+ * Tells the modules of packages where they are: `placeOf` says it of a file, in the Function. Those it
+ * looked beside for the modules that they may load go into `inspected`.
+ */
+export function packagePathsPlugin(
+  placeOf: (file: string) => string | undefined,
+  inspected?: Set<string>,
+): Plugin {
   return {
     name: 'upwind-package-paths',
     transform: {
@@ -117,7 +132,13 @@ export function packagePathsPlugin(placeOf: (file: string) => string | undefined
         const own = packageOf(id) === 'next' ? undefined : placeOf(id);
         if (own === undefined) return null;
         const program = parseModule(code);
-        const module = { id, code, tree: walk(program), bindings: nativeBindings(program) };
+        const module = {
+          id,
+          code,
+          tree: walk(program),
+          bindings: nativeBindings(program),
+          onInspected: () => inspected?.add(id),
+        };
         const edits = [
           ...ownNames(module, own),
           ...metaProperties(module, own),

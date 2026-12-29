@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { BuildCache, Recalled } from './build-cache.ts';
 import type { DependencyInput } from './dependencies.ts';
 import type { DynamicLoad } from './dynamic-loads.ts';
+import type { KeptWasm } from './embedded-wasm.ts';
 import { isLinked, linkedImportsIn } from './linked-externals.ts';
 import { holdsOtelApi } from './otel-chunks.ts';
 
@@ -54,7 +55,7 @@ export interface Reported {
     readonly notes: readonly string[];
   }[];
   /** The WebAssembly that was written in it, which the Function carries (`embedded-wasm.ts`). */
-  readonly embedded: readonly { readonly sha256: string; readonly base64: string }[];
+  readonly embedded: readonly KeptWasm[];
   /** The packages under `.next/node_modules` it imports. */
   readonly linked: readonly string[];
   /** The modules it asks for that nobody installed, and that it does not catch the failure of. */
@@ -180,11 +181,7 @@ export class KeptFiles {
   }
 }
 
-/**
- * Whether the bundle has the answer for each of `asked` that it had as the file was compiled. Being
- * asked is also how it comes to know of those it leaves to the runtime (`externalsPlugin`), which the
- * compiled file has in its text and asks it for no more.
- */
+/** Whether the bundle has the answer for each of `asked` that it had as the file was compiled. */
 async function answersTheSame(asked: readonly Asked[], file: string, ask: Ask): Promise<boolean> {
   const answers = await Promise.all(asked.map((each) => ask(each, file)));
   return answers.every((became, at) => became === asked[at]?.became);
