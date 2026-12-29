@@ -96,4 +96,15 @@ describe('the workflow that deploys to an account', () => {
     expect(scripts).toStrictEqual([]);
     expect(text.match(/\$\{\{ inputs\.\w+ \}\}/gu)).toHaveLength(7);
   });
+
+  it('saves a blocked shard before failing it so re-running failed jobs repeats the measurement', () => {
+    const suite = job('suite');
+    const save = suite.indexOf('uses: actions/upload-artifact');
+    const flag = suite.indexOf("if: steps.results.outputs.blocked != ''");
+
+    expect(save).toBeGreaterThan(0);
+    expect(flag).toBeGreaterThan(save);
+    expect(suite.slice(flag)).toContain('exit 1');
+    expect(job('report')).toContain('always()');
+  });
 });

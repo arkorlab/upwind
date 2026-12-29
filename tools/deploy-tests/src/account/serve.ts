@@ -74,7 +74,6 @@ export async function deployToAccount(options: {
   const { name, host } = await relay.claim();
   writeFileSync(path.join(appDir, NAME_FILE), JSON.stringify({ name }));
   try {
-    await relay.admitted(name, adapter.cost, deadline);
     const { script, ready } = await adapter.deploy({
       appDir,
       name,

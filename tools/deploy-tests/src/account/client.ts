@@ -18,6 +18,9 @@ export const PLACEHOLDER_ACCOUNT = '00000000000000000000000000000000';
 const ADMIT_POLL_MS = 2000;
 const OK = 200;
 
+/** Also recognized in Jest's failed setup by the account report. */
+export const NO_API_ROOM = "the suite's hook timeout came first: the API's budget had no room";
+
 export interface RelayClient {
   /** The API's address, for a CLI that takes one. */
   readonly api: string;
@@ -78,10 +81,10 @@ export function relayClient(url: URL): RelayClient {
     },
     async admitted(name, cost, deadline) {
       while ((await ask('admit', { name, cost }))['admitted'] !== true) {
-        if (deadline !== undefined && Date.now() >= deadline) {
-          throw new Error("the suite's hook timeout came first: the API's budget had no room");
-        }
-        await sleep(ADMIT_POLL_MS);
+        const left = deadline === undefined ? ADMIT_POLL_MS : deadline - Date.now();
+        if (left <= 0) throw new Error(NO_API_ROOM);
+        await sleep(Math.min(ADMIT_POLL_MS, left));
+        if (deadline !== undefined && Date.now() >= deadline) throw new Error(NO_API_ROOM);
       }
     },
     async createBucket(name) {

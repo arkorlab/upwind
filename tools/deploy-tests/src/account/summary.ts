@@ -1,4 +1,4 @@
-import type { KeptSuite } from '../results.ts';
+import { blockedByApi, type KeptSuite } from '../results.ts';
 import { type AdapterName, ADAPTERS } from './adapter.ts';
 import type { RelayReport } from './relay.ts';
 
@@ -8,7 +8,7 @@ import type { RelayReport } from './relay.ts';
  *
  * It is an inventory and no gate. A suite that fails, or an application an adapter does not build,
  * is a result. What fails the run is what makes its results say less than they seem to: a suite
- * that left none, an operation the token or the relay refused, or something left on the account.
+ * that left none, a case blocked by an API wait, a refused operation or something left on the account.
  */
 
 /** Where an application stopped that was never served. */
@@ -38,7 +38,14 @@ export interface Expected {
   readonly shard: number;
 }
 
-export type Outcome = 'passed' | 'failed' | 'skipped' | 'not built' | 'not deployed' | 'no result';
+export type Outcome =
+  | 'passed'
+  | 'failed'
+  | 'skipped'
+  | 'not built'
+  | 'not deployed'
+  | 'no result'
+  | 'API blocked';
 
 const LABELS: Readonly<Record<AdapterName, string>> = {
   upwind: 'upwind',
@@ -52,11 +59,22 @@ const OUTCOMES = [
   'not deployed',
   'skipped',
   'no result',
+  'API blocked',
 ] as const satisfies readonly Outcome[];
 /** More rows than this say less, and a job's summary holds a mebibyte. */
 const MAX_ROWS = 1500;
 
 export function outcomeOf(suite: KeptSuite | undefined, stopped: Stopped | undefined): Outcome {
+  if (suite !== undefined && (suite.interrupted || suite.runtimeError)) {
+    return 'failed';
+  }
+  if (
+    suite !== undefined &&
+    suite.cases.some((entry) => blockedByApi(entry)) &&
+    suite.cases.every((entry) => entry.status !== 'failed' || blockedByApi(entry))
+  ) {
+    return 'API blocked';
+  }
   if (stopped !== undefined) {
     return stopped === 'build' ? 'not built' : 'not deployed';
   }
@@ -105,6 +123,12 @@ export function problemsOf(
     const none = listed.filter((path) => !paths.has(path));
     return [
       ...none.map((path) => `\`${path}\` left no result`),
+      ...suites.flatMap(({ path, cases }) => {
+        const blocked = cases.filter(blockedByApi);
+        if (blocked.length === 0) return [];
+        const reasons = [...new Set(blocked.map((entry) => entry.failure))].join(', ');
+        return [`\`${path}\` left ${String(blocked.length)} case(s) unmeasured (${reasons})`];
+      }),
       ...(relay === undefined
         ? ['the relay left no report']
         : [
@@ -128,7 +152,8 @@ function counts(
     const all = [...(outcomes.get(adapter)?.values() ?? [])];
     const cases = own.flatMap(({ suites }) => suites.flatMap((suite) => suite.cases));
     const passed = cases.filter(({ status }) => status === 'passed').length;
-    const failed = cases.filter(({ status }) => status === 'failed').length;
+    const blocked = cases.filter(blockedByApi).length;
+    const failed = cases.filter(({ status }) => status === 'failed').length - blocked;
     const sum = (of: (shard: ShardResults) => number): number =>
       own.reduce((total, shard) => total + of(shard), 0);
     return [
@@ -136,6 +161,7 @@ function counts(
       all.length,
       ...OUTCOMES.map((outcome) => all.filter((entry) => entry === outcome).length),
       `${String(passed)} / ${String(failed)}`,
+      blocked,
       sum(({ deployments }) => deployments),
       sum(({ relay }) => relay?.requests ?? 0),
       sum(({ relay }) => relay?.throttled ?? 0),
@@ -147,6 +173,7 @@ function counts(
       'Suites',
       ...OUTCOMES,
       'Cases passed / failed',
+      'Cases unmeasured (API)',
       'Applications',
       'API requests',
       'Put off (429)',

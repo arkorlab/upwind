@@ -15,6 +15,7 @@ import {
   type Deployed,
   type Deployment,
   markerPath,
+  OTHER_ADAPTER_REQUESTS,
 } from './adapter.ts';
 import {
   depend,
@@ -215,6 +216,7 @@ export function withoutInspector(config: string): string {
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
   const { appDir, name, relay, deadline } = deployment;
+  await relay.admitted(name, OTHER_ADAPTER_REQUESTS, deadline);
   nameOutput(appDir, name, deployment.env);
   // Served without the Worker, as everything below `/_next/static/` is.
   const marker = markerPath(name);
@@ -228,4 +230,4 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
   return { script: name, ready: { path: marker, holds: name } };
 }
 
-export const vinext: Adapter = { cost: 30, build, deploy };
+export const vinext: Adapter = { build, deploy };
