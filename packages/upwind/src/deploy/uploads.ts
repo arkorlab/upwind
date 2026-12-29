@@ -37,6 +37,11 @@ export const UNREACHED: ScriptSubdomain = { enabled: false, previews_enabled: fa
  */
 export const OWN_TAG = 'upwind:';
 
+/** What the tag of every Durable Object migration a deploy makes begins with, whichever upwind's. */
+const MIGRATION_TAG_PREFIX = 'upwind-v';
+/** The first migration of a Worker of the project's own, which makes its classes. */
+export const FIRST_MIGRATION_TAG = `${MIGRATION_TAG_PREFIX}1`;
+
 const encoder = new TextEncoder();
 const TAG_DIGITS = 16;
 /** How long an upload is given to be in the list of its Worker's deployments, and how often it is read. */
@@ -47,6 +52,20 @@ function waitFor(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/**
+ * Why a Worker whose last Durable Object migration has this tag is not one for this upwind to upload
+ * again; nothing where it is.
+ */
+export function migrationRefusal(name: string, applied: string | undefined): string | undefined {
+  if (applied === undefined || applied === FIRST_MIGRATION_TAG) {
+    return undefined;
+  }
+  // Cloudflare refuses a version that lacks a class the Worker has, with no word of what to do.
+  return applied.startsWith(MIGRATION_TAG_PREFIX)
+    ? `${name} was deployed by a newer upwind than this one, which gave it Durable Object classes this one does not know (${applied}); deploy with that version or a later one`
+    : `${name} has applied Durable Object migrations up to ${applied}, which no version of upwind deploy made; it is not this project's`;
 }
 
 /** The form that uploads a shipped Worker. */

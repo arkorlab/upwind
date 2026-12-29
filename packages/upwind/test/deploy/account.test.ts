@@ -10,7 +10,7 @@ import {
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
 import { projectNames } from '../../src/deploy/names.ts';
 import { infraTag } from '../../src/deploy/uploads.ts';
-import { LONG_AGO, uploadVersion } from './edge-history.ts';
+import { LONG_AGO, scriptOf, uploadVersion } from './edge-history.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
 function scopeOf(fake: ReturnType<typeof fakeCloudflare>) {
@@ -180,6 +180,27 @@ describe('reading the account', () => {
 
     await expect(read(true)).resolves.toMatchObject(theirsNoMore);
     await expect(read(false)).resolves.toMatchObject(theirsNoMore);
+  });
+
+  it('refuses a deploy over a World whose classes a newer upwind made, and over no other', async () => {
+    const problemsOver = async (tag: string, migrationTag: string): Promise<readonly string[]> => {
+      const fake = fakeCloudflare();
+      fake.buckets.set(
+        NAMES.artifactsBucket,
+        new Map([[OWNER_KEY, { bytes: mark('shop'), contentType: 'application/json' }]]),
+      );
+      fake.scripts.set(NAMES.workflow, { ...scriptOf(NAMES.workflow), migrationTag });
+      uploadVersion(fake, NAMES.workflow, { tag, createdOn: LONG_AGO });
+      return (await readAccount(scopeOf(fake), NAMES, BY, { workflows: false })).problems;
+    };
+    const ours = infraTag('a script', {});
+
+    await expect(problemsOver(ours, 'upwind-v1')).resolves.toStrictEqual([]);
+    await expect(problemsOver(ours, 'upwind-v2')).resolves.toStrictEqual([
+      `${NAMES.workflow} was deployed by a newer upwind than this one, which gave it Durable Object classes this one does not know (upwind-v2); deploy with that version or a later one`,
+    ]);
+    // The application's own Worker of that name, which this deploy has no use for.
+    await expect(problemsOver('my own', 'v2')).resolves.toStrictEqual([]);
   });
 
   describe('whose package the project is', () => {
