@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { inOrder } from '../src/in-order.ts';
+import { type CheckedStack, failed, skipped, type Verdict } from '../src/answers.ts';
+import { askEach, inOrder } from '../src/in-order.ts';
+import { unjudged } from '../src/unjudged.ts';
 
 /** A promise resolved by hand, for each item of a run. */
 function gates(count: number) {
@@ -12,6 +14,20 @@ async function settled(): Promise<void> {
   await new Promise((resolve) => {
     setImmediate(resolve);
   });
+}
+
+/** What the check's tally is told of `asks`, asked several at once. */
+async function tallied(
+  asks: Parameters<typeof askEach>[2],
+): Promise<(readonly [string, Verdict])[]> {
+  const added: (readonly [string, Verdict])[] = [];
+  const tally = {
+    add: (at: string, verdict: Verdict) => {
+      added.push([at, verdict]);
+    },
+  };
+  await askEach({ oneVisitor: true } as CheckedStack, tally, asks);
+  return added;
 }
 
 /** What a run is told, where a test reads none of it. */
@@ -93,5 +109,48 @@ describe('inOrder', () => {
     await expect(
       inOrder([], 4, () => Promise.reject(new Error('asked')), ignore),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('askEach', () => {
+  it('tells what an ask found no request for under its own path, beside its verdict', async () => {
+    const waits = gates(1);
+    const added = await tallied([
+      async () => {
+        unjudged('no value', 'its payload');
+        await waits[0]?.promise;
+        // Met again by another request of the same page's.
+        unjudged('no value', 'its props');
+        unjudged('too many cookies');
+        return ['/slow', failed(undefined)];
+      },
+      async () => {
+        await settled();
+        unjudged('no value', 'its tree');
+        waits[0]?.resolve(undefined);
+        return ['/quick', failed('answered 500')];
+      },
+      () => Promise.resolve(['/plain', failed(undefined)]),
+    ]);
+
+    expect(added).toStrictEqual([
+      ['/slow', failed(undefined)],
+      ['/slow', skipped('its payload, no value')],
+      ['/slow', skipped('too many cookies')],
+      ['/quick', failed('answered 500')],
+      ['/quick', skipped('its tree, no value')],
+      ['/plain', failed(undefined)],
+    ]);
+  });
+
+  it('says once why neither a page nor its parts are judged', async () => {
+    const added = await tallied([
+      () => {
+        unjudged('no value', 'its payload');
+        return Promise.resolve(['/', skipped('no value')]);
+      },
+    ]);
+
+    expect(added).toStrictEqual([['/', skipped('no value')]]);
   });
 });

@@ -15,7 +15,7 @@ export function sourceInput(input: RoutedInput, source: Request): RoutedInput {
     middlewareRan: undefined,
     middlewareHeaders: undefined,
     askedHeaders: undefined,
-    bodySplit: undefined,
+    bodyReplaced: undefined,
     handedOffBodyLength: undefined,
     rewriteStatus: undefined,
     routingHeaders: undefined,

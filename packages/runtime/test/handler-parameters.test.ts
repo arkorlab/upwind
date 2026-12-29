@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { dropRouteParameterKeys } from '../src/incoming.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
-import { resolvedOf } from '../src/routing.ts';
+import { resolvedOf } from '../src/resolved.ts';
 import { baseRequestMeta, type RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 

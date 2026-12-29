@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { escapedPathOf, requestPathOf } from '../src/manifest/built-names.ts';
+import { isExactPathname } from '../src/manifest/dynamic.ts';
 import {
   buildProjectManifest,
   computeManifestId,
@@ -12,7 +13,7 @@ import {
   staticFileKey,
   staticFileStatus,
 } from '../src/manifest/manifest.ts';
-import { isExactPathname } from '../src/manifest/page-keys.ts';
+import { exactRouteKey } from '../src/manifest/page-keys.ts';
 import {
   type DynamicRoute,
   MANIFEST_SCHEMA_VERSION,
@@ -204,7 +205,9 @@ describe('buildProjectManifest', () => {
   it.each(READ_MANIFEST_SCHEMA_VERSIONS)(
     'reads a manifest of schema version %s',
     (schemaVersion) => {
-      const written = { ...build(), schemaVersion };
+      // Read at a later version alone, which says how the paths of a build with `i18n` are read.
+      const localeRouting = { basePath: '', locales: ['en'], defaultLocale: 'en' };
+      const written = { ...build(), localeRouting, schemaVersion };
 
       expect(parseProjectManifest(JSON.stringify(written)).schemaVersion).toBe(schemaVersion);
     },
@@ -319,7 +322,7 @@ describe('findRouteEntry', () => {
   it('finds a route the request spelled escaped under the name the build gave it', () => {
     const manifest = build([named('/sticks & stones'), named('/記事'), named('/100%25')]);
 
-    expect(findRouteEntry(manifest, '/sticks%20%26%20stones')?.pathname).toBe('/sticks & stones');
+    expect(findRouteEntry(manifest, '/sticks%20&%20stones')?.pathname).toBe('/sticks & stones');
     expect(findRouteEntry(manifest, '/%E8%A8%98%E4%BA%8B')?.pathname).toBe('/記事');
     expect(findRouteEntry(manifest, '/100%25')?.pathname).toBe('/100%25');
     expect(findRouteEntry(manifest, '/%E8%A8')).toBeUndefined();
@@ -327,8 +330,8 @@ describe('findRouteEntry', () => {
   });
 
   /**
-   * A page of its own is found decoded whole, ahead of any dynamic route (`getItem`), and a member of
-   * a dynamic route by its value, a delimiter in it escaped (`escapePathDelimiters`):
+   * Next.js finds a page of its own decoded whole, ahead of any dynamic route (`getItem`), and a
+   * member of a dynamic route by its value, a delimiter in it escaped (`escapePathDelimiters`):
    * `/a%2Fb` is the member whose value is `a/b`, which a request may spell `%2f` as well. Decoded
    * whole for a member, an escaped slash was a separator, and `/a%2Fb` was looked up as `/a/b` — a
    * member of another route — and an escaped escape (`/a%252Fb`, the value `a%2Fb`) as `a/b`.
@@ -346,34 +349,38 @@ describe('findRouteEntry', () => {
   });
 
   /**
-   * A page no dynamic route could take for a member is found decoded whole, and ahead of a member
-   * named as the request spells it, as Next.js's filesystem check asks for the page before any
-   * dynamic route asks for the member.
+   * A page no dynamic route could take for a member is read decoded whole, and ahead of a member
+   * named as the request spells it: Next.js's filesystem check asks for the page before any dynamic
+   * route asks for the member. Not every adapter's Functions read it so, and a page only some of them
+   * answer with is left to them.
    */
-  it('finds a page of its own decoded whole, where no dynamic route reads it as a member', () => {
+  it('reads a page of its own decoded whole, where no dynamic route reads it as a member', () => {
     const manifest = withDynamic([named('/api/a/b')], [{ sourceRegex: '^/api/([^/]+?)(?:/)?$' }]);
     const both = withDynamic(
       [named('/docs/a%2Fb'), named('/docs/a/b')],
       [{ sourceRegex: '^/docs/([^/]+?)(?:/)?$' }],
     );
 
-    expect(findRouteEntry(manifest, '/api/a%2Fb')?.pathname).toBe('/api/a/b');
-    expect(findRouteEntry(both, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
-    expect(findRouteEntry(both, '/docs/a%2fb')?.pathname).toBe('/docs/a/b');
+    expect(exactRouteKey(manifest, '/api/a%2Fb')).toBe('/api/a/b');
+    expect(exactRouteKey(both, '/docs/a%2Fb')).toBe('/docs/a/b');
+    expect(exactRouteKey(both, '/docs/a%2fb')).toBe('/docs/a/b');
+    expect(findRouteEntry(manifest, '/api/a%2Fb')).toBeUndefined();
+    expect(findRouteEntry(both, '/docs/a%2Fb')).toBeUndefined();
+    expect(findRouteEntry(both, '/docs/a%2fb')).toBeUndefined();
   });
 
   /**
    * A page of its own that a catch-all's pattern also matches is listed as one (`filesystemPages`)
-   * and found decoded whole ahead of the catch-all; unlisted, it is taken for a member of the
+   * and read decoded whole ahead of the catch-all; unlisted, it is taken for a member of the
    * catch-all, which no escaped slash names.
    */
-  it('finds a page a catch-all also matches decoded whole, where it is listed as its own', () => {
+  it('reads a page a catch-all also matches decoded whole, where it is listed as its own', () => {
     const catchAll = [{ sourceRegex: '^/docs/(.+?)(?:/)?$' }];
     const listed = withDynamic([named('/docs/a/b')], catchAll, ['/docs/a/b']);
     const unlisted = withDynamic([named('/docs/a/b')], catchAll);
 
-    expect(findRouteEntry(listed, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
-    expect(findRouteEntry(unlisted, '/docs/a%2Fb')).toBeUndefined();
+    expect(exactRouteKey(listed, '/docs/a%2Fb')).toBe('/docs/a/b');
+    expect(exactRouteKey(unlisted, '/docs/a%2Fb')).toBeUndefined();
   });
 
   /**
@@ -393,62 +400,10 @@ describe('findRouteEntry', () => {
     });
 
     expect(earlier.filesystemPages).toBeUndefined();
-    expect(findRouteEntry(earlier, '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
+    expect(exactRouteKey(earlier, '/docs/a%2Fb')).toBe('/docs/a/b');
+    expect(exactRouteKey(earlier, '/a%2Fb')).toBe('/a%2Fb');
+    expect(exactRouteKey(earlier, '/a%2fb')).toBeUndefined();
     expect(findRouteEntry(earlier, '/a%2Fb')?.pathname).toBe('/a%2Fb');
-    expect(findRouteEntry(earlier, '/a%2fb')).toBeUndefined();
-  });
-});
-
-/**
- * A manifest that says which segments its build writes out (`spelledSegments`) is of a build whose
- * router reads a path as it is written: a page answers the path a URL gives it, and a member that
- * path with its value escaped as an encoder escapes one. Any other spelling is the Function's.
- */
-describe('a manifest that tells a page from another spelling of it', () => {
-  const CLASS = [{ sourceRegex: '^/docs/([^/]+?)(?:/)?$' }];
-
-  /** The manifest `withDynamic` makes of a few pages, saying what its build writes out. */
-  function telling(spelledSegments: readonly string[] | undefined) {
-    return buildProjectManifest({
-      projectId: 'site1',
-      runId: 'run1',
-      generatedAt: OBSERVED_AT,
-      originHost: 'example.com',
-      deployment: { assetSetHash: 'h', observedAt: OBSERVED_AT },
-      routes: ['/dashboard', '/@team/a+b', '/docs/a%2Fb', '/docs/a/b'].map((name) => named(name)),
-      app: APP,
-      dynamicRoutes: CLASS,
-      filesystemPages: [],
-      spelledSegments,
-    });
-  }
-
-  it('answers a page by the path a URL gives it, and a value however it is encoded', () => {
-    const manifest = telling(['@team']);
-    const found = (path: string): string | undefined => findRouteEntry(manifest, path)?.pathname;
-
-    expect(found('/dashboard')).toBe('/dashboard');
-    expect(found('/%64ashboard')).toBeUndefined();
-    expect(found('/@team/a%2Bb')).toBe('/@team/a+b');
-    expect(found('/%40team/a%2Bb')).toBeUndefined();
-    expect(found('/docs%2Fa%2Fb')).toBeUndefined();
-  });
-
-  /** The path asks for the value `a/b`, whose member the page of its own hides from the edge. */
-  it('answers no page of its own a path names by an escaped slash', () => {
-    expect(findRouteEntry(telling([]), '/docs/a%2Fb')).toBeUndefined();
-    expect(findRouteEntry(telling(undefined), '/docs/a%2Fb')?.pathname).toBe('/docs/a/b');
-  });
-
-  it('publishes the segments, though there are none, and nothing where they are unsaid', () => {
-    const [some, none, unsaid] = [['@team'], [], undefined].map((spelledSegments) =>
-      parseProjectManifest(serializeManifest(telling(spelledSegments))),
-    );
-
-    expect(some?.spelledSegments).toStrictEqual(['@team']);
-    expect(none?.spelledSegments).toStrictEqual([]);
-    expect(unsaid).toBeDefined();
-    expect(unsaid).not.toHaveProperty('spelledSegments');
   });
 });
 
@@ -480,7 +435,7 @@ describe('the path a request asks by', () => {
     ];
     const manifest = withDynamic(
       names.map((name) => named(name)),
-      [{ sourceRegex: '^/closed/(.+?)(?:/)?$' }],
+      [{ sourceRegex: '^/closed/(.+?)(?:/)?$' }, { sourceRegex: '^/([^/]+?)(?:/)?$' }],
     );
 
     for (const name of names) {
@@ -493,22 +448,22 @@ describe('the path a request asks by', () => {
   });
 
   /**
-   * A route is asked at the path the edge finds it by: a page of its own by its name as it is, a `%2F`
-   * in it a `%` and a `2F`, and a member by its built name. A member a page of its own shadows is
-   * asked at none: Next.js finds the page first for every path that names the member.
+   * A route is asked at the path the edge finds it by: a page of its own by its name as a URL writes
+   * it, and a member by its built name. A member a page of its own shadows is asked at none: Next.js
+   * finds the page first for every path that names the member.
    */
   it('asks for each route at the path the edge finds it by, and for a shadowed member at none', () => {
     const manifest = withDynamic(
-      [named('/docs/a/b'), named('/docs/a%2Fb'), named('/x%2F?')],
+      [named('/docs/a/b'), named('/docs/a%2Fb'), named('/x & y')],
       [{ sourceRegex: '^/docs/(.+?)(?:/)?$' }],
-      ['/docs/a/b', '/x%2F?'],
+      ['/docs/a/b', '/x & y'],
     );
-    const own = pathOf(routeRequestPathOf(manifest, '/x%2F?'));
+    const own = pathOf(routeRequestPathOf(manifest, '/x & y'));
     const page = pathOf(routeRequestPathOf(manifest, '/docs/a/b'));
 
     expect(routeRequestPathOf(manifest, '/docs/a%2Fb')).toBeUndefined();
-    expect(own).toBe('/x%252F%3F');
-    expect(findRouteEntry(manifest, own)?.pathname).toBe('/x%2F?');
+    expect(own).toBe('/x%20&%20y');
+    expect(findRouteEntry(manifest, own)?.pathname).toBe('/x & y');
     expect(findRouteEntry(manifest, page)?.pathname).toBe('/docs/a/b');
   });
 
@@ -630,5 +585,20 @@ describe('staticFileStatus', () => {
     // The site's root is not an error document, however a build spells it.
     expect(staticFileStatus('/')).toBe(200);
     expect(staticFileStatus('/docs/', '/docs')).toBe(200);
+  });
+
+  /** An application with `i18n` has one of each for every locale, and none under the bare name. */
+  it('reads it off the name behind a locale', () => {
+    const locales = ['en', 'ja'];
+
+    expect(staticFileStatus('/ja/404', '', locales)).toBe(404);
+    expect(staticFileStatus('/en/500/', '', locales)).toBe(500);
+    expect(staticFileStatus('/docs/en/404', '/docs', locales)).toBe(404);
+    expect(staticFileStatus('/404', '', locales)).toBe(404);
+    // A file of `public/`, and a page named so further down.
+    expect(staticFileStatus('/fr/404', '', locales)).toBe(200);
+    expect(staticFileStatus('/ja/404')).toBe(200);
+    expect(staticFileStatus('/ja/about/404', '', locales)).toBe(200);
+    expect(staticFileStatus('/ja', '', locales)).toBe(200);
   });
 });

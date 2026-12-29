@@ -2,10 +2,10 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
 /**
- * The newest compatibility date the workerd bundled with the installed Miniflare accepts; nothing
- * the edge relies on changed since.
+ * The date `upwind deploy` runs the edge at (`upwind/src/deploy/uploads.ts`), so that what passes here
+ * is what a deployment has.
  */
-const TEST_COMPATIBILITY_DATE = '2026-09-11';
+const TEST_COMPATIBILITY_DATE = '2026-09-15';
 
 /**
  * The hostnames the standalone edge is routed in these suites (`StandaloneEnv.HOSTNAMES`): the

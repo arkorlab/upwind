@@ -391,6 +391,34 @@ export function appRouteParameters(
   return metadataParametersOf(store, route, pathname, { built: false });
 }
 
+/**
+ * The parameters an App Router page a rewrite led to holds in the path routing ended on, for the
+ * metadata its render is handed beside the query (`rewrittenParameters` in `resolved.ts`): the page
+ * reads neither off the URL the client asked for. `undefined` for a route with none, and where the
+ * path does not line up with the route, whose parameters the query then names itself: an
+ * intercepted segment.
+ */
+export function landedParameters(
+  store: Store,
+  route: string,
+  pathname: string,
+): Record<string, string | string[]> | undefined {
+  return metadataParametersOf(store, route, pathname, { built: false, all: true });
+}
+
+/** Whether `query` holds a key by the name of one of the parameters `route` declares. */
+export function namesParameter(
+  store: Store,
+  route: string,
+  query: Readonly<Record<string, unknown>>,
+): boolean {
+  const template = store.prerendersByPathname.get(route)?.route ?? route;
+  return template.split('/').some((segment) => {
+    const name = parameterOf(segment)?.name;
+    return name !== undefined && Object.hasOwn(query, name);
+  });
+}
+
 /** Whether `value` is spelled as the placeholder of the parameter `name`. */
 function spelledAsPlaceholder(name: string, value: string | readonly string[]): boolean {
   if (typeof value === 'string') {
@@ -507,7 +535,7 @@ function metadataParametersOf(
   store: Store,
   route: string,
   pathname: string,
-  reading: Pick<ParameterReading, 'built' | 'spelled'>,
+  reading: Pick<ParameterReading, 'all' | 'built' | 'spelled'>,
 ): Record<string, string | string[]> | undefined {
   const template = store.prerendersByPathname.get(route)?.route ?? route;
   const entrypoint = store.manifest.entrypoints.find((entry) => entry.pathname === template);

@@ -22,7 +22,7 @@ import { jsLiteral } from './codegen.ts';
  * would have been. A module that throws as it is evaluated is not caught: it is the host's code and
  * the host's to fix, and nothing can catch it there short of not importing it.
  *
- * With none named, the entry is the one it has always been, and so is every byte the bundle makes.
+ * With none named, the entry exports the class alone, and none of this adds a byte to the bundle.
  */
 
 /** The id the prelude is bundled under: no file is read for it. */

@@ -8,6 +8,7 @@ import {
   type ImagesConfig,
   imagesConfigSchema,
 } from './config.ts';
+import { DEFAULT_MAXIMUM_RESPONSE_BODY } from './limit.ts';
 
 /**
  * The image configuration where it is written: read from what `next build` leaves, and checked as
@@ -53,7 +54,6 @@ const nextImagesSchema = z.looseObject({
 const nextImagesManifestSchema = z.object({ version: z.number(), images: nextImagesSchema });
 
 const DEFAULT_MAXIMUM_REDIRECTS = 3;
-const DEFAULT_MAXIMUM_RESPONSE_BODY = 50_000_000;
 /**
  * A manifest that names no local patterns at all: Next.js then admits any local source, query
  * string included (`hasLocalMatch` with nothing configured). Its own default configuration does

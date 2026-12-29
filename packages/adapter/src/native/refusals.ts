@@ -1,10 +1,15 @@
+import { cloudflareWorkflowDeclarations } from '../cloudflare-workflows.ts';
+import { durableObjectDeclarations } from '../durable-objects.ts';
 import { declaredGates } from '../gates.ts';
 import type { AdapterOptions } from '../index.ts';
 import type { readProjectConfig } from '../project-config.ts';
 
-/** Refuse what the adapter was given that only a Cloudflare host provides. */
+/** Refuse what the adapter was given, or its environment names, that only a Cloudflare host provides. */
 export function assertNativeOptions(options: AdapterOptions): void {
-  if ((options.durableObjects?.length ?? 0) > 0 || (options.cloudflareWorkflows?.length ?? 0) > 0) {
+  if (
+    durableObjectDeclarations(options.durableObjects).length > 0 ||
+    cloudflareWorkflowDeclarations(options.cloudflareWorkflows).length > 0
+  ) {
     throw new Error(
       '@stayingupwind/adapter: native Node deployments do not provide Cloudflare Durable Objects, Containers, or Workflows',
     );

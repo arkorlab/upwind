@@ -8,6 +8,7 @@
  */
 
 const CSP_HEADER = 'content-security-policy';
+const REPORT_ONLY_HEADER = 'content-security-policy-report-only';
 const SCRIPT_ELEM_DIRECTIVE = 'script-src-elem';
 const SCRIPT_DIRECTIVE = 'script-src';
 const DEFAULT_DIRECTIVE = 'default-src';
@@ -15,6 +16,7 @@ const STYLE_ELEM_DIRECTIVE = 'style-src-elem';
 const STYLE_DIRECTIVE = 'style-src';
 const FONT_DIRECTIVE = 'font-src';
 const SELF = "'self'";
+const NONE = "'none'";
 const ANY_SOURCE = '*';
 /**
  * The scheme sources a file of an https document's own origin is fetched under.
@@ -59,9 +61,16 @@ function isNonce(source: string): boolean {
   return source.toLowerCase().startsWith("'nonce-");
 }
 
+function isHash(source: string): boolean {
+  return source.toLowerCase().startsWith("'sha");
+}
+
 function isNonceOrHash(source: string): boolean {
-  const lower = source.toLowerCase();
-  return isNonce(source) || lower.startsWith("'sha");
+  return isNonce(source) || isHash(source);
+}
+
+function isNone(source: string): boolean {
+  return source.toLowerCase() === NONE;
 }
 
 function withoutNonceSources(directive: Directive): Directive {
@@ -142,7 +151,8 @@ export function hasCspNoncePlaceholder(value: string): boolean {
  * takes nonces over, and a rule that quietly declined on some policies would make what is in
  * force differ per project with nothing saying so. A policy that constrains scripts
  * nowhere is still left alone — there is no directive to add a source to, and inventing one would
- * newly forbid every script the document loads.
+ * newly forbid every script the document loads. And so is one that lets no script run
+ * (`takesNonce`), which a nonce would open to every script the edge names with it.
  */
 export function applyCspNonce(value: string, nonce: string): string {
   const source = `'nonce-${nonce}'`;
@@ -152,8 +162,52 @@ export function applyCspNonce(value: string, nonce: string): string {
   }
   return value
     .split(',')
-    .map((policy) => addToScriptDirective(withNonceReplaced(policy, source), source))
+    .map((policy) => withScriptNonce(withNonceReplaced(policy, source), source).trim())
     .join(', ');
+}
+
+/**
+ * The policy with a nonce beside everything it names already, for a document whose markup nothing
+ * rewrites: one rendered for its request, whose own scripts Next.js named with the nonce it was
+ * handed. A nonce of the application's stays, as whatever carries it stays.
+ *
+ * A policy that lets any inline script run is left as it is. A browser stops reading
+ * `'unsafe-inline'` where a nonce stands beside it, and an inline script the application put in the
+ * page itself, which nobody named, runs today.
+ */
+export function addCspNonce(value: string, nonce: string): string {
+  const source = `'nonce-${nonce}'`;
+  return value
+    .split(',')
+    .map((policy) => {
+      const nonced = permitsAnyInlineScript(policy) ? policy : withScriptNonce(policy, source);
+      return nonced.trim();
+    })
+    .join(', ');
+}
+
+/** A nonce Next.js takes for one, as a source of a policy names it. */
+const RENDERED_NONCE = /^'nonce-(?<nonce>[\w+/-]+={0,2})'$/u;
+
+/**
+ * The nonce Next.js renders a page with, off the headers of the request it renders it for: the first
+ * the directive it takes for that of the scripts names, of the enforcing policy, or of the
+ * report-only one where there is no other (`getScriptNonceFromHeaders`,
+ * `server/app-render/get-script-nonce-from-header.ts`). Read as it reads it, not as a browser reads
+ * a policy: what is asked is whose nonce the scripts of the page will carry.
+ */
+export function renderedNonceOf(headers: Headers): string | undefined {
+  const enforced = headers.get(CSP_HEADER) ?? '';
+  const policy = enforced === '' ? (headers.get(REPORT_ONLY_HEADER) ?? '') : enforced;
+  const directives = policy.split(';').map((directive) => directive.trim());
+  const governing =
+    directives.find((directive) => directive.startsWith(SCRIPT_DIRECTIVE)) ??
+    directives.find((directive) => directive.startsWith(DEFAULT_DIRECTIVE));
+  return governing
+    ?.split(/\s+/u)
+    .slice(1)
+    .map((source) => RENDERED_NONCE.exec(source)?.groups?.['nonce'])
+    .find((nonce) => nonce !== undefined);
 }
 
 /**
@@ -190,17 +244,42 @@ function allowsAnyInlineScript(sources: readonly string[]): boolean {
  * Whether a minted nonce has anywhere to go in this policy.
  *
  * Either the origin already put one here — the placeholder marks the spot — or there is a directive
- * governing scripts to add one to. A policy with neither is left alone: `frame-ancestors 'none'` is
- * a whole CSP for a great many applications, and giving it a `script-src` would newly forbid every
- * script the document loads. Stamping such a document would then put a nonce on the wire that no
- * policy names, which is exactly the state shadow validation refuses.
+ * governing scripts to add one to (`takesNonce`). A policy with neither is left alone:
+ * `frame-ancestors 'none'` is a whole CSP for a great many applications, and giving it a
+ * `script-src` would newly forbid every script the document loads. Stamping such a document would
+ * then put a nonce on the wire that no policy names, which is exactly the state shadow validation
+ * refuses.
  */
 export function acceptsCspNonce(value: string): boolean {
   return value
     .split(',')
     .some(
-      (policy) => hasCspNoncePlaceholder(policy) || scriptDirective(parseCsp(policy)) !== undefined,
+      (policy) => hasCspNoncePlaceholder(policy) || takesNonce(scriptDirective(parseCsp(policy))),
     );
+}
+
+/**
+ * Whether a nonce may go beside what the directive that governs scripts names: not where it was
+ * written for scripts and lets none run — `script-src 'none'`, or no source at all. That is the
+ * application's word that the page runs no script, and a nonce beside it would run every script
+ * the edge or Next.js names. Beside a hash it is that word still: of the one script the edge itself
+ * may append (`allowRecoveryScript`), or of one the application named. A policy that says nothing of
+ * scripts apart from `default-src 'none'` leaves them to whoever adds the nonce.
+ */
+function takesNonce(governing: Directive | undefined): boolean {
+  if (governing === undefined || governing.name === DEFAULT_DIRECTIVE) {
+    return governing !== undefined;
+  }
+  const named = governing.sources.filter((source) => !isNone(source));
+  const saysNone = named.length < governing.sources.length;
+  return named.some((source) => !saysNone || !isHash(source));
+}
+
+/** `source`, a nonce, in the directive that governs scripts, where it takes one. */
+function withScriptNonce(policy: string, source: string): string {
+  return takesNonce(scriptDirective(parseCsp(policy)))
+    ? addToScriptDirective(policy, source)
+    : policy;
 }
 
 const SANDBOX_DIRECTIVE = 'sandbox';
@@ -259,7 +338,10 @@ function scriptDirective(directives: readonly Directive[]): Directive | undefine
  * Add a source to the directive that governs script elements, leaving everything else alone.
  *
  * When only `default-src` constrains scripts, an explicit `script-src` is added with the same
- * sources plus the new one: widening `default-src` would relax every other fetch type as well.
+ * sources plus the new one: widening `default-src` would relax every other fetch type as well. But
+ * for `'none'`, which a browser reads as nothing beside another source: left in the directive it
+ * adds, it would be taken for the application's own word on scripts (`takesNonce`). In a directive
+ * the application wrote it stays, as that word.
  */
 function addToScriptDirective(value: string, source: string): string {
   const directives = parseCsp(value);
@@ -267,10 +349,14 @@ function addToScriptDirective(value: string, source: string): string {
   if (governing === undefined || governing.sources.includes(source)) {
     return value;
   }
-  const sources = [...governing.sources, source];
   if (governing.name === DEFAULT_DIRECTIVE) {
-    return serializeCsp([...directives, { name: SCRIPT_DIRECTIVE, sources }]);
+    const inherited = governing.sources.filter((named) => !isNone(named));
+    return serializeCsp([
+      ...directives,
+      { name: SCRIPT_DIRECTIVE, sources: [...inherited, source] },
+    ]);
   }
+  const sources = [...governing.sources, source];
   return serializeCsp(
     directives.map((directive) =>
       directive.name === governing.name ? { name: directive.name, sources } : directive,

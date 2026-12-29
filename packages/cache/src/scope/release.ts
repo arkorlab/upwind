@@ -1,5 +1,6 @@
 import { deleteArtifactRow, releaseArtifact } from './artifacts.ts';
 import { markPruned } from './generations.ts';
+import { queueDeletions } from './pending-deletions.ts';
 import { generationOutputs, type GenerationRow } from './rows.ts';
 import { commitRevision, readRevision } from './state.ts';
 import type { TxInput } from './tx.ts';
@@ -17,24 +18,7 @@ const READER_GRACE_MS = 120_000;
 /** What letting go needs of whoever does it: a change that replaced something, or a run of retention. */
 type ReleaseInput = Pick<TxInput, 'sql' | 'now' | 'history'>;
 
-/**
- * Keys wait here until R2 says they are gone, and are first asked for at `from`.
- *
- * The metadata that named a blob is dropped in the same transaction that decides to delete it, so
- * a delete that fails afterwards would leave a key nothing could ever name again. Written down,
- * the next tick asks for it once more.
- */
-export function queueDeletions(sql: SqlStorage, keys: readonly string[], from: number): void {
-  for (const key of keys) {
-    sql.exec(
-      `INSERT OR IGNORE INTO pending_deletions (storage_ref, queued_at) VALUES (?, ?)`,
-      key,
-      from,
-    );
-  }
-}
-
-/** The same for what a full scope let go of, once no reader is likely to ask for it any more. */
+/** Write down what a full scope let go of, for once no reader is likely to ask for it any more. */
 export function queueBehindReaders(
   { sql, now }: Pick<TxInput, 'sql' | 'now'>,
   keys: readonly string[],

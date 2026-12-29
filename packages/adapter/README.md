@@ -157,9 +157,10 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `config.output`                                                                                                                                  | —                                                                                                                                    | the adapter itself: `'export'` is a build with no server, bundled as described below                                                                                                                          |
 | `config.basePath`, `trailingSlash`, `skipTrailingSlashRedirect`, `skipProxyUrlNormalize`, `poweredByHeader`, `i18n`                              | `config.*`                                                                                                                           | runtime (`basePath`, `i18n` for routing); control (`basePath` and `i18n` decide whether a dynamic shell is served from the edge)                                                                              |
 | `config.images`, as `<distDir>/images-manifest.json` has it (source patterns compiled to regular expressions), when the default loader is in use | `config.images`                                                                                                                      | edge (what `/_next/image` enforces); control (carried to the manifest); runtime (the source, when the edge has nothing to serve)                                                                              |
-| `routing.*` (every phase, `shouldNormalizeNextData`, `rsc`)                                                                                      | `routing.*`, verbatim but for a condition's pattern, closed at both ends (`^…$`) as Next.js's own server reads it                    | runtime (`@next/routing`, RSC headers); control (dynamic route matchers, reserved routes, header rules); the adapter itself (`rsc`'s prefetch segment suffixes, to read a segment output's own pathname back) |
+| `routing.*` (every phase, `shouldNormalizeNextData`, `rsc`)                                                                                      | `routing.*`, verbatim                                                                                                                | runtime (`@next/routing`, RSC headers); control (dynamic route matchers, reserved routes, header rules); the adapter itself (`rsc`'s prefetch segment suffixes, to read a segment output's own pathname back) |
 | `outputs.appPages`, `appRoutes`, `pages`, `pagesApi`: `pathname`, `filePath`, `assets`, `runtime`                                                | `entrypoints[]` (`id`, `kind`, `pathname`, `runtime` when it is `'edge'`); the module and its traced chunks go into the app Function | runtime (which module answers a route); control (an edge route's shell is not served from the edge, and the cache holds no generation of it)                                                                  |
 | `outputs.appPages`, `appRoutes`, `pages`, `pagesApi`: `sourcePage`                                                                               | `sourcePages[]` (`id`, `sourcePage`), verbatim; left out of the Function's runtime manifest                                          | the inspector (the application's own folders: a pathname keeps no route group or parallel slot)                                                                                                               |
+| `outputs.*[].config.maxDuration`, `preferredRegion`                                                                                              | —                                                                                                                                    | Neither target applies one: the build names the routes that set it (`route-config-not-applied.ts`)                                                                                                            |
 | `outputs.*[].edgeRuntime` (`modulePath`, `entryKey`, `handlerExport`), `assets`, `config.env`, for an output on the edge runtime                 | —                                                                                                                                    | the adapter itself: the Function's edge bundle is built from them (see below)                                                                                                                                 |
 | `outputs.*[].wasmAssets`, for an output on the edge runtime                                                                                      | —                                                                                                                                    | the adapter itself: each module travels as a `CompiledWasm` module of the Function, published under the global its key names                                                                                  |
 | a `.wasm` among `outputs.*[].assets`, for an output on the Node.js runtime                                                                       | —                                                                                                                                    | the adapter itself: Next.js says nothing about it, so it is looked for; the `wasm-loader` patch reads it from the Function                                                                                    |
@@ -168,12 +169,15 @@ the bundle at all, so no consumer can come to depend on it by accident.
 | `outputs.prerenders[].fallback.filePath`, `postponedState`                                                                                       | `body`, `postponed` (blobs)                                                                                                          | runtime and control (shell and resume)                                                                                                                                                                        |
 | `outputs.prerenders[].pathname`, read against `routing.rsc.prefetchSegmentDirSuffix` and `prefetchSegmentSuffix`                                 | `segmentPath`                                                                                                                        | the host (which router prefetches it can answer from its own storage, `prefetchSegments`)                                                                                                                     |
 | `outputs.prerenders[].fallback.initialStatus`, `initialHeaders`                                                                                  | same names                                                                                                                           | runtime and control (the shell's status and headers)                                                                                                                                                          |
-| `outputs.prerenders[].parentOutputId`, `groupId`, `htmlSize`, `pprChain`, `config.renderingMode`, `allowQuery`, `partialFallback`                | same names                                                                                                                           | recorded                                                                                                                                                                                                      |
+| `outputs.prerenders[].parentOutputId`, `groupId`                                                                                                 | same names                                                                                                                           | runtime and control (which outputs are one page's)                                                                                                                                                            |
+| `outputs.prerenders[].config.renderingMode`, `allowQuery`, `partialFallback`                                                                     | same names                                                                                                                           | runtime and control (which shells are completed for the parameters asked for, and which parameters those are: `partialFallbackUpgradeOf`, `@stayingupwind/core/bundle`)                                       |
+| `outputs.prerenders[].htmlSize`, `pprChain`                                                                                                      | same names                                                                                                                           | recorded                                                                                                                                                                                                      |
 | `outputs.prerenders[].config.bypassFor`                                                                                                          | `bypassFor`; a condition on the request's method left out (below)                                                                    | edge and runtime (a request any one holds for is rendered, not answered from the prerender); control (carried to the manifest)                                                                                |
 | `outputs.prerenders[].parentFallbackMode`                                                                                                        | same name                                                                                                                            | runtime (a member of a `fallback: false` route is resolved by its own name, since its dynamic matcher fires only for a draft)                                                                                 |
 | `outputs.prerenders[].fallback.initialRevalidate`, `initialExpiration`; `config.allowHeader`                                                     | same names                                                                                                                           | the host (the lifetime it seeds a build's generation with); runtime (the headers a regeneration may see)                                                                                                      |
 | `outputs.prerenders[].config.bypassToken`                                                                                                        | `bypassToken`, once for the build                                                                                                    | runtime (a request whose `__prerender_bypass` carries it is in draft mode, and is rendered rather than answered from the build or the cache)                                                                  |
-| `config.cacheComponents`, `partialPrefetching`, `expireTime`, `cacheLife` (as resolved)                                                          | `config.*`                                                                                                                           | recorded (what a runtime lifetime by name means); the inspector shows them                                                                                                                                    |
+| `config.cacheComponents`, `partialPrefetching` (as resolved)                                                                                     | `config.*`                                                                                                                           | runtime and control (how a shell is resumed and completed); the inspector shows them                                                                                                                          |
+| `config.expireTime`, `cacheLife` (as resolved)                                                                                                   | `config.*`                                                                                                                           | recorded (what a runtime lifetime by name means); the inspector shows them                                                                                                                                    |
 | `config.cacheHandler`, `cacheHandlers` (as `required-server-files.json` records them)                                                            | —                                                                                                                                    | each module bundled into the Function, not a static export's, and loaded by the `cache-handlers` patch; the build warns (`cache-handlers.ts`, and below)                                                      |
 | `outputs.staticFiles[]`: `pathname`, `filePath`, `immutableHash`                                                                                 | `staticFiles[]` (`pathname`, `blob`, `immutable`); the one named `/index` is offered under `/` too                                   | edge and control (served from storage); runtime (the small ones the Function carries)                                                                                                                         |
 | `public/` (from `projectDir`), without the files whose own names start with a dot                                                                | `staticFiles[]`, URL-encoded pathnames under the `basePath`                                                                          | as above; not walked for a static export, whose `out/` already holds it                                                                                                                                       |
@@ -186,10 +190,21 @@ name), and the runtime serves those from the name the client asks for. Its home 
 output whose name is not its URL — `normalizePagePath` spells it `/index` — so the file is
 offered under the application's root as well.
 
-`modifyConfig` sets `supportsImmutableAssets` (content-addressed `/_next/static/immutable/*`).
-Before 16.4 Next.js turns it off again for a static export, in `finalizeConfig`, after the hook has
-run, and such an export's hashed names are read off the rule its own server answers them by.
-`next/image` is left as the application configured it: the edge optimizes `/_next/image`.
+`modifyConfig` sets `supportsImmutableAssets` (content-addressed `/_next/static/immutable/*`), unless
+the project's own config says `false`: its assets then keep the deployment id in their query. Before
+16.4 Next.js turns it off again for a static export, in `finalizeConfig`, after the hook has run,
+and such an export's hashed names are read off the rule its own server answers them by.
+`next/image` is left as the application configured it: the edge optimizes `/_next/image`. The build
+names what `next.config` sets of it that has no effect on the target (`image-options.ts`): on
+Cloudflare the `experimental.imgOpt*` that drive `sharp`, and an `images.maximumResponseBody` above the
+20 MiB a source may have there; on Node.js `imgOptSafeMode`.
+
+The deployment id is what Next.js took from `NEXT_DEPLOYMENT_ID` or, without one, from the project's
+`deploymentId`. In a build for Cloudflare it is the deployment's own (`dpl_…`): a host sets the
+variable, and where nobody does, `modifyConfig` puts an id of that form in place of another that the
+project names, before Next.js writes it into anything, and says so. A build for Node.js keeps the id
+it was given, and has one of its own beside it, new with every build, that its server keeps the cache
+under (`deployment-id.ts`).
 
 A Windows build hands two kinds of output name over `\`-separated, since Next.js joins them with
 the platform's separator: a static file's `id` and the part of its `pathname` under
@@ -451,7 +466,9 @@ where it cannot, for the first Function to take. A Function handed a request for
 hold answers `421` (`MISDIRECTED_STATUS`) with the name of the Function that does
 (`x-arkor-function`), the request's own body, unread, and — where it routed the request before it
 found that out — the routing it came to (`x-arkor-routed`). The host sends the request on, once,
-with that body and that header; a resume or a regeneration, answered before any routing, goes on as
+with the `421`'s body as it is and that header: an upload is in chunks of the Function's own there,
+which the header says, so that one the client broke off does not reach the next Function as a whole
+one. A resume or a regeneration, answered before any routing, goes on as
 it was asked. The Function that receives it answers from where the routing left off, and the
 response is the one a single Function would have given. A second `421` is the host's own mistake
 and is not followed.
@@ -678,7 +695,10 @@ jsdom runs a page's scripts with `node:vm`, and knex loads its migrations by nam
 on. It records each under `warnings` — the package, what it needs, the files (`at`) or the entries
 that have it, and what to use instead where something is known to do the same — and prints them once
 for the whole build, by package (`build-warnings.ts`). A package Turbopack bundled is in a chunk of
-the build's own, and is named from that chunk's source map.
+the build's own, and is named from that chunk's source map (`chunk-sources.ts`). A module asked for by
+its name, as `node:vm` is, is one Turbopack made there, which has no source: whoever asks for it is
+found by its id, in any of the chunks (`external-importers.ts`). A refusal names the files as well, up
+to three of them.
 
 `auditFunctionSize` fails the build on a server bundle over the 64 MiB limit, so that the build says
 so rather than the upload, and names the five largest of its modules and of the files and packages
@@ -822,6 +842,11 @@ A host that runs Node.js Containers takes such a Function on instead, as
 [native Functions](../../docs/native-functions.md) sets out, and that is the default. One that runs
 none says so with `functions.nodeContainers: false`, or with `UPWIND_BUILD_NODE_CONTAINERS=0` in the
 build's environment, which `upwind build` and `upwind deploy` set for themselves.
+
+The artifact of such a Function carries the whole server output, as `next start` reads it, or, for a
+few pages of the Pages Router alone, the closure the proofs of that document accept. What they refuse
+does not fail the build: `plan.nativeFunctions` in `dependencies.json` records what a Function
+`carries`, `server` or `proved`, and as `unproved` what the proofs refused.
 
 ## Packages as they are installed
 
@@ -1375,20 +1400,25 @@ before. With one, the build (`python-build.ts`) adds:
     lockfiles, the local `.env.*.local` files, `distDir` and the adapter's output), with the
     adapter's server at `server` (`.upwind-python/server.py`) and its table of functions at
     `.upwind-python/entries.json`. A file that is executable in the project is executable (`0755`)
-    in the artifact, and every other is `0644`. A link in the project is left out. A function in a
-    directory left out, a dependency manifest that is a link, and files beyond what the archive
-    holds (100,000 files, or 1 GiB before compression) are build errors, the last before the files
-    are read.
-  - `version`: `3.12`, `3.13` or `3.14`, from the nearest `.python-version`, else the nearest
+    in the artifact, and every other is `0644`. A file keeps its name, whatever its length and
+    characters: a path longer than a USTAR header holds (100 bytes, after a directory of 155) is in
+    a pax header before the file. A link in the project is left out. A function in a directory left
+    out, a dependency manifest that is a link, a file whose name is not UTF-8, and files beyond what
+    the archive holds (100,000 files, or 1 GiB before compression) are build errors, the last before
+    the files are read.
+  - `version`: `3.12`, `3.13`, `3.14` or `3.15`, from the nearest `.python-version`, else the nearest
     `requires-python`, else the nearest `Pipfile.lock`'s locked version (raised to 3.12 if older),
     each looked for from the function's directory up on its own, as Vercel's Python builder chooses
-    it. A major version alone (`3`, `<4`, `==3.*`) is read as PEP 440 reads it. A version none of
-    the three satisfies warns and takes 3.12.
+    it: 3.12 if that is allowed, else 3.14, then 3.13, and 3.15 only where none of those is. A
+    major version alone (`3`, `<4`, `==3.*`) is read as PEP 440 reads it. A version none of the
+    four satisfies warns and takes 3.12.
   - `dependencies`: the nearest dependency manifest, relative to the artifact's root
     (`pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.frozen.txt`,
     `requirements-frozen.txt`, `requirements.txt`, `requirements.in` or `requirements/prod.txt`, in
     that order); none without one.
-  - `entries`: each pathname, to the file that answers it.
+  - `entries`: each pathname, to the file that answers it. The bundle names this file and the
+    dependency manifest by portable paths: one of more than 240 characters, or with a colon, a
+    backslash or a control character, is a build error.
 
 Every function shares one container, so a build whose functions ask for different versions or
 manifests fails, naming two of them. A dynamic segment, `basePath` and a static export fail too, as
@@ -1404,7 +1434,11 @@ Function hands a request a Python route matched to the `UPWIND_PYTHON` binding
 the route, with the method, the body and the headers after the middleware, but without the
 runtime's own; with the route's pathname in `x-upwind-python-entry`, percent-encoded as
 `encodeURI` encodes it (a header value carries ASCII alone), over any the client sent; and with
-`redirect: 'manual'`, so the function's redirect reaches the client as it answered it. Without the
+`redirect: 'manual'`, so the function's redirect reaches the client as it answered it. An upload the
+client gave no length goes on in chunks of the Function's own, inside the ones HTTP carries it in,
+and `x-upwind-python-body: chunked` says so, over any the client sent: a Worker can end a request
+with HTTP's last chunk even where the client broke the upload off, so the last of the Function's own
+is what says that the upload is whole (`packages/runtime/src/upload-chunks.ts`). Without the
 binding, the request answers 500 and the Function logs why. In a split deployment, another app
 Function hands the first one a request whose middleware or rewrites led to a Python route, as it
 hands over any request it does not own.
@@ -1412,19 +1446,21 @@ hands over any request it does not own.
 **What the host provides:**
 
 - **An image** for the artifact: CPython of `version` (the slim `python` images are enough, since
-  the server uses the standard library alone), the artifact's files unpacked with their modes, and the dependencies
-  installed from `dependencies`, where there is one, into the interpreter's environment. The build
-  imports nothing of the project's, and neither need the host.
+  the server uses the standard library alone), the artifact's files unpacked with their modes, by a
+  tar that reads pax headers (GNU tar, BusyBox, Docker's `ADD` and Python's `tarfile` do), and the
+  dependencies installed from `dependencies`, where there is one, into the interpreter's
+  environment. The build imports nothing of the project's, and neither need the host.
 - **A container** that runs `python .upwind-python/server.py` from the artifact's root with
   `UPWIND_CONTROL_TOKEN` set to a secret of at least 32 characters, which the server takes out of
   its environment before it imports anything, and with the project's environment variables. The
   project's root is the working directory and the first entry of `sys.path`. The server listens on
   port 8080, or on `PORT`.
 - **`UPWIND_PYTHON`**, a fetcher on the first app Function that reaches the container, and nothing a
-  visitor can reach otherwise. It sends each request to the container with the control token in
-  `x-upwind-control-token` and the URL the Function gave it in `x-upwind-request-url`, as for a
-  native Node Function, and keeps its side of the connection open until it has read the response:
-  once the body is read, the server takes an end of what the host sends for the client gone.
+  visitor can reach otherwise. It sends each request to the container, its headers and its body as
+  the Function gave them, with the control token in `x-upwind-control-token` and the URL the
+  Function gave it in `x-upwind-request-url`, as for a native Node Function, and keeps its side of
+  the connection open until it has read the response: once the body is read, the server takes an end
+  of what the host sends for the client gone.
 
 **The server's protocol** is a native Node Function's. Every request carries the token (403
 without it). A request without `x-upwind-request-url` is the host's own: `GET /__upwind/ready`
@@ -1434,7 +1470,7 @@ waits up to 30 seconds for the requests in flight, still taking new ones, and an
 none is left and 503 when some are, with the tasks: a host asks it after each request to learn when
 the container is idle. A request with it is a function's: the URL must be http or https, without
 credentials or a fragment (400 otherwise), and `x-upwind-python-entry`, percent-decoded, must name
-an entry of the table (404 otherwise). Every `x-upwind-*` header
+an entry of the table (404 otherwise). An upload that `x-upwind-python-body` says is in chunks is taken out of them. Every `x-upwind-*` header
 is taken off before the function sees the request, and `host` is the URL's. A WSGI application's
 `environ` has no header whose name holds an underscore: `X_Forwarded_For` would be the same key as
 the `X-Forwarded-For` a host sets, so it is left out, as gunicorn, waitress and Django's own server
@@ -1443,7 +1479,9 @@ and SIGINT stop the server taking requests (503), wait up to 30 seconds for thos
 none is left in flight, every ASGI lifespan is ended first, all at once, within 10 seconds (one
 still ending then is cancelled); with requests still in flight after 30 seconds, none is, so a host
 cannot count on every lifespan's shutdown. Each connection carries one request, the response ending when the server
-ends its side of the connection, and requests are served concurrently, each on a thread of its own.
+ends its side of the connection, and requests are served concurrently, each on a thread of its own. The
+server asks the kernel to keep 2,048 connections it has not taken yet, so that none of a burst is
+dropped; Linux keeps no more than `net.core.somaxconn` (4,096, and 128 before Linux 5.4).
 
 A function's module is imported on its first request and kept, once for every pathname of its
 file, as any module is: under the name Vercel gives it (`api/x.py` is `api.x`), so a function that
@@ -1474,14 +1512,31 @@ error, as does a function that fails before it writes anything or sets a header 
 could end the header (CR, LF or NUL; in a name also a colon, a space or a tab, or none at all) or
 holds a character Latin-1 lacks, or
 a status whose code is not three digits or whose reason could end the status line (a line break or
-another control character but a tab).
+another control character but a tab). An exit is a failure as any other, wherever it is raised:
+`sys.exit()`, which `argparse` calls for arguments it cannot read, or a `KeyboardInterrupt`. It fails
+its own request, with its traceback on standard error, and the server goes on with every other: the
+event loop the ASGI applications share goes on too, past an exit in a task or a callback one of them
+left on it. An ASGI application whose lifespan exits as it starts answers 500, and starts afresh on
+the next request.
+
+A body that stops short of its length, or of its last chunk, is never handed to a function as a whole
+one. A read of it raises `ConnectionResetError` in a handler class and in a WSGI application, an ASGI
+one receives `http.disconnect`, and where the function has not answered, or has not handled the
+error, the client is answered 400 (408 where it stopped sending without closing). The answer of an
+ASGI application that took the disconnect for the end of the body is not sent.
+
+A function may answer without reading its request's body, or a part of it. The server then ends the
+response and reads on what the client still sends, before it closes the connection: a connection
+closed with data unread is reset, and the client could lose the answer to that. It stops once the
+client closes the connection, or sends nothing for 2 seconds, after 30 seconds, or after 100 MiB.
 
 For a handler class, a request with a known length streams straight through. On Workers, the
 runtime preserves that length with a `FixedLengthStream` when routing split the body for
-middleware. If the server receives a chunked request for a handler class, it reads the chunks
+middleware or another app Function handed it over. If the server receives a chunked request for a handler class, it reads the chunks
 before invoking the handler and supplies their decoded byte count as `Content-Length`, removing
 `Transfer-Encoding` and `Trailer`. It keeps up to 1 MiB in memory, spills larger bodies to a
-temporary file and answers 413 above 20 MiB. The server accepts 16 such uploads at once
+temporary file, and answers 413 above 20 MiB, and 400 to one cut short, without calling the handler.
+The server accepts 16 such uploads at once
 (503 when full) and gives each 60 seconds in total to arrive (408 on timeout). These limits
 apply only while receiving chunks for replay. WSGI and ASGI continue to read chunks as they
 arrive.
@@ -1635,12 +1690,12 @@ That floor is a question about shapes, not about advisories, so the range admits
 with known vulnerabilities in them — and this adapter says so rather than refusing them. A build
 against a Next.js older than `SECURITY_FLOOR` (`@stayingupwind/core/next`, the newest release
 carrying security fixes that this release of upwind knows of, and for a canary numbered past it
-`SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it,
-and `upwind dev` says the same thing under its own version line. What answers a request is the
-Next.js the project installed, and the warning names three fixes of Next.js's own code that matter
-to a deployment. Two of them the runtime makes for itself, on every release in the range: the
-`fetch` Next.js makes for the page a Server Action redirects to is not followed off the
-application's origin with the request's headers
+`SECURITY_CANARY_FLOOR`, the first canary carrying the same fixes) ends with a warning naming it, on
+either target (`what-travels.ts`), and `upwind dev` says the same thing under its own version line.
+What answers a request is the Next.js the project installed, and the warning names three fixes of
+Next.js's own code that matter to a deployment. Two of them the runtime makes for itself, on every
+release in the range: the `fetch` Next.js makes for the page a Server Action redirects to is not
+followed off the application's origin with the request's headers
 ([GHSA-4f2j-f7g9-g3gf](https://github.com/vercel/next.js/security/advisories/GHSA-4f2j-f7g9-g3gf),
 `packages/runtime/src/action-redirects.ts`), and the body a Route Handler made for a `HEAD` is
 cancelled once that request is answered
@@ -1719,7 +1774,9 @@ What a cache handler of the application's reads at run time through `node:fs` (w
 imports is bundled with it, but nothing traces it apart from the whole server, so a file it reads is
 not carried), and one that is an ES module awaiting at its top level (the Function's bundle is
 CommonJS, and Rolldown refuses it); revalidation of a route on the edge runtime (its outputs are
-served as built, or rendered whole, and never regenerated); `partialFallback` (recorded only);
+served as built, or rendered whole, and never regenerated); completing a catch-all route's shell for
+the path asked for (`partialFallback`: only single-segment parameters are read, and the shell is
+served as built);
 `experimental.runtimeServerDeploymentId` (its manifests evaluate — see `test/manifests.test.ts` —
 but the Function would need `process.env.NEXT_DEPLOYMENT_ID` at request time, which the deploy step
 sets and the runtime tests do not).
@@ -1916,7 +1973,7 @@ well, gated or not.
 
 A rewrite reaches a route where the path it writes may be one of the route's, or of its data, read
 as the router reads it — escapes decoded, dot segments resolved, a `#` kept in the path, and a
-dynamic route's segments in any case. One that writes a page of its own with an escape a URL does
+dynamic route's segments with case, or without in a build from before `routesAsWritten`. One that writes a page of its own with an escape a URL does
 not need (`/%6Fpen`) may reach the dynamic route behind that page (`/[slug]`) as well. One that puts in what its source captured may reach whatever
 a path written as far as the capture could be: so `/:path*` to `/$1` reaches every route, while one
 to `/api/deliver/$1` reaches none under `/posts`. A whole segment of the request's path, or whole

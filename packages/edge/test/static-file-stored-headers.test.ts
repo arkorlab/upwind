@@ -1,5 +1,7 @@
+import { sha256Hex } from '@stayingupwind/core/artifact';
 import type { HeaderRule } from '@stayingupwind/core/manifest';
 import { REVALIDATE_CACHE_CONTROL } from '@stayingupwind/core/request';
+import { encodeUtf8 } from '@stayingupwind/core/util';
 import { DEFAULT_DELIVERY_POLICY, type EdgePointer } from '@stayingupwind/host/delivery';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
@@ -13,11 +15,10 @@ import { navigation, pprDocument, seedSite, type SiteOptions } from './helpers/s
 const APP = { deploymentId: 'dpl_site', scriptName: 'site-app' };
 
 /**
- * A shipped file of a build with `i18n` whose manifest does not say so (`ProjectManifest.i18n`), and
- * so whose rules of `next.config` the edge does not judge on each request, answered with what the
- * unconditional ones set on it — stored on its entry when the manifest was written
- * (`StaticFileEntry.headers`), and laid on the answer as the rules the edge judges itself are: no
- * rule is matched for them here. One whose manifest says so is `localized-rules.test.ts`'s.
+ * A shipped file of a build with `i18n`, whose rules of `next.config` the edge does not judge on
+ * each request, answered with what the unconditional ones set on it — stored on its entry when the
+ * manifest was written (`StaticFileEntry.headers`), and laid on the answer as the rules the edge
+ * judges itself are: no rule is matched for them here.
  */
 
 const FILE = '/robots.txt';
@@ -109,7 +110,7 @@ describe('a shipped file of a build whose rules the edge does not judge', () => 
    * As a rule the edge judges itself does: over the file's own lifetime and its type, and over a
    * rule of the ones it judges that names the same header, since what is stored is every
    * unconditional rule in Next.js's order, those among them. Never over what describes the bytes on
-   * the wire — their length and coding are the edge's account of what it sends, whatever an entry
+   * the wire — their length and tag are the edge's account of what it sends, whatever an entry
    * says, as they are whatever a rule it judges says (`SHIPPED_FILE_ENTITY_HEADERS`).
    */
   it('takes what is stored over the defaults, never over what describes the bytes', async () => {
@@ -125,7 +126,7 @@ describe('a shipped file of a build whose rules the edge does not judge', () => 
           'x-frame-options': 'DENY',
           'content-type': 'application/json',
           'content-length': '1',
-          'content-encoding': 'gzip',
+          etag: '"stored"',
         },
       },
       [judged],
@@ -141,7 +142,7 @@ describe('a shipped file of a build whose rules the edge does not judge', () => 
         'x-judged',
         'content-type',
         'content-length',
-        'content-encoding',
+        'etag',
       ]),
     ).toStrictEqual({
       'cache-control': 'public, max-age=60',
@@ -149,7 +150,7 @@ describe('a shipped file of a build whose rules the edge does not judge', () => 
       'x-judged': 'yes',
       'content-type': 'application/json',
       'content-length': String(BODY.length),
-      'content-encoding': null,
+      etag: `"${await sha256Hex(encodeUtf8(BODY))}"`,
     });
   });
 
@@ -317,9 +318,10 @@ describe('a shipped file of a build whose rules the edge judges', () => {
   /**
    * One list of what no rule replaces on a shipped file (`SHIPPED_FILE_ENTITY_HEADERS`), for the
    * rules judged here as for what an entry stores: the type a rule may set — an extensionless
-   * `public/` file is given one so — the length and the coding it may not.
+   * `public/` file is given one so — and the coding, which is all that says a file was compressed
+   * before the build; the length and the entity tag it may not.
    */
-  it('takes the type a rule sets, never the length or the coding', async () => {
+  it('takes the type and the coding a rule sets, never the length or the entity tag', async () => {
     const { pointer } = await seedSite({
       document: pprDocument(),
       files: { [FILE]: BODY },
@@ -330,6 +332,7 @@ describe('a shipped file of a build whose rules the edge judges', () => {
             'content-type': 'application/json',
             'content-length': '1',
             'content-encoding': 'gzip',
+            etag: '"rule"',
           },
         },
       ],
@@ -338,10 +341,13 @@ describe('a shipped file of a build whose rules the edge judges', () => {
     const { response, body } = await serve(pointer, FILE);
 
     expect(body).toBe(BODY);
-    expect(picked(response, ['content-type', 'content-length', 'content-encoding'])).toStrictEqual({
+    expect(
+      picked(response, ['content-type', 'content-length', 'content-encoding', 'etag']),
+    ).toStrictEqual({
       'content-type': 'application/json',
       'content-length': String(BODY.length),
-      'content-encoding': null,
+      'content-encoding': 'gzip',
+      etag: `"${await sha256Hex(encodeUtf8(BODY))}"`,
     });
   });
 });

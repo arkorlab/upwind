@@ -4,7 +4,6 @@ import path from 'node:path';
 
 import { isImmutableCacheControl } from '@stayingupwind/core/assets';
 import {
-  DEPLOYMENT_ID_PREFIX,
   type Entrypoint,
   type Prerender,
   primaryPrerenders,
@@ -12,7 +11,6 @@ import {
   type SourcePage,
 } from '@stayingupwind/core/bundle';
 import { type ImagesConfig, imagesConfigFromNextManifest } from '@stayingupwind/core/images';
-import { createId, isId } from '@stayingupwind/core/util';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { type BlobStore, contentTypeFor } from './blobs.ts';
@@ -89,23 +87,6 @@ export function isStaticExport(config: BuildContext['config']): boolean {
   return config.output === 'export';
 }
 
-export function deploymentId(): string {
-  const configured = process.env['NEXT_DEPLOYMENT_ID'];
-  if (configured !== undefined && configured !== '') {
-    if (!isId(DEPLOYMENT_ID_PREFIX, configured)) {
-      throw new Error(
-        `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID must be a deployment id (dpl_…), got ${configured}`,
-      );
-    }
-    return configured;
-  }
-  const generated = createId(DEPLOYMENT_ID_PREFIX);
-  console.warn(
-    `@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using ${generated}. Assets will not carry a deployment id.`,
-  );
-  return generated;
-}
-
 /** The bundle's name for each of Next.js's route output types. */
 const ENTRYPOINT_KINDS: Readonly<Record<string, Entrypoint['kind']>> = {
   APP_PAGE: 'app-page',
@@ -133,7 +114,7 @@ const PAGES_HOME_ID = '/index';
  * so a root the Function had to render — `getServerSideProps`, or a `getStaticProps` page not served
  * from the build — was answered with the not-found page. It is collected under the URL it answers.
  */
-function entryIdOf(output: RouteOutput): string {
+export function entryIdOf(output: RouteOutput): string {
   const home =
     entrypointKind(output) === 'pages' &&
     output.id === PAGES_HOME_ID &&
@@ -746,6 +727,26 @@ export function middlewareMatchers(middleware: MiddlewareOutput | undefined): Ro
       ...(matcher.missing !== undefined && { missing: matcher.missing }),
     };
   });
+}
+
+/**
+ * The routing tables, with the one phase 16.3 added filled in where a build did not carry it.
+ *
+ * `routing.middlewareMatchers` is what decides whether the middleware runs for a request, and the
+ * runtime hands it to `@next/routing` as a phase of its own. A 16.2 build has no such field — it
+ * describes the same thing one place along, on the middleware output — so that is what fills it.
+ * The two are the same table: `middlewareMatchers` above builds the phase out of exactly it, and
+ * from 16.3 on Next.js builds the phase out of it too. A build with no middleware has no matchers
+ * either way.
+ */
+export function bundleRouting(
+  routing: BuildContext['routing'],
+  middleware: MiddlewareOutput | undefined,
+): Omit<BuildContext['routing'], 'middlewareMatchers'> & { middlewareMatchers: Route[] } {
+  return {
+    ...routing,
+    middlewareMatchers: routing.middlewareMatchers ?? middlewareMatchers(middleware),
+  };
 }
 
 /**

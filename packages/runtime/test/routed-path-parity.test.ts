@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { judgedHeaderRulesOf } from '@stayingupwind/core/bundle';
-import { type RoutedPaths, routedPathsOf } from '@stayingupwind/core/manifest';
+import { localeRoutingOf } from '@stayingupwind/core/bundle';
+import {
+  type LocaleRouting,
+  type RulePathnames,
+  rulePathnamesOf,
+} from '@stayingupwind/core/request';
 import type { NextConfigComplete } from 'next/dist/server/config-shared.js';
 import { getResolveRoutes } from 'next/dist/server/lib/router-utils/resolve-routes.js';
 import { describe, expect, it } from 'vitest';
@@ -97,9 +101,9 @@ const PATHS = PREFIXES.flatMap((prefix) => NAMES.map((name) => `${prefix}${name}
 );
 
 /** The paths Next.js's router tries a rule of `next.config` on, and one `next build` wrote itself. */
-async function nextTries(config: Config, path: string, host: string): Promise<RoutedPaths> {
-  const tried: Partial<Record<keyof RoutedPaths, string>> = {};
-  const recording = (kind: keyof RoutedPaths, internal: boolean) => {
+async function nextTries(config: Config, path: string, host: string): Promise<RulePathnames> {
+  const tried: Partial<Record<keyof RulePathnames, string>> = {};
+  const recording = (kind: keyof RulePathnames, internal: boolean) => {
     return {
       internal,
       match: (pathname: string): false => {
@@ -140,34 +144,27 @@ async function nextTries(config: Config, path: string, host: string): Promise<Ro
 }
 
 /** What a manifest of the build says of it, which the edge and the native server read alike. */
-function manifestOf(config: Config): ReturnType<typeof judgedHeaderRulesOf> {
-  const { basePath = '', assetPrefix = '', trailingSlash = false } = config;
-  const nothing = { beforeMiddleware: [], beforeFiles: [], afterFiles: [], onMatch: [] };
-  const rewrites =
-    assetPrefix === ''
-      ? []
-      : [
-          {
-            source: `${assetPrefix}/_next/:path+`,
-            sourceRegex: `^${assetPrefix}/_next/(.+?)(?:/)?$`,
-            destination: `${basePath}/_next/$1`,
-          },
-        ];
-  return judgedHeaderRulesOf({
-    config: { ...config, basePath, assetPrefix, trailingSlash },
-    routing: { ...nothing, beforeFiles: rewrites, dynamicRoutes: [], fallback: [] },
-  } as unknown as Parameters<typeof judgedHeaderRulesOf>[0]);
+function routingOf(config: Config): LocaleRouting | undefined {
+  const { basePath = '', assetPrefix, trailingSlash = false } = config;
+  return localeRoutingOf({
+    config: {
+      ...config,
+      basePath,
+      ...(assetPrefix !== undefined && { assetPrefix }),
+      trailingSlash,
+    },
+  } as unknown as Parameters<typeof localeRoutingOf>[0]);
 }
 
 describe('the path a rule is tried on', () => {
   it.each(CONFIGS)('is the one Next.js tries it on, in %s', async (_name, config) => {
-    const manifest = manifestOf(config);
-    const byNext: Record<string, RoutedPaths> = {};
-    const read: Record<string, RoutedPaths> = {};
+    const routing = routingOf(config);
+    const byNext: Record<string, RulePathnames> = {};
+    const read: Record<string, RulePathnames> = {};
     for (const host of [HOST, FRENCH]) {
       for (const path of PATHS) {
         byNext[`${host}${path}`] = await nextTries(config, path, host);
-        read[`${host}${path}`] = routedPathsOf(manifest, path, host);
+        read[`${host}${path}`] = rulePathnamesOf(routing, { hostname: host, pathname: path });
       }
     }
 
@@ -176,6 +173,8 @@ describe('the path a rule is tried on', () => {
 
   /** The two part only where the application has `i18n`. */
   it('is the path itself in an application without i18n', () => {
-    expect(routedPathsOf({}, '/dash', HOST)).toStrictEqual({ routed: '/dash', internal: '/dash' });
+    const asked = { hostname: HOST, pathname: '/dash' };
+
+    expect(rulePathnamesOf(undefined, asked)).toStrictEqual({ routed: '/dash', internal: '/dash' });
   });
 });

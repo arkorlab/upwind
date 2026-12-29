@@ -89,10 +89,11 @@ function unobserved(): void {
 
 /**
  * What a standalone edge decides for itself, made once per `env`: its names; no domain shared with
- * another site; every hostname it is routed (`HOSTNAMES`) as one it answers on, so that no image
- * source there is fetched from this edge, whichever hostname a request came in on; no credentials of
- * its own to take off what it forwards; no Function that can be gone while its pointer names it,
- * since it is deployed with the ones it names; the gates it is bound to; and nothing it reports.
+ * another site; every hostname it is routed (`HOSTNAMES`) as one it answers on with its one site, so
+ * that an image source there is the site's own and never fetched, whichever hostname a request came
+ * in on; no credentials of its own to take off what it forwards; no Function that can be gone while
+ * its pointer names it, since it is deployed with the ones it names; the gates it is bound to; and
+ * nothing it reports.
  */
 export function standaloneHost(env: StandaloneEnv): EdgeHost {
   const held = hosts.get(env);
@@ -101,11 +102,13 @@ export function standaloneHost(env: StandaloneEnv): EdgeHost {
   }
   const signals = env.CACHE_SIGNALS;
   const currentRecord = signals?.currentRecord;
+  const hostnames = hostnamesOf(env.HOSTNAMES);
   const host: EdgeHost = {
     names: STANDALONE_NAMES,
     sharedDomain: NO_SHARED_DOMAIN,
     ownDomains: [],
-    ownHostnames: hostnamesOf(env.HOSTNAMES),
+    ownHostnames: hostnames,
+    siteHostnames: hostnames,
     credentials: { cookies: [], headers: [] },
     functionGone: () => false,
     observer: { metric: unobserved, recordServed: unobserved, imageTransformed: unobserved },

@@ -23,10 +23,7 @@ const EVERY_PATH = String.raw`^(?:\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`;
 type Left = 'complete' | 'resumed';
 
 /** What of a manifest says its rules, and who judges them. */
-type Rules = Pick<
-  ProjectManifest,
-  'dynamicRoutes' | 'foldedHeaderRules' | 'headerRules' | 'routerReferences'
->;
+type Rules = Pick<ProjectManifest, 'dynamicRoutes' | 'headerRules' | 'routerReferences'>;
 
 interface Asked {
   readonly left?: Left;
@@ -330,43 +327,5 @@ describe('the timings on a document the edge composes', () => {
     const { headers } = await served({ manifest: judged({ 'server-timing': ' ' }) });
 
     expect(headers.get('server-timing')).toMatch(/^ptr;/u);
-  });
-});
-
-/**
- * A build with `i18n` from before its manifest said so has the rules no condition limits apart, for
- * the edge to judge on the route's own pathname, and what a shell is replayed with of them among the
- * route's headers.
- */
-describe('the rules a build with locales has apart', () => {
-  const folded: HeaderRule = {
-    sourceRegex: String.raw`^\/docs\/start(?:\/)?$`,
-    headers: { 'x-custom': 'yes', 'x-frame-options': 'DENY' },
-  };
-  const manifest = { foldedHeaderRules: [folded] };
-
-  it.each(LEFT)('are all laid on its documents: %s', async (left) => {
-    const { account, headers } = await served({
-      left,
-      manifest,
-      recorded: { 'x-frame-options': 'DENY' },
-    });
-
-    expect(account).toMatch(/^shell;/u);
-    expect(namedIn(headers, ['x-custom', 'x-frame-options'])).toStrictEqual({
-      'x-custom': 'yes',
-      'x-frame-options': 'DENY',
-    });
-  });
-
-  it('go under one the edge judges on the request', async () => {
-    const { headers } = await served({
-      manifest: { ...manifest, headerRules: judged({ 'x-custom': 'judged' }).headerRules },
-    });
-
-    expect(namedIn(headers, ['x-custom', 'x-frame-options'])).toStrictEqual({
-      'x-custom': 'judged',
-      'x-frame-options': 'DENY',
-    });
   });
 });

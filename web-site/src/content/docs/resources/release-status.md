@@ -54,6 +54,34 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
 
+## What changes after 0.11.0 :badge[Next release]{tone="next"}
+
+These changes are on `main`, and ship with a release after 0.11.0. Upgrade all your Upwind packages together and build again. A deployment you made with an earlier release goes on being served, and `upwind rollback` and `upwind destroy` still know it.
+
+### Before you upgrade past 0.11.0
+
+- **Check the case of your links and matchers.** A dynamic route and a middleware matcher match a path in the case you wrote it, as under `next start`. `/Members/a`, which `/members/[id]` answers in 0.11.0, is a `404`, and `/members/:path*` does not cover it. See [which requests a matcher covers](/docs/concepts/requests#which-requests-a-matcher-covers).
+- **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it. You can do so before you upgrade: `/` covers `/fr` too, which `/((?!api).*)` leaves out in 0.11.0 as well.
+- **Check what reads a rewrite's parameters from the query.** Where the destination's path takes none of them, another origin, a handler on the edge runtime or a Go handler is asked with `path=a&path=b`, as under `next start`. 0.11.0 asks with `path=a/b`. Code that splits that value at its slashes has to read every value instead. See [what a rewrite adds to the query](/docs/concepts/requests#headers-redirects-and-rewrites).
+- **On Node.js, use Next.js 16.3.4 or later** if you serve AVIF sources. It installs `sharp` 0.35.4 or later. An older `sharp` is no longer handed them: they are served as they are, and the build warns you. See [what the build writes](/docs/deploy/node#what-the-build-writes).
+- **A `--target=node` build refuses the classes** that `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name. 0.11.0 takes them, and nothing runs them.
+- **If you run your own host, update it before the apps.** One built from 0.11.0's packages refuses a new build, whose compatibility flags it does not know. It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
+
+### Also after 0.11.0
+
+- **Routing.** In an app with `basePath` or `trailingSlash`, a page or an API route gets [what a rewrite adds to the query](/docs/concepts/requests#headers-redirects-and-rewrites). With `i18n`, the redirect of `/` to the locale a visitor prefers [comes before the middleware](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of). With `trailingSlash`, a rewrite finds its page with the slash or without it.
+- **Auth** works [under a Next.js `basePath`](/docs/storage/auth#your-own-base-path) and with `trailingSlash`. Its route serves every method, `github: {}` takes its credentials from the environment, and in development the first query creates the tables.
+- **Functions.** `request.signal` aborts when the client leaves, `fetch(url, { redirect: 'error' })` works, and a file input left empty is an empty `File`. See [the Workers runtime](/docs/develop/runtimes#the-workers-runtime).
+- **[The visitor's address](/docs/concepts/requests#the-visitors-address)** is under the same name however you run the app, and `x-forwarded-proto` says `http` when a visitor came over HTTP.
+- **Caching.** A deployment's cache holds [five times as many entries](/docs/concepts/caching#how-much-it-holds), and up to 100 GiB. A `revalidateTag` profile with [no `expire`](/docs/concepts/caching#tags-and-invalidation) serves the stale entry while it is made again.
+- **Images.** The optimizer reads [an absolute URL of your own site](/docs/concepts/requests#_nextimage), follows a source's redirects, and leaves an animated PNG animated.
+- **[`deploy.cspNonce`](/docs/deploy/cloudflare#which-scripts-carry-it)** covers pages rendered for the request, pages of the Pages Router, and not-found and error pages too.
+- **The Node.js server** limits neither [how long a route may take](/docs/deploy/node#slow-responses-and-open-streams) nor how many requests are in progress, no longer serves a page you have invalidated from memory, and [finishes the responses in progress](/docs/deploy/node#shutting-down) when it is stopped, however many signals arrive.
+- **Go and Python.** A condition of a [Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) can test a header with commas in it, such as `User-Agent`. A [Python function](/docs/develop/runtimes#python-functions) that fails or exits leaves the others running, and a project can ask for Python 3.15.
+- **Builds.** `deploymentId` in `next.config` need not be a `dpl_…`. A project with a [native addon](/docs/develop/runtimes#on-a-host-that-runs-containers) builds with only the Pages Router too.
+- **Cron jobs.** A schedule may say [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax), and Cloudflare lists a firing whose job failed as failed.
+- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** fails on a redirect that leads a browser round for ever, and judges a path that several conditional rules of `headers()` cover.
+
 ## What changed from 0.9.0
 
 Upgrade all your Upwind packages together and build again. See [Versioning](#versioning) for the install command and [the 0.10.0 release notes](https://github.com/arkorlab/upwind/releases/tag/v0.10.0) for the list of changes.
@@ -72,8 +100,6 @@ Upgrade all your Upwind packages together and build again. See [Versioning](#ver
 - Use packages with [embedded WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly), including Prisma 7, without changing the generator in the schema.
 - [Large builds](/docs/develop/large-apps#how-much-memory-does-a-build-take) use less memory. `upwind deploy` retries interrupted uploads and reports progress every 30 seconds during long uploads.
 - On [Vercel](/docs/deploy/vercel), `upwind build` runs the project's own `next build` on its configured Node.js version, including 22.
-
-:badge[Next release]{tone="next"} [Preview checks](/docs/deploy/preview#check-a-build) fail on a 5xx from `OPTIONS` even with unavailable bindings. [Trial reports](/docs/reference/cli#upwind-try) may keep more routes in `notVerified`.
 
 ## What changed from 0.8.0
 
@@ -179,9 +205,9 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
    git push origin v0.10.0
    ```
 
-3. **The workflow verifies the tag.** It checks the signature against the [OpenPGP keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) approved on `main`. The tag must point to a commit on `main` and name the version every package carries. The workflow also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
+3. **The workflow verifies the tag.** It checks the signature against the [OpenPGP keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) approved on `main`. The tag must point to a commit on `main` and name the version every package carries. The workflow also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes, and a tag that already has a GitHub Release, published or a draft.
 
-4. **It runs every check again** on the tagged commit: `pnpm audit` for advisories rated high or worse, the build, `typecheck`, `lint`, `format`, `knip`, the patch, deploy-test, Durable Object, AI, agent-rules and vocabulary checks, and the tests.
+4. **It runs every check a pull request has to pass** on the tagged commit, by the same workflow, [`.github/workflows/ci.yaml`](https://github.com/arkorlab/upwind/blob/main/.github/workflows/ci.yaml). Only `pnpm audit` is held to less there: advisories rated high or worse stop a release.
 
 5. **It publishes through npm's trusted publishing**, with no long-lived npm token. The publishing job runs in a `release` environment that a maintainer approves. Each package is published with `--provenance`: a signed statement, recorded by npm, of the source commit and the workflow that built it. A version with a hyphen (a prerelease) goes to the `next` dist-tag, so `npm install` does not pick it by default; any other goes to `latest`.
 

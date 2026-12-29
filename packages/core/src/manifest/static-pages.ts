@@ -1,9 +1,9 @@
 import { staticFallbackParametersFor } from '../bundle/fallback-pages.ts';
 import { pagesDataPathnameUnder, pagesDataPathnameAtPrefix } from '../bundle/pages-data.ts';
 import { staticPageHeadersAllowSharing } from '../cache/static-pages.ts';
-import { dynamicRouteFor } from './dynamic.ts';
+import { dynamicRouteFor, isExactPathname } from './dynamic.ts';
 import type { BuildProjectManifestInput } from './manifest.ts';
-import { isExactPathname, servedPageKey } from './page-keys.ts';
+import { servedPageKey } from './page-keys.ts';
 import type { PagesFallbackEntry, ProjectManifest, RouteEntry, StaticPageEntry } from './schema.ts';
 const PAGES_FALLBACK_PRIVACY = 3;
 

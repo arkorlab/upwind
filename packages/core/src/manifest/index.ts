@@ -3,19 +3,20 @@ export {
   encodedNameOf,
   escapedPathOf,
   isPageFile,
-  readingsOfPath,
+  isPagePath,
+  pagePathOf,
   requestPathOf,
-  urlSegmentOf,
-  writtenNameOf,
 } from './built-names.ts';
 export { completedPathname, keyedParameters, memberEntryPathname } from './completion.ts';
-export { propsPageAt } from './data-pages.ts';
+export { judgesEveryHeaderRule } from './configured-headers.ts';
 export {
   type ConfiguredHeaders,
   documentHeaderRulesFor,
   dynamicRouteFor,
   foldedHeadersFor,
+  type HeaderRules,
   headerRulesFor,
+  isExactPathname,
   isReserved,
   matchDynamicRoute,
   type MemberOfClass,
@@ -24,7 +25,6 @@ export {
   type RequestHeaderRules,
   requestHeaderRulesFor,
   validationPathnameFor,
-  withTrailingSlash,
 } from './dynamic.ts';
 export {
   type BuildProjectManifestInput,
@@ -40,21 +40,22 @@ export {
   staticFileBuildWithoutDpl,
   staticFileKey,
   staticFileStatus,
+  nameUnder,
   parseProjectManifest,
   routeRequestPathOf,
   serializeManifest,
 } from './manifest.ts';
-export { functionFor, functionScript } from './functions.ts';
-export { gatedPageAt, gateFor, type RouteGate, type UndecidedGate } from './gates.ts';
-export { documentRewriteEntry, isExactPathname } from './page-keys.ts';
-export { parsePreloads, serializePreloads } from './preloads.ts';
+export { isPageEntry } from './file-keys.ts';
 export {
-  judgesEveryHeaderRule,
-  pathForRule,
-  type RoutedManifest,
-  type RoutedPaths,
-  routedPathsOf,
-} from './routed-paths.ts';
+  judgesRedirectsAhead,
+  manifestAfterMiddleware,
+  redirectedAhead,
+} from './middleware-order.ts';
+export { functionFor, functionScript } from './functions.ts';
+export { propsPageAt } from './data-pages.ts';
+export { gatedPageAt, gateFor, type RouteGate, type UndecidedGate } from './gates.ts';
+export { documentRewriteEntry, pageSlashOf } from './page-keys.ts';
+export { parsePreloads, serializePreloads } from './preloads.ts';
 export { literalDocumentPath, literalDocumentRequestPath } from './rewrite-path.ts';
 export {
   type AppRuntime,
@@ -69,12 +70,12 @@ export {
   continuationConfigSchema,
   COMPACT_TABLES_SCHEMA_VERSION,
   EXACT_ROUTING_SCHEMA_VERSION,
+  LOCALE_ROUTING_SCHEMA_VERSION,
   type DynamicRoute,
   dynamicRouteSchema,
   MANIFEST_SCHEMA_VERSION,
   type ManifestCache,
   manifestCacheSchema,
-  type ManifestI18n,
   type MemberRoute,
   memberRouteSchema,
   MAX_PRELOAD_LINK_LENGTH,
@@ -106,8 +107,10 @@ export {
   staticFileEntrySchema,
   type StaticFileLocales,
 } from './schema.ts';
+export type { ReservedRules } from './reserved.ts';
 export { spellsPrefixOf } from './spelled-prefix.ts';
 export { compactManifestForStorage, fromStoredManifest } from './stored.ts';
+export { namesNoFile, withTrailingSlash } from './trailing-slash.ts';
 
 export { findRouteBody } from './route-bodies.ts';
 

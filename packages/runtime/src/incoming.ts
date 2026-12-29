@@ -4,6 +4,7 @@ import {
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   ORIGINAL_URL_HEADER,
   PLATFORM_REQUEST_HEADERS,
+  REDIRECTS_JUDGED_HEADER,
   SERVED_GENERATION_HEADER,
 } from '@stayingupwind/core/paas';
 import {
@@ -73,16 +74,25 @@ export function edgeJudgesHeaderRules(headers: Headers): boolean {
   );
 }
 
+/**
+ * Whether the edge asked the redirects of `next.config` itself: it ran the middleware
+ * (`MIDDLEWARE_DONE_HEADER`), and asked them of the request as the client sent it, before that
+ * (`REDIRECTS_JUDGED_HEADER`). None claimed the request, and Next.js asks none of what a middleware
+ * made of it (`resolve-routes.ts`): routing leaves them out then (`routingTables`), and so are the
+ * redirects ahead of every rule (`redirectedBeforeRouting`), which are the client's own path's.
+ * Only the edge names either header, as above.
+ */
+export function edgeJudgedRedirects(headers: Headers): boolean {
+  return (
+    headers.get(MIDDLEWARE_DONE_HEADER) === '1' && headers.get(REDIRECTS_JUDGED_HEADER) === '1'
+  );
+}
+
 /** The URL the client asked for: the edge names it when it rewrote the request, else it is this one. */
 export function initUrlOf(request: Request): string {
   const original = request.headers.get(ORIGINAL_URL_HEADER);
   const url = new URL(request.url);
   return original === null ? request.url : new URL(original, url.origin).href;
-}
-
-/** The URL the client asked for, where a middleware the edge ran rewrote it to the request's own. */
-export function rewrittenFromOf(request: Request): URL | undefined {
-  return request.headers.has(ORIGINAL_URL_HEADER) ? new URL(initUrlOf(request)) : undefined;
 }
 
 /**

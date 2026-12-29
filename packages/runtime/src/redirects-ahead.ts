@@ -167,11 +167,10 @@ export interface RoutedWith {
  * answers the request with: asked of `@next/routing` itself, with the URL and locales routing was
  * handed (`routed`), the headers it is about to hand the middleware, and the rules ahead of the
  * middleware it was handed, its header rules aside. The router is deterministic in these and decides
- * the redirect ahead of the middleware on nothing else: so the routing about to invoke the
- * middleware holds a redirect wherever this answer holds one, and answers it once told the
- * middleware decided nothing — the middleware is never left out of a request routing would go on
- * with. A locale redirect the router holds as well goes out after the middleware in both, and is no
- * stop of this kind.
+ * the redirect ahead of the middleware on nothing else: so the routing about to invoke the middleware
+ * holds a redirect wherever this answer holds one, and answers it once told the middleware decided
+ * nothing — the middleware is never left out of a request routing would go on with. A locale redirect
+ * the router holds as well goes out after the middleware in both, and is no stop of this kind.
  *
  * Not asked where the deployment has no such rule, nor where none of their patterns can hold for the
  * path the router matched them on (`mayBeClaimed`): the middleware runs then, as the router runs it.

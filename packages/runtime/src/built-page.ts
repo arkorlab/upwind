@@ -1,6 +1,7 @@
 import { completeAppPageBody, type Prerender } from '@stayingupwind/core/bundle';
 import { NO_STORE_CACHE_CONTROL, NULL_BODY_STATUSES } from '@stayingupwind/core/request';
 
+import { markStored } from './document-mark.ts';
 import {
   type HTML_CONTENT_TYPE,
   prerenderHeaders,
@@ -37,6 +38,8 @@ export function builtPageResponse(
       response.headers.delete('link');
       response.headers.set('cache-control', NO_STORE_CACHE_CONTROL);
       response.headers.set('vary', store.manifest.routing.rsc.varyHeader);
+    } else {
+      markStored(response.headers);
     }
     return withCacheState(response, 'HIT');
   };

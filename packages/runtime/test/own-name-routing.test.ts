@@ -156,6 +156,7 @@ async function routed(
   return resolvedPathname;
 }
 
+const OPEN = '/blog/[slug]';
 const CLOSED = '/closed/[slug]';
 const MEMBER = { pathname: '/closed/one', route: CLOSED, parentFallbackMode: false } as const;
 const APP: Application = {
@@ -241,6 +242,26 @@ describe('a path that spells the name of a dynamic route', () => {
     await expect(routed(store, '/blog/[slug]')).resolves.toBe('/blog/[slug]');
     await expect(routed(store, '/blog/%5Bslug%5D')).resolves.toBe('/blog/[slug]');
   });
+
+  // The router finds a path by name first, and takes no value off a path it finds so: offered the
+  // class's name for the spelling, it named no page, and the page was answered 404.
+  it.each([
+    ['/blog/%5Bslug%5D', 'app-page', OPEN],
+    ['/blog/%5bslug%5d', 'app-page', OPEN],
+    ['/blog/%5Bslug%5D', 'pages', OPEN],
+    ['/_next/data/b/blog/%5Bslug%5D.json', 'pages', `/_next/data/b${OPEN}.json`],
+  ] as const)(
+    'finds %s by its pattern where the build has the class of it, of kind %s',
+    async (path, kind, name) => {
+      const names = [OPEN, `${OPEN}.rsc`, `/_next/data/b${OPEN}.json`];
+      const store = deployed({
+        pages: [{ pathname: OPEN, kind }],
+        prerenders: names.map((pathname) => ({ pathname, route: OPEN })),
+      });
+
+      await expect(routed(store, path)).resolves.toBe(name);
+    },
+  );
 
   it('finds a page the build made whose value is spelled so', async () => {
     const pages = [{ pathname: CLOSED, closed: true }];

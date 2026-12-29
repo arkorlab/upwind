@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  FUNCTION_COMPATIBILITY_DATE,
+  FUNCTION_COMPATIBILITY_FLAGS,
+} from '../../adapter/src/function.ts';
 import { withActionRedirectsOnOrigin } from '../src/action-redirects.ts';
 import { withSupportedCacheModes } from '../src/fetch-cache-mode.ts';
 import { withOwnRequests } from '../src/native/own-requests.ts';
@@ -130,8 +134,8 @@ describe('the redirects Next.js follows for a Server Action', () => {
                 contents: bundled.outputFiles[0]!.text,
               },
             ],
-            compatibilityDate: '2026-09-15',
-            compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
           },
         ],
       }),

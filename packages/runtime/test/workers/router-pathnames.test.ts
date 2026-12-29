@@ -2,15 +2,10 @@ import { resolveRoutes, type Route } from '@next/routing';
 import type { ImagesConfig } from '@stayingupwind/core/images';
 import { describe, expect, it } from 'vitest';
 
-import { handedToRouter } from '../../src/locale-routes.ts';
 import { escapedNameOf, prerenderedName } from '../../src/name-spellings.ts';
-import {
-  askedOf,
-  landedRoute,
-  pathnamesFor,
-  resolvedOf,
-  type RoutingTables,
-} from '../../src/routing.ts';
+import { askedOf, resolvedOf } from '../../src/resolved.ts';
+import { routerAsk } from '../../src/router-ask.ts';
+import { landedRoute, pathnamesFor } from '../../src/routing.ts';
 import { routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -29,9 +24,12 @@ const SLUG_ROUTE = {
   sourceRegex: '^/docs[/]?/(?<nxtPslug>[^/]+?)(?:/)?$',
   destination: '/docs/[slug]?nxtPslug=$nxtPslug',
 };
-const NO_BLOB = { sha256: '0'.repeat(64), byteLength: 1, contentType: 'text/html' };
-/** What the adapter types a file of `public/` with no extension it knows. */
-const FILE_BLOB = { ...NO_BLOB, contentType: 'application/octet-stream' };
+/** What a page of the build is kept as. */
+const PAGE_BLOB = { sha256: '0'.repeat(64), byteLength: 1, contentType: 'text/html' };
+/** What a file of `public/` is kept as, which its extension says the type of. */
+const FILE_BLOB = { ...PAGE_BLOB, contentType: 'application/octet-stream' };
+/** An extension, which a name of `public/` ends in here and a page's does not. */
+const EXTENSION = /\.\w+$/u;
 /** A catch-all at the root, which matches any path the router is not handed by name. */
 const CATCH_ALL_ROUTE = {
   sourceRegex: '^/(?<nxtPall>.+?)(?:/)?$',
@@ -60,7 +58,7 @@ function manifestOf(trailingSlash: boolean): Parameters<typeof routerPathnames>[
     prerenders: [],
     // A page with no data is a file of the build, as `public/` files are.
     staticFiles: [
-      { pathname: '/docs/hello', blob: NO_BLOB, immutable: false },
+      { pathname: '/docs/hello', blob: PAGE_BLOB, immutable: false },
       { pathname: '/docs/robots.txt', blob: FILE_BLOB, immutable: false },
     ],
   };
@@ -279,24 +277,30 @@ function storeOf(
 }
 
 describe('the name index used for a direct hit', () => {
-  const store = storeOf(manifestOf(false));
-  const direct: RoutingTables = {
+  const rewrite = { sourceRegex: '^/docs/hello$', destination: '/docs/gssp' };
+  const direct = {
     beforeMiddleware: [{ sourceRegex: '^/docs/hello$', headers: { 'x-rule': 'yes' } }],
     beforeFiles: [],
-    afterFiles: [{ sourceRegex: '^/docs/hello$', destination: '/docs/gssp' }],
+    afterFiles: [rewrite],
     middlewareMatchers: [],
     dynamicRoutes: [],
     onMatch: [],
     fallback: [],
     shouldNormalizeNextData: true,
   };
-  function candidates(path: string, routes: RoutingTables = direct): string[] {
-    return handedToRouter(store, {
+
+  /** The names the router is handed for `path` by an application that routes as `routing` has it. */
+  function candidates(path: string, routing: Partial<Record<keyof typeof direct, Route[]>> = {}) {
+    const store = storeOf(manifestOf(false));
+    const { dynamicRoutes = [] } = routing;
+    const manifest = { ...store.manifest, routing: { ...direct, ...routing } };
+    const own = { ...store, manifest, dynamicRoutes } as unknown as Store;
+    return routerAsk(own, {
       url: new URL(path, 'https://docs.example'),
-      routes,
       headers: new Headers(),
-      rewrittenFrom: undefined,
-    }).pathnames;
+      skipHeaderRules: false,
+      skipMiddleware: false,
+    }).handed.pathnames;
   }
 
   it('narrows a known exact hit even when a later rewrite also matches', () => {
@@ -304,14 +308,13 @@ describe('the name index used for a direct hit', () => {
   });
 
   it('keeps every name when a different page could be chosen', () => {
-    const rewrite = { sourceRegex: '^/docs/hello$', destination: '/docs/gssp' };
     for (const names of [
       candidates('/docs/other'),
       candidates('/docs/_next/data/b/gssp.json'),
-      candidates('/docs/hello', { ...direct, dynamicRoutes: [SLUG_ROUTE] }),
-      candidates('/docs/hello', { ...direct, beforeFiles: [rewrite] }),
-      candidates('/docs/hello', { ...direct, beforeMiddleware: [rewrite] }),
-      candidates('/docs/hello', { ...direct, middlewareMatchers: [{ sourceRegex: '.*' }] }),
+      candidates('/docs/hello', { dynamicRoutes: [SLUG_ROUTE] }),
+      candidates('/docs/hello', { beforeFiles: [rewrite] }),
+      candidates('/docs/hello', { beforeMiddleware: [rewrite] }),
+      candidates('/docs/hello', { middlewareMatchers: [{ sourceRegex: '.*' }] }),
     ]) {
       expect(names).toContain('/docs/gssp');
       expect(names).toContain('/docs/hello');
@@ -319,12 +322,15 @@ describe('the name index used for a direct hit', () => {
   });
 });
 
-/** `manifest` with files of `public/` at `pathnames` as well. */
+/** `manifest` with files of the build at `pathnames` as well. */
 function withFiles(
   manifest: Parameters<typeof routerPathnames>[0],
   pathnames: readonly string[],
 ): Parameters<typeof routerPathnames>[0] {
-  const files = pathnames.map((pathname) => ({ pathname, blob: FILE_BLOB, immutable: false }));
+  const files = pathnames.map((pathname) => {
+    const blob = EXTENSION.test(pathname) ? FILE_BLOB : PAGE_BLOB;
+    return { pathname, blob, immutable: false };
+  });
   return { ...manifest, staticFiles: [...manifest.staticFiles, ...files] };
 }
 
@@ -365,8 +371,34 @@ function escapedSlashStore(): Store {
 }
 
 /** The names the router is offered for a request for `path`. */
+/** A deployment with a page and a route handler whose names hold an extension, as a file's does. */
+function dottedStore(trailingSlash: boolean, skipTrailingSlashRedirect = false): Store {
+  const manifest = manifestOf(trailingSlash);
+  return storeOf({
+    ...manifest,
+    config: { ...manifest.config, skipTrailingSlashRedirect },
+    entrypoints: [
+      ...manifest.entrypoints,
+      { id: 'notes', kind: 'app-page', pathname: '/docs/notes/v1.2' },
+      { id: 'feed', kind: 'app-route', pathname: '/docs/feed.xml' },
+    ],
+  });
+}
+
 function offeredTo(store: Store, path: string): string[] {
   return pathnamesFor(store, new URL(`https://docs.example${path}`));
+}
+
+/** A member of `route` the build prerendered, of a route that answers by the names it lists alone. */
+function closedMember(route: string, pathname: string) {
+  return {
+    id: pathname,
+    pathname,
+    route,
+    parentOutputId: route,
+    groupId: 1,
+    parentFallbackMode: false,
+  };
 }
 
 /** The route a request for `path`, resolved by that spelling, is looked up as. */
@@ -501,12 +533,11 @@ describe('what a resolved route is looked up as', () => {
   });
 
   /**
-   * The rewrite an App Router route applies again puts the dynamic route's parameters in the query
-   * its `searchParams` are, and takes out again only those it was handed as `nxtP…`: without them
-   * a page's `searchParams` said its `params` too (`app-dir/rewrite-with-search-params`). The
-   * query asked for stays as it was spelled.
+   * An App Router page is handed the URL the client asked for as it was spelled, and what the rewrite
+   * made of it apart: the route's parameters, and the query without them. Named in the URL, a
+   * parameter was one of the page's `searchParams` too (`app-dir/rewrite-with-search-params`).
    */
-  it("hands an App Router page the route's parameters after the query a rewrite was asked by", () => {
+  it("hands an App Router page the route's parameters apart from the URL a rewrite was asked by", () => {
     const manifest = manifestOf(false);
     const route = '/docs/[domain]/[...section]';
     const app = {
@@ -527,9 +558,14 @@ describe('what a resolved route is looked up as', () => {
       asked('/docs/galleries/123?param=a%20b'),
     );
 
-    expect(resolved.url).toBe(
-      '/docs/galleries/123?param=a%20b&nxtPdomain=vercel-test&nxtPsection=galleries%2F123',
-    );
+    expect(resolved).toMatchObject({
+      url: '/docs/galleries/123?param=a%20b',
+      parameters: {
+        params: { domain: 'vercel-test', section: ['galleries', '123'] },
+        query: { param: 'a b' },
+        rewritten: true,
+      },
+    });
   });
 
   /** The handler reads the locale off the path it is handed: a rewrite into another one keeps it. */
@@ -959,7 +995,7 @@ describe('what a resolved route is looked up as', () => {
 
   it('finds no page the build wrote as a file by its name unescaped', () => {
     const manifest = manifestOf(false);
-    const html = { ...NO_BLOB, contentType: 'text/html; charset=utf-8' };
+    const html = { ...PAGE_BLOB, contentType: 'text/html; charset=utf-8' };
     const store = storeOf({
       ...manifest,
       staticFiles: [{ pathname: '/docs/about%40us', blob: html, immutable: false }],
@@ -970,39 +1006,29 @@ describe('what a resolved route is looked up as', () => {
     expect(lookedUpIn(store, '/docs/about@us')).toBe('/docs/about@us');
   });
 
-  it('offers a page the build wrote as a file, a literal escape in its name, its spellings', () => {
+  /** A page is asked for by the path that writes its name, the escape a folder's name holds too. */
+  it.each([
+    ['with its entrypoint', [{ id: '/docs/%41', kind: 'pages' as const, pathname: '/docs/%41' }]],
+    ['with no entrypoint', []],
+  ])('offers a page the build wrote as a file by its own path alone, %s', (_label, entry) => {
     const manifest = manifestOf(false);
     const store = storeOf({
       ...manifest,
-      entrypoints: [
-        ...manifest.entrypoints,
-        { id: '/docs/%41', kind: 'pages' as const, pathname: '/docs/%41' },
-      ],
+      entrypoints: [...manifest.entrypoints, ...entry],
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/%41', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/%41', blob: PAGE_BLOB, immutable: false },
+        { pathname: '/docs/50% off', blob: PAGE_BLOB, immutable: false },
       ],
     });
+    const names = pathnamesFor(store, new URL('https://docs.example/docs/hello'));
 
-    expect(pathnamesFor(store, new URL('https://docs.example/docs/hello'))).toContain(
-      '/docs/%2541',
-    );
-  });
-
-  it('offers a page written as a file with no entrypoint, as an export writes it, its spellings', () => {
-    const manifest = manifestOf(false);
-    // `/docs/%41` is what no file of `public/` is named: the adapter would have named `A` so.
-    const store = storeOf({
-      ...manifest,
-      staticFiles: [
-        ...manifest.staticFiles,
-        { pathname: '/docs/%41', blob: NO_BLOB, immutable: false },
-      ],
-    });
-
-    expect(pathnamesFor(store, new URL('https://docs.example/docs/hello'))).toContain(
-      '/docs/%2541',
-    );
+    expect(names).toContain('/docs/%41');
+    expect(names).not.toContain('/docs/%2541');
+    expect(names.filter((name) => name.startsWith('/docs/50'))).toStrictEqual([
+      '/docs/50% off',
+      '/docs/50%25%20off',
+    ]);
   });
 
   it('offers a narrower class the build named by name no spelling', () => {
@@ -1031,8 +1057,8 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/\u{D800}', blob: NO_BLOB, immutable: false },
-        { pathname: '/docs/about us', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/\u{D800}', blob: PAGE_BLOB, immutable: false },
+        { pathname: '/docs/about us', blob: PAGE_BLOB, immutable: false },
       ],
     });
     const names = pathnamesFor(store, new URL('https://docs.example/docs/hello'));
@@ -1074,7 +1100,7 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/about us', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/about us', blob: PAGE_BLOB, immutable: false },
       ],
     });
     const path = '/docs/about%20us/';
@@ -1123,114 +1149,100 @@ describe('what a resolved route is looked up as', () => {
 
     expect(offeredTo(store, '/docs/a%2fb')).toContain('/docs/a%2fb');
     expect(lookedUpIn(store, '/docs/a%2fb')).toBe('/docs/a%2Fb');
-    expect(prerenderedName(store, '/docs/[slug]', '/docs/a%2fb')).toBe('/docs/a%2Fb');
+    expect(prerenderedName(store, '/docs/a%2fb')).toBe('/docs/a%2Fb');
     expect(offeredTo(store, '/docs/c%2Fd')).not.toContain('/docs/c%2Fd');
-    expect(prerenderedName(store, '/docs/[slug]', '/docs/c%2Fd')).toBe('/docs/c%2Fd');
-    expect(prerenderedName(store, '/docs/[slug]', '/docs/a%252Fb')).toBe('/docs/a%252Fb');
+    expect(prerenderedName(store, '/docs/c%2Fd')).toBe('/docs/c%2Fd');
+    expect(prerenderedName(store, '/docs/a%252Fb')).toBe('/docs/a%252Fb');
   });
 
   /**
    * A file is found decoded whole, as Next.js's filesystem check finds it ahead of any dynamic
-   * route: `/docs/files%2Frobots.txt` is the file `/docs/files/robots.txt`, behind the base path,
-   * which the check reads as written, and `/docs/robots%2Etxt` the file `/docs/robots.txt`.
+   * route: `/docs/files%2Frobots.txt` is `/docs/files/robots.txt`. Behind the base path, which the
+   * check reads as written.
    */
   it('finds a file decoded whole', () => {
-    const store = storeOf(withFiles(manifestOf(false), ['/docs/files/robots.txt']));
+    const filed = storeOf(withFiles(manifestOf(false), ['/docs/files/robots.txt']));
 
-    expect(offeredTo(store, '/docs/files%2Frobots.txt')).toContain('/docs/files%2Frobots.txt');
-    expect(lookedUpIn(store, '/docs/files%2Frobots.txt')).toBe('/docs/files/robots.txt');
-    expect(lookedUpIn(store, '/docs/robots%2Etxt')).toBe('/docs/robots.txt');
+    // `robots.txt`, a file of the build, by a path that escapes the slash before it.
+    expect(offeredTo(filed, '/docs/files%2Frobots.txt')).toContain('/docs/files%2Frobots.txt');
+    expect(lookedUpIn(filed, '/docs/files%2Frobots.txt')).toBe('/docs/files/robots.txt');
   });
 
   /**
-   * A page of its own is asked for by the path a URL gives it, which a rule of `next.config` and a
-   * middleware compare the path of a request with: spelled any other way, the page answered a
-   * request that neither held for. A character a URL holds by its escape alone is escaped in it, in
-   * either case of hex.
+   * A page of its own — rendered, or written as a file — answers the one path a URL writes its name
+   * as, as Next.js finds it by the path as it came: a Proxy that asks whether `nextUrl.pathname` is
+   * `/docs/gssp` is asked about every request that page answers. Another spelling is a member of the
+   * route that matches it, or no page at all.
    */
-  it('finds a page of its own by the path a URL gives it, and by no other', () => {
+  it.each([
+    ['/docs/g%73sp', 'a letter escaped'],
+    ['/docs/api%2Fhello', 'the slash between two segments escaped'],
+    ['/docs/h%65llo', 'a letter of a page written as a file escaped'],
+    ['/docs/c%61f%C3%A9', 'a letter escaped beside one past ASCII'],
+    ['/docs/about%2520us', 'its path escaped again'],
+  ])('finds no page of its own by %s: %s', (path) => {
     const manifest = manifestOf(false);
-    const pages = ['/docs/café', '/docs/a b', '/docs/a#b', "/docs/it's", '/docs/a@b'];
     const store = storeOf({
-      ...manifest,
+      ...withFiles(manifest, ['/docs/about us']),
       entrypoints: [
         ...manifest.entrypoints,
-        ...pages.map((pathname) => ({ id: pathname, kind: 'app-page' as const, pathname })),
+        { id: '/docs/café', kind: 'app-page' as const, pathname: '/docs/café' },
       ],
     });
 
-    expect(
-      ['/docs/caf%C3%A9', '/docs/caf%c3%a9', '/docs/a%20b', '/docs/a%23b'].map((path) =>
-        escapedNameOf(store, path),
-      ),
-    ).toStrictEqual(['/docs/café', '/docs/café', '/docs/a b', '/docs/a#b']);
+    expect(offeredTo(store, path)).not.toContain(path);
+    expect(lookedUpIn(store, path)).toBe(path);
+  });
 
-    const others = [
-      // A letter escaped, in a page's name and in the folder it is under; a dot, in a file's name.
-      '/docs/%67ssp',
-      '/docs/%61pi/hello',
-      '/docs/c%61f%C3%A9',
-      // What a URL keeps as it is, though an encoder of values escapes it.
-      '/docs/it%27s',
-      '/docs/a%40b',
-      // A slash, which is a value's where it is escaped.
-      '/docs/api%2Fhello',
-      '/docs/gssp%2F',
-      '/docs/gssp%2f',
-      // An escape escaped once more, and one of no character.
-      '/docs/caf%25C3%25A9',
-      '/docs/%67ssp%FF',
-    ];
+  it('finds a page of its own by its name as a URL writes it', () => {
+    const manifest = manifestOf(false);
+    const store = storeOf({
+      ...withFiles(manifest, ['/docs/about us']),
+      entrypoints: [
+        ...manifest.entrypoints,
+        { id: '/docs/café', kind: 'app-page' as const, pathname: '/docs/café' },
+      ],
+    });
 
-    expect(others.filter((path) => escapedNameOf(store, path) !== undefined)).toStrictEqual([]);
-    expect(others.filter((path) => offeredTo(store, path).includes(path))).toStrictEqual([]);
+    // Offered whatever the request asks for: a rewrite may send another path there.
+    expect(offeredTo(store, '/docs/hello')).toStrictEqual(
+      expect.arrayContaining(['/docs/caf%C3%A9', '/docs/about%20us']),
+    );
+    expect(lookedUpIn(store, '/docs/caf%C3%A9')).toBe('/docs/café');
+    // As an encoder that writes small letters escapes it: a URL keeps them.
+    expect(offeredTo(store, '/docs/caf%c3%a9')).toContain('/docs/caf%c3%a9');
+    expect(lookedUpIn(store, '/docs/caf%c3%a9')).toBe('/docs/café');
+    expect(lookedUpIn(store, '/docs/about%20us')).toBe('/docs/about us');
   });
 
   /**
-   * So is a page written as a file, for a page with no data, and what the route of a member writes
-   * out itself: the value alone is escaped as whoever wrote it escapes one.
+   * A member of a dynamic route is found by what its parameters decode to, and the segments its route
+   * writes itself by the path as it came: the route's pattern spells them out. A member of a closed
+   * route, which answers by its name alone, answered `/docs/%63losed/one` too.
    */
-  it('finds a member by its value however that is escaped, behind the path of its route', () => {
+  it('reads the segments a route writes itself as written', () => {
+    const manifest = manifestOf(false);
     const store = storeOf({
-      ...manifestOf(false),
+      ...manifest,
       prerenders: [
-        ['/docs/t@g/c++', '/docs/t@g/[tag]'],
-        ['/docs/files/a/b c', '/docs/files/[...path]'],
-      ].map(([pathname = '', route = '']) => {
-        return {
-          id: pathname,
-          pathname,
-          route,
-          parentOutputId: route,
-          groupId: 1,
-          parentFallbackMode: false,
-        };
-      }),
+        closedMember('/docs/closed/[slug]', '/docs/closed/a b'),
+        closedMember('/docs/記事/[...parts]', '/docs/記事/x/a b'),
+        closedMember('/docs/gsp/[id]', '/docs/_next/data/b/gsp/a b.json'),
+      ],
     });
+    const found = (path: string): string => prerenderedName(store, path);
 
-    expect(
-      [
-        '/docs/t@g/c%2B%2B',
-        '/docs/t@g/c%2b+',
-        '/docs/t@g/%63++',
-        '/docs/files/%61/b%20c',
-        '/docs/t%40g/c++',
-        '/docs/t%40g/c%2B%2B',
-        '/docs/f%69les/a/b%20c',
-        '/docs/files/a%2Fb%20c',
-        '/docs/hell%6F',
-      ].map((path) => escapedNameOf(store, path)),
-    ).toStrictEqual([
-      '/docs/t@g/c++',
-      '/docs/t@g/c++',
-      '/docs/t@g/c++',
-      '/docs/files/a/b c',
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ]);
+    expect(found('/docs/closed/%61%20b')).toBe('/docs/closed/a b');
+    expect(found('/docs/%63losed/a%20b')).toBe('/docs/%63losed/a%20b');
+    expect(lookedUpIn(store, '/docs/%63losed/a%20b')).toBe('/docs/%63losed/a%20b');
+    // A segment past ASCII, by the escapes a URL writes it with, in either case of their hex.
+    expect(found('/docs/%E8%A8%98%E4%BA%8B/%78/a%20b')).toBe('/docs/記事/x/a b');
+    expect(found('/docs/%e8%a8%98%e4%ba%8b/x/a%20b')).toBe('/docs/記事/x/a b');
+    // And of a page's data, behind the path data is asked for under.
+    expect(found('/docs/_next/data/b/gsp/%61%20b.json')).toBe('/docs/_next/data/b/gsp/a b.json');
+    expect(found('/docs/_next/data/b/%67sp/a%20b.json')).toBe(
+      '/docs/_next/data/b/%67sp/a%20b.json',
+    );
   });
 
   /**
@@ -1239,14 +1251,14 @@ describe('what a resolved route is looked up as', () => {
    * of a page are told so as well. A route handler's answer of the same type is no page's payload.
    */
   it('finds a payload by a path that ends as one, as it is written', () => {
-    const payload = { ...NO_BLOB, contentType: 'text/x-component' };
+    const payload = { ...PAGE_BLOB, contentType: 'text/x-component' };
     const member = { parentOutputId: '/docs/[slug]', groupId: 1, parentFallbackMode: false };
     const route = '/docs/[slug]';
     const props = '/docs/_next/data/b/é.json';
     const store = storeOf({
       ...manifestOf(false),
       prerenders: [
-        { ...member, id: 'page', pathname: '/docs/é', route, body: NO_BLOB },
+        { ...member, id: 'page', pathname: '/docs/é', route, body: PAGE_BLOB },
         { ...member, id: 'payload', pathname: '/docs/é.rsc', route, body: payload },
         { ...member, id: 'props', pathname: props, route },
         { ...member, id: 'answer', pathname: '/docs/é/feed', route: '/docs/é/feed', body: payload },
@@ -1297,30 +1309,53 @@ describe('what a resolved route is looked up as', () => {
   });
 
   /**
+   * A static export has no router, and every page of it is a file: a file server finds one by the
+   * path decoded whole, whatever the path escapes.
+   */
+  it('finds a page of a static export decoded whole', () => {
+    const manifest = manifestOf(false);
+    const store = storeOf({
+      ...manifest,
+      entrypoints: [],
+      staticFiles: ['/docs/tags/c++', '/docs/a/b', '/docs/post/[id]'].map((pathname) => {
+        return {
+          pathname,
+          blob: PAGE_BLOB,
+          immutable: false,
+        };
+      }),
+    });
+
+    expect(
+      ['/docs/tags/c%2B%2B', '/docs/t%61gs/c++', '/docs/a%2Fb', '/docs/post/%5Bid%5D'].map((path) =>
+        escapedNameOf(store, path),
+      ),
+    ).toStrictEqual(['/docs/tags/c++', '/docs/tags/c++', '/docs/a/b', '/docs/post/[id]']);
+  });
+
+  /**
    * Next.js's router reads the base path as a path writes it (`pathHasPrefix`), before it decodes
-   * anything: `/d%6Fcs/robots.txt`, and `/docs%2Frobots.txt`, whose slash after the base path is
-   * escaped, are under no base path, and answered 404. Behind the base path, a file's path is
-   * decoded, and a value.
+   * anything: `/d%6Fcs/hello`, and `/docs%2Frobots.txt`, whose slash after the base path is
+   * escaped, are under no base path, and answered 404 — as `/docs%2Fgssp` is no prerender of
+   * `/docs/gssp`. Behind the base path, a path is decoded as ever.
    */
   it('reads the base path as written', () => {
     const store = escapedSlashStore();
 
-    expect(offeredTo(store, '/d%6Fcs/robots.txt')).not.toContain('/d%6Fcs/robots.txt');
+    expect(offeredTo(store, '/d%6Fcs/hello')).not.toContain('/d%6Fcs/hello');
     expect(offeredTo(store, '/docs%2Frobots.txt')).not.toContain('/docs%2Frobots.txt');
     expect(lookedUpIn(store, '/docs%2Frobots.txt')).toBe('/docs%2Frobots.txt');
-    expect(offeredTo(store, '/d%6Fcs/%61%2fb')).not.toContain('/d%6Fcs/%61%2fb');
-    expect(offeredTo(store, '/docs/%61%2fb')).toContain('/docs/%61%2fb');
-    expect(offeredTo(store, '/docs/r%6Fbots.txt')).toContain('/docs/r%6Fbots.txt');
+    expect(prerenderedName(store, '/docs%2Fgssp')).toBe('/docs%2Fgssp');
+    expect(prerenderedName(store, '/d%6Fcs/gssp')).toBe('/d%6Fcs/gssp');
+    expect(offeredTo(store, '/docs/robots%2Etxt')).toContain('/docs/robots%2Etxt');
   });
 
   /**
-   * Where a page of its own is at a path decoded whole — `/docs/a/b` — and a member is named by the
-   * path's segments — `/docs/a%2Fb`, the value `a/b` — the path asks for the member: Next.js matches
-   * no page of its own with an escaped slash. A file is found without a trailing slash, as its
-   * filesystem check takes the slash off: one of an application that keeps its pages behind the
-   * slash, and one named with an extension, which has no name behind it.
+   * The page `/docs/a/b` and the member `/docs/a%2Fb` (the value `a/b`) are asked for by two paths,
+   * and neither by the other's. A file is found without a trailing slash, as Next.js's filesystem
+   * check takes the slash off: one named with an extension has no name behind it.
    */
-  it('finds a member ahead of a page of its own decoded, and a file behind the slash', () => {
+  it('finds a member beside a page its name decodes to, and a file behind the slash', () => {
     const manifest = manifestOf(false);
     const store = storeOf({
       ...manifest,
@@ -1352,15 +1387,52 @@ describe('what a resolved route is looked up as', () => {
     const filed = storeOf(withFiles(manifest, files));
 
     expect(lookedUpIn(store, '/docs/a%2Fb')).toBe('/docs/a%2Fb');
-    expect(lookedUpIn(store, '/docs/a%2fb')).toBe('/docs/a%2Fb');
-    expect(prerenderedName(store, '/docs/[slug]', '/docs/a%2fb')).toBe('/docs/a%2Fb');
-    expect(offeredTo(slashed, '/docs/files%2Fhello/')).toContain('/docs/files%2Fhello/');
-    expect(lookedUpIn(slashed, '/docs/files%2Fhello/')).toBe('/docs/files/hello');
-    // A file named with an extension has no name behind the slash; the check takes the slash off.
-    expect(offeredTo(filed, '/docs/files%2Frobots.txt/')).toContain('/docs/files%2Frobots.txt/');
-    expect(lookedUpIn(filed, '/docs/files%2Frobots.txt/')).toBe('/docs/files/robots.txt');
-    // It takes off no slash that is escaped.
-    expect(escapedNameOf(filed, '/docs/files/robots.txt%2F')).toBeUndefined();
+    expect(
+      ['/docs/a%2Fb', '/docs/a%2fb', '/docs/a/b'].map((name) => prerenderedName(store, name)),
+    ).toStrictEqual(['/docs/a%2Fb', '/docs/a%2Fb', '/docs/a/b']);
+    // A page the build wrote as a file is a page of its own, behind the slash as well.
+    expect(offeredTo(slashed, '/docs/files%2Fhello/')).not.toContain('/docs/files%2Fhello/');
+    expect(offeredTo(slashed, '/docs/files/hello/')).toContain('/docs/files/hello/');
+
+    for (const kept of [slashed, filed]) {
+      expect(offeredTo(kept, '/docs/files%2Frobots.txt/')).toContain('/docs/files%2Frobots.txt/');
+      expect(lookedUpIn(kept, '/docs/files%2Frobots.txt/')).toBe('/docs/files/robots.txt');
+      // The check takes off no slash that is escaped.
+      expect(escapedNameOf(kept, '/docs/files/robots.txt%2F')).toBeUndefined();
+    }
+  });
+
+  /**
+   * Next.js takes one slash off whatever it looks for, and only one. A name with an extension has no
+   * spelling with a slash among the names the router is handed (`slashSpellings`), so it is found
+   * where a path asks for it so: in an application that keeps its pages behind a slash, whose
+   * middleware may rewrite to such a path, or has no redirect take one off.
+   */
+  it.each([
+    ['a file of public/', '/docs/robots.txt'],
+    ['a page', '/docs/notes/v1.2'],
+    ['a route handler', '/docs/feed.xml'],
+  ])('finds %s named with an extension by a slash after its name', (_label, name) => {
+    for (const slashed of [dottedStore(true), dottedStore(false, true)]) {
+      expect(offeredTo(slashed, `${name}/`)).toContain(`${name}/`);
+      expect(lookedUpIn(slashed, `${name}/`)).toBe(name);
+      expect(offeredTo(slashed, `${name}//`)).not.toContain(`${name}//`);
+    }
+
+    expect(offeredTo(dottedStore(false), `${name}/`)).not.toContain(`${name}/`);
+  });
+
+  it('offers a rewrite’s path with a slash after a name with an extension', () => {
+    const rewrites = [
+      { sourceRegex: '^/docs/robots/$', destination: '/docs/robots.txt/?from=rewrite' },
+      { sourceRegex: '^/docs/none/$', destination: '/docs/none.txt/' },
+    ];
+    const [kept = [], bare = []] = [true, false].map((trailingSlash) =>
+      offeredTo(storeOf(manifestOf(trailingSlash), rewrites), '/docs/other/'),
+    );
+
+    expect(kept.filter((name) => name.endsWith('.txt/'))).toStrictEqual(['/docs/robots.txt/']);
+    expect(bare.filter((name) => name.endsWith('.txt/'))).toStrictEqual([]);
   });
 
   /**
@@ -1375,7 +1447,7 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       config: { ...manifest.config, basePath: '/文書' },
       entrypoints: [],
-      staticFiles: [{ pathname: '/文書/about', blob: NO_BLOB, immutable: false }],
+      staticFiles: [{ pathname: '/文書/about', blob: PAGE_BLOB, immutable: false }],
     });
     const capitals = '/%E6%96%87%E6%9B%B8/about';
     const small = '/%e6%96%87%e6%9b%b8/about';
@@ -1387,43 +1459,41 @@ describe('what a resolved route is looked up as', () => {
 
   /**
    * The router reads a locale as written too — every one it routes, a domain's among them: a path
-   * that escapes one (`/docs/%6El/tags/a%2Bb`) names no prerender behind it. Behind the locale, a
-   * value is decoded, and nothing its route writes out itself.
+   * that escapes one (`/docs/%6El/first%20one`) names no prerender behind it. Behind the locale, a
+   * member's value is decoded as ever.
    */
   it('reads a locale as written, a domain’s included', () => {
     const manifest = manifestOf(false);
-    const domain = { domain: 'example.be', defaultLocale: 'be', locales: ['be'] };
+    const domain = { domain: 'example.nl', defaultLocale: 'nl', locales: ['nl'] };
     const store = storeOf({
       ...manifest,
       config: {
         ...manifest.config,
-        i18n: { locales: ['en', 'nl'], defaultLocale: 'en', domains: [domain] },
+        i18n: { locales: ['en'], defaultLocale: 'en', domains: [domain] },
       },
-      prerenders: ['/docs/nl/tags/a+b', '/docs/be/tags/a+b'].map((pathname) => {
-        return {
-          id: pathname,
-          pathname,
-          route: '/docs/tags/[tag]',
-          parentOutputId: '/docs/tags/[tag]',
+      prerenders: [
+        {
+          id: '/docs/nl/first one',
+          pathname: '/docs/nl/first one',
+          route: '/docs/[slug]',
+          parentOutputId: '/docs/[slug]',
           groupId: 1,
           parentFallbackMode: false,
-        };
-      }),
+        },
+      ],
     });
 
-    expect(escapedNameOf(store, '/docs/%6El/tags/a%2Bb')).toBeUndefined();
-    expect(escapedNameOf(store, '/docs/%62e/tags/a%2Bb')).toBeUndefined();
-    expect(escapedNameOf(store, '/docs/nl/%74ags/a%2Bb')).toBeUndefined();
-    expect(escapedNameOf(store, '/docs/nl/tags/a%2Bb')).toBe('/docs/nl/tags/a+b');
-    expect(escapedNameOf(store, '/docs/be/tags/a%2Bb')).toBe('/docs/be/tags/a+b');
+    expect(prerenderedName(store, '/docs/%6El/first%20one')).toBe('/docs/%6El/first%20one');
+    expect(prerenderedName(store, '/docs/nl/%66irst%20one')).toBe('/docs/nl/first one');
   });
 
   /**
    * An application with `i18n` names a Pages Router page's entrypoint without a locale and its
-   * prerenders with one, behind the base path: `/docs/en/a%2fb` is the prerender of the member `a/b`
-   * of a localized dynamic route, and not that of the page `/docs/a/b`.
+   * prerenders with one, behind the base path: `/docs/en/a/b` is the prerender of the page
+   * `/docs/a/b`, asked for by that path alone, and `/docs/en/a%2Fb` the member of a localized
+   * dynamic route.
    */
-  it('finds a member behind a locale, and no page of its own decoded', () => {
+  it('tells a page of its own from a member behind a locale', () => {
     const manifest = manifestOf(false);
     const store = storeOf({
       ...manifest,
@@ -1452,16 +1522,16 @@ describe('what a resolved route is looked up as', () => {
       ],
     });
 
-    expect(prerenderedName(store, '/docs/en/[slug]', '/docs/en/a%2fb')).toBe('/docs/en/a%2Fb');
-    expect(prerenderedName(store, '/docs/en/[slug]', '/docs/en/a%2Fb')).toBe('/docs/en/a%2Fb');
+    expect(prerenderedName(store, '/docs/en/a%2fb')).toBe('/docs/en/a%2Fb');
+    expect(prerenderedName(store, '/docs/en/a/%62')).toBe('/docs/en/a/%62');
   });
 
   /**
-   * A page of its own whose name holds an escape (`/docs/a%2Fb`, a folder named so) is asked for with
-   * that escape escaped, as a URL writes the name (`/docs/a%252Fb`): offered, for a rewrite that puts
-   * it in a destination, and found as the page.
+   * A page of its own whose name holds an escape (`/docs/a%2Fb`, a folder named so) is found by the
+   * path as it came, as Next.js finds it: its name escaped again (`/docs/a%252Fb`) is a member's of
+   * the route that matches it.
    */
-  it('offers a page of its own named with an escape its name escaped again', () => {
+  it('finds a page of its own named with an escape by that name alone', () => {
     const manifest = manifestOf(false);
     const store = storeOf({
       ...manifest,
@@ -1471,14 +1541,16 @@ describe('what a resolved route is looked up as', () => {
       ],
     });
 
-    expect(offeredTo(store, '/docs/hello')).toContain('/docs/a%252Fb');
-    expect(lookedUpIn(store, '/docs/a%252Fb')).toBe('/docs/a%2Fb');
+    expect(offeredTo(store, '/docs/hello')).toContain('/docs/a%2Fb');
+    expect(offeredTo(store, '/docs/a%252Fb')).not.toContain('/docs/a%252Fb');
+    expect(lookedUpIn(store, '/docs/a%2Fb')).toBe('/docs/a%2Fb');
+    expect(lookedUpIn(store, '/docs/a%252Fb')).toBe('/docs/a%252Fb');
   });
 
   /**
    * Next.js's filesystem check asks for a file ahead of a page, as spelled and then decoded whole:
-   * where the page of its own `/docs/a%2Fb` and the file `/docs/a/b` are both built, a request for
-   * `/docs/a%2Fb` is the file.
+   * where the page of its own `/docs/a%2Fb.txt` and the file `/docs/a/b.txt` are both built, a
+   * request for `/docs/a%2Fb.txt` is the file.
    */
   it('finds a file ahead of a page of its own, whichever reading names each', () => {
     const manifest = manifestOf(false);
@@ -1486,40 +1558,15 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       entrypoints: [
         ...manifest.entrypoints,
-        { id: '/docs/a%2Fb', kind: 'app-page', pathname: '/docs/a%2Fb' },
+        { id: '/docs/a%2Fb.txt', kind: 'app-page', pathname: '/docs/a%2Fb.txt' },
       ],
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/a/b', blob: FILE_BLOB, immutable: false },
+        { pathname: '/docs/a/b.txt', blob: FILE_BLOB, immutable: false },
       ],
     });
 
-    expect(lookedUpIn(store, '/docs/a%2Fb')).toBe('/docs/a/b');
-  });
-
-  /**
-   * A static export has no router, and every page of it is a file: a file server finds one by the
-   * path decoded whole, whatever the path escapes.
-   */
-  it('finds a page of a static export decoded whole', () => {
-    const manifest = manifestOf(false);
-    const store = storeOf({
-      ...manifest,
-      entrypoints: [],
-      staticFiles: ['/docs/tags/c++', '/docs/a/b', '/docs/post/[id]'].map((pathname) => {
-        return {
-          pathname,
-          blob: NO_BLOB,
-          immutable: false,
-        };
-      }),
-    });
-
-    expect(
-      ['/docs/tags/c%2B%2B', '/docs/t%61gs/c++', '/docs/a%2Fb', '/docs/post/%5Bid%5D'].map((path) =>
-        escapedNameOf(store, path),
-      ),
-    ).toStrictEqual(['/docs/tags/c++', '/docs/tags/c++', '/docs/a/b', '/docs/post/[id]']);
+    expect(lookedUpIn(store, '/docs/a%2Fb.txt')).toBe('/docs/a/b.txt');
   });
 
   it('hands the handler the URL as it was asked for, escaped', () => {
@@ -1574,7 +1621,7 @@ describe('the route a rewrite lands on', () => {
       { id: '/[id]', kind: 'pages' as const, pathname: '/[id]' },
     ],
     prerenders: [],
-    staticFiles: [{ pathname: '/about-a', blob: NO_BLOB, immutable: false }],
+    staticFiles: [{ pathname: '/about-a', blob: PAGE_BLOB, immutable: false }],
   };
 
   async function routedTo(destination: string) {

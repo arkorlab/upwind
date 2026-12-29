@@ -1,6 +1,7 @@
 import { isPagesDataRequestPath } from '@stayingupwind/core/bundle';
 import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import {
+  CONNECTING_IP_HEADER,
   dataRequestHeaders,
   EDGE_BYPASS_COOKIE,
   getCookieValue,
@@ -14,18 +15,17 @@ import {
 import { routingReadsFor } from '@stayingupwind/edge/internal/handlers/routing-headers.ts';
 import type { HostCredentials } from '@stayingupwind/host/credentials';
 
-import { FRONT_LINE_CODINGS } from './workers/protocol.ts';
+import { frontLineHeaders } from './workers/protocol.ts';
 
 /**
  * A request's headers as the edge is handed them — and the rules of `next.config`, the middleware's
  * matchers and the middleware with it — whatever the visitor sent: its `Accept-Encoding` the one
- * Cloudflare's front line sets on every request (`FRONT_LINE_CODINGS`), the visitor's own kept for
- * the edge to answer by alone, as the stack's edge is handed them too (`workers/edge.ts`).
+ * Cloudflare's front line sets on every request, the visitor's own kept for the edge to answer by
+ * alone, and the visitor's address the one it finds them at (`frontLineHeaders`), as the stack's
+ * edge is handed them too (`workers/edge.ts`).
  */
 export function edgeReads(headers: Readonly<Record<string, string>> | Headers): Headers {
-  const handed = new Headers(headers);
-  handed.set('accept-encoding', FRONT_LINE_CODINGS);
-  return handed;
+  return frontLineHeaders(headers);
 }
 
 /**
@@ -45,7 +45,7 @@ export function routedReads(
   return sanitizePassthroughHeaders(handed, {
     previewDomain: 'invalid',
     previewHost: url.hostname,
-    clientIp: handed.get('cf-connecting-ip') ?? undefined,
+    clientIp: handed.get(CONNECTING_IP_HEADER) ?? undefined,
   });
 }
 
@@ -146,7 +146,7 @@ export function handedReads(
   return sanitizePassthroughHeaders(left, {
     previewDomain: 'invalid',
     previewHost: url.hostname,
-    clientIp: edgeReads(sent).get('cf-connecting-ip') ?? undefined,
+    clientIp: edgeReads(sent).get(CONNECTING_IP_HEADER) ?? undefined,
   });
 }
 

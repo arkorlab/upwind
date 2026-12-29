@@ -150,6 +150,30 @@ export function detectImageType(bytes: Uint8Array): string | undefined {
   return hasSvgRoot(decodeUtf8(bytes.subarray(0, IMAGE_SIGNATURE_BYTES))) ? SVG : undefined;
 }
 
+/** Of a PNG: its signature, then chunks, each a length, a type, that many bytes of data and a CRC. */
+const PNG_SIGNATURE_BYTES = 8;
+const CHUNK_HEADER_BYTES = 8;
+const CHUNK_OVERHEAD_BYTES = 12;
+const ANIMATION_CONTROL = 0x61_63_54_4c;
+const IMAGE_DATA = 0x49_44_41_54;
+
+/**
+ * Whether a PNG is an animation, as far as these bytes of it say: an `acTL` chunk ahead of its image
+ * data, where the format has it.
+ */
+export function isAnimatedPng(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = PNG_SIGNATURE_BYTES;
+  while (at + CHUNK_HEADER_BYTES <= bytes.byteLength) {
+    const type = view.getUint32(at + 4);
+    if (type === ANIMATION_CONTROL || type === IMAGE_DATA) {
+      return type === ANIMATION_CONTROL;
+    }
+    at += view.getUint32(at) + CHUNK_OVERHEAD_BYTES;
+  }
+  return false;
+}
+
 /**
  * Types Next.js serves as they are, whatever the request asked for. A TIFF among them from 16.5.2 on,
  * and here whichever release the application has: what a decoder allocates for one is the file's to

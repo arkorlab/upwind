@@ -59,7 +59,7 @@ export interface NativeSite {
 
 interface NativeLoadsOptions {
   readonly nodeTarget?: boolean;
-  /** What a marker names its module from, so as not to say where the project is. */
+  /** What a marker and a refusal name a module from, so as not to say where the project is. */
   readonly projectDir?: string;
 }
 
@@ -306,7 +306,9 @@ export function nativeLoadsPlugin(
         analysed.add(importer);
         const { mark, local } = markIn(importer);
         const context: NativeOperationContext = {
+          projectDir: options.projectDir ?? path.dirname(importer),
           importer,
+          code: analysis.code,
           traces,
           bindings,
           guards: nativeOperationGuards(program, target),

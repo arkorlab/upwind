@@ -34,6 +34,8 @@ export const BODY = new TextEncoder().encode(
 export const DATE = '2026-10-18T00:00:00.000Z';
 
 interface FixtureOptions {
+  /** The page as the build wrote it; `BODY` unless said. */
+  readonly body?: Uint8Array;
   readonly legacy?: boolean;
   readonly privacy?: 1 | 2;
   readonly initialRevalidate?: number | false;
@@ -56,7 +58,8 @@ export function staticPageFixture(options: FixtureOptions = {}): ReturnType<type
 
 async function fixture(options: FixtureOptions) {
   let now = NOW;
-  const sha256 = await sha256Hex(BODY);
+  const body = options.body ?? BODY;
+  const sha256 = await sha256Hex(body);
   const prerender: Prerender = {
     id: 'something',
     route: PATH,
@@ -75,7 +78,7 @@ async function fixture(options: FixtureOptions) {
       ...options.initialHeaders,
     },
     allowHeader: ['host', 'x-prerender-revalidate'],
-    body: { sha256, byteLength: BODY.byteLength, contentType: 'text/html; charset=utf-8' },
+    body: { sha256, byteLength: body.byteLength, contentType: 'text/html; charset=utf-8' },
   };
   const base = shellBundle(prerender, 'pages');
   const bundle = {
@@ -112,7 +115,7 @@ async function fixture(options: FixtureOptions) {
       headers: generation.headers,
       tags: generation.tags,
       htmlSha256: sha256,
-      htmlLength: BODY.byteLength,
+      htmlLength: body.byteLength,
       postponedSha256: null,
       postponedLength: 0,
       ...((marker === 1 || marker === 2) && { staticPagePrivacy: marker }),
@@ -126,7 +129,7 @@ async function fixture(options: FixtureOptions) {
         });
       }),
     },
-    BODY,
+    body,
     undefined,
   );
   const decoded = decodeGenerationPack(record);

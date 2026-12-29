@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@neondatabase/serverless": "catalog:",
+    "@next/routing": "catalog:",
     "@oxc-project/types": "catalog:",
     "@shikijs/engine-oniguruma": "catalog:",
     "@types/node": "catalog:",

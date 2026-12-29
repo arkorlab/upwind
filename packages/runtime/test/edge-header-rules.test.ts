@@ -188,19 +188,23 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     );
   });
 
-  it('makes the lists routing reads once, and none for a request after the first', async () => {
+  it('makes the router’s own lists of the rules once, whatever number of requests come', async () => {
     const store = deployment();
     const counted = countedRoutes(store.manifest.routing.beforeMiddleware);
     store.manifest.routing.beforeMiddleware = counted.values;
     vi.mocked(getStore).mockReturnValue(store);
     const { app } = passing();
-    const first = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
-    const made = counted.allocations();
-    const second = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const targets = async (): Promise<(string | null)[]> => {
+      const kept = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+      const left = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+      return [kept.headers.get('x-target'), left.headers.get('x-target')];
+    };
 
-    expect(first.headers.get('x-target')).toBe('rule');
-    expect(second.headers.get('x-target')).toBe('rule');
-    expect(made).toBeGreaterThan(0);
+    await expect(targets()).resolves.toStrictEqual(['rule', null]);
+
+    const made = counted.allocations();
+
+    await expect(targets()).resolves.toStrictEqual(['rule', null]);
     expect(counted.allocations()).toBe(made);
   });
 
@@ -413,8 +417,13 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
   /** A regeneration in the foreground is routed as the usual path routes the request. */
   it('leaves them out of what routing lays on a regeneration in the foreground', async () => {
     const store = deployment();
-    const routed = (request: Request): Promise<Response> =>
-      withRoutingOf({ request } as unknown as RoutedInput, store, new Response('render'));
+    const routed = (request: Request): Promise<Response> => {
+      return withRoutingOf(
+        { request, initURL: request.headers.get(ORIGINAL_URL_HEADER) } as unknown as RoutedInput,
+        store,
+        new Response('render'),
+      );
+    };
 
     const judged = await routed(fromTheEdge(RAN_AND_JUDGED));
     const unjudged = await routed(fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));

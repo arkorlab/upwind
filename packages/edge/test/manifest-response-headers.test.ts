@@ -11,7 +11,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { assert, describe, expect, it, vi } from 'vitest';
 
-import { replayedDocumentHeaders } from '../src/handlers/document-replay.ts';
+import { replayedDocumentHeaders } from '../src/handlers/document-headers.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { checkManifestContentTypes } from '../src/preview/manifest-content-types.ts';
 import { getManifest } from '../src/preview/manifest.ts';
@@ -21,9 +21,10 @@ import { navigation, pprDocument, seedSite } from './helpers/site.ts';
 
 const DATE = '2026-10-20T00:00:00.000Z';
 const CSP = 'content-security-policy';
+const NO_RULES = { headers: {}, conditioned: false };
+const SCOPE = { previewDomain: 'example', previewHost: 'site.example' };
 const FILE_PATH = '/artifact-type.txt';
 const FILE_BODY = 'the shipped Unicode-typed artifact';
-const SCOPE = { previewDomain: 'example.test', previewHost: 'site.example' };
 const CONFIG: ImagesConfig = {
   path: '/_next/image',
   basePath: '',
@@ -141,8 +142,9 @@ describe('the mark of a prelude without its metadata', () => {
   it('is replayed with the document it was recorded on', () => {
     const headers = replayedDocumentHeaders(
       { 'content-type': 'text/html; charset=utf-8', 'x-next-prelude-metadata': '0' },
-      { headers: {}, conditioned: false },
+      NO_RULES,
       SCOPE,
+      'ahead',
     );
 
     expect(headers.get('x-next-prelude-metadata')).toBe('0');
@@ -246,11 +248,7 @@ describe.each(['schema', 'digest'] as const)(
       const other = loaded.routes['/other'];
       const images = loaded.images;
       assert(route !== undefined && other !== undefined && images !== undefined);
-      const documentHeaders = replayedDocumentHeaders(
-        route.headers,
-        { headers: {}, conditioned: false },
-        SCOPE,
-      );
+      const documentHeaders = replayedDocumentHeaders(route.headers, NO_RULES, SCOPE, 'ahead');
       const imageHeaders = imageResponseHeaders({
         href: '/photo.png',
         contentType: 'image/webp',
@@ -279,11 +277,7 @@ describe.each(['schema', 'digest'] as const)(
       assert(subject.result.kind === 'found');
       const route = subject.result.value.routes['/'];
       assert(route !== undefined);
-      const headers = replayedDocumentHeaders(
-        route.headers,
-        { headers: {}, conditioned: false },
-        SCOPE,
-      );
+      const headers = replayedDocumentHeaders(route.headers, NO_RULES, SCOPE, 'ahead');
 
       expect(route.headers).toStrictEqual({ 'x-not-replayed': ignored });
       expect(headers.has('x-not-replayed')).toBe(false);

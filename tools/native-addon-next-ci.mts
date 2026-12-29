@@ -237,6 +237,26 @@ async function prepare(
   assert.equal(installed['version'], NEXT_VERSION, 'The fixture installed a different Next.js');
 }
 
+/**
+ * A build whose proofs refuse a page does not fail, it ships the whole server output instead: only
+ * its record says that the proofs no longer know the fixture they were reviewed with.
+ */
+async function assertCarried(directory: string, fixture: Fixture): Promise<void> {
+  const file = path.join(directory, '.arkor/dependencies.json');
+  const json: unknown = JSON.parse(await readFile(file, 'utf8'));
+  const functions = record(record(json)['plan'])['nativeFunctions'];
+  assert.ok(
+    Array.isArray(functions) && functions.length === 1,
+    'The build must record one native Function',
+  );
+  const { carries, unproved } = record(functions[0]);
+  assert.equal(
+    carries,
+    fixture.carries,
+    `The native Function does not carry what this fixture is for: ${String(unproved)}`,
+  );
+}
+
 async function bodyOf(response: Response): Promise<string> {
   if (response.status !== HTTP_OK) {
     await response.body?.cancel();
@@ -435,6 +455,7 @@ async function main(): Promise<void> {
     await processes.command(['exec', 'next', 'build'], fixtureDirectory, {
       env: { ...env, NODE_ENV: 'production' },
     });
+    await assertCarried(fixtureDirectory, fixture);
     const identity = await materializeNativeArtifact(fixtureDirectory, BUNDLE_ROOT, NODE_VERSION);
     paths = await smoke(identity, env, fixture);
     assert.ok(!processes.interrupted, 'The CI control was interrupted');
@@ -458,6 +479,7 @@ async function main(): Promise<void> {
       nextCommit: NEXT_COMMIT,
       fixture: path.basename(source),
       nativeFunctions: 1,
+      carries: fixture.carries,
       paths,
       nativeContextAware: true,
     }),

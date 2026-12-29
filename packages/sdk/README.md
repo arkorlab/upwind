@@ -9,11 +9,14 @@ pnpm add @stayingupwind/sdk
 ```
 
 ```ts
+// app/api/posts/route.ts
 import db from '@stayingupwind/sdk/db';
+import { connection } from 'next/server';
 
-export default async function Page() {
-  const { n } = (await db.prepare('select 1 as n').first<{ n: number }>()) ?? { n: 0 };
-  return <p>{n}</p>;
+export async function GET() {
+  await connection(); // At request time: the build of a deployment has no storage to read.
+  const { results } = await db.prepare('select id, title from posts').all();
+  return Response.json(results);
 }
 ```
 
@@ -244,7 +247,7 @@ Workers-native Route Handlers can return `new Response(null, { status: 101, webS
 from a `WebSocketPair`, or forward the upgrade response returned by a Durable Object's `fetch()`.
 Use Cloudflare's native API directly for those endpoints.
 
-For an existing Node WebSocket implementation, install the optional `ws >=8.23.4 <9` peer and import
+For an existing Node WebSocket implementation, install the optional `ws >=8.23.4 <9` peer (and `@types/ws`, for TypeScript) and import
 the separate `@stayingupwind/sdk/websocket` entry point. That copy of `ws` reads what each client
 sends, and a client can keep an
 [older one](https://github.com/websockets/ws/releases/tag/8.23.4) busy at little cost to itself.
@@ -268,7 +271,8 @@ export function GET(request: Request) {
 ```
 
 The helper returns `Promise<Response>` and accepts a Node upgrade callback with `IncomingMessage`,
-`Duplex`, and an empty `Buffer` head. It also waits for asynchronous `verifyClient` callbacks. A
+`Duplex`, and an empty `Buffer` head. `req.socket.remoteAddress` is the visitor's address, as the
+application's request headers give it. It also waits for asynchronous `verifyClient` callbacks. A
 normal HTTP request receives `426`, invalid WebSocket protocol headers receive `400`, and HTTP
 rejections written by the callback retain their status, headers, cookies, and body. Unexpected
 callback failures reject the promise so Next.js can report them.
@@ -302,8 +306,9 @@ export function GET(request: Request) {
 }
 ```
 
-The Socket.IO client must also select `transports: ['websocket']`. Application-level Engine.IO
-heartbeat packets are supported. HTTP polling, polling upgrades, raw TCP operations, WebSocket
+The Socket.IO client must also select `transports: ['websocket']`, and set `addTrailingSlash: false`:
+by default it adds a slash to the path, which Next.js answers with a redirect that a WebSocket
+handshake does not follow. Application-level Engine.IO heartbeat packets are supported. HTTP polling, polling upgrades, raw TCP operations, WebSocket
 compression/extensions, and Node protocol `ping()`/`pong()` frames are outside this bridge's
 contract. Negotiated extensions fail before returning an upgrade; sending a protocol ping or pong
 fails the connection explicitly. No pong or client-liveness result is fabricated. Incoming native

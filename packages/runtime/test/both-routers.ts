@@ -17,6 +17,7 @@ import type { NextRequest } from 'next/dist/server/web/spec-extension/request.js
 import type * as routeRegex from 'next/dist/shared/lib/router/utils/route-regex.js';
 import type * as sortableRoutes from 'next/dist/shared/lib/router/utils/sortable-routes.js';
 
+import { rulesAsMatched, rulesAsRead } from '../../adapter/src/routing-rules.ts';
 import { MIDDLEWARE_ENTRY_ID } from '../src/middleware-invoke.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
 import { redirectedBeforeRouting } from '../src/routing.ts';
@@ -37,6 +38,8 @@ export const I18N: I18n = { locales: ['en', 'fr'], defaultLocale: 'en' };
 
 const BUILD_ID = 'build';
 const TEMPORARY = 307;
+/** This package, whose Next.js the adapter reads the rules by. */
+const PACKAGE = path.join(import.meta.dirname, '..');
 
 /** The releases asked: the one the package is built against, and one before it kept a spelled locale. */
 export type NextPackage = 'next' | 'next-16-4-3';
@@ -68,9 +71,12 @@ export interface Application {
 const APP = ['/', '/dash', '/lid/[id]', '/blog/[slug]', '/[locale]/inner', '/api/x', '/api/y/[id]'];
 /** The one the build has prerendered. */
 const PRERENDERED = { pathname: '/blog/one', route: '/blog/[slug]', params: { slug: 'one' } };
-/** The routes of the Pages Router. */
+/** The routes of the Pages Router the build has code for. */
 const PAGES = ['/about', '/pr/[id]', '/api/hello', '/api/items/[id]'];
-/** Those of them the build wrote as a document for each locale, which no code answers. */
+/**
+ * And those it has none for: pages with neither `getStaticProps` nor `getServerSideProps`, which it
+ * writes out as a document for each locale, and by no name without one.
+ */
 const DOCUMENTS = ['/plain', '/written/[id]', '/guide/[...path]'];
 const DOCUMENT_TYPE = 'text/html; charset=utf-8';
 const FILES = ['/hello.txt', '/static-docs/a.txt'];
@@ -80,8 +86,8 @@ export type Found =
   | 'not found'
   | {
       readonly page: string;
-      /** Of a page of the Pages Router, which has one for each: the one its path names, or a document's own. */
-      readonly locale?: string;
+      /** Of a page of the Pages Router, which has one for each. */
+      readonly locale?: string | undefined;
       readonly params: Readonly<Record<string, string>>;
       readonly query: Readonly<Record<string, string>>;
       /** Those a rule of the configuration sets, and the path a client's router is told of. */
@@ -188,8 +194,8 @@ function builtDynamicRoutes(next: Next, { basePath = '', app = [] }: Application
   });
 }
 
-/** The Function's store of the application, off what the build hands an adapter. */
-async function storeOf(application: Application, next: Next): Promise<Store> {
+/** The Function's store of the application, off what the build at `distDir` hands an adapter. */
+async function storeOf(application: Application, next: Next, distDir: string): Promise<Store> {
   const { basePath = '', trailingSlash = false, skipProxyUrlNormalize = false } = application;
   const { i18n, app = [], middleware } = application;
   const rules = await rulesOf(application, next);
@@ -202,42 +208,44 @@ async function storeOf(application: Application, next: Next): Promise<Store> {
       pathname: named(route),
     };
   };
-  const staticFile = (file: string, contentType: string) => {
-    return {
-      pathname: named(file),
-      blob: { contentType },
-    };
-  };
   const rewrites = (table: readonly Rule[]): Route[] => {
     return table.map((rule) =>
       builtRule(next, rule, next.convertRewrites([rule], ['nextInternalLocale'])[0]),
     );
   };
+  const config = {
+    basePath,
+    trailingSlash,
+    skipTrailingSlashRedirect: false,
+    skipProxyUrlNormalize,
+    i18n,
+  };
+  const built = {
+    beforeMiddleware: [
+      ...rules.headers.map((rule) => builtRule(next, rule, next.convertHeaders([rule])[0])),
+      ...rules.redirects.map((rule) =>
+        builtRule(next, rule, next.convertRedirects([rule], TEMPORARY)[0]),
+      ),
+    ],
+    middlewareMatchers: middleware === undefined ? [] : [{ sourceRegex: '^.*$' }],
+    beforeFiles: rewrites(rules.rewrites.beforeFiles),
+    afterFiles: rewrites(rules.rewrites.afterFiles),
+    dynamicRoutes: builtDynamicRoutes(next, application),
+    onMatch: [],
+    fallback: rewrites(rules.rewrites.fallback),
+    shouldNormalizeNextData: false,
+  } as unknown as Parameters<typeof rulesAsMatched>[0];
+  // As the adapter writes them into a bundle.
+  const ctx = {
+    config: config as unknown as Parameters<typeof rulesAsRead>[1]['config'],
+    distDir,
+    projectDir: PACKAGE,
+  };
   const manifest = {
     buildId: BUILD_ID,
     nextVersion: next.version,
-    config: {
-      basePath,
-      trailingSlash,
-      skipTrailingSlashRedirect: false,
-      skipProxyUrlNormalize,
-      i18n,
-    },
-    routing: {
-      beforeMiddleware: [
-        ...rules.headers.map((rule) => builtRule(next, rule, next.convertHeaders([rule])[0])),
-        ...rules.redirects.map((rule) =>
-          builtRule(next, rule, next.convertRedirects([rule], TEMPORARY)[0]),
-        ),
-      ],
-      middlewareMatchers: middleware === undefined ? [] : [{ sourceRegex: '^.*$' }],
-      beforeFiles: rewrites(rules.rewrites.beforeFiles),
-      afterFiles: rewrites(rules.rewrites.afterFiles),
-      dynamicRoutes: builtDynamicRoutes(next, application),
-      onMatch: [],
-      fallback: rewrites(rules.rewrites.fallback),
-      shouldNormalizeNextData: false,
-    },
+    config,
+    routing: rulesAsMatched(await rulesAsRead(built, ctx), ctx),
     entrypoints: [
       ...[...APP, ...app].map((route) =>
         entrypoint(route, isApi(route) ? 'app-route' : 'app-page'),
@@ -249,8 +257,8 @@ async function storeOf(application: Application, next: Next): Promise<Store> {
       { pathname: named(PRERENDERED.pathname), route: named(PRERENDERED.route), kind: 'app-page' },
     ],
     staticFiles: [
-      ...FILES.map((file) => staticFile(file, 'text/plain')),
-      ...localizedDocuments(i18n).map((page) => staticFile(page, DOCUMENT_TYPE)),
+      ...FILES.map((file) => fileAt(named(file), 'text/plain')),
+      ...inEachLocale(i18n, DOCUMENTS).map((page) => fileAt(named(page), DOCUMENT_TYPE)),
     ],
   };
   return {
@@ -259,20 +267,23 @@ async function storeOf(application: Application, next: Next): Promise<Store> {
     shellsByRoute: new Map(),
     staticFiles: new Map(manifest.staticFiles.map((file) => [file.pathname, file])),
     ...routerPathnames(manifest as never),
-    dynamicRoutes: routerDynamicRoutes(manifest),
+    dynamicRoutes: routerDynamicRoutes(manifest as never),
   } as unknown as Store;
 }
 
-/** A page of the Pages Router by each name the build gives it: its own, and each locale's. */
-function localizedPages({ locales }: I18n): string[] {
-  return PAGES.flatMap((route) =>
-    isApi(route) ? [] : [route, ...locales.map((locale) => `/${locale}${route}`)],
-  );
+function fileAt(pathname: string, contentType: string) {
+  return { pathname, blob: { contentType } };
 }
 
-/** A page the build wrote as a document, by each name it gives it: each locale's, and none of its own. */
-function localizedDocuments({ locales }: I18n): string[] {
-  return DOCUMENTS.flatMap((route) => locales.map((locale) => `/${locale}${route}`));
+/** The names of pages behind each locale. */
+function inEachLocale({ locales }: I18n, pages: readonly string[]): string[] {
+  return pages.flatMap((page) => locales.map((locale) => `/${locale}${page}`));
+}
+
+/** The pages of the Pages Router with code by each name the build gives them: their own, and each locale's. */
+function localizedPages(i18n: I18n): string[] {
+  const pages = PAGES.filter((route) => !isApi(route));
+  return [...pages, ...inEachLocale(i18n, pages)];
 }
 
 /** Values of a query, or parameters: of a key given more than one, all of them. */
@@ -284,9 +295,14 @@ function read(values: Iterable<readonly [string, unknown]>): Record<string, stri
   );
 }
 
+/** What Next.js tells a client's router of the path a rewrite led to. */
+const REWRITTEN_PATH = 'x-nextjs-rewritten-path';
+/** A dynamic segment of a route, a catch-all's among them. */
+const PLACEHOLDER = /\[{1,2}(?:\.{3})?(\w+)\]{1,2}/gu;
+
 /** Whether a header is one `Found` says. */
 function isSaid([name]: readonly [string, unknown]): boolean {
-  return name.startsWith('x-rule') || name === 'x-nextjs-rewritten-path';
+  return name.startsWith('x-rule') || name === REWRITTEN_PATH;
 }
 
 /** The application's middleware, run by the adapter of Next.js's a build compiles it with. */
@@ -341,7 +357,8 @@ async function received(
 async function functionFinds(deployed: Deployed, request: Request): Promise<Found> {
   const { application, next, store } = deployed;
   const headers = new Headers(request.headers);
-  const redirected = await redirectedBeforeRouting(store, new URL(request.url), headers);
+  const at = { initURL: request.url, url: new URL(request.url) };
+  const redirected = await redirectedBeforeRouting(store, at, headers);
   if (redirected !== undefined) {
     return { location: redirected.headers.get('location') ?? '', status: redirected.status };
   }
@@ -358,6 +375,7 @@ async function functionFinds(deployed: Deployed, request: Request): Promise<Foun
         },
       },
     },
+    initURL: request.url,
     request: came,
     waitUntil: () => {
       // Nothing is scheduled by routing alone.
@@ -371,15 +389,18 @@ async function functionFinds(deployed: Deployed, request: Request): Promise<Foun
     skipHeaderRules: false,
     trace: untraced(),
   });
-  const { resolvedHeaders = new Headers(), resolvedPathname, resolvedQuery = {}, status } = routed;
+  const { resolvedHeaders = new Headers(), resolvedPathname, status } = routed;
   const location = resolvedHeaders.get('location') ?? routed.redirect?.url.href;
   if (location !== undefined) {
     return { location, status: routed.redirect?.status ?? status ?? 0 };
   }
-  if (resolvedPathname === undefined) {
+  if (resolvedPathname === undefined || routed.invocationTarget === undefined) {
     return 'not found';
   }
-  return foundAs(store, resolvedPathname, resolvedQuery, resolvedHeaders);
+  // By the name the build gave it, without a slash, as the Function reads it (`resolvedOf`).
+  const name = store.slashSpellings.get(resolvedPathname) ?? resolvedPathname;
+  const { query } = routed.invocationTarget;
+  return foundAs(deployed, new URL(request.url), { name, asks: query, headers: resolvedHeaders });
 }
 
 /** Whether a key of a query is the name of a route's parameter. */
@@ -387,31 +408,51 @@ function isParameter([key]: readonly [string, unknown]): boolean {
   return key.startsWith('nxtP');
 }
 
+/** The path a request asks for without the base path: Next.js reads a locale only behind that. */
+function barePathOf({ basePath = '' }: Application, { pathname }: URL): string {
+  return pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
+}
+
+/**
+ * The locale a page of the Pages Router renders in: the one in front of the path it is found at, and
+ * where that names none, the one of the request. `next start` answers `/fr/a`, rewritten to
+ * `/about` by a proxy that is handed the URL as it came, with the page in French.
+ */
+function renderedIn(application: Application, at: string, asked: URL): string | undefined {
+  const { defaultLocale, domains = [], locales } = application.i18n;
+  const own = domains.find(({ domain }) => domain === asked.hostname)?.defaultLocale;
+  const named = [at, barePathOf(application, asked)]
+    .map((pathname) => pathname.split('/', 2)[1] ?? '')
+    .find((segment) => locales.includes(segment));
+  return named ?? own ?? defaultLocale;
+}
+
 /** What a request the Function routed to `name` went to. */
 function foundAs(
-  store: Store,
-  name: string,
-  asks: Readonly<Record<string, string | string[]>>,
-  headers: Headers,
+  { application, store }: Deployed,
+  asked: URL,
+  routed: {
+    readonly name: string;
+    readonly asks: Readonly<Record<string, string | string[]>>;
+    readonly headers: Headers;
+  },
 ): Found {
+  const { name, asks, headers } = routed;
   const { config, entrypoints } = store.manifest;
   const bare = (pathname: string): string => pathname.slice(config.basePath.length) || '/';
   const file = store.staticFiles.get(name);
-  const isDocument = file?.blob.contentType === DOCUMENT_TYPE;
-  if (file !== undefined && !isDocument) {
+  if (file !== undefined && file.blob.contentType !== DOCUMENT_TYPE) {
     return { file: bare(name) };
   }
   const query = Object.entries(asks).filter((entry) => !isParameter(entry));
   const parameters = Object.entries(asks).filter((entry) => isParameter(entry));
   const page = bare(store.prerendersByPathname.get(name)?.route ?? name);
-  const kind = entrypoints.find(({ pathname }) => pathname === name)?.kind;
-  const locale =
-    kind === 'pages' || isDocument
-      ? config.i18n?.locales.find((one) => page.startsWith(`/${one}/`))
-      : undefined;
+  const isPage =
+    file !== undefined || entrypoints.find(({ pathname }) => pathname === name)?.kind === 'pages';
+  const named = isPage && application.i18n.locales.find((one) => page.startsWith(`/${one}/`));
   return {
-    page: locale === undefined ? page : page.slice(`/${locale}`.length),
-    ...(locale !== undefined && { locale }),
+    page: typeof named === 'string' ? page.slice(`/${named}`.length) : page,
+    ...(isPage && { locale: renderedIn(application, page, asked) }),
     params:
       bare(name) === PRERENDERED.pathname
         ? PRERENDERED.params
@@ -451,7 +492,7 @@ async function writtenBuild(application: Application, next: Next): Promise<strin
     ...[...PAGES.filter((route) => isApi(route)), ...localizedPages(i18n)].map(
       (page) => [page, `pages${page}.js`] as const,
     ),
-    ...localizedDocuments(i18n).map((page) => [page, `pages${page}.html`] as const),
+    ...inEachLocale(i18n, DOCUMENTS).map((page) => [page, `pages${page}.html`] as const),
   ];
   writeFileSync(path.join(dir, 'BUILD_ID'), BUILD_ID);
   write('routes-manifest.json', {
@@ -493,11 +534,14 @@ function middlewareServer(application: Application, next: Next) {
   };
 }
 
-/** Next.js's router over a build of the application. */
-async function nextRouterOf(application: Application, next: Next): Promise<NextRouter> {
+/** Next.js's router over the build of the application at `dir`. */
+async function nextRouterOf(
+  application: Application,
+  next: Next,
+  dir: string,
+): Promise<NextRouter> {
   const { basePath = '', trailingSlash = false, skipProxyUrlNormalize = false } = application;
   const { i18n, middleware } = application;
-  const dir = await writtenBuild(application, next);
   const config = {
     distDir: '.',
     basePath,
@@ -522,25 +566,29 @@ async function nextRouterOf(application: Application, next: Next): Promise<NextR
   );
 }
 
-/** The locale a path names, under the base path or not. */
-function localeIn({ locales }: I18n, asked: string): string | undefined {
-  const [, segment = ''] = /^(?:\/base)?\/([^/]+)/u.exec(asked) ?? [];
-  return locales.find((locale) => locale === segment);
+/** A route's path with its parameters in it, a catch-all's joined by slashes (`read`). */
+function filled(route: string, params: Readonly<Record<string, string>>): string {
+  return route.replaceAll(PLACEHOLDER, (_, name: string) => params[name] ?? '');
 }
 
 /**
- * The locale Next.js answers a document in whose path names none: the one the client asked in, or
- * the domain's default one. It is its server's to say, once its router has found the page
- * (`handleRequestImpl`, `server/base-server.ts`).
+ * What the client's router is told of the path a rewrite led to. `next start` names it with the
+ * locale its own router put in front, which is no segment of a route of the App Router; the client
+ * reads the route's parameters off that path by their place, and here it is told the path without.
  */
-function answeredIn(i18n: I18n, { hostname, pathname }: URL): string {
-  const domain = i18n.domains?.find((one) => one.domain === hostname);
-  return localeIn(i18n, pathname) ?? domain?.defaultLocale ?? i18n.defaultLocale;
+function saidOfRewrite(
+  { basePath = '' }: Application,
+  { route, params }: { readonly route: string; readonly params: Readonly<Record<string, string>> },
+  headers: Record<string, string>,
+): Record<string, string> {
+  return headers[REWRITTEN_PATH] === undefined
+    ? headers
+    : { ...headers, [REWRITTEN_PATH]: `${basePath}${filled(route, params)}` };
 }
 
 /** Where Next.js's own server sends a request. */
 async function nextFinds(
-  { i18n }: Application,
+  application: Application,
   router: NextRouter,
   { url, headers }: Request,
 ): Promise<Found> {
@@ -570,17 +618,19 @@ async function nextFinds(
   if (type !== 'appFile' && type !== 'pageFile') {
     return { file: itemPath };
   }
-  const named =
-    localeIn(i18n, parsedUrl.pathname ?? '') ??
-    (DOCUMENTS.includes(itemPath) ? answeredIn(i18n, asked) : undefined);
-  // A page's locale is the one in front of the path; an API route has none, whatever is there.
-  const locale = type === 'pageFile' && !isApi(itemPath) ? named : undefined;
+  const at = barePathOf(application, new URL(parsedUrl.pathname ?? '/', url));
+  const values = read(Object.entries(params));
+  const said = read([...set, ...Object.entries(resHeaders ?? {})].filter((entry) => isSaid(entry)));
   return {
     page: itemPath,
-    ...(locale !== undefined && { locale }),
-    params: read(Object.entries(params)),
+    // An API route has no locale, whatever is in front of it.
+    ...(type === 'pageFile' && !isApi(itemPath) && { locale: renderedIn(application, at, asked) }),
+    params: values,
     query: read(Object.entries(parsedUrl.query)),
-    headers: read([...set, ...Object.entries(resHeaders ?? {})].filter((entry) => isSaid(entry))),
+    headers:
+      type === 'appFile' || isApi(itemPath)
+        ? saidOfRewrite(application, { route: itemPath, params: values }, said)
+        : said,
   };
 }
 
@@ -602,8 +652,9 @@ export async function bothFind(
   readonly byNext: Record<string, Found>;
 }> {
   const next = modulesOf(application.next ?? 'next');
-  const deployed = { application, next, store: await storeOf(application, next), runBy };
-  const router = await nextRouterOf(application, next);
+  const dir = await writtenBuild(application, next);
+  const deployed = { application, next, store: await storeOf(application, next, dir), runBy };
+  const router = await nextRouterOf(application, next, dir);
   const byFunction: Record<string, Found> = {};
   const byNext: Record<string, Found> = {};
   for (const asked of paths) {

@@ -2,6 +2,7 @@ import {
   type ConfiguredHeaders,
   judgesEveryHeaderRule,
   type ProjectManifest,
+  type StaticFileAssetPrefix,
   type StaticFileEntry,
 } from '@stayingupwind/core/manifest';
 import {
@@ -24,6 +25,13 @@ const SET_COOKIE_HEADER = 'set-cookie';
 const LINK_HEADER = 'link';
 const CONNECTION_HEADER = 'connection';
 const CONTENT_LENGTH_HEADER = 'content-length';
+/**
+ * What a redirect of `next.config` puts among a manifest's header rules: the `Location` it answers
+ * with, and nothing else. The rules are every routing rule that names a header, a redirect's
+ * included, and say nothing of which of them answers, so a `Location` judged among them may be a
+ * redirect's.
+ */
+const LOCATION_HEADER = 'location';
 /** What follows the asset prefix in the path a file of the build's `_next` is asked for by. */
 const NEXT_DIR = '/_next/';
 
@@ -53,14 +61,14 @@ export function laterHeaderRules(answer: Response): Set<string> | undefined {
 
 /**
  * The rules judged on a request for a shipped file (`headerRulesAsRouted`), with what its entry
- * stores laid over them (`StaticFileEntry.headers`): every unconditional rule of a build with `i18n`
- * whose manifest does not say so (`ProjectManifest.i18n`), in Next.js's order, judged against the
- * file's path when the manifest was written — the rules `next build` writes itself among them, which
- * are all such a manifest publishes for the edge to judge, so what is stored of them is the later
- * word on any header both name. Its headers are the request's whoever asks, so whether the request
- * chose any of the answer (`conditioned`) is the judged rules' to say, and so is what the rules ahead
- * of the middleware set (`aheadOfMiddleware`), which only a build whose every rule the edge judges
- * hands on (`withJudgedRules`).
+ * stores laid over them (`StaticFileEntry.headers`): every unconditional rule of a build whose rules
+ * the edge does not judge on each request, in Next.js's order, judged against the file's path when
+ * the manifest was written — the rules `next build` writes itself among them, which are all that
+ * build publishes for the edge to judge, so what is stored of them is the later word on any header
+ * both name. Its headers are the request's whoever asks, so whether the request chose any of the
+ * answer (`conditioned`) is the judged rules' to say, and so is what the rules ahead of the
+ * middleware set (`aheadOfMiddleware`), which only a build whose every rule the edge judges hands
+ * on (`withJudgedRules`).
  *
  * Laid on whatever answers just as the judged rules are, so what a stored header may not replace is
  * what a judged one may not: on the file, what describes its bytes (`SHIPPED_FILE_ENTITY_HEADERS`,
@@ -68,9 +76,9 @@ export function laterHeaderRules(answer: Response): Set<string> | undefined {
  * itself, what that answer's own lays keep.
  *
  * A read of a field of the entry the request was classified by, and a copy of a few names: nothing
- * is matched for it here, nothing is read, and nothing is waited on. An entry that stores none, or
- * whose manifest leaves every rule to the request (`storedAsAsked`), is answered with what was
- * judged, as it was.
+ * is matched for it here, nothing is read, and nothing is waited on. An entry that stores none —
+ * every file of a build whose rules the edge judges, and of a manifest from before the field — is
+ * answered with what was judged, as it was.
  */
 export function withStoredFileHeaders(
   configured: ConfiguredHeaders,
@@ -90,21 +98,13 @@ export function withStoredFileHeaders(
  * taking the prefix off (`withoutAssetPrefix`, in `staticFileKey`) and by nothing else: telling the
  * two apart is reading whether the path begins with the prefix, for an entry that has a second set
  * at all — and nothing for one that has none, which is every entry but those.
- *
- * Nothing where the edge judges every rule on the request (`judgesEveryHeaderRule`): what is stored
- * is of the rules no condition limits alone, and laid over the rest it would take the place of a
- * header a rule judged after them set.
  */
 export function storedAsAsked(
   file: Pick<StaticFileEntry, 'assetPrefixHeaders' | 'headers'>,
-  manifest: ProjectManifest,
+  prefix: StaticFileAssetPrefix | undefined,
   pathname: string,
 ): Readonly<Record<string, string>> | undefined {
-  if (judgesEveryHeaderRule(manifest)) {
-    return undefined;
-  }
   const { assetPrefixHeaders } = file;
-  const prefix = manifest.staticFileAssetPrefix;
   if (assetPrefixHeaders === undefined || prefix === undefined) {
     return file.headers;
   }
@@ -124,18 +124,31 @@ export function configuredEntries(configured: ConfiguredHeaders): [string, strin
   );
 }
 
-/** Coding, framing and entity tags describe the optimizer's bytes; it does not offer ranges. */
-const IMAGE_ENTITY_HEADERS: ReadonlySet<string> = new Set([
+/**
+ * What describes the bytes of an answer the edge codes and frames itself, an optimizer's image or a
+ * document: their coding, their length, their tag, and that no ranges of them are offered.
+ */
+const COMPOSED_ENTITY_HEADERS: ReadonlySet<string> = new Set([
   'accept-ranges',
   'content-encoding',
-  'content-length',
   'content-range',
+  CONTENT_LENGTH_HEADER,
   'etag',
+]);
+
+/**
+ * What no rule of `next.config` says of a document the edge composes: what describes the bytes it
+ * sends, which it frames and codes itself, and where to go instead of it. A redirect lists its
+ * `Location` among the headers of its rule, and a document is no redirect.
+ */
+export const DOCUMENT_ENTITY_HEADERS: ReadonlySet<string> = new Set([
+  ...COMPOSED_ENTITY_HEADERS,
+  LOCATION_HEADER,
 ]);
 
 /** Successful optimizer responses own their byte metadata, protections and cache marker. */
 export const IMAGE_OPTIMIZER_HEADERS: ReadonlySet<string> = new Set([
-  ...IMAGE_ENTITY_HEADERS,
+  ...COMPOSED_ENTITY_HEADERS,
   'content-disposition',
   'content-security-policy',
   'vary',
@@ -174,7 +187,7 @@ export function layImageConfiguredUnder(
   scope: PassthroughResponseContext,
 ): void {
   const ownCookies = headers.has(SET_COOKIE_HEADER);
-  for (const [name, value] of configuredFields(configured, IMAGE_ENTITY_HEADERS)) {
+  for (const [name, value] of configuredFields(configured, COMPOSED_ENTITY_HEADERS)) {
     if (name === SET_COOKIE_HEADER && !ownCookies) appendConfigured(headers, name, value, scope);
     else setConfiguredUnder(headers, name, value, scope);
   }
@@ -211,12 +224,12 @@ function scopedValue(name: string, value: string, scope: PassthroughResponseCont
  * A rule may put what the request's path captured into a header's name, as Next.js lets it
  * (`x-slug-:slug`), and what comes out is whatever the visitor's URL made of it: `x-$1` over a
  * capture that spans segments is `x-a/b`. `Headers` refuses such a name with a throw, which failed
- * the whole answer — the file, the image — over one header the application could not have sent
- * either. Left off instead, and the rest of the answer is the application's.
+ * the whole answer — the file, the image, the document — over one header the application could not
+ * have sent either. Left off instead, and the rest of the answer is the application's.
  *
  * The native setter checks the value without a separate validation pass.
  * The result lets a retained generation decline replay instead of dropping one of its recorded
- * protections, and a document one of its rules' (`replayedDocumentHeaders`); the other callers of
+ * protections, and a document one of its rules' (`layDocumentRules`); the other callers of
  * configured rules leave off a value as they do a name.
  */
 export function setConfigured(
@@ -264,14 +277,6 @@ export function setConfiguredUnder(
     // As above: `has` refuses such a name as `set` does.
   }
 }
-
-/**
- * What a redirect of `next.config` puts among a manifest's header rules: the `Location` it answers
- * with, and nothing else. The rules are every routing rule that names a header, a redirect's
- * included, and say nothing of which of them answers, so a `Location` judged among them may be a
- * redirect's.
- */
-const LOCATION_HEADER = 'location';
 
 interface ConfiguredAnswerContext {
   readonly forwarding: PassthroughResponseContext;

@@ -104,12 +104,14 @@ Each of these subpaths default-exports **the only binding of its kind**, whateve
 
 The storage defaults are stand-ins (`Proxy` objects) that forward property reads and `in` checks to Cloudflare's own object, binding methods to it so `db.prepare(…)` keeps its receiver. Other operations such as `Object.keys(db)` or `console.log(db)` see an empty object.
 
-```ts title="app/orders/page.tsx"
+```ts title="lib/orders.ts"
 import db from '@stayingupwind/sdk/db';
 
-export default async function Orders() {
-  const { results } = await db.prepare('SELECT id, total FROM orders').all();
-  return <pre>{JSON.stringify(results, null, 2)}</pre>;
+export async function orders() {
+  const { results } = await db
+    .prepare('SELECT id, total FROM orders')
+    .all<{ id: number; total: number }>();
+  return results;
 }
 ```
 

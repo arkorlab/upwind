@@ -14,7 +14,7 @@ import {
   ONE_PASS_BUNDLE_VERSION,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
-import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
+import { middlewareMatchingOf } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
 import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
@@ -26,33 +26,34 @@ import {
   configureBuildSourceMaps,
   configureBunWorkers,
   renderInOneProcessForStorage,
+  writeCacheLife,
 } from './build-config.ts';
 import { noteServerFiles, noteWorkersBundle } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
 import { bundleFunctions } from './bundle-functions.ts';
-import { bundleRouting } from './bundle-routing.ts';
 import { cacheHandlersModule } from './cache-handlers.ts';
 import { declaredCapabilities } from './capabilities.ts';
 import { checkedHostModules } from './class-instrumentation.ts';
 import {
   type BuildContext,
+  bundleRouting,
   bypassTokenOf,
-  deploymentId,
   imagesConfig,
   isStaticExport,
   middlewareMatchers,
   middlewareOutput,
+  orDefault,
 } from './collect.ts';
 import { warnOfCronsNotRead } from './crons-not-read.ts';
 import { externalizeDatabaseDrivers } from './database-pools.ts';
+import { deploymentId, replaceDeploymentId } from './deployment-id.ts';
 import { reserveUpwindPrefix } from './dev-prefix.ts';
 import {
   checkedEdgeInstrumentationModules,
   edgeInstrumentationOf,
 } from './edge-instrumentation.ts';
-import type { EdgeEntry } from './edge.ts';
 import { ensureStaticRoutes } from './ensure-static.ts';
 import { environmentOptions } from './environment-options.ts';
 import {
@@ -72,6 +73,7 @@ import {
   middlewarePlacement,
 } from './go-proxy/placement.ts';
 import { collectWorkerEntrypoints } from './go-route-modules.ts';
+import { warnOfImageOptions } from './image-options.ts';
 import { instrumentationOf, writeClientInstrumentation } from './instrumentation.ts';
 import { readKeptMaps } from './kept-maps.ts';
 import { collectManifests } from './manifests.ts';
@@ -87,9 +89,10 @@ import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
 import { proxyRegistration } from './proxy-registration.ts';
 import { pythonBuildOf, refusePythonOnNode, withPythonRoutes } from './python-build.ts';
+import { warnOfRouteConfigNotApplied } from './route-config-not-applied.ts';
+import { routesAsWritten, rulesAsMatched, rulesAsRead } from './routing-rules.ts';
 import { configureRustRoutes } from './rust-routes/development.ts';
 import { rustStatusFilesOf } from './rust-routes/status-files.ts';
-import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import { staticBlobsOf } from './static-blobs.ts';
@@ -97,6 +100,7 @@ import { collectStaticFiles, partitionStaticFiles, rewriteTargetFiles } from './
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
+import { reportWhatTravels } from './what-travels.ts';
 import { workerClassParts } from './worker-class-functions.ts';
 import {
   buildWorkflowFunction,
@@ -244,7 +248,7 @@ async function onBuildComplete(
     outDir,
     distDir: ctx.distDir,
     bypassToken,
-    locales: matcherLocalesOfConfig(config),
+    readBy: middlewareMatchingOf({ buildId: ctx.buildId, config, ...routesAsWritten(exported) }),
     registration: proxyRegistration(ctx, instrumentation.file),
   });
   const edgeInstrumentation = await edgeInstrumentationOf({
@@ -264,7 +268,8 @@ async function onBuildComplete(
     exported,
   );
 
-  const routing = bundleRouting(ctx.routing, middleware);
+  const rules = await rulesAsRead(bundleRouting(ctx.routing, middleware), ctx);
+  const routing = rulesAsMatched(rules, ctx);
   // A Go-specific entry owns user condition checks, including the difference between an invalid
   // request and a matcher miss. The shared router can still skip unrelated paths.
   if (placement.candidates !== undefined) routing.middlewareMatchers = placement.candidates;
@@ -272,6 +277,7 @@ async function onBuildComplete(
     // One-pass, as the bundle says below: a host that knows nothing of that refuses the version.
     v: (hasGoProxy ? GO_PROXY_BUNDLE_VERSION : ONE_PASS_BUNDLE_VERSION) as number,
     routerReferences: 'one-pass' as const,
+    ...routesAsWritten(exported),
     resourceChanges: 1 as const,
     deploymentId: id,
     nextVersion: ctx.nextVersion,
@@ -283,7 +289,8 @@ async function onBuildComplete(
     ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
-    staticFiles: [...shippedStatic, ...rewriteTargetFiles(edgeOnly, routing, config)],
+    // The parameters of a rule's source are what the references of its destination are counted by.
+    staticFiles: [...shippedStatic, ...rewriteTargetFiles(edgeOnly, rules, config)],
   };
   const runtimeManifest = {
     ...baseRuntimeManifest,
@@ -426,54 +433,18 @@ async function onBuildComplete(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
   noteWorkersBundle(bundle.functions);
-  reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
+  reportWhatTravels({
+    target: 'cloudflare',
+    nextVersion: ctx.nextVersion,
+    exported,
+    prerenders: bundle.prerenders,
+    edgeEntries,
+  });
   reportSplit(functions.built);
   reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
   warnOfNoWorld(workflow, options.workflowWorldModule);
   warnOfCronsNotRead(projectConfig, 'workers');
-}
-
-/**
- * What a reader of the build is told once it is written, rather than in the middle of it.
- *
- * A page on the edge runtime renders with no postponed state, so nothing of it can be served ahead
- * of its render the way a Node.js page's shell is.
- *
- * And a build before 16.3 classifies none of its prerenders, which is a thing worth saying once:
- * what the platform makes of such a bundle is read off the outputs themselves
- * (`@stayingupwind/core/bundle`, `documentPrerenders`), and while that answers the same as the
- * classification wherever there is one to compare it with, there is no classification here to
- * compare it with.
- *
- * And a Next.js older than the newest release that carried security fixes (`SECURITY_FLOOR`, or
- * `SECURITY_CANARY_FLOOR` for a canary numbered past it; `@stayingupwind/core/next`) is said here
- * rather than refused, because the range this adapter
- * supports is a claim about what its rewrites still find and not a judgement about advisories
- * (`securityNotice`).
- */
-function reportWhatTravels(
-  bundle: DeploymentBundle,
-  edgeEntries: readonly EdgeEntry[],
-  nextVersion: string,
-  exported: boolean,
-): void {
-  if (edgeEntries.length > 0) {
-    const ids = edgeEntries.map((entry) => entry.id).join(', ');
-    console.warn(
-      `@stayingupwind/adapter: on the deprecated edge runtime: ${ids}. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.`,
-    );
-  }
-  const unclassified =
-    bundle.prerenders.length > 0 && bundle.prerenders.every((one) => one.routeType === undefined);
-  if (unclassified) {
-    console.warn(
-      `@stayingupwind/adapter: Next.js ${nextVersion} does not classify its prerenders, which Next.js 16.3 is the first to do. This deployment's ${String(bundle.prerenders.length)} prerenders are read as their outputs describe them instead; \`/_next/static/immutable/*\` is off, since 16.2 does not offer it.`,
-    );
-  }
-  const notice = securityNotice(nextVersion, exported);
-  if (notice !== undefined) {
-    console.warn(notice);
-  }
+  warnOfImageOptions(ctx.config, bundle.config.images, 'workers');
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */
@@ -779,21 +750,21 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         if (target === 'node') publishNativeBuildTarget();
         configureBunWorkers(config, projectDir);
         // Content-addressed `/_next/static/immutable/*`: shared across deployments, cached
-        // forever. Asked for unconditionally. Before 16.4 Next.js refuses it for a static export,
-        // turning the option off in `finalizeConfig` after this hook has run; such a build's
-        // assets are recognized from the build's own `onMatch` rule instead (see
-        // `immutableByBuild`).
-        config.supportsImmutableAssets = true;
+        // forever. Asked for unless the project turned the option off, which is what Next.js
+        // offers it for. Before 16.4 Next.js refuses it for a static export, turning the option
+        // off in `finalizeConfig` after this hook has run; such a build's assets are recognized
+        // from the build's own `onMatch` rule instead (see `immutableByBuild`).
+        config.supportsImmutableAssets = orDefault(config.supportsImmutableAssets, true);
+        writeCacheLife(config);
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
+          replaceDeploymentId(config);
           checkCustomWebpackChunks(config);
           renderInOneProcessForStorage(config, nextVersion);
-        }
-        // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
-        if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
-        // postgres.js and `redis` reach the Function's bundler, which serves their clients per
-        // request; so does the MCP server, whose JSON Schema validator it resolves to the Workers one.
-        if (target === 'cloudflare') {
+          // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
+          await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
+          // postgres.js and `redis` reach the Function's bundler, which serves their clients per
+          // request; so does the MCP server, whose JSON Schema validator it resolves to the Workers one.
           externalizeDatabaseDrivers(config);
           externalizeMcpServer(config);
         }
@@ -827,9 +798,10 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await refusePythonOnNode(ctx.projectDir);
         const { emitNativeDeployment } = await import('./native/emit.ts');
         await emitNativeDeployment(ctx, { ...options, botPrerenders });
-        return;
+      } else {
+        await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
       }
-      await onBuildComplete(ctx, options, edgeHosts, botPrerenders);
+      warnOfRouteConfigNotApplied(ctx.outputs, target);
     },
   };
 }

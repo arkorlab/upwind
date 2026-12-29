@@ -9,6 +9,7 @@ import type { BuildContext } from '../src/collect.ts';
 import { environmentOptions } from '../src/environment-options.ts';
 import { createAdapter } from '../src/index.ts';
 import { emitNativeDeployment } from '../src/native/emit.ts';
+import { assertNativeOptions } from '../src/native/refusals.ts';
 import { runtimeTargetOf } from '../src/native/target.ts';
 
 type ModifyConfig = NonNullable<NextAdapter['modifyConfig']>;
@@ -74,6 +75,21 @@ describe('native target selection', () => {
 
     await expect(emitNativeDeployment(ctx, {})).rejects.toThrow(said);
     expect(existsSync(built)).toBe(true);
+  });
+
+  it.each([
+    ['UPWIND_DURABLE_OBJECTS', '[{"name":"COUNTERS","module":"a.ts","className":"Counter"}]'],
+    ['UPWIND_CLOUDFLARE_WORKFLOWS', '[{"name":"JOBS","module":"a.ts","className":"Jobs"}]'],
+  ])('refuses the classes %s registers, which no Node server runs', (name, registered) => {
+    vi.stubEnv(name, registered);
+
+    expect(() => {
+      assertNativeOptions({});
+    }).toThrow('do not provide Cloudflare Durable Objects, Containers, or Workflows');
+    // A host that passes a list of its own, an empty one too, is not asked about the environment's.
+    expect(() => {
+      assertNativeOptions({ durableObjects: [], cloudflareWorkflows: [] });
+    }).not.toThrow();
   });
 
   it('refuses an unknown target before building anything', () => {

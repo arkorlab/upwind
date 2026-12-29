@@ -1,16 +1,16 @@
 import { UPWIND_AUTH_BASE_PATH } from '@stayingupwind/core/paas';
-import type { AuthContext, BetterAuthOptions } from 'better-auth';
+import type { BetterAuthOptions } from 'better-auth';
 
-import { ensureSchema, type Migratable } from './schema.ts';
+import { asAsked, servedAt } from './base-path.ts';
 import { missingProductionSecret } from './secret.ts';
 
 /**
  * The route upwind writes, and the only thing in it.
  *
- * `upwind dev` and `upwind build` put a four-line route handler under `app` that imports the
+ * `upwind dev` and `upwind build` put a short route handler under `app` that imports the
  * project's auth config and hands the whole module to this. Everything that could be decided from
- * the config is decided here, at request time. A hand-written route can opt into the same checks
- * and local table creation by specifying its own mount path.
+ * the config is decided here, at request time. A hand-written route has the same said of it, once it
+ * names the path it is mounted at.
  *
  * Three decisions, in order:
  *
@@ -32,10 +32,9 @@ import { missingProductionSecret } from './secret.ts';
  */
 
 /** As much of a Better Auth instance as serving one requires. */
-interface MountableAuth extends Migratable {
+interface MountableAuth {
   readonly handler: (request: Request) => Promise<Response>;
   readonly options: BetterAuthOptions;
-  readonly $context: Promise<AuthContext>;
 }
 
 /** What Next.js calls for each method it was handed. */
@@ -90,9 +89,19 @@ function authOf(config: Record<string, unknown>): MountableAuth | undefined {
   return undefined;
 }
 
+/**
+ * What an auth instance may say of where it is served, for a route to be that place.
+ *
+ * Under a `basePath` of `next.config` there are two ways to say where the route upwind writes is: as a
+ * browser asks for it, and as the route sees it.
+ */
+function placesOf(basePath: string | undefined): readonly string[] {
+  return basePath === undefined ? [UPWIND_AUTH_BASE_PATH, servedAt()] : [basePath];
+}
+
 async function answer(
   config: Record<string, unknown>,
-  basePath: string,
+  places: readonly string[],
   request: Request,
 ): Promise<Response> {
   const mounted = authOf(config);
@@ -106,32 +115,30 @@ async function answer(
   // mounted, and serving it here would hand Better Auth a request under a prefix it would strip
   // the wrong number of segments from. `defineAuth` always writes one, so the only configs this
   // turns away are the ones that really are mounted somewhere else.
-  if (mounted.options.basePath !== basePath) {
+  const { basePath } = mounted.options;
+  if (basePath === undefined || !places.includes(basePath)) {
     return notFound();
   }
   const missing = missingProductionSecret(mounted.options);
   if (missing !== undefined) {
     return refuse(missing);
   }
-  await ensureSchema(mounted);
-  return mounted.handler(request);
+  return mounted.handler(asAsked(request, basePath));
 }
 
 /**
- * The `GET` and `POST` a Next.js route handler exports, for the module a config file is.
+ * What a Next.js route handler exports, for the module a config file is: one handler, under each
+ * method Better Auth's own Next.js integration mounts.
  *
- * Two methods and no others, which is what Better Auth's own Next.js integration mounts: everything
- * it serves is one or the other, and a `PUT` arriving here is answered by Next.js with the `405` it
- * would give any route that does not export one.
+ * `GET` and `POST` are all that Better Auth itself uses, and a plugin may use any: a directory that is
+ * kept in step over SCIM changes a user with `PUT` or `PATCH` and removes one with `DELETE`. To a
+ * method its route does not export, Next.js answers `405` before Better Auth hears of it.
  */
 export function toNextHandler(
   config: Record<string, unknown>,
   options?: { readonly basePath: string },
-): {
-  readonly GET: RouteHandler;
-  readonly POST: RouteHandler;
-} {
-  const basePath = options?.basePath ?? UPWIND_AUTH_BASE_PATH;
-  const handler: RouteHandler = async (request) => answer(config, basePath, request);
-  return { GET: handler, POST: handler };
+): Readonly<Record<'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT', RouteHandler>> {
+  const handler: RouteHandler = async (request) =>
+    answer(config, placesOf(options?.basePath), request);
+  return { DELETE: handler, GET: handler, PATCH: handler, POST: handler, PUT: handler };
 }

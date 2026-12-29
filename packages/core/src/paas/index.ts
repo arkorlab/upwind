@@ -1,4 +1,9 @@
 export {
+  areAuthKeys,
+  AUTH_SECRET_ENVS,
+  type AuthKeyOptions,
+  authKeys,
+  isAuthKey,
   isUpwindAuthPath,
   UPWIND_AUTH_BASE_PATH,
   UPWIND_AUTH_LOCAL_DEV_ENV,
@@ -25,20 +30,32 @@ export {
   UPWIND_LOCAL_RESOURCES_ENV,
 } from './dev.ts';
 export {
-  type MatcherLocales,
-  matcherLocalesOf,
-  matcherLocalesOfConfig,
-} from './matcher-locales.ts';
-export { matchersCover, middlewareApplies } from './middleware-matchers.ts';
-export {
   layLinkAhead,
   type LinkLaying,
   MIDDLEWARE_SET_COOKIE_HEADER,
+  middlewareApplies,
+  middlewareAppliesAt,
   mergeMiddlewareResponseHeaders,
   type MiddlewareResult,
   onLoopbackOrigin,
+  type PageSlash,
   readMiddlewareResponse,
+  routedTarget,
+  spelledRewrite,
 } from './middleware.ts';
+export {
+  type MiddlewareMatching,
+  middlewareMatchingOf,
+  middlewareRuns,
+} from './middleware-runs.ts';
+export {
+  DOCUMENT_ASKED_HEADER,
+  DOCUMENT_ASKED_VALUE,
+  DOCUMENT_MADE_HEADER,
+  type DocumentMade,
+  documentMadeValue,
+  parseDocumentMade,
+} from './document-made.ts';
 export { unhandedCookies, unsentCookieNames, unsentCookies } from './middleware-cookies.ts';
 export {
   CACHE_ENTRY_HEADER,
@@ -78,6 +95,7 @@ export {
   PLATFORM_REQUEST_HEADERS,
   PROXIED_ANSWER_HEADER,
   PROXIED_ANSWER_VALUE,
+  REDIRECTS_JUDGED_HEADER,
   REGENERATE_HEADER,
   REGENERATE_MODES,
   type RegenerateMode,

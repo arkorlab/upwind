@@ -66,6 +66,13 @@ export const MAX_TAG_LENGTH = 256;
  */
 export const MAX_TAGS_PER_CALL = 128;
 /**
+ * How many tags the value of one `fetch` or `unstable_cache` may carry: those of one call, and one
+ * more. `validateTags` counts a call's tags once it has taken the next, and leaves that one on: held
+ * to the number Next.js names, a host refused the value of a `fetch` with a tag too many each time,
+ * and it was never cached.
+ */
+export const MAX_TAGS_PER_FETCH = MAX_TAGS_PER_CALL + 1;
+/**
  * How many tags one cache record may carry, including a route generation or aggregated `use cache` entry.
  *
  * Not `MAX_TAGS_PER_CALL`, which is what Next.js allows one call: a generation carries what a whole

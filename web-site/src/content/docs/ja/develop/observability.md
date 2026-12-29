@@ -44,10 +44,10 @@ Upwind アプリでもログの取り方は Next.js と同じです。サーバ�
 
 Cloudflare では各 Function が `<project>-<deployment>-app` という名前の Worker になります（分割ビルドでは `-app-2` 以降もあり、ミドルウェアは `-mw`）。エッジは `<project>-edge` です。ログは Cloudflare で確認できます。
 
-- **Workers Logs** は `deploy.logs`（後述）で有効にするとログを保存し、Cloudflare ダッシュボードで検索できるようにします。
+- **Workers Logs** は `deploy.logs`（後述）で有効にすると Function のログを保存し、Cloudflare ダッシュボードで検索できるようにします。Upwind はエッジでは有効にしません。
 - **Live tail** はダッシュボードや Cloudflare の `wrangler tail <worker-name>` で Worker のログをリアルタイムに配信します。設定は不要です。
 
-cron ジョブへの応答はエッジのログにあります。デプロイで作られる Worker の全一覧は [Cloudflare へのデプロイ](/docs/deploy/cloudflare)をご覧ください。
+cron ジョブへの応答はエッジのログに出るため、Live tail（`wrangler tail <project>-edge`）で確認してください。デプロイで作られる Worker の全一覧は [Cloudflare へのデプロイ](/docs/deploy/cloudflare)をご覧ください。
 
 ### Workers Logs を有効にする
 
@@ -59,7 +59,7 @@ cron ジョブへの応答はエッジのログにあります。デプロイで
 }
 ```
 
-`deploy.logs` のデフォルトは `false` です。`true` にすると `upwind deploy` は Workers のオブザーバビリティーを有効にして各 Function をアップロードします。Cloudflare がログを保存し、ダッシュボードから検索できるようになります。Cloudflare の Workers Logs の制限と料金が適用されます。設定は次回のデプロイから有効です。
+`deploy.logs` のデフォルトは `false` です。`true` にすると `upwind deploy` は Workers のオブザーバビリティーを有効にして各 Function をアップロードします。Cloudflare がログを保存し、ダッシュボードから検索できるようになります。エッジのログは保存されません。Cloudflare の Workers Logs の制限と料金が適用されます。設定は次回のデプロイから有効です。
 
 ## ランタイムが記録する内容
 

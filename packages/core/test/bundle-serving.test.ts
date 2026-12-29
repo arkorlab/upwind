@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { seedRouteFor } from '../../host/src/bundle/cache-seed.ts';
 import { documentPrerenders } from '../src/bundle/documents.ts';
-import { shippedFileHeadersOf } from '../src/bundle/file-headers.ts';
-import { nativeBuildPatterns } from '../src/bundle/pattern-matcher.ts';
-import { manifestI18nOf } from '../src/bundle/ruled-paths.ts';
 import {
   type DeploymentBundle,
   deploymentBundleSchema,
@@ -19,11 +16,12 @@ import {
   dynamicRouting,
   edgeServablePrerenders,
   edgeServedRewrites,
-  foldedHeaderRulesOf,
   headerRulesOf,
   prerenderResponseHeaders,
-  type ServableOptions,
+  recordedShellHeaders,
+  renderedHeaders,
   shellHeaders,
+  type ServableOptions,
 } from '../src/bundle/serving.ts';
 import { spelledPrefixOf } from '../src/bundle/spelled-prefix.ts';
 import { routePathnameOf } from '../src/bundle/spelling.ts';
@@ -42,7 +40,6 @@ import {
 } from '../src/manifest/manifest.ts';
 import type { ProjectManifest } from '../src/manifest/schema.ts';
 import { classifyStaticFile } from '../src/request/classify.ts';
-import { filterShellResponseHeaders } from '../src/request/headers.ts';
 import {
   type FixtureBundleOptions,
   fixtureBundle,
@@ -61,16 +58,6 @@ function ids(prerenders: readonly { id: string }[]): string[] {
   return prerenders.map((prerender) => prerender.id);
 }
 
-/** A redirect `next.config` puts ahead of the filesystem, of `source` alone. */
-function redirectOf(source: string): Route {
-  return {
-    source,
-    sourceRegex: `^\\${source}(?:\\/)?$`,
-    destination: '/elsewhere',
-    status: 308,
-  };
-}
-
 /**
  * A pattern of `next.config` as `next build` compiles one in an application with `i18n`: a locale
  * ahead of the path it names, which the router puts in front of a path that names none.
@@ -79,6 +66,16 @@ function localized(source: string): Pick<Route, 'source' | 'sourceRegex'> {
   return {
     source: `/:nextInternalLocale(en|fr)${source}`,
     sourceRegex: `^(?:\\/(en|fr))\\${source}(?:\\/)?$`,
+  };
+}
+
+/** A redirect `next.config` puts ahead of the filesystem, of `source` alone. */
+function redirectOf(source: string): Route {
+  return {
+    source,
+    sourceRegex: `^\\${source}(?:\\/)?$`,
+    destination: '/elsewhere',
+    status: 308,
   };
 }
 
@@ -172,19 +169,19 @@ describe('edgeServablePrerenders', () => {
     ]);
   });
 
-  /** The edge judges the rule on each request, on the path the application's router would. */
+  /** The edge judges the rule on each request, in a build with `i18n` as in any other. */
   it('serves a page a conditional header rule covers', () => {
     const conditional = {
       ...EVERY_PATH,
       has: [{ type: 'header' as const, key: 'x-beta' }],
       headers: { 'x-beta': 'on' },
     };
+    const headerRules = [conditional];
+    const localizedPages = edgeServablePrerenders(fixtureBundle({ i18n: true, headerRules }));
+    const pages = edgeServablePrerenders(fixtureBundle({ headerRules }));
 
-    const localised = fixtureBundle({ i18n: true, headerRules: [conditional] });
-    const bundle = fixtureBundle({ headerRules: [conditional] });
-
-    expect(ids(edgeServablePrerenders(localised))).toStrictEqual(['/']);
-    expect(ids(edgeServablePrerenders(bundle))).toStrictEqual(['/', '/items/[id]']);
+    expect(ids(localizedPages)).toStrictEqual(['/']);
+    expect(ids(pages)).toStrictEqual(['/', '/items/[id]']);
   });
 
   it('leaves a shell a rule ahead of the filesystem claims to the Worker', () => {
@@ -253,7 +250,7 @@ describe('edgeServablePrerenders', () => {
  * The rule `next build` writes into every build with a deployment id — a host's always have one:
  * the id on each response to the client's router, over every path, holding only for a request with
  * `rsc: 1`. No request the edge answers with a document carries `rsc`, so the rule never sets a
- * header on one, and takes no page off the edge.
+ * header on one.
  */
 describe("a rule only the client's router meets", () => {
   const RSC_RULE = {
@@ -278,8 +275,8 @@ describe("a rule only the client's router meets", () => {
 
   /**
    * The rule is set aside for a document, which no router request asks for. A prefetch of the
-   * document's parts is a router request, which the rule does apply to, and the edge judges it on
-   * each one: the parts are served wherever the document is.
+   * document's parts is a router request, which the rule does apply to: the edge lays it on the
+   * parts of every page it serves.
    */
   it.each([
     ['a build the edge routes', {}, ['/', '/items/[id]', '/static']],
@@ -289,11 +286,14 @@ describe("a rule only the client's router meets", () => {
       { basePath: '/app', i18n: true },
       ['/app', '/app/static'],
     ],
-  ])('serves the parts of the pages of %s', (_name, options, expected) => {
-    const parts = prefetchSegments(withSegments(options), { complete: true });
+  ])(
+    'serves the parts of the pages of %s where the edge applies it',
+    (_name, options, expected) => {
+      const parts = prefetchSegments(withSegments(options), { complete: true });
 
-    expect(parts.map(({ document }) => document.pathname)).toStrictEqual(expected);
-  });
+      expect(parts.map(({ document }) => document.pathname)).toStrictEqual(expected);
+    },
+  );
 
   /**
    * Whatever the value asked for and however the name is spelled: the edge answers no request that
@@ -325,8 +325,7 @@ describe("a rule only the client's router meets", () => {
   /**
    * The router's headers are not the only ones a document request lacks, but they are the ones the
    * edge refuses a document for; a header a navigation may carry is judged as a condition still. And
-   * a `missing` of a router header holds for every document, so it is a rule that does apply. Of a
-   * rule that may, a header the edge would not replay keeps the page with the Function.
+   * a `missing` of a router header holds for every document, so it is a rule that does apply.
    */
   it('reads every other condition as one the request settles', () => {
     const onHeader = { ...EVERY_PATH, has: [{ type: 'header' as const, key: 'x-rsc' }] };
@@ -375,35 +374,31 @@ describe('an i18n build that picks the locale per request', () => {
 });
 
 /**
- * A redirect or a `beforeFiles` rewrite with a condition claims some requests and not others. The
- * edge asks it of each request, whatever routes the build's dynamic pages: the manifest carries the
- * rule, or the edge would answer the very request the rule redirects.
+ * A redirect or a `beforeFiles` rewrite with a condition claims some requests and not others: the
+ * edge asks it of each request (`reservedRoutes`), and serves the page to those it does not claim.
  */
 describe('a conditional claim on a page', () => {
-  const claim = { ...localized('/static'), destination: '/en/elsewhere', status: 308 };
-  const onCookie = { ...claim, has: [{ type: 'cookie' as const, key: 'beta' }] };
-  const unlessCookie = { ...claim, missing: [{ type: 'cookie' as const, key: 'beta' }] };
+  const claim = {
+    source: '/static',
+    sourceRegex: String.raw`^\/static(?:\/)?$`,
+    destination: '/elsewhere',
+    status: 308,
+  };
 
-  it('leaves the page on the edge, which judges it on each request', () => {
-    const unlocalized = { ...onCookie, sourceRegex: String.raw`^\/static(?:\/)?$` };
+  it('leaves the page it may claim on the edge, which asks it of each request', () => {
+    const onCookie = { ...claim, has: [{ type: 'cookie' as const, key: 'beta' }] };
+    const unlessCookie = { ...claim, missing: [{ type: 'cookie' as const, key: 'beta' }] };
 
     expect(completeIn({ i18n: true, beforeFiles: [onCookie] })).toStrictEqual(['/static']);
     expect(completeIn({ i18n: true, redirects: [unlessCookie] })).toStrictEqual(['/static']);
-    expect(completeIn({ beforeFiles: [unlocalized] })).toStrictEqual(['/static']);
-    expect(completeIn({ basePath: '/app', beforeFiles: [unlocalized] })).toStrictEqual(['/static']);
+    expect(completeIn({ beforeFiles: [onCookie] })).toStrictEqual(['/static']);
+    expect(completeIn({ basePath: '/app', beforeFiles: [onCookie] })).toStrictEqual(['/static']);
   });
 
-  it('is published for the edge to judge, in an application with i18n too', () => {
-    const { reservedRoutes } = dynamicRouting(
-      fixtureBundle({ i18n: true, beforeFiles: [onCookie], redirects: [unlessCookie] }),
-      new Set(),
-    );
-    const { sourceRegex } = claim;
+  it('claims no document when only the router meets its condition', () => {
+    const onRouter = { ...claim, has: [{ type: 'header' as const, key: 'next-router-prefetch' }] };
 
-    expect(reservedRoutes).toStrictEqual([
-      { sourceRegex, missing: unlessCookie.missing, beforeFiles: true },
-      { sourceRegex, has: onCookie.has, beforeFiles: true },
-    ]);
+    expect(completeIn({ i18n: true, beforeFiles: [onRouter] })).toStrictEqual(['/static']);
   });
 });
 
@@ -458,14 +453,6 @@ describe('a rule of an application with i18n', () => {
 
     expect(headersOf({ i18n: true })).toMatchObject({ 'x-frame-options': 'DENY' });
     expect(headersOf({})).not.toHaveProperty('x-frame-options');
-  });
-
-  /** The Function's: each host puts its own locale in front, and no page of such a build is the edge's. */
-  it('folds in none that names a locale where each domain has its own', () => {
-    const headerRules = [{ ...localized('/static'), ...denied }];
-    const bundle = fixtureBundle({ i18n: true, localeDomains: true, headerRules });
-
-    expect(shellHeaders(bundle, staticPrerender())).not.toHaveProperty('x-frame-options');
   });
 });
 
@@ -561,16 +548,11 @@ describe('a build that keeps its pages behind a trailing slash', () => {
     expect(routing.exactPathnames).not.toContain('/static/');
     expect(routing.exactPathnames).not.toContain('/');
     expect(dynamicRouting(fixtureBundle(), new Set()).trailingSlash).toBeUndefined();
-    // Said of a build whose dynamic routes are its Function's as well: its pages are named the same
-    // way, its files are found by the slash as well, and so are the paths its rules are tried on.
+    // Said of a build the edge does not route as well, whose routes are named the same way, and
+    // whose files the router finds by the slash as well.
     expect(
       dynamicRouting(fixtureBundle({ i18n: true, trailingSlash: true }), new Set()),
-    ).toStrictEqual({
-      trailingSlash: true,
-      staticFileTrailingSlash: true,
-      i18n: { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en', trailingSlash: true },
-      reservedRoutes: [],
-    });
+    ).toStrictEqual({ trailingSlash: true, staticFileTrailingSlash: true });
   });
 
   /**
@@ -775,7 +757,7 @@ describe('prefetchSegments', () => {
       ['/items/[id]', '/_tree'],
     ]);
     // `i18n` takes the class shell of the dynamic route off the edge, and only that one: the
-    // exact pages keep their documents, and their parts.
+    // exact pages keep their documents, and their parts with them.
     expect(answered(withSegments({ i18n: true }), { complete: true })).toStrictEqual([
       ['/', '/_tree'],
       ['/static', '/_tree'],
@@ -970,10 +952,7 @@ describe('routePayloads', () => {
 
   /** The same question the documents and their parts were asked, through the same options. */
   it('leaves the payload of a page the edge does not serve', () => {
-    const domains = withPayload({ i18n: true, localeDomains: true });
-
     expect(payloads(withPayload())).toStrictEqual([]);
-    expect(payloads(domains, { complete: true })).toStrictEqual([]);
     expect(payloads(withPayload({ i18n: true }), { complete: true })).toStrictEqual([
       ['/static', '/static.rsc'],
     ]);
@@ -1113,10 +1092,8 @@ describe('routePagesData', () => {
   });
 
   /**
-   * The rules a data request meets are judged against its own URL, which needs a routing that
-   * matches the URL as it is — one with a middleware matches its rules against the page a data URL
-   * names — and the props of an application with `i18n` are its Function's, like the pages a dynamic
-   * route of it resolves.
+   * The rules a data request meets are judged against its own URL, which a build with a middleware
+   * does not: it matches its rules against the page a data URL names.
    */
   it('offers nothing in a build whose routing does not take a data URL as it is', () => {
     const middleware = pagesBuild();
@@ -1347,17 +1324,42 @@ describe('completePrerenders', () => {
    */
   it.each(['', '/app'])('leaves out an error document under the base path %j', (basePath) => {
     const bundle = fixtureBundle({ basePath });
-    const errorPage = {
-      ...staticPrerender(),
-      id: '/_error',
-      pathname: `${basePath}/_error`,
-      route: `${basePath}/_error`,
-      parentOutputId: '/_error',
-      groupId: 8,
-    };
-    const withError = { ...bundle, prerenders: [...bundle.prerenders, errorPage] };
+    const errorPages = ['/_error', '/404', '/500'].map((name, index) => {
+      return {
+        ...staticPrerender(),
+        id: name,
+        pathname: `${basePath}${name}`,
+        route: `${basePath}${name}`,
+        parentOutputId: name,
+        groupId: 8 + index,
+      };
+    });
+    const withError = { ...bundle, prerenders: [...bundle.prerenders, ...errorPages] };
 
     expect(ids(completePrerenders(withError))).toStrictEqual(['/static']);
+    // Still pages of their own, which no dynamic route's class answers for.
+    expect(dynamicRouting(withError, new Set()).exactPathnames).toStrictEqual(
+      expect.arrayContaining([`${basePath}/404`, `${basePath}/500`]),
+    );
+  });
+
+  it('leaves out an error document behind a locale of the application', () => {
+    const bundle = fixtureBundle();
+    const config = { ...bundle.config, i18n: { locales: ['en', 'ja'], defaultLocale: 'en' } };
+    const prerenders = ['/en/404', '/ja/404', '/ja/500', '/ja/about/404'].map((name, index) => {
+      return {
+        ...staticPrerender(),
+        id: name,
+        pathname: name,
+        route: name,
+        parentOutputId: name,
+        groupId: 8 + index,
+      };
+    });
+
+    expect(ids(completePrerenders({ ...bundle, config, prerenders }))).toStrictEqual([
+      '/ja/about/404',
+    ]);
   });
 
   /**
@@ -1410,6 +1412,36 @@ describe('completePrerenders', () => {
   });
 });
 
+/** What a deployment keeps of a page: a rule is judged on the path each request asks for. */
+describe('the headers a page was rendered with', () => {
+  it('are what the build recorded, whatever a rule of next.config sets on the page', () => {
+    const prerender = {
+      ...rootPrerender(),
+      initialHeaders: {
+        'Content-Type': 'text/html; charset=utf-8',
+        Link: ['</a.css>; rel=preload', '</b.css>; rel=preload'],
+        'Cache-Control': 's-maxage=60',
+      },
+    };
+
+    expect(Object.fromEntries(renderedHeaders(prerender))).toStrictEqual({
+      'content-type': 'text/html; charset=utf-8',
+      link: '</a.css>; rel=preload, </b.css>; rel=preload',
+      'cache-control': 's-maxage=60',
+    });
+    expect(recordedShellHeaders(prerender)).toStrictEqual({
+      'content-type': 'text/html; charset=utf-8',
+      link: '</a.css>; rel=preload, </b.css>; rel=preload',
+    });
+  });
+
+  it('are none where the build recorded none', () => {
+    expect(recordedShellHeaders({ ...rootPrerender(), initialHeaders: undefined })).toStrictEqual(
+      {},
+    );
+  });
+});
+
 describe('shellHeaders', () => {
   it.each([
     [':locale', '^/(?<locale>[^/]+)/docs$'],
@@ -1459,25 +1491,6 @@ describe('shellHeaders', () => {
     expect(headerRulesOf(bundle)).toHaveLength(6);
   });
 
-  /**
-   * A build with `i18n` publishes every rule for the edge to judge as well. Its shipped files carry
-   * what the unconditional ones set on each beside them, for an edge from before a manifest said
-   * which path the router tries a rule on.
-   */
-  it('publishes every rule of a build with i18n, and what each sets on a shipped file', () => {
-    const bundle = fixtureBundle({ i18n: true, headerRules: [EVERY_PATH_DENIED] });
-
-    expect(headerRulesOf(bundle).map((rule) => rule.headers)).toStrictEqual([
-      EVERY_PATH_DENIED.headers,
-      { 'cache-control': 'public,max-age=31536000,immutable' },
-      { 'x-nextjs-deployment-id': 'dpl_4Fixture2Minima1AppXy' },
-      { 'x-nextjs-deployment-id': 'dpl_4Fixture2Minima1AppXy' },
-    ]);
-    expect(shippedFileHeadersOf(bundle, nativeBuildPatterns)?.('/hello.txt')).toStrictEqual({
-      'x-frame-options': 'DENY',
-    });
-  });
-
   /** A header rule too: one written for `/STATIC` sets its headers on the page at `/static`. */
   it('folds in a header rule written in another case', () => {
     const bundle = fixtureBundle({
@@ -1496,19 +1509,17 @@ describe('shellHeaders', () => {
   /**
    * A service worker registers under a broader scope than its own directory, which its script's
    * `Service-Worker-Allowed` allows: a rule `next build` writes itself, whose pattern names the
-   * whole path, and no locale in an application with `i18n`. The router tries it with the default
-   * one taken off, so the manifest says it is such a rule, as it says of no rule of `next.config`.
+   * whole path, so that a build with `i18n` says it is to be matched with no locale in front.
    */
-  it('says which rules next build wrote itself, for a build with i18n alone', () => {
+  it('publishes every rule of a build with i18n, and which of them next build wrote', () => {
     const serviceWorker = {
       source: '/base/_next/static/service-worker/:path*',
       sourceRegex: String.raw`^\/base\/_next\/static\/service-worker(?:\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?$`,
       headers: { 'Service-Worker-Allowed': '/base' },
       priority: true,
     };
-    const headerRules = [serviceWorker, EVERY_PATH_DENIED];
-    const bundle = fixtureBundle({ basePath: '/base', i18n: true, headerRules });
-    const own = {
+    const options = { basePath: '/base', headerRules: [serviceWorker, EVERY_PATH_DENIED] };
+    const published = {
       sourceRegex: serviceWorker.sourceRegex,
       headers: serviceWorker.headers,
       phase: 'beforeMiddleware',
@@ -1519,101 +1530,17 @@ describe('shellHeaders', () => {
       phase: 'beforeMiddleware',
     };
 
-    expect(headerRulesOf(bundle).slice(0, 2)).toStrictEqual([{ ...own, internal: true }, denied]);
-    expect(
-      headerRulesOf(fixtureBundle({ basePath: '/base', headerRules })).slice(0, 2),
-    ).toStrictEqual([own, denied]);
-    expect(
-      shippedFileHeadersOf(
-        bundle,
-        nativeBuildPatterns,
-      )?.('/base/_next/static/service-worker/sw.js'),
-    ).toStrictEqual({ 'service-worker-allowed': '/base', 'x-frame-options': 'DENY' });
-  });
+    // And the three `next build` writes into `onMatch`, whose paths no locale is in front of.
+    const rules = headerRulesOf(fixtureBundle({ ...options, i18n: true }));
 
-  /**
-   * A build with `i18n` publishes the rules it folds in apart as well, for an edge from before a
-   * manifest said which path the router tries a rule on to lay over a regenerated page's own
-   * headers: the unconditional ones, in their order. No other build does.
-   */
-  it('publishes apart the rules a build with i18n folds in', () => {
-    const headerRules = [
-      { ...EVERY_PATH, headers: { 'X-Frame-Options': 'DENY' } },
-      {
-        ...EVERY_PATH,
-        has: [{ type: 'header' as const, key: 'x-beta' }],
-        headers: { 'X-Beta': 'on' },
-      },
-      { source: '/other', sourceRegex: '^/other$', headers: { 'X-Other': '1' } },
-    ];
-
-    expect(
-      foldedHeaderRulesOf(fixtureBundle({ i18n: true, headerRules }))?.map((rule) => rule.headers),
-    ).toStrictEqual([
-      { 'X-Frame-Options': 'DENY' },
-      { 'X-Other': '1' },
-      // And the unconditional two `next build` writes into `onMatch`, whose paths are no page's.
-      { 'cache-control': 'public,max-age=31536000,immutable' },
-      { 'x-nextjs-deployment-id': 'dpl_4Fixture2Minima1AppXy' },
-    ]);
-    expect(foldedHeaderRulesOf(fixtureBundle({ headerRules }))).toBeUndefined();
-    expect(foldedHeaderRulesOf(fixtureBundle({ basePath: '/app', headerRules }))).toBeUndefined();
+    expect(rules).toHaveLength(5);
+    expect(rules.slice(0, 2)).toStrictEqual([{ ...published, internal: true }, denied]);
+    expect(headerRulesOf(fixtureBundle(options)).slice(0, 2)).toStrictEqual([published, denied]);
   });
 });
 
+/** Of a manifest of a build with `i18n`, from before the edge judged its rules on each request. */
 describe('folded header rules', () => {
-  /**
-   * The edge judges the folded rules against a route's pathname so as to say what the deployment
-   * folded into the route: for a render that set nothing, the two agree header for header.
-   */
-  it('come to what the deployment folds into the route', () => {
-    const bundle = fixtureBundle({
-      basePath: '/app',
-      i18n: true,
-      headerRules: [
-        { ...EVERY_PATH, headers: { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Language': 'en' } },
-        {
-          source: '/app/:nextInternalLocale(en|fr)/docs/:slug',
-          sourceRegex: String.raw`^\/app(?:\/(en|fr))\/docs\/(?<slug>[^\/]+)$`,
-          headers: { 'X-Frame-Options': 'DENY', Link: '</:slug.css>; rel=preload; as=style' },
-        },
-        // A header a shell carries, so that folding the conditional rule in would show.
-        {
-          ...EVERY_PATH,
-          has: [{ type: 'header' as const, key: 'x-beta' }],
-          headers: { 'Content-Language': 'de' },
-        },
-      ],
-    });
-    const prerender = { ...rootPrerender(), pathname: '/app/docs/intro', initialHeaders: {} };
-    const foldedHeaderRules = foldedHeaderRulesOf(bundle);
-    const i18n = manifestI18nOf(bundle.config);
-    const manifest = parseProjectManifest(
-      serializeManifest(
-        buildProjectManifest({
-          projectId: 'folded',
-          runId: 'run',
-          generatedAt: '2026-09-24T00:00:00.000Z',
-          originHost: 'app.example',
-          deployment: { assetSetHash: 'a', observedAt: '2026-09-24T00:00:00.000Z' },
-          app: { deploymentId: 'dpl_folded', scriptName: 'app-folded' },
-          routes: [],
-          foldedHeaderRules,
-          i18n,
-        }),
-      ),
-    );
-    const folded = foldedHeadersFor(manifest, prerender.pathname) ?? {};
-
-    expect(filterShellResponseHeaders(Object.entries(folded))).toStrictEqual(
-      shellHeaders(bundle, prerender),
-    );
-    expect(folded).toMatchObject({
-      'x-frame-options': 'DENY',
-      link: '</intro.css>; rel=preload; as=style',
-    });
-  });
-
   it("are judged against the route's pathname, the later rule winning", () => {
     const manifest = parseProjectManifest(
       serializeManifest(
@@ -1879,11 +1806,7 @@ describe('dynamicRouting', () => {
       expect.arrayContaining(['/static', '/stream', '/_global-error']),
     );
     expect(routing.exactPathnames).not.toContain('/');
-    // A dynamic route of a build with `i18n` is its Function's to pick: only the rules are the edge's.
-    expect(dynamicRouting(fixtureBundle({ i18n: true }), new Set())).toStrictEqual({
-      i18n: { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' },
-      reservedRoutes: [],
-    });
+    expect(dynamicRouting(fixtureBundle({ i18n: true }), new Set())).toStrictEqual({});
   });
 
   /**
@@ -2124,6 +2047,18 @@ describe('split Function placement for internal afterFiles rewrites', () => {
       functionFor(publication([{ ...rewrite, destination: '/ja/items/fixed' }]), url, headers),
     ).toBe('app-2');
     expect(functionFor(manifest, url, headers, 'POST')).toBeUndefined();
+  });
+
+  it('reads the first capture where the slash before it is captured with it', () => {
+    const rule: Route = {
+      sourceRegex: String.raw`^\/export(?<withSlasha>\/((?:[^\/]+?)(?:\/(?:[^\/]+?))*))?(?:\/)?$`,
+      destination: '/en/items$withSlasha',
+    };
+    const manifest = publication([rule]);
+
+    expect(manifest.reservedRoutes?.[0]?.dispatchDestination).toBe('/en/items/$1');
+    expect(functionFor(manifest, new URL('/export/widget', url), headers)).toBe('app-2');
+    expect(functionFor(manifest, new URL('/export', url), headers)).toBeUndefined();
   });
 
   it.each(['/export.txt', '/export/...txt', '/export/%2e%2e.txt', '/export/a%2Fb.txt'])(

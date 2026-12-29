@@ -4,7 +4,6 @@ import {
   getCookieValue,
   parseCookieHeader,
   rewriteSetCookieForPreview,
-  serializeCookieHeader,
   stripCookies,
 } from '../src/request/cookies.ts';
 
@@ -18,13 +17,39 @@ describe('parseCookieHeader', () => {
     expect(parseCookieHeader(null)).toStrictEqual([]);
   });
 
-  it('strips and serialises', () => {
-    expect(stripCookies('a=1; __arkor_edge_bypass=1; b=2', ['__arkor_edge_bypass'])).toBe(
-      'a=1; b=2',
-    );
-    expect(stripCookies('__arkor_edge_bypass=1', ['__arkor_edge_bypass'])).toBeNull();
-    expect(serializeCookieHeader([{ name: 'a', value: '1' }])).toBe('a=1');
+  it('looks one value up', () => {
     expect(getCookieValue('a=1; __vdpl=dpl_1', '__vdpl')).toBe('dpl_1');
+  });
+});
+
+describe('stripCookies', () => {
+  const NAMES = ['__arkor_edge_bypass'];
+
+  it.each([
+    ['a=1; __arkor_edge_bypass=1; b=2', 'a=1; b=2'],
+    ['__arkor_edge_bypass=1; a=1', 'a=1'],
+    ['a=1; __arkor_edge_bypass=1', 'a=1'],
+    ['a=1; __arkor_edge_bypass', 'a=1'],
+    ['__arkor_edge_bypass=1;a=1; __arkor_edge_bypass=2', 'a=1'],
+  ])('takes the cookie off %s', (header, left) => {
+    expect(stripCookies(header, NAMES)).toBe(left);
+  });
+
+  it.each(['__arkor_edge_bypass=1', '__arkor_edge_bypass=1; ', '', ' ; ', null])(
+    'leaves nothing of %s',
+    (header) => {
+      expect(stripCookies(header, NAMES)).toBeNull();
+    },
+  );
+
+  /** A condition of `next.config` on the `Cookie` header reads what the client sent. */
+  it.each([
+    ['a=1; token', 'a=1; token'],
+    ['a=1;b=2;', 'a=1;b=2;'],
+    ['=nameless; a = 1', '=nameless; a = 1'],
+    ['__arkor_edge_bypass=1; a=1;token', 'a=1;token'],
+  ])('leaves the rest of %s as it is written', (header, left) => {
+    expect(stripCookies(header, NAMES)).toBe(left);
   });
 });
 

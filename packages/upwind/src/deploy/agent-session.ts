@@ -14,7 +14,7 @@ import {
   type AccountScope,
   deleteScript,
   getVersion,
-  listDeployments,
+  liveDeployment,
   putScript,
   putSecret,
   type ScriptSubdomain,
@@ -249,7 +249,7 @@ export async function openAgent(input: AgentInput): Promise<AgentSession> {
     if (closed || made === undefined) {
       return false;
     }
-    const [live] = (await listDeployments(scope, names.agent)) ?? [];
+    const live = await liveDeployment(scope, names.agent);
     return live?.id === made;
   };
   const recent = oncePerPoll(current, now);

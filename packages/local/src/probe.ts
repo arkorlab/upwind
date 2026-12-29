@@ -113,7 +113,8 @@ export function missOf(stack: CheckedStack, prover: string): Miss {
       Object.hasOwn(manifest.routes, pathname) ||
       Object.hasOwn(manifest.staticFiles ?? {}, pathname) ||
       isReserved(manifest, url, headers, false) ||
-      (servesDocumentsOnly(bundle) && pathIsReserved(exportClaims(bundle), url, headers, false));
+      (servesDocumentsOnly(bundle) &&
+        pathIsReserved({ reservedRoutes: exportClaims(bundle) }, url, headers, false));
     return { pathname, claimed };
   });
   return (

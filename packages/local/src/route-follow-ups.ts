@@ -33,6 +33,7 @@ import {
   type Step,
   stepsApplied,
 } from './redirects.ts';
+import { unjudged } from './unjudged.ts';
 
 /**
  * A route asked for again once its document, asked for as it is, did not fail — answered as the
@@ -92,8 +93,11 @@ interface CodedAsk {
   readonly held?: Held | undefined;
   /** Those it kept from the navigation, in a verdict's words (`withheldWords`): none, nothing. */
   readonly withheld?: string | undefined;
-  /** Why no request proves it, where none does (`withheldAsks`). */
-  readonly unproved?: string | undefined;
+}
+
+/** How a request for a document is made, in a verdict's words: the coding, and who asked. */
+function howAsked({ coding, as }: Pick<CodedAsk, 'as' | 'coding'>): string {
+  return as === undefined ? acceptedInWords(coding) : `${acceptedInWords(coding)} ${as}`;
 }
 
 /** Where a navigation says it came from (Fetch Metadata), and what it says of another site. */
@@ -114,7 +118,7 @@ function withheldAsks(ask: CodedAsk): CodedAsk[] {
   const pairs = sentPairs(cookie);
   const { sets, unproved } = withheldSets(pairs.map((_, at) => at));
   if (unproved !== undefined) {
-    return [{ ...ask, unproved }];
+    unjudged(unproved, `asked for in ${howAsked(ask)}`);
   }
   return sets.map((kept) => {
     const sent = pairs.filter((_, at) => !kept.includes(at));
@@ -274,10 +278,7 @@ async function codedFailure(
   const agent = headers['user-agent'] ?? '';
   const key = requestKeyOf(headers);
   const own = coding === browserCodingsOf(agent) && !navigations.has(key);
-  const how = as === undefined ? acceptedInWords(coding) : `${acceptedInWords(coding)} ${as}`;
-  if (ask.unproved !== undefined) {
-    return `asked for in ${how}, ${ask.unproved}`;
-  }
+  const how = howAsked(ask);
   if (sentBlockingMetadata(stack.manifest, asked.route, new Headers(headers))) {
     if (!own) {
       return undefined;
@@ -385,8 +386,8 @@ function sentJar(
  * Where a browser's navigation of `page` that redirected lands (`Landing`), followed from each way
  * the browser may keep the cookies it was sent with (`scopesOf`) — which decides those each
  * redirect is asked with — but once where two land alike, holding alike (`seen`); or why the check
- * proves nothing past its redirects: one it could not read, more than a browser follows, or more
- * ways of keeping its cookies than it follows.
+ * proves nothing past its redirects: one it could not read, or more than a browser follows. None
+ * where it may keep its cookies in more ways than the check follows, which is told (`unjudged`).
  */
 async function landingsOf(
   stack: CheckedStack,
@@ -401,7 +402,8 @@ async function landingsOf(
   const sent = held?.cookie ?? headers[COOKIE];
   const { ways, unproved } = scopesOf(page, sent);
   if (unproved !== undefined) {
-    return `its navigation${by}, ${unproved}`;
+    unjudged(unproved, `its navigation${by}`);
+    return [];
   }
   // Each redirect asked once, whichever way asks it again.
   const known = new Map<string, Answered>();
@@ -432,7 +434,8 @@ async function landingsOf(
     const served = named === key ? undefined : named;
     const after = stepsApplied(jar, steps);
     if (after.unproved !== undefined) {
-      return `its navigation${by}${scoped.as}, ${after.unproved}`;
+      unjudged(after.unproved, `its navigation${by}${scoped.as}`);
+      continue;
     }
     const holding = `${askKey(landed.url, landed.headers)}|${jarKeyOf(after.jar)}`;
     if (key !== undefined && !seen.has(holding)) {

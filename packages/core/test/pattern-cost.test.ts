@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { anyConditionHolds } from '../src/request/conditions.ts';
+import { compiledRules, patternOf } from '../src/request/compiled-patterns.ts';
+import { anyConditionHolds, conditionsHold } from '../src/request/conditions.ts';
 import {
   budgetPatterns,
   execWithin,
@@ -73,6 +74,42 @@ describe('a repetition after a group of segments', () => {
     expect(costOf(String.raw`^(?:[^/]+\/)*[^/]+$`, 'u')?.degree).toBe(2);
     // The class takes the pair the group's repetitions end with, half of which it seems not to.
     expect(costOf(ASTRAL, 'u')?.degree).toBe(2);
+  });
+});
+
+/**
+ * An adapter wraps the rules of an application that has them matched with case in a group that is so
+ * whatever flags it is compiled under (`experimental.caseSensitiveRoutes`).
+ */
+describe('a pattern in a group matched with case', () => {
+  const SOURCE = String.raw`^\/docs(?:\/([^\/]+?))(?:\/)?$`;
+  const cased = `(?-i:${SOURCE})`;
+
+  it('is matched so without regard to the flags, and costs what the pattern does', () => {
+    const patterns = compiledRules([{ sourceRegex: cased }], 'i').map((rule) => patternOf(rule));
+
+    expect(patterns.map((pattern) => testWithin(pattern, '/docs/Intro'))).toStrictEqual([true]);
+    expect(patterns.map((pattern) => testWithin(pattern, '/Docs/Intro'))).toStrictEqual([false]);
+    expect(patterns.map((pattern) => execWithin(pattern, '/docs/Intro')?.[1])).toStrictEqual([
+      'Intro',
+    ]);
+    expect(costOf(cased, 'i')).toStrictEqual(costOf(SOURCE, 'i'));
+    // Within a pattern, it is a group like any other.
+    expect(costOf(`^/a${cased}$`, 'i')?.degree).toBe(1);
+  });
+
+  it('has the literal every match takes', () => {
+    expect(literalGate(cased, 'i', true)).toStrictEqual(literalGate(SOURCE, 'i', true));
+    expect(literalGate(cased, 'i', true)?.literal).toBe('/docs');
+  });
+
+  it('is a source a build may write, and a group of any other modifier none', () => {
+    expect(unsafeSourcePatternReason(cased)).toBeUndefined();
+    expect(unsafeRoutePatternReason(cased)).toBeUndefined();
+
+    for (const opening of ['(?i:', '(?s-i:', '(?-im:']) {
+      expect(unsafeRoutePatternReason(`${opening}${SOURCE})`)).toBeDefined();
+    }
   });
 });
 
@@ -233,6 +270,20 @@ describe('patternCost', () => {
     expect(degreeOf('.*(?!a?)')).toBe(2);
   });
 
+  it.each([
+    [2, String.raw`^\/[^/]+(?=[^/]+!)$`],
+    [2, String.raw`^\/[^/]+(?![^/]+!)$`],
+    [2, String.raw`^\/[^/]+(?:(?=[^/]+!)|)$`],
+    [2, String.raw`^\/[^/]+(?<=[^/]*!)$`],
+    [3, String.raw`^\/[^/]+(?=[^/]+(?=[^/]+!)$)$`],
+    [5, String.raw`^\/[^/]+(?=[^/]+(?=[^/]+(?=[^/]+(?=[^/]*!)$)$)$)$`],
+  ])(
+    'reads a lookaround as tried from each place before it, of degree %i in %s',
+    (degree, source) => {
+      expect(degreeOf(source)).toBe(degree);
+    },
+  );
+
   it('reads nothing of groups nested deeper than any route’s', () => {
     expect(patternCost(`^${'(?:'.repeat(1000)}a${')'.repeat(1000)}$`, '', true)).toBeUndefined();
     expect(degreeOf(`^${'(?:'.repeat(8)}a+${')'.repeat(8)}b$`)).toBe(1);
@@ -368,6 +419,44 @@ describe('a bounded test', () => {
 
     expect(() => anyConditionHolds([condition], url, crafted)).toThrow(PatternBudgetExceededError);
     expect(anyConditionHolds([condition], url, new Headers({ 'x-crafted': 'abc!' }))).toBe(true);
+  });
+
+  /**
+   * The edge asks a gate only of a request no redirect takes first, and an earlier adapter's Functions
+   * read a rule by their release, which their manifest does not say: 0.10.0's match a cookie as it was
+   * sent. Taken for the redirect's, `plan=p%72o` had the edge ask no gate, and the Function, whose
+   * redirect does not hold for it, rendered the page behind one.
+   */
+  it.each([
+    [{ type: 'cookie', key: 'plan', value: '^pro$' }, { cookie: 'plan=p%72o' }],
+    [{ type: 'cookie', key: 'plan', value: '^p%72o$' }, { cookie: 'plan=p%72o' }],
+    [{ type: 'header', key: 'x-text', value: '^a+b$' }, { 'x-text': '^a+b$' }],
+  ] as const)(
+    'takes no side between the releases that read a rule otherwise: %j for %j',
+    (condition, sent) => {
+      const url = new URL('https://example.com/');
+      const headers = new Headers(sent);
+
+      expect(() => conditionsHold({ has: [condition] }, url, headers, 'router')).toThrow(
+        PatternBudgetExceededError,
+      );
+      expect(() => conditionsHold({ missing: [condition] }, url, headers, 'router')).toThrow(
+        PatternBudgetExceededError,
+      );
+      expect(() => conditionsHold({ has: [condition] }, url, headers, 'next')).not.toThrow();
+    },
+  );
+
+  it('answers for a rule every release reads alike', () => {
+    const condition = { type: 'cookie' as const, key: 'plan', value: '^pro$' };
+    const url = new URL('https://example.com/');
+    const holds = (cookie: string): boolean =>
+      conditionsHold({ has: [condition] }, url, new Headers({ cookie }), 'router');
+
+    expect(holds('plan=pro')).toBe(true);
+    // Escaped or not, it is not `pro`.
+    expect(holds('plan=f%72ee')).toBe(false);
+    expect(holds('other=p%72o')).toBe(false);
   });
 });
 

@@ -55,6 +55,26 @@ describe('original physical Node Function proof', () => {
     };
   }
 
+  /** Writes those files, and an entry that loads one of them beside a runtime refused later. */
+  async function refusedBeside(loaded: string, files: Record<string, string | Uint8Array>) {
+    const load =
+      'const resolved = path.resolve(RUNTIME_ROOT, chunkPath);const chunkModules = require(resolved);return chunkModules';
+    const written = Object.entries({
+      '.next/server/chunks/[turbopack]_runtime.js': `const path=require('node:path');const RUNTIME_ROOT=__dirname;module.exports={first(chunkPath){${load}},second(chunkPath){${load}}};\n`,
+      '.next/server/entry.cjs': `exports.native=()=>require('./addon.node');exports.runtime=require('./chunks/[turbopack]_runtime.js');exports.loaded=require('${loaded}');\n`,
+      ...files,
+    });
+    for (const [name, code] of written) {
+      const file = path.join(directory, name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, code);
+      assets = { ...assets, [name]: file };
+    }
+    const options = input();
+    options.patch.chunks.push(entry);
+    return proveNodeFunction(options);
+  }
+
   it('exempts only the exact compiler-generated interop helper identity', () => {
     expect(
       [
@@ -178,6 +198,26 @@ describe('original physical Node Function proof', () => {
     await expect(proveNodeFunction(options)).rejects.toThrow(
       'uncertified Turbopack runtime rewrite',
     );
+  });
+
+  describe('what it refuses ahead of the proofs that take minutes', () => {
+    it('names a package that compiles code', async () => {
+      await expect(
+        refusedBeside('compiler', {
+          'node_modules/compiler/index.js': "module.exports=new Function('return 1');\n",
+        }),
+      ).rejects.toThrow('JavaScript code compiler in "node_modules/compiler/index.js"');
+    });
+
+    it('says that a native package the WebSocket library would take is installed', async () => {
+      await expect(
+        refusedBeside('next/dist/compiled/ws/index.js', {
+          'node_modules/bufferutil/index.js': 'module.exports={};\n',
+          'node_modules/next/dist/compiled/ws/index.js': 'module.exports={};\n',
+          'node_modules/next/package.json': PINNED_NEXT_PACKAGE_JSON,
+        }),
+      ).rejects.toThrow('resolvable optional native target');
+    });
   });
 
   it('links and proves the original project instrumentation explicitly', async () => {

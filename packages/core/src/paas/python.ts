@@ -22,6 +22,16 @@ export function pythonEntryHeaderValue(pathname: string): string {
   return encodeURI(pathname);
 }
 
+/**
+ * On a forwarded request whose upload has no length: `PYTHON_BODY_CHUNKED`, as the app Function put
+ * the upload in chunks itself, inside the ones HTTP sends it in, and the server takes it out of
+ * them. A Worker can end the request it sends with HTTP's last chunk even where the client broke the
+ * upload off, so the last of the Function's own is what says that the upload is whole. The Function
+ * sets it over whatever a client sent.
+ */
+export const PYTHON_BODY_HEADER = 'x-upwind-python-body';
+export const PYTHON_BODY_CHUNKED = 'chunked';
+
 /** The id of the entrypoint of a Python Function's route: one of no other kind of route's. */
 export function pythonEntryId(pathname: string): string {
   return `python:${pathname}`;

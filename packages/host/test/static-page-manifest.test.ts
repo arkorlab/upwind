@@ -91,21 +91,35 @@ describe('the host carries static Pages authority from the build to its current 
     expect(seed?.input.generation.outputs[0]?.staticPagePrivacy).toBeUndefined();
   });
 
-  it('retains a configured no-transform prohibition without copying CDN freshness', async () => {
-    const bundle = bundleOf();
-    bundle.routing.beforeMiddleware = [
-      {
-        sourceRegex: '^/something$',
-        headers: { 'CDN-Cache-Control': 's-maxage=600, no-transform' },
-      },
-    ];
-    const seed = await seedRouteFor(bundle, PAGE, { scopeId: SCOPE, generatedAt: GENERATED_AT });
+  it('retains a no-transform prohibition the page was built with, without its CDN freshness', async () => {
+    const page = {
+      ...PAGE,
+      initialHeaders: { ...PAGE.initialHeaders, 'CDN-Cache-Control': 's-maxage=600, no-transform' },
+    };
+    const bundle = bundleOf(page);
+    const seed = await seedRouteFor(bundle, page, { scopeId: SCOPE, generatedAt: GENERATED_AT });
 
     expect(seed?.input.generation.outputs[0]?.staticPagePrivacy).toBe(1);
     expect(seed?.input.generation.headers).toStrictEqual({
       'content-type': 'text/html; charset=utf-8',
       vary: RSC_VARY,
       'cache-control': 'no-transform',
+    });
+  });
+
+  /** Whoever answers from the record judges them on the request, and lays them over it. */
+  it('records none of what the rules of next.config set', async () => {
+    const bundle = bundleOf();
+    const headers = {
+      'CDN-Cache-Control': 's-maxage=600, no-transform',
+      'X-Robots-Tag': 'noindex',
+    };
+    bundle.routing.beforeMiddleware = [{ sourceRegex: '^/something$', headers }];
+    const seed = await seedRouteFor(bundle, PAGE, { scopeId: SCOPE, generatedAt: GENERATED_AT });
+
+    expect(seed?.input.generation.headers).toStrictEqual({
+      'content-type': 'text/html; charset=utf-8',
+      vary: RSC_VARY,
     });
   });
 

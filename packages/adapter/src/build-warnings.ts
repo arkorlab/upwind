@@ -1,15 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { FlattenMap, originalPositionFor, type TraceMap } from '@jridgewell/trace-mapping';
-
-import {
-  type DependencyWarning,
-  displayPath,
-  type FunctionDependencies,
-  type FunctionWeight,
-  packageOf,
-} from './dependencies.ts';
+import { placesIn, type SourceLine, sourcesAt } from './chunk-sources.ts';
+import type { DependencyWarning, FunctionDependencies, FunctionWeight } from './dependencies.ts';
 import { mergedWarnings } from './function-findings.ts';
 import { type NativePackage, possibleFailures, type NativeUse } from './native-packages.ts';
 import { remedyFor } from './native-remedies.ts';
@@ -26,47 +19,23 @@ import type { PrerenderedEntries } from './prerendered-entries.ts';
 /** A use as the record names it (`describeLoad`): its file, the line, and the code there. */
 const USE = /^(?<file>.+?):\d+: (?<code>.+)$/su;
 
-/** A map's name for a source, where it is not a file's: one a package's own map was written with. */
-const URL_SOURCE = /^[a-z][\w+.-]*:/iu;
-
 /**
- * The library whose own map names a source: webpack puts its name first, as in
- * `webpack://pdf.js/src/core/worker.js`. An application's own sources have Next.js's name there.
+ * Where the source of `code`, in a chunk of the build, is written: a line of each file it may be from.
+ * None where the chunk has no map, or the bundle has the code spelled another way.
  */
-const LIBRARY_SOURCE = /^webpack:\/\/(?!_N_E\/)(?<library>(?:@[\w.-]+\/)?\w[\w.-]*)\//u;
-
-function libraryOf(source: string): string | undefined {
-  return packageOf(source) ?? LIBRARY_SOURCE.exec(source)?.groups?.['library'];
-}
-
-/**
- * Where the source of `code`, in a chunk of the build, is written, by the map beside the chunk: each
- * file it may be from, with the line. None where the map is not there, or the bundle has the code
- * spelled another way.
- */
-function sourcesOf(chunk: string, code: string): ReadonlyMap<string, number> {
-  const found = new Map<string, number>();
+function sourcesOf(projectDir: string, chunk: string, code: string): SourceLine[] {
   // As far as its first space: the chunk is minified, and has none after a comma.
   const [start = code] = code.split(/\s/u, 1);
   let text: string;
-  let map: TraceMap;
   try {
     text = readFileSync(chunk, 'utf8');
-    map = new FlattenMap(readFileSync(`${chunk}.map`, 'utf8'));
   } catch {
-    return found;
+    return [];
   }
-  for (let at = text.indexOf(start); at !== -1; at = text.indexOf(start, at + 1)) {
-    const generated = text.slice(0, at).split('\n').length;
-    const column = at - (text.lastIndexOf('\n', at - 1) + 1);
-    const { source, line } = originalPositionFor(map, { line: generated, column });
-    if (source === null) continue;
-    const file = URL_SOURCE.test(source)
-      ? source
-      : path.resolve(path.dirname(chunk), decodeURIComponent(source));
-    found.set(file, line);
-  }
-  return found;
+  const sources = sourcesAt(projectDir, { chunk, text }, placesIn(text, start));
+  const byFile = new Map<string, SourceLine>();
+  for (const source of sources.values()) byFile.set(source.file, source);
+  return [...byFile.values()];
 }
 
 /**
@@ -78,15 +47,12 @@ function named(projectDir: string, warning: DependencyWarning): DependencyWarnin
   return warning.at.map((use) => {
     const { file, code } = USE.exec(use)?.groups ?? {};
     if (file === undefined || code === undefined) return { ...warning, at: [use] };
-    const sources = [...sourcesOf(path.join(projectDir, file), code)];
-    const [source] = sources;
-    if (source === undefined || sources.length > 1) return { ...warning, at: [use] };
-    const [from, line] = source;
-    const name = libraryOf(from);
+    const [source, ...others] = sourcesOf(projectDir, path.join(projectDir, file), code);
+    if (source === undefined || others.length > 0) return { ...warning, at: [use] };
     return {
-      ...(name !== undefined && { package: name }),
+      ...(source.package !== undefined && { package: source.package }),
       what: warning.what,
-      at: [`${displayPath(projectDir, from)}:${String(line)}: ${code}`],
+      at: [`${source.file}:${String(source.line)}: ${code}`],
     };
   });
 }

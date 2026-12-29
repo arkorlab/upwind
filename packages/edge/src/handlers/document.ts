@@ -48,11 +48,11 @@ import {
   foldedHeadersOf,
   IDENTITY_ENCODING,
   type RecordTiming,
+  replayedDocumentHeaders,
   type ShellDelivery,
   USER_AGENT_HEADER,
 } from './document-headers.ts';
-import { documentLinkLaying } from './document-link.ts';
-import { replayedDocumentHeaders } from './document-replay.ts';
+import { documentLinksOf } from './document-link.ts';
 import { reportOutcome } from './document-report.ts';
 import {
   continuationRequest,
@@ -373,8 +373,9 @@ interface Composition {
   /** The document's nonce (`documentNonce`): its policies are given it, and its body has it. */
   readonly nonce: string | undefined;
   /**
-   * The headers recorded with what is served, and all that the rules of `next.config` set on the
-   * request, what is not laid on a document among them: any may say it must not be kept.
+   * The headers recorded with what is served, and those the rules of `next.config` that matched
+   * the request set before the ones a document does not carry were taken out: any may say it must
+   * not be kept.
    */
   readonly recorded: readonly Readonly<Record<string, string>>[];
   readonly delivery: ShellDelivery;
@@ -480,11 +481,16 @@ function noContinuation(): Promise<Upstream> {
  * route's does, from the read that brought the record in (`generation-loader.ts`); one complete in
  * itself keeps the policy its render set.
  *
- * A generation's record holds only what its render set, and the rules of `next.config` go over it
- * (`documentRules`). A build with `i18n` from before those travelled apart has them only in the
- * route's headers, and the generation's go over those: a regenerated page keeps the policy its build
- * went out with, though a header its build's render set and a regeneration's did not stays with it,
- * and a render's header wins over a rule's.
+ * A generation's record holds only what its render set; the rules of `next.config` are added over
+ * it. The edge judges them on each request when the manifest carries them all
+ * (`judgesEveryHeaderRule`). One of a build with `i18n` from before it did has its unconditional
+ * ones apart instead, judged here against the route's own pathname as the deployment judged them,
+ * and laid over the generation's — the rule wins, as everywhere else. On a manifest from before
+ * they travelled apart they are only in the route's headers, and the generation's go over those: a
+ * regenerated page keeps the policy its build went out with, though a header its build's render set
+ * and a regeneration's did not stays with it, and a render's header wins over a rule's. Over a
+ * generation complete in itself they go as the application set them (`foldedAsSet`), as the rules
+ * judged on each request do (`documentRules`).
  */
 function recordedHeaders(input: DocumentInput): Readonly<Record<string, string>> {
   const { generation, entry, manifest } = input;
@@ -492,8 +498,12 @@ function recordedHeaders(input: DocumentInput): Readonly<Record<string, string>>
     return entry.headers;
   }
   const own = generation.pack.header.headers;
-  const apart = judgesEveryHeaderRule(manifest) || manifest.foldedHeaderRules !== undefined;
-  return apart ? own : { ...entry.headers, ...own };
+  const judged = isCompleteDocument(input) ? foldedAsSet(manifest) : manifest;
+  const folded = foldedHeadersOf(judged, entry.pathname);
+  if (folded !== undefined) {
+    return { ...own, ...folded };
+  }
+  return judgesEveryHeaderRule(manifest) ? own : { ...entry.headers, ...own };
 }
 
 /**
@@ -503,25 +513,10 @@ function recordedHeaders(input: DocumentInput): Readonly<Record<string, string>>
  * document form, whose policy permits the recovery script the edge appends where the resume fails
  * (`documentHeaderRulesFor`). One complete in itself has no such script behind it, and takes the
  * rules as the application set them, as Next.js sends them.
- *
- * A build with `i18n` that does not say so has the rules no condition limits apart
- * (`foldedHeaderRules`), judged here against the route's own pathname as the deployment judged
- * them. The build's shell has them in what was recorded as well, but only those a shell is
- * replayed with.
  */
 function documentRules(input: DocumentInput): ConfiguredHeaders {
-  const { entry, manifest } = input;
-  const complete = isCompleteDocument(input);
-  const judged = judgedRules(input, complete);
-  if (judgesEveryHeaderRule(manifest)) {
-    return judged;
-  }
-  const folded = foldedHeadersOf(complete ? foldedAsSet(manifest) : manifest, entry.pathname);
-  return { ...judged, headers: { ...folded, ...judged.headers } };
-}
-
-function judgedRules(input: DocumentInput, complete: boolean): ConfiguredHeaders {
   const { headerRules, manifest } = input;
+  const complete = isCompleteDocument(input);
   if (headerRules !== undefined) {
     return complete ? headerRules.response : headerRules.document;
   }
@@ -599,15 +594,15 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
   const deferred = delegateDeferredMetadata(input, shellLookup);
   if (deferred !== undefined) return deferred;
   const rules = documentRules(input);
+  const links = documentLinksOf(manifest, rules.headers, input.middleware);
   let headers: Headers;
   try {
-    headers = replayedDocumentHeaders(recorded, rules, input.edge.forwarding);
+    headers = replayedDocumentHeaders(recorded, rules, input.edge.forwarding, links.rule);
   } catch {
     return delegateCorruptDocument(input, shellLookup);
   }
   const delegated = delegateSandboxedDocument(input, complete, headers, shellLookup);
   if (delegated !== undefined) return delegated;
-  const linkLaying = documentLinkLaying(manifest, rules.headers, input.middleware);
   // Ahead of the resume, which renders with it (`documentNonce`).
   const nonce = documentNonce(input, headers);
   const encoding = negotiateContentEncoding(clientAcceptEncoding(input.request), CONTENT_ENCODINGS);
@@ -683,7 +678,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
       headers,
       nonce,
       recorded: [recorded, rules.headers],
-      linkLaying,
+      linkLaying: links.middleware,
       delivery,
       complete,
       body: head
@@ -706,7 +701,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
       headers,
       nonce,
       recorded: [recorded, rules.headers],
-      linkLaying,
+      linkLaying: links.middleware,
       delivery,
       complete: false,
       body: null,
@@ -741,7 +736,7 @@ async function deliverDocument(input: DocumentInput, complete: boolean): Promise
     headers,
     nonce,
     recorded: [recorded, rules.headers],
-    linkLaying,
+    linkLaying: links.middleware,
     delivery,
     complete: false,
     body: documentBody(

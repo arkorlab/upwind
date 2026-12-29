@@ -1,14 +1,16 @@
 /* eslint-disable @typescript-eslint/require-await -- Next.js handler fixtures retain their async contract when completing synchronously. */
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { type IncomingMessage, request as httpRequest, type ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 
-import { describe, onTestFinished, it } from 'vitest';
+import { describe, onTestFinished, it, vi } from 'vitest';
 
 import type { InvokeInput } from '../../src/invocation.ts';
 import {
@@ -18,6 +20,9 @@ import {
   type NodeBridgeOptions,
 } from '../../src/native/bridge.ts';
 import { nativeBridgeOptions } from '../../src/native/options.ts';
+
+/** Where Node.js tells of each connection a client begins to open. */
+const CLIENT_SOCKET = 'net.client.socket';
 
 function fixture(options: NodeBridgeOptions = {}): NodeBridge {
   const bridge = createNodeBridge({
@@ -52,6 +57,10 @@ function gate(): { promise: Promise<void>; resolve: () => void } {
       next.resolve(undefined);
     },
   };
+}
+
+async function answersAtOnce(_req: IncomingMessage, res: ServerResponse): Promise<void> {
+  res.end('at once');
 }
 
 async function textOf(req: IncomingMessage): Promise<string> {
@@ -361,6 +370,38 @@ describe('native Node bridge', () => {
     assert.equal(response.headers.get('location'), '/next');
     assert.deepEqual(response.headers.getSetCookie(), cookies);
     await response.arrayBuffer();
+  });
+
+  it("carries every header of an answer, past the 16 KiB Node.js's client takes", async () => {
+    const bridge = fixture();
+    const cookies = Array.from({ length: 5 }, (_none, at) => `c${at}=${'v'.repeat(4000)}`);
+    const response = await bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        res.setHeader('set-cookie', cookies);
+        res.setHeader('x-long', 'x'.repeat(200_000));
+        res.end('whole');
+      }),
+    );
+    assert.deepEqual(response.headers.getSetCookie(), cookies);
+    assert.equal(response.headers.get('x-long')?.length, 200_000);
+    assert.equal(await response.text(), 'whole');
+  });
+
+  it.each<[string, (res: ServerResponse) => void]>([
+    ['a string', (res) => res.end('report')],
+    ['bytes', (res) => res.end(Buffer.from('report'))],
+    ['a chunk', (res) => res.write('report') && res.end()],
+  ])('names a download as its handler did, given its body as %s', async (_what, answer) => {
+    const bridge = fixture();
+    const disposition = 'attachment; filename="café.txt"';
+    const response = await bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        res.setHeader('content-disposition', disposition);
+        answer(res);
+      }),
+    );
+    assert.equal(response.headers.get('content-disposition'), disposition);
+    assert.equal(await response.text(), 'report');
   });
 
   it('preserves compressed bytes without automatic decoding', async () => {
@@ -829,6 +870,80 @@ describe('native Node bridge', () => {
     );
     release.resolve();
     await (await first).text();
+  });
+
+  it('answers however many streams are open, where no bound is given', async () => {
+    const bridge = fixture();
+    const release = gate();
+    const streams = await Promise.all(
+      Array.from({ length: 300 }, () => {
+        return bridge.invokeNodeHandler(
+          input(async (_req, res) => {
+            res.write('open');
+            await release.promise;
+            res.end();
+          }),
+        );
+      }),
+    );
+    assert.equal(bridge.activeInvocations, 300);
+    const answer = await bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        res.end('one more');
+      }),
+    );
+    assert.equal(await answer.text(), 'one more');
+    release.resolve();
+    const bodies = await Promise.all(streams.map((stream) => stream.text()));
+    assert.deepEqual(new Set(bodies), new Set(['open']));
+  });
+
+  it('opens the connections of a burst a few at a time', async () => {
+    const bridge = fixture();
+    await (await bridge.invokeNodeHandler(input(answersAtOnce))).text();
+    const [opening, counts]: [Set<Socket>, number[]] = [new Set(), []];
+    const watched = (message: unknown): void => {
+      const { socket } = message as { readonly socket: Socket };
+      opening.add(socket);
+      counts.push(opening.size);
+      socket.once('connect', () => {
+        opening.delete(socket);
+      });
+    };
+    subscribe(CLIENT_SOCKET, watched);
+    onTestFinished(() => {
+      unsubscribe(CLIENT_SOCKET, watched);
+    });
+
+    const answers = await Promise.all(
+      Array.from({ length: 300 }, () => bridge.invokeNodeHandler(input(answersAtOnce))),
+    );
+    const bodies = await Promise.all(answers.map((answer) => answer.text()));
+
+    assert.deepEqual(new Set(bodies), new Set(['at once']));
+    assert.ok(counts.length > 200);
+    // A server's queue on Windows holds 200 it has not accepted.
+    assert.ok(Math.max(...counts) < 100);
+  });
+
+  it('waits for a slow first byte however long, where no deadline is given', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const bridge = fixture();
+    const [entered, release] = [gate(), gate()];
+    const answer = bridge.invokeNodeHandler(
+      input(async (_req, res) => {
+        entered.resolve();
+        await release.promise;
+        res.end('late');
+      }),
+    );
+    await entered.promise;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    release.resolve();
+    assert.equal(await (await answer).text(), 'late');
   });
 
   it('the headers deadline cancels a stalled transport', async () => {

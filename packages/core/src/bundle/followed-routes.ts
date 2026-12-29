@@ -1,4 +1,5 @@
 import { segmentHeads } from '../paas/payload-matcher.ts';
+import type { PatternFlags } from '../request/compiled-patterns.ts';
 import { BUDGET, patternCost, type PatternCost, stepsAt } from '../request/pattern-cost.ts';
 import { requiredLiteral } from '../request/required-literal-length.ts';
 import { BUILD_PATTERN_BUDGET, BuildPatternBudgetExceededError } from './pattern-budget.ts';
@@ -102,7 +103,10 @@ interface MarkedPath {
 /** A path to follow, as each route is asked of it. */
 export interface FollowedPath {
   readonly pathname: string;
-  /** The path as `i` folds it without `u`: its ASCII letters, and only those, in lower case. */
+  /**
+   * The path as its routes' flags compare it: as `i` folds it without `u`, its ASCII letters, and
+   * only those, in lower case; and as it is written, where the routes are matched so.
+   */
   readonly folded: string;
   /**
    * The path with each segment it may end in marked, the longest first; none for one that ends in
@@ -125,10 +129,19 @@ function markedPathsOf(pathname: string, folded: string): readonly MarkedPath[] 
     : [];
 }
 
-/** `pathname` as the routes are asked of it, read once for all of them. */
-export function followedPath(pathname: string, allowance: GateAllowance): FollowedPath {
+/** `text` as patterns run with `flags` compare it: `FollowedPath.folded`. */
+function foldedBy(flags: PatternFlags, text: string): string {
+  return flags === 'i' ? text.replaceAll(UPPER_CASE, (letter) => letter.toLowerCase()) : text;
+}
+
+/** `pathname` as routes matched with `flags` are asked of it, read once for all of them. */
+export function followedPath(
+  pathname: string,
+  flags: PatternFlags,
+  allowance: GateAllowance,
+): FollowedPath {
   allowance.write(pathname.length);
-  const folded = pathname.replaceAll(UPPER_CASE, (letter) => letter.toLowerCase());
+  const folded = foldedBy(flags, pathname);
   return { pathname, folded, marked: markedPathsOf(pathname, folded) };
 }
 
@@ -181,11 +194,11 @@ interface Bounded {
   readonly cost: PatternCost | undefined;
 }
 
-/** `source` as the runtime matches a dynamic route's, without regard to case; `null` for none. */
-function boundedOf(source: string): Bounded | null {
+/** `source` as the runtime matches a dynamic route's (`routeFlagsOf`); `null` for none. */
+function boundedOf(source: string, flags: PatternFlags): Bounded | null {
   try {
-    // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp -- as the runtime compiles it
-    return { pattern: new RegExp(source, 'i'), cost: patternCost(source, 'i', false) };
+    // eslint-disable-next-line security/detect-non-literal-regexp -- as the runtime compiles it
+    return { pattern: new RegExp(source, flags), cost: patternCost(source, flags, false) };
   } catch {
     return null;
   }
@@ -193,14 +206,16 @@ function boundedOf(source: string): Bounded | null {
 
 /** A dynamic route of a build, its pattern read the first time a path is followed that far. */
 export class FollowedRoute {
+  readonly #flags: PatternFlags;
   readonly #marked: string | undefined;
-  /** What every path the route matches holds, in lower case; empty where nothing is known to be. */
+  /** What every path the route matches holds, folded as it is; empty where nothing is known to be. */
   #literal: string | undefined;
   readonly #bounded = new Map<string, Bounded | null>();
   readonly rule: Landing;
 
-  constructor(rule: Landing) {
+  constructor(rule: Landing, flags: PatternFlags) {
     this.rule = rule;
+    this.#flags = flags;
     this.#marked = markedPatternOf(rule.sourceRegex);
   }
 
@@ -208,7 +223,7 @@ export class FollowedRoute {
     if (this.#literal === undefined) {
       const { sourceRegex } = this.rule;
       allowance.take(sourceRegex.length * LITERAL_STEPS);
-      this.#literal = requiredLiteral(sourceRegex)?.toLowerCase() ?? '';
+      this.#literal = foldedBy(this.#flags, requiredLiteral(sourceRegex) ?? '');
     }
     allowance.take(1 + path.folded.length);
     return path.folded.includes(this.#literal);
@@ -219,7 +234,7 @@ export class FollowedRoute {
     let bounded = this.#bounded.get(source);
     if (bounded === undefined) {
       allowance.take(source.length * READING_STEPS);
-      bounded = boundedOf(source);
+      bounded = boundedOf(source, this.#flags);
       this.#bounded.set(source, bounded);
     }
     if (bounded === null) {
@@ -253,14 +268,20 @@ export class FollowedRoute {
   }
 }
 
-const followedLists = new WeakMap<readonly Landing[], readonly FollowedRoute[]>();
+const followedLists: Readonly<
+  Record<PatternFlags, WeakMap<readonly Landing[], readonly FollowedRoute[]>>
+> = { '': new WeakMap(), i: new WeakMap() };
 
 /** Each of a build's dynamic routes, its pattern read once however often the list is followed. */
-export function followedRoutes(rules: readonly Landing[]): readonly FollowedRoute[] {
-  let routes = followedLists.get(rules);
+export function followedRoutes(
+  rules: readonly Landing[],
+  flags: PatternFlags,
+): readonly FollowedRoute[] {
+  const lists = followedLists[flags];
+  let routes = lists.get(rules);
   if (routes === undefined) {
-    routes = rules.map((rule) => new FollowedRoute(rule));
-    followedLists.set(rules, routes);
+    routes = rules.map((rule) => new FollowedRoute(rule, flags));
+    lists.set(rules, routes);
   }
   return routes;
 }

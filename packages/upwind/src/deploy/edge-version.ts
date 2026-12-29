@@ -7,7 +7,7 @@ import type { WorkerBinding } from './cloudflare/form.ts';
 import {
   type AccountScope,
   getScriptSubdomain,
-  listDeployments,
+  liveDeployment,
   putScript,
   type ScriptSubdomain,
   setScriptSubdomain,
@@ -181,10 +181,8 @@ async function widenReach(
 export async function uploadEdgeVersion(input: EdgeVersionInput): Promise<EdgeVersion> {
   const { scope, names } = input;
   const tag = edgeTag(input.app.deploymentId, input.pointer);
-  const deployments = input.existing.has(names.edge)
-    ? await listDeployments(scope, names.edge)
-    : undefined;
-  const first = deployments === undefined || deployments.length === 0;
+  const first =
+    !input.existing.has(names.edge) || (await liveDeployment(scope, names.edge)) === undefined;
   const form = shippedForm(input.script.script, {
     compatibility_date: COMPATIBILITY_DATE,
     compatibility_flags: input.goRoutes

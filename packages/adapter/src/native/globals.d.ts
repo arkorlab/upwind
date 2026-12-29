@@ -13,6 +13,8 @@ declare module 'arkor:native-function' {
   export function configureImageCache(
     options: { readonly directory: string; readonly maxBytes?: number | undefined } | undefined,
   ): void;
+  /** What `next.config` sets of the encoder of its images (`runtime/src/native/image-encoder.ts`). */
+  export function configureImageEncoder(options: Readonly<Record<string, unknown>>): void;
   /** The host a request of the server's own is for (`runtime/src/native/own-requests.ts`). */
   export function ownRequestHost(headers: IncomingHttpHeaders): string | undefined;
   export default entry;

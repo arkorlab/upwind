@@ -73,7 +73,19 @@ import { occurrencesOf, type Patch, Rewrite } from './types.ts';
  * new one each time a check finds more queued, and the same one for as long as nothing ahead of
  * it runs. Rounds are counted only while it stands still, and after `__arkorMaxWaits` of those the
  * listeners are told regardless, which is where a release before 16.4 told them after one round.
+ * They are counted for the sentinel, across the requests that wait on it: one request may be over
+ * before it has waited that many, and the next would start from none.
  * A tracker with no sentinel to read has every round counted.
+ *
+ * The module-loading signal has listeners of its own: the signals of the renders under way, each
+ * told of every module that loads until it is told that nothing is loading any more. Next.js drops
+ * one as a promise resolves (`cacheReady().then(unsubscribe)`), which a render whose request has
+ * ended never gets to: a client that leaves a page under Partial Prefetching as it is rendered ends
+ * one so. Left there, each is told of every module of every later render in the isolate, and has
+ * that render wait for immediates that will never run: a hundred clients that had left made each
+ * render after them 0.3 s longer (`next` 16.5.3). So a render is dropped as its client leaves
+ * (`Symbol.for('arkor.client-left')`, `packages/runtime/src/tasks.ts`), and one whose request ended
+ * otherwise the first time it is told, by whichever request tells it, with no promise between.
  */
 
 const NAME = 'cache-signal-timers';
@@ -128,6 +140,14 @@ const SCHEDULE_SHAPES: readonly ScheduleShape[] = [
 ];
 
 /**
+ * Where a render's signal is put on the module-loading one: by its parameter's name in the source
+ * file, and by a minifier's in a compiled runtime.
+ */
+const SUBSCRIBED = /this\.subscribedSignals\.add\((?<subscriber>[\w$]+)\)/gu;
+const SUBSCRIBED_WHILE_IT_RENDERS =
+  'this.subscribedSignals.add($<subscriber>), __arkorSubscribed(this, $<subscriber>)';
+
+/**
  * The same waits Next.js schedules, with the cancellation moved off the timer.
  *
  * The immediate-then-timeout every version arms, and with a tracker (16.4) the same again for as
@@ -142,14 +162,24 @@ const SCHEDULE_SHAPES: readonly ScheduleShape[] = [
 const HELPER = [
   '',
   'const __arkorGenerations = new WeakMap();',
+  'const __arkorStanding = new WeakMap();',
   'const __arkorMaxWaits = 100;',
+  'function __arkorSubscribed(signal, subscriber) {',
+  '  const drop = () => signal.unsubscribeFromReads(subscriber);',
+  '  subscriber.listeners.push(drop);',
+  '  globalThis[Symbol.for("arkor.client-left")]?.(drop);',
+  '}',
+  'function __arkorRoundsOn(sentinel) {',
+  '  const rounds = (__arkorStanding.get(sentinel) ?? -1) + 1;',
+  '  __arkorStanding.set(sentinel, rounds);',
+  '  return rounds;',
+  '}',
   'function __arkorSchedule(cb, tracker) {',
   '  const generation = (__arkorGenerations.get(cb) ?? 0) + 1;',
   '  __arkorGenerations.set(cb, generation);',
   '  const nothing = () => {};',
   '  let clearPending = nothing;',
   '  let waits = 0;',
-  '  let standing;',
   '  const fire = () => {',
   '    clearPending = nothing;',
   '    if (__arkorGenerations.get(cb) !== generation) {',
@@ -158,8 +188,7 @@ const HELPER = [
   '    if (tracker != null && tracker.hasPendingImmediates()) {',
   '      // A round counts while the sentinel stands still: one the tracker has moved on is working.',
   '      const sentinel = tracker.sentinel;',
-  '      waits = sentinel === undefined || sentinel === standing ? waits + 1 : 0;',
-  '      standing = sentinel;',
+  '      waits = sentinel === undefined ? waits + 1 : __arkorRoundsOn(sentinel);',
   '      if (waits < __arkorMaxWaits) {',
   '        wait();',
   '        return;',
@@ -204,11 +233,15 @@ export const cacheSignalTimersPatch: Patch = {
     }
     const result = rewrite
       .replace(shape.pattern, shape.scheduled, 1, "the cache signal's scheduling")
+      .expand(SUBSCRIBED, SUBSCRIBED_WHILE_IT_RENDERS, 1, "the cache signal's subscription")
       .append(HELPER);
     return {
       contents: result.contents,
       edits: result.edits,
-      notes: ['cancelling no longer depends on clearing another request’s timer'],
+      notes: [
+        'cancelling no longer depends on clearing another request’s timer',
+        'a render whose client left is told of no more modules',
+      ],
     };
   },
 };

@@ -1,7 +1,9 @@
 import { IP_COUNTRY_HEADER } from '../paas/protocol.ts';
 import {
+  CONNECTING_IP_HEADER,
   CONTINUATION_ACCEPT,
   EDGE_BYPASS_COOKIE,
+  FORWARDED_FOR_HEADER,
   HOP_BY_HOP_HEADERS,
   INTERNAL_REQUEST_HEADER_PREFIXES,
   INTERNAL_REQUEST_HEADERS,
@@ -23,6 +25,12 @@ export interface ForwardingContext extends CookieHostContext {
   readonly clientIp: string | undefined;
   /** The client's country as the platform observed it; forwarded to a hosted app's runtime. */
   readonly clientCountry?: string | undefined;
+  /**
+   * The scheme the client came over, as the platform observed it: what an application sends plain
+   * HTTP on to HTTPS by, and builds its absolute URLs under. HTTPS where none is said, as for a
+   * request the edge makes for every visitor at once.
+   */
+  readonly clientScheme?: 'http' | 'https' | undefined;
   /** Read only at a hosted Worker dispatch, after routing has judged the visitor's headers. */
   readonly logCorrelationId?: (() => string) | undefined;
 }
@@ -64,9 +72,11 @@ function baseSanitized(headers: Headers, ctx: ForwardingContext): Headers {
     out.append(name, value);
   }
   out.set('x-forwarded-host', ctx.previewHost);
-  out.set('x-forwarded-proto', 'https');
+  out.set('x-forwarded-proto', ctx.clientScheme ?? 'https');
   if (ctx.clientIp !== undefined) {
-    out.set('x-forwarded-for', ctx.clientIp);
+    // Both names, in place of anything a client claimed under either.
+    out.set(FORWARDED_FOR_HEADER, ctx.clientIp);
+    out.set(CONNECTING_IP_HEADER, ctx.clientIp);
   }
   if (ctx.clientCountry !== undefined) {
     out.set(IP_COUNTRY_HEADER, ctx.clientCountry);

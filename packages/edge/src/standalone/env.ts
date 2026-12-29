@@ -11,10 +11,11 @@ import type { EdgeBindings } from '../bindings.ts';
 export interface StandaloneEnv extends EdgeBindings {
   /**
    * Every hostname a route sends to this edge, comma-separated: the site's own, and every other
-   * name it is reached on — its `workers.dev` one where that is enabled. The edge fetches no image
-   * source on any of them, nor follows a redirect to one, whichever hostname the request came in on:
-   * each is this edge. A name beneath one is not the edge's on that account, unless it is listed.
-   * Absent, the edge knows only the hostname each request came in on as its own.
+   * name it is reached on — its `workers.dev` one where that is enabled. An image source at any of
+   * them is the site's own path, asked of its application, whichever hostname the request came in
+   * on; the edge fetches none of them, nor follows another host's redirect to one: each is this
+   * edge. A name beneath one is not the edge's on that account, unless it is listed. Absent, the edge
+   * knows only the hostname each request came in on as its own.
    */
   readonly HOSTNAMES?: string | undefined;
   /**

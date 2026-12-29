@@ -4,7 +4,7 @@ import {
   type Alternatives,
   type Counted,
   nestingDepth,
-  parseAlternatives,
+  parsePattern,
   type PatternNode,
 } from './pattern-tree.ts';
 
@@ -199,8 +199,9 @@ function readFirst(node: PatternNode, flags: string): NodeFirst {
       return node.at === 'end' ? AT_END : NOTHING;
     }
     case 'look': {
-      // It consumes nothing, and only narrows what follows: what follows begins as it would.
-      return NOTHING;
+      // It consumes nothing, but is itself tried from wherever what is before it stops, at whatever
+      // stands there: read as nothing, `[^/]+(?=[^/]+!)$` was taken to try it from one place.
+      return ANY;
     }
     case 'atom': {
       const variants = node.literal === undefined ? undefined : variantsOf(node.literal, flags);
@@ -618,7 +619,7 @@ function readAlternatives(source: string, flags: string): Alternatives | undefin
   ) {
     return undefined;
   }
-  return parseAlternatives(source, 0, source.length);
+  return parsePattern(source);
 }
 
 function costOf(alternatives: Alternatives, reading: Reading): PatternCost | undefined {

@@ -482,6 +482,9 @@ importers:
       '@neondatabase/serverless':
         specifier: 'catalog:'
         version: 1.2.2
+      '@next/routing':
+        specifier: 'catalog:'
+        version: 16.5.3
       '@oxc-project/types':
         specifier: 'catalog:'
         version: 0.158.0

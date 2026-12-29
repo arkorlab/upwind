@@ -7,10 +7,10 @@ import { dataUploadScanPending, type DataUploadPage, queueDataUploads } from './
 import type { ScopeHistory } from './history.ts';
 import type { BlobStore } from './io.ts';
 import type { ScopeQueue } from './mutations.ts';
+import { forgetDeletions } from './pending-deletions.ts';
 import { readRepairJob } from './repair-jobs.ts';
 import {
   applyRetention,
-  forgetDeletions,
   letGoOfWithdrawn,
   type RetentionPlan,
   retiredWithdrawing,
@@ -25,19 +25,29 @@ export interface TickOptions {
   readonly retention?: boolean;
 }
 
-/** When the scope's retention last ran, by the clock it was handed. */
+/**
+ * When the scope's retention last began, by the clock it was handed: a run that takes up what one
+ * before it left (`continues`) begins nothing.
+ */
 const META_LAST_RETENTION = 'last_retention_at';
 /**
  * Set by a run that let go of a full batch and found no failure, or by a letting go of withdrawn
  * entries whose batch came back full (`letGoOfRetired`): more is left (`more`).
  */
 const META_RETENTION_BACKLOG = 'retention_backlog';
+/** When it was last said that the scope is full, which each run that makes room in it could. */
+const META_ROOM_SAID = 'room_said_at';
+const ROOM_SAID_AGAIN_MS = 60_000;
 /** How soon a run comes back for what one before it left. */
 const SOON_MS = 1000;
 
 /** Whether a run left more than it lets go of at once: a listing under way, or a full batch. */
 function moreLeft(sql: SqlStorage): boolean {
   return dataUploadScanPending(sql) || readMeta(sql, META_RETENTION_BACKLOG) !== undefined;
+}
+
+function lastBegun(sql: SqlStorage): number {
+  return Number(readMeta(sql, META_LAST_RETENTION) ?? '0');
 }
 
 export function retentionDue(
@@ -47,10 +57,7 @@ export function retentionDue(
   interval: number,
 ): boolean {
   return (
-    forced ||
-    moreLeft(sql) ||
-    controlFenceSweepPending(sql) ||
-    now - Number(readMeta(sql, META_LAST_RETENTION) ?? '0') >= interval
+    forced || moreLeft(sql) || controlFenceSweepPending(sql) || now - lastBegun(sql) >= interval
   );
 }
 
@@ -60,8 +67,16 @@ export function retentionDue(
  * former generations come faster than a batch an interval, would otherwise wait days for them.
  */
 export function nextRetentionAt(sql: SqlStorage, now: number, interval: number): number {
-  const due = Math.max(now, Number(readMeta(sql, META_LAST_RETENTION) ?? '0') + interval);
+  const due = Math.max(now, lastBegun(sql) + interval);
   return moreLeft(sql) || controlFenceSweepPending(sql) ? Math.min(due, now + SOON_MS) : due;
+}
+
+/** Whether to say that the scope is full: once a minute, however many runs make room in it. */
+function saysRoom(sql: SqlStorage, now: number): boolean {
+  const said = readMeta(sql, META_ROOM_SAID);
+  if (said !== undefined && now - Number(said) < ROOM_SAID_AGAIN_MS) return false;
+  writeMeta(sql, META_ROOM_SAID, String(now));
+  return true;
 }
 
 export interface RetentionRun {
@@ -78,25 +93,31 @@ export interface RetentionRun {
  * One run of retention: the data uploads a listing found are queued, what retention lets go of is
  * written down and its blobs deleted, and what was deleted is forgotten. Whether the scope's
  * storage may now be erased whole — never while blobs it wrote down are left to delete.
+ *
+ * A run that comes for what the one before it left takes that up alone, until the interval is up
+ * again: `forced`, it begins anew, as whoever asks for one now would have it.
  */
 export async function runRetention(
   run: RetentionRun,
   now: number,
   page: DataUploadPage | undefined,
+  forced = false,
 ): Promise<boolean> {
+  const { sql, limits, history } = run;
+  const continues = !forced && now - lastBegun(sql) < limits.retentionIntervalMs;
   const plan = run.transaction(() => {
     if (page !== undefined) {
-      queueDataUploads({ sql: run.sql, scopeId: run.scopeId, now, page });
+      queueDataUploads({ sql, scopeId: run.scopeId, now, page });
     }
-    const result = applyRetention({ sql: run.sql, limits: run.limits, now, history: run.history });
-    writeMeta(run.sql, META_LAST_RETENTION, String(now));
+    const result = applyRetention({ sql, limits, now, history, continues });
+    if (!continues) writeMeta(sql, META_LAST_RETENTION, String(now));
     // Set again only once this run's deletes are confirmed: a storage that refuses them is not
     // asked again every second.
-    deleteMeta(run.sql, META_RETENTION_BACKLOG);
+    deleteMeta(sql, META_RETENTION_BACKLOG);
     return result;
   });
   return deletePlanned(run, now, plan, () => {
-    if (plan.more) writeMeta(run.sql, META_RETENTION_BACKLOG, '1');
+    if (plan.more) writeMeta(sql, META_RETENTION_BACKLOG, '1');
   });
 }
 
@@ -113,8 +134,11 @@ export function roomDue(sql: SqlStorage, now: number): boolean {
  */
 export async function runRoom(run: RetentionRun, now: number): Promise<boolean> {
   const { sql, limits } = run;
-  const plan = run.transaction(() => makeRoom({ sql, limits, now, history: run.history }));
-  if (plan.made !== undefined) {
+  const plan = run.transaction(() => {
+    const made = makeRoom({ sql, limits, now, history: run.history });
+    return { ...made, said: made.made !== undefined && saysRoom(sql, now) };
+  });
+  if (plan.said) {
     const scope = readScope(sql);
     run.log.warn('the scope is full', {
       entries: scope?.entry_count,

@@ -36,7 +36,8 @@ jobs:
       actions: read
       contents: write
     steps:
-      # The finalizer always executes the trusted default branch, never artifact code.
+      # The finalizer always executes the trusted default branch, never artifact code. Its token stays
+      # with the checkout, for the push at the end.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main

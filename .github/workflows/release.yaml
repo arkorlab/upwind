@@ -36,9 +36,11 @@ permissions: {}
 
 concurrency:
   # One release of a version at a time, and never cancelled: a publish that is half done is worse
-  # than a publish that is late.
+  # than a publish that is late. Nor while it waits: by default the newest run to wait takes the place
+  # of the one that waited, and a rehearsal would take the release's.
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+  queue: max
 
 env:
   # Nothing this repository's CI runs is anyone using upwind: a built or packed `upwind` or
@@ -51,7 +53,8 @@ jobs:
     permissions:
       # A reusable workflow is given no more than its caller holds — a job of it declaring more than
       # this gets silently less — so everything the called jobs ask for is granted here. `write` is
-      # for the draft release at the end; every job that does not need it asks for `read`.
+      # for the draft release: the job that looks for one before anything is published, and the job
+      # that makes one at the end. Every other job asks for `read`.
       contents: write
       id-token: write
     with:

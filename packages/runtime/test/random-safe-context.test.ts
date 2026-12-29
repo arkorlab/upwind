@@ -5,6 +5,10 @@ import { uuid4 } from '@sentry/core';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import {
+  FUNCTION_COMPATIBILITY_DATE,
+  FUNCTION_COMPATIBILITY_FLAGS,
+} from '../../adapter/src/function.ts';
 import { installRandomSafeContext } from '../src/random-safe-context.ts';
 import {
   installRequestContext,
@@ -351,8 +355,8 @@ describe('the runner Sentry reads its random values in, under workerd', () => {
               contents: await bundled(installRunner),
             },
           ],
-          compatibilityDate: '2026-09-15',
-          compatibilityFlags: ['nodejs_compat'],
+          compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+          compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
           unsafeDirectSockets: [{ proxy: false }],
         };
       }),

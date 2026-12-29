@@ -1,11 +1,9 @@
 import { deriveEntry } from '@stayingupwind/core/cache';
 import {
   completedPathname,
+  type ConfiguredHeaders,
   documentHeaderRulesFor,
-  foldedHeadersFor,
   headerRulesFor,
-  judgesEveryHeaderRule,
-  type ProjectManifest,
   type RouteEntry,
 } from '@stayingupwind/core/manifest';
 import type { MiddlewareResult } from '@stayingupwind/core/paas';
@@ -17,9 +15,10 @@ import {
   removeSharedCacheOverrides,
 } from '@stayingupwind/core/request';
 import { mergeScopedMiddlewareHeaders } from '@stayingupwind/edge/handlers/responses';
-import { setConfigured } from '@stayingupwind/edge/internal/handlers/configured-headers.ts';
-import { documentLinkLaying } from '@stayingupwind/edge/internal/handlers/document-link.ts';
-import { documentFields } from '@stayingupwind/edge/internal/handlers/document-replay.ts';
+import {
+  documentLinksOf,
+  layDocumentRules,
+} from '@stayingupwind/edge/internal/handlers/document-link.ts';
 import { runtimeCacheOf } from '@stayingupwind/host/delivery';
 
 import {
@@ -53,6 +52,7 @@ export interface ServedGeneration {
 
 /** What the edge's account says after a route's name of the generation it served it from. */
 const GENERATION_SUFFIX = /^;cache=[^;]*;seq=(\d+)(;member=1)?$/u;
+const CONTENT_TYPE_HEADER = 'content-type';
 /** What the edge says of a document it composed whole, with nothing for a resume to complete. */
 const WHOLE = 'cont=none';
 
@@ -112,22 +112,17 @@ function names(header: string, among: readonly string[]): boolean {
  * (`recordedOf`) — by the rules of `next.config` the request selected, and by its middleware.
  */
 export interface Application {
-  /** What it set on a document recorded with `recorded`, of a route the rules `folded` are of. */
-  laid(recorded: Readonly<Record<string, string>>, folded?: Readonly<Record<string, string>>): Laid;
-}
-
-/** What the application set on one document. */
-interface Laid {
   /** Whether `header` remains application-controlled on this response. */
-  readonly sets: (header: string) => boolean;
+  sets(header: string, recorded: Readonly<Record<string, string>>): boolean;
   /**
    * Every header it set, as the edge lays them on a document it composes: what was recorded, of
-   * what a shell is replayed with, and the rules (`replayedDocumentHeaders`) — those folded for the
-   * route under the ones the request selected — then the middleware's as the edge merges them
-   * (`mergeScopedMiddlewareHeaders`), each cookie scoped as the edge scopes it (`cookieScopeOf`),
-   * and none of the edge's own headers.
+   * what a shell goes out with, and the rules over it (`replayedDocumentHeaders`), then the
+   * middleware's as the edge merges them (`mergeScopedMiddlewareHeaders`) — each cookie scoped as
+   * the edge scopes it (`cookieScopeOf`), and none of the edge's own headers, nor a lifetime for
+   * shared caches, which the edge takes off a document whoever rendered it. Its type is a rule's of
+   * `next.config`, or none, and then the shell's.
    */
-  readonly headers: Headers;
+  laid(recorded: Readonly<Record<string, string>>): Headers;
 }
 
 /**
@@ -145,41 +140,35 @@ export function applicationOf(
 ): Application {
   const url = new URL(asked.requested, stack.site);
   const rulesFor = served === 'resumed' ? documentHeaderRulesFor : headerRulesFor;
-  const configured = rulesFor(stack.manifest, url, routedReads(url, asked.headers));
+  const rules = rulesFor(stack.manifest, url, routedReads(url, asked.headers)).headers;
+  const ruled = Object.keys(rules);
+  const configured: ConfiguredHeaders = { headers: rules, conditioned: false };
   const scope = cookieScopeOf(stack);
   return {
-    laid: (recorded, folded) => {
-      const rules = { ...configured, headers: { ...folded, ...configured.headers } };
-      const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-      headers.delete('content-type');
-      // One that Node.js does not take, and the edge may, is not judged.
-      const fields = documentFields(rules);
-      for (const [name, value] of fields) {
-        setConfigured(headers, name, value, scope);
+    sets: (header, recorded) => {
+      if (served !== 'handed-on' && SHARED_CACHE_CONTROL_HEADERS.includes(header)) {
+        return false;
       }
+      return (
+        names(header, Object.keys(recorded)) ||
+        names(header, ruled) ||
+        (decided?.kind === 'continue' && decided.responseHeaders.has(header))
+      );
+    },
+    laid: (recorded) => {
+      const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
+      headers.delete(CONTENT_TYPE_HEADER);
+      // The rules' `Link` ahead of the page's, and the middleware's in place of a rule's, as the edge
+      // lays them on a document it composes, and on the Function's (`layAfterMiddleware`).
+      const links = documentLinksOf(stack.manifest, rules, decided);
+      // One that Node.js takes for no header's value, and the edge may, is not judged.
+      layDocumentRules(headers, configured, scope, links.rule);
       if (decided?.kind === 'continue') {
         const added = decided.responseHeaders;
-        // Its `Link` ahead of the page's, or in place of a rule's, as the edge lays it on a document
-        // it composes, and on the Function's (`layAfterMiddleware`), which leaves a rule's off it.
-        const laying = documentLinkLaying(stack.manifest, rules.headers, decided);
-        mergeScopedMiddlewareHeaders(headers, added, scope, laying);
+        mergeScopedMiddlewareHeaders(headers, added, scope, links.middleware);
       }
-      if (served !== 'handed-on') {
-        removeSharedCacheOverrides(headers);
-      }
-      const set = Object.keys({ ...recorded, ...rules.headers });
-      return {
-        headers,
-        sets: (header) => {
-          if (served !== 'handed-on' && SHARED_CACHE_CONTROL_HEADERS.includes(header)) {
-            return false;
-          }
-          return (
-            names(header, set) ||
-            (decided?.kind === 'continue' && decided.responseHeaders.has(header))
-          );
-        },
-      };
+      removeSharedCacheOverrides(headers);
+      return headers;
     },
   };
 }
@@ -191,7 +180,7 @@ export function applicationOf(
 const DOCUMENT_JUDGED_APART: ReadonlySet<string> = new Set([
   'cache-control',
   'content-encoding',
-  'content-type',
+  CONTENT_TYPE_HEADER,
   EDGE_HEADER,
   EDGE_VALIDATED_HEADER,
   'set-cookie',
@@ -267,43 +256,11 @@ function laidHeadersFailure(answer: Reading, laid: Headers): string | undefined 
 }
 
 /**
- * `manifest` with its folded rules as the application set them, as the edge lays them over a
- * generation it serves whole (`foldedAsSet` in the edge): each its pattern and its headers, without
- * the form a deploy lays beside them for a document a resume completes (`documentHeaders`).
- */
-function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
-  const rules = manifest.foldedHeaderRules;
-  return rules === undefined
-    ? manifest
-    : {
-        ...manifest,
-        foldedHeaderRules: rules.map(({ sourceRegex, headers }) => ({ sourceRegex, headers })),
-      };
-}
-
-/**
- * The headers of the rules of `next.config` the edge does not judge on the request
- * (`judgesEveryHeaderRule`), as it folds them for a document of `route`: as the application set
- * them for one served whole (`foldedAsSet`). `undefined` where it judges every one, or the
- * manifest has them only in its routes' headers.
- */
-export function foldedRulesOf(
-  manifest: ProjectManifest,
-  route: RouteEntry,
-  whole: boolean,
-): Readonly<Record<string, string>> | undefined {
-  if (judgesEveryHeaderRule(manifest)) {
-    return undefined;
-  }
-  return foldedHeadersFor(whole ? foldedAsSet(manifest) : manifest, route.pathname);
-}
-
-/**
  * The headers the edge sent a document of `route` with as its application recorded them
  * (`recordedHeaders` in the edge): the route's own as the manifest has them — or, where a
  * generation of its record served the document, the ones that generation was recorded with, which
- * a render since the build's may have set otherwise. The rules of `next.config` go over them
- * (`Application.laid`). A failure where the stack's edge never read the generation it says it
+ * a render since the build's may have set otherwise. The rules of `next.config` the edge lays over
+ * either on each request. A failure where the stack's edge never read the generation it says it
  * served. `pathname` is where the middleware left the request: a member's own record is kept under
  * it.
  */
@@ -323,8 +280,9 @@ export async function recordedOf(
     }
   | { readonly failure: string }
 > {
-  const { generation, route } = served;
+  const { route } = served;
   const { manifest } = stack;
+  const { generation } = served;
   const scopeId = manifest.cache?.scopeId;
   const entryId =
     generation === undefined
@@ -346,9 +304,7 @@ export async function recordedOf(
   }
   const { partial } =
     (await recordedGenerationsOf(stack, { scopeId, entryId })).get(generation.seq) ?? {};
-  // A manifest that has its rules only in its routes' headers has the generation's over those.
-  const apart = judgesEveryHeaderRule(manifest) || manifest.foldedHeaderRules !== undefined;
-  return { headers: apart ? own : { ...route.headers, ...own }, partial };
+  return { headers: own, partial };
 }
 
 /**

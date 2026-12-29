@@ -27,6 +27,7 @@ describe('dedicated proof fixture selection', () => {
       'next-ssh2',
       'next-ssh2-webpack',
       'next-prerender-on-demand',
+      'next-parity',
     ]);
     expect(() => {
       checkFixtureVersions(selected, ['16.2.0', '16.3.0', '16.4.2']);

@@ -22,8 +22,13 @@ import { isNode, listOf, type Node, type Scope, scopeOpenedBy } from './lexical-
  * name this cannot resolve to a `const` is left as it is, and Rolldown says what it says of it.
  */
 
-/** What may be such a setter, before a chunk is parsed to be sure: `e=>b=e` followed by `,` or `]`. */
-const SETTER_SHAPE = /(?<![\w$])([A-Za-z_$][\w$]*)=>([A-Za-z_$][\w$]*)=\1(?=[,\]])/u;
+/**
+ * What may be such a setter, before a chunk is parsed to be sure: `e=>b=e` followed by `,` or `]`, and
+ * `(new_b)=>b = new_b` on a line of its own, which is how a chunk no minifier has been over spells it
+ * (`experimental.serverMinification: false`).
+ */
+const SETTER_SHAPE =
+  /(?<![\w$])([A-Za-z_$][\w$]*)\)?\s*=>\s*([A-Za-z_$][\w$]*)\s*=\s*\1(?=\s*[,\]])/u;
 const THROW = '{throw new TypeError("Assignment to constant variable.")}';
 /** Whether `name`, read where `scopes` (innermost last) are open, is a `const`. */
 function isConstant(scopes: readonly Scope[], name: string): boolean {

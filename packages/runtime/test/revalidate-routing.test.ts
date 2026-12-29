@@ -9,7 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InvalidatedTags, RequestWrites, withRequestContext } from '../src/cache/context.ts';
-import { invalidateNow } from '../src/cache/handlers.ts';
+import { invalidateNow } from '../src/cache/invalidate.ts';
 import {
   type PublishOutcome,
   type RegenerationOutcome,
@@ -25,7 +25,7 @@ import { getStore, routerPathnames, type Store } from '../src/store.ts';
 
 vi.mock(import('../src/entries.ts'), () => ({ nodeHandlerOf: vi.fn() }));
 vi.mock(import('../src/cache/regenerate.ts'), () => ({ regenerate: vi.fn() }));
-vi.mock(import('../src/cache/handlers.ts'), async (importOriginal) => {
+vi.mock(import('../src/cache/invalidate.ts'), async (importOriginal) => {
   const original = await importOriginal();
   return { ...original, invalidateNow: vi.fn() };
 });
@@ -39,6 +39,8 @@ vi.mock(import('../src/store.ts'), async (importOriginal) => {
 });
 
 const SCOPE = 'revalidate-routing';
+/** How long a host leaves a lease that nobody renews. */
+const LEASE_MS = 60_000;
 const RENDER = {
   html: new Uint8Array(),
   postponed: undefined,
@@ -83,7 +85,6 @@ function deployment(routes: readonly Route[]): Store {
     shellsByRoute: new Map(shells),
     prerendersByPathname: new Map(),
     pathnames: routes.map(({ route }) => route),
-    staticFiles: new Map(),
     slashSpellings: new Map(),
   } as unknown as Store;
 }
@@ -273,8 +274,8 @@ function blogDeployment(): Store {
       [route, { pages: new Map(), patterns: [{ pattern: /^\/blog\/[^/]+$/u, prerender: shell }] }],
     ]),
     pathnames: [route],
-    staticFiles: new Map(),
     slashSpellings: new Map(),
+    staticFiles: new Map(),
   } as unknown as Store;
 }
 
@@ -331,8 +332,8 @@ function terminalDeployment(
       ],
     ]),
     pathnames: shells.map((shell) => shell.pathname),
-    staticFiles: new Map(),
     slashSpellings: new Map(),
+    staticFiles: new Map(),
   } as unknown as Store;
 }
 
@@ -354,6 +355,7 @@ const CLASS_OF_B = {
 
 describe('manual revalidation of a shared terminal shell', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
     vi.mocked(invalidateNow).mockReset();
   });
@@ -472,6 +474,34 @@ describe('manual revalidation of a shared terminal shell', () => {
 
     expect(invalidateNow).not.toHaveBeenCalled();
     expect(invalidated.tags.size).toBe(0);
+  });
+
+  it('waits as long as a lease stands for the attempt that holds it, and no longer', async () => {
+    vi.useFakeTimers();
+    const lease = { kind: 'busy', current: null, attemptId: 'another', leaseExpiresAt: 0 } as const;
+    const failed = vi.fn();
+    const outcome = { kind: 'busy', lease } as const;
+    const waiting = async (): Promise<void> => {
+      try {
+        await revalidate(terminalDeployment(), '/prefix/b/foo', false, { outcome });
+      } catch (error) {
+        failed(error);
+      }
+    };
+    const manual = waiting();
+    await vi.advanceTimersByTimeAsync(LEASE_MS);
+
+    expect(failed).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(LEASE_MS / 10);
+    await manual;
+
+    expect(failed).toHaveBeenCalledExactlyOnceWith(
+      new Error('revalidate: /prefix/b/foo was not regenerated (busy)'),
+    );
+    // Asked at ever longer intervals: each time costs the host a call.
+    expect(vi.mocked(regenerate).mock.calls.length).toBeLessThan(20);
+    expect(invalidateNow).not.toHaveBeenCalled();
   });
 
   it('keeps fresh visitors unmarked while the manual publication is pending', async () => {

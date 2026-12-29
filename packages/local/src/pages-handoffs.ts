@@ -1,6 +1,7 @@
 import { deriveEntry } from '@stayingupwind/core/cache';
 import { findPagesFallback, findStaticPage } from '@stayingupwind/core/manifest';
 import { classifyRequest, type RequestClass } from '@stayingupwind/core/request';
+import { manifestForClassification } from '@stayingupwind/edge/internal/classification.ts';
 
 import {
   answeredBy,
@@ -81,14 +82,19 @@ interface PagesAsked {
   readonly classified: RequestClass;
 }
 
-/** The Pages class the shared classifier gives a request, by its representation and its method. */
+/**
+ * The Pages class the shared classifier gives a request, by its representation and its method: of
+ * the tables the edge classes a site's requests by, which has none of static pages for one that asks
+ * for nonces, whose static pages are documents (`manifestForClassification`).
+ */
 function pagesAskedOf(
   stack: CheckedStack,
   url: URL,
   headers: Readonly<Record<string, string>>,
   method: 'GET' | 'HEAD',
 ): PagesAsked | undefined {
-  const { manifest } = stack;
+  const cspNonce = stack.cspNonce !== undefined;
+  const manifest = manifestForClassification(stack.manifest, { validated: false, cspNonce });
   if (manifest.staticPages === undefined && manifest.pagesFallbacks === undefined) return undefined;
   const classified = classifyRequest({
     method,

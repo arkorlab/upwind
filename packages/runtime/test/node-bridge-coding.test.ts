@@ -4,6 +4,10 @@ import { gunzipSync } from 'node:zlib';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import {
+  FUNCTION_COMPATIBILITY_DATE,
+  FUNCTION_COMPATIBILITY_FLAGS,
+} from '../../adapter/src/function.ts';
 import { bundleInlineWorker } from './inline-worker.ts';
 
 // It starts workerd and Miniflare, which a loaded machine can take longer than the default to have
@@ -36,6 +40,12 @@ const handlers = {
     res.setHeader('content-type', 'text/plain');
     res.setHeader('content-encoding', 'gzip');
     res.end(gzipSync(${JSON.stringify(TEXT)}));
+    return Promise.resolve();
+  },
+  // A download named outside ASCII, its body given whole, as \`res.send\` of an API route gives it.
+  '/download': (_req, res) => {
+    res.setHeader('content-disposition', 'attachment; filename="café.txt"');
+    res.end('report');
     return Promise.resolve();
   },
   // One that names no status, so the reason is the one its response starts at.
@@ -96,8 +106,8 @@ describe('a Node.js answer as workerd sends it', () => {
                 contents: bundled.outputFiles[0]!.text,
               },
             ],
-            compatibilityDate: '2026-09-15',
-            compatibilityFlags: ['nodejs_compat'],
+            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
             unsafeDirectSockets: [{ proxy: false }],
           },
         ],
@@ -135,6 +145,16 @@ describe('a Node.js answer as workerd sends it', () => {
       await expect(decodedOnce(path)).resolves.toStrictEqual({ coding: 'gzip', text: TEXT });
     },
   );
+
+  it('names a download outside ASCII as its handler did', async () => {
+    const response = await fetch(new URL('/download', origin), {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const sent = Buffer.from(response.headers.get('content-disposition') ?? '', 'latin1');
+
+    expect(sent.toString('utf8')).toBe('attachment; filename="café.txt"');
+    await expect(response.text()).resolves.toBe('report');
+  });
 
   it.each(['/plain', '/plain?changed'])(
     'names the status’s own reason where the handler named none (%s)',

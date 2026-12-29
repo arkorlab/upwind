@@ -151,14 +151,16 @@ async function within<T>(promise: Promise<T>): Promise<T | typeof STILL_WAITING>
   }
 }
 
+/** What each render answers: a body is read once, and a call may render more than once. */
+function rendered(): Promise<Response> {
+  const headers = { 'content-type': 'text/html', 'cache-control': 's-maxage=60' };
+  return Promise.resolve(new Response('<html>post a</html>', { headers }));
+}
+
 describe('res.revalidate() with a regeneration that commits behind its render', () => {
   beforeEach(() => {
     vi.mocked(getStore).mockReturnValue(deployment());
-    vi.mocked(invokeNodeHandler).mockResolvedValue(
-      new Response('<html>post a</html>', {
-        headers: { 'content-type': 'text/html', 'cache-control': 's-maxage=60' },
-      }),
-    );
+    vi.mocked(invokeNodeHandler).mockImplementation(rendered);
   });
 
   afterEach(() => {
@@ -180,7 +182,7 @@ describe('res.revalidate() with a regeneration that commits behind its render', 
     expect(authority.commits).toHaveLength(1);
   });
 
-  it('is still waiting while the commit is unanswered, and throws once it is refused', async () => {
+  it('is still waiting while the commit is unanswered, and throws once every one is refused', async () => {
     const authority = fakeAuthority(SCOPE);
     const commit = heldCommits(authority.fetchImpl, () =>
       Response.json({ ok: true, result: { kind: 'lease-expired' } }),
@@ -197,6 +199,8 @@ describe('res.revalidate() with a regeneration that commits behind its render', 
 
     expect(before).toBe(STILL_WAITING);
     await expect(revalidating).rejects.toThrow('was not regenerated (refused)');
+    // A render the host refuses is followed by another, which knows better, and not for ever.
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(3);
   });
 });
 

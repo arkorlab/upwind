@@ -1,4 +1,5 @@
 import type { ScopeRow } from './rows.ts';
+import { type Refusal, refuse } from './state.ts';
 import type { TxInput } from './tx.ts';
 import { wantRoom } from './wanted-room.ts';
 
@@ -23,6 +24,26 @@ const RETURNING_PART = 16;
 
 /** The table a minute's renders are counted in: those of an entry held before, and first ones. */
 const WINDOWS = { returning: 'regeneration_windows', first: 'quota_windows' } as const;
+
+/** One render's place in the minute's count, by whether the scope has held the entry before. */
+export interface AttemptSlot {
+  readonly limit: number;
+  readonly returning: boolean;
+}
+
+/** What a scope at one of its limits answers, with the limit: the Function's log repeats it. */
+export function overQuota(what: 'bytes' | 'entries' | 'tags', limit: number): Refusal {
+  return refuse('quota_exceeded', `the scope holds as many ${what} as it may: ${limit}`);
+}
+
+/** What a scope answers that has started all the renders of a kind it may this minute. */
+export function overAttempts({ limit, returning }: AttemptSlot): Refusal {
+  const renders = returning ? 'regenerations' : 'first renders';
+  return refuse(
+    'quota_exceeded',
+    `the scope has started as many ${renders} this minute as it may: ${limit}`,
+  );
+}
 
 function windowStart(now: number): number {
   return Math.floor(now / MILLISECONDS_PER_MINUTE) * MILLISECONDS_PER_MINUTE;
@@ -66,7 +87,7 @@ export function entryFits(
 export function takeAttemptSlot(
   sql: SqlStorage,
   now: number,
-  { limit, returning }: { readonly limit: number; readonly returning: boolean },
+  { limit, returning }: AttemptSlot,
 ): boolean {
   const table = returning ? WINDOWS.returning : WINDOWS.first;
   const start = windowStart(now);

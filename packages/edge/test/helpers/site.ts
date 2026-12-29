@@ -6,7 +6,6 @@ import {
   computeManifestId,
   type DynamicRoute,
   type HeaderRule,
-  type ManifestI18n,
   type ProjectManifest,
   type ReservedRoute,
   type RouteEntry,
@@ -78,20 +77,22 @@ export interface SiteOptions {
   readonly dynamicRoutes?: readonly DynamicRoute[] | undefined;
   /** The pages of their own that a dynamic route's pattern also matches; unsaid, absent. */
   readonly filesystemPages?: readonly string[] | undefined;
+  /** That the build's Functions read a path and a rule as Next.js does; an earlier build's, absent. */
+  readonly routesAsWritten?: ProjectManifest['routesAsWritten'];
   /** The redirects and rewrites Next.js evaluates ahead of its dynamic routes; none, absent. */
   readonly reservedRoutes?: readonly ReservedRoute[] | undefined;
   /** The page's prefetch segments, by the path the router names each with, each stored in KV. */
   readonly segments?: Readonly<Record<string, string>> | undefined;
   /** The rules of `next.config` `headers()`, in Next.js's order; none, absent. */
   readonly headerRules?: readonly HeaderRule[] | undefined;
-  /** What the manifest says of the application's `i18n`; nothing, absent. */
-  readonly i18n?: ManifestI18n | undefined;
+  /** The application's locales, where it has `i18n` (`localeRouting`); none, absent. */
+  readonly localeRouting?: ProjectManifest['localeRouting'];
   /**
-   * The unconditional rules a build with `i18n` folds into its routes' headers, for an edge that does
-   * not judge them on the request (`foldedHeaderRules`); none, absent.
+   * The unconditional rules a manifest of a build with `i18n` folded into its routes' headers
+   * before it had `localeRouting` for the edge to judge them by (`foldedHeaderRules`); none, absent.
    */
   readonly foldedHeaderRules?: readonly HeaderRule[] | undefined;
-  /** What such a build stores on a file of `files`, by its pathname (`StaticFileEntry.headers`). */
+  /** What such a manifest stored on a file of `files`, by its pathname (`StaticFileEntry.headers`). */
   readonly fileHeaders?: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined;
   /** What it stores for a file's spelling under the asset prefix (`assetPrefixHeaders`). */
   readonly filePrefixedHeaders?:
@@ -224,13 +225,14 @@ export async function seedSite(options: SiteOptions): Promise<Site> {
     }),
     images: options.images,
     ...(options.headerRules !== undefined && { headerRules: [...options.headerRules] }),
-    i18n: options.i18n,
     ...(options.foldedHeaderRules !== undefined && {
       foldedHeaderRules: [...options.foldedHeaderRules],
     }),
     ...(options.dynamicRoutes !== undefined && { dynamicRoutes: [...options.dynamicRoutes] }),
     ...(options.filesystemPages !== undefined && { filesystemPages: options.filesystemPages }),
     ...(options.reservedRoutes !== undefined && { reservedRoutes: options.reservedRoutes }),
+    routesAsWritten: options.routesAsWritten,
+    localeRouting: options.localeRouting,
     gates: options.gates,
     gatedPathnames: options.gatedPathnames,
     crawlersStreamed: true,

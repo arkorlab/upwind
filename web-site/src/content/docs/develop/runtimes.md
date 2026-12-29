@@ -31,12 +31,15 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 | Compatibility date             | `2026-09-15` | Pinned, so a deployment's behaviour does not shift when Cloudflare moves its defaults.                                                                                                                                                                                                 |
 | `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
 | `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
+| `fetch_redirect_error`         | on           | :badge[Next release]{tone="next"} `fetch(url, { redirect: 'error' })` fails when the server redirects, as on Node.js. Without it, that `fetch()` always throws, before anything is sent.                                                                                               |
+| `enable_request_signal`        | on           | :badge[Next release]{tone="next"} `request.signal` aborts when the client leaves before your answer, as from `next start`. In 0.11.0 and earlier, only with [Go](/docs/develop/go).                                                                                                    |
 
-The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. The edge has it too, for what it [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
+`global_fetch_strictly_public` applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. The edge has it too, for what it [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). In a build with a [Go Proxy](/docs/develop/go-proxy), the Functions also get `request_signal_passthrough`.
 
 ### What the runtime provides
 
 - **Web APIs**: `fetch`, `Request`, `Response`, `Headers`, `URL`, streams, `crypto.subtle`, `TextEncoder`, `structuredClone`, `WebSocketPair`.
+- **Forms read as on Node.js.** :badge[Next release]{tone="next"} `formData()` gives an empty `File` for a file input left empty. In 0.11.0 and earlier, it gives an empty string.
 - **Node.js built-ins**, under `nodejs_compat`. Under that flag every built-in import resolves, but the ones `workerd` does not implement are stubs that throw when used. So the build compares imports with a list known to work (see [Unknown imports](#unknown-imports)).
 - **Requests to other servers**, with `fetch`, or with `node:http` and `node:https`, as many packages make them. Redirects, timeouts, uploads, compressed answers and cookies are as on Node.js, so the clients of Stripe, OpenAI, Google and AWS, and `axios`, `node-fetch`, `undici` and `got` 14 and later, run as they are. So does `ws`, for a connection to another server's WebSocket.
 - **Connections over TCP**, with `node:net` and `node:tls`. The [drivers of PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) work as on Node.js, and `nodemailer` sends mail over ports 465 and 587. Cloudflare blocks port 25. With 0.9.0, send mail with `nodemailer@9` over port 465.
@@ -52,6 +55,22 @@ The flag applies to the whole zone: every `fetch()` to any hostname on your zone
 - **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
 - **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/external-databases) is served per request, so it works unchanged. So are [those of MySQL, MongoDB and Redis](/docs/storage/external-databases#what-works).
 - **No listening sockets.** `listen()` reports no error in a Function, but no connection reaches the server.
+
+### Time limits and regions
+
+Next.js leaves the route segment config `maxDuration` and `preferredRegion` to the platform. Upwind applies neither, on Cloudflare or on Node.js:
+
+- **A request has no time limit.** It may last as long as its client stays connected. What Cloudflare limits is its CPU time, and waiting for a database, a model or another server uses none: 30 seconds a request on Workers Paid, 10 milliseconds on Workers Free. These are [Cloudflare's defaults](https://developers.cloudflare.com/workers/platform/limits/#cpu-time); `upwind deploy` sets no limit of its own.
+- **Work after the response has 30 seconds.** That is how long Cloudflare lets `after()` and `waitUntil` go on once the response is sent, or the client has gone.
+- **A Function runs near each visitor**, not in a region. Cloudflare can place a whole Worker near a region, but not one of its routes, and `upwind deploy` asks for no placement.
+
+On the [Node.js target](/docs/deploy/node), a request may last as long as it takes and the server runs where you start it, as with `next start`. To stop slow work on either, give it a limit in the route itself, such as `fetch(url, { signal: AbortSignal.timeout(5000) })`.
+
+:badge[Next release]{tone="next"} The build names the routes that set one of the two:
+
+```text nocopy
+@stayingupwind/adapter: `maxDuration` is not applied: on Cloudflare a request may last as long as its client waits, and its CPU time is what is limited. Set for /api/chat, /reports/[id].
+```
 
 ### What libraries find on the global
 
@@ -112,6 +131,8 @@ The build names every such route:
 ```text nocopy
 @stayingupwind/adapter: on the deprecated edge runtime: /api/og, /legacy. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.
 ```
+
+A [Node build](/docs/deploy/node) names them too, and runs them from the server's own `edge.cjs`. :badge[Next release]{tone="next"}
 
 What follows from Next.js's own edge templates:
 
@@ -174,6 +195,10 @@ With 0.10.0 such a build fails, or is refused by what would run it: by `upwind d
 
 The adapter can build the app Function with the addon as a **Node Container** artifact, for a host that runs Containers. Independent routes stay on Workers, and static files and prerenders are still served by the edge. An addon in `proxy.ts` or `middleware.ts` cannot go into one.
 
+:badge[Next release]{tone="next"} A refused load is named by its file, its line and the call, with the reason after them: `@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`. In 0.11.0 and earlier, the message is the reason alone.
+
+:badge[Next release]{tone="next"} A project with only the Pages Router builds as one with an `app/` directory does. In 0.11.0 and earlier, the build refuses nearly every such project over the code of its pages and API routes, with a message that mostly ends in `refusing native publication`.
+
 The artifact targets Linux x64 with glibc, and is limited to Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3, and to the exact Node.js versions 24.22.1, 24.22.3, 24.24.0, 26.13.0, 26.13.1, 26.15.0 and 26.15.1 on the build machine. The full rules are in [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md).
 
 ## Python Functions
@@ -182,7 +207,6 @@ A Next.js project can keep Vercel-style Python Functions beside the app (experim
 
 ```python title="api/compute.py"
 from http.server import BaseHTTPRequestHandler
-
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -193,8 +217,11 @@ class handler(BaseHTTPRequestHandler):
 ```
 
 - **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served. A WSGI application does not see a request header with an underscore in its name: `X_User` would read as `X-User`, so it is left out, as gunicorn and Django's own server do.
-- **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
+- **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. A project can ask for 3.15 too; a range takes it only if it allows none of the others. :badge[Next release]{tone="next"} The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
 - **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
+- **A function that fails or exits**, with `sys.exit()` too, answers 500 with its traceback in the log, and the other functions go on. :badge[Next release]{tone="next"}
+- **An upload that was cut off** never looks complete: reading it raises `ConnectionResetError`, and an ASGI application receives `http.disconnect`. :badge[Next release]{tone="next"}
+- **[The visitor's address](/docs/concepts/requests#the-visitors-address)** is `REMOTE_ADDR` in a WSGI application, `client` in an ASGI application's scope and `client_address` in a `handler`, the last two with port 0. Where it is not known, they are `''`, `None` and `('', 0)`. :badge[Next release]{tone="next"} In 0.11.0 and earlier they hold an internal address, the same for every visitor.
 - **The build refuses** a dynamic segment (`api/users/[id].py`), `basePath`, a static export, two functions that answer one path, and a path the Next.js app answers too.
 
 They run in a container, so the build succeeds but needs a host that runs Containers:
@@ -272,9 +299,11 @@ A module left external — imported at run time rather than bundled — must be 
 
 - **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
 - **More Node.js built-ins**: `cluster`, `dns/promises`, `domain`, `path/win32`, `stream/consumers`, `v8`. Up to 0.9.0, a build fails on them, and so on the packages that import one: `redis` 5.9 and later, `superagent`, `formidable`, `rate-limiter-flexible` and `prom-client` among them.
-- **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
+- **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`. Import one with `import()` inside a function, as [this example](/docs/deploy/cloudflare#read-a-binding-in-your-code) does: `next build` loads each route on Node.js, which has none of them.
 
 With 0.10.0, anything else fails the build with `X is imported but not known to be provided by the deployment runtime`. :badge[Next release]{tone="next"} The build goes on, and names the package that asks for a built-in outside the list. It stops only where the Function could not start: at an import of a package nobody installed, or of `node:ffi`, `node:quic`, `node:sea`, `node:test/reporters` or `node:vfs`, which Workers do not have at all.
+
+Both messages name what asks for the module: a package, or a file of yours such as `lib/sandbox.js`. A webpack build may name the chunk instead. :badge[Next release]{tone="next"}
 
 `process` is not on the list because a Function's `app.cjs` is handed the global `process` in place of the module, and never leaves it external. A package the build leaves to the runtime as an ES module, such as one in `serverExternalPackages`, may import it.
 

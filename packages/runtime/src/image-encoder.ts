@@ -1,4 +1,8 @@
-import type { ImageRequestParams } from '@stayingupwind/core/images';
+import {
+  type ImageRequestParams,
+  type ImagesConfig,
+  sourceSizeLimit,
+} from '@stayingupwind/core/images';
 
 /**
  * What the Function makes of an image it serves itself (`image-fallback.ts`) beyond looking at it:
@@ -26,6 +30,12 @@ export type EncodedImage =
   | { readonly kind: 'failed' }
   /** Nothing to answer with but a refusal, in the optimizer's words: its source is no image to serve. */
   | { readonly kind: 'refused'; readonly message: string };
+
+/** The most bytes of a source that are read, by what the application allows one. */
+export type SourceLimit = (images: ImagesConfig) => number;
+
+/** Here, as many as the edge reads. */
+export const sourceLimit: SourceLimit = sourceSizeLimit;
 
 /**
  * The source resized and re-encoded for the request, or `undefined` where there is no encoder to

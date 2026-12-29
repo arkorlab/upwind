@@ -125,14 +125,47 @@ export function summaryOf(row: GenerationRow): CurrentGenerationSummary {
   };
 }
 
+/** A place among the former generations whose bytes are present, in the order they are let go of. */
+export interface FormerPlace {
+  readonly committedAt: number;
+  readonly generationId: string;
+}
+
+/** Before every former generation, none of which was committed at a negative moment. */
+const FIRST_FORMER: FormerPlace = { committedAt: -1, generationId: '' };
+
+/** The `count`th former generation past `from`; nothing where fewer than that are left. */
+export function formerAhead(
+  sql: SqlStorage,
+  from: FormerPlace | undefined,
+  count: number,
+): FormerPlace | undefined {
+  const after = from ?? FIRST_FORMER;
+  const row = sql
+    .exec<{ committed_at: number; generation_id: string }>(
+      `SELECT committed_at, generation_id FROM generations INDEXED BY generations_formers
+       WHERE storage = 'present' AND publication <> 'published'
+         AND (committed_at, generation_id) > (?, ?)
+       ORDER BY committed_at, generation_id LIMIT 1 OFFSET ?`,
+      after.committedAt,
+      after.generationId,
+      count - 1,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : { committedAt: row.committed_at, generationId: row.generation_id };
+}
+
 /**
  * Former generations that can lose their bytes, in a bounded batch, oldest first: those whose bytes
- * are present, read in that order (`generations_formers`) as far as the batch. Each is placed among
- * its entry's former generations by those after it (`generations_by_entry`), counted no further than
- * the number retained: the newest is always kept for rollback, and a pruned one's place still
- * counts towards that number. A retired entry keeps no rollback copy: its former rows join the
- * same prune pages, without a history-wide retirement update. Neither the history of pruned ones nor
- * all of a long-lived entry's is read for it, and a rollback copy or a generation still within its keep crowds out no later entry.
+ * are present, read in that order (`generations_formers`) as far as the batch, from `after` and no
+ * further than `through`. Each is placed among its entry's former generations by those after it
+ * (`generations_by_entry`), counted no further than the number retained: the newest is always kept
+ * for rollback, and a pruned one's place still counts towards that number. A retired entry keeps no
+ * rollback copy: its former rows join the same prune pages, without a history-wide retirement
+ * update. Neither the history of pruned ones nor all of a long-lived entry's is read for it, and a
+ * rollback copy or a generation still within its keep crowds out no later entry.
  *
  * `before` is measured from when the generation stopped being current: the commit of the one that
  * replaced it, published at the revision that superseded it — the next of its entry, found through
@@ -142,12 +175,22 @@ export function summaryOf(row: GenerationRow): CurrentGenerationSummary {
  */
 export function prunableGenerations(
   sql: SqlStorage,
-  input: { readonly before: number; readonly retain: number; readonly limit: number },
+  input: {
+    readonly before: number;
+    readonly retain: number;
+    readonly after: FormerPlace | undefined;
+    readonly through: FormerPlace | undefined;
+    readonly limit: number;
+  },
 ): GenerationRow[] {
+  const after = input.after ?? FIRST_FORMER;
+  const { through } = input;
   return sql
     .exec<GenerationRow>(
       `SELECT * FROM generations AS former
        WHERE storage = 'present' AND publication <> 'published'
+         AND (committed_at, generation_id) > (?, ?)
+         ${through === undefined ? '' : 'AND (committed_at, generation_id) <= (?, ?)'}
          AND (publication = 'retired'
            OR EXISTS (SELECT 1 FROM entries e
              WHERE e.entry_id = former.entry_id AND e.publication = 'retired') OR (
@@ -164,6 +207,9 @@ export function prunableGenerations(
                 ORDER BY s.seq LIMIT 1),
                former.committed_at) < ?)))
        ORDER BY committed_at, generation_id LIMIT ?`,
+      after.committedAt,
+      after.generationId,
+      ...(through === undefined ? [] : [through.committedAt, through.generationId]),
       input.retain,
       input.retain,
       input.before,
@@ -207,6 +253,26 @@ export function heldGenerations(sql: SqlStorage, entryId: string): GenerationRow
       NEWEST_HELD,
     )
     .toArray();
+}
+
+/**
+ * The bytes the runtime made for the entries the build made, none of which goes for want of room
+ * (`scope/room.ts`).
+ */
+export function lastingBodyBytes(sql: SqlStorage): number {
+  // Made by the first host that has to ask, as only one whose room is a disk's does.
+  sql.exec(
+    `CREATE INDEX IF NOT EXISTS generations_made_at_runtime ON generations (entry_id, body_bytes)
+     WHERE storage = 'present' AND source = 'runtime'`,
+  );
+  return sql
+    .exec<{ bytes: number }>(
+      `SELECT COALESCE(SUM(g.body_bytes), 0) AS bytes FROM generations g
+       JOIN entries e ON e.entry_id = g.entry_id
+       WHERE g.storage = 'present' AND g.source = 'runtime'
+         AND (e.group_instance_id IS NOT NULL OR e.seeded = 1)`,
+    )
+    .one().bytes;
 }
 
 /** Pruned generations past the history retention: their metadata goes too. */

@@ -46,6 +46,21 @@ export const DEFAULT_CACHE_VARS = {
   RETAIN_HISTORY_UNRECORDED_HOURS: 24,
 } as const;
 
+/**
+ * What an account that serves its own projects alone states instead: `upwind deploy` binds these to
+ * the cache it uploads, and the local stack to its own. The defaults keep one project of a host's
+ * from crowding out another; here nobody else is crowded, and a site past them had its new pages
+ * rendered for every visitor. What bounds these is one Durable Object. It stores 10 GB, an entry
+ * takes some 4 KB of that and a regeneration as much again for as long as its history is kept, and
+ * retention lets go of 200 superseded generations a second at the most.
+ */
+export const OWN_ACCOUNT_CACHE_VARS = {
+  QUOTA_ENTRIES_PER_SCOPE: 250_000,
+  QUOTA_ATTEMPTS_PER_MINUTE: 3000,
+  QUOTA_BODY_BYTES_PER_SCOPE: 107_374_182_400,
+  RETAIN_HISTORY_UNRECORDED_HOURS: 1,
+} as const satisfies CacheVars;
+
 /** As long as a signing key has to be: a token is what lets a Worker write a scope. */
 const MIN_KEY_LENGTH = 32;
 const MILLISECONDS_PER_SECOND = 1000;
@@ -59,6 +74,10 @@ const SECONDS_PER_DAY = 86_400;
  * of the run in hand, not for all of it.
  */
 const PROJECTION_SLICE_MS = 100;
+/** How often retention runs, where no run left more than it lets go of at once (`nextRetentionAt`). */
+const RETENTION_INTERVAL_MS = 3_600_000;
+/** How long letting go of entries for their age alone takes to turn a full scope over: a day. */
+const TURNOVER_MS = 86_400_000;
 
 /** A setting that may be left out, or left empty in `.dev.vars`, which reads back as `''`. */
 const optionalKey = z
@@ -153,6 +172,12 @@ export interface ScopeLimits {
    */
   readonly retainNoncurrentUnrecordedMs: number;
   readonly retainHistoryUnrecordedMs: number;
+  readonly retentionIntervalMs: number;
+  /**
+   * How long a full scope takes to let go of as much as it may hold, where all that goes is its
+   * oldest entries (`scope/room.ts`).
+   */
+  readonly turnoverMs: number;
   readonly projectionSliceMs: number;
 }
 
@@ -172,6 +197,8 @@ export function limitsOf(vars: Vars): ScopeLimits {
       vars.RETAIN_NONCURRENT_UNRECORDED_HOURS * SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND,
     retainHistoryUnrecordedMs:
       vars.RETAIN_HISTORY_UNRECORDED_HOURS * SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND,
+    retentionIntervalMs: RETENTION_INTERVAL_MS,
+    turnoverMs: TURNOVER_MS,
     projectionSliceMs: PROJECTION_SLICE_MS,
   };
 }

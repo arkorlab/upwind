@@ -88,9 +88,13 @@ export function sole(kind: Kind): unknown {
 
         const on = reach();
         const value: unknown = Reflect.get(on, property, on);
-        // Bound to what it came from: these are Cloudflare's own objects, and their methods are
+        // Called on what it came from: these are Cloudflare's own objects, and their methods are
         // methods — `db.prepare(…)` reached through a stand-in would otherwise lose its receiver.
-        return typeof value === 'function' ? (value as Method).bind(on) : value;
+        // Called, and never asked for its `bind`: a binding another Worker answers has a stub for a
+        // method, and any name asked of a stub is a call to that Worker.
+        return typeof value === 'function'
+          ? (...args: unknown[]): unknown => Reflect.apply(value as Method, on, args)
+          : value;
       },
       has: (_target, property) => Reflect.has(reach(), property),
     },

@@ -11,8 +11,8 @@ import {
   type AccountScope,
   accountSubdomain,
   getVersion,
-  listDeployments,
   listScripts,
+  liveDeployment,
 } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
 import { deploymentOfTag } from './edge-version.ts';
@@ -261,7 +261,7 @@ function deployedByAnother(
 
 /** What the edge serves, and which deployment each version of it is; nothing where it serves none. */
 async function liveOf(scope: AccountScope, edge: string): Promise<AccountView['live']> {
-  const live = (await listDeployments(scope, edge))?.[0];
+  const live = await liveDeployment(scope, edge);
   if (live === undefined) {
     return undefined;
   }

@@ -13,10 +13,18 @@ import {
 /**
  * A routing pattern read as a tree, as the cost of running it is read (`patternCost`): alternatives
  * of sequences, each node an atom with its quantifier, a group with its own alternatives, a
- * lookaround, or an assertion. What it does not read — a backreference, a modifier, an assertion or
- * a lookaround repeated, a group that does not close — it reports as nothing at all, and the
- * pattern is not run where a test is bounded.
+ * lookaround, or an assertion. What it does not read — a backreference, a modifier other than the one
+ * a rule is matched with case by (`CASED`), an assertion or a lookaround repeated, a group that does
+ * not close — it reports as nothing at all, and the pattern is not run where a test is bounded.
  */
+
+/**
+ * What opens a group matched with case under any flags, which an adapter wraps a rule in for an
+ * application whose rules are so (`experimental.caseSensitiveRoutes`). Read as a group like any other:
+ * without regard to case each of its atoms matches all it does with, and more, so that what the
+ * pattern is said to cost is never less than it does.
+ */
+const CASED = '(?-i:';
 
 /** A quantifier with the fewest and the most repetitions it takes, and whether it is lazy. */
 export interface Counted extends Quantifier {
@@ -119,6 +127,19 @@ function pastUnit(pattern: string, index: number): number {
   return character === '(' ? afterGroup(pattern, index) : index + 1;
 }
 
+/**
+ * A whole pattern. One in a group that has it matched with case (`CASED`) is read as what the group
+ * holds: it begins with that pattern's anchor, and every match takes that pattern's own characters.
+ * Read as a pattern of one group, it was said to be tried from every place in a value.
+ */
+export function parsePattern(pattern: string): Alternatives | undefined {
+  const cased =
+    pattern.startsWith(CASED) && pattern.endsWith(')') && afterGroup(pattern, 0) === pattern.length;
+  return cased
+    ? parseAlternatives(pattern, CASED.length, pattern.length - 1)
+    : parseAlternatives(pattern, 0, pattern.length);
+}
+
 export function parseAlternatives(
   pattern: string,
   from: number,
@@ -183,7 +204,9 @@ function groupAt(pattern: string, index: number, to: number): Parsed | undefined
       ? undefined
       : { node: { kind: 'look', alternatives, behind, negative }, end };
   }
-  const contents = groupContents(pattern, index);
+  const contents = pattern.startsWith(CASED, index)
+    ? index + CASED.length
+    : groupContents(pattern, index);
   const alternatives =
     contents === undefined ? undefined : parseAlternatives(pattern, contents, end - 1);
   return alternatives === undefined

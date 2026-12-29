@@ -450,7 +450,11 @@ function aliasForWebpack(config: AliasedConfig, modules: Readonly<Record<string,
   config.webpack = function webpack(...given) {
     // Next invokes a project's hook with the resolved config as its receiver.
     // eslint-disable-next-line unicorn/no-this-outside-of-class -- preserve the project's hook receiver.
-    const result = previous.apply(this, given) as WebpackConfig;
+    const result = previous.apply(this, given) as WebpackConfig | undefined;
+    if (!result) {
+      // Next.js has a message of its own for a hook that forgot to return.
+      return result;
+    }
     const alias = { ...result.resolve?.alias };
     for (const [name, file] of Object.entries(modules)) {
       if (alias[name] === undefined) {
@@ -479,12 +483,13 @@ export async function aliasBuiltinWorlds(
   if (!(await installsSdk(projectDir))) {
     return;
   }
+  const dir = path.join(projectDir, outDirName);
   const own = config.turbopack?.resolveAlias ?? {};
   const aliases: Record<string, string> = {};
   const modules: Record<string, string> = {};
-  await mkdir(path.join(projectDir, outDirName), { recursive: true });
+  await mkdir(dir, { recursive: true });
   for (const [name, world] of Object.entries(BUILTIN_WORLDS)) {
-    const file = path.join(projectDir, outDirName, world.file);
+    const file = path.join(dir, world.file);
     await writeFile(file, builtinWorldSource(name, world.why));
     modules[name] = file;
     if (own[name] === undefined) {

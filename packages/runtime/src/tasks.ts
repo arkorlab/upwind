@@ -20,6 +20,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { promisify } from 'node:util';
 
 export const TASK_TIMER = Symbol.for('arkor.task-timer');
+/**
+ * Where what Next.js keeps for the whole isolate asks to hear that a render's client has left
+ * (`cache-signal-timers` patch): the render's own promises end with its request, unresolved.
+ */
+export const CLIENT_LEFT = Symbol.for('arkor.client-left');
 
 type Callback = (...args: unknown[]) => void;
 
@@ -59,6 +64,17 @@ class TaskScope {
   readonly #pending = new Set<ImmediateHandle>();
   readonly #queue: Task[] = [];
   #pumpHandle: ImmediateHandle | undefined;
+  /** Aborts as the client this render is for leaves; none for a render of no client's. */
+  readonly #client: AbortSignal | undefined;
+
+  /** Run `task` as the client leaves the render this is for: never, where that is for no client. */
+  readonly whenClientLeaves = (task: () => void): void => {
+    if (this.#client?.aborted === true) {
+      task();
+      return;
+    }
+    this.#client?.addEventListener('abort', task, { once: true });
+  };
 
   readonly taskTimer = (callback: Callback, delayMs: number, ...args: unknown[]): TaskTimer => {
     const task: Task = { callback, args, due: false, cleared: false, _idleStart: 0 };
@@ -96,6 +112,10 @@ class TaskScope {
   readonly clearTask = (handle: Task): void => {
     handle.cleared = true;
   };
+
+  constructor(client?: AbortSignal) {
+    this.#client = client;
+  }
 
   /**
    * Arm the pump, replacing whatever was armed before.
@@ -176,6 +196,10 @@ class Scheduler implements TaskScheduler {
 
   readonly pendingImmediates = (): number => this.#scope().pendingImmediates();
 
+  readonly whenClientLeaves = (task: () => void): void => {
+    this.#scope().whenClientLeaves(task);
+  };
+
   constructor() {
     type TimeoutHandle = Parameters<typeof globalThis.clearTimeout>[0];
 
@@ -226,8 +250,8 @@ class Scheduler implements TaskScheduler {
     return this.#storage.getStore() ?? this.#fallback;
   }
 
-  run<T>(work: () => Promise<T>): Promise<T> {
-    return this.#storage.run(new TaskScope(), work);
+  run<T>(work: () => Promise<T>, client: AbortSignal | undefined): Promise<T> {
+    return this.#storage.run(new TaskScope(client), work);
   }
 }
 
@@ -267,15 +291,19 @@ function promisedImmediate(
 
 const shared: { scheduler: Scheduler | undefined } = { scheduler: undefined };
 
-/** Keep a render's tasks out of other concurrent requests' native I/O contexts. */
-export function runWithTaskScheduler<T>(work: () => Promise<T>): Promise<T> {
-  return scheduler().run(work);
+/**
+ * Keep a render's tasks out of other concurrent requests' native I/O contexts. `client` aborts as
+ * the client it is for leaves; none is given for a render that goes on without one.
+ */
+export function runWithTaskScheduler<T>(work: () => Promise<T>, client?: AbortSignal): Promise<T> {
+  return scheduler().run(work, client);
 }
 
 function scheduler(): Scheduler {
   if (shared.scheduler === undefined) {
     const installed = new Scheduler();
     Reflect.set(globalThis, TASK_TIMER, installed.taskTimer);
+    Reflect.set(globalThis, CLIENT_LEFT, installed.whenClientLeaves);
     shared.scheduler = installed;
   }
   return shared.scheduler;

@@ -2,6 +2,7 @@ import { builtNameOf } from '@stayingupwind/core/manifest';
 
 import { escapedNameOf } from './name-spellings.ts';
 import { renderQuery } from './render-query.ts';
+import { endedBody } from './request-body.ts';
 import { resolveWithCookies } from './routing-cookies.ts';
 import type { Store } from './store.ts';
 
@@ -34,26 +35,15 @@ async function queryOf(
   route: string,
 ): Promise<Record<string, string | string[]>> {
   // Keep parameter-only callers from importing the routing/HTTP bridge graph. Production
-  // bundles inline this import; only this special path evaluates it.
-  const { handedToRouter } = await import('./locale-routes.ts');
-  const { routingTables } = await import('./routing.ts');
+  // bundles inline these imports; only this special path evaluates them.
+  const { routerAsk } = await import('./router-ask.ts');
   const url = new URL(request.url);
-  const headers = new Headers(request.headers);
-  const tables = routingTables(store, true, url, true);
-  const handed = handedToRouter(store, { url, headers, routes: tables, rewrittenFrom: undefined });
-  const { i18n, routes } = handed;
+  const ask = routerAsk(store, { url, skipMiddleware: true, skipHeaderRules: true });
+  const { routes } = ask.handed;
   const routed = await resolveWithCookies({
-    url: handed.url,
-    buildId: store.manifest.buildId,
-    basePath: store.manifest.config.basePath,
-    ...(i18n !== undefined && { i18n }),
-    headers,
-    requestBody: new ReadableStream({
-      start(controller) {
-        controller.close();
-      },
-    }),
-    pathnames: handed.pathnames,
+    ...ask.handed,
+    headers: new Headers(request.headers),
+    requestBody: endedBody(),
     routes: {
       ...routes,
       middlewareMatchers: [],
@@ -65,7 +55,7 @@ async function queryOf(
     },
     invokeMiddleware: () => Promise.resolve({}),
   });
-  const resolved = handed.settled(routed);
+  const resolved = ask.readBack(routed);
   const resolvedPath = resolved.resolvedPathname;
   const named =
     resolvedPath === undefined ? undefined : (escapedNameOf(store, resolvedPath) ?? resolvedPath);

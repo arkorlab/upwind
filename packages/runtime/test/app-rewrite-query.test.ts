@@ -10,7 +10,7 @@ import { RouteModule } from 'next/dist/server/route-modules/route-module.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { renderQuery } from '../src/render-query.ts';
-import { resolvedOf } from '../src/routing.ts';
+import { resolvedOf } from '../src/resolved.ts';
 import { baseRequestMeta, type RoutedInput } from '../src/serve.ts';
 import type { Store } from '../src/store.ts';
 

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import type { AppRuntime } from '@stayingupwind/core/manifest';
 import { createId } from '@stayingupwind/core/util';
 import { functionBinding } from '@stayingupwind/host/bindings';
@@ -78,6 +81,14 @@ function bindingsOf(version: FakeVersion): readonly Record<string, unknown>[] {
   return version.metadata['bindings'] as readonly Record<string, unknown>[];
 }
 
+/** The compatibility flags a file writes out for every edge. One with a Go route has one more. */
+function edgeFlagsIn(file: string): readonly (string | undefined)[] {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../../..', file), 'utf8');
+  const [, list = ''] =
+    /\[\s*('nodejs_compat',\s*'enable_request_signal',[^\].]*)/u.exec(source) ?? [];
+  return [...list.matchAll(/'(\w+)'/gu)].map(([, flag]) => flag);
+}
+
 function versionUploads(fake: FakeCloudflare): number {
   return fake.requests.filter(
     (request) => request.method === 'POST' && request.path.endsWith(`/${NAMES.edge}/versions`),
@@ -97,6 +108,18 @@ describe("the edge's version for a deployment", () => {
         'request_signal_passthrough',
       ],
     });
+  });
+
+  // The local stack writes them out for itself, and one it lacks makes a local edge no deployed one.
+  it('has the flags the local stack gives its edge', () => {
+    const deployed = edgeFlagsIn('upwind/src/deploy/edge-version.ts');
+
+    expect(deployed).toStrictEqual([
+      'nodejs_compat',
+      'enable_request_signal',
+      'global_fetch_strictly_public',
+    ]);
+    expect(edgeFlagsIn('local/src/stack.ts')).toStrictEqual(deployed);
   });
 
   it('is uploaded live for a first deployment, the edge made with the reach it is given', async () => {

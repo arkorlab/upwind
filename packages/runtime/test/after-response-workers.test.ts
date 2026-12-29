@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import {
+  FUNCTION_COMPATIBILITY_DATE,
+  FUNCTION_COMPATIBILITY_FLAGS,
+} from '../../adapter/src/function.ts';
 import { bundleInlineWorker } from './inline-worker.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -120,8 +124,8 @@ describe('after-response work across real Worker request lifetimes', () => {
                 contents: output.outputFiles[0]!.text,
               },
             ],
-            compatibilityDate: '2026-09-15',
-            compatibilityFlags: ['nodejs_compat'],
+            compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
+            compatibilityFlags: [...FUNCTION_COMPATIBILITY_FLAGS],
             serviceBindings: { ECHO: 'after-response-echo' },
             unsafeDirectSockets: [{ proxy: false }],
           },

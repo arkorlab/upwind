@@ -1,5 +1,6 @@
 import type { ShellEncoding } from '@stayingupwind/core/artifact';
 import {
+  type ConfiguredHeaders,
   foldedHeadersFor,
   type ProjectManifest,
   type RouteEntry,
@@ -8,8 +9,10 @@ import type { LinkLaying, MiddlewareResult } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   EDGE_VALIDATED_HEADER,
+  filterShellResponseHeaders,
   manifestIdPrefix,
   NO_STORE_CACHE_CONTROL,
+  type PassthroughResponseContext,
   removeSharedCacheOverrides,
   varyOn,
 } from '@stayingupwind/core/request';
@@ -19,6 +22,7 @@ import { serverTiming, type ServerTimingEntry } from '../observability/server-ti
 import type { EdgeContext } from '../strategies/context.ts';
 import { acceptsNonce, applyNonceToHeaders, cspMarkers, mintCspNonce } from './csp-nonce.ts';
 import { applyCspReporting } from './csp-reporting-headers.ts';
+import { type DocumentLinks, layDocumentRules } from './document-link.ts';
 import type { DocumentInput } from './document.ts';
 import { mergeScopedMiddlewareHeaders } from './responses.ts';
 
@@ -86,7 +90,8 @@ function recordedNoStore(recorded: Readonly<Record<string, string>>): boolean {
 /**
  * What a composed document may be kept as: `no-store` for one a resume completes, and for one
  * whose recorded headers — the route's, or the generation's — say `no-store` themselves, as do the
- * headers a rule of `next.config` that matched the request sets (`recorded` holds both), or whose
+ * headers a rule of `next.config` that matched the request sets (`recorded` holds both, the rules'
+ * before the headers a shell does not carry, `cache-control` among them, are taken out), or whose
  * middleware's answer does as it let the request through (`middleware`: the merged response leaves
  * a middleware's `cache-control` out, so this is where it is heard); `no-cache` for any other
  * document complete without a resume. And `no-store` for every document of a project whose
@@ -227,7 +232,7 @@ export interface DocumentHeaderInput {
   readonly hosted: string;
   /** What the application's middleware set, when the edge ran it and it let the request on. */
   readonly middleware: Extract<MiddlewareResult, { kind: 'continue' }> | undefined;
-  /** How the middleware's `Link` meets the one the document is prepared with (`documentLinkLaying`). */
+  /** How the middleware's `Link` meets the one the document is prepared with (`documentLinksOf`). */
   readonly linkLaying: LinkLaying;
   /**
    * Where a hosted application's document complete without a resume came from, as Next.js says it
@@ -264,31 +269,24 @@ function takesNonce(
 }
 
 /** What of a document says whether the edge mints it a nonce, and whether its policy takes one. */
-type Stamped = Pick<DocumentInput, 'edge' | 'entry' | 'generation' | 'middleware'>;
+type Stamped = Pick<DocumentInput, 'edge' | 'middleware'>;
 
 /**
- * Whether a document is one the edge may stamp a nonce into; see `documentNonce` below.
+ * The nonce a document goes out with, where its project handed nonces over and the policy it goes
+ * out under has somewhere for one (`takesNonce`): minted before its resume is dispatched, which is
+ * handed it to render with (`continuationRequest`). That policy is known by then — the build's,
+ * narrowed by the rules `next.config` matched on this request, and replaced where the middleware set
+ * one of its own — and minting is a draw of sixteen random bytes, which puts nothing in front of the
+ * shell: it was drawn ahead of the first byte all along.
  *
- * Only a route the runtime cache has an entry for — for a hosted build, nearly every prerender —
- * and so the build's own shell of such a route as well, validation included: a validation
- * compares a document of a project that opted in with the nonces taken out. A route without an
- * entry goes out as its build wrote it, opt-in or no. And a gate's shell, whatever entry serves
- * it (`gatedEntryOf`): a render every visitor is answered, whose nonce would be every visitor's.
- */
-function mintsNonce({ edge, entry, generation }: Stamped): boolean {
-  return edge.cspNonce && (entry.cache !== undefined || generation?.gate !== undefined);
-}
-
-/**
- * The nonce a document goes out with, where it is one the edge stamps (`mintsNonce`) and the policy
- * it goes out under has somewhere for one (`takesNonce`): minted before its resume is dispatched,
- * which is handed it to render with (`continuationRequest`). That policy is known by then — the
- * build's, narrowed by the rules `next.config` matched on this request, and replaced where the
- * middleware set one of its own — and minting is a draw of sixteen random bytes, which puts nothing
- * in front of the shell: it was drawn ahead of the first byte all along.
+ * Every document the edge composes: whether the runtime cache keeps an entry for its route says
+ * nothing of its scripts, and one that went out as its build wrote it ran none of them under a
+ * policy that asks for a nonce. The build's own shell, validation included, which compares the
+ * document with the nonces taken out; and a gate's: a render every visitor is answered, whose nonce
+ * would be every visitor's.
  */
 export function documentNonce(input: Stamped, headers: Headers): string | undefined {
-  if (!mintsNonce(input)) {
+  if (!input.edge.cspNonce) {
     return undefined;
   }
   const middleware = input.middleware?.kind === 'continue' ? input.middleware : undefined;
@@ -344,6 +342,40 @@ export function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
     asSetByManifest.set(manifest, asSet);
   }
   return asSet;
+}
+
+/**
+ * The application's headers before middleware, from those recorded with what is served — the
+ * route's, or the generation's the runtime cache answered with; reused after checking its final
+ * recovery policy.
+ *
+ * What was recorded is held to the names a shell is replayed with (`filterShellResponseHeaders`): it
+ * goes out ahead of a resume that may say otherwise. The rules judged now are not. They are what the
+ * application's router sets on whatever answers the path, a resume is answered without them, and no
+ * later part of the document says anything of them: held to the same names, a `Document-Policy`, an
+ * `Access-Control-Allow-Origin` or a header of the application's own went out to a client the
+ * Function answered, and was missing where a browser opened the page. So they are laid as on a file,
+ * in their own order: the later of two rules naming one header wins, as in the application's own
+ * router. Their `Link` goes where `link` says (`documentLinksOf`).
+ *
+ * The type recorded is left to the shell, whose bytes it is of (`documentHeaders`), and one a rule
+ * names stands. A value no header can have throws, as a recorded one does: the Function answers
+ * instead, and fails as Next.js's server does, where the document would go out without a policy its
+ * visitor had only to spell so.
+ */
+export function replayedDocumentHeaders(
+  recorded: Readonly<Record<string, string>>,
+  rules: ConfiguredHeaders,
+  scope: PassthroughResponseContext,
+  link: DocumentLinks['rule'],
+): Headers {
+  const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
+  headers.delete(CONTENT_TYPE_HEADER);
+  const refused = layDocumentRules(headers, rules, scope, link);
+  if (refused.length > 0) {
+    throw new TypeError(`a rule sets ${refused.join(', ')} to a value no header can have`);
+  }
+  return headers;
 }
 
 /** Only the final enforcing policy of a document that may append recovery is rotated. */

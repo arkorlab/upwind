@@ -1,9 +1,8 @@
 import type { ScopeLimits } from '../env.ts';
 import type { Logger } from '../logger.ts';
 import { expireLeases } from './attempts.ts';
-import { tryListDataUploads } from './data-uploads.ts';
+import { tryListDataUploads, uploadSweepDue } from './data-uploads.ts';
 import type { BlobStore } from './io.ts';
-import { RETENTION_INTERVAL_MS } from './mutation-pipeline.ts';
 import type { ScopeQueue } from './mutations.ts';
 import { collectRepairGarbage, readRepairJob } from './repair-jobs.ts';
 import { REPAIR_CONTINUE_MS, type RepairRunner } from './repair-runner.ts';
@@ -45,13 +44,11 @@ export async function tickScope(host: TickHost, now: number, options: TickOption
     collectRepairGarbage(host.storage.sql, now),
   );
   if (garbageMore) await host.arm(Date.now() + REPAIR_CONTINUE_MS);
-  const scanDue = retentionDue(
-    host.storage.sql,
-    now,
-    options.retention === true,
-    RETENTION_INTERVAL_MS,
-  );
-  const page = scanDue ? await tryListDataUploads(host.deps()) : undefined;
+  const forced = options.retention === true;
+  const retains = (): boolean =>
+    retentionDue(host.storage.sql, now, forced, host.limits().retentionIntervalMs);
+  const lists = retains() && (forced || uploadSweepDue(host.storage.sql, now));
+  const page = lists ? await tryListDataUploads(host.deps()) : undefined;
   const deleteAll = await host.queue.run(async () => {
     if (readRepairJob(host.storage.sql) !== undefined) return false;
     host.storage.transactionSync(() => {
@@ -65,13 +62,7 @@ export async function tickScope(host: TickHost, now: number, options: TickOption
       });
     });
     const run = { ...host.deps(), limits: host.limits() };
-    const due = retentionDue(
-      host.storage.sql,
-      now,
-      options.retention === true,
-      RETENTION_INTERVAL_MS,
-    );
-    const erasable = due && (await runRetention(run, now, page));
+    const erasable = retains() && (await runRetention(run, now, page, forced));
     return roomDue(host.storage.sql, now) ? runRoom(run, now) : erasable;
   });
   // Erasing waits for the whole run, and for one that left nothing owed: nothing of it may write

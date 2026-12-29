@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { buildRecoveryHtml, recoveryScriptCspSource } from '../../host/src/splice/recovery.ts';
 import {
   acceptsCspNonce,
+  addCspNonce,
   allowInlineScriptHash,
   allowRecoveryScript,
   applyCspNonce,
   hasCspNoncePlaceholder,
   permitsAnyInlineScript,
+  renderedNonceOf,
   sandboxBlocksRecovery,
   withCspNoncePlaceholder,
   withoutCspNonces,
@@ -19,7 +21,7 @@ describe('allowInlineScriptHash', () => {
   it('does not activate a source separated by non-ASCII whitespace', () => {
     for (const space of ['\u{A0}', '\u{2003}', '\u{FEFF}']) {
       expect(allowInlineScriptHash(`default-src 'none'; script-src ${space}*`, HASH)).toBe(
-        `default-src 'none'; script-src 'none' ${HASH}`,
+        `default-src 'none'; script-src ${HASH}`,
       );
     }
   });
@@ -29,7 +31,7 @@ describe('allowInlineScriptHash', () => {
       `script-src 'self' ${HASH}`,
     );
     expect(allowInlineScriptHash("default-src 'none'; \vscript-src *", HASH)).toBe(
-      `default-src 'none'; script-src 'none' ${HASH}`,
+      `default-src 'none'; script-src ${HASH}`,
     );
     expect(allowInlineScriptHash('script-src \v*', HASH)).toBe(`script-src \v* ${HASH}`);
   });
@@ -63,6 +65,19 @@ describe('allowInlineScriptHash', () => {
     expect(allowInlineScriptHash("default-src 'self'", HASH)).toBe(
       `default-src 'self'; script-src 'self' ${HASH}`,
     );
+  });
+
+  /**
+   * `'none'` in the directive the edge adds would read as the application's word that no script
+   * runs, which is what one it wrote for scripts itself keeps saying (`acceptsCspNonce`).
+   */
+  it('leaves none out of the script-src it adds, and in the one the application wrote', () => {
+    const inherited = allowInlineScriptHash("default-src 'none'", HASH);
+    const own = allowInlineScriptHash("default-src 'self'; script-src 'none'", HASH);
+
+    expect(inherited).toBe(`default-src 'none'; script-src ${HASH}`);
+    expect(own).toBe(`default-src 'self'; script-src 'none' ${HASH}`);
+    expect([inherited, own].map((policy) => acceptsCspNonce(policy))).toStrictEqual([true, false]);
   });
 
   it('leaves a policy with no script directive alone', () => {
@@ -100,7 +115,7 @@ describe('allowRecoveryScript', () => {
     const out = allowRecoveryScript(headers, HASH);
 
     expect(out['content-security-policy']).toBe(
-      `script-src 'self' ${HASH}, default-src 'none'; script-src 'none' ${HASH}`,
+      `script-src 'self' ${HASH}, default-src 'none'; script-src ${HASH}`,
     );
   });
 
@@ -269,9 +284,102 @@ describe('applyCspNonce', () => {
   });
 
   it('applies to every policy a comma-joined value carries', () => {
-    expect(applyCspNonce("script-src 'self', script-src 'none'", MINTED)).toBe(
-      `script-src 'self' 'nonce-${MINTED}', script-src 'none' 'nonce-${MINTED}'`,
+    expect(applyCspNonce("script-src 'self', default-src 'self'", MINTED)).toBe(
+      `script-src 'self' 'nonce-${MINTED}', default-src 'self'; script-src 'self' 'nonce-${MINTED}'`,
     );
+  });
+
+  /** The application's word that a page runs no script, which a nonce would take back. */
+  it.each([
+    "script-src 'none'",
+    "script-src 'NONE'",
+    'script-src',
+    "default-src 'self'; script-src 'none'",
+    "script-src 'self'; script-src-elem 'none'",
+    // What the edge makes of the first of them where it may append its recovery script.
+    `script-src 'none' ${HASH}`,
+  ])('leaves %s as it is', (policy) => {
+    expect(applyCspNonce(policy, MINTED)).toBe(policy);
+    expect(addCspNonce(policy, MINTED)).toBe(policy);
+    expect(acceptsCspNonce(policy)).toBe(false);
+  });
+
+  it('gives a policy its nonce beside one that lets no script run', () => {
+    expect(applyCspNonce("script-src 'none', script-src 'self'", MINTED)).toBe(
+      `script-src 'none', script-src 'self' 'nonce-${MINTED}'`,
+    );
+  });
+});
+
+/**
+ * A document rendered for its request keeps its markup: the scripts Next.js named carry the nonce it
+ * was handed, and those of the application whatever they carried.
+ */
+describe('addCspNonce', () => {
+  it('puts the nonce beside every source the policy names, a nonce of its own among them', () => {
+    expect(addCspNonce("script-src 'self' 'nonce-own=='; style-src 'nonce-own=='", MINTED)).toBe(
+      `script-src 'self' 'nonce-own==' 'nonce-${MINTED}'; style-src 'nonce-own=='`,
+    );
+  });
+
+  it('gives scripts a directive of their own where only default-src governs them', () => {
+    expect(addCspNonce("default-src 'self'", MINTED)).toBe(
+      `default-src 'self'; script-src 'self' 'nonce-${MINTED}'`,
+    );
+    expect(addCspNonce("default-src 'none'", MINTED)).toBe(
+      `default-src 'none'; script-src 'nonce-${MINTED}'`,
+    );
+  });
+
+  /** A nonce would stop the inline scripts of the page nobody named, which run today. */
+  it('leaves a policy any inline script runs under, and gives the others theirs', () => {
+    const open = "script-src 'self' 'unsafe-inline'";
+
+    expect(addCspNonce(open, MINTED)).toBe(open);
+    expect(addCspNonce(`${open}, script-src 'self'`, MINTED)).toBe(
+      `${open}, script-src 'self' 'nonce-${MINTED}'`,
+    );
+    // The hash has switched `'unsafe-inline'` off already.
+    expect(addCspNonce(`${open} ${HASH}`, MINTED)).toBe(`${open} ${HASH} 'nonce-${MINTED}'`);
+  });
+
+  it('leaves a policy that says nothing of scripts', () => {
+    expect(addCspNonce("frame-ancestors 'none'", MINTED)).toBe("frame-ancestors 'none'");
+  });
+
+  it('is idempotent', () => {
+    const once = addCspNonce("script-src 'self'", MINTED);
+
+    expect(addCspNonce(once, MINTED)).toBe(once);
+  });
+});
+
+describe('renderedNonceOf', () => {
+  const ENFORCED = 'content-security-policy';
+  const REPORTED = 'content-security-policy-report-only';
+
+  it.each([
+    { [ENFORCED]: "default-src 'self'; script-src 'self' 'nonce-YQ==' 'nonce-Yg=='" },
+    { [ENFORCED]: "default-src 'nonce-YQ=='" },
+    // The first that begins so, whichever of them it is.
+    { [ENFORCED]: "script-src-elem 'nonce-YQ=='; script-src 'nonce-Yg=='" },
+    { [REPORTED]: "script-src 'nonce-YQ=='" },
+    { [ENFORCED]: '', [REPORTED]: "script-src 'nonce-YQ=='" },
+    // What is no nonce to Next.js is passed over.
+    { [ENFORCED]: "script-src 'nonce-a b' 'nonce-' 'NONCE-Yg==' 'nonce-YQ=='" },
+  ])('is the one Next.js names its scripts with under %o', (headers) => {
+    expect(renderedNonceOf(new Headers(headers))).toBe('YQ==');
+  });
+
+  it.each([
+    {},
+    { [ENFORCED]: "script-src 'self'" },
+    { [ENFORCED]: "style-src 'nonce-YQ=='" },
+    { [ENFORCED]: "default-src 'nonce-YQ=='; script-src 'self'" },
+    // It reads one of the two, and the policy a page is enforced under is read first.
+    { [ENFORCED]: "script-src 'self'", [REPORTED]: "script-src 'nonce-YQ=='" },
+  ])('is none under %o', (headers) => {
+    expect(renderedNonceOf(new Headers(headers))).toBeUndefined();
   });
 });
 
@@ -292,6 +400,7 @@ describe('acceptsCspNonce', () => {
     { what: 'script-src', policy: "script-src 'self'", accepts: true },
     { what: 'script-src-elem', policy: "script-src-elem 'self'", accepts: true },
     { what: 'default-src', policy: "default-src 'self'", accepts: true },
+    { what: 'a default-src that lets nothing load', policy: "default-src 'none'", accepts: true },
     // A whole CSP for a great many applications, and giving it a `script-src` would newly forbid
     // every script the document loads.
     { what: 'frame-ancestors alone', policy: "frame-ancestors 'none'", accepts: false },

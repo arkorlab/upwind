@@ -4,16 +4,17 @@ import {
   builtNameOf,
   builtSegment,
   escapedPathOf,
+  isPageFile,
   memberValuesOf,
   readablePathOf,
   readingsOfPath,
   requestPathOf,
   spellingReaching,
   spellingsOf,
-  urlSegmentOf,
-  writtenNameOf,
 } from '../src/manifest/built-names.ts';
+import { isPageEntry } from '../src/manifest/file-keys.ts';
 import { fileRequestPathOf, staticFileKey } from '../src/manifest/manifest.ts';
+import type { StaticFileEntry } from '../src/manifest/schema.ts';
 
 /**
  * The path a request asks for a page by (`requestPathOf`), and for a file by (`escapedPathOf`): each
@@ -366,6 +367,35 @@ describe('the spellings of a path', () => {
   });
 });
 
+/** A page Next.js wrote as a file, told from a file the application put in `public/`. */
+describe('a file that is a page', () => {
+  it.each([
+    ['/about', 'text/html; charset=utf-8', true],
+    // A page's name may hold a dot, and is no file's extension for it.
+    ['/docs/v1.0', 'text/html', true],
+    ['/embed.html', 'text/html; charset=utf-8', false],
+    ['/EMBED.HTML', 'text/html; charset=utf-8', false],
+    ['/robots.txt', 'text/plain; charset=utf-8', false],
+    ['/LICENSE', 'application/octet-stream', false],
+  ])('is told by its name and its type: %s, %s', (name, contentType, page) => {
+    expect(isPageFile(name, contentType)).toBe(page);
+  });
+
+  /** A rewrite's source, whose entry alone says a status of 200, is named by whoever wrote it. */
+  it.each<[string, Partial<StaticFileEntry>, boolean]>([
+    ['/about', {}, true],
+    ['/404', { status: 404 }, true],
+    ['/embed.html', {}, false],
+    ['/welcome', { status: 200 }, false],
+    ['/welcome', { status: 200, page: true }, true],
+    ['/welcome.html', { status: 200, page: true }, true],
+  ])('is told by its entry of a manifest: %s, %o', (key, described, page) => {
+    const bytes = { sha256: 'a'.repeat(64), byteLength: 1, contentType: 'text/html' };
+
+    expect(isPageEntry(key, { ...bytes, immutable: false, ...described })).toBe(page);
+  });
+});
+
 describe('the values a page’s name was built from', () => {
   const NAME = ['', 'a%2Fb%252F%2523'];
 
@@ -387,72 +417,6 @@ describe('the values a page’s name was built from', () => {
 
   it('asks for values by a path that holds each segment whole', () => {
     expect(readablePathOf(['', 'docs', 'a/b%252F'])).toBe('/docs/a%2Fb%25252F');
-  });
-});
-
-/** `text` in a segment of a path, set on a URL as the parser takes a path in. */
-function segmentAsked(text: string): string {
-  const url = new URL('https://app.test');
-  url.pathname = `/x${text}x`;
-  return url.pathname.slice(2, -1);
-}
-
-/**
- * The name a path asks by for what the application named itself (`writtenNameOf`), and a segment of
- * such a name as a URL writes it (`urlSegmentOf`): held to a URL itself, which is what decides which
- * characters a path holds by their escape alone.
- */
-describe('a name as a URL writes it', () => {
-  /** Every ASCII character, and a few past it, as the path of a page may hold one. */
-  const CHARACTERS = [
-    ...Array.from({ length: 128 }, (_, code) => String.fromCodePoint(code)),
-    'é',
-    '記',
-    '🪁',
-  ].filter((character) => character !== '/');
-
-  it('escapes a character where a URL holds it by its escape, and keeps it otherwise', () => {
-    // What a URL would read as its own — drop, or end the path at — has to be escaped to be held.
-    const syntax = new Set(['\t', '\n', '\r', '#', '%', '?', '\\']);
-    const kept = CHARACTERS.filter((character) => !syntax.has(character));
-
-    expect(kept.map((character) => urlSegmentOf(character))).toStrictEqual(
-      kept.map((character) => segmentAsked(character)),
-    );
-    expect([...syntax].map((character) => urlSegmentOf(character))).toStrictEqual([
-      '%09',
-      '%0A',
-      '%0D',
-      '%23',
-      '%25',
-      '%3F',
-      '%5C',
-    ]);
-  });
-
-  it('reads back what a URL writes, in either case of hex', () => {
-    for (const character of CHARACTERS) {
-      const written = urlSegmentOf(`a${character}b`);
-
-      expect(writtenNameOf(`/${written}`)).toBe(`/a${character}b`);
-      expect(writtenNameOf(`/${written.toLowerCase()}`)).toBe(`/a${character.toLowerCase()}b`);
-    }
-  });
-
-  /** No URL writes one of these escaped: the path is another than the page's. */
-  it('leaves an escape a URL has no need of as it is written', () => {
-    expect(writtenNameOf('/%64ashboard')).toBe('/%64ashboard');
-    expect(writtenNameOf('/a%2Fb')).toBe('/a%2Fb');
-    expect(writtenNameOf('/%40team/caf%C3%A9')).toBe('/%40team/café');
-    expect(writtenNameOf('/it%27s')).toBe('/it%27s');
-    expect(writtenNameOf('/robots%2Etxt')).toBe('/robots%2Etxt');
-  });
-
-  it('names nothing where an escape is no character’s, and leaves one that is no escape', () => {
-    expect(writtenNameOf('/%E8%A8')).toBeUndefined();
-    expect(writtenNameOf('/%FF')).toBeUndefined();
-    expect(writtenNameOf('/100%')).toBe('/100%');
-    expect(() => urlSegmentOf('\u{D800}')).toThrow(URIError);
   });
 });
 

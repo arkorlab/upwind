@@ -6,9 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { imageEncoderFiles } from '../src/native/encoder-files.ts';
+import { warnOfEncoder } from '../src/native/encoder-notice.ts';
 import { copyNativeFiles } from '../src/native/files.ts';
 
 /**
@@ -38,6 +39,19 @@ async function temporary(): Promise<string> {
   return directory;
 }
 
+/** A project whose Next.js finds the packages named, each at the version given. */
+async function projectWith(packages: Readonly<Record<string, string>>): Promise<string> {
+  const project = await temporary();
+  await writeFile(path.join(project, 'package.json'), '{"name":"project"}');
+  const installed = Object.entries({ next: '16.3.3', ...packages });
+  for (const [name, version] of installed) {
+    const directory = path.join(project, 'node_modules', name);
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name, version }));
+  }
+  return project;
+}
+
 describe('the image encoder an artifact carries', () => {
   afterEach(async () => {
     await Promise.all(
@@ -59,12 +73,34 @@ describe('the image encoder an artifact carries', () => {
   });
 
   it('lists nothing where the Next.js installed has no sharp beside it', async () => {
-    const project = await temporary();
-    await mkdir(path.join(project, 'node_modules/next'), { recursive: true });
-    await writeFile(path.join(project, 'package.json'), '{"name":"project"}');
-    await writeFile(path.join(project, 'node_modules/next/package.json'), '{"name":"next"}');
+    await expect(imageEncoderFiles(await projectWith({}))).resolves.toStrictEqual([]);
+  });
 
-    await expect(imageEncoderFiles(project)).resolves.toStrictEqual([]);
+  it('has the build name a sharp the server hands no AVIF, and the one to install', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Read below.
+    });
+
+    await warnOfEncoder(await projectWith({ sharp: '0.35.3' }));
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/sharp 0\.35\.3 is older than 0\.35\.4.*Upgrade Next\.js to 16\.3\.4/u),
+    );
+
+    warn.mockRestore();
+  });
+
+  it('has the build say nothing of a newer sharp, nor of none', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Nothing to read.
+    });
+
+    await warnOfEncoder(await projectWith({ sharp: '0.35.4' }));
+    await warnOfEncoder(await projectWith({}));
+
+    expect(warn).not.toHaveBeenCalled();
+
+    warn.mockRestore();
   });
 
   it('copies into an artifact that loads it and encodes, away from the installation', async () => {

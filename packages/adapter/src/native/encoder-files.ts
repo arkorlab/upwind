@@ -2,7 +2,7 @@ import { readdir, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { packageFrom, withDependencies } from '../package-closure.ts';
+import { manifestOf, packageFrom, withDependencies } from '../package-closure.ts';
 import { MANIFEST, PACKAGES_DIR } from '../package-links.ts';
 
 /**
@@ -46,15 +46,26 @@ async function packageFiles(reached: string): Promise<string[]> {
   return files;
 }
 
-/** The encoder's files, from the project's own installation; none where it has no `sharp`. */
-export async function imageEncoderFiles(projectDir: string): Promise<string[]> {
+/** Where the project's Next.js finds `sharp`; nothing where it finds none. */
+async function encoderPackage(projectDir: string): Promise<string | undefined> {
   let nextManifest: string;
   try {
     nextManifest = createRequire(path.join(projectDir, MANIFEST)).resolve(`next/${MANIFEST}`);
   } catch {
-    return [];
+    return undefined;
   }
-  const sharp = await packageFrom(path.dirname(nextManifest), 'sharp');
+  return await packageFrom(path.dirname(nextManifest), 'sharp');
+}
+
+/** The release of the `sharp` the artifact carries, for what a build says of it (`warnOfEncoder`). */
+export async function imageEncoderVersion(projectDir: string): Promise<string | undefined> {
+  const sharp = await encoderPackage(projectDir);
+  return sharp === undefined ? undefined : (await manifestOf(sharp)).version;
+}
+
+/** The encoder's files, from the project's own installation; none where it has no `sharp`. */
+export async function imageEncoderFiles(projectDir: string): Promise<string[]> {
+  const sharp = await encoderPackage(projectDir);
   if (sharp === undefined) return [];
   const files: string[] = [];
   const packages = await withDependencies([sharp]);

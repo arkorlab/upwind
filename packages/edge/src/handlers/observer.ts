@@ -223,6 +223,9 @@ export function gateObservation(original: EdgeHost): {
     get ownHostnames() {
       return original.ownHostnames;
     },
+    get siteHostnames() {
+      return original.siteHostnames;
+    },
     get credentials() {
       return original.credentials;
     },

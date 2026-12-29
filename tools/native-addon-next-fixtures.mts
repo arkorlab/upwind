@@ -30,6 +30,11 @@ export interface Fixture {
   readonly dependencies: Readonly<Record<string, string>>;
   /** This tool's own files beside the fixture's, by path: never pinned, never upstream. */
   readonly added: Readonly<Record<string, string>>;
+  /**
+   * What its native Function has to carry: the closure the proofs accepted, or the whole server
+   * output, which an App Router one always does.
+   */
+  readonly carries: 'proved' | 'server';
   /** Checks the running Function, and names the paths it checked. */
   readonly smoke: (
     identity: NativeFixtureIdentity,
@@ -186,6 +191,7 @@ const FIXTURES: Readonly<Record<string, ReleasedFixture>> = {
     excluded: [],
     dependencies: {},
     added: {},
+    carries: 'proved',
     smoke: pagesSmoke,
   },
   'turbopack-reports': {
@@ -216,6 +222,7 @@ const FIXTURES: Readonly<Record<string, ReleasedFixture>> = {
     // A TypeScript app under `CI=true` is not given these by Next.js; the SDK's own pins.
     dependencies: { typescript: '6.0.3', '@types/node': '24.19.2', '@types/react': '19.2.2' },
     added: { 'app/native-request/page.tsx': REQUEST_PAGE },
+    carries: 'server',
     smoke: appRouterSmoke,
   },
 };

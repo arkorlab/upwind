@@ -72,10 +72,12 @@ interface Example {
   /** The page's own: recorded with the document, or appended to the Function's answer. */
   readonly page?: string | undefined;
   /**
-   * Whether the build is one the edge does not route, which folded the rule into what each route
-   * was recorded with as it was deployed (`foldedHeaderRules`), in place of the page's own.
+   * A manifest from before the headers held of a page were its render's alone
+   * (`headersAsRendered`), whose rules may have been folded into them: one that says nothing of it,
+   * or one of a build the edge did not route, which folded the rule into what each route was
+   * recorded with as it was deployed (`foldedHeaderRules`), in place of the page's own.
    */
-  readonly folded?: boolean;
+  readonly earlier?: 'unsaid' | 'folded';
 }
 
 function requestFor(kind: Kind): Request {
@@ -157,7 +159,7 @@ async function served(example: Example): Promise<Response> {
   });
   const entry = site.manifest.routes['/'];
   if (entry === undefined) throw new Error('the fixture must have a root route');
-  const folded = example.folded === true && example.rule !== undefined;
+  const folded = example.earlier === 'folded' && example.rule !== undefined;
   const recorded = folded ? example.rule : example.page;
   const rules =
     example.rule === undefined
@@ -187,6 +189,7 @@ async function served(example: Example): Promise<Response> {
     ...(folded
       ? { headerRules: [], foldedHeaderRules: rules, dynamicRoutes: undefined }
       : { headerRules: rules, dynamicRoutes: [] }),
+    ...(example.earlier === undefined && { headersAsRendered: true as const }),
   };
   const runtime = standaloneRuntime(env, {
     memory: createEdgeMemory(() => Date.now()),
@@ -252,44 +255,33 @@ describe('a middleware’s Link beside a rule’s', () => {
     expect(response.headers.get('link')).toBe(MIDDLEWARE);
   });
 
-  it('goes out ahead of the page’s own on the Function’s answer, without the rule’s', async () => {
-    const response = await served({
-      kind: 'function',
-      rule: RULE,
-      middleware: MIDDLEWARE,
-      page: PAGE,
-    });
+  it.each(['document', 'function'] as const)(
+    'goes out ahead of the page’s own, without the rule’s, on a %s',
+    async (kind) => {
+      const response = await served({ kind, rule: RULE, middleware: MIDDLEWARE, page: PAGE });
 
-    expect(response.headers.get('link')).toBe(`${MIDDLEWARE}, ${PAGE}`);
-  });
+      expect(response.headers.get('link')).toBe(`${MIDDLEWARE}, ${PAGE}`);
+    },
+  );
 
   /**
-   * Laid over the page's as the document was prepared, the rule's leaves nothing of the page's for
-   * the middleware's to go ahead of (`documentLinkLaying`).
+   * On a manifest from before, a rule's may be what the page's own gave way to as the build was
+   * deployed: it leaves nothing known to be the page's for the middleware's to go ahead of.
    */
-  it('goes out alone on a document whose own a rule’s replaced', async () => {
-    const response = await served({
-      kind: 'document',
-      rule: RULE,
-      middleware: MIDDLEWARE,
-      page: PAGE,
-    });
+  it.each(['unsaid', 'folded'] as const)(
+    'goes out alone on a document of an earlier manifest a rule names one for: %s',
+    async (earlier) => {
+      const response = await served({
+        kind: 'document',
+        rule: RULE,
+        middleware: MIDDLEWARE,
+        page: PAGE,
+        earlier,
+      });
 
-    expect(response.headers.get('link')).toBe(MIDDLEWARE);
-  });
-
-  /** Folded in as the build was deployed, the rule's is the page's own there, as far as is said. */
-  it('goes out alone on a document a build folded the rule’s into', async () => {
-    const response = await served({
-      kind: 'document',
-      rule: RULE,
-      middleware: MIDDLEWARE,
-      page: PAGE,
-      folded: true,
-    });
-
-    expect(response.headers.get('link')).toBe(MIDDLEWARE);
-  });
+      expect(response.headers.get('link')).toBe(MIDDLEWARE);
+    },
+  );
 
   it.each(['document', 'function'] as const)(
     'goes out ahead of the page’s own where no rule names one, on a %s',
@@ -302,19 +294,34 @@ describe('a middleware’s Link beside a rule’s', () => {
 });
 
 describe('a rule’s Link where the middleware names none', () => {
-  it.each(['payload', 'segment', 'file', 'image', 'function', 'unreachable function'] as const)(
-    'goes out on a %s',
-    async (kind) => {
-      const response = await served({ kind, rule: RULE, middleware: undefined });
+  it.each([
+    'document',
+    'payload',
+    'segment',
+    'file',
+    'image',
+    'function',
+    'unreachable function',
+  ] as const)('goes out on a %s', async (kind) => {
+    const response = await served({ kind, rule: RULE, middleware: undefined });
 
-      expect(response.headers.get('link')).toBe(RULE);
+    expect(response.headers.get('link')).toBe(RULE);
+  });
+
+  it.each(['document', 'function'] as const)(
+    'goes out ahead of the page’s own on a %s',
+    async (kind) => {
+      const response = await served({ kind, rule: RULE, page: PAGE });
+
+      expect(response.headers.get('link')).toBe(`${RULE}, ${PAGE}`);
     },
   );
 
-  it('goes out ahead of the page’s own on the Function’s answer', async () => {
-    const response = await served({ kind: 'function', rule: RULE, page: PAGE });
+  /** What such a manifest records of the page may be the rule's own, which would go out twice. */
+  it('goes out in place of what an earlier manifest records of the page', async () => {
+    const response = await served({ kind: 'document', rule: RULE, page: PAGE, earlier: 'unsaid' });
 
-    expect(response.headers.get('link')).toBe(`${RULE}, ${PAGE}`);
+    expect(response.headers.get('link')).toBe(RULE);
   });
 
   /** Next.js's router skips a middleware's empty header (`if (value)`, `resolve-routes.ts`). */

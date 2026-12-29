@@ -23,6 +23,7 @@ import {
   orDefault,
   walk,
 } from './collect.ts';
+import { escapeRegExp } from './escape-regexp.ts';
 import { exists } from './fs.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { withBasePath } from './segments.ts';
@@ -383,10 +384,6 @@ function landingOf(route: Route): RegExp | undefined {
   // Made of the build's own configuration, at build time, its literal text escaped.
   // eslint-disable-next-line security/detect-non-literal-regexp
   return new RegExp(`^${pattern}$`, 'u');
-}
-
-function escapeRegExp(text: string): string {
-  return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 
 /**

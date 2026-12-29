@@ -12,7 +12,7 @@ import { resolvePolicy } from '@stayingupwind/host/delivery';
 import type { EdgeBindings } from './bindings.ts';
 import { transferInvalidations } from './cache/condemned.ts';
 import type { DocumentRecordHint } from './cache/document-record-prefetch.ts';
-import { manifestForClassification, servedAtEdge } from './classification.ts';
+import { manifestForClassification, passthroughReason, servedAtEdge } from './classification.ts';
 import type { EdgeHost } from './edge-host.ts';
 import type { EdgeRuntime } from './edge-runtime.ts';
 import {
@@ -22,6 +22,7 @@ import {
   type GateObservedRoutingInput,
 } from './gate-input.ts';
 import { answerAsset } from './handlers/asset-answer.ts';
+import { nonceSettingOf } from './handlers/csp-nonce.ts';
 import { routeHostedFallbackPage } from './handlers/fallback-page.ts';
 import { capturedHeaders } from './handlers/gate-capture.ts';
 import { gateShellEntry, serveGateShell } from './handlers/gate-shell.ts';
@@ -47,7 +48,6 @@ import {
   type PassthroughInput,
   type PassthroughWait,
   PATTERN_BUDGET,
-  passthroughReason,
 } from './handlers/passthrough.ts';
 import { safeDiagnosticField } from './handlers/responses.ts';
 import { routeHostedBody } from './handlers/route-body.ts';
@@ -207,6 +207,8 @@ function passthroughFor(
     host: input.host,
     app: input.state.app,
     cspReportingPath: input.state.cspReportingPath,
+    // A capture is the gate's, and goes to no visitor.
+    cspNonce: capture === undefined ? nonceSettingOf(input.state) : undefined,
     // For the tables that say which app Worker the route is in, where the build split them; a
     // validation probe names its own.
     manifest: input.state.manifest,
@@ -439,7 +441,7 @@ function routeGateShell(
   const headers = headersToClassify(manifest, request.headers, input.host.credentials, forwarding);
   const entry = gateShellEntry(
     manifest,
-    { classified: headers, request, url, validated: state.validated },
+    { classified: headers, request, url, project: state },
     directive.shell.header.route,
   );
   if (entry === undefined) {
@@ -518,7 +520,7 @@ function routeWithManifest(
     method: request.method,
     url,
     headers: classifiedHeaders,
-    manifest: manifestForClassification(state.manifest, state.validated),
+    manifest: manifestForClassification(state.manifest, state),
     deployment: state.manifest.deployment,
   });
   if (!servedAtEdge(classification)) {

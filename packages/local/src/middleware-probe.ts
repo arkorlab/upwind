@@ -5,7 +5,7 @@ import {
   routeRequestPathOf,
   validationPathnameFor,
 } from '@stayingupwind/core/manifest';
-import { matcherLocalesOfConfig, middlewareApplies } from '@stayingupwind/core/paas';
+import { middlewareMatchingOf, middlewareRuns } from '@stayingupwind/core/paas';
 
 import {
   answerTo,
@@ -39,7 +39,7 @@ const UNMATCHED =
 /** Where a matcher, as the application wrote it (`/api/:path*`), stops spelling a pathname. */
 const PATTERN_SYNTAX = /[(*+:?\\{]/u;
 /** A segment of the check's own after what a matcher spells, for one that asks for one there. */
-const SPELLED_SEGMENT = 'upwind-check';
+export const SPELLED_SEGMENT = 'upwind-check';
 /** Named parameters, with a simple custom pattern and modifier where the matcher names one. */
 const NAMED_PARAMETER = /:[A-Za-z_]\w*(?:\((?:\\.|[^\\()])*\))?[?*+]?/gu;
 /** Small witnesses for common constraints, not a solver for arbitrary matcher expressions. */
@@ -117,7 +117,10 @@ function spelledParameter(parameter: string): string {
  * path, and its default locale where it has locales, which Next.js has every matcher name first.
  * Only a guess, each held to the matchers as compiled before the middleware is asked about it.
  */
-function spelledBy(source: string | undefined, config: CheckedStack['bundle']['config']): string[] {
+export function spelledBy(
+  source: string | undefined,
+  config: Pick<CheckedStack['bundle']['config'], 'basePath' | 'i18n'>,
+): string[] {
   if (source === undefined) {
     return [];
   }
@@ -164,10 +167,10 @@ function pathnameFor(stack: CheckedStack, prover: string): string | undefined {
   const spelled = matchers.flatMap((matcher) => spelledBy(matcher.source, bundle.config));
   const candidates = ['/', ...pages, ...files, ...spelled].filter((each) => each !== undefined);
   const headers = proverNavigation(prover);
-  const locales = matcherLocalesOfConfig(bundle.config);
+  const matching = middlewareMatchingOf(bundle);
   return candidates.find((pathname) => {
     const url = new URL(pathname, stack.site);
-    return middlewareApplies(matchers, url, middlewareReads(manifest, url, headers), locales);
+    return middlewareRuns(matching, url, middlewareReads(manifest, url, headers));
   });
 }
 

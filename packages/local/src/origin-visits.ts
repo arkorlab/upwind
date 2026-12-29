@@ -14,6 +14,7 @@ import {
   redirects,
   type Step,
 } from './redirects.ts';
+import { unjudged } from './unjudged.ts';
 
 /**
  * A browser's visit to a page of the site's, as it navigates there (`visitsOf`): what the page's
@@ -96,7 +97,8 @@ export interface Visit {
  * build's it landed on, where it redirected (`Visit.at`); none of one that left for no page of the
  * build's, or ended on an answer no router runs on (`Answered.page`), which leaves no browser on a
  * page whose router asks from there.
- * Why the check proves none, where one could not be followed.
+ * Why the check proves none, where one could not be followed; what of them it finds no request to
+ * judge by is told as such (`unjudged`).
  */
 export async function visitsOf(
   stack: CheckedStack,
@@ -116,7 +118,7 @@ export async function visitsOf(
     const by = `its visit${visit.by} to ${url.pathname}${as}`;
     const { jars, unproved } = jarsVisitingWith(visit.jar, from);
     if (unproved !== undefined) {
-      return { visits: [], failure: `${by}, ${unproved}` };
+      unjudged(unproved, by);
     }
     const headers = forwarded(url, { ...from, 'accept-encoding': coding });
     const crossSite = from[FETCH_SITE] === CROSS_SITE;
@@ -176,15 +178,15 @@ async function visitsWith(
 
 /**
  * The most cookies a navigation another site began may withhold each of on its own
- * (`SameSite=Strict`), every set of which the check follows — past which it proves none
- * (`withheldSets`).
+ * (`SameSite=Strict`), every set of which the check follows — past which it follows none withheld
+ * alone (`withheldSets`).
  */
 const MAX_WITHHELD = 4;
 
 /**
  * Every set of the places `open` names — the cookies a navigation another site began may each
- * withhold (`SameSite=Strict`), which no header says of any — none of them first; or why the check
- * proves none, where they are more than it follows (`MAX_WITHHELD`).
+ * withhold (`SameSite=Strict`), which no header says of any — none of them first; or that one alone,
+ * and why the check proves no other, where they are more than it follows (`MAX_WITHHELD`).
  */
 export function withheldSets(open: readonly number[]): {
   readonly sets: readonly (readonly number[])[];
@@ -192,7 +194,7 @@ export function withheldSets(open: readonly number[]): {
 } {
   if (open.length > MAX_WITHHELD) {
     return {
-      sets: [],
+      sets: [[]],
       unproved: `its ${open.length} cookies may each be kept from other sites' navigations, more than the check follows every set of (${MAX_WITHHELD}): no request proves them`,
     };
   }
@@ -215,8 +217,8 @@ export function withheldWords(names: readonly string[]): string {
  * The jars a browser that holds `jar` may visit a page with as `from` navigates there: `jar` itself
  * — and, where another site began the navigation, `jar` with each set of its cookies kept from
  * those (`SameSite=Strict`, `strictly`), as each of a navigation's own may be apart from the
- * others, which no header says; or why the check proves none, where they are more than it follows
- * (`MAX_WITHHELD`).
+ * others, which no header says — but `jar` alone, and why the check proves no other, where they are
+ * more than it follows (`MAX_WITHHELD`).
  */
 function jarsVisitingWith(
   jar: CookieJar,
@@ -229,9 +231,10 @@ function jarsVisitingWith(
   }
   // Every set of them, by the places each holds in the jar.
   const { sets, unproved } = withheldSets(open);
-  return unproved === undefined
-    ? { jars: sets.map((kept) => keptFrom(jar, kept)) }
-    : { jars: [], unproved };
+  return {
+    jars: sets.map((kept) => keptFrom(jar, kept)),
+    ...(unproved !== undefined && { unproved }),
+  };
 }
 
 /**

@@ -2,9 +2,9 @@ import type { Route as RoutingRoute } from '@next/routing';
 import type { EntrypointKind, Route } from '@stayingupwind/core/bundle';
 import { isPageFile } from '@stayingupwind/core/manifest';
 
-import { keepingParameters } from './destination-values.ts';
-import { routingRoutes } from './routing-routes.ts';
-import { escapeRegex, type Store, withDistinctGroups } from './store.ts';
+import { escapeRegex } from './escape-regex.ts';
+import { casedRoutes } from './routing-tables.ts';
+import { LOCALE_GROUP, type Store } from './store.ts';
 
 /**
  * The dynamic routes of an application with `i18n`, as `@next/routing` is to match them on a path
@@ -27,20 +27,20 @@ export type LocaleReading =
   /** As a segment of the path, which a request or a rule spelled. */
   | 'spelled'
   /** As one or the other: a middleware rewrote the request there, and which it wrote is not told. */
-  | 'either';
+  | 'either'
+  /**
+   * As one the router put there itself for a middleware's rewrite that names none, whichever it is:
+   * the rest of the path is looked up as it is, and a page that has a locale in the request's.
+   */
+  | 'left-out';
 
 /** How a dynamic route of the App Router is matched on a path with a locale in front, or that none is. */
 export type AppReading = LocaleReading | 'none';
 
-/**
- * The group a route's pattern has for the locale it takes off the path: what a match says of the
- * path it was matched on (`settled`).
- */
-export const LOCALE_GROUP = 'upwindLocale';
 /** What `next build` puts in front of a dynamic route's pattern, once the base path. */
-const LOCALE_PATTERN = '[/]?(?<nextLocale>[^/]{1,})';
+const LOCALE_PATTERN = `[/]?(?<${LOCALE_GROUP}>[^/]{1,})`;
 /** And in front of the page the route's destination names. */
-const LOCALE_REFERENCE = '/$nextLocale';
+const LOCALE_REFERENCE = `/$${LOCALE_GROUP}`;
 /** A destination's reference to a group by its place, as 16.4 writes the one to a page's suffix. */
 const POSITIONAL_REFERENCE = /\$(\d+)/gu;
 /** The reference to that suffix, at the end of the page a destination names. */
@@ -225,6 +225,7 @@ function readAs(store: Store, reading: AppReading, route: Route): readonly Ranke
   const spelled = { route: literal(store, behind), rank: rankOf('spelled') };
   return {
     inferred: [inferred],
+    'left-out': [inferred],
     spelled: [spelled],
     either: [inferred, spelled],
     none: [],
@@ -243,13 +244,9 @@ export function localizedRoutes(store: Store, reading: AppReading): RoutingRoute
   tables.set(store, known);
   let routes = known.get(reading);
   if (routes === undefined) {
-    const read = store.manifest.routing.dynamicRoutes.flatMap((route) =>
-      readAs(store, reading, route),
-    );
+    const read = store.dynamicRoutes.flatMap((route) => readAs(store, reading, route));
     const ordered = reading === 'either' ? read.toSorted((a, b) => a.rank - b.rank) : read;
-    routes = routingRoutes(ordered.map(({ route }) => withDistinctGroups(route))).map((route) =>
-      keepingParameters(route),
-    );
+    routes = casedRoutes(ordered.map(({ route }) => route));
     known.set(reading, routes);
   }
   return routes;

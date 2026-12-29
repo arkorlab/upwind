@@ -285,6 +285,9 @@ function dependencies(state: State, ids: ReadonlySet<string>): boolean {
   }
   return true;
 }
+function isWsFile(file: string): boolean {
+  return file.split(path.sep).join('/').endsWith(WS_SUFFIX);
+}
 function absent(file: string): void {
   const resolve = createRequire(file).resolve;
   for (const specifier of NODE_WS_OPTIONAL_TARGETS) {
@@ -306,6 +309,11 @@ function absent(file: string): void {
     }
     if (!unresolved) refuse('resolvable optional native target is unsupported');
   }
+}
+
+/** The same refusal without the rest of the profile, for the proof to come to it first. */
+export function assertNodeWsTargetsAbsent(files: readonly string[]): void {
+  for (const file of files) if (isWsFile(file)) absent(file);
 }
 async function renderedCodes(
   state: State,
@@ -360,7 +368,7 @@ export async function qualifyNodeWsLoaders(
   const snapshot = captureNodeManifestIdentity([input]);
   const data = graphData(input.graph);
   const candidates = [...data.sources].filter(
-    ([id, own]) => data.retained.has(id) && own.file.split(path.sep).join('/').endsWith(WS_SUFFIX),
+    ([id, own]) => data.retained.has(id) && isWsFile(own.file),
   );
   if (candidates.length === 0) return undefined;
   const first = candidates[0]?.[1];

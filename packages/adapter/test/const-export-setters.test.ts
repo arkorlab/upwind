@@ -75,8 +75,33 @@ describe('the setters Turbopack gives a module’s exports', () => {
   });
 });
 
+/** The same factory in a chunk no minifier has been over (`experimental.serverMinification: false`). */
+const PLAIN_FACTORY = `(__turbopack_context__) => {
+
+const levels = {
+    level: "log"
+};
+let count = 1;
+function getKey() {
+    return "k";
+}
+;
+__turbopack_context__.s([
+    "b",
+    ()=>levels,
+    (new_levels)=>levels = new_levels,
+    "c",
+    ()=>count,
+    (new_count)=>count = new_count,
+    "getKey",
+    ()=>getKey,
+    (new_getKey)=>getKey = new_getKey
+]);
+}`;
+
 /** A chunk that runs its factory against a registry of what it exports, as Turbopack's runtime would. */
-const CHUNK = `
+function chunkOf(factory: string): string {
+  return `
 const registry = {};
 const e = {
   s(list) {
@@ -85,15 +110,16 @@ const e = {
     }
   },
 };
-(${FACTORY})(e);
+(${factory})(e);
 export { registry };
 `;
+}
 
-async function chunkFile(): Promise<string> {
+async function chunkFile(factory: string): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), 'adapter-setters-'));
   roots.push(dir);
   const file = path.join(dir, 'chunk.mjs');
-  await writeFile(file, CHUNK);
+  await writeFile(file, chunkOf(factory));
   return file;
 }
 
@@ -108,18 +134,21 @@ describe('the bundles the rewrite is made in', () => {
   });
 });
 
-describe('a Function bundle of a chunk with such setters', () => {
+describe.each([
+  ['a minified chunk', FACTORY],
+  ['a chunk that is not minified', PLAIN_FACTORY],
+])('a Function bundle of %s with such setters', (_, factory) => {
   afterEach(removeRoots);
 
   it('is refused by Rolldown as Turbopack wrote it', async () => {
-    const input = await chunkFile();
+    const input = await chunkFile(factory);
     await using bundle = await rolldown({ input });
 
     await expect(bundle.generate({ format: 'esm' })).rejects.toThrow(/reassign/iu);
   });
 
   it('is built, and runs as Node.js runs the chunk: the setter throws as the assignment would', async () => {
-    const input = await chunkFile();
+    const input = await chunkFile(factory);
     await using bundle = await rolldown({ input, plugins: [constExportSettersPlugin()] });
     const { output } = await bundle.generate({ format: 'esm' });
     const out = path.join(path.dirname(input), 'out.mjs');

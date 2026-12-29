@@ -13,6 +13,7 @@ import {
   reclaimControlFenceCapacity,
 } from './control-fences.ts';
 import type { EventInput } from './history.ts';
+import { overQuota } from './quotas.ts';
 import { type InvalidationRow, toInvalidation, toTag } from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
 import { letGoOfTags, roomForTags } from './tag-room.ts';
@@ -377,7 +378,7 @@ function applyInvalidate(input: TxInput, plan: InvalidatePlan): InvalidateRespon
   }
   const room = roomForTags(sql, [...persistent], limits.tagsPerScope);
   if (!room.fits) {
-    return refuse('quota_exceeded', 'the scope holds as many tags as it may');
+    return overQuota('tags', limits.tagsPerScope);
   }
   const { request } = plan;
   const immediate = request.expire === undefined || request.expire === 0;

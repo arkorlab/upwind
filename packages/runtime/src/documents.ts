@@ -6,6 +6,7 @@ import { releaseStream, withDeadline } from '@stayingupwind/core/util';
 import { renderDocumentForVisitor } from './answers.ts';
 import { builtPageResponse } from './built-page.ts';
 import { offeredFromFallback } from './delivery.ts';
+import { markRendered, markStored } from './document-mark.ts';
 import { isDraftRequest } from './draft.ts';
 import { type Entry, entryFor } from './entries.ts';
 import { failureAnswer } from './error-pages.ts';
@@ -288,6 +289,7 @@ export async function documentFromBuild(
   const headers = prerenderHeaders(shell, HTML_CONTENT_TYPE);
   headers.delete(POSTPONED_HEADER);
   headers.set(CACHE_CONTROL, NO_STORE_CACHE_CONTROL);
+  markStored(headers, shell.body.byteLength);
   // The headers are the shell's; nothing a resume renders would change them, so `HEAD` is
   // answered without one.
   if (input.request.method === 'HEAD') {
@@ -578,6 +580,10 @@ async function lastNotFound(
  * for `at`, the URL routing ended on, as a route is rendered for the URL it resolved to.
  */
 export async function notFound(input: RoutedInput, store: Store, at: URL): Promise<Response> {
+  return markRendered(await notFoundAnswer(input, store, at), input.request);
+}
+
+async function notFoundAnswer(input: RoutedInput, store: Store, at: URL): Promise<Response> {
   const { basePath } = store.manifest.config;
   const rsc = isRscRequest(input.request);
   const rendered = await notFoundEntry(input, basePath);
@@ -602,6 +608,7 @@ export async function notFound(input: RoutedInput, store: Store, at: URL): Promi
         : staticResponse(store, stored, HTML_CONTENT_TYPE, stored.initialStatus ?? HTTP_NOT_FOUND));
     if (page !== undefined) {
       releaseStream(input.request.body, 'static not found: handler body unused');
+      markStored(page.headers);
       return page;
     }
   }

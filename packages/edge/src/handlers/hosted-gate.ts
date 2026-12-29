@@ -8,7 +8,7 @@ import { PatternBudgetExceededError } from '@stayingupwind/core/request';
 
 import type { EdgeContext, StaticFileContext } from '../strategies/context.ts';
 import { withJudgedRules, withStoredFileHeaders } from './configured-headers.ts';
-import { headersAfterMiddleware } from './hosted-route.ts';
+import { afterRedirects, headersAfterMiddleware, manifestAsLeft } from './hosted-route.ts';
 import {
   decideMiddleware,
   followExternalRewrite,
@@ -167,7 +167,8 @@ export async function serveAfterMiddleware(
     gate.abandon?.();
     throw error;
   }
-  const { outcome: middleware, dispatches } = decided;
+  const { dispatches } = decided;
+  const middleware = afterRedirects(decided.outcome, manifest);
   try {
     return await actOnMiddleware(resolved, gate, { middleware, dispatches, configured });
   } catch (error) {
@@ -180,7 +181,7 @@ export async function serveAfterMiddleware(
     gate.abandon?.();
     return (
       gate.overBudget?.(middleware, dispatches, configured) ??
-      input.passthrough(PATTERN_BUDGET, middleware)
+      input.passthrough(PATTERN_BUDGET, withJudgedRules(middleware, configured, manifest))
     );
   }
 }
@@ -190,7 +191,8 @@ export async function serveAfterMiddleware(
  * handed on with other headers — as it left it (Codex). Next.js's router runs its `beforeFiles`
  * rewrites after the middleware, on what the middleware left, and looks for a shipped file or the
  * optimizer only after them; the request as it came was judged before the middleware ran
- * (`serveAfterMiddleware`), and one the middleware left as it came is judged by that alone.
+ * (`serveAfterMiddleware`), and one the middleware left as it came is judged by that alone. So are
+ * the redirects, which it asks ahead of the middleware only (`manifestAsLeft`).
  */
 export function claimedAsLeft(
   input: {
@@ -201,7 +203,8 @@ export function claimedAsLeft(
   middleware: MiddlewareContinued,
 ): boolean {
   const routed = headersAfterMiddleware(input, middleware);
-  return routed !== undefined && isReserved(input.manifest, middleware.url, routed, true);
+  const rules = manifestAsLeft(input.manifest, middleware);
+  return routed !== undefined && isReserved(rules, middleware.url, routed, true);
 }
 
 /** What the middleware decided for something the edge holds, acted on (`serveAfterMiddleware`). */

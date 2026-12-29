@@ -8,6 +8,7 @@ import {
   parseProjectManifest,
   serializeManifest,
 } from '../src/manifest/manifest.ts';
+import type { ProjectManifest } from '../src/manifest/schema.ts';
 import { compactManifestForStorage, fromStoredManifest } from '../src/manifest/stored.ts';
 
 const shared = [
@@ -46,6 +47,11 @@ function compact() {
   return candidate;
 }
 
+/** The Function the manifest names for a request of this path. */
+function named(manifest: ProjectManifest, path: string): string | undefined {
+  return functionFor(manifest, new URL(path, 'https://example.test'), new Headers());
+}
+
 describe('split exact path storage', () => {
   it('restores independent membership and ownership with canonical bytes across insertion orders', async () => {
     const candidate = compact();
@@ -80,18 +86,22 @@ describe('split exact path storage', () => {
   });
 
   /**
-   * Which Function a path goes to is read as widely as any router reads one: a Function handed a path
-   * that is none of its own says whose it is, and one built before its router told the spellings of a
-   * page apart answers each of them.
+   * A Function whose router decodes a path answers the page by any path that decodes to its name; one
+   * whose router reads it as it is written answers none of them but that name, and is not named for
+   * another: whichever Function is asked says there is no such page.
    */
-  it('names the Function of a page by any path that decodes to its name', () => {
-    for (const manifest of [site(), { ...site(), spelledSegments: [] }]) {
-      for (const path of ['/owner-only', '/%6Fwner-only', '/%6fwner%2Donly']) {
-        const url = new URL(path, 'https://example.test');
+  it('names the Function of a page by every path its router finds the page by', () => {
+    const asWritten = { ...site(), routesAsWritten: true as const };
 
-        expect(functionFor(manifest, url, new Headers())).toBe('app-2');
-      }
+    for (const path of ['/%6Fwner-only', '/%6fwner%2Donly']) {
+      expect(named(site(), path)).toBe('app-2');
+      expect(named(asWritten, path)).toBeUndefined();
     }
+
+    expect([named(site(), '/owner-only'), named(asWritten, '/owner-only')]).toStrictEqual([
+      'app-2',
+      'app-2',
+    ]);
   });
 
   it('leaves disabled, disjoint and non-winning maps in their own format', () => {

@@ -1,5 +1,7 @@
 import { imageOptimizerNames } from '../images/optimizer-path.ts';
-import { readingsOfPath } from '../manifest/built-names.ts';
+import { builtNameOf } from '../manifest/built-names.ts';
+import { decodedPath } from '../manifest/pages-data-prefix.ts';
+import { withoutTrailingSlash } from '../manifest/trailing-slash.ts';
 import { type DocumentCandidate, documentPrerenders } from './documents.ts';
 import { resolvedByName } from './spelling.ts';
 
@@ -128,5 +130,8 @@ export function namesSpelledBy(path: string, names: ReadonlySet<string>): string
   if (!path.includes('%')) {
     return [];
   }
-  return readingsOfPath(path).filter((reading) => reading !== path && names.has(reading));
+  const readings = [path, decodedPath(path), builtNameOf(path)].flatMap((reading) =>
+    reading === undefined ? [] : [reading, withoutTrailingSlash(reading)],
+  );
+  return [...new Set(readings)].filter((reading) => reading !== path && names.has(reading));
 }

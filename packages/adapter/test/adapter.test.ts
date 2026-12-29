@@ -70,8 +70,31 @@ describe('modifyConfig', () => {
     },
   );
 
-  it('asks for content-addressed immutable assets', async () => {
+  it('asks for content-addressed immutable assets, unless the project turned them off', async () => {
     expect((await modify({})).supportsImmutableAssets).toBe(true);
+    expect((await modify({ supportsImmutableAssets: false })).supportsImmutableAssets).toBe(false);
+  });
+
+  /**
+   * 16.2 hands a profile's `Infinity` over as it is, and the deployment reads its profiles from
+   * JSON, which has no number for it. A later release has written it as `INFINITE_CACHE` already.
+   */
+  it("writes the `Infinity` of a cacheLife profile as Next.js's own number for it", async () => {
+    const { INFINITE_CACHE } = await import('next/dist/lib/constants.js');
+    const forever = { stale: 300, revalidate: Infinity, expire: Infinity };
+    const rest = {
+      default: { stale: 300, revalidate: 900, expire: INFINITE_CACHE },
+      blog: { stale: 60, revalidate: 900 },
+    };
+    const cacheLife = { ...rest, forever };
+    const config = await modify({ cacheLife });
+
+    expect(config.cacheLife).toStrictEqual({
+      ...rest,
+      forever: { stale: 300, revalidate: INFINITE_CACHE, expire: INFINITE_CACHE },
+    });
+    // The project's own object is not written to.
+    expect(cacheLife.forever).toStrictEqual({ stale: 300, revalidate: Infinity, expire: Infinity });
   });
 
   /**

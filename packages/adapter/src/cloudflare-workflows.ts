@@ -77,6 +77,21 @@ export async function buildCloudflareWorkflowFunctions(input: {
 }
 
 /** Hosts pass their sealed registrations explicitly; local builds use downloaded registrations. */
+export function cloudflareWorkflowDeclarations(
+  passed: readonly CloudflareWorkflowDeclaration[] | undefined,
+): CloudflareWorkflowDeclaration[] {
+  const raw = process.env[UPWIND_CLOUDFLARE_WORKFLOWS_ENV];
+  try {
+    return cloudflareWorkflowDeclarationsSchema.parse(
+      passed ?? (raw === undefined || raw === '' ? [] : (JSON.parse(raw) as unknown)),
+    );
+  } catch (error) {
+    throw new Error('@stayingupwind/adapter: invalid Cloudflare Workflow declarations', {
+      cause: error,
+    });
+  }
+}
+
 export async function cloudflareWorkflowParts(input: {
   readonly projectDir: string;
   readonly outDir: string;
@@ -92,17 +107,7 @@ export async function cloudflareWorkflowParts(input: {
   sourceMaps: SourceMapRef[];
   dependencies: Readonly<Record<string, FunctionDependencies>>;
 }> {
-  const raw = process.env[UPWIND_CLOUDFLARE_WORKFLOWS_ENV];
-  let declarations: CloudflareWorkflowDeclaration[];
-  try {
-    declarations = cloudflareWorkflowDeclarationsSchema.parse(
-      input.declarations ?? (raw === undefined || raw === '' ? [] : (JSON.parse(raw) as unknown)),
-    );
-  } catch (error) {
-    throw new Error('@stayingupwind/adapter: invalid Cloudflare Workflow declarations', {
-      cause: error,
-    });
-  }
+  const declarations = cloudflareWorkflowDeclarations(input.declarations);
   if (declarations.length === 0)
     return { bundle: {}, functions: {}, sourceMaps: [], dependencies: {} };
   const built = await buildCloudflareWorkflowFunctions({

@@ -129,6 +129,32 @@ describe('development native WebSocket transport', () => {
     expect([code, reason.toString()]).toStrictEqual([1000, 'complete']);
   });
 
+  it('hands the application no address the client claims for itself', async () => {
+    const handedOn: IncomingMessage['headers'][] = [];
+    const { address } = await listening((request, response) => {
+      handedOn.push(request.headers);
+      response.writeHead(403).end();
+      return Promise.resolve();
+    });
+    const client = new WebSocket(address, {
+      headers: {
+        'cf-connecting-ip': '203.0.113.7',
+        'x-forwarded-for': '203.0.113.7',
+        'x-own': '1',
+      },
+    });
+    client.on('error', () => {
+      /* Expected when this rejected client is terminated. */
+    });
+    await once(client, 'unexpected-response');
+    client.terminate();
+
+    expect(handedOn).toHaveLength(1);
+    expect(handedOn[0]).toMatchObject({ 'x-own': '1' });
+    expect(handedOn[0]).not.toHaveProperty('cf-connecting-ip');
+    expect(handedOn[0]).not.toHaveProperty('x-forwarded-for');
+  });
+
   it('sends an ordinary application rejection and exposes the raw context for external proxies', async () => {
     const { address } = await listening((_request, response) => {
       const raw = Reflect.get(response, Symbol.for(RAW_UPGRADE)) as {

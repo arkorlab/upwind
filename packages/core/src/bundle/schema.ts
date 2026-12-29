@@ -207,14 +207,18 @@ export const routeSchema = z.object({
   missing: z.array(uploadedRouteHasSchema).optional(),
   status: responseStatusSchema.optional(),
   priority: z.boolean().optional(),
+  /**
+   * The keys of `destination`'s query that `next build` added for a parameter of `source` a request
+   * may repeat or leave out (`/page?path=$1`, for `/blog/:path*` to `/page`), each with what stands
+   * between two of its values: nothing, for one that has a single value. Next.js hands a page the
+   * values of one that repeats as a list, and nothing of one the request left out. Absent on a rule
+   * that adds none, and in a bundle from before this was recorded, whose text is read as it is.
+   */
+  added: z.record(z.string(), z.string()).optional(),
 });
 export type Route = z.infer<typeof routeSchema>;
 
-/**
- * The routing phases from `onBuildComplete`, so that the runtime resolves as Next.js would: as they
- * were handed over, but that the pattern of each rule's condition is closed at both ends (`^…$`), as
- * Next.js's own server closes it. The matchers' conditions are not.
- */
+/** The routing phases from `onBuildComplete`, verbatim, so the runtime resolves exactly as Next would. */
 export const routingSchema = z.object({
   beforeMiddleware: z.array(routeSchema),
   middlewareMatchers: z.array(routeSchema),
@@ -466,6 +470,15 @@ const bundleSchema = z.object({
    * bundle an earlier adapter wrote, whose Functions route with the router before.
    */
   routerReferences: routerReferencesSchema.optional(),
+  /**
+   * This deployment's Functions find a page of its own by the one path a URL writes its name as
+   * (`pagePathOf`), and match a dynamic route and a middleware's matcher with case: what Next.js's
+   * own router does. The edge finds and matches them alike for it (`ProjectManifest.routesAsWritten`).
+   * Absent from a bundle an earlier adapter wrote, whose Functions find a page decoded as well and
+   * match without regard to case: the edge has to read a path as they do, or it would judge a request
+   * for one page and be answered with another.
+   */
+  routesAsWritten: z.literal(1).optional(),
   buildId: z.string().min(1),
   /** The Next.js project directory relative to the repository root (`apps/site`, say). */
   projectDir: z.string(),
@@ -505,10 +518,7 @@ const bundleSchema = z.object({
    * No version of its own, though a reader that knew nothing of it would drop it and publish the
    * deployment with no gate asked: what keeps such a reader from a build that declares one is the
    * order a host rolls out in, as for the manifest that carries it on (`ProjectManifest.gates`) —
-   * the host before the adapter its builds declare gates with. So too for each version of either:
-   * which route serves a path is the runtime's to say, whose reading of an escaped one may change
-   * with its version, and it is the edge that asks the gate of every route a version may read the
-   * path as (`readingsOfPath`). An edge from before a reading was known asks none for it.
+   * the host before the adapter its builds declare gates with.
    */
   gates: routeGatesSchema.optional(),
   /** Host registrations; their code is carried separately from the Next.js Functions. */

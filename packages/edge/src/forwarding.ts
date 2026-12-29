@@ -14,7 +14,7 @@ export interface ResumeRequestInput {
 /** Request parses the final URL; a second URL object ahead of it would parse it twice. */
 function forwardedUrl(request: Request, ctx: ForwardingContext): string {
   const url = new URL(request.url);
-  return `https://${ctx.previewHost}${url.pathname}${url.search}`;
+  return `${ctx.clientScheme ?? 'https'}://${ctx.previewHost}${url.pathname}${url.search}`;
 }
 
 /**

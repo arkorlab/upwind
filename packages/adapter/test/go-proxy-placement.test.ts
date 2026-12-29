@@ -25,6 +25,8 @@ const GO: MiddlewareOutput = {
   assets: { 'proxy.native.json': '/native/trace' },
   assetsHashes: {},
 };
+/** What the edge reads the matchers' paths by. */
+const READ_BY = { routesAsWritten: true } as const;
 const COMPILED = {
   filePath: '/generated/proxy.mjs',
   wasmPath: '/generated/proxy.wasm',
@@ -60,6 +62,7 @@ describe('go Proxy Function placement', () => {
       outDir,
       distDir,
       bypassToken: undefined,
+      readBy: READ_BY,
     });
 
     expect(guest).toBeUndefined();
@@ -78,7 +81,7 @@ describe('go Proxy Function placement', () => {
       GO,
       COMPILED,
       [conditional, PATH],
-      { outDir, distDir: outDir, bypassToken: BYPASS },
+      { outDir, distDir: outDir, bypassToken: BYPASS, readBy: READ_BY },
     );
 
     expect(candidates).toStrictEqual([{ source: PATH.source, sourceRegex: PATH.sourceRegex }]);
@@ -91,17 +94,17 @@ describe('go Proxy Function placement', () => {
     expect(guest?.output?.assets).toStrictEqual({});
   });
 
-  it('writes the locales the matchers are tried by into the entry that tries them', async () => {
-    const locales = { basePath: '', locales: ['en', 'fr'], defaults: ['en'], domains: undefined };
+  it('writes what the paths are read by into the entry that judges them', async () => {
+    const localeRouting = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
     const { middleware } = await middlewarePlacement(GO, COMPILED, [PATH], {
       outDir,
       distDir: outDir,
       bypassToken: BYPASS,
-      locales,
+      readBy: { ...READ_BY, localeRouting, pagesDataPrefix: undefined },
     });
 
     await expect(entry(middleware)).resolves.toContain(
-      String.raw`\"locales\":{\"basePath\":\"\",\"locales\":[\"en\",\"fr\"],\"defaults\":[\"en\"]}`,
+      String.raw`\"readBy\":{\"routesAsWritten\":true,\"localeRouting\":{\"basePath\":\"\",\"locales\":[\"en\",\"fr\"],\"defaultLocale\":\"en\"}}`,
     );
   });
 
@@ -111,6 +114,7 @@ describe('go Proxy Function placement', () => {
       outDir,
       distDir: outDir,
       bypassToken: BYPASS,
+      readBy: READ_BY,
     });
 
     expect(placed.guest?.wasm).toStrictEqual([COMPILED.wasmPath]);
@@ -125,7 +129,12 @@ describe('go Proxy Function placement', () => {
       };
 
       await expect(
-        middlewarePlacement(GO, COMPILED, [rule], { outDir, distDir: outDir, bypassToken: BYPASS }),
+        middlewarePlacement(GO, COMPILED, [rule], {
+          outDir,
+          distDir: outDir,
+          bypassToken: BYPASS,
+          readBy: READ_BY,
+        }),
       ).rejects.toThrow('unusable condition pattern');
       await expect(readdir(outDir)).resolves.toStrictEqual([]);
     },
@@ -133,7 +142,7 @@ describe('go Proxy Function placement', () => {
 
   it('preserves the original JS middleware and creates no Go files for builds without Go Proxy', async () => {
     const output = { ...GO, runtime: 'nodejs' } as const;
-    const options = { outDir, distDir: outDir, bypassToken: undefined };
+    const options = { outDir, distDir: outDir, bypassToken: undefined, readBy: READ_BY };
     for (const ordinary of [output, undefined]) {
       const placed = await middlewarePlacement(ordinary, undefined, [], options);
 

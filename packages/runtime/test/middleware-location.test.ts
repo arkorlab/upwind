@@ -105,13 +105,14 @@ describe('a middleware or proxy response with a non-redirect Location', () => {
     await response.body?.cancel();
   });
 
-  it('continues to the page when a next response has an empty Location', async () => {
+  /** Next.js's router copies a middleware's header only where it holds something. */
+  it('continues to the page, and answers without it, when a next response has an empty Location', async () => {
     const original = new Response(null, { headers: { 'x-middleware-next': '1', location: '' } });
 
     const response = await handle(original);
 
     await expect(response.text()).resolves.toBe('<!DOCTYPE html>');
-    expect(response.headers.get('location')).toBe('');
+    expect(response.headers.has('location')).toBe(false);
     expect(invokeNodeHandler).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ url: PATH }),
     );

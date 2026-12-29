@@ -252,7 +252,7 @@ function configuredHeadersForPart(input: PartInput, answered: Answer): Configure
       }
     }
   } else {
-    // One that publishes its folded rules apart: only their intentional Link returns.
+    // Such a manifest has its folded rules apart: only their intentional Link returns.
     const link = foldedHeadersFor(input.manifest, answered.entry.pathname)?.['link'];
     if (link !== undefined) {
       configured.headers['link'] = link;

@@ -22,10 +22,7 @@ import { projectAuthSecret } from './secret.ts';
  * and act on. `dev/agent-rules.ts` takes the same view of the same kind of work.
  */
 
-/**
- * The environment the rest of this run should carry, which is nothing at all for a project that has
- * no auth config or could not be given a secret.
- */
+/** The environment the rest of this run should carry: nothing for a project with no auth config. */
 export async function prepareAuth(projectDir: string): Promise<Record<string, string>> {
   try {
     const layout = authLayout(projectDir);
@@ -33,8 +30,7 @@ export async function prepareAuth(projectDir: string): Promise<Record<string, st
     if (layout === undefined) {
       return {};
     }
-    const secret = await projectAuthSecret(projectDir);
-    return secret === undefined ? {} : { [UPWIND_AUTH_SECRET_ENV]: secret };
+    return { [UPWIND_AUTH_SECRET_ENV]: await projectAuthSecret(projectDir) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`upwind: could not set this project's authentication up (${reason})`);

@@ -4,6 +4,7 @@ import { NEXT_ACTION_HEADER } from '@stayingupwind/core/request';
 
 import { nowMs } from './cache/clock.ts';
 import { currentGeneration } from './cache/current.ts';
+import { markPage } from './document-mark.ts';
 import { postponedOf } from './documents.ts';
 import { isDraftRequest } from './draft.ts';
 import { type Entry, entryFor, goHandlerOf } from './entries.ts';
@@ -169,17 +170,26 @@ export async function serveWithBody(
   if (rendered === undefined) {
     return undefined;
   }
-  const { entry } = rendered;
-  const onFailure = failureAnswer(store, entry, rendered.resolved.route);
+  const answer = await answerToBody(input, store, rendered);
+  return markPage(store, rendered.resolved.route, answer, input.request);
+}
+
+/** The answer of a route's own handler: an action's, a form's page, a route handler's. */
+async function answerToBody(
+  input: RoutedInput,
+  store: Store,
+  { entry, resolved }: { readonly entry: Entry; readonly resolved: Resolved },
+): Promise<Response> {
+  const onFailure = failureAnswer(store, entry, resolved.route);
   const postponed =
-    entry.kind === 'node' ? await actionPostponedFor(input, store, rendered.resolved) : undefined;
+    entry.kind === 'node' ? await actionPostponedFor(input, store, resolved) : undefined;
   if (postponed === undefined || entry.kind === 'edge') {
-    return invokeEntry(input, entry, rendered.resolved.url, { onFailure });
+    return invokeEntry(input, entry, resolved.url, { onFailure });
   }
   return invokeNodeHandler({
     handler: entry.handler,
     request: input.request,
-    url: rendered.resolved.url,
+    url: resolved.url,
     requestMeta: { ...baseRequestMeta(input), postponed },
     waitUntil: input.waitUntil,
     run: input.run,

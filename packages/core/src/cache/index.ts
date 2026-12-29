@@ -45,6 +45,7 @@ export {
   kvTagKey,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_CALL,
+  MAX_TAGS_PER_FETCH,
   MAX_TAGS_PER_ENTRY,
   normalizeRoutePathname,
   parseCacheTagsHeader,
@@ -141,6 +142,7 @@ export {
   durationFromRevalidate,
   finiteSeconds,
   NEVER_DEADLINE,
+  NEXT_INFINITE_SECONDS,
   NEXT_ONE_YEAR_SECONDS,
   policyFromBuild,
   policyFromCacheControl,
@@ -153,6 +155,7 @@ export {
   UNBOUNDED_DURATION,
   UNKNOWN_DEADLINE,
   UNKNOWN_DURATION,
+  writtenSeconds,
 } from './timing.ts';
 
 export {

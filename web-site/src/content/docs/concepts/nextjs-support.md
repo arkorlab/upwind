@@ -14,6 +14,7 @@ To find out about your own app, run `npx upwind@latest try` in it. It [builds an
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | App Router: Server Components, streaming, Server Actions                                                 | By the app Function                                                                                                                                                                                                |
 | Partial Prerendering, Cache Components                                                                   | The shell from storage, the rest from the Function                                                                                                                                                                 |
+| Partial Prefetching (`partialPrefetching`), from Next.js 16.3                                            | A shell left open for a route's parameters is completed for the ones asked for, behind the response, and kept                                                                                                      |
 | `"use cache"`, ISR, `revalidateTag` / `updateTag`, cached `fetch`                                        | Kept by a host's cache module, named at build time; `upwind build` names Upwind's own. See [Caching](/docs/concepts/caching)                                                                                       |
 | A `cacheHandler` / `cacheHandlers` of your own                                                           | Bundled into the Function. A static export has no Function to bundle it into                                                                                                                                       |
 | Pages Router: `getStaticProps`, `getServerSideProps`, API routes                                         | Including the `_next/data` outputs the client router asks for                                                                                                                                                      |
@@ -23,7 +24,7 @@ To find out about your own app, run `npx upwind@latest try` in it. It [builds an
 | `next/og`                                                                                                | Drawn by the build, or by the Function when the route is dynamic                                                                                                                                                   |
 | WebAssembly                                                                                              | Compiled once, at upload. So is [what packages carry in their code](/docs/develop/runtimes#packages-with-their-own-webassembly), such as shiki                                                                     |
 | `instrumentation.ts`, Draft Mode                                                                         |                                                                                                                                                                                                                    |
-| `basePath`, `trailingSlash`, `i18n`                                                                      |                                                                                                                                                                                                                    |
+| `basePath`, `trailingSlash`, `i18n`                                                                      | `i18n` with the App Router: see [what gets a locale](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)                                                                                                  |
 | Static export (`output: 'export'`)                                                                       | The same bundle, with the server parts empty. See [Static export](/docs/develop/static-export)                                                                                                                     |
 | Cron jobs                                                                                                | Declared in `upwind.config.ts` or `vercel.json`, checked at build time. See [Scheduled work](/docs/storage/scheduled-work)                                                                                         |
 | The Workflow SDK (`"use workflow"`, `workflow` 5.x)                                                      | A Function of its own; the World is the host's. Below 5.12 with Upwind 0.9.0. :badge[Next release]{tone="next"} `upwind deploy` [brings one](/docs/storage/workflow-sdk). See [Workflows](/docs/storage/workflows) |
@@ -48,7 +49,8 @@ You do not import anything from Upwind for any of these. Your code stays Next.js
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Revalidating a route on the edge runtime                       | Its outputs are served as built, or rendered in full on each request. They are never regenerated                                                                                     |
 | `experimental.optimizeCss`                                     | It inlines critical CSS from stylesheets on disk, and a Function has no disk. The first render that needs it fails with `experimental.optimizeCss is not supported on this platform` |
-| `partialFallback`                                              | Recorded in the bundle, not acted on. With `cacheComponents` and `partialPrefetching` on, Upwind completes a partial fallback shell for the requested parameters in the background   |
+| `partialFallback` on a catch-all route (`[...slug]`)           | A path the build did not prerender is always answered with the build's shell, and the Function renders the rest. `next start` completes that shell after the first request           |
+| `maxDuration`, `preferredRegion`                               | Neither is applied: a request has no time limit, and a Function runs near each visitor. See [Time limits and regions](/docs/develop/runtimes#time-limits-and-regions)                |
 | `experimental.runtimeServerDeploymentId`                       | Its manifests evaluate, but the Function would need `NEXT_DEPLOYMENT_ID` in `process.env` at request time                                                                            |
 | A cache handler that reads files through `node:fs` at run time | What the handler imports is bundled. A file it reads is not carried                                                                                                                  |
 | A cache handler that is an ES module with top-level `await`    | The Function's bundle is CommonJS, and the bundler refuses it                                                                                                                        |
@@ -131,6 +133,8 @@ If you customize webpack's server `output.chunkFilename`, it must produce a rela
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
+A package your webpack config leaves out (`externals`) does not have to be installed if the code that asks for it can do without it, as `ws` can without `bufferutil`: its `require` throws in the Function, as it does under Node.js. In 0.10.0 and earlier, such a build fails with `bufferutil is imported but not known to be provided by the deployment runtime`.
+
 Not supported with webpack: Native Functions (`Webpack server builds with native Node Functions are not supported`), and Go Route Handlers and the Go Proxy, which need Turbopack. A build whose server runtime is neither Turbopack's nor webpack's fails with `no supported Turbopack or Webpack server runtime found`.
 
 ## Security releases
@@ -141,7 +145,7 @@ How a version is judged:
 
 - A release below the floor gets the warning.
 - A canary of the canary floor's own release (`16.6.0-canary.N`) is held to the canary floor. A canary numbered past the floor was not necessarily built after the fixes.
-- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` is below 16.4.5, and `16.5.0-canary.N` below 16.5.2.
+- Any other prerelease is judged as the release it is numbered as: `16.4.0-canary.N` as 16.4.0 and `16.5.0-canary.N` as 16.5.0, both below 16.5.2.
 - A version Upwind cannot read gets no warning.
 
 Where the warning appears:
@@ -151,6 +155,8 @@ Where the warning appears:
   ```txt
   @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
+
+  A Node build gets it too, with `.arkor/node` for the Function. :badge[Next release]{tone="next"}
 
   A static export carries no Next.js server code, but it gets a warning of its own, since one of 16.5.2's fixes is in the client code an export carries: a prefetch of a path that begins `//` left the site's origin ([GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)).
 
@@ -208,7 +214,7 @@ What each minor release changes for Upwind.
 - **Immutable assets in a static export.** Before 16.4, Next.js turns `supportsImmutableAssets` off for a static export after the adapter has asked for it. The adapter then recognizes the build's immutable assets from the build's own routing rule instead.
 - **Agent files.** From 16.4, Next.js no longer writes `CLAUDE.md`. `upwind dev` calls 16.4's own `syncAgentRulesForDev`, as `next dev` does: it writes the rules block only when an agent is running, and takes it out when `agentRules` is `false`.
 - **16.4.2** keeps the Pages Router API template's route module private. The `external-pages-api-dist` patch handles that for a build whose `distDir` is outside the project directory.
-- **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3. Any other version is refused with `Unproved Next.js client manifest version or package identity; refusing native publication`.
+- **Native Functions**, which run a Function that needs a native Node.js addon as a Node.js container, accept only the published bytes of Next.js 16.4.3 to 16.4.6 and 16.5.0 to 16.5.3. Any other version is refused. :badge[Next release]{tone="next"} The message names the addon, these releases and the project's own: `A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`. In 0.11.0 and earlier, it names none of them, as in `Unproved Next.js client manifest version or package identity; refusing native publication`.
 
 ### 16.5
 

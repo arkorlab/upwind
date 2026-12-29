@@ -17,6 +17,7 @@ import {
 } from './hosted-gate.ts';
 import { serveHostedFile } from './hosted-static-file.ts';
 import { imagePatternRequests } from './image-pattern-requests.ts';
+import { atSite, siteHostnameOf } from './image-source-site.ts';
 import { gatedSourceRefusal } from './image-source.ts';
 import { handleImage, type ImageAnswerInput, refuseImage } from './image.ts';
 import {
@@ -138,35 +139,33 @@ export async function routeHostedImage(input: HostedImageInput): Promise<Respons
 /**
  * The optimizer's answer for the parameters `target` carries — the request's own, or those of the
  * optimizer's path a middleware rewrote it to — under the rules the request as it came selected.
- * A source that is a gated route's is refused before anything is read or kept
- * (`gatedSourceRefusal`): its answer is its gate's every time.
+ * A source named by a URL of the site is the site's own path from here on (`atSite`). One that is a
+ * gated route's is refused before anything is read or kept (`gatedSourceRefusal`): its answer is its
+ * gate's every time.
  */
 function optimized(
   input: HostedImageInput,
   target: URL,
   answer: ImageAnswerInput,
 ): Promise<Response> {
-  const { manifest, config } = input;
+  const { manifest, config, url } = input;
   const parsed = parseImageRequest(
     target.searchParams,
     answer.request.headers.get('accept'),
     config,
+    (named) => siteHostnameOf(answer.edge.host, named, url) !== undefined,
   );
   if (parsed.kind === 'invalid') {
     const error = { status: HTTP_BAD_REQUEST, message: parsed.errorMessage, requests: 0 };
     return Promise.resolve(refuseImage(answer, error, 'image-invalid'));
   }
-  const dpl = namedDeployment(input.url);
-  const gated = gatedSourceRefusal(answer.edge, manifest, parsed.params, dpl);
+  const dpl = namedDeployment(url);
+  const source = atSite(answer.edge, parsed.params, url);
+  const gated = gatedSourceRefusal(source.sourceEdge, manifest, source.params, dpl);
   if (gated !== undefined) {
     return Promise.resolve(refuseImage(answer, gated, 'image-source-gated'));
   }
-  return handleImage({
-    ...answer,
-    manifest,
-    params: parsed.params,
-    dpl,
-  });
+  return handleImage({ ...answer, ...source, manifest, dpl });
 }
 
 /**

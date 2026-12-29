@@ -17,9 +17,11 @@ export {
 } from './blocking-metadata.ts';
 export {
   acceptsCspNonce,
+  addCspNonce,
   allowRecoveryScript,
   applyCspNonce,
   hasCspNoncePlaceholder,
+  renderedNonceOf,
   permitsAnyInlineScript,
   permitsSameOriginFetch,
   type PolicyDestination,
@@ -40,9 +42,34 @@ export {
   removeSharedCacheOverrides,
   unsharedUnlessPublic,
 } from './cache-control.ts';
-export { anyConditionHolds, conditionsHold, encodedCookieMatch } from './conditions.ts';
+export { type PatternFlags, routeFlagsOf } from './compiled-patterns.ts';
+export {
+  anyConditionHolds,
+  conditionsHold,
+  encodedCookieMatch,
+  ruleValuePattern,
+  wholeValuePattern,
+  withCookiesRead,
+} from './conditions.ts';
+export { type DocumentLoad, documentLoadOf } from './document-load.ts';
 export { listsTag } from './entity-tags.ts';
 export { httpDateMs } from './http-date.ts';
+export { localeRedirectOf } from './locale-redirect.ts';
+export {
+  defaultLocaleOn,
+  hasPathPrefix,
+  type LocaleRouting,
+  localeOfPath,
+  type RulePathnames,
+  routedPathnameUnder,
+  rulePathname,
+  rulePathnamesOf,
+  rulePathnamesUnder,
+  urlAt,
+  withoutPathPrefix,
+  withPathPrefix,
+} from './locale-routing.ts';
+export { asksForNoLocale } from './matcher-locale.ts';
 export {
   type ByteRange,
   clientHolds,
@@ -75,7 +102,6 @@ export {
   getCookieValue,
   parseCookieHeader,
   rewriteSetCookieForPreview,
-  serializeCookieHeader,
   stripCookies,
 } from './cookies.ts';
 export {

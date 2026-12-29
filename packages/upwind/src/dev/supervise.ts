@@ -4,6 +4,7 @@ import os from 'node:os';
 
 import { note } from '@stayingupwind/telemetry';
 
+import { passOn } from '../pass-on.ts';
 import { RESTART_EXIT_CODE } from './restart.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './worker-env.ts';
 
@@ -79,7 +80,7 @@ async function runChild(
     // A restart after this is not a restart; it is a server the developer asked to stop coming back
     // to life.
     asked = true;
-    child.kill(signal);
+    passOn(child, signal);
     const overdue = setTimeout(() => {
       child.kill('SIGKILL');
     }, EXIT_GRACE_MS);

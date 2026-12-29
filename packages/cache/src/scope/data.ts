@@ -42,7 +42,7 @@ import {
 import type { EventInput } from './history.ts';
 import type { BlobStore } from './io.ts';
 import { type IsrWrite, isrWriteOf, sameOutputs } from './metering.ts';
-import { entryFits, heldBefore } from './quotas.ts';
+import { entryFits, heldBefore, overQuota } from './quotas.ts';
 import type { RepairJob, RepairPending, RepairStart, RepairStep } from './repair-jobs.ts';
 import {
   type EntryRow,
@@ -403,11 +403,11 @@ function dataQuota(
       names: () => [reference.sha256],
     })
   ) {
-    return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
+    return overQuota('bytes', input.limits.bodyBytesPerScope);
   }
   return entry !== undefined || entryFits(input, scope, heldBefore(sql, entryId))
     ? undefined
-    : refuse('quota_exceeded', 'the scope holds as many entries as it may');
+    : overQuota('entries', input.limits.entriesPerScope);
 }
 
 /** Continue the accepted data publication after the shared snapshots have been healed. */

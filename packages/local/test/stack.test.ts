@@ -138,6 +138,9 @@ export default {
         codings: request.headers.get('accept-encoding'),
       });
     }
+    if (url.pathname === '/visitor') {
+      return Response.json(['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip'].map((name) => request.headers.get(name)));
+    }
     if (url.pathname === '/self') {
       // A page of the site's own, fetched as an application fetches one: by the URL it was asked at.
       const answer = await fetch(new URL('/echo?from=self', request.url));
@@ -486,6 +489,26 @@ describe('a local stack', () => {
     await expect(zstd.json()).resolves.toMatchObject({ codings: 'gzip, br' });
   });
 
+  /** As Cloudflare's front line hands a Worker its visitor's address, and no visitor chooses it. */
+  it.each([
+    { visitor: 'claims none', headers: {} },
+    {
+      visitor: 'claims another',
+      headers: {
+        'cf-connecting-ip': '203.0.113.7',
+        'x-forwarded-for': '203.0.113.7',
+        'x-real-ip': '203.0.113.7',
+      },
+    },
+  ])(
+    'hands a Function this machine as the visitor’s address where the visitor $visitor',
+    async ({ headers }) => {
+      const response = await fetch(new URL('/visitor', started().url), { headers });
+
+      await expect(response.json()).resolves.toStrictEqual(['127.0.0.1', '127.0.0.1', null]);
+    },
+  );
+
   it.each([
     { scheme: 'http', coding: 'identity' },
     { scheme: 'https', coding: 'zstd' },
@@ -757,6 +780,24 @@ describe('a local stack', () => {
     expect(Number(stack.url.port)).toBeGreaterThan(0);
   });
 
+  it('opens a TCP connection a Function asks for, as a database driver does', async () => {
+    const server = createServer((socket) => {
+      socket.once('data', (data) => socket.end(`${data.toString()}, and answered`));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(
+        new URL(`/connect?server=127.0.0.1:${String(port)}`, started().url),
+      );
+
+      await expect(response.text()).resolves.toBe('asked, and answered');
+    } finally {
+      server.close();
+    }
+  });
+
   it('answers nothing on its backstage that does not name the token of its own run', async () => {
     const { backstage } = started();
     const token = backstage.pathname.slice(1, -1);
@@ -807,24 +848,6 @@ describe('a local stack', () => {
     },
     START_MS,
   );
-
-  it('opens a TCP connection a Function asks for, as a database driver does', async () => {
-    const server = createServer((socket) => {
-      socket.once('data', (data) => socket.end(`${data.toString()}, and answered`));
-    });
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    try {
-      const { port } = server.address() as AddressInfo;
-      const response = await fetch(
-        new URL(`/connect?server=127.0.0.1:${String(port)}`, started().url),
-      );
-
-      await expect(response.text()).resolves.toBe('asked, and answered');
-    } finally {
-      server.close();
-    }
-  });
 
   it('traces a request only under an id a check registered, which no Function sees', async () => {
     const stack = started();

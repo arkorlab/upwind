@@ -2,10 +2,10 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
 /**
- * The newest compatibility date the workerd bundled with the installed Miniflare accepts; nothing
- * the cache relies on changed since.
+ * The date `upwind deploy` runs the cache's Workers at (`upwind/src/deploy/uploads.ts`), so that what
+ * passes here is what a deployment has.
  */
-const TEST_COMPATIBILITY_DATE = '2026-09-11';
+const TEST_COMPATIBILITY_DATE = '2026-09-15';
 
 /** The key the suites' scopes' tokens are signed with: as long as a key must be. */
 const CACHE_TOKEN_KEY = 'standalone-cache-token-key-long-enough';

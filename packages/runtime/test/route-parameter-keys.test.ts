@@ -249,8 +249,8 @@ describe('a query key a client sends that Next.js reads a route parameter from',
   });
 });
 
-/** The URL the page a middleware rewrites every request to `to` is handed. */
-async function rewrittenTo(to: string): Promise<string | undefined> {
+/** What the page a middleware rewrites every request to `to` is handed: its URL, and what comes with it. */
+async function rewrittenTo(to: string) {
   const store = deployment(false);
   vi.mocked(getStore).mockReturnValue({
     ...store,
@@ -278,7 +278,8 @@ async function rewrittenTo(to: string): Promise<string | undefined> {
     },
   });
   await response.body?.cancel();
-  return vi.mocked(invokeNodeHandler).mock.calls[0]?.[0].url;
+  const [call] = vi.mocked(invokeNodeHandler).mock.calls.map(([first]) => first);
+  return { url: call?.url, params: call?.requestMeta['params'], query: call?.requestMeta['query'] };
 }
 
 /**
@@ -298,14 +299,14 @@ describe('a query key a middleware’s rewrite carries that Next.js reads a rout
   it('is not one of the route’s, whichever router the page is of', async () => {
     const pages = await rewrittenTo(`${HOST}/admin/123?from=x&nxtPid=456&nxtIid=456&q=1`);
 
-    expect(pages).toBe('/asked?from=x&q=1&nxtPid=123');
-    expect(parameterOf(pages, 'id')).toBe('123');
+    expect(pages.url).toBe('/asked?from=x&q=1&nxtPid=123');
+    expect(parameterOf(pages.url, 'id')).toBe('123');
 
     vi.mocked(invokeNodeHandler).mockClear();
     const app = await rewrittenTo(`${HOST}/posts/hello?from=x&nxtPslug=other`);
 
-    expect(app).toBe('/asked?from=x&nxtPslug=hello');
-    expect(parameterOf(app, 'slug')).toBe('hello');
+    // An App Router page is handed the client's own URL, and what the rewrite came to beside it.
+    expect(app).toStrictEqual({ url: '/asked', params: { slug: 'hello' }, query: { from: 'x' } });
   });
 });
 

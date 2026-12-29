@@ -29,7 +29,7 @@ export async function isEnabled(flag: string) {
 1. `package.json` から `upwind dev` と `upwind build` が実行され、`@stayingupwind/sdk` が `upwind` と同じバージョンでインストールされていることを確認してください。未インストールならプロジェクトのパッケージマネージャーでインストールしてください。アプリが `@stayingupwind/auth` によるサインインに対応し、`auth.ts` が `app` と同じ階層にあり `auth` をエクスポートしていることを確認してください。なければ作業を止め、先にサインイン機能を追加するよう知らせてください。
 2. `lib/admin.ts` がなければ作成し、`adminSession(requestHeaders: Headers)` をエクスポートしてください。`await auth.api.getSession({ headers: requestHeaders })` の結果を返すのは、セッションが `null` ではなく、`session.user.emailVerified` が true で、かつ `session.user.email` を小文字にした値が環境変数 `ADMIN_EMAILS` にカンマ区切りで指定されたアドレスのいずれかに一致する場合だけです（前後の空白を除去し、小文字に変換して空の項目を無視）。それ以外は `null` を返してください。
 3. `lib/notice.ts` に `readNotice()` と `saveNotice(text, hours)` を作成してください。`@stayingupwind/sdk/kv` のデフォルトエクスポートを `store` としてインポートします。`readNotice()` は `store.getWithMetadata<{ savedAt: string }>('site:notice', 'text')` を返します。`saveNotice()` は `store.put('site:notice', text, { expirationTtl: hours * 3600, metadata: { savedAt: new Date().toISOString() } })` を呼び出します。`hours` が 1 未満なら拒否してください。
-4. `app/notice/page.tsx` に Server Component を作成してください。`connection()`（`next/server` からインポート）を await してお知らせを読み取り、本文と `savedAt`（なければ「お知らせはありません」）を全員に表示します。`await adminSession(await headers())`（`headers` は `next/headers` からインポート）が `null` でない場合だけ、フォームともう 1 つのボタンを表示します。フォームの Server Action（`'use server'`）はフォームデータから `text` と `hours` を読み取り、`saveNotice()`、`revalidatePath('/notice')` の順に呼び出します。もう一方のボタンのアクションは `store.delete('site:notice')` と `revalidatePath('/notice')` を呼び出します。各アクションの冒頭で、書き込みに先立って必ず `adminSession(await headers())` を await し、戻り値が `null` なら `new Error('Not allowed')` を投げてください。ページの表示内容にかかわらず Server Action は直接呼び出せるためです。
+4. `app/notice/page.tsx` にページを作成し、`<Suspense>` の内側で Server Component をレンダリングしてください。この Server Component は `connection()`（`next/server` からインポート）を await してお知らせを読み取り、本文と `savedAt`（なければ「お知らせはありません」）を全員に表示します。`await adminSession(await headers())`（`headers` は `next/headers` からインポート）が `null` でない場合だけ、フォームともう 1 つのボタンを表示します。フォームの Server Action（`'use server'`）はフォームデータから `text` と `hours` を読み取り、`saveNotice()`、`revalidatePath('/notice')` の順に呼び出します。もう一方のボタンのアクションは `store.delete('site:notice')` と `revalidatePath('/notice')` を呼び出します。各アクションの冒頭で、書き込みに先立って必ず `adminSession(await headers())` を await し、戻り値が `null` なら `new Error('Not allowed')` を投げてください。ページの表示内容にかかわらず Server Action は直接呼び出せるためです。
 5. 開発スクリプトをバックグラウンドで起動し、`http://localhost:3000/__upwind/health` が 200 を返すまで待ち、`http://localhost:3000/__upwind/auth/get-session` に 1 回アクセスしてください（新規プロジェクトではこのリクエストでサインイン用テーブルが作成されます）。次にサインインせずに `http://localhost:3000/notice` にアクセスし、200 が返り HTML に `<form` が含まれないことを確認してください。サーバーを停止してください。
 
 ほかのページ、レイアウト、設定ファイルは変更せず、どちらのアクションでもチェックなしで書き込めないようにしてください。作成したファイルと開発サーバーの出力で `upwind:` から始まる行をすべて報告し、フォームを表示するには `.env.local` の `ADMIN_EMAILS` に自分のアドレスを入れてサインインするよう案内してください。
@@ -188,6 +188,8 @@ KV と[データベース](/docs/storage/database)はどちらも標準で使え
 ```tsx title="app/layout.tsx"
 import store from '@stayingupwind/sdk/kv';
 import { cacheTag } from 'next/cache';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 
 async function notice() {
   'use cache';
@@ -195,12 +197,19 @@ async function notice() {
   return store.get('site:notice');
 }
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+async function Notice() {
+  await connection(); // デプロイのためのビルドには KV がなく、キャッシュを作れない。
   const text = await notice();
+  return text === null ? null : <p role="status">{text}</p>;
+}
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        {text !== null && <p role="status">{text}</p>}
+        <Suspense>
+          <Notice />
+        </Suspense>
         {children}
       </body>
     </html>

@@ -69,7 +69,7 @@ export function assetPrefixRewrite(
  * the prefix handed to the Function, which carries none of them.
  */
 export function staticFileAssetPrefixOf(
-  bundle: Pick<DeploymentBundle, 'config' | 'routing'>,
+  bundle: DeploymentBundle,
 ): StaticFileAssetPrefix | undefined {
   const { basePath, assetPrefix } = bundle.config;
   return assetPrefix === undefined || assetPrefixRewrite(bundle) === undefined

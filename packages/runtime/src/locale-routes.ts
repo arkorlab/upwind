@@ -1,35 +1,30 @@
-import {
-  detectDomainLocale,
-  detectLocale,
-  normalizeLocalePath,
-  type ResolveRoutesResult,
-  type Route as RoutingRoute,
-} from '@next/routing';
-import { type Route, routedPathsUnder } from '@stayingupwind/core/bundle';
+import type { ResolveRoutesResult, Route as RoutingRoute } from '@next/routing';
+import type { Route } from '@stayingupwind/core/bundle';
 import { isImageOptimizerName } from '@stayingupwind/core/images';
 import { keepsSpelledLocales } from '@stayingupwind/core/next';
+import { hasPathPrefix, localeOfPath, urlAt } from '@stayingupwind/core/request';
 
-import { defaultLocaleAt, localizedDataUrl, type RoutingI18n } from './data-locale.ts';
+import { routedAt, type RoutingI18n, routingI18n } from './locale-paths.ts';
 import {
   type AppReading,
   documentsOf,
   kindsOf,
-  LOCALE_GROUP,
   type LocaleReading,
   localizedRoutes,
 } from './locale-tables.ts';
-import type { RoutedAt } from './middleware-invoke.ts';
 import {
   escapedNameOf,
   isPublicFile,
   namesClass,
   namesOf,
   namesWithSpellings,
+  withoutTrailingSlash,
 } from './name-spellings.ts';
 import { capturesOf } from './route-captures.ts';
 import { EXTERNAL, redirects } from './routing-routes.ts';
-import { landedRoute, pathnamesFor, routingI18n, type RoutingTables } from './routing.ts';
-import type { Store } from './store.ts';
+import { type RoutingTables, rulesOf } from './routing-tables.ts';
+import { landedOnPage, pathnamesFor } from './routing.ts';
+import { LOCALE_GROUP, type Store } from './store.ts';
 
 /**
  * The locale in front of a request's path in an application with `i18n`, followed through routing.
@@ -49,89 +44,43 @@ import type { Store } from './store.ts';
  *
  * The router reads the names and the dynamic routes it is handed as it comes to them, and fills in a
  * rewrite's destination as it applies the rewrite. So it is handed the path with the locale in front
- * of it already, and names and dynamic routes that are read, each time, for the path the rewrites have
- * led to by then and for how that path came by its locale (`followed`).
+ * of it already (`routedAt`), and names and dynamic routes that are read, each time, for the path the
+ * rewrites have led to by then and for how that path came by its locale (`followed`).
  */
 
 /** What a request is to be routed by. */
-export interface RoutedAsk {
+export interface RoutedBy {
   readonly url: URL;
-  readonly headers: Headers;
-  readonly routes: RoutingTables;
-  /** The URL the client asked for, where a middleware the edge ran rewrote the request to `url`. */
-  readonly rewrittenFrom: URL | undefined;
+  /** The URL the client asked by, where a middleware the edge ran rewrote the request to `url`. */
+  readonly askedBy: URL | undefined;
+  /** The build's tables, for the URL the router is handed. */
+  readonly tables: (at: URL) => RoutingTables;
 }
 
-/** What `@next/routing` is handed for a request, and what is made of what it comes to. */
-export interface Handed extends RoutedAt {
+/** What `@next/routing` is handed for a request's path, and what is made of what it comes to. */
+export interface Handed {
+  readonly url: URL;
+  readonly i18n: RoutingI18n | undefined;
   readonly pathnames: string[];
   readonly routes: RoutingTables;
+  /** Told where a middleware rewrote the request to: the URL the router is to go on at. */
+  readonly rewrittenTo: (to: URL) => URL;
   /** What routing came to, a route by the name the build gave it. */
   readonly settled: (routed: ResolveRoutesResult) => ResolveRoutesResult;
 }
 
 type Target = NonNullable<ResolveRoutesResult['invocationTarget']>;
 
-/**
- * @next/routing looks up a pathname by scanning the array. An exact name from the store's index
- * is the only candidate it can visit where nothing can change the path before that lookup and
- * no dynamic route can name another output. A hit stops routing before afterFiles or fallback.
- */
-function candidates(
-  store: Store,
-  { url, routes, i18n }: Pick<Handed, 'url' | 'routes' | 'i18n'>,
-): string[] {
-  const { pathname } = url;
-  if (
-    i18n === undefined &&
-    routes.middlewareMatchers?.length === 0 &&
-    routes.beforeFiles.length === 0 &&
-    routes.dynamicRoutes.length === 0 &&
-    !pathname.startsWith(`${store.manifest.config.basePath}/_next/data/`) &&
-    routes.beforeMiddleware.every((rule) => rule.destination === undefined || redirects(rule)) &&
-    namesOf(store).has(pathname)
-  ) {
-    return [pathname];
-  }
-  return pathnamesFor(store, url);
-}
-
-function landingOn(
-  routed: ResolveRoutesResult,
-  route: string,
-  target: Target,
-): ResolveRoutesResult {
-  return { ...routed, resolvedPathname: route, invocationTarget: target };
-}
-
-/** Handed over as it is, but for a rewrite the router took to a dynamic route (`landedRoute`). */
-function handedAsItIs(store: Store, handed: Pick<Handed, 'routes'> & RoutedAt): Handed {
-  return {
-    ...handed,
-    pathnames: candidates(store, handed),
-    settled: (routed) => {
-      if (routed.resolvedPathname === undefined || routed.invocationTarget === undefined) {
-        return routed;
-      }
-      const landed = landedRoute(store, routed.resolvedPathname, routed.invocationTarget);
-      return landingOn(routed, landed.route, landed.target);
-    },
-  };
-}
-
-/** An application with `i18n`, on the host a request came to. */
+/** An application with `i18n`, and the client's request of it. */
 interface Localized {
   readonly store: Store;
   readonly i18n: RoutingI18n;
-  /** The locale in front of a path that names none: the domain's own, or the application's. */
-  readonly defaultLocale: string;
+  /** The locale the client's request is routed in: the one it names, or its host's default. */
+  readonly locale: string | undefined;
+  /** The path the client asked for. */
+  readonly asked: string;
   /** Whether the client named a locale itself. */
   readonly asksLocale: boolean;
-  /**
-   * The locale a page is answered in whose own path names none: the one the client asked in, or else
-   * the default one (`handleRequestImpl`, `server/base-server.ts`).
-   */
-  readonly answersIn: string;
   /**
    * Whether the build's version of Next.js keeps a locale the client named in front of the path of
    * an App Router route (`keepsSpelledLocales`).
@@ -164,19 +113,14 @@ interface ReadPath {
 
 function readPath({ store, i18n }: Pick<Localized, 'store' | 'i18n'>, pathname: string): ReadPath {
   const { basePath } = store.manifest.config;
-  const under = pathname === basePath || pathname.startsWith(`${basePath}/`);
-  const base = under ? basePath : '';
-  const read = normalizeLocalePath(pathname.slice(base.length) || '/', i18n.locales);
-  return { base, locale: read.detectedLocale, rest: read.pathname };
+  const base = hasPathPrefix(pathname, basePath) ? basePath : '';
+  const read = localeOfPath(pathname.slice(base.length) || '/', i18n.locales);
+  return { base, locale: read.locale, rest: read.pathname };
 }
 
 /** `pathname` without the locale it names (`read`), the rest of it as it is spelled. */
 function withoutLocale(pathname: string, { base, locale = '' }: ReadPath): string {
   return `${base}${pathname.slice(base.length + 1 + locale.length)}` || '/';
-}
-
-function withoutTrailingSlash(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 }
 
 function isApiPath(path: string): boolean {
@@ -222,7 +166,7 @@ function nameOf(store: Store, pathname: string): string | undefined {
  * Whether what `name` is of is found with `locale` taken off its path, as Next.js's filesystem check
  * finds it (`getItem`, `server/lib/router-utils/filesystem.ts`): an API route of the Pages Router
  * behind any locale, a file behind a default one, and a route of the App Router behind the one the
- * router put there.
+ * router put there. Where the locale is none of the path's (`left-out`), each is there as it is.
  *
  * Next.js finds the last behind the application's own default locale alone. On a domain with another
  * it answers 404 to `/dash` and to `/api/orders`, though it finds `/blog/[slug]` there: it takes the
@@ -242,6 +186,7 @@ function foundWithout(
     }
     case 'file': {
       return (
+        reading === 'left-out' ||
         locale === i18n.defaultLocale ||
         i18n.domains?.some(({ defaultLocale }) => defaultLocale === locale) === true
       );
@@ -251,12 +196,17 @@ function foundWithout(
     }
     case 'member': {
       const read = dynamicReading(app, reading);
-      return read === 'inferred' || read === 'either';
+      return read !== 'spelled' && read !== 'none';
     }
     case 'page': {
       return false;
     }
   }
+}
+
+/** Whether the locale in front of a path is one that is taken off it, and never a segment of it. */
+function isPutThere(reading: AppReading): boolean {
+  return reading === 'inferred' || reading === 'left-out';
 }
 
 /**
@@ -271,11 +221,11 @@ function foundAsSpelled(
   reading: LocaleReading,
 ): boolean {
   if (name === 'app') {
-    return locale === undefined || (app.keepsSpelled && reading !== 'inferred');
+    return locale === undefined || (app.keepsSpelled && !isPutThere(reading));
   }
   if (name === 'member') {
     const read = dynamicReading(app, reading);
-    return read !== 'none' && (locale === undefined || read !== 'inferred');
+    return read !== 'none' && (locale === undefined || !isPutThere(read));
   }
   return true;
 }
@@ -292,12 +242,20 @@ interface Found {
   readonly unlocalized: boolean;
 }
 
+/**
+ * The locale a page is answered in whose own path names none: the one the client asked in, or else
+ * the default one (`handleRequestImpl`, `server/base-server.ts`).
+ */
+function answersIn({ i18n, locale }: Localized): string {
+  return locale ?? i18n.defaultLocale;
+}
+
 /** The document a path that names no locale is of (`documentsOf`), in the locale it is answered in. */
-function documentAt({ store, answersIn }: Localized, read: ReadPath): string | undefined {
-  const { base, rest } = read;
-  const name = nameOf(store, `${base}/${answersIn}${rest}`);
-  return name !== undefined &&
-    documentsOf(store).has(withoutLocale(name, { ...read, locale: answersIn }))
+function documentAt(app: Localized, read: ReadPath): string | undefined {
+  const { store } = app;
+  const locale = answersIn(app);
+  const name = nameOf(store, `${read.base}/${locale}${read.rest}`);
+  return name !== undefined && documentsOf(store).has(withoutLocale(name, { ...read, locale }))
     ? name
     : undefined;
 }
@@ -387,16 +345,16 @@ function staysInLocale(basePath: string, rule: Route | undefined): boolean {
 /** Each table's rewrites within the application, at their places in it (`followablesOf`). */
 const followables = new WeakMap<readonly RoutingRoute[], ReadonlyMap<number, Followable>>();
 
-/** The rewrites of `table`, made of `rules`, that lead somewhere within the application. */
+/** The rewrites of `table` that lead somewhere within the application. */
 function followablesOf(
   table: readonly RoutingRoute[],
-  rules: readonly Route[],
   basePath: string,
 ): ReadonlyMap<number, Followable> {
   const known = followables.get(table);
   if (known !== undefined) {
     return known;
   }
+  const rules = rulesOf(table);
   const made = new Map<number, Followable>();
   for (const [index, route] of table.entries()) {
     const { destination } = route;
@@ -469,86 +427,78 @@ function readAnew<T>(list: () => T[]): T[] {
 }
 
 /**
- * How the router reads the locale in front of where a middleware rewrote a request to (`to`), which
- * is given the default one where it names none.
+ * Where a middleware's rewrite to `to` has the router go on, and how the locale in front of that path
+ * is read.
  *
- * Next.js's adapter puts that locale there itself (`server/web/adapter.ts`), and tells its router that
- * it did beside the rewrite, not in it. The rewrite is all there is to read here, whichever ran the
- * middleware: another locale is one the middleware wrote, and the default one may be. An `/api` path
- * is given none, and with `skipProxyUrlNormalize` no path is: one there is the middleware's.
+ * Next.js's adapter puts the default locale in front of a rewrite that names none
+ * (`server/web/adapter.ts`), and tells its router that it did beside the rewrite, not in it. The
+ * rewrite is all there is to read here, whichever ran the middleware: another locale is one the
+ * middleware wrote, and the default one may be. With `skipProxyUrlNormalize` it puts none there, nor
+ * does a proxy written in Go: Next.js's own router then looks everything up as it is, and renders a
+ * page that has a locale in the one the request came in. An `/api` path is given none either way.
  */
-function rewriteReading(app: Localized, to: URL): LocaleReading {
+function rewrittenPosition(app: Localized, to: URL): Position {
   const { config } = app.store.manifest;
-  const asWritten = config.skipProxyUrlNormalize === true;
-  const { base, locale, rest } = readPath(app, to.pathname);
-  if (locale !== undefined) {
-    return !asWritten && locale === app.defaultLocale ? 'either' : 'spelled';
+  const at = routedAt(app.store, app.i18n, to, app.locale);
+  if (at.inferred) {
+    const { rest } = readPath(app, to.pathname);
+    return isApiPath(rest)
+      ? { pathname: to.pathname, reading: 'inferred' }
+      : { pathname: at.url.pathname, reading: 'left-out' };
   }
-  if (!asWritten && base === config.basePath && !isApiPath(rest)) {
-    to.pathname = routedPathsUnder(config, app.defaultLocale, to.pathname).routed;
-  }
-  return 'inferred';
+  const mayBePutThere = at.isDefault && config.skipProxyUrlNormalize !== true;
+  return { pathname: at.url.pathname, reading: mayBePutThere ? 'either' : 'spelled' };
 }
 
 /** Any origin: a destination is read as a URL's path. */
 const DESTINATION_BASE = 'https://destination.invalid';
 
-/** A request followed through routing, handed over with the locale in front of its path. */
-function handedFollowed(app: Localized, ask: RoutedAsk): Handed {
-  const { store, defaultLocale } = app;
-  const { config, routing } = store.manifest;
-  const { basePath } = config;
-  const url = new URL(ask.url);
-  let reading: LocaleReading;
-  if (ask.rewrittenFrom === undefined) {
-    url.pathname = routedPathsUnder(config, defaultLocale, url.pathname).routed;
-    reading = url.pathname === ask.url.pathname ? 'spelled' : 'inferred';
-  } else {
-    reading = rewriteReading(app, url);
-  }
+/** A request followed through routing, from where the router is handed it on. */
+function handedFollowed(app: Localized, from: Position, asked: RoutedBy): Handed {
+  const { store } = app;
+  const { basePath } = store.manifest.config;
+  const url = urlAt(asked.url, from.pathname);
+  const routes = asked.tables(url);
 
-  let at: Position = { pathname: url.pathname, reading };
+  let at = from;
   let here: LookedUp | undefined;
-  const goTo = (pathname: string, read: LocaleReading): void => {
-    at = { pathname, reading: read };
+  const goTo = (position: Position): void => {
+    at = position;
     here = undefined;
   };
 
   // An API path asked for behind a locale is nothing's, until a rule sends it on (`checkLocaleApi`).
-  const { pathname: asked } = ask.rewrittenFrom ?? ask.url;
-  const refusable = app.asksLocale && isApiPath(readPath(app, asked).rest);
-  const isRefused = (): boolean => refusable && at.pathname === asked;
+  const refusable = app.asksLocale && isApiPath(readPath(app, app.asked).rest);
+  const isRefused = (): boolean => refusable && at.pathname === app.asked;
 
-  const table = (routes: RoutingRoute[], rules: readonly Route[]): RoutingRoute[] => {
-    const rewrites = followablesOf(routes, rules, basePath);
-    return followed(routes, rewrites, (destination, { keepsLocale }) => {
+  const table = (rules: RoutingRoute[]): RoutingRoute[] => {
+    return followed(rules, followablesOf(rules, basePath), (destination, { keepsLocale }) => {
       const [pathname = ''] = destination.split('?', 1);
-      const to = new URL(DESTINATION_BASE);
-      to.pathname = pathname;
-      goTo(to.pathname, keepsLocale ? at.reading : 'spelled');
+      const to = urlAt(new URL(DESTINATION_BASE), pathname);
+      goTo({ pathname: to.pathname, reading: keepsLocale ? at.reading : 'spelled' });
     });
   };
 
   return {
     url,
     i18n: undefined,
-    localized: url.pathname === ask.url.pathname ? undefined : { routed: url, asked: ask.url },
     pathnames: readAnew(() => {
       here ??= lookedUp(app, at);
       return isRefused() ? [] : here.names;
     }),
     routes: {
-      ...ask.routes,
-      beforeFiles: table(ask.routes.beforeFiles, routing.beforeFiles),
-      afterFiles: table(ask.routes.afterFiles, routing.afterFiles),
-      fallback: table(ask.routes.fallback, routing.fallback),
+      ...routes,
+      beforeFiles: table(routes.beforeFiles),
+      afterFiles: table(routes.afterFiles),
+      fallback: table(routes.fallback),
       dynamicRoutes: readAnew(() =>
         isRefused() ? [] : localizedRoutes(store, dynamicReading(app, at.reading)),
       ),
     },
     rewrittenTo: (to) => {
-      const next = rewriteReading(app, to);
-      goTo(to.pathname, next);
+      goTo(rewrittenPosition(app, to));
+      // The locale as well, which the router puts there only as it begins.
+      return urlAt(to, at.pathname);
     },
     settled: (routed) => {
       here ??= lookedUp(app, at);
@@ -557,6 +507,14 @@ function handedFollowed(app: Localized, ask: RoutedAsk): Handed {
         : landedOnRoute(app, routed);
     },
   };
+}
+
+function landingOn(
+  routed: ResolveRoutesResult,
+  route: string,
+  target: Target,
+): ResolveRoutesResult {
+  return { ...routed, resolvedPathname: route, invocationTarget: target };
 }
 
 /** What routing came to, answered at the path without the locale it names. */
@@ -593,7 +551,7 @@ function landedOnRoute(app: Localized, routed: ResolveRoutesResult): ResolveRout
   ) {
     return routed;
   }
-  const { base, locale = app.answersIn } = readPath(app, target.pathname);
+  const { base, locale = answersIn(app) } = readPath(app, target.pathname);
   const localized = `${base}/${locale}${route.slice(base.length)}`;
   return nameOf(app.store, localized) === localized
     ? landingOn(routed, localized, target)
@@ -601,81 +559,50 @@ function landedOnRoute(app: Localized, routed: ResolveRoutesResult): ResolveRout
 }
 
 /**
- * A request of the root on its way to another locale, by the visitor's cookie or languages: handed
- * over as it came, with the locales, as the router sends it there itself once the middleware has run
- * (`detectLocale`). `undefined` for a request that stays.
- *
- * Next.js sends it to `/fr`, and to `/fr/` only where the application keeps its pages behind a slash
- * (`getLocaleRedirect`); `@next/routing` to `/fr/` either way, which was answered with a redirect
- * to `/fr`. And Next.js sends it to the locale's domain only from another of the domains the
- * application names: a visitor of any other host, a preview's, was sent off to production.
+ * A path with no locale in front of it, handed over as it is: one under `_next/`, a data request's
+ * among them, which names its locale behind the build's id, where the router reads it itself.
  */
-function handedToItsLocale(app: Localized, ask: RoutedAsk): Handed | undefined {
-  const { store, defaultLocale } = app;
-  const { url, headers, routes } = ask;
-  if (
-    ask.rewrittenFrom !== undefined ||
-    app.i18n.localeDetection === false ||
-    app.asksLocale ||
-    readPath(app, url.pathname).rest !== '/'
-  ) {
-    return undefined;
-  }
-  const { domains, ...elsewhere } = app.i18n;
-  const i18n = detectDomainLocale(domains, url.hostname) === undefined ? elsewhere : app.i18n;
-  const detected = detectLocale({
-    pathname: '/',
-    hostname: url.hostname,
-    cookieHeader: headers.get('cookie') ?? undefined,
-    acceptLanguageHeader: headers.get('accept-language') ?? undefined,
-    i18n,
-  });
-  if (detected.locale === defaultLocale) {
-    return undefined;
-  }
+function handedAsItIs(app: Localized, url: URL, asked: RoutedBy): Handed {
+  const { store, i18n } = app;
+  let at = url;
   return {
-    ...handedAsItIs(store, { url, i18n, routes }),
-    settled: (routed) => {
-      const { redirect } = routed;
-      if (redirect === undefined || store.manifest.config.trailingSlash) {
-        return routed;
-      }
-      const to = new URL(redirect.url);
-      to.pathname = withoutTrailingSlash(to.pathname);
-      return { ...routed, redirect: { ...redirect, url: to } };
+    url,
+    i18n,
+    pathnames: readAnew(() => pathnamesFor(store, at)),
+    routes: asked.tables(url),
+    rewrittenTo: (to) => {
+      at = routedAt(store, i18n, to).url;
+      return at;
     },
+    settled: (routed) => landedOnPage(store, routed),
   };
 }
 
-/**
- * What `@next/routing` is handed for a request, by the tables it is to be routed by: the path with
- * its locale in front of it, in an application with `i18n`. A path under `/_next/` has none put
- * there, but for a data request, which names one behind the build's id (`localizedDataUrl`), and the
- * router reads that one itself.
- */
-export function handedToRouter(store: Store, ask: RoutedAsk): Handed {
-  const { url, routes } = ask;
-  const { config, nextVersion } = store.manifest;
-  const { basePath, i18n: configured } = config;
-  if (configured === null || configured === undefined) {
-    return handedAsItIs(store, { url, i18n: undefined, routes });
-  }
+/** What `@next/routing` is handed for a request of an application with `i18n`. */
+export function handedToRouter(
+  store: Store,
+  configured: NonNullable<Store['manifest']['config']['i18n']>,
+  asked: RoutedBy,
+): Handed {
   const i18n = routingI18n(configured);
-  if (url.pathname.startsWith(`${basePath}/_next/`)) {
-    const routed = localizedDataUrl(store.manifest, i18n, url);
-    const localized = routed === url ? undefined : { routed, asked: url };
-    return handedAsItIs(store, { url: routed, i18n, localized, routes });
-  }
-  const { pathname: asked } = ask.rewrittenFrom ?? url;
-  const { locale } = readPath({ store, i18n }, asked);
-  const defaultLocale = defaultLocaleAt(i18n, url);
+  const { askedBy, url } = asked;
+  const client = askedBy ?? url;
+  const begun = routedAt(store, i18n, client);
   const app: Localized = {
     store,
     i18n,
-    defaultLocale,
-    asksLocale: locale !== undefined,
-    answersIn: locale ?? defaultLocale,
-    keepsSpelled: keepsSpelledLocales(nextVersion),
+    locale: begun.locale,
+    asked: client.pathname,
+    asksLocale: begun.locale !== undefined && !begun.inferred,
+    keepsSpelled: keepsSpelledLocales(store.manifest.nextVersion),
   };
-  return handedToItsLocale(app, ask) ?? handedFollowed(app, ask);
+  const at = askedBy === undefined ? begun : routedAt(store, i18n, url);
+  if (at.locale === undefined) {
+    return handedAsItIs(app, at.url, asked);
+  }
+  const from: Position =
+    askedBy === undefined
+      ? { pathname: at.url.pathname, reading: at.inferred ? 'inferred' : 'spelled' }
+      : rewrittenPosition(app, url);
+  return handedFollowed(app, from, asked);
 }

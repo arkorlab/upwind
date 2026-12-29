@@ -2,6 +2,11 @@ import { IncomingMessage, type ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { Writable } from 'node:stream';
 
+import {
+  DOCUMENT_ASKED_HEADER,
+  DOCUMENT_ASKED_VALUE,
+  DOCUMENT_MADE_HEADER,
+} from '@stayingupwind/core/paas';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { InvalidatedTags, RequestWrites, withRequestContext } from '../src/cache/context.ts';
@@ -69,13 +74,18 @@ function render(answer: Response, response: CapturedResponse, method = 'GET'): P
   return requestRender(render404, response, method);
 }
 
-function requestRender(renderer: FailureAnswer, response: CapturedResponse, method = 'GET') {
+function requestRender(
+  renderer: FailureAnswer,
+  response: CapturedResponse,
+  method = 'GET',
+  headers: Readonly<Record<string, string>> = {},
+) {
   const active = new IncomingMessage(new Socket());
   active.method = method;
   active.url = '/missing';
   return withRequestContext(
     {
-      request: new Request('https://app.test/missing', { method }),
+      request: new Request('https://app.test/missing', { method, headers }),
       tables: { app: { entries: {} }, edge: { entries: {} } },
       runtime: undefined,
       startedAt: 0,
@@ -225,13 +235,24 @@ describe('status URLs owned by Rust handlers', () => {
 
     expect(missing.statusCode).toBe(404);
     expect(missing.chunks).toStrictEqual(['fallback 404']);
+    expect(missing.headers.has(DOCUMENT_MADE_HEADER)).toBe(false);
+
+    // An edge that has a nonce for the page is told that the build wrote all of it.
+    const asked = { [DOCUMENT_ASKED_HEADER]: DOCUMENT_ASKED_VALUE };
+    const named = new CapturedResponse();
+    await requestRender(render404, named, 'GET', asked);
+
+    expect(named.chunks).toStrictEqual(['fallback 404']);
+    expect(named.headers.get(DOCUMENT_MADE_HEADER)).toMatch(/^[\da-f-]{36};stored$/u);
 
     const failure = failureAnswer(store, { kind: 'node', handler: vi.fn() }, '/site/broken');
     assert.isDefined(failure);
     const failed = new CapturedResponse();
-    await requestRender(failure, failed);
+    await requestRender(failure, failed, 'GET', asked);
 
     expect(failed.statusCode).toBe(500);
+    // The build wrote no page for a failure here: nothing of what says so was stored.
+    expect(failed.headers.has(DOCUMENT_MADE_HEADER)).toBe(false);
     expect(nodeHandlerOf).not.toHaveBeenCalled();
   });
 });

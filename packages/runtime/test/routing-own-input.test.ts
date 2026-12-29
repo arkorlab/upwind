@@ -48,6 +48,8 @@ vi.mock(import('../src/static-file.ts'), () => {
 
 const IMAGE_PATH = '/_next/image';
 const SOURCE = '/a.png';
+/** Where a test has the source's answer say the image is instead. */
+const MOVED = '/b.png';
 const MIDDLEWARE = '/_middleware';
 /** The not-found document the build wrote as a file (`notFound`). */
 const NOT_FOUND = '/404';
@@ -92,10 +94,11 @@ function deployment(): Store {
       },
       entrypoints: [],
     },
-    pathnames: [IMAGE_PATH, SOURCE],
+    pathnames: [IMAGE_PATH, SOURCE, MOVED],
     slashSpellings: new Map(),
     dynamicRoutes: [],
     staticFiles: new Map([
+      [MOVED, { ...FILE, pathname: MOVED }],
       [NOT_FOUND, { ...FILE, pathname: NOT_FOUND }],
       [SOURCE, FILE],
     ]),
@@ -167,6 +170,36 @@ describe('an image’s source, asked for by the image’s own request', () => {
         middlewareHeaders: undefined,
         rewriteStatus: undefined,
       },
+    ]);
+  });
+
+  it('is asked for where its answer says it is, routed as a request of its own again', async () => {
+    const { app, ran } = letThrough();
+    vi.mocked(staticFileResponse).mockResolvedValueOnce(
+      new Response(null, { status: 307, headers: { location: MOVED } }),
+    );
+
+    const response = await handleRequest({
+      app,
+      edge: { entries: {} },
+      request: new Request(
+        `https://app.test${IMAGE_PATH}?url=${encodeURIComponent(SOURCE)}&w=64&q=75`,
+      ),
+      waitUntil: () => {
+        // Nothing is scheduled.
+      },
+    });
+    await response.body?.cancel();
+
+    expect(response.status).toBe(200);
+    expect(ran()).toBe(1);
+    expect(
+      vi
+        .mocked(staticFileResponse)
+        .mock.calls.map(([input]) => [input.request.url, input.middlewareRan]),
+    ).toStrictEqual([
+      [`https://app.test${SOURCE}`, undefined],
+      [`https://app.test${MOVED}`, undefined],
     ]);
   });
 

@@ -1,6 +1,8 @@
 import { isBuiltin } from 'node:module';
 
 import type { BundleDependencies, DependencyWarning } from './dependencies.ts';
+import { escapeRegExp } from './escape-regexp.ts';
+import type { HoldersOf } from './external-importers.ts';
 import { FORBIDDEN_IN_APP } from './forbidden-code.ts';
 
 /**
@@ -178,8 +180,9 @@ const ALLOWED_DYNAMIC_LOADS: readonly RegExp[] = [
   // `@workflow/core`'s `runtime/world.ts`), which turns a path into a `file://` URL to import. It is
   // reached only when no World was registered, and a deployment that carries the SDK has its host's
   // registered before any route runs (`workflowWorldModule`); in a Function it could only fail, as
-  // there is no file to import. Turbopack puts the SDK in whichever chunk it likes.
-  /^\.next\/server\/chunks\/[^:]+:\d+: import\(function\([\w$]+\) \{\s*if \([\w$]+\.startsWith\("file:\/\/"\)\) return [\w$]+;/u,
+  // there is no file to import. Turbopack puts the SDK in whichever chunk it likes, and webpack in
+  // the route's own file where a single route has it.
+  /^\.next\/server\/(?:app|chunks)\/[^:]+:\d+: import\(function\([\w$]+\) \{\s*if \([\w$]+\.startsWith\("file:\/\/"\)\) return [\w$]+;/u,
   /^\.next\/server\/chunks\/(?:ssr\/)?\[turbopack\]_runtime\.js:\d+: (?:import\(|require\.resolve\(|contextPrototype\.t = typeof require )/u,
   /^\.next\/server\/edge\/chunks\/(?:ssr\/)?[^/]+_next_dist_esm_build_templates_edge-wrapper_[^/]+\.js:\d+: (?:import\(|require\.resolve\(|\w+\.t = "function" == typeof require \? require :|contextPrototype\.t = typeof require === "function" \? require :)/u,
   /^next\/dist\/compiled\/next-server\/[\w-]+\.runtime\.prod\.js:\d+: import\(/u,
@@ -247,6 +250,8 @@ const NEXT_OWN: readonly RegExp[] = [
 interface Finding {
   readonly problem: string;
   readonly what: string;
+  /** Matches the uses of it in a file's code, where `at` has no more than the files. */
+  readonly sought?: RegExp;
   /** The uses of it, each beginning with its file; empty where nothing says who makes them. */
   readonly at: readonly string[];
   /** Whether it stops a Worker's build, whoever has it. */
@@ -276,11 +281,18 @@ function forbiddenCodeIn(source: () => string | undefined, bundle: BundleDepende
       {
         problem: `${what} survived bundling (${String(pattern)})`,
         what: runsWithout ?? what,
+        sought: pattern,
         at,
         refused: runsWithout === undefined,
       },
     ];
   });
+}
+
+/** Matches where code asks for a module, by a `require` or by what a bundler made of an import. */
+function requestFor(specifier: string): RegExp {
+  // eslint-disable-next-line security/detect-non-literal-regexp -- escaped, and asked of the build's own chunks.
+  return new RegExp(`\\(\\s*["'\`]${escapeRegExp(specifier)}["'\`]`, 'u');
 }
 
 /** The modules a bundle asks for that no Function is known to have. */
@@ -292,6 +304,7 @@ function missingIn(bundle: BundleDependencies, mode: AuditMode, linked: boolean)
     return {
       problem: `${specifier} is imported but not known to be provided by the deployment runtime`,
       what: isBuiltin(specifier) ? `node:${specifier.replace(/^node:/u, '')}` : specifier,
+      sought: requestFor(specifier),
       at: bundle.importedBy?.[specifier] ?? [],
       // One module of its own fails as it is imported, and the application's one bundle as it starts.
       refused: !linked && bundle.atStart?.includes(specifier) === true,
@@ -359,18 +372,49 @@ function packageNamedIn(use: string, bundle: BundleDependencies): string | undef
   return Object.hasOwn(bundle.packages, name) ? name : undefined;
 }
 
+/** Who has what was found, and in which of their files. */
+function holdersOfFinding(
+  { at, sought }: Finding,
+  bundle: BundleDependencies,
+  holdersOf: HoldersOf | undefined,
+): Pick<DependencyWarning, 'at' | 'package'>[] {
+  return at.flatMap((use) => {
+    const name = packageNamedIn(use, bundle);
+    if (name !== undefined) return [{ package: name, at: [use] }];
+    const holders = (sought && holdersOf?.(use, sought)) ?? [];
+    return holders.length === 0 ? [{ at: [use] }] : holders;
+  });
+}
+
 /** What a build goes on with, by package: each thing once, with every place it is in. */
 export function warningsOf(
   findings: readonly Finding[],
   bundle: BundleDependencies,
+  holdersOf: HoldersOf | undefined,
 ): DependencyWarning[] {
-  return findings.flatMap(({ what, at, failsAnywhere }) => {
-    if (failsAnywhere === true) return [];
-    return at.map((use) => {
-      const name = packageNamedIn(use, bundle);
-      return { ...(name !== undefined && { package: name }), what, at: [use] };
-    });
+  return findings.flatMap((finding) => {
+    if (finding.failsAnywhere === true) return [];
+    const holders = holdersOfFinding(finding, bundle, holdersOf);
+    return holders.map((holder) => ({ ...holder, what: finding.what }));
   });
+}
+
+/** As many files as a refusal names. */
+const MAX_NAMED = 3;
+
+/** What a refusal says of a finding: what it is, and in whose code, where that is not said yet. */
+export function refusalOf(
+  finding: Finding,
+  bundle: BundleDependencies,
+  holdersOf: HoldersOf | undefined,
+): string {
+  if (finding.sought === undefined) return finding.problem;
+  const holders = holdersOfFinding(finding, bundle, holdersOf);
+  const files = [...new Set(holders.flatMap(({ at = [] }) => at))];
+  if (files.length === 0) return finding.problem;
+  const more = files.length - MAX_NAMED;
+  const rest = more > 0 ? ` and ${String(more)} more` : '';
+  return `${finding.problem} (in ${files.slice(0, MAX_NAMED).join(', ')}${rest})`;
 }
 
 /** Warnings with each package's of a kind made one. */

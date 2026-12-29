@@ -157,8 +157,20 @@ function splitAt(source: ReadableStream<Uint8Array>, proxy: ProxyBodyLimit): Spl
 }
 
 /**
- * Split `body` for a request routing may run `proxy` on; with no middleware to run, the body is
- * not split at all and goes to what answers the request as it came.
+ * The body of a request that came with none: one that has ended. A middleware that reads the body
+ * of a `POST` without one goes on at its end, and waited for good on a stream nobody would close.
+ */
+export function endedBody(): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start: (controller) => {
+      controller.close();
+    },
+  });
+}
+
+/**
+ * Split `body` for a request routing may run `proxy` on; with no middleware to run, or none that is
+ * handed a body, it is not split at all and goes to what answers the request as it came.
  */
 export function splitBody(
   body: ReadableStream<Uint8Array> | null,

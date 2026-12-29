@@ -2,7 +2,9 @@
 export const WEBSOCKET_RESPONSE_SYMBOL = 'upwind.websocket-response@1';
 
 const COOKIE_MARK = 'No response is returned from route handler';
-const SEND_MARKS = ['x-middleware-set-cookie', 'proxy-authenticate', 'originalResponse'];
+const SEND_MARKS = ['x-middleware-set-cookie', 'originalResponse'];
+/** The headers the serializer lets repeat, next to each other as only it lists them. */
+const REPEATED_HEADERS = /(["'])www-authenticate\1\s*,\s*(["'])proxy-authenticate\2/u;
 /** Where the serializer copies the status over, the text straight off the response. */
 const STATUS =
   /(?<![\w$.])(?<node>[\w$]+)\.statusCode\s*=\s*(?<response>[\w$]+)\.status\s*[,;]\s*\k<node>\.statusMessage\s*=\s*\k<response>\.statusText/gu;
@@ -22,7 +24,7 @@ const COOKIE_RESPONSE =
   /new Response\((?<response>[\w$]+)\.body,\s*\{\s*status:\s*\k<response>\.status,\s*statusText:\s*\k<response>\.statusText,\s*headers(?:\s*:\s*[\w$]+)?\s*\}\)/gu;
 
 function hasSend(source: string): boolean {
-  return SEND_MARKS.every((mark) => source.includes(mark));
+  return SEND_MARKS.every((mark) => source.includes(mark)) && REPEATED_HEADERS.test(source);
 }
 
 function hasCookies(source: string): boolean {

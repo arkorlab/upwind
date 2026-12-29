@@ -1,4 +1,9 @@
 import type { Prerender } from '@stayingupwind/core/bundle';
+import {
+  DOCUMENT_ASKED_HEADER,
+  DOCUMENT_ASKED_VALUE,
+  DOCUMENT_MADE_HEADER,
+} from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { AppModule, NodeHandler } from '../src/app-module.ts';
@@ -206,11 +211,11 @@ function cache(): Cache {
 }
 
 /** The answer to `path`, read to its end, and the work it left behind settled. */
-async function ask(
+async function answered(
   { runtime }: Cache,
   path: string,
   headers: Record<string, string> = {},
-): Promise<string> {
+): Promise<{ readonly body: string; readonly headers: Headers }> {
   const pending: Promise<unknown>[] = [];
   const response = await handleRequest({
     app,
@@ -224,6 +229,12 @@ async function ask(
   });
   const body = await response.text();
   await settle(pending);
+  return { body, headers: response.headers };
+}
+
+/** The body of the answer to `path` (`answered`). */
+async function ask(cached: Cache, path: string, headers?: Record<string, string>): Promise<string> {
+  const { body } = await answered(cached, path, headers);
   return body;
 }
 
@@ -329,6 +340,34 @@ describe('a member of a route that blocks, keyed by some of its parameters', () 
     expect(second).toBe(`${SHELL}${RESUMED}`);
     expect(kept()).toStrictEqual([COMPLETED]);
     expect(leases(shared.authority)).toBe(1);
+  });
+
+  /**
+   * An edge that has a nonce for the document names the scripts of what is stored, and of no more:
+   * it is told where the shell ends, whether the request found it kept or had it rendered. What is
+   * kept says nothing of the request, whose nonce every later visitor would be handed.
+   */
+  it('tells an edge that asks where its shell ends, and keeps no word of it', async () => {
+    const shared = cache();
+    const asked = {
+      [DOCUMENT_ASKED_HEADER]: DOCUMENT_ASKED_VALUE,
+      'content-security-policy': "script-src 'nonce-bWludGVkIGZvciB0aGlzIQ=='",
+    };
+    const made = `stored=${encoder.encode(SHELL).byteLength}`;
+
+    const first = await answered(shared, '/de/fr/posts/1', asked);
+    const second = await answered(shared, '/de/fr/posts/2', asked);
+    const unasked = await answered(shared, '/de/fr/posts/2');
+
+    expect(first.headers.get(DOCUMENT_MADE_HEADER)).toBe(made);
+    expect(second.headers.get(DOCUMENT_MADE_HEADER)).toBe(made);
+    expect(unasked.headers.has(DOCUMENT_MADE_HEADER)).toBe(false);
+    expect(shared.authority.commits).toHaveLength(1);
+
+    const published = JSON.stringify(shared.authority.commits);
+
+    expect(published).not.toContain(DOCUMENT_MADE_HEADER);
+    expect(published).not.toContain('nonce-');
   });
 
   it('is resumed for its own pathname', async () => {

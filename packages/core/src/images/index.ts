@@ -15,6 +15,7 @@ export {
   GIF,
   IMAGE_SIGNATURE_BYTES,
   imageExtension,
+  isAnimatedPng,
   JPEG,
   type OutputImageType,
   outputImageType,
@@ -29,7 +30,12 @@ export {
   imageResponseHeaders,
   upstreamMaxAge,
 } from './headers.ts';
-export { MAX_SOURCE_BYTES, sourceSizeLimit } from './limit.ts';
+export {
+  DEFAULT_MAXIMUM_RESPONSE_BODY,
+  MAX_SOURCE_BYTES,
+  MAX_SOURCE_MIB,
+  sourceSizeLimit,
+} from './limit.ts';
 export { isLocalAddress, normalizeImageHostname } from './local-address.ts';
 export { negotiateImageFormat } from './negotiate.ts';
 export {
@@ -39,4 +45,12 @@ export {
   type OptimizerNamed,
   type OptimizerPaths,
 } from './optimizer-path.ts';
-export { type ImageRequestParams, type ImageRequestResult, parseImageRequest } from './params.ts';
+export {
+  type ImageRequestParams,
+  type ImageRequestResult,
+  type ImageSourceAddress,
+  type IsOwnUrl,
+  parseImageRedirect,
+  parseImageRequest,
+} from './params.ts';
+export { IMAGE_SOURCE_HEADERS, redirectedSource } from './source.ts';

@@ -1,6 +1,6 @@
 import { isPagesDataRequestPath } from '../bundle/pages-data.ts';
 import { routerDataHeaders } from '../request/headers.ts';
-import { readingsOfPath, writtenNameOf } from './built-names.ts';
+import { isPagePath, readingsOfPath } from './built-names.ts';
 import { propsPageAt } from './data-pages.ts';
 import {
   isReserved,
@@ -25,8 +25,8 @@ const PAGES_FALLBACK_PRIVACY = 3;
  * which takes the request elsewhere; then a page's props the edge holds; then the page Next.js
  * resolves exactly, a shell's route ahead of a page with none, whichever route either is of
  * (`gatedPathnames`); then, unless a rule claims the request ahead of them, the dynamic routes in
- * their own order, matched without regard to case as the router matches them, each that lands on a
- * gated route naming it (`DynamicRoute.gated`). No router of a build that declares a gate reads a
+ * their own order, matched as the router matches them (`routeFlagsOf`), each that lands on a gated
+ * route naming it (`DynamicRoute.gated`). No router of a build that declares a gate reads a
  * Pages Router data URL as the page it names: Next.js has one do so only for a build with a
  * middleware (`shouldNormalizeNextData`), which declares none (`gateIssues`).
  *
@@ -119,16 +119,17 @@ export function gatedPageAt(manifest: ProjectManifest, pathname: string): string
  * Whether the page `key` a pathname is found as (`exactKeyOf`) is all it can be read as, by the
  * deployment's router whichever version of the runtime hands it its names. It is where the path is
  * the page's name as it is: a build that might serve that as another gated route is refused
- * (`gatedEitherWay`). It is where the page is one of its own and the path writes it as a URL does
- * (`writtenNameOf`), and where the page is a member and the path escapes nothing but values of its
- * route's (`matchedAlike`). Any other escape is one that some version reads and another does not.
+ * (`gatedEitherWay`). It is where the page is one of its own and the path writes it as a URL does,
+ * with a slash after it or none (`isPagePath`), and where the page is a member and the path escapes
+ * nothing but values of its route's (`matchedAlike`). Any other escape is one that some version reads
+ * and another does not.
  */
 function namesPage(manifest: ProjectManifest, pathname: string, key: string): boolean {
   return (
     key === pathname ||
     (isOwnPage(manifest, key)
-      ? writtenNameOf(pathname) === key
-      : matchedAlike(manifest.dynamicRoutes, pathname, key))
+      ? isPagePath(pathname, key) || isPagePath(pathname, `${key}/`)
+      : matchedAlike(manifest, pathname, key))
   );
 }
 
@@ -195,7 +196,7 @@ function propsRouteOf(
 }
 
 /** Each manifest's rules as its router has them (`routerRules`), by its reserved routes. */
-const routerRulesOf = new WeakMap<readonly ReservedRoute[], readonly ReservedRoute[]>();
+const routerRulesOf = new WeakMap<readonly ReservedRoute[], ReservedRoute[]>();
 
 /**
  * The rules of `next.config` a manifest reserves its dynamic routes from, as the router has them:
@@ -203,7 +204,7 @@ const routerRulesOf = new WeakMap<readonly ReservedRoute[], readonly ReservedRou
  * (`nextNamespacePattern`), which keeps the edge from handing out a class's shell there. The router
  * routes `<basePath>/_next/…` to a catch-all as it does any other path.
  */
-function routerRules(manifest: ProjectManifest): readonly ReservedRoute[] {
+function routerRules(manifest: ProjectManifest): ReservedRoute[] {
   const reserved = manifest.reservedRoutes ?? NO_RULES;
   let rules = routerRulesOf.get(reserved);
   if (rules === undefined) {
@@ -221,7 +222,9 @@ function routerRules(manifest: ProjectManifest): readonly ReservedRoute[] {
  * filesystem, asked first.
  */
 function landedRouteOf(manifest: ProjectManifest, url: URL, headers: Headers): string | undefined {
-  return pathIsReserved(routerRules(manifest), url, headers, false)
+  const { localeRouting, routesAsWritten } = manifest;
+  const rules = { localeRouting, reservedRoutes: routerRules(manifest), routesAsWritten };
+  return pathIsReserved(rules, url, headers, false)
     ? undefined
     : routedDynamicRouteFor(manifest, url, headers)?.gated;
 }

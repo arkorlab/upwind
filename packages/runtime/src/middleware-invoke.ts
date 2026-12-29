@@ -4,25 +4,28 @@ import {
   responseToMiddlewareResult,
 } from '@next/routing';
 import {
-  matcherLocalesOfConfig,
   MIDDLEWARE_SET_COOKIE_HEADER,
-  middlewareApplies,
   onLoopbackOrigin,
+  routedTarget,
 } from '@stayingupwind/core/paas';
 import {
   PLATFORM_HEADER_PREFIX,
   REDIRECT_STATUSES,
   redirectAnswer,
+  urlAt,
 } from '@stayingupwind/core/request';
 
-import { dataPagePathOf } from './data-locale.ts';
+import { dataPageUrl, isDataRequest } from './data-locale.ts';
+import { keepNonce } from './document-mark.ts';
 import { middlewareHandler } from './entries.ts';
 import { dropRouteParameterKeys, hasBody } from './incoming.ts';
 import { claimedAhead, type RoutedWith } from './redirects-ahead.ts';
 import { withHeadersChanged } from './reframe.ts';
+import type { MiddlewareAsk } from './router-ask.ts';
 import { type MiddlewareInvoker, routedHeaders } from './routing.ts';
 import type { HandleInput, RoutedInput } from './serve.ts';
 import { deploymentConfig, type Store } from './store.ts';
+import { sentUnsized } from './upload-length.ts';
 
 /**
  * Running the application's middleware: on its own, when the edge asks for that alone, and for the
@@ -31,11 +34,11 @@ import { deploymentConfig, type Store } from './store.ts';
 
 export const MIDDLEWARE_ENTRY_ID = '/_middleware';
 const HTTP_OK = 200;
-/** What a Pages Router data URL ends in. */
-const DATA_SUFFIX = '.json';
 const REWRITE_HEADER = 'x-middleware-rewrite';
 /** What a middleware that lets the request continue answers with (`NextResponse.next`). */
 const NEXT_HEADER = 'x-middleware-next';
+/** What a header a middleware sets on the request it hands on is named with ahead of its name. */
+const REQUEST_HEADER_PREFIX = 'x-middleware-request-';
 /**
  * What the invoker tells the router the middleware answered itself with: a rewrite to another
  * origin, which ends routing at once with what it collected ahead of the middleware
@@ -67,6 +70,28 @@ function withoutCookieCopy(response: Response): Response {
   return withHeadersChanged(response, (headers) => {
     headers.delete(MIDDLEWARE_SET_COOKIE_HEADER);
   });
+}
+
+/**
+ * What the middleware answered, without the headers it set to nothing. Next.js's router reads a
+ * middleware's header only where it holds something (`if (value)`, in `resolve-routes.ts`): an empty
+ * one leaves what a rule of `next.config` set, and what the client sent, and an empty rewrite or
+ * redirect is none. The router the Function runs, and the edge, take an empty value for the value.
+ * A header the middleware sets on the request it hands on may be empty, and stays. Copied only where
+ * there is one to take off.
+ */
+function withoutEmptyHeaders(response: Response): Response {
+  const empty: string[] = [];
+  for (const [name, value] of response.headers) {
+    if (value === '' && name !== SET_COOKIE && !name.startsWith(REQUEST_HEADER_PREFIX)) {
+      empty.push(name);
+    }
+  }
+  return empty.length === 0
+    ? response
+    : withHeadersChanged(response, (headers) => {
+        for (const name of empty) headers.delete(name);
+      });
 }
 
 /**
@@ -141,10 +166,11 @@ export async function runMiddleware(
   if (handler === undefined) {
     return undefined;
   }
-  return handler(request, {
+  const response = await handler(request, {
     waitUntil: input.waitUntil,
     requestMeta: { relativeProjectDir: '.' },
   });
+  return withoutEmptyHeaders(response);
 }
 
 /** What the middleware left behind that the router does not hand back. */
@@ -171,67 +197,9 @@ export interface MiddlewareTrace {
   located: boolean;
 }
 
-/** The page a data request names, as its URL writes it (`en/about`); `undefined` for any other. */
-function dataPageNamed(url: URL, store: Store): string | undefined {
-  const { config, buildId } = store.manifest;
-  const prefix = `${config.basePath}/_next/data/${buildId}/`;
-  const { pathname } = url;
-  return pathname.startsWith(prefix) && pathname.endsWith(DATA_SUFFIX)
-    ? pathname.slice(prefix.length, -DATA_SUFFIX.length)
-    : undefined;
-}
-
-/** The path a page is asked for at, with the trailing slash the application keeps its pages under. */
-function pathnameOfPage(page: string, store: Store): string {
-  const { basePath, skipProxyUrlNormalize, trailingSlash } = store.manifest.config;
-  const pathname = page === '/' ? basePath || '/' : `${basePath}${page}`;
-  // As Next.js's router adds it to the page a data request names (`maybeAddTrailingSlash`).
-  return trailingSlash && skipProxyUrlNormalize !== true && !pathname.endsWith('/')
-    ? `${pathname}/`
-    : pathname;
-}
-
 /**
- * The paths the middleware's matchers are tried on for a request at `url`: its own, or, for a data
- * request, the page's it names. Next.js reads that page's name without the `index/` it may begin
- * with (`dataPagePathOf`), and the router that goes on to route the request reads it with: the
- * middleware runs for either.
- */
-function matchedPaths(url: URL, store: Store): readonly string[] {
-  const named = dataPageNamed(url, store);
-  return named === undefined
-    ? [url.pathname]
-    : [dataPagePathOf(named), `/${named}`].map((page) => pathnameOfPage(page, store));
-}
-
-/**
- * Whether the middleware covers the request routing is about to hand it at `handed`, read as the
- * edge reads it (`middlewareApplies`): on the URL it came at, since routing has a default locale in
- * front of the path by then; and on `handed` itself, where a rule ahead of the middleware moved the
- * request. `@next/routing` would judge the matchers on that one alone, with case ignored, and pass
- * the middleware over for each request that reading does not cover.
- */
-function coveredBy(store: Store, at: RoutedAt, handed: URL, headers: Headers): boolean {
-  const { config, routing } = store.manifest;
-  const locales = matcherLocalesOfConfig(config);
-  const covers = (pathname: string): boolean => {
-    let url = handed;
-    if (pathname !== handed.pathname) {
-      url = new URL(handed);
-      url.pathname = pathname;
-    }
-    return middlewareApplies(routing.middlewareMatchers, url, headers, locales);
-  };
-  const came = matchedPaths(at.localized?.asked ?? at.url, store);
-  return (
-    came.some((pathname) => covers(pathname)) ||
-    matchedPaths(handed, store).some((pathname) => !came.includes(pathname) && covers(pathname))
-  );
-}
-
-/**
- * The URL a middleware is handed: for a data request, the page it is for, read as routing reads it
- * (`dataPagePathOf`): `index/about.json` is `/about`'s.
+ * The URL a middleware is handed: for a data request, the page it is for, with the trailing slash the
+ * application keeps its pages behind (`dataPageUrl`).
  *
  * Next.js hands a middleware the page a `_next/data` request asks for, with the query, and the
  * request's `x-nextjs-data` says what it is (`runMiddleware`, `server/next-server.ts`); only
@@ -240,43 +208,20 @@ function coveredBy(store: Store, at: RoutedAt, handed: URL, headers: Headers): b
  * was handed, so a redirect of `/_next/data/<id>/es/old-home.json` came back as the data URL of
  * `/es/new-home` where the client's router is answered with the page (`server/web/adapter.ts`).
  */
-function middlewareUrl(url: URL, store: Store): URL {
-  const { skipProxyUrlNormalize } = store.manifest.config;
-  const named = skipProxyUrlNormalize === true ? undefined : dataPageNamed(url, store);
-  if (named === undefined) {
-    return url;
-  }
-  const normalized = new URL(url);
-  normalized.pathname = pathnameOfPage(dataPagePathOf(named), store);
-  return normalized;
+function middlewareUrl(url: URL, { manifest }: Store): URL {
+  return manifest.config.skipProxyUrlNormalize === true ? url : (dataPageUrl(manifest, url) ?? url);
 }
 
 /**
- * A request routed under the default locale it did not name (`handedToRouter`): the URL it was
- * routed at, and the URL it came at.
+ * The URL a middleware is handed for `url`, the one routing invokes it at: a request routed behind
+ * the default locale, which it did not name, is handed as it came, which is what Next.js hands it
+ * (`initURL`, where `skipProxyUrlNormalize` hands the URL as it came) — the locale is the route's,
+ * put in front of it for matching alone. Handed the routed URL, a middleware that rewrites by the
+ * path it is handed sent the request to a path with the locale in it
+ * (`skip-trailing-slash-redirect`).
  */
-export interface LocalizedRequest {
-  readonly routed: URL;
-  readonly asked: URL;
-}
-
-/**
- * The URL a middleware is handed for `url`, the one routing invokes it at: a request routed under
- * the default locale it did not name is handed as it came. For a data request that is what Next.js
- * hands it (`initURL`, where `skipProxyUrlNormalize` hands the URL as it came) — the locale is the
- * route's, put in front of it for matching alone (`middleware_next_data`). Handed the routed URL, a
- * middleware that rewrites by the path it is handed sent the request to a path with the locale in
- * it (`skip-trailing-slash-redirect`). For a page's Next.js puts the locale in front, and the
- * middleware's `NextURL` takes it off again: handed as it came, a middleware without one reads the
- * same path here as where the edge runs it.
- */
-function asked(url: URL, localized: LocalizedRequest | undefined): URL {
-  if (url.pathname !== localized?.routed.pathname) {
-    return url;
-  }
-  const original = new URL(url);
-  original.pathname = localized.asked.pathname;
-  return original;
+function asked(url: URL, ask: MiddlewareAsk | undefined): URL {
+  return ask?.invokedAt === url.pathname ? urlAt(url, ask.asked.pathname) : url;
 }
 
 /**
@@ -302,31 +247,46 @@ function keptOnLoopback(result: MiddlewareResult, url: URL): void {
 }
 
 /**
- * The middleware's rewrite as routing goes on with it: on the server the request was asked of
- * (`keptOnLoopback`), and with none of a route's parameters in its query, as none is left in the one
- * the edge sends a request its middleware rewrote on by. Whoever follows the request is told of it.
+ * Where the middleware rewrote the request to on its own origin, read with no slash after the path
+ * where the names the router is handed have none with it (`routedTarget`): routed with it, `/news/`
+ * was no page, and answered 404 — nor was `/hello.txt/` the file it names, which is what a
+ * middleware that clones the URL of a page kept behind a slash rewrites to. What the client is told
+ * of the rewrite stays as said.
+ *
+ * With none in any application for a data request (`url`, as routing asks for it): the router writes
+ * the name of the page's data after the path as it is (`denormalizeNextDataUrl`), and
+ * `/_next/data/<id>/news/.json` is no page's. A page's props were a 404 wherever a middleware rewrote
+ * to it in an application with `trailingSlash`, and the client's router showed the 404 page.
  */
-function settleRewrite(
-  result: MiddlewareResult,
-  url: URL,
-  { rewrittenTo }: Pick<RoutedAt, 'rewrittenTo'>,
-): void {
-  keptOnLoopback(result, url);
-  if (result.rewrite?.origin === url.origin) {
-    dropRouteParameterKeys(result.rewrite);
-    rewrittenTo?.(result.rewrite);
+function routedWithoutSlash(result: MiddlewareResult, url: URL, { manifest }: Store): void {
+  const { skipTrailingSlashRedirect, trailingSlash } = manifest.config;
+  const { rewrite } = result;
+  if (rewrite?.origin === url.origin) {
+    const either = trailingSlash || skipTrailingSlashRedirect;
+    result.rewrite = routedTarget(rewrite, either && !isDataRequest(manifest, url));
   }
+}
+
+/**
+ * What a Go Proxy is sent beyond what any middleware is handed. An app Function asks it over a
+ * service binding, which ends an upload that broke off as it ends a whole one, and says nothing of
+ * a client that has gone: the request is aborted for either. The length the client declared would
+ * not tell the two apart, for the middleware's side of the body may end before it, at the limit
+ * (`request-body.ts`).
+ */
+function sentToGoProxy(
+  client: Request,
+  upload: ReadableStream<Uint8Array> | undefined,
+): RequestInit {
+  if (upload === undefined) return { signal: client.signal };
+  const { body, signal } = sentUnsized(upload);
+  return { body, signal: signal ? AbortSignal.any([client.signal, signal]) : client.signal };
 }
 
 /** What routing was handed for the request it may invoke the middleware for (`middlewareInvoker`). */
 export interface RoutedAt extends RoutedWith {
-  /** A request routed under the default locale it did not name. */
-  readonly localized?: LocalizedRequest | undefined;
-  /**
-   * Told where on its own origin the middleware rewrote the request to, before routing goes on from
-   * there: it may put a locale in front of the path, as Next.js does (`rewriteReading`).
-   */
-  readonly rewrittenTo?: ((to: URL) => void) | undefined;
+  /** How the middleware is asked, in an application with `i18n` (`routerAsk`). */
+  readonly ask?: MiddlewareAsk | undefined;
 }
 
 /**
@@ -336,12 +296,11 @@ export interface RoutedAt extends RoutedWith {
  * them) but not the request headers a middleware overrode: those are read off the object the
  * middleware result was applied to, which the router hands in and never hands back.
  *
- * Invoked for every request, as the router is handed no matchers (`routingTables`): one the
- * middleware does not cover (`coveredBy`) goes on as if there were none. Nor is it run for a request
- * routing answers with a redirect ahead of the middleware (`claimedAhead`), which Next.js answers
- * before the middleware runs: the router is told the middleware decided nothing, and answers the
- * redirect it holds. An answer the middleware gives itself ends routing with what it collected ahead
- * of the middleware (`ANSWERED`, `answeredItself`).
+ * Not for a request routing answers with a redirect ahead of the middleware (`claimedAhead`), which
+ * Next.js answers before the middleware runs: the router is told the middleware decided nothing, and
+ * answers the redirect it holds. Asked only where the middleware's matchers cover the request, so a
+ * request they do not cover is asked nothing more. An answer the middleware gives itself ends
+ * routing with what it collected ahead of the middleware (`ANSWERED`, `answeredItself`).
  */
 export function middlewareInvoker(
   input: RoutedInput,
@@ -349,24 +308,24 @@ export function middlewareInvoker(
   trace: MiddlewareTrace,
   at: RoutedAt,
 ): MiddlewareInvoker {
-  const { localized } = at;
+  const { ask } = at;
   return async (ctx) => {
-    if (
-      !coveredBy(store, at, ctx.url, ctx.headers) ||
-      (await claimedAhead(store, at, ctx.url, ctx.headers))
-    ) {
+    if (await claimedAhead(store, at, ctx.url, ctx.headers)) {
       return {};
     }
     trace.invoked = true;
-    const handed = middlewareUrl(asked(ctx.url, localized), store);
+    const { method } = input.request;
+    const handed = middlewareUrl(asked(ctx.url, ask), store);
+    const upload = hasBody(method) ? ctx.requestBody : undefined;
     const response = await runMiddleware(
       input,
       new Request(handed, {
-        method: input.request.method,
+        method,
         headers: ctx.headers,
+        ...(upload !== undefined && { body: upload, duplex: 'half' }),
         ...(typeof __UPWIND_GO_PROXY__ !== 'undefined' &&
-          __UPWIND_GO_PROXY__ && { signal: input.request.signal }),
-        ...(hasBody(input.request.method) && { body: ctx.requestBody, duplex: 'half' }),
+          __UPWIND_GO_PROXY__ &&
+          sentToGoProxy(input.request, upload)),
       }),
     );
     if (response === undefined) {
@@ -376,7 +335,9 @@ export function middlewareInvoker(
     const terminalLocation =
       location !== null && location !== '' && !REDIRECT_STATUSES.has(response.status);
     const result = responseToMiddlewareResult(response, ctx.headers, ctx.url);
-    settleRewrite(result, ctx.url, at);
+    keepNonce(result.requestHeaders);
+    keptOnLoopback(result, ctx.url);
+    routedWithoutSlash(result, ctx.url, store);
     // The routing helper passes a non-redirect Location through but leaves bodySent unset.
     // Next.js finishes with that response's body and status (resolve-routes.ts), before a
     // same-origin rewrite or next can continue. An external rewrite still takes precedence.
@@ -392,16 +353,28 @@ export function middlewareInvoker(
     if (trace.response !== undefined) {
       return { rewrite: new URL(ANSWERED) };
     }
-    trace.requestHeaders = result.requestHeaders;
-    trace.responseHeaders = result.responseHeaders;
-    trace.rewrite = result.rewrite;
-    trace.located =
-      result.redirect !== undefined || result.responseHeaders?.has('location') === true;
-    if (result.rewrite !== undefined && response.status !== HTTP_OK) {
-      trace.status = response.status;
+    if (result.rewrite !== undefined) {
+      if (result.rewrite.origin === ctx.url.origin) {
+        // None of a route's parameters, as none is left in the URL the edge sends a request its own
+        // middleware rewrote on by.
+        dropRouteParameterKeys(result.rewrite);
+      }
+      result.rewrite = ask?.rewritten(result.rewrite) ?? result.rewrite;
     }
+    keepDecision(trace, result, response.status);
     return result;
   };
+}
+
+/** Keep what a middleware decided for the router to go on by, which answered the request nothing itself. */
+function keepDecision(trace: MiddlewareTrace, result: MiddlewareResult, status: number): void {
+  trace.requestHeaders = result.requestHeaders;
+  trace.responseHeaders = result.responseHeaders;
+  trace.rewrite = result.rewrite;
+  trace.located = result.redirect !== undefined || result.responseHeaders?.has('location') === true;
+  if (status !== HTTP_OK && result.rewrite !== undefined) {
+    trace.status = status;
+  }
 }
 
 /**

@@ -17,7 +17,7 @@ import type {
   ReservedRoute,
   RouteEntry,
 } from '../src/manifest/schema.ts';
-import { middlewareApplies } from '../src/paas/middleware-matchers.ts';
+import { middlewareApplies } from '../src/paas/middleware.ts';
 import { anyConditionHolds, type Conditioned, conditionsHold } from '../src/request/conditions.ts';
 import { requiresLiteral } from '../src/request/required-literal.ts';
 import {
@@ -120,20 +120,26 @@ function wasMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
   }
 }
 
-/** A rule's, for which the router compiles both forms before it tries either: failing one, its text. */
-function ruleMatched(condition: RouteHas, url: URL, headers: Headers): boolean {
-  try {
-    compiled(condition.value ?? '');
-  } catch {
-    return valueOf(condition, url, headers) === condition.value;
+/** A rule's condition, as Next.js's own server compiles one for each request (`matchHas`). */
+function wasHeld(condition: RouteHas, url: URL, headers: Headers): boolean {
+  const value = valueOf(condition, url, headers);
+  if (value === undefined || value === '') {
+    return false;
   }
-  return wasMatched(condition, url, headers);
+  if (condition.value === undefined || condition.value === '') {
+    return true;
+  }
+  try {
+    return compiled(`^${condition.value}$`).test(value);
+  } catch {
+    return value === condition.value;
+  }
 }
 
 function heldBefore(rule: Conditioned, url: URL, headers: Headers): boolean {
   return (
-    (rule.has ?? []).every((condition) => ruleMatched(condition, url, headers)) &&
-    (rule.missing ?? []).every((condition) => !ruleMatched(condition, url, headers))
+    (rule.has ?? []).every((condition) => wasHeld(condition, url, headers)) &&
+    (rule.missing ?? []).every((condition) => !wasHeld(condition, url, headers))
   );
 }
 
@@ -221,12 +227,10 @@ function middlewareBefore(
   url: URL,
   headers: Headers,
 ): boolean {
-  // In either case: a matcher that excludes `api` covers `/API/x`, which is not that.
-  const inEitherCase = ({ sourceRegex }: MiddlewareMatcher, pathname: string): boolean =>
-    compiled(sourceRegex, 'i').test(pathname) || compiled(sourceRegex).test(pathname);
   const matchesAny = (pathname: string): boolean => {
     return matchers.some(
-      (matcher) => inEitherCase(matcher, pathname) && heldBefore(matcher, url, headers),
+      (matcher) =>
+        compiled(matcher.sourceRegex, 'i').test(pathname) && heldBefore(matcher, url, headers),
     );
   };
   if (matchesAny(url.pathname)) {
@@ -506,7 +510,7 @@ describe('patterns compiled once per list', () => {
       return REQUESTS.map((request) => {
         const url = new URL(`https://${request.host}${pathname}`);
         const headers = new Headers(request.headers);
-        return middlewareApplies(matchers, url, headers) ===
+        return middlewareApplies(matchers, 'i', url, headers) ===
           middlewareBefore(matchers, url, headers)
           ? ''
           : url.href;
@@ -518,7 +522,7 @@ describe('patterns compiled once per list', () => {
     expect(
       disagreements(({ url, headers }) => {
         return {
-          now: middlewareApplies(matchers, url, headers),
+          now: middlewareApplies(matchers, 'i', url, headers),
           before: middlewareBefore(matchers, url, headers),
         };
       }),
@@ -536,7 +540,7 @@ describe('conditions compiled once each', () => {
   const ODD: RouteHas[] = [
     // Neither form compiles: compared as it is spelled.
     { type: 'header', key: 'x-odd', value: '(unclosed' },
-    // The whole-value form compiles and the bare one does not: a rule's is compared as it is spelled.
+    // The whole-value form compiles and the bare one does not.
     { type: 'header', key: 'x-odd', value: 'a)(?:b' },
     { type: 'query', key: 'q', value: '(?<v>yes|true)' },
     { type: 'cookie', key: 'session', value: 'ab+c' },
@@ -581,8 +585,8 @@ describe('conditions compiled once each', () => {
       return [...BYPASS_FOR, ...ODD].flatMap((condition) => {
         const now = [
           anyConditionHolds([condition], url, headers),
-          conditionsHold({ has: [condition] }, url, headers),
-          conditionsHold({ missing: [condition] }, url, headers),
+          conditionsHold({ has: [condition] }, url, headers, 'next'),
+          conditionsHold({ missing: [condition] }, url, headers, 'next'),
         ];
         const before = [
           wasMatched(condition, url, headers),

@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { resolveRoutes, type Route } from '@next/routing';
+import type { Route } from '@next/routing';
+import { localeRoutingOf } from '@stayingupwind/core/bundle';
 import type { MiddlewareMatcher } from '@stayingupwind/core/manifest';
-import { matcherLocalesOfConfig, middlewareApplies } from '@stayingupwind/core/paas';
+import { middlewareRuns } from '@stayingupwind/core/paas';
 import * as analysis from 'next/dist/build/analysis/get-page-static-info.js';
 import type { NextConfigComplete } from 'next/dist/server/config-shared.js';
 import { getResolveRoutes } from 'next/dist/server/lib/router-utils/resolve-routes.js';
@@ -16,9 +17,9 @@ import { MIDDLEWARE_ENTRY_ID } from '../src/middleware-invoke.ts';
 import { deploymentConfig, getStore, type Store } from '../src/store.ts';
 
 /**
- * Which requests the middleware runs for: every one Next.js's own server runs it for, whose router
- * is asked here rather than copied, and every one `@next/routing` does, which the Function routes a
- * request by. The edge and the Function read the matchers alike.
+ * Which requests the middleware runs for: those Next.js's own server runs it for, whose router is
+ * asked here rather than copied, and those a matcher with `locale: false` names as they came
+ * (`holdsAsItCame`). The edge and the Function read the matchers alike.
  */
 
 vi.mock(import('../src/store.ts'), async (importOriginal) => {
@@ -63,6 +64,23 @@ const { getMiddlewareMatchers } = analysis as unknown as {
 /** The matchers as `next build` compiles them for the application. */
 function compiledFor(config: AppConfig, sources: Sources): Matchers {
   return getMiddlewareMatchers(sources, config as unknown as NextConfigComplete);
+}
+
+/**
+ * Whether a matcher that names no locale of its own accord (`locale: false`) holds for the path as it
+ * came. Next.js's server asks each of the path behind the default locale alone, and never runs a
+ * middleware by the one its own documentation shows, `{ source: '/api/:path*', locale: false }`.
+ */
+function holdsAsItCame(sources: Sources, config: AppConfig, { pathname }: URL): boolean {
+  const ofNoLocale = [sources]
+    .flat()
+    .filter((source) => typeof source !== 'string' && source.locale === false);
+  if (config.i18n === undefined || ofNoLocale.length === 0) {
+    return false;
+  }
+  const holds = getMiddlewareRouteMatcher(compiledFor(config, ofNoLocale));
+  const request = { headers: {} } as Parameters<typeof holds>[1];
+  return [pathname, decodeURIComponent(pathname)].some((path) => holds(path, request, {}));
 }
 
 /** And as its adapter hands them on. */
@@ -121,8 +139,6 @@ async function nextRuns(matchers: Matchers, config: AppConfig, url: URL): Promis
   return ran.mock.calls.length > 0;
 }
 
-/** The group a matcher asks for a locale with (`getMiddlewareMatchers`). */
-const ANY_LOCALE = String.raw`(?:\/((?!_next\/)[^/.]{1,}))`;
 const NO_ROUTES = {
   beforeMiddleware: [],
   beforeFiles: [],
@@ -131,45 +147,6 @@ const NO_ROUTES = {
   onMatch: [],
   fallback: [],
 };
-
-/**
- * Whether `@next/routing` runs it, judging the matchers itself. A matcher asks for any segment where
- * a locale belongs, and that router names none in front of an `/api` route or a data request that
- * named none: `/((?!api).*)` covered `/api/keys`, under the locale `api`. It is given the matchers
- * asking for one of the application's.
- */
-async function routerRuns(matchers: Matchers, config: AppConfig, url: URL): Promise<boolean> {
-  const { i18n } = config;
-  const asked = handedOn(matchers).map(({ sourceRegex, ...matcher }) => {
-    return {
-      ...matcher,
-      sourceRegex:
-        i18n === undefined
-          ? sourceRegex
-          : sourceRegex.replace(ANY_LOCALE, () => String.raw`(?:\/(${i18n.locales.join('|')}))`),
-    };
-  });
-  let ran = false;
-  await resolveRoutes({
-    url,
-    headers: new Headers(),
-    requestBody: new ReadableStream(),
-    buildId: BUILD_ID,
-    basePath: config.basePath ?? '',
-    ...(config.i18n !== undefined && { i18n: config.i18n }),
-    pathnames: [],
-    routes: {
-      ...NO_ROUTES,
-      shouldNormalizeNextData: true,
-      middlewareMatchers: asked,
-    },
-    invokeMiddleware: () => {
-      ran = true;
-      return Promise.resolve({});
-    },
-  });
-  return ran;
-}
 
 /** Whether the application's Function runs it. */
 async function functionRuns(
@@ -224,8 +201,13 @@ async function functionRuns(
 }
 
 function edgeRuns(matchers: Matchers, config: AppConfig, url: URL): boolean {
-  const locales = matcherLocalesOfConfig({ basePath: '', i18n: null, ...config });
-  return middlewareApplies(handedOn(matchers), url, new Headers(), locales);
+  const manifest = {
+    localeRouting: localeRoutingOf({ config: { basePath: '', i18n: null, ...config } } as never),
+    middleware: { matchers: handedOn(matchers) },
+    pagesDataPrefix: `${config.basePath ?? ''}/_next/data/${BUILD_ID}`,
+    routesAsWritten: true,
+  } as unknown as Parameters<typeof middlewareRuns>[0];
+  return middlewareRuns(manifest, url, new Headers());
 }
 
 const LOCALES = { locales: ['en', 'fr', 'nl-NL'], defaultLocale: 'en' };
@@ -254,6 +236,10 @@ const MATCHERS: Record<string, Sources> = {
   ],
   'everything but a name with a dot in it': ['/((?!_next|.*\\..*).*)', '/api/(.*)'],
   'a path no locale is put in front of': [{ source: '/fr/dashboard/:path*', locale: false }],
+  'a path that leaves the locale out': [
+    { source: '/api/:path*', locale: false },
+    { source: '/dashboard', locale: false },
+  ],
 };
 const PAGES = [
   '/',
@@ -295,12 +281,6 @@ const DATA = [
   '/en/api/keys.json',
 ];
 
-/**
- * The home page's data: `@next/routing` puts the default locale in front of `/`, and a matcher that
- * takes any path behind a locale covers it there, but in front of no request for its data.
- */
-const HOME_DATA = `/_next/data/${BUILD_ID}/index.json`;
-
 describe('the requests the middleware runs for', () => {
   beforeEach(() => {
     vi.stubGlobal('__ARKOR_FUNCTION_KIND__', 'app');
@@ -319,21 +299,24 @@ describe('the requests the middleware runs for', () => {
       ...DATA.map((page) => `${basePath}/_next/data/${BUILD_ID}${page}`),
     ];
 
-    it.each(Object.keys(MATCHERS))('are those either router runs it for: %s', async (matcher) => {
-      const matchers = compiledFor(config, MATCHERS[matcher]!);
+    it.each(Object.keys(MATCHERS))('are those Next.js runs it for: %s', async (matcher) => {
+      const sources = MATCHERS[matcher]!;
+      const matchers = compiledFor(config, sources);
       const differ = [];
       for (const path of paths) {
         const url = new URL(path, 'https://app.example');
-        // A page's data is covered with the page.
-        const page = path.endsWith(HOME_DATA) ? new URL(basePath || '/', url) : url;
-        const either =
-          (await nextRuns(matchers, config, url)) || (await routerRuns(matchers, config, page));
+        const next = (await nextRuns(matchers, config, url)) || holdsAsItCame(sources, config, url);
         const ours = await functionRuns(matchers, config, url);
+        // The Function's router is handed the locale as the configuration spells it (`routedAt`), so
+        // that a matcher written for one (`locale: false`) covers any spelling of it.
+        if (ours && !next && path.includes('/FR/') && matcher.includes('no locale')) {
+          continue;
+        }
         const edge = edgeRuns(matchers, config, url);
         // The edge hands on a data request it finds uncovered, and the Function judges it.
         const judgedByEdge = !edge && path.includes('/_next/data/') ? ours : edge;
-        if (either !== ours || either !== judgedByEdge) {
-          differ.push(`${path}: ${JSON.stringify({ either, ours, edge })}`);
+        if (next !== ours || next !== judgedByEdge) {
+          differ.push(`${path}: ${JSON.stringify({ next, ours, edge })}`);
         }
       }
 

@@ -46,6 +46,7 @@ import {
   stepsApplied,
 } from './redirects.ts';
 import { stateTreeUnproved } from './router-state.ts';
+import { unjudged } from './unjudged.ts';
 
 /**
  * A page's parts asked for as a browser's router asks for them, one after another (`partsFailure`):
@@ -183,19 +184,20 @@ interface Asking {
 /**
  * What the answer to `part`, asked as it is, did that a browser's fetch goes on from (`Answered`) —
  * its answer in what the browser accepts at once (`Part.answered`) — or why it is not answered as
- * the edge answers it (`partFailure`), or why no request proves it (`Part.unproved`), in a verdict's
- * words. One asked and judged before, in this flow or another, is not asked again
- * (`AnsweredAsks.judged`).
+ * the edge answers it (`partFailure`), in a verdict's words. None where no request proves it
+ * (`Part.unproved`), which is told (`unjudged`). One asked and judged before, in this flow or
+ * another, is not asked again (`AnsweredAsks.judged`).
  */
 async function judgedAnswer(
   stack: CheckedStack,
   part: Part,
   answered: AnsweredAsks,
-): Promise<Answered | string> {
+): Promise<Answered | string | undefined> {
   // Every flow and redirect supplies its own cookies and URL before a known answer is reused.
   const unproved = part.unproved ?? stateTreeUnproved(stack, part.url, part.headers);
   if (unproved !== undefined) {
-    return `${part.what}, ${unproved}`;
+    unjudged(unproved, part.what);
+    return undefined;
   }
   const key = askKey(part.url, part.headers);
   const known = answered.judged.get(key);
@@ -378,9 +380,9 @@ async function followedFailure(
  * which its page's navigation never sent: carrying it, judged as the edge answers it
  * (`judgedAnswer`) and where its redirects lead (`followedFailure`), from the jar with each cookie it
  * carries kept in each scope that sends it there (`carriedScopesOf`). None where no rule claims it,
- * or one claims it for what it has; why it is not answered as the edge answers it, or why no request
- * proves it — where only a value the check finds none of would pass the rule over — in a verdict's
- * words.
+ * or one claims it for what it has, or where no request proves it — only a value the check finds
+ * none of would pass the rule over — which is told (`unjudged`); or why it is not answered as the
+ * edge answers it, in a verdict's words.
  */
 async function escapedMoves(
   stack: CheckedStack,
@@ -399,9 +401,9 @@ async function escapedMoves(
   }
   const escape = escaping(target, part.headers, () => true);
   if (escape.kind === 'unproved') {
-    return { failure: `${part.what}, ${escape.reason}`, moves: [] };
+    unjudged(escape.reason, part.what);
   }
-  if (escape.kind === 'claimed') {
+  if (escape.kind !== 'escaped') {
     return { moves: [] };
   }
   const carrying = {
@@ -414,9 +416,12 @@ async function escapedMoves(
   if (typeof own === 'string') {
     return { failure: own, moves: [] };
   }
+  if (own === undefined) {
+    return { moves: [] };
+  }
   const { ways, unproved } = carriedScopesOf(escape.url, escape.cookies);
   if (unproved !== undefined) {
-    return { failure: `${carrying.what}, ${unproved}`, moves: [] };
+    unjudged(unproved, carrying.what);
   }
   const moves: Move[] = [];
   for (const { scopes, as } of ways) {
@@ -424,7 +429,8 @@ async function escapedMoves(
     const holding = keptWith(held, kept);
     const unfollowed = unprovedHolding(holding);
     if (unfollowed !== undefined) {
-      return { failure: `${carrying.what}${as}, ${unfollowed}`, moves: [] };
+      unjudged(unfollowed, `${carrying.what}${as}`);
+      continue;
     }
     const followed = await followedWithHead(
       stack,
@@ -500,7 +506,8 @@ async function followedWithHead(
   }
   const afterGet = stepsApplied(from.held, followed.steps);
   if (afterGet.unproved !== undefined) {
-    return { failure: `${from.part.what}, ${afterGet.unproved}`, steps: [] };
+    unjudged(afterGet.unproved, from.part.what);
+    return followed;
   }
   const head = await backgroundHeadOf(stack, from.part, { jar: afterGet.jar, answered });
   return typeof head === 'string'
@@ -558,6 +565,9 @@ async function askedFailure(
   if (typeof own === 'string') {
     return { failure: own, moves: [] };
   }
+  if (own === undefined) {
+    return { moves: [] };
+  }
   const followed = await followedWithHead(stack, { part: asked, own, held: state.jar }, answered);
   if (followed.failure !== undefined) {
     return { failure: followed.failure, moves: [] };
@@ -571,32 +581,45 @@ async function askedFailure(
 
 /** The most jars the check follows a flow's browser into, past which it proves none (`flowFailure`). */
 const MAX_JARS = 32;
+const TOO_MANY_JARS = `its parts' answers leave a browser holding more than ${MAX_JARS} sets of cookies, more than the check follows: no request proves the others`;
+
+/** A flow as it is followed from each jar its browser may hold to the next (`flowFailure`). */
+interface Walk {
+  readonly states: State[];
+  /** The jars of `states`, each as one key. */
+  readonly held: Set<string>;
+  readonly as: string;
+  /** Whether they are more than the check follows (`MAX_JARS`). */
+  overrun: boolean;
+}
 
 /**
- * `states` with each jar `moves` leave a browser holding that none of them holds yet (`held`), after
- * `state`, once asking `part` from it — how, in a verdict's words — or why the check proves none of
- * the rest: they are more than it follows (`MAX_JARS`).
+ * Adds to a walk's states each jar `moves` leave a browser holding that none of them holds yet,
+ * after `state`, once asking `part` from it — how, in a verdict's words — but one the check proves
+ * nothing of, and those past as many as it follows (`MAX_JARS`), each of which is told (`unjudged`).
  */
-function admitted(
-  walk: { readonly states: State[]; readonly held: Set<string>; readonly as: string },
+function admit(
+  walk: Walk,
   from: { readonly state: State; readonly part: Part },
   moves: readonly Move[],
-): string | undefined {
+): void {
   const { states, held } = walk;
   const { state, part } = from;
   for (const move of moves) {
     const applied = stepsApplied(move.held, move.steps);
     if (applied.unproved !== undefined) {
-      return `${part.what}${walk.as}${state.by}${move.as}, ${applied.unproved}`;
+      unjudged(applied.unproved, `${part.what}${walk.as}${state.by}${move.as}`);
+      continue;
     }
     const { jar } = applied;
     const key = jarKeyOf(jar);
     if (held.has(key)) {
       continue;
     }
-    // Past as many as it follows, the check proves none of the rest, and says so.
     if (states.length >= MAX_JARS) {
-      return `its parts' answers leave a browser${walk.as} holding more than ${MAX_JARS} sets of cookies, more than the check follows: no request proves the others`;
+      unjudged(TOO_MANY_JARS);
+      walk.overrun = true;
+      return;
     }
     held.add(key);
     const asked = `${part.what}${move.as}`;
@@ -604,15 +627,15 @@ function admitted(
       state.by === '' ? `, with the cookies set by ${asked}` : `${state.by}, then ${asked}`;
     states.push({ jar, by });
   }
-  return undefined;
 }
 
 /**
  * Why one of a page's `parts` is not answered as the edge answers it, asked for as `flow` has a
  * browser's router ask for them in whatever order it does: each part asked with each jar the
  * browser may hold — the one it holds once the page's document was answered, and each its answer to
- * a part asked from one it held leaves it (`Move`) — failing where they are more than `MAX_JARS`,
- * past which the check proves none. The first failure, in a verdict's words.
+ * a part asked from one it held leaves it (`Move`) — but no other once they are more than
+ * `MAX_JARS`: an application may set another cookie with each answer, and each jar has every part
+ * asked for again. The first failure, in a verdict's words.
  */
 export async function flowFailure(
   stack: CheckedStack,
@@ -621,16 +644,19 @@ export async function flowFailure(
   answered: AnsweredAsks,
 ): Promise<string | undefined> {
   const states: State[] = [{ jar: flow.jar, by: '' }];
-  const walk = { states, held: new Set([jarKeyOf(flow.jar)]), as: flow.as };
+  const walk: Walk = { states, held: new Set([jarKeyOf(flow.jar)]), as: flow.as, overrun: false };
   // Each jar in the order it was first held in, those its answers leave it added as it goes: an
   // array's iterator reaches what is pushed onto it while it runs.
   for (const state of states) {
     for (const part of parts) {
       const asked = await askedFailure(stack, { part, flow, state }, answered);
-      const failure = asked.failure ?? admitted(walk, { state, part }, asked.moves);
-      if (failure !== undefined) {
-        return failure;
+      if (asked.failure !== undefined) {
+        return asked.failure;
       }
+      admit(walk, { state, part }, asked.moves);
+    }
+    if (walk.overrun) {
+      break;
     }
   }
   return undefined;

@@ -1,14 +1,30 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { toBase64 } from '@stayingupwind/core/util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import * as vars from '../../src/env.ts';
 import { NativeAuthority } from '../../src/native/authority.ts';
+import * as native from '../../src/native/limits.ts';
 import * as maintenance from '../../src/native/maintenance.ts';
 import * as state from '../../src/scope/state.ts';
+
+/** A cached value, as `fetch` leaves one. */
+function valueOf(key: string) {
+  return {
+    key,
+    entry: {
+      kind: 'data:fetch' as const,
+      tags: [],
+      stale: 0,
+      timestamp: Date.now(),
+      expire: 600,
+      revalidate: 60,
+    },
+    valueBase64: toBase64(new TextEncoder().encode(key)),
+  };
+}
 
 describe('native maintenance', () => {
   let authority: NativeAuthority | undefined;
@@ -56,8 +72,8 @@ describe('native maintenance', () => {
   });
 
   it('says of a tag it has let go of what it said of it', async () => {
-    const limits = vars.limitsOf(vars.parseVars({}));
-    vi.spyOn(vars, 'limitsOf').mockReturnValue({ ...limits, tagsPerScope: 2 });
+    const limits = native.nativeLimits(os.tmpdir(), undefined);
+    vi.spyOn(native, 'nativeLimits').mockReturnValue({ ...limits, tagsPerScope: 2 });
     directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-maintenance-'));
     const cache = await NativeAuthority.open({
       directory,
@@ -81,8 +97,8 @@ describe('native maintenance', () => {
   });
 
   it('makes room in a full cache by its own timer', async () => {
-    const limits = vars.limitsOf(vars.parseVars({}));
-    vi.spyOn(vars, 'limitsOf').mockReturnValue({ ...limits, entriesPerScope: 2 });
+    const limits = native.nativeLimits(os.tmpdir(), undefined);
+    vi.spyOn(native, 'nativeLimits').mockReturnValue({ ...limits, entriesPerScope: 2 });
     directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-maintenance-'));
     const cache = await NativeAuthority.open({
       directory,
@@ -90,15 +106,9 @@ describe('native maintenance', () => {
       buildId: 'build-test',
     });
     authority = cache;
-    const kind = 'data:fetch' as const;
-    const write = (key: string) => {
-      return cache.setData({
-        key,
-        entry: { kind, tags: [], stale: 0, timestamp: Date.now(), expire: 600, revalidate: 60 },
-        valueBase64: toBase64(new TextEncoder().encode(key)),
-      });
-    };
-    const read = async (key: string) => (await cache.getData({ key, kind })) !== undefined;
+    const write = (key: string) => cache.setData(valueOf(key));
+    const read = async (key: string) =>
+      (await cache.getData({ key, kind: 'data:fetch' })) !== undefined;
     await write('old');
     await write('recent');
 
@@ -109,5 +119,35 @@ describe('native maintenance', () => {
     await expect(read('old')).resolves.toBe(false);
     await expect(read('recent')).resolves.toBe(true);
     await expect(read('asked for')).resolves.toBe(true);
+  });
+
+  it('keeps no file of a value a full cache refuses', async () => {
+    const limits = native.nativeLimits(os.tmpdir(), undefined);
+    vi.spyOn(native, 'nativeLimits').mockReturnValue({ ...limits, entriesPerScope: 1 });
+    // The upkeep would make room for it, and take the files of the value held.
+    vi.spyOn(maintenance, 'maintainNativeCache').mockResolvedValue();
+    directory = await mkdtemp(path.join(os.tmpdir(), 'upwind-native-maintenance-'));
+    const objects = path.join(directory, 'objects');
+    const filesOf = async () => {
+      // The cache's own directory, in a temporary one of this test's.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      const names = await readdir(objects);
+      return names.filter((name) => !name.endsWith('.tmp'));
+    };
+    const cache = await NativeAuthority.open({
+      directory,
+      scopeId: 'native-refused',
+      buildId: 'build-test',
+    });
+    authority = cache;
+    await cache.setData(valueOf('held'));
+    // Its bytes, and its record, which is written once the write has been answered.
+    await vi.waitFor(async () => {
+      await expect(filesOf()).resolves.toHaveLength(2);
+    });
+
+    await expect(cache.setData(valueOf('refused'))).rejects.toThrow('as many entries as it may');
+
+    await expect(filesOf()).resolves.toHaveLength(2);
   });
 });

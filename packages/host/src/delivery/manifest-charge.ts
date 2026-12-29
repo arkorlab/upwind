@@ -223,9 +223,11 @@ function fileHeaderObjects(manifest: ProjectManifest): number {
   return objects;
 }
 
-/** What a manifest says of its application's `i18n`: the record, its lists, and what they hold. */
-function localeObjects({ i18n }: ProjectManifest): number {
-  return i18n === undefined ? 0 : 1 + listObjects(i18n.locales) + listObjects(i18n.domains);
+/** What a manifest says of its application's locales: the record, its lists, and what they hold. */
+function localeObjects({ localeRouting }: ProjectManifest): number {
+  return localeRouting === undefined
+    ? 0
+    : 1 + listObjects(localeRouting.locales) + listObjects(localeRouting.domains);
 }
 
 /**
@@ -270,7 +272,6 @@ function manifestObjects(manifest: ProjectManifest, exactPathCount: number): num
     ruleObjects(manifest.reservedRoutes) +
     ruleObjects(manifest.headerRules, manifest.foldedHeaderRules) +
     ruleObjects(manifest.middleware?.matchers) +
-    listObjects(manifest.spelledSegments) +
     localeObjects(manifest)
   );
 }

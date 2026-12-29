@@ -99,7 +99,7 @@ describe('physical Node artifact byte and mode preservation', () => {
   it('retains the BOM when a real cache-write patch changes a copied Next file', () => {
     const source =
       // eslint-disable-next-line no-template-curly-in-string -- Compiled JavaScript source retains its runtime template expression.
-      '\u{FEFF}const key=`cache-set-${id}`;cache[key]=previous.then(()=>write).finally(done);const warning="Failed to set fetch cache";';
+      '\u{FEFF}const key=`cache-set-${id}`,cache=store.pendingRevalidates??={};cache[key]=previous.then(()=>write).finally(done);const warning="Failed to set fetch cache";';
     const bytes = new TextEncoder().encode(source);
     const original = { name: 'project/.next/server/chunks/cache.js', bytes };
     const files = fixture([original]);

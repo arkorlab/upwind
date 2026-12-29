@@ -74,6 +74,25 @@ describe('version-three Pages build publication', () => {
     );
   });
 
+  /** The edge judges a rule on the path of the member asked for, and lays it on the loading page. */
+  it('keeps with a loading page what its render set, and none of what a rule sets', async () => {
+    const { bundle } = await fallbackPageFixture();
+    bundle.routing.beforeMiddleware = [
+      { sourceRegex: '^/fallback-true/(.*)$', headers: { 'X-Member': '$1' } },
+    ];
+    const manifest = await assemble(bundle);
+
+    assertAssembled(manifest);
+
+    const { headers } = manifest.manifest.pagesFallbacks?.[FALLBACK_ROUTE] ?? {};
+
+    expect(headers).toBeDefined();
+    expect(headers).not.toHaveProperty('x-member');
+    expect(manifest.manifest.headerRules).toContainEqual(
+      expect.objectContaining({ headers: { 'X-Member': '$1' } }),
+    );
+  });
+
   it.each(['page', 'fallback'] as const)(
     'publishes prepared loading shell encodings only for their identity digest: %s',
     async (source) => {

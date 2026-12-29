@@ -79,11 +79,18 @@ interface FieldBounds {
   readonly max: number;
 }
 
-/** `a-b`, `a`, or `*` — the range a step is taken over. */
+/**
+ * `a-b`, `a`, or `*` — the range a step is taken over. A step over `a` alone goes on from it to the
+ * field's last value, as Cloudflare's own parser reads it
+ * (https://github.com/cloudflare/saffron/blob/master/saffron/src/parse.rs) and crontab.guru, which
+ * Vercel's page names to check an expression with: `0/5` is every five minutes. Read as the one
+ * value `a`, it would be taken and then fire once an hour.
+ */
 function rangeOf(
   source: string,
   field: FieldBounds,
   text: string,
+  stepped: boolean,
 ): { from: number; to: number; wildcard: boolean } {
   if (text === '*') {
     return { from: field.min, to: field.max, wildcard: true };
@@ -97,7 +104,8 @@ function rangeOf(
     fail(source, `${field.name}: ${JSON.stringify(fromText)} is not a number`);
   }
   if (toText === undefined) {
-    return { from, to: from, wildcard: false };
+    // The larger of the two, so that a value past the field's last stays outside it.
+    return { from, to: stepped ? Math.max(from, field.max) : from, wildcard: false };
   }
   const to = decimal(toText);
   if (to === undefined) {
@@ -121,7 +129,7 @@ function stepOf(source: string, field: FieldBounds, stepText: string | undefined
   return step;
 }
 
-// One term of a field: `*`, `a`, `a-b`, `*/n`, `a-b/n`.
+// One term of a field: `*`, `a`, `a-b`, `*/n`, `a/n`, `a-b/n`.
 // (A line comment, not a doc comment: a step term would close a block comment at its slash.)
 function parseTerm(
   source: string,
@@ -132,7 +140,7 @@ function parseTerm(
   if (rangeText === undefined || rangeText === '' || rest.length > 0) {
     fail(source, `${field.name}: ${JSON.stringify(term)} is not a term`);
   }
-  const range = rangeOf(source, field, rangeText);
+  const range = rangeOf(source, field, rangeText, stepText !== undefined);
   const step = stepOf(source, field, stepText);
   if (range.from < field.min || range.to > field.max) {
     fail(source, `${field.name}: ${range.from}-${range.to} is outside ${field.min}-${field.max}`);

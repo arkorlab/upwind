@@ -5,8 +5,8 @@ import {
   type AccountScope,
   createWorker,
   getScriptSubdomain,
-  listDeployments,
   listVersions,
+  liveDeployment,
   type ScriptSubdomain,
   setScriptSubdomain,
   type WorkerDeployment,
@@ -133,7 +133,7 @@ export async function deploymentAfterUpload(
   const now = wait.now ?? Date.now;
   const until = now() + LISTED_WAIT_MS;
   for (;;) {
-    const [live] = (await listDeployments(scope, name)) ?? [];
+    const live = await liveDeployment(scope, name);
     if (live !== undefined || now() >= until) {
       return live;
     }

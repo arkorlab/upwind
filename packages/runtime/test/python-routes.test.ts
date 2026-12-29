@@ -4,13 +4,19 @@ import {
   publishFunctionEnv,
   ROUTED_HEADER,
 } from '@stayingupwind/core/paas';
-import { PYTHON_BINDING, PYTHON_ENTRY_HEADER } from '@stayingupwind/core/paas/python';
+import {
+  PYTHON_BINDING,
+  PYTHON_BODY_CHUNKED,
+  PYTHON_BODY_HEADER,
+  PYTHON_ENTRY_HEADER,
+} from '@stayingupwind/core/paas/python';
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WebHandler } from '../src/app-module.ts';
 import { handleRequest } from '../src/handle.ts';
 import { getStore, routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
+import { outOfChunks } from '../src/upload-chunks.ts';
 
 /**
  * A route one of the deployment's Python Functions answers, with the router running for real: the
@@ -128,6 +134,42 @@ async function handOffUpload(init: RequestInit): Promise<Response> {
   return handle('/run', next);
 }
 
+/** What a Worker sends of a stream: what came of it, and an end however the stream ended. */
+async function sentOn(body: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array>> {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  try {
+    for await (const part of body) parts.push(new Uint8Array(part));
+  } catch {
+    // Nobody hears of it.
+  }
+  return new Blob(parts).stream();
+}
+
+/** An upload of no known length, whose client breaks it off half way unless it is `whole`. */
+function unsizedUpload(headers: Record<string, string>, whole: boolean) {
+  const parts = [new TextEncoder().encode('ab'), new TextEncoder().encode('cd')];
+  const body = new ReadableStream<Uint8Array>({
+    pull: (controller) => {
+      const part = parts.shift();
+      if (part !== undefined) controller.enqueue(part);
+      else if (whole) controller.close();
+      else controller.error(new Error('the client has gone'));
+    },
+  });
+  return { method: 'POST', headers, body, duplex: 'half' };
+}
+
+/** Each way an upload comes to the Function that sends it to Python. */
+const UPLOADS = {
+  alone: (init: RequestInit) => handle(COMPUTE, init),
+  split: (init: RequestInit) => {
+    return handle(COMPUTE, init, () => {
+      throw new Error('unexpected middleware');
+    });
+  },
+  'handed-off': handOffUpload,
+};
+
 function recordLengths(): number[] {
   const lengths: number[] = [];
   class Fixed extends TransformStream<Uint8Array, Uint8Array> {
@@ -146,6 +188,14 @@ function marked(headers: Headers): boolean {
     if (name.startsWith(PLATFORM_HEADER_PREFIX)) return true;
   }
   return false;
+}
+
+/** A forwarded request's upload, as the Python server reads it. */
+function uploadOf(request: Request): ReadableStream<Uint8Array> | null {
+  const { body, headers } = request;
+  return body !== null && headers.get(PYTHON_BODY_HEADER) === PYTHON_BODY_CHUNKED
+    ? outOfChunks(body)
+    : body;
 }
 
 /** What the binding was handed, read back as the Python Functions' host would read it. */
@@ -172,7 +222,7 @@ describe('a route a Python Function answers', () => {
             method: request.method,
             redirect: request.redirect,
             headers: request.headers,
-            body: await request.text(),
+            body: await new Response(uploadOf(request)).text(),
           });
           return new Response('from python', {
             status: 202,
@@ -238,8 +288,40 @@ describe('a route a Python Function answers', () => {
 
     expect(response.status).toBe(202);
     expect(forwarded[0]?.body).toBe('abcd');
+    expect(forwarded[0]?.headers.has(PYTHON_BODY_HEADER)).toBe(false);
     expect(lengths).toStrictEqual([]);
   });
+
+  it.each([
+    ['alone', { 'transfer-encoding': 'chunked' }],
+    // HTTP/2 has no such header.
+    ['alone', {}],
+    ['split', { 'transfer-encoding': 'chunked' }],
+    ['handed-off', { 'transfer-encoding': 'chunked' }],
+  ] as const)(
+    'says of an upload of no known length, %s under %j, whether all of it came',
+    async (path, headers) => {
+      const seen: (string | null)[] = [];
+      publishFunctionEnv({
+        [PYTHON_BINDING]: {
+          async fetch({ headers: sent, body }: Request): Promise<Response> {
+            seen.push(sent.get(PYTHON_BODY_HEADER));
+            const upload = body === null ? null : outOfChunks(await sentOn(body));
+            try {
+              seen.push(await new Response(upload).text());
+            } catch {
+              seen.push('cut short');
+            }
+            return new Response();
+          },
+        },
+      });
+      await UPLOADS[path](unsizedUpload(headers, true));
+      await UPLOADS[path](unsizedUpload(headers, false));
+
+      expect(seen).toStrictEqual([PYTHON_BODY_CHUNKED, 'abcd', PYTHON_BODY_CHUNKED, 'cut short']);
+    },
+  );
 
   it.each([
     {},
@@ -263,7 +345,12 @@ describe('a route a Python Function answers', () => {
       const response = await handle(`${COMPUTE}?force=1`, {
         method,
         ...(body !== undefined && { body }),
-        headers: { 'content-type': 'text/plain', [PYTHON_ENTRY_HEADER]: '/api/other' },
+        headers: {
+          ...(body !== undefined && { 'content-length': String(body.length) }),
+          'content-type': 'text/plain',
+          [PYTHON_ENTRY_HEADER]: '/api/other',
+          [PYTHON_BODY_HEADER]: PYTHON_BODY_CHUNKED,
+        },
       });
 
       expect({
@@ -292,8 +379,9 @@ describe('a route a Python Function answers', () => {
         redirect: request?.redirect,
         body: request?.body,
         type: headers.get('content-type'),
-        // The route, over what the client sent under the same name.
+        // The route, over what the client sent under the same name, and nothing it said of the body.
         entry: headers.get(PYTHON_ENTRY_HEADER),
+        framing: headers.get(PYTHON_BODY_HEADER),
         marked: marked(headers),
       }).toStrictEqual({
         url: `https://app.test${COMPUTE}?force=1`,
@@ -302,6 +390,7 @@ describe('a route a Python Function answers', () => {
         body: body ?? '',
         type: 'text/plain',
         entry: COMPUTE,
+        framing: null,
         marked: false,
       });
     },

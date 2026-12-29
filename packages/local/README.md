@@ -29,10 +29,18 @@ whose answers are its own to give. It names each, and asks every Route Handler `
 Next.js answers once the handler's code has loaded: one whose code needs what a Worker has not, such
 as a native addon, fails with the error it logged.
 
-Conditioned document header rules have their own requests checked, with the response's cookies
-carried into the router checks that follow. Distinct conditioned selectors whose branches the
-check cannot distinguish are reported as unproved. Identical selectors and a condition paired
-with its `missing` complement are recognized; other disjoint patterns may still be unproved.
+Each `headers()` rule with a `has` or a `missing` is asked for by a request of its own: one that
+selects the rule and shows what it sets, past the later rules that set the same headers. The cookies
+a document so asked for sets are carried into the router checks that follow.
+
+What the check finds no request for — a value it cannot make up from a condition's pattern, cookies
+a browser may keep in more ways than it follows — is in `skipped`, beside the verdict on the rest of
+that path: it says nothing against the build.
+
+A redirect of `next.config`, or a page prerendered as one, fails where it leads a browser round for
+ever, the cookies set on the way kept. Where each leads is read off the build, and only one that goes
+round there is asked for. A rule that asks of the host is followed under the hostnames of the stack
+and those the rules name; one that goes round under another is in `skipped`.
 
 The build is the directory `next build` left with the deployment adapter. For the runtime cache,
 build with the cache's preset, which bundles the cache's client into the Functions:
@@ -40,8 +48,9 @@ build with the cache's preset, which bundles the cache's client into the Functio
 deployment would.
 
 The package runs under Node.js 24.10 or later. Each stack bundles its own Workers with Rolldown and
-runs them in the workerd that Miniflare installs. The published package is TypeScript sources:
-`exports` names `.ts` files, and there is no build step.
+runs them in the workerd that Miniflare installs. It is not on npm: `upwind` bundles it into the
+`dist` it ships. The package is TypeScript sources: `exports` names `.ts` files, and there is no
+build step.
 
 ## From the command line
 

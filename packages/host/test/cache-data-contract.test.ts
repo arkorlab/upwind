@@ -1,4 +1,9 @@
-import { MAX_TAG_LENGTH, MAX_TAGS_PER_CALL, MAX_TAGS_PER_ENTRY } from '@stayingupwind/core/cache';
+import {
+  MAX_TAG_LENGTH,
+  MAX_TAGS_PER_CALL,
+  MAX_TAGS_PER_ENTRY,
+  MAX_TAGS_PER_FETCH,
+} from '@stayingupwind/core/cache';
 import { toBase64 } from '@stayingupwind/core/util';
 import { describe, expect, it } from 'vitest';
 
@@ -40,7 +45,7 @@ function entry(kind: 'data:fetch' | 'data:use-cache', count: number) {
 
 describe('data-cache tag bounds', () => {
   it.each([
-    ['data:fetch', MAX_TAGS_PER_CALL],
+    ['data:fetch', MAX_TAGS_PER_FETCH],
     ['data:use-cache', MAX_TAGS_PER_ENTRY],
   ] as const)('round-trips %s at its bound and refuses metadata beyond it', (kind, limit) => {
     const metadata = entry(kind, limit);

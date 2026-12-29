@@ -57,7 +57,6 @@ import type { Reading } from './reading.ts';
 import {
   type Application,
   applicationOf,
-  foldedRulesOf,
   laidFailure,
   recordedOf,
   regeneratedLaidFailure,
@@ -187,15 +186,15 @@ async function servedFailure(
     readonly agent?: string | undefined;
   },
 ): Promise<string | undefined> {
-  const { answer, application } = read;
-  const generation = servedGeneration(answer, served.route);
+  const generation = servedGeneration(read.answer, served.route);
   const recorded = await recordedOf(stack, { ...served, generation });
   if ('failure' in recorded) {
     return recorded.failure;
   }
   const { headers, partial } = recorded;
-  const folded = foldedRulesOf(stack.manifest, served.route, servedWhole(answeredBy(answer)));
-  const { headers: laid, sets: setByApplication } = application.laid(headers, folded);
+  const { answer, application } = read;
+  const setByApplication = (header: string): boolean => application.sets(header, headers);
+  const laid = application.laid(headers);
   // What the edge did of a nonce, which its shell and its policies carry where it minted one.
   const nonced = await noncedOf(stack, answer, laid);
   if (nonced.kind === 'failed') {
@@ -363,7 +362,7 @@ async function movedHeadFailure(
       return `answered as a file, though the application's middleware rewrote it onto none of the build's (${EDGE_HEADER}: ${answered})`;
     }
     const url = new URL(asked.requested, stack.site);
-    const verdict = rewrittenOnto(stack, file, {
+    const verdict = await rewrittenOnto(stack, file, {
       url,
       headers: asked.headers,
       answer,
@@ -450,7 +449,7 @@ async function rewritten(stack: CheckedStack, asked: Asked, read: Swapped): Prom
       ? failed(
           `answered as a file, though the rewrite to ${onto.pathname} names none of the build's`,
         )
-      : rewrittenOnto(stack, file, {
+      : await rewrittenOnto(stack, file, {
           url: new URL(asked.requested, stack.site),
           headers: asked.headers,
           answer,
@@ -517,7 +516,7 @@ async function regeneratedVerdict(
   // What a document carries of what its rules and its middleware set: the render, as the shell —
   // by the rules as a Function lays them, which the edge appends no recovery script to.
   const application = applicationOf(stack, asked, decided, 'handed-on');
-  const laid = regeneratedLaidFailure(read.answer, application.laid({}).headers);
+  const laid = regeneratedLaidFailure(read.answer, application.laid({}));
   const landed =
     decided?.kind === 'continue' ? landingOf(stack, decided.url, decided) : asked.route;
   // The pathname the edge served the route at: where the middleware left the request.

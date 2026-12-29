@@ -8,6 +8,8 @@ const MINUTE_MS = 60_000;
 const MINUTES_PER_DAY = 1440;
 /** Past the time a blob let go of to make room is kept for the readers of its record. */
 const LATER_MS = 180_000;
+/** Longer than a scope takes to withdraw a hundred entries, on a machine with much else to do. */
+const SETTLED_WITHIN_MS = 10_000;
 
 function servedAt(scope: FullScope, pathnames: readonly string[]) {
   return Promise.all(pathnames.map((pathname) => scope.served(pathname)));
@@ -280,6 +282,33 @@ describe('a full scope', () => {
       await scope.tick(Date.now() + MINUTE_MS);
 
       await expect(servedAt(scope, ['/b', '/c'])).resolves.toStrictEqual([undefined, '/c']);
+    });
+
+    it('lets go of a second batch within the minute where a minute’s part is more than one', async () => {
+      // Six hundred entries a minute, of which a run lets go of a hundred: ten seconds' worth.
+      const scope = await fullScope({ entriesPerScope: 100, turnoverMs: MINUTE_MS / 6 });
+      const pages = Array.from({ length: 100 }, (_, page) => `/${page}`);
+      await Promise.all(pages.map((page) => scope.render(page, page)));
+      const started = Date.now();
+      await refuseOne(scope);
+      const next = await scope.sql((sql) => {
+        const [row] = sql
+          .exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'room_not_before'`)
+          .toArray();
+        return row?.value;
+      });
+
+      // The settle that withdraws them gives way to the next that waits, which the object's own alarm
+      // may have asked for: the tick then ends before the last of them are gone.
+      await vi.waitFor(
+        async () => {
+          await expect(scope.held()).resolves.toMatchObject({ entries: 0 });
+        },
+        { timeout: SETTLED_WITHIN_MS },
+      );
+
+      expect(Number(next) - started).toBeGreaterThanOrEqual(MINUTE_MS / 6);
+      expect(Number(next) - started).toBeLessThan(MINUTE_MS / 2);
     });
 
     it('says so in the log, with what it let go of', async () => {

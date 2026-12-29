@@ -104,12 +104,14 @@ SDK が公開された値を読み取るとき、結果は大きく 3 通りに�
 
 ストレージのデフォルトエクスポートは代理の `Proxy` オブジェクトです。プロパティーの読み取りと `in` による確認を Cloudflare のオブジェクトに転送し、`db.prepare(…)` などの呼び出しでレシーバーが変わらないようにメソッドをそのオブジェクトにバインドします。`Object.keys(db)` や `console.log(db)` などの操作からは空のオブジェクトに見えます。
 
-```ts title="app/orders/page.tsx"
+```ts title="lib/orders.ts"
 import db from '@stayingupwind/sdk/db';
 
-export default async function Orders() {
-  const { results } = await db.prepare('SELECT id, total FROM orders').all();
-  return <pre>{JSON.stringify(results, null, 2)}</pre>;
+export async function orders() {
+  const { results } = await db
+    .prepare('SELECT id, total FROM orders')
+    .all<{ id: number; total: number }>();
+  return results;
 }
 ```
 

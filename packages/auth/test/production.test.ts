@@ -56,7 +56,7 @@ describe('a production run', () => {
       vi.stubEnv(UPWIND_AUTH_SECRET_ENV, 'the-key-this-machine-generated-for-itself');
       const { $context: context } = project(basePath);
 
-      await expect(context).rejects.toThrow('You are using the default secret.');
+      await expect(context).rejects.toThrow('this run has no key to sign sessions with');
     });
   });
 });

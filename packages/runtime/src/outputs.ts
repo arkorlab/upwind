@@ -1,17 +1,19 @@
 import {
+  isPagesDataPathname,
   pageOfDataPathname,
   pagesDataPathnameUnder,
   type Prerender,
   queryDependent,
-  underBasePath,
 } from '@stayingupwind/core/bundle';
 import { isWebSocketUpgrade, MIDDLEWARE_PREFETCH_HEADER } from '@stayingupwind/core/request';
 
 import { notFound, rscFromBuild } from './documents.ts';
 import { deferredEntryFor, type Entry, entryFor } from './entries.ts';
 import { servedOrOtherwise } from './generation-fallback.ts';
-import { type GenerationSource, serveFromGeneration, speculative } from './generations.ts';
+import { type GenerationSource, serveFromGeneration } from './generations.ts';
 import { isMetadataOnlyRscRequest } from './incoming.ts';
+import { hasNoProps, namingPage, prefetchSkipped } from './matched-page.ts';
+import { isRead } from './methods.ts';
 import { notFoundData } from './pages-not-found.ts';
 import { pythonAnswer } from './python-route.ts';
 import { rscRepresentation } from './representations.ts';
@@ -27,6 +29,7 @@ import {
   staticResponse,
   withCacheState,
 } from './serve.ts';
+import { speculative } from './speculative.ts';
 import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
 import { renderedBy, serveGoRoute } from './with-body.ts';
 
@@ -44,42 +47,6 @@ import { renderedBy, serveGoRoute } from './with-body.ts';
 
 const JSON_UTF8_TYPE = 'application/json; charset=utf-8';
 const OCTET_STREAM = 'application/octet-stream';
-const MATCHED_PATH_HEADER = 'x-nextjs-matched-path';
-const NEVER_STORED = 'private, no-cache, no-store, max-age=0, must-revalidate';
-
-/**
- * A client router's prefetch through a middleware, of a page whose props are not static: Next.js
- * renders nothing for it and answers `{}`, marked `x-middleware-skip`, with the page it matched
- * (`server/base-server.ts`); the navigation that follows asks for the props for real. Rendered and
- * answered with the props instead, the prefetch was the navigation's answer as well: the client
- * never asked again, and `getServerSideProps` ran for a link nobody followed.
- */
-function prefetchSkipped(page: string): Response {
-  return new Response(new TextEncoder().encode('{}'), {
-    headers: {
-      [MATCHED_PATH_HEADER]: page,
-      'x-middleware-skip': '1',
-      'cache-control': NEVER_STORED,
-    },
-  });
-}
-
-/**
- * The page a data route answers for, as Next.js names it to the client's router in
- * `x-nextjs-matched-path` (`route-modules/route-module.ts`, `server/base-server.ts`): the page the
- * build defines — `/[...path]` for a member of a dynamic route, not the member — under the locale its
- * route is under, and without the base path. The client reads a member's name back through the base
- * path twice (`getNextPathnameInfo`, then `removeBasePath`, which takes the base path's length off
- * unasked): under `/docs`, the member `/docs/first` came back as `/t`, and the catch-all's query as
- * `["t"]`. A page it is given as a pattern, it resolves from the URL it asked for instead.
- */
-function matchedPathOf(store: Store, route: string): string {
-  const { buildId, config } = store.manifest;
-  return underBasePath(
-    config.basePath,
-    pageOfDataPathname(buildId, config.basePath, route) ?? route,
-  );
-}
 
 export interface Resolved {
   readonly route: string;
@@ -95,6 +62,26 @@ function recordedContentType(prerender: Prerender): string {
     return OCTET_STREAM;
   }
   return typeof value === 'string' ? value : (value[0] ?? OCTET_STREAM);
+}
+
+/**
+ * Whether a request is for a page's props rather than its document, and whether the page has any
+ * (`hasNoProps`). Read off the route when routing resolved to a data output of the build, and off the
+ * pathname the client asked for otherwise: a data URL the build left no output for is normalized to
+ * its page before the dynamic matchers run, and the page is all the router hands back. The request
+ * still says `_next/data`, and that is what the answer has to be.
+ */
+export function propsAsked(
+  store: Store,
+  request: Request,
+  { route }: Resolved,
+  asked: URL,
+): 'none' | 'some' | undefined {
+  const { basePath } = store.manifest.config;
+  if (!isPagesDataPathname(basePath, route) && !isPagesDataPathname(basePath, asked.pathname)) {
+    return undefined;
+  }
+  return isRead(request.method) && hasNoProps(store, route) ? 'none' : 'some';
 }
 
 /** What a data request is for: the page, the data route's own name, and the URL to render at. */
@@ -141,20 +128,32 @@ export async function servePagesData(
 ): Promise<Response> {
   const target = dataTargetOf(store, resolved);
   const template = store.prerendersByPathname.get(resolved.route);
+  if (template !== undefined) {
+    const answer = await servePrerenderedData(input, store, template, target);
+    return namingPage(store, answer, template.route, target.page);
+  }
   // No prerender: props from `getServerSideProps`, through the route's own entrypoint — and for a
   // middleware's prefetch of them, nothing at all (`prefetchSkipped`).
-  if (template === undefined) {
-    const own = await entryFor(input, resolved.route);
-    if (own === undefined) {
-      return notFoundData();
-    }
-    return input.request.headers.has(MIDDLEWARE_PREFETCH_HEADER)
-      ? prefetchSkipped(matchedPathOf(store, resolved.route))
-      : invokeEntry(input, own, target.url);
+  const own = await entryFor(input, resolved.route);
+  if (own === undefined) {
+    return notFoundData();
   }
-  // A prerendered page's props, an SSG fallback's included, come from its current generation or the
-  // build, whatever entrypoint the route has besides: the page's own, where routing normalized an
-  // unbuilt data URL to it, would render past the generation every visitor gets.
+  return input.request.headers.has(MIDDLEWARE_PREFETCH_HEADER)
+    ? prefetchSkipped(store, resolved.route)
+    : invokeEntry(input, own, target.url);
+}
+
+/**
+ * A prerendered page's props, an SSG fallback's included: from its current generation or the build,
+ * whatever entrypoint the route has besides. The page's own, where routing normalized an unbuilt data
+ * URL to it, would render past the generation every visitor gets.
+ */
+async function servePrerenderedData(
+  input: RoutedInput,
+  store: Store,
+  template: Prerender,
+  target: DataTarget,
+): Promise<Response> {
   const entry = await entryFor(input, template.route);
   if (entry === undefined) {
     return notFoundData();

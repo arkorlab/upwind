@@ -543,7 +543,10 @@ describe('runtime generation safeguards', () => {
     it('passes dynamic template allowed headers to a manual regeneration', async () => {
       const store = storeFor({ ...shell, body: undefined, allowHeader: ['x-locale'] }, 'pages');
       const input = inputFor();
-      const render = vi.spyOn(regeneration, 'regenerate').mockResolvedValue({ kind: 'busy' });
+      // An answer the call does not wait for its turn after, as it would where it were `busy`.
+      const render = vi
+        .spyOn(regeneration, 'regenerate')
+        .mockResolvedValue({ kind: 'refused', reason: 'nothing is rendered here' });
       vi.spyOn(stores, 'getStore').mockReturnValue(store);
       const context = {
         tables: input,
@@ -559,7 +562,7 @@ describe('runtime generation safeguards', () => {
 
       await expect(
         withRequestContext(context, () => platformRevalidate({ urlPath: PATH })),
-      ).rejects.toThrow('busy');
+      ).rejects.toThrow('refused');
 
       const target: unknown = expect.objectContaining({
         allowHeader: ['x-locale'],

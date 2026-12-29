@@ -1,6 +1,8 @@
 import { bindingFetch } from '@stayingupwind/core/paas';
 import {
   PYTHON_BINDING,
+  PYTHON_BODY_CHUNKED,
+  PYTHON_BODY_HEADER,
   PYTHON_ENTRY_HEADER,
   pythonEntryHeaderValue,
 } from '@stayingupwind/core/paas/python';
@@ -9,20 +11,10 @@ import { stripPlatformHeaders } from './incoming.ts';
 import type { Resolved } from './outputs.ts';
 import type { RoutedInput } from './serve.ts';
 import { hasPythonRuntime, type Store } from './store.ts';
+import { inChunks } from './upload-chunks.ts';
+import { uploadLength, withLength } from './upload-length.ts';
 
 const HTTP_INTERNAL_ERROR = 500;
-
-// The runtime also runs under Node, where the Workers stream is absent.
-declare const FixedLengthStream: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
-
-/** Only the headers from before middleware ran describe the bytes on the handler branch. */
-function uploadLength(headers: Headers | undefined): number | undefined {
-  if (headers === undefined || headers.has('transfer-encoding')) return;
-  const value = headers.get('content-length');
-  if (value === null || !/^\d+$/u.test(value)) return;
-  const length = Number(value);
-  return Number.isSafeInteger(length) ? length : undefined;
-}
 
 /**
  * The 421 carries the upload as a response stream. Even an unsplit body can lose its native
@@ -43,19 +35,24 @@ export function pythonUploadLength(
 /**
  * A middleware split or a hand-off can leave workerd with a stream of unknown length.
  * It ignores a Content-Length set by hand. Restore the framing as the upload streams so
- * the Python server can start a handler before the upload finishes.
+ * the Python server can start a handler before the upload finishes. An upload that has no
+ * length goes on in chunks, which `headers` says, so that the server knows a whole one from one
+ * the client broke off: a host may reach the container over a Durable Object, which goes on when
+ * this Function's request is cancelled with the client's, and ends the upload it sends on.
  */
-function fixedUpload(input: RoutedInput, body: ReadableStream<Uint8Array> | null) {
-  if (body === null || typeof FixedLengthStream === 'undefined') return;
-  const length =
-    input.handedOffBodyLength ??
-    (input.bodySplit === true ? uploadLength(input.askedHeaders) : undefined);
-  if (length === undefined) return;
-  const fixed = new FixedLengthStream(length);
-  void body.pipeTo(fixed.writable).catch(() => {
-    // A failed upload errors the readable side. A cancelled fetch has stopped reading it.
-  });
-  return fixed.readable;
+function framedUpload(
+  input: RoutedInput,
+  body: ReadableStream<Uint8Array> | null,
+  headers: Headers,
+): ReadableStream<Uint8Array> | undefined {
+  if (body === null) return;
+  const length = input.handedOffBodyLength ?? uploadLength(input.askedHeaders);
+  // The client's own stream goes on with the length it came with.
+  if (length !== undefined && input.bodyReplaced !== true) return;
+  const fixed = withLength(body, length);
+  if (fixed !== undefined) return fixed;
+  headers.set(PYTHON_BODY_HEADER, PYTHON_BODY_CHUNKED);
+  return inChunks(body);
 }
 
 /**
@@ -77,8 +74,9 @@ async function servePythonRoute(input: RoutedInput, resolved: Resolved): Promise
   }
   const headers = stripPlatformHeaders(input.request.headers);
   headers.set(PYTHON_ENTRY_HEADER, pythonEntryHeaderValue(resolved.route));
+  headers.delete(PYTHON_BODY_HEADER);
   const request = new Request(input.initURL, input.request);
-  const body = fixedUpload(input, request.body);
+  const body = framedUpload(input, request.body, headers);
   return dispatch(
     new Request(request, {
       headers,

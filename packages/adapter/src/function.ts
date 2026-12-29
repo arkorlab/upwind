@@ -32,6 +32,7 @@ import {
 } from './dependencies.ts';
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
+import { holdersIn } from './external-importers.ts';
 import { nameOf } from './function-code-input.ts';
 import { type BundledCode, type FunctionCode, functionCode, sourceOf } from './function-code.ts';
 import { functionSize, uncompressedBytes } from './function-size.ts';
@@ -76,10 +77,20 @@ export const FUNCTION_COMPATIBILITY_DATE = '2026-09-15';
  * The flag is the zone's, not the hostname's: every `fetch()` to any hostname of that zone goes out the
  * front door, through whatever Workers and security the zone has, and none goes to its origin. It is
  * given to every Function the adapter builds, the middleware's as well as the application's.
+ *
+ * `fetch_redirect_error`: `redirect: 'error'` fails a request that a redirect answers, as on Node.js.
+ * Without it workerd throws as the request is made, whatever would have answered, up to the
+ * compatibility date 2026-12-22, from which it is the default.
+ *
+ * `enable_request_signal`: `request.signal` aborts when the client leaves before its answer, as the
+ * socket that closes aborts it under `next start`. Without it the signal never fires, up to the
+ * compatibility date 2026-11-17, from which it is the default.
  */
 export const FUNCTION_COMPATIBILITY_FLAGS: readonly WorkerCompatibilityFlag[] = [
   'nodejs_compat',
   'global_fetch_strictly_public',
+  'fetch_redirect_error',
+  'enable_request_signal',
 ];
 
 const RUNTIME_MODULE = 'index.mjs';
@@ -457,6 +468,7 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
     get linked() {
       return linked && sourceOf(input.blobStore, linked);
     },
+    holdersOf: holdersIn(input.projectDir, recorded),
   };
   auditNativeAddons(input, code.native, { sources, dependencies: recorded });
   const warnings = functionWarnings({
@@ -475,9 +487,6 @@ export async function buildFunction(input: BuildFunctionInput): Promise<BuiltFun
       compatibilityDate: FUNCTION_COMPATIBILITY_DATE,
       compatibilityFlags: [
         ...FUNCTION_COMPATIBILITY_FLAGS,
-        ...(input.goRoutes === true || input.goProxy === true
-          ? ['enable_request_signal' as const]
-          : []),
         ...(input.goProxy === true ? ['request_signal_passthrough' as const] : []),
       ],
     },

@@ -7,8 +7,6 @@ import {
   INTERNAL_REQUEST_HEADER_PREFIXES,
   INTERNAL_REQUEST_HEADERS,
   MIDDLEWARE_PREFETCH_HEADER,
-  parseCookieHeader,
-  serializeCookieHeader,
 } from '@stayingupwind/core/request';
 import { type HostCredentials, withoutHostCredentials } from '@stayingupwind/host/credentials';
 
@@ -37,7 +35,7 @@ export function readsCredentials(condition: Condition, credentials: HostCredenti
 /**
  * Whether forwarding can change a condition's value (`sanitizePassthroughHeaders`): removed
  * internal headers, forwarding values and Via supplied by the edge, or its recovery cookie.
- * A condition on the Cookie header whole also sees its serialization after that cookie is removed.
+ * A condition on the Cookie header whole reads it without that cookie too.
  */
 export function readsForwarding(condition: Condition): boolean {
   if (condition.type === 'cookie') {
@@ -129,8 +127,8 @@ export function withoutCredentials(headers: Headers, credentials: HostCredential
   const own = getCookieValue(headers.get('cookie'), EDGE_BYPASS_COOKIE);
   const left = copy.get('cookie');
   if (own !== undefined && getCookieValue(left, EDGE_BYPASS_COOKIE) === undefined) {
-    const pairs = [...parseCookieHeader(left), { name: EDGE_BYPASS_COOKIE, value: own }];
-    copy.set('cookie', serializeCookieHeader(pairs));
+    const pair = `${EDGE_BYPASS_COOKIE}=${own}`;
+    copy.set('cookie', left === null ? pair : `${left}; ${pair}`);
   }
   return copy;
 }

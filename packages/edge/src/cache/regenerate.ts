@@ -16,6 +16,7 @@ import {
 import { releaseStream, withDeadline } from '@stayingupwind/core/util';
 import type { RuntimeCacheSettings } from '@stayingupwind/host/delivery';
 
+import { nonceSettingOf } from '../handlers/csp-nonce.ts';
 import type { MiddlewareTiming } from '../handlers/middleware.ts';
 import { observeRequestMetric } from '../handlers/observer.ts';
 import {
@@ -223,6 +224,7 @@ export async function foregroundDocument(
       host: edge.host,
       app: edge.app,
       cspReportingPath: edge.cspReportingPath,
+      cspNonce: nonceSettingOf(edge),
       function: input.function ?? PRIMARY_FUNCTION,
       scopeId: input.target.pack.header.scopeId,
       reason: 'regenerate',

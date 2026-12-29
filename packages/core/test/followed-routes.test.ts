@@ -15,6 +15,7 @@ import {
   type Prerender,
   type Route,
 } from '../src/bundle/schema.ts';
+import type { PatternFlags } from '../src/request/compiled-patterns.ts';
 import { fixtureBundle } from './fixtures/bundle.ts';
 
 /**
@@ -38,6 +39,14 @@ interface Built {
   readonly dynamicRoutes?: Route[];
   readonly afterFiles?: Route[];
   readonly pathnames?: readonly string[];
+}
+
+/** As an adapter writes a rule with parameters a request may leave out (`slashed-groups.ts`). */
+function rewriteOf(index: number, to: string): Route {
+  return {
+    sourceRegex: `^/old-${index}(?<withSlasha>/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?<withSlashb>/([^/]+?))?(?:/)?$`,
+    destination: `${to}$withSlasha$withSlashb`,
+  };
 }
 
 /** A build of an open class and a gated one, the pathnames given prerendered as the open one's. */
@@ -88,9 +97,9 @@ function timesRun(source: string, reading: () => void): number {
 }
 
 /** Where `rule` sends a path, its pattern run whole, as `@next/routing` runs it. */
-function sentByRouter(rule: Landing, pathname: string): string | undefined {
-  // eslint-disable-next-line security/detect-non-literal-regexp, require-unicode-regexp -- as the runtime compiles it
-  const match = new RegExp(rule.sourceRegex, 'i').exec(pathname);
+function sentByRouter(rule: Landing, pathname: string, flags: PatternFlags): string | undefined {
+  // eslint-disable-next-line security/detect-non-literal-regexp -- as the runtime compiles it
+  const match = new RegExp(rule.sourceRegex, flags).exec(pathname);
   return match === null
     ? undefined
     : rule.destination?.replaceAll(
@@ -148,6 +157,16 @@ describe('what the checks of a build’s gates may cost', () => {
     const bundle = buildOf({ afterFiles: [{ sourceRegex: '^/from$', destination }] });
 
     expect(refusals(bundle)).toStrictEqual([REFUSAL]);
+  });
+
+  it('reads each path of a rewrite with parameters left out, however many rules there are', () => {
+    const rewrites = Array.from({ length: 1000 }, (_, index) => rewriteOf(index, `/new-${index}`));
+    const onto = rewriteOf(1000, '/members');
+
+    expect(refusals(buildOf({ afterFiles: rewrites }))).toStrictEqual([]);
+    expect(refusals(buildOf({ afterFiles: [...rewrites, onto] }))).toStrictEqual([
+      expect.stringMatching(/^gates names \/members\/\[slug\], which the rewrite of .+ may send/u),
+    ]);
   });
 
   it('says a hundred of a build’s issues, and looks for no more', () => {
@@ -215,6 +234,7 @@ describe('a dynamic route a path is followed through', () => {
     `/blog/one${SEGMENT}`,
     `/blog/one${SEGMENT}/`,
     `/blog/one${SEGMENT.toUpperCase()}`,
+    `/BLOG/one${SEGMENT}`,
     // A name that holds what a segment begins with, and one that ends as a segment does.
     `/blog/one.segments/two.segments/three${SEGMENT}`,
     '/blog/.segments/one.segment.rsc',
@@ -251,23 +271,31 @@ describe('a dynamic route a path is followed through', () => {
       { sourceRegex: `${ahead}${NAMED_DATA}`, destination: `${name}$rscSuffix$rscSuffix` },
       { sourceRegex: `${ahead}(?:/)?$`, destination: `${name}/$1` },
     ];
-    const allowance = new GateAllowance(1);
-    const led = rules.map((rule) => {
-      const route = new FollowedRoute(rule);
-      return PATHS.map((path) => route.destinationFor(followedPath(path, allowance), allowance));
-    });
+    // As the Functions of an earlier adapter match it, and as those of a newer one do.
+    for (const flags of ['i', ''] as const) {
+      const allowance = new GateAllowance(1);
+      const led = rules.map((rule) => {
+        const route = new FollowedRoute(rule, flags);
+        return PATHS.map((path) =>
+          route.destinationFor(followedPath(path, flags, allowance), allowance),
+        );
+      });
 
-    expect(led).toStrictEqual(rules.map((rule) => PATHS.map((path) => sentByRouter(rule, path))));
-    expect(led.flat().some((destination) => destination?.includes(SEGMENT) === true)).toBe(true);
+      expect(led).toStrictEqual(
+        rules.map((rule) => PATHS.map((path) => sentByRouter(rule, path, flags))),
+      );
+      expect(led.flat().some((destination) => destination?.includes(SEGMENT) === true)).toBe(true);
+    }
   });
 
   it('pays for what a destination puts back of a segment, each time it does', () => {
-    const route = new FollowedRoute({
+    const rule = {
       sourceRegex: `^/([^/]+?)${PAGE_OR_DATA}`,
       destination: `/${'$2'.repeat(4000)}`,
-    });
+    };
+    const route = new FollowedRoute(rule, '');
     const allowance = new GateAllowance(1);
-    const path = followedPath(`/a.segments/${'s'.repeat(20_000)}.segment.rsc`, allowance);
+    const path = followedPath(`/a.segments/${'s'.repeat(20_000)}.segment.rsc`, '', allowance);
 
     expect(() => route.destinationFor(path, allowance)).toThrow(BuildPatternBudgetExceededError);
   });

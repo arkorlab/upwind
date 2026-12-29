@@ -1,10 +1,12 @@
 import { mergeMiddlewareResponseHeaders, PROXIED_ANSWER_HEADER } from '@stayingupwind/core/paas';
-import type { PassthroughResponseContext } from '@stayingupwind/core/request';
+import { type PassthroughResponseContext, RSC_HEADER } from '@stayingupwind/core/request';
 
 import { routedContentType, scopedMiddlewareHeaders } from './responses.ts';
 
 const SET_COOKIE_HEADER = 'set-cookie';
 const CONTENT_TYPE_HEADER = 'content-type';
+/** The path and the query a payload was rendered for, where a rewrite changed them (`rewriteHeaders`). */
+const REWRITTEN_HEADERS = ['x-nextjs-rewritten-path', 'x-nextjs-rewritten-query'] as const;
 
 /**
  * The fields of another origin's answer, proxied by a Function for an external rewrite, that stand
@@ -34,7 +36,9 @@ export function standingOnProxied(
  * Lay a middleware's headers on another origin's answer the Function proxied: where neither the
  * origin nor a later routing phase names one (`standing`), in place of a rule's. Its `Link` too,
  * which goes ahead of a page's own only because the page appends it (`LinkLaying`); and its type,
- * which is not merged onto a body of the deployment's own, where the origin gave the body none.
+ * which is not merged onto a body of the deployment's own, where the origin gave the body none. Not
+ * what it says of its own rewrite (`REWRITTEN_HEADERS`): the origin rendered whatever this is, and
+ * the client router reads that off its own answer.
  */
 export function layMiddlewareOverProxied(
   headers: Headers,
@@ -42,9 +46,27 @@ export function layMiddlewareOverProxied(
   scope: PassthroughResponseContext,
   standing: ReadonlySet<string>,
 ): void {
-  mergeMiddlewareResponseHeaders(headers, scopedMiddlewareHeaders(added, scope, standing), 'over');
+  const laid = scopedMiddlewareHeaders(added, scope, standing);
+  for (const name of REWRITTEN_HEADERS) laid.delete(name);
+  mergeMiddlewareResponseHeaders(headers, laid, 'over');
   const type = routedContentType(added);
   if (type !== null && !standing.has(CONTENT_TYPE_HEADER)) {
     headers.set(CONTENT_TYPE_HEADER, type);
   }
+}
+
+/**
+ * The path and the query a payload was rendered for (`REWRITTEN_HEADERS`), as the Function's routing
+ * settled them after the middleware, for a client router's request. Read off the answer as it is
+ * forwarded: a field its `Connection` names must not be restored from the raw answer.
+ */
+export function settledRewrite(headers: Headers, asked: Headers): Map<string, string> {
+  const settled = new Map<string, string>();
+  if (asked.get(RSC_HEADER) === '1') {
+    for (const name of REWRITTEN_HEADERS) {
+      const value = headers.get(name);
+      if (value !== null) settled.set(name, value);
+    }
+  }
+  return settled;
 }

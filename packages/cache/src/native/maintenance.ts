@@ -1,7 +1,7 @@
 import type { ScopeLimits } from '../env.ts';
 import { expireLeases } from '../scope/attempts.ts';
-import { listDataUploads } from '../scope/data-uploads.ts';
-import { RETENTION_INTERVAL_MS, type MutationPipeline } from '../scope/mutation-pipeline.ts';
+import { listDataUploads, uploadSweepDue } from '../scope/data-uploads.ts';
+import type { MutationPipeline } from '../scope/mutation-pipeline.ts';
 import type { ScopeQueue } from '../scope/mutations.ts';
 import { collectRepairGarbage, readRepairJob } from '../scope/repair-jobs.ts';
 import type { RepairRunner } from '../scope/repair-runner.ts';
@@ -13,6 +13,8 @@ import {
   runRoom,
 } from '../scope/retention-run.ts';
 import type { SettleDeps } from '../scope/settle.ts';
+import { readScope } from '../scope/state.ts';
+import { wantRoom } from '../scope/wanted-room.ts';
 
 interface NativeMaintenance extends SettleDeps {
   readonly storage: DurableObjectStorage;
@@ -40,9 +42,19 @@ export async function maintainNativeCache(host: NativeMaintenance): Promise<void
     return;
   }
   await host.settle();
-  const due = retentionDue(host.sql, now, false, RETENTION_INTERVAL_MS);
+  // The share shrinks as others fill the disk, and no write of the cache's own says so.
+  const scope = readScope(host.sql);
+  const bytes = (scope?.body_bytes ?? 0) - host.limits.bodyBytesPerScope;
+  const entries = (scope?.entry_count ?? 0) > host.limits.entriesPerScope;
+  if (entries || bytes > 0) {
+    host.transaction(() => {
+      wantRoom(host.sql, { bytes: Math.max(0, bytes), entries });
+    });
+  }
+  const due = retentionDue(host.sql, now, false, host.limits.retentionIntervalMs);
   if (due || roomDue(host.sql, now)) {
-    const page = due ? await listDataUploads(host) : undefined;
+    const lists = due && uploadSweepDue(host.sql, now);
+    const page = lists ? await listDataUploads(host) : undefined;
     await host.queue.run(async () => {
       // A repair can begin while the listing is in flight. A later tick must advance it,
       // so this tick must leave rather than wait on the publication barrier.

@@ -6,9 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { limitsOf, parseVars } from '../src/env.ts';
 import { createLogger } from '../src/logger.ts';
+import { planStartAttempt } from '../src/scope/attempts.ts';
 import { identifyEntry, insertEntry, publishEntry } from '../src/scope/entries.ts';
 import { insertGeneration } from '../src/scope/generations.ts';
 import { type EventInput, NO_HISTORY } from '../src/scope/history.ts';
+import { planInvalidate } from '../src/scope/invalidations.ts';
 import { blobStore } from '../src/scope/io.ts';
 import { nextRetentionAt, runRetention } from '../src/scope/retention-run.ts';
 import { applyRetention, type RetentionInput } from '../src/scope/retention.ts';
@@ -198,6 +200,94 @@ describe('retention of a frequently replaced data key', () => {
     expect(result.entries).toBe(1);
     expect(result.published).toBe(1);
     expect(result.present).toBeGreaterThan(1);
+  });
+});
+
+/** Entries of values that never expire, by the thousand, in the order they were made. */
+async function lastingEntries(sql: SqlStorage, scopeId: string, count: number) {
+  const identity = await identifyEntry(scopeId, { kind: 'data:fetch', key: 'lasting-key' });
+  for (let index = 0; index < count; index += 1) {
+    insertEntry(sql, {
+      identity: { ...identity, entryId: `lasting-${String(index).padStart(6, '0')}` },
+      seed: null,
+      revision: 2,
+      now: NOW,
+    });
+  }
+}
+
+describe('retention of a scope larger than one run looks through', () => {
+  it('reaches what expired behind the first stretch in a run that follows soon', async () => {
+    const { stub, scopeId } = await scopeForTest();
+    const pages = await runInDurableObject(stub, async (_instance, state) => {
+      const { sql } = state.storage;
+      await lastingEntries(sql, scopeId, 5000);
+      await dataHistory(sql, scopeId);
+      const input = { sql, limits: LIMITS, now: NOW, history: NO_HISTORY };
+      return [expirePage(input, state.storage), expirePage(input, state.storage)];
+    });
+
+    expect(pages.map((page) => page.published)).toStrictEqual([1, 0]);
+    expect(pages.map((page) => page.plan.more)).toStrictEqual([true, true]);
+    // The former generations are looked through once the entries are.
+    expect(pages.map((page) => page.present)).toStrictEqual([PRESENT, PRESENT - 200]);
+  });
+
+  it('begins no round in a run that takes up what another left, and one once its interval is up', async () => {
+    const { stub, scopeId } = await scopeForTest();
+    const result = await runInDurableObject(stub, async (_instance, state) => {
+      const { sql } = state.storage;
+      await dataHistory(sql, scopeId);
+      const input = { sql, limits: LIMITS, now: NOW, history: NO_HISTORY };
+      return [
+        expirePage({ ...input, continues: true }, state.storage),
+        expirePage(input, state.storage),
+        expirePage({ ...input, continues: true }, state.storage),
+      ];
+    });
+
+    expect(result.map((page) => page.present)).toStrictEqual([PRESENT, PRESENT - 200, 1]);
+  });
+});
+
+describe('a scope at a limit', () => {
+  it('says which limit it refuses for', async () => {
+    const { stub, scopeId } = await scopeForTest();
+    const refusals = await runInDurableObject(stub, async (_instance, state) => {
+      const { sql } = state.storage;
+      const at = (limits: Partial<typeof LIMITS>) => {
+        return {
+          sql,
+          scopeId,
+          limits: { ...LIMITS, ...limits },
+          now: NOW,
+          revision: 2,
+          history: NO_HISTORY,
+        };
+      };
+      const entry = { kind: 'app-page' as const, route: '/page', pathname: '/page' };
+      const lease = { entry, reason: 'miss' as const };
+      const kept = await planStartAttempt(at({ entriesPerScope: 0 }), lease);
+      const started = await planStartAttempt(at({ attemptsPerMinute: 0 }), lease);
+      const named = await planInvalidate(at({ tagsPerScope: 0 }), {
+        tags: [{ value: 'posts' }],
+        cause: { source: 'control' },
+      });
+      return [
+        state.storage.transactionSync(kept),
+        state.storage.transactionSync(started),
+        state.storage.transactionSync(named),
+      ];
+    });
+
+    expect(refusals).toMatchObject([
+      { code: 'quota_exceeded', message: 'the scope holds as many entries as it may: 0' },
+      {
+        code: 'quota_exceeded',
+        message: 'the scope has started as many first renders this minute as it may: 0',
+      },
+      { code: 'quota_exceeded', message: 'the scope holds as many tags as it may: 0' },
+    ]);
   });
 });
 

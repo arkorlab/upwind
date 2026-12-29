@@ -31,12 +31,12 @@ import { holdRoomUntil, renoteDeletions, takeWantedRoom, type WantedRoom } from 
  * answers with the build's own copy, older than the one let go of.
  *
  * All but the last go a batch at a time, as fast as room is wanted. The last may be a page people
- * read, so it goes at a pace that takes a day to turn the scope over (`paceOf`), and it comes back
- * faster than it goes: its next render is counted apart from the first renders of new paths
- * (`takeAttemptSlot`), and there is a place for it past the ceiling those are held to
- * (`returningCeiling`). At the defaults that is 34 entries a minute against 600 renders, however
- * many paths somebody makes up; and letting go of one costs a deletion from KV, beside the writes
- * that bring in the entry it makes room for.
+ * read, so it goes at a pace that takes a day to turn the scope over (`paceOf`; an hour in the cache
+ * of one server, `native/limits.ts`), and it comes back faster than it goes: its next render is
+ * counted apart from the first renders of new paths (`takeAttemptSlot`), and there is a place for it
+ * past the ceiling those are held to (`returningCeiling`). At the defaults that is 34 entries a
+ * minute against 600 renders, however many paths somebody makes up; and letting go of one costs a
+ * deletion from KV, beside the writes that bring in the entry it makes room for.
  *
  * Pages and data values make room for each other, the side that holds more of what is short first:
  * one that could take only its own places would never have more than it held when the other filled
@@ -44,7 +44,6 @@ import { holdRoomUntil, renoteDeletions, takeWantedRoom, type WantedRoom } from 
  */
 
 const MINUTE_MS = 60_000;
-const MINUTES_PER_DAY = 1440;
 /** How soon a run may come back where a batch it let go of was full. */
 const SOON_MS = 1000;
 /** The longest backoff of a failed render: an entry left alone past it waits for nothing. */
@@ -101,9 +100,9 @@ interface HeldKind extends Readonly<Measured>, Record<string, SqlStorageValue> {
   readonly kind: string;
 }
 
-/** A minute's part of what would be gone in a day. */
-function paceOf(total: number): number {
-  return Math.max(1, Math.floor(total / MINUTES_PER_DAY));
+/** A minute's part of what goes while the scope turns over (`ScopeLimits.turnoverMs`). */
+function paceOf(total: number, { turnoverMs }: RetentionInput['limits']): number {
+  return Math.max(1, Math.floor((total * MINUTE_MS) / turnoverMs));
 }
 
 /** What the writes that were refused still find no room in. */
@@ -271,8 +270,10 @@ export function makeRoom(input: RetentionInput): RoomPlan {
   const making: Making = {
     input,
     goal: {
-      entries: short.includes('entries') ? paceOf(entriesPerScope) : 0,
-      bytes: short.includes('bytes') ? Math.max(paceOf(bodyBytesPerScope), wanted.bytes) : 0,
+      entries: short.includes('entries') ? paceOf(entriesPerScope, limits) : 0,
+      bytes: short.includes('bytes')
+        ? Math.max(paceOf(bodyBytesPerScope, limits), wanted.bytes)
+        : 0,
     },
     freed: { entries: 0, bytes: 0 },
     deletable: [],
@@ -292,13 +293,15 @@ export function makeRoom(input: RetentionInput): RoomPlan {
     if (!full) oldest = letGoOfOldest(making, held);
   }
   // A batch that came back full has more behind it that nobody would miss. What went for its age
-  // alone is paid for in minutes: as many as its part of the scope is of a day.
+  // alone is paid for in minutes: as many as its part of the scope is of the time it turns over in.
+  // One at the least, unless the batch held less than a minute's part of a scope this large.
+  const batchFull = oldest.entries >= LET_GO_BATCH && stillShort(making).length > 0;
   const minutes = Math.max(
-    1,
-    oldest.entries / paceOf(entriesPerScope),
-    oldest.bytes / paceOf(bodyBytesPerScope),
+    batchFull ? 0 : 1,
+    oldest.entries / paceOf(entriesPerScope, limits),
+    oldest.bytes / paceOf(bodyBytesPerScope, limits),
   );
-  holdRoomUntil(sql, now + (full ? SOON_MS : Math.ceil(minutes * MINUTE_MS)));
+  holdRoomUntil(sql, now + (full ? SOON_MS : Math.max(SOON_MS, Math.ceil(minutes * MINUTE_MS))));
   queueBehindReaders(input, making.deletable);
   renoteDeletions(sql, now);
   return {

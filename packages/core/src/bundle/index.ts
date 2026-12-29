@@ -131,17 +131,23 @@ export {
 } from './spelling.ts';
 export { documentPrerenders, primaryPrerenders } from './documents.ts';
 export {
-  foldedHeaderRulesOf,
+  localeRoutingOf,
+  type MatcherPathnames,
+  matcherPathnames,
+  ruledPathnames,
+} from './ruled-paths.ts';
+export {
+  headerRuleSetOf,
   headerRulesOf,
-  judgedHeaderRulesOf,
+  recordedShellHeaders,
+  renderedHeaders,
   routeHandlerPrerenders,
   type ServableOptions,
   type ServedRewrite,
   type ServingBundle,
 } from './serving.ts';
-export { readsAsWritten, spelledPrefixOf, spelledSegmentsOf } from './spelled-prefix.ts';
-export { manifestI18nOf, routedPathsIn, routedPathsUnder } from './ruled-paths.ts';
-export { type ShippedFileHeaders, shippedFileHeadersOf } from './file-headers.ts';
+export { ROOT_GROUP, SLASHED_GROUP } from './slashed-groups.ts';
+export { spelledPrefixOf } from './spelled-prefix.ts';
 export {
   staticFileAssetPrefixOf,
   staticFileLocalesOf,

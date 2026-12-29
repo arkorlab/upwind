@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 
+import { passOn } from '../pass-on.ts';
 import type { StartOptions } from './args.ts';
 import { startEnvironment } from './environment.ts';
 
@@ -29,10 +30,10 @@ export async function runStart(options: StartOptions): Promise<number> {
     env: startEnvironment(options, fromFiles),
   });
   const interrupt = (): void => {
-    child.kill('SIGINT');
+    passOn(child, 'SIGINT');
   };
   const terminate = (): void => {
-    child.kill('SIGTERM');
+    passOn(child, 'SIGTERM');
   };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', terminate);

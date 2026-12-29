@@ -1,8 +1,8 @@
 import {
-  allowedImageDestination,
-  type ImageRequestParams,
   type ImagesConfig,
-  sourceSizeLimit,
+  type ImageSourceAddress,
+  parseImageRedirect,
+  redirectedSource,
 } from '@stayingupwind/core/images';
 import {
   findStaticFile,
@@ -17,20 +17,38 @@ import {
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   ORIGINAL_URL_HEADER,
+  REDIRECTS_JUDGED_HEADER,
 } from '@stayingupwind/core/paas';
-import { REDIRECT_STATUSES, sanitizePassthroughHeaders } from '@stayingupwind/core/request';
-import { isDeadlineError, limitBody, releaseStream } from '@stayingupwind/core/util';
+import { sanitizePassthroughHeaders } from '@stayingupwind/core/request';
+import { isDeadlineError, releaseStream } from '@stayingupwind/core/util';
 import { withoutHostCredentials } from '@stayingupwind/host/credentials';
-import { dnsSpelling, isUnderAnyDomain } from '@stayingupwind/host/domains';
 
 import { logWarn } from '../observability/logger.ts';
 import type { EdgeContext } from '../strategies/context.ts';
-import { headersAfterMiddleware } from './hosted-route.ts';
+import { afterRedirects, headersAfterMiddleware, manifestAsLeft } from './hosted-route.ts';
 import { withImagePatternRequests } from './image-pattern-requests.ts';
-import { sourceUnder } from './image-source-identity.ts';
+import { sourceRefusedUnder } from './image-source-identity.ts';
+import { fetchRemote, type Followed } from './image-source-remote.ts';
+import {
+  abandoned,
+  accepted,
+  HTTP_LOOP_DETECTED,
+  INTERNAL_INVALID,
+  refused,
+  SOURCE_FETCH_BUDGET_MS,
+  SOURCE_READ,
+  SOURCE_REDIRECTED,
+  SOURCE_REFUSED,
+  type SourceError,
+  sourceLimit,
+  type SourceRedirect,
+  type SourceResult,
+  timedOut,
+} from './image-source-result.ts';
+import { atSite, siteHostnameOf } from './image-source-site.ts';
 import { imageWithin, releaseLateSource } from './image-stream.ts';
 import { decideMiddleware, type MiddlewareContinued, middlewareMatches } from './middleware.ts';
-import { readStaticFileStream, type StoredStream } from './static-file.ts';
+import { readStaticFileStream, type StoredStream } from './static-file-read.ts';
 import { dispatchesMade, dispatchesOf, fetchUpstream, functionOfRequest } from './upstream.ts';
 
 export { imageSourceId } from './image-source-identity.ts';
@@ -64,54 +82,9 @@ export type ImageSource =
   | { readonly kind: 'local'; readonly href: string }
   | { readonly kind: 'remote'; readonly href: string };
 
-export interface SourceBody {
-  readonly body: ReadableStream<Uint8Array>;
-  readonly cacheControl: string | null;
-  readonly etag: string | null;
-  /** Requests it took to get here: the middleware's run, a fetch, one per redirect followed. */
-  readonly requests: number;
-}
-
-/** A refusal, in the words and with the status Next.js's optimizer uses. */
-export interface SourceError {
-  readonly status: number;
-  readonly message: string;
-  /** Requests made before the refusal, for the metric. */
-  readonly requests: number;
-}
-
-export type SourceResult =
-  | { readonly kind: 'ok'; readonly source: SourceBody }
-  | { readonly kind: 'error'; readonly error: SourceError };
-
 const HTTP_BAD_REQUEST = 400;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_GATEWAY_TIMEOUT = 504;
-const HTTP_LOOP_DETECTED = 508;
-/** Next.js's own budget for a source; a slower one is answered 504 rather than waited for. */
-const SOURCE_FETCH_BUDGET_MS = 7000;
-
-const UPSTREAM_INVALID = '"url" parameter is valid but upstream response is invalid';
-const INTERNAL_INVALID = '"url" parameter is valid but internal response is invalid';
-const TIMED_OUT = '"url" parameter is valid but upstream response timed out';
-const SOURCE_REFUSED = 'image source refused';
-const SOURCE_READ = 'image source';
-const ABANDONED = 'image request abandoned';
-
 const HTTP_INTERNAL_ERROR = 500;
-
-/** A refusal in the status Next.js's `ImageError` would carry: an error status, or 500 for another. */
-function refused(status: number, message: string, requests: number): SourceResult {
-  return {
-    kind: 'error',
-    error: {
-      status: status >= HTTP_BAD_REQUEST ? status : HTTP_INTERNAL_ERROR,
-      message,
-      requests,
-    },
-  };
-}
 
 /** A pathname parsed the way Next.js parses one: against a placeholder origin it never uses. */
 const LOCAL_BASE = 'https://n';
@@ -121,8 +94,16 @@ function localPathname(href: string): string {
   return new URL(href, LOCAL_BASE).pathname;
 }
 
-/** The source has no visitor address or country to put back on its otherwise anonymous request. */
-const ANONYMOUS = { clientIp: undefined, clientCountry: undefined, logCorrelationId: undefined };
+/**
+ * The source has no visitor's address, country or scheme to put back on its otherwise anonymous
+ * request: what it answers is kept for every visitor, whichever scheme the one asking came over.
+ */
+const ANONYMOUS = {
+  clientIp: undefined,
+  clientCountry: undefined,
+  clientScheme: undefined,
+  logCorrelationId: undefined,
+};
 
 function anonymousSource(edge: EdgeContext): EdgeContext {
   return { ...edge, forwarding: { ...edge.forwarding, ...ANONYMOUS } };
@@ -177,7 +158,7 @@ function shippedSource(
 export function resolveImageSource(
   edge: EdgeContext,
   manifest: ProjectManifest,
-  params: ImageRequestParams,
+  params: ImageSourceAddress,
   dpl: string | undefined,
 ): ImageSource {
   if (params.isAbsolute) {
@@ -203,7 +184,7 @@ export function resolveImageSource(
 export function gatedSourceRefusal(
   edge: EdgeContext,
   manifest: ProjectManifest,
-  params: ImageRequestParams,
+  params: ImageSourceAddress,
   dpl?: string,
 ): SourceError | undefined {
   if (
@@ -222,36 +203,6 @@ export function gatedSourceRefusal(
 /** Whether a source's result is the file itself, kept for as long as the file is. */
 export function isContentAddressed(source: ImageSource): boolean {
   return source.kind === 'blob' && source.gate === 'none';
-}
-
-/** The most a source may be: what the configuration allows, within what the service takes. */
-export function sourceLimit(config: ImagesConfig): number {
-  return sourceSizeLimit(config);
-}
-
-function accepted(
-  response: Response,
-  limit: number,
-  message: string,
-  requests: number,
-): SourceResult {
-  const declared = response.headers.get('content-length');
-  if (declared !== null && Number.parseInt(declared, 10) > limit) {
-    releaseStream(response.body, 'image source too large');
-    return refused(HTTP_PAYLOAD_TOO_LARGE, message, requests);
-  }
-  if (response.body === null) {
-    return refused(HTTP_BAD_REQUEST, message, requests);
-  }
-  return {
-    kind: 'ok',
-    source: {
-      body: limitBody(response.body as ReadableStream<Uint8Array>, limit),
-      cacheControl: response.headers.get('cache-control'),
-      etag: response.headers.get('etag'),
-      requests,
-    },
-  };
 }
 
 /**
@@ -303,24 +254,27 @@ function rewrittenRequest(
   // (`buildPassthroughRequest`): the edge's own headers, which tell the Worker what to do, whether
   // the middleware named one among the request's or answered with one, the middleware protocol's,
   // and the host's credentials. Under the forwarding headers `localRequest` sends: the client's
-  // address and country are no source's.
+  // address, country and scheme are no source's.
   const headers = withoutHostCredentials(
-    sanitizePassthroughHeaders(middleware.requestHeaders, {
-      ...edge.forwarding,
-      clientIp: undefined,
-      clientCountry: undefined,
-    }),
+    sanitizePassthroughHeaders(middleware.requestHeaders, { ...edge.forwarding, ...ANONYMOUS }),
     edge.host.credentials,
   );
   headers.set(MIDDLEWARE_DONE_HEADER, '1');
   headers.set(ORIGINAL_URL_HEADER, original.url);
+  if (middleware.redirectsJudged === true) {
+    headers.set(REDIRECTS_JUDGED_HEADER, '1');
+  }
   if (middleware.rewriteStatus !== undefined) {
     headers.set(MIDDLEWARE_REWRITE_STATUS_HEADER, String(middleware.rewriteStatus));
   }
   if (middleware.setCookie !== undefined) {
     headers.set(MIDDLEWARE_SET_COOKIE_HEADER, middleware.setCookie);
   }
-  return new Request(middleware.url.href, { headers, redirect: 'manual', signal: original.signal });
+  return new Request((middleware.written ?? middleware.url).href, {
+    headers,
+    redirect: 'manual',
+    signal: original.signal,
+  });
 }
 
 /** What a source of the application's own is fetched with. */
@@ -331,28 +285,46 @@ interface LocalContext {
   readonly manifest: ProjectManifest;
   /** The optimizer's caller: no source or fallback remains wanted after it leaves. */
   readonly signal: AbortSignal;
+  /** When the source's budget is spent: by the middleware, by its fetch, by where it leads. */
+  readonly deadline: number;
 }
 
-/** What a fetch of a source from the application comes after. */
-interface LocalFetch {
-  /** The requests already made for the source, which its result counts. */
-  readonly earlier: number;
-  /** What is left of the source's budget, where something before the fetch spent some. */
-  readonly budgetMs?: number;
+/**
+ * What the application answered for a source of its own, by its Worker or its middleware. A redirect
+ * says where the source is (`fetchImageSource`); any other answer that is not ok is refused under its
+ * own status, as Next.js's optimizer refuses it (`fetchInternalImage`).
+ */
+function answered(
+  response: Response,
+  config: ImagesConfig,
+  requests: number,
+): SourceResult | SourceRedirect {
+  const location = redirectedSource(response, LOCAL_BASE);
+  if (location !== undefined) {
+    releaseStream(response.body, SOURCE_REDIRECTED);
+    return { kind: 'redirect', location, requests };
+  }
+  if (!response.ok) {
+    releaseStream(response.body, SOURCE_REFUSED);
+    return refused(response.status, INTERNAL_INVALID, requests);
+  }
+  return accepted(response, sourceLimit(config), INTERNAL_INVALID, requests);
 }
 
+/** A source from the application's Worker, `earlier` requests having been made for it already. */
 async function fetchLocal(
   local: LocalContext,
   request: Request,
-  { earlier, budgetMs = SOURCE_FETCH_BUDGET_MS }: LocalFetch,
-): Promise<SourceResult> {
+  earlier: number,
+): Promise<SourceResult | SourceRedirect> {
   const { edge, config, signal } = local;
   if (signal.aborted) {
-    return refused(HTTP_BAD_GATEWAY, ABANDONED, earlier);
+    return abandoned(earlier);
   }
   // A budget the middleware spent is a timed-out source, not a request sent and abandoned.
+  const budgetMs = local.deadline - edge.runtime.now();
   if (budgetMs <= 0) {
-    return refused(HTTP_GATEWAY_TIMEOUT, TIMED_OUT, earlier);
+    return timedOut(earlier);
   }
   // To the Worker the manifest's tables place the path in, as a passthrough is sent: one dispatch,
   // where the first Worker would only have named the one that holds it.
@@ -376,18 +348,11 @@ async function fetchLocal(
     // deadline's error is its own, so the dispatch is what says how far it got.
     const requests = earlier + dispatchesMade(answer);
     return isDeadlineError(error)
-      ? refused(HTTP_GATEWAY_TIMEOUT, TIMED_OUT, requests)
+      ? timedOut(requests)
       : refused(HTTP_BAD_REQUEST, INTERNAL_INVALID, requests);
   }
   // Two where a split deployment's first Worker named the one that holds the source.
-  const requests = earlier + dispatchesOf(response);
-  // Whatever the application answered — a redirect its middleware sent, a 404 — is not an image
-  // of its own, and Next.js's optimizer says so with a 400 rather than with that status.
-  if (!response.ok) {
-    releaseStream(response.body, SOURCE_REFUSED);
-    return refused(HTTP_BAD_REQUEST, INTERNAL_INVALID, requests);
-  }
-  return accepted(response, sourceLimit(config), INTERNAL_INVALID, requests);
+  return answered(response, config, earlier + dispatchesOf(response));
 }
 
 /** A shipped file from storage; its size is known, so one past the limit is refused unread. */
@@ -395,17 +360,18 @@ async function readBlob(
   local: LocalContext,
   file: StaticFileEntry,
   requests: number,
-  budgetMs = SOURCE_FETCH_BUDGET_MS,
 ): Promise<SourceResult> {
   const { edge, config, signal } = local;
   if (signal.aborted) {
-    return refused(HTTP_BAD_GATEWAY, ABANDONED, requests);
+    return abandoned(requests);
   }
+  const budgetMs = local.deadline - edge.runtime.now();
   if (budgetMs <= 0) {
-    return refused(HTTP_GATEWAY_TIMEOUT, TIMED_OUT, requests);
+    return timedOut(requests);
   }
-  if (!sourceUnder(file.status)) {
-    return refused(HTTP_BAD_REQUEST, INTERNAL_INVALID, requests);
+  const refusedUnder = sourceRefusedUnder(file.status);
+  if (refusedUnder !== undefined) {
+    return refused(refusedUnder, INTERNAL_INVALID, requests);
   }
   if (file.byteLength > sourceLimit(config)) {
     return refused(HTTP_PAYLOAD_TOO_LARGE, INTERNAL_INVALID, requests);
@@ -426,10 +392,10 @@ async function readBlob(
     releaseLateSource(pending);
     const spent = requests + progress.requests;
     if (local.signal.aborted) {
-      return refused(HTTP_BAD_GATEWAY, ABANDONED, spent);
+      return abandoned(spent);
     }
     if (isDeadlineError(error)) {
-      return refused(HTTP_GATEWAY_TIMEOUT, TIMED_OUT, spent);
+      return timedOut(spent);
     }
     // The bucket failed, where the blob Worker did not answer with the bytes: Next.js's answer for
     // a source it could not fetch, rather than an exception that fails the whole request.
@@ -455,7 +421,8 @@ async function readBlob(
  * a path the rewrite names no file at, or a request the middleware changed, by its path or by its
  * headers, that a rule ahead of the filesystem claims as it left it (greptile): Next.js's router
  * runs its `beforeFiles` rewrites after the middleware, as a document's route is looked up after
- * it (`hostedEntry`). A request it left as it came was judged by the gate already (`blobGate`).
+ * it (`hostedEntry`). A request it left as it came was judged by the gate already (`blobGate`), and
+ * the redirects by that alone (`manifestAsLeft`).
  */
 function shippedAfterMiddleware(
   local: LocalContext,
@@ -464,7 +431,8 @@ function shippedAfterMiddleware(
   middleware: MiddlewareContinued,
 ): StaticFileEntry | undefined {
   const routed = headersAfterMiddleware({ request, edge: local.edge }, middleware);
-  if (routed !== undefined && isReserved(local.manifest, middleware.url, routed, true)) {
+  const rules = manifestAsLeft(local.manifest, middleware);
+  if (routed !== undefined && isReserved(rules, middleware.url, routed, true)) {
     return undefined;
   }
   return middleware.rewritten ? shippedSourceAt(local.manifest, middleware.url) : source.file;
@@ -479,203 +447,156 @@ function shippedAfterMiddleware(
  * request rewritten to it is served — the Worker carries none of `_next/static` — and any other
  * path is asked of the Worker, which is told the middleware ran, as is a request it changed that a
  * rule ahead of the filesystem claims (`shippedAfterMiddleware`); a status the middleware gave its
- * rewrite is the answer's, whether a file's (`sourceUnder`) or the Worker's (`rewrittenRequest`);
- * what it answers itself is the source only if it is one, as under Next.js, and a redirect to a
- * login page is not. A middleware whose own Worker failed is asked of the application's
+ * rewrite is the answer's, whether a file's (`sourceRefusedUnder`) or the Worker's
+ * (`rewrittenRequest`); what it answers itself is the source as the Worker's own answer would be
+ * (`answered`). A middleware whose own Worker failed is asked of the application's
  * (`decideMiddleware`), which carries none of `_next/static` and could not answer for the file
  * itself. When the edge still cannot say what the middleware decided — both failed, or it rewrote
  * to another origin — the Worker is asked for the file's path and runs the middleware itself, as it
  * does for a document. The middleware and all that follows it, a retry of a failed one included,
- * share the budget a source fetched from the application has.
+ * share the budget a source has (`LocalContext.deadline`).
  */
 async function fetchBlob(
   local: LocalContext,
   source: Extract<ImageSource, { kind: 'blob' }>,
-): Promise<SourceResult> {
-  const { edge, config } = local;
+  earlier: number,
+): Promise<SourceResult | SourceRedirect> {
+  const { edge } = local;
   const request = localRequest(edge, source.href, local.signal);
   if (source.gate === 'reserved') {
-    return fetchLocal(local, request, { earlier: 0 });
+    return fetchLocal(local, request, earlier);
   }
   if (source.gate === 'none') {
-    return readBlob(local, source.file, 0);
+    return readBlob(local, source.file, earlier);
   }
-  const deadline = edge.runtime.now() + SOURCE_FETCH_BUDGET_MS;
-  const { outcome, dispatches } = await decideMiddleware(edge, request, deadline);
-  const left = (): number => deadline - edge.runtime.now();
+  const decided = await decideMiddleware(edge, request, local.deadline);
+  const outcome = afterRedirects(decided.outcome, local.manifest);
+  const requests = earlier + decided.dispatches;
   switch (outcome.kind) {
     case 'skipped': {
-      return readBlob(local, source.file, dispatches, left());
+      return readBlob(local, source.file, requests);
     }
     case 'continue': {
       const ship = () => shippedAfterMiddleware(local, source, request, outcome);
-      const shipped = withImagePatternRequests(dispatches, ship);
+      const shipped = withImagePatternRequests(requests, ship);
       if (shipped === undefined) {
-        return fetchLocal(local, rewrittenRequest(edge, request, outcome), {
-          earlier: dispatches,
-          budgetMs: left(),
-        });
+        const asked = { ...local, manifest: manifestAsLeft(local.manifest, outcome) };
+        return fetchLocal(asked, rewrittenRequest(edge, request, outcome), requests);
       }
       return readBlob(
         local,
         outcome.rewriteStatus === undefined
           ? shipped
           : { ...shipped, status: outcome.rewriteStatus },
-        dispatches,
-        left(),
+        requests,
       );
     }
     case 'responded': {
-      if (!outcome.response.ok) {
-        releaseStream(outcome.response.body, SOURCE_REFUSED);
-        return refused(HTTP_BAD_REQUEST, INTERNAL_INVALID, dispatches);
-      }
-      return accepted(outcome.response, sourceLimit(config), INTERNAL_INVALID, dispatches);
+      return answered(outcome.response, local.config, requests);
     }
     case 'external-rewrite':
     case 'failed': {
-      return fetchLocal(local, request, { earlier: dispatches, budgetMs: left() });
+      return fetchLocal(local, request, requests);
     }
   }
+}
+
+/** The optimizer's request, as far as where a source leads is judged by it. */
+interface SourceRequest extends Pick<LocalContext, 'manifest' | 'signal'> {
+  /** The URL the client asked at, which tells the site's own from another host's (`atSite`). */
+  readonly url: string;
+  /** The deployment it names, where it names one (`resolveImageSource`). */
+  readonly dpl: string | undefined;
+}
+
+/** A source, and the edge at the hostname of the site it is asked at. */
+interface LocatedSource {
+  readonly edge: EdgeContext;
+  readonly source: ImageSource;
 }
 
 /**
- * A redirect the optimizer will not follow: off the web, to a local address the configuration
- * does not allow (as Next.js judges each hop), or back into the edge's host — every name under a
- * domain it answers on (`ownDomains`), each hostname it answers on (`ownHostnames`), and the
- * hostname this request came in on, which a site's own domain routes here as well. Each however it
- * is spelled: a fully qualified name is the host it names.
+ * Where a redirect of a source of the application's own leads: judged as the source a request names
+ * is (`optimized`, in `hosted-image.ts`), a gate on its route included, but by the patterns, which
+ * Next.js asks of no redirect.
  */
-function redirectRefused(target: URL, edge: EdgeContext, config: ImagesConfig): boolean {
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-    return true;
+function redirectedTo(
+  edge: EdgeContext,
+  config: ImagesConfig,
+  { location, requests }: SourceRedirect,
+  { manifest, url, dpl }: SourceRequest,
+): LocatedSource | SourceResult {
+  const asked = new URL(url);
+  const isOwn = (named: URL): boolean => siteHostnameOf(edge.host, named, asked) !== undefined;
+  const target = parseImageRedirect(location, config, isOwn);
+  if (target.kind === 'invalid') {
+    return refused(HTTP_BAD_REQUEST, target.errorMessage, requests);
   }
-  if (!allowedImageDestination(config, target)) {
-    return true;
-  }
-  const hostname = dnsSpelling(target.hostname);
-  return (
-    isUnderAnyDomain(hostname, edge.host.ownDomains) ||
-    edge.host.ownHostnames?.some((own) => dnsSpelling(own) === hostname) === true ||
-    hostname === dnsSpelling(edge.forwarding.previewHost)
-  );
+  return withImagePatternRequests(requests, () => {
+    const { sourceEdge, params } = atSite(edge, target, asked);
+    const gated = gatedSourceRefusal(sourceEdge, manifest, params, dpl);
+    return gated === undefined
+      ? { edge: sourceEdge, source: resolveImageSource(sourceEdge, manifest, params, dpl) }
+      : { kind: 'error', error: { ...gated, requests } };
+  });
 }
 
 /**
- * One hop of a remote fetch: the response, or the refusal it amounts to. A budget the earlier
- * hops used up is a refusal before the request goes out, not a request sent and abandoned.
+ * A source, from wherever it is and wherever its redirects lead, followed as Next.js's optimizer
+ * follows them: up to the configured count, of which one that leads to the internet has what is left
+ * (`fetchRemote`). All of it within the budget of one source.
  */
-async function fetchHop(
-  local: LocalContext,
-  url: URL,
-  deadline: number,
-  requests: number,
-): Promise<Response | SourceResult> {
-  const { edge, signal } = local;
-  if (signal.aborted) {
-    return refused(HTTP_BAD_GATEWAY, ABANDONED, requests);
-  }
-  const remaining = deadline - edge.runtime.now();
-  if (remaining <= 0) {
-    return refused(HTTP_GATEWAY_TIMEOUT, TIMED_OUT, requests);
-  }
-  // A hop past the budget is let go, not left holding a connection behind the refusal.
-  const controller = new AbortController();
-  let answer: Promise<Response> | undefined;
-  try {
-    answer = edge.runtime.fetchImpl(
-      new Request(url.href, {
-        redirect: 'manual',
-        signal: AbortSignal.any([signal, controller.signal]),
-      }),
-    );
-    return await imageWithin(answer, signal, remaining, SOURCE_READ);
-  } catch (error) {
-    controller.abort(error);
-    if (answer !== undefined) {
-      releaseLateSource(answer);
-    }
-    return isDeadlineError(error)
-      ? refused(HTTP_GATEWAY_TIMEOUT, TIMED_OUT, requests + 1)
-      : refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, requests + 1);
-  }
-}
-
-/** Where a redirect points, when it is one the optimizer follows. */
-function redirectTarget(response: Response, from: URL): URL | undefined {
-  const location = response.headers.get('location');
-  if (location === null || !REDIRECT_STATUSES.has(response.status)) {
-    return undefined;
-  }
-  return URL.canParse(location, from.href) ? new URL(location, from) : undefined;
-}
-
-/**
- * A URL of the internet, its redirects followed as Next.js follows them: up to the configured
- * count, and without checking each hop against the patterns again — but never off the web, and
- * never back into this edge.
- */
-async function fetchRemote(local: LocalContext, href: string): Promise<SourceResult> {
-  const { edge, config } = local;
-  const deadline = edge.runtime.now() + SOURCE_FETCH_BUDGET_MS;
-  let url = new URL(href);
-  // The same judgment a redirect gets, on the destination the caller named. The patterns say which
-  // hosts an application meant to allow; they say nothing about where those hosts point, and a
-  // pattern that admits the edge's host — the app's own hostname most of all — would make the
-  // optimizer a way to reach it through itself.
-  if (redirectRefused(url, edge, config)) {
-    return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, 0);
-  }
-  let requests = 0;
-  for (let hops = config.maximumRedirects; ; hops -= 1) {
-    // `fetchHop` is given the count so far, and counts its own request once it has made it.
-    const hop = await fetchHop(local, url, deadline, requests);
-    if (!(hop instanceof Response)) {
-      return hop;
-    }
-    requests += 1;
-    const target = redirectTarget(hop, url);
-    if (target === undefined) {
-      if (!hop.ok) {
-        releaseStream(hop.body, SOURCE_REFUSED);
-        return refused(hop.status, UPSTREAM_INVALID, requests);
-      }
-      return accepted(hop, sourceLimit(config), UPSTREAM_INVALID, requests);
-    }
-    releaseStream(hop.body, 'image source redirected');
-    if (hops === 0) {
-      return refused(HTTP_LOOP_DETECTED, UPSTREAM_INVALID, requests);
-    }
-    if (redirectRefused(target, edge, config)) {
-      return refused(HTTP_BAD_REQUEST, UPSTREAM_INVALID, requests);
-    }
-    url = target;
-  }
-}
-
-export function fetchImageSource(
+export async function fetchImageSource(
   edge: EdgeContext,
   config: ImagesConfig,
   source: ImageSource,
-  request: Pick<LocalContext, 'manifest' | 'signal'>,
+  request: SourceRequest,
 ): Promise<SourceResult> {
-  if (request.signal.aborted) {
-    return Promise.resolve(refused(HTTP_BAD_GATEWAY, ABANDONED, 0));
+  const { manifest, signal, url } = request;
+  const deadline = edge.runtime.now() + SOURCE_FETCH_BUDGET_MS;
+  let at: LocatedSource = { edge, source };
+  let requests = 0;
+  for (let hops = config.maximumRedirects; ; hops -= 1) {
+    if (signal.aborted) {
+      return abandoned(requests);
+    }
+    const answer = await fetchAt(
+      at,
+      { config, manifest, signal, deadline, url },
+      { hops, earlier: requests },
+    );
+    if (answer.kind !== 'redirect') {
+      return answer;
+    }
+    ({ requests } = answer);
+    if (hops === 0) {
+      return refused(HTTP_LOOP_DETECTED, INTERNAL_INVALID, requests);
+    }
+    const next = redirectedTo(at.edge, config, answer, request);
+    if ('kind' in next) {
+      return next;
+    }
+    at = next;
   }
-  const local: LocalContext = {
-    edge: source.kind === 'blob' && source.gate === 'middleware' ? anonymousSource(edge) : edge,
-    config,
-    ...request,
-  };
+}
+
+/** One place a source is asked for at, and what it answers: the source, or where that is instead. */
+function fetchAt(
+  { edge, source }: LocatedSource,
+  context: Omit<LocalContext, 'edge'> & Pick<SourceRequest, 'url'>,
+  followed: Followed,
+): Promise<SourceResult | SourceRedirect> {
   switch (source.kind) {
     case 'blob': {
-      return fetchBlob(local, source);
+      const asked = source.gate === 'middleware' ? anonymousSource(edge) : edge;
+      return fetchBlob({ ...context, edge: asked }, source, followed.earlier);
     }
     case 'local': {
-      return fetchLocal(local, localRequest(edge, source.href, local.signal), { earlier: 0 });
+      const asked = localRequest(edge, source.href, context.signal);
+      return fetchLocal({ ...context, edge }, asked, followed.earlier);
     }
     case 'remote': {
-      return fetchRemote(local, source.href);
+      return fetchRemote({ ...context, edge }, source.href, followed);
     }
   }
 }

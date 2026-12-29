@@ -7,12 +7,16 @@ import { handlePassthrough } from '../src/handlers/passthrough.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
 
 const REWRITTEN_PATH = 'x-nextjs-rewritten-path';
+const REWRITTEN_QUERY = 'x-nextjs-rewritten-query';
 const FINAL_PATH = '/en/(.)foo/p/1';
 const MIDDLEWARE_PATH = '/en/foo/p/1';
+const FINAL_QUERY = 'm=1&x=1';
+const MIDDLEWARE_QUERY = 'm=1';
 const BODY = new TextEncoder().encode('opaque streamed payload');
 
 interface Example {
   readonly originPath?: string;
+  readonly originQuery?: string;
   readonly configured?: boolean;
   readonly configuredNomination?: boolean;
   readonly nominated?: boolean;
@@ -37,7 +41,10 @@ function answered(example: Example): Promise<Response> {
     'set-cookie': 'origin=1; Path=/',
   });
   if (example.originPath !== undefined) headers.set(REWRITTEN_PATH, example.originPath);
-  if (example.nominated === true) headers.set('connection', REWRITTEN_PATH);
+  if (example.originQuery !== undefined) headers.set(REWRITTEN_QUERY, example.originQuery);
+  if (example.nominated === true) {
+    headers.set('connection', `${REWRITTEN_PATH}, ${REWRITTEN_QUERY}`);
+  }
   if (example.configured === true) headers.set(HEADER_RULES_LEFT_HEADER, '1');
   const origin = new Response(BODY, { headers });
   return handlePassthrough({
@@ -55,6 +62,7 @@ function answered(example: Example): Promise<Response> {
       requestHeaders,
       responseHeaders: new Headers({
         [REWRITTEN_PATH]: MIDDLEWARE_PATH,
+        [REWRITTEN_QUERY]: MIDDLEWARE_QUERY,
         'x-ordinary': 'middleware',
         'set-cookie': 'middleware=1; Path=/',
       }),
@@ -63,8 +71,11 @@ function answered(example: Example): Promise<Response> {
           conditioned: false,
           headers: {
             [REWRITTEN_PATH]: '/configured',
+            [REWRITTEN_QUERY]: 'configured=1',
             'x-ordinary': 'configured',
-            ...(example.configuredNomination === true && { connection: REWRITTEN_PATH }),
+            ...(example.configuredNomination === true && {
+              connection: `${REWRITTEN_PATH}, ${REWRITTEN_QUERY}`,
+            }),
           },
         },
       }),
@@ -121,4 +132,44 @@ describe('the final RSC rewritten path after middleware', () => {
     expect(response.headers.get(REWRITTEN_PATH)).toBe(example.expected);
     expect(response.headers.get('x-ordinary')).toBe('middleware');
   });
+});
+
+describe('the final RSC rewritten query after middleware', () => {
+  it.each([false, true])(
+    'keeps the final Function query over provisional overlays (deferred rules: %s)',
+    async (configured) => {
+      const response = await answered({ originQuery: FINAL_QUERY, configured });
+
+      expect(response.headers.get(REWRITTEN_QUERY)).toBe(FINAL_QUERY);
+      expect(response.headers.get('x-ordinary')).toBe('middleware');
+    },
+  );
+
+  it('keeps an empty one, which says the client’s own was left out', async () => {
+    const response = await answered({ originQuery: '' });
+
+    expect(response.headers.get(REWRITTEN_QUERY)).toBe('');
+  });
+
+  it('does not restore a final query removed by a deferred Connection option', async () => {
+    const response = await answered({
+      originQuery: FINAL_QUERY,
+      configured: true,
+      configuredNomination: true,
+    });
+
+    expect(response.headers.get(REWRITTEN_QUERY)).toBe(MIDDLEWARE_QUERY);
+  });
+
+  it.each([false, true])(
+    'keeps the middleware query when no final one survived forwarding (nominated: %s)',
+    async (nominated) => {
+      const response = await answered({
+        nominated,
+        ...(nominated && { originQuery: FINAL_QUERY }),
+      });
+
+      expect(response.headers.get(REWRITTEN_QUERY)).toBe(MIDDLEWARE_QUERY);
+    },
+  );
 });

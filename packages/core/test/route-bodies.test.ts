@@ -253,21 +253,35 @@ describe('host delivery of a complete route body', () => {
         gates: { [own]: 'page-access' },
         gatedPathnames: { [own]: own },
       });
-      const asked = request(manifest, NAVIGATION, '/docs/a%2Fb');
       const isDocument = winner === 'document';
+      const read = (path: string) => {
+        const asked = request(manifest, NAVIGATION, path);
+        return {
+          kind: classifyRequest(asked).kind,
+          document: findRouteEntry(manifest, asked.url.pathname)?.pathname,
+          body: findRouteBody(manifest, asked.url.pathname)?.pathname,
+          function: functionFor(manifest, asked.url, asked.headers),
+          gate: gateFor(manifest, asked.url, asked.headers),
+        };
+      };
+      const winners = {
+        function: isDocument ? 'app-2' : 'app-3',
+        gate: { route: own, name: 'page-access' },
+      };
 
-      expect({
-        kind: classifyRequest(asked).kind,
-        document: findRouteEntry(manifest, asked.url.pathname)?.pathname,
-        body: findRouteBody(manifest, asked.url.pathname)?.pathname,
-        function: functionFor(manifest, asked.url, asked.headers),
-        gate: gateFor(manifest, asked.url, asked.headers),
-      }).toStrictEqual({
+      expect(read('/docs/a/b')).toStrictEqual({
         kind: winner,
         document: isDocument ? document : undefined,
         body: isDocument ? undefined : body,
-        function: isDocument ? 'app-2' : 'app-3',
-        gate: { route: own, name: 'page-access' },
+        ...winners,
+      });
+      // Read as the member by the Functions of 0.10.0 and 0.11.0, and as the page by those of 0.9.0:
+      // theirs to answer, and still asked of the page's Function, behind its gate.
+      expect(read('/docs/a%2Fb')).toStrictEqual({
+        kind: 'passthrough',
+        document: undefined,
+        body: undefined,
+        ...winners,
       });
     },
   );

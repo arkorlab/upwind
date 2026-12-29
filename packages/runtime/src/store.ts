@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import {
   type DeploymentBundle,
   documentPrerenders,
+  type Entrypoint,
   type EntrypointKind,
   type ManifestHead,
   type PackedPrerenders,
@@ -20,6 +21,8 @@ import { completedPathname, keyedParameters } from '@stayingupwind/core/manifest
 import { rendersWholeForCrawlers } from '@stayingupwind/core/next';
 import { ByteLru } from '@stayingupwind/core/util';
 
+import { escapeRegex } from './escape-regex.ts';
+
 /**
  * What the Function knows about its deployment. Everything is read from the Function's own bundle
  * through the virtual file system (`/bundle/...`), once per isolate, and never from the network:
@@ -29,6 +32,11 @@ import { ByteLru } from '@stayingupwind/core/util';
 const BUNDLE_ROOT =
   typeof __ARKOR_BUNDLE_ROOT__ === 'undefined' ? '/bundle' : __ARKOR_BUNDLE_ROOT__;
 const RUNTIME_MANIFEST = 'runtime.json';
+/**
+ * The group `next build` captures the locale with in a dynamic route of an application with `i18n`.
+ * No parameter's name begins it or begins with it (`nxtP…`, `nxtI…`), so it keeps its own.
+ */
+export const LOCALE_GROUP = 'nextLocale';
 const NAMED_GROUP = /\(\?<([A-Za-z_$][\w$]*)>/gu;
 /** What a named group is renamed to, before its index (`withDistinctGroups`). */
 const RENAMED_GROUP = 'arkorG';
@@ -100,12 +108,17 @@ export interface Store {
    * it is, so each spelling is among `pathnames` too, and this finds the page it resolved to.
    */
   readonly slashSpellings: ReadonlyMap<string, string>;
-  /** The dynamic routes as the router is handed them (`routerDynamicRoutes`). */
+  /**
+   * The dynamic routes as the router is handed them (`routerDynamicRoutes`): in an application with
+   * `i18n`, for a path the router itself put a locale in front of (`handedToRouter`, in
+   * `locale-routes.ts`).
+   */
   readonly dynamicRoutes: readonly Route[];
   /**
-   * What the build rendered of the Pages Router (`getStaticProps`), which Next.js answers only reads
-   * of (`readsOnly`, in `methods.ts`): each such page's route and its pathname, since a request for a
-   * member the build prerendered resolves to the member's pathname rather than to its route.
+   * What the build rendered, which Next.js answers only reads of (`readsOnly`, in `methods.ts`): each
+   * Pages Router page (`getStaticProps`), by its route and its pathname, since a request for a member
+   * the build prerendered resolves to the member's pathname rather than to its route; and each App
+   * Router page rendered at a path of its own.
    */
   readonly renderedPages: ReadonlySet<string>;
   readBlob(sha256: string): Uint8Array<ArrayBuffer>;
@@ -120,11 +133,6 @@ export interface Store {
    * not change while the isolate lives, and a read that fails costs a thrown error.
    */
   tryReadBlob(sha256: string): Uint8Array<ArrayBuffer> | undefined;
-}
-
-/** `text` as a pattern that matches it alone, outside a class. */
-export function escapeRegex(text: string): string {
-  return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 }
 
 /** One segment of a template as a pattern, with the slash before it, which an optional catch-all may drop. */
@@ -256,12 +264,7 @@ export const routerPathnames: (
   manifest: Pick<RuntimeManifest, 'config' | 'entrypoints' | 'prerenders' | 'staticFiles'>,
 ) => Pick<Store, 'pathnames' | 'slashSpellings'> = namedExactly;
 
-/**
- * The dynamic routes as the router is handed them: the build's, each filled in as it should be
- * (`withDistinctGroups`). In an application with `i18n` these are what a path under `/_next/` is
- * matched among, which no locale is put in front of; any other path is matched among them as its
- * locale is read (`localizedRoutes`).
- */
+/** The dynamic routes as the router is handed them: the build's, their groups told apart. */
 export function routerDynamicRoutes(manifest: {
   readonly routing: Pick<RuntimeManifest['routing'], 'dynamicRoutes'>;
 }): readonly Route[] {
@@ -275,25 +278,19 @@ export function routerDynamicRoutes(manifest: {
  * `nxtPid` in `nxtPid2`, for `[id]/[id2]` — replaced the start of the other's as well: `/a/b`
  * rendered with an `id2` of `a2` (`use-params`), as would `[team]/[teamId]`. Such a route's groups
  * are renamed alike, in its pattern and its destination, to names of one length, none of which can
- * begin another; any other route is handed over as the build wrote it. A group the destination takes
- * nothing of keeps its name, which what routing came to is read by (`LOCALE_GROUP`).
+ * begin another; any other route is handed over as the build wrote it.
  */
-export function withDistinctGroups(route: Route): Route {
-  const written = route.destination;
-  if (written === undefined) {
-    return route;
-  }
+function withDistinctGroups(route: Route): Route {
   const names = [...route.sourceRegex.matchAll(NAMED_GROUP)]
     .map((match) => match[1] ?? '')
-    .filter((name) => written.includes(`$${name}`));
+    .filter((name) => name !== LOCALE_GROUP);
   const clashes = names.some((name) =>
     names.some((other) => other !== name && other.startsWith(name)),
   );
-  if (!clashes) {
+  if (!clashes || route.destination === undefined) {
     return route;
   }
-  let { sourceRegex } = route;
-  let destination = written;
+  let { sourceRegex, destination } = route;
   // The longest first, so no name is renamed inside a longer one that begins with it.
   const renames = names
     .map((name, index) => {
@@ -346,23 +343,27 @@ export function deploymentConfig(): ManifestHead['config'] {
 }
 
 /**
- * The routes and pathnames of the Pages Router pages the build rendered. Of an application with
- * `i18n` a page and its entrypoint may be spelled one with its locale and the other without, so each
- * is compared without one.
+ * The routes and pathnames of the pages the build rendered. Of the Pages Router, a page's members
+ * too; of an application with `i18n` such a page and its entrypoint may be spelled one with its
+ * locale and the other without, so each is compared without one. Of the App Router, the pages it
+ * rendered at a path of their own alone: Next.js asks this of the page rather than of the path
+ * (`prerenderManifest.routes[toRoute(pathname)]`, in `base-server.ts`), and answers a member of
+ * `/blog/[slug]` whatever the method.
  */
 function renderedPages(manifest: RuntimeManifest): ReadonlySet<string> {
   const unlocalized = (route: string): string =>
     unlocalizedRouteOf(manifest.config, route) ?? route;
-  const pages = new Set(
-    manifest.entrypoints
-      .filter((entry) => entry.kind === 'pages')
-      .map((entry) => unlocalized(entry.pathname)),
-  );
+  const pathnamesOf = (kind: EntrypointKind): string[] =>
+    manifest.entrypoints.filter((entry) => entry.kind === kind).map((entry) => entry.pathname);
+  const pages = new Set(pathnamesOf('pages').map((pathname) => unlocalized(pathname)));
+  const appPages = new Set(pathnamesOf('app-page'));
   const isPage = (route: string): boolean => pages.has(unlocalized(route));
   return new Set(
-    manifest.prerenders.flatMap((prerender) =>
-      isPage(prerender.route) ? [prerender.route, prerender.pathname] : [],
-    ),
+    manifest.prerenders.flatMap((prerender) => {
+      const { route, pathname } = prerender;
+      const own = appPages.has(route) && route === pathname && !standsForClass(prerender);
+      return own || isPage(route) ? [route, pathname] : [];
+    }),
   );
 }
 
@@ -587,4 +588,18 @@ export function variesOnQuery(
 /** The kind of code a route runs: an App Router page or handler, a Pages Router page or API. */
 export function entrypointKindOf(store: Store, route: string): EntrypointKind | undefined {
   return store.manifest.entrypoints.find((entry) => entry.pathname === route)?.kind;
+}
+
+/**
+ * The entrypoint that answers a route: its own, or, for a member of a route the build closed — which
+ * resolves by its own name and names no entrypoint — that of the route it was built from.
+ */
+export function answeringEntrypoint(store: Store, route: string): Entrypoint | undefined {
+  const built = store.prerendersByPathname.get(route)?.route ?? route;
+  return store.manifest.entrypoints.find((entry) => entry.pathname === built);
+}
+
+/** The kind of entrypoint that answers a route (`answeringEntrypoint`). */
+export function answeringKind(store: Store, route: string): EntrypointKind | undefined {
+  return answeringEntrypoint(store, route)?.kind;
 }

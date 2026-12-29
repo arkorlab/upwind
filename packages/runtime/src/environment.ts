@@ -5,6 +5,7 @@ import { installClientRequests } from './client-requests.ts';
 import { installConnectingSockets } from './connecting-sockets.ts';
 import { installDebugLines } from './debug-lines.ts';
 import { installEmbeddedWasm } from './embedded-wasm.ts';
+import { installEmptyFileInputs } from './empty-file-inputs.ts';
 import { installEventHandlers } from './event-handlers.ts';
 import { installFetchCacheModes } from './fetch-cache-mode.ts';
 import { installFetchCacheWrites } from './fetch-cache-writes.ts';
@@ -34,7 +35,8 @@ import { installWorkflowSdk } from './workflow.ts';
  * has looked up the address itself (`named-hosts.ts`), the options it asks for an encrypted
  * connection with (`tls-connections.ts`), the event handlers of its classes (`event-handlers.ts`),
  * and, in a deployment that carries the Workflow SDK, the engine its workflows run on
- * (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias (`headers-iterator.ts`).
+ * (`workflow.ts`). Native Headers also keep Web IDL's pair-iterator alias (`headers-iterator.ts`),
+ * and a form's file input left empty is a `File` (`empty-file-inputs.ts`).
  * Imported by `function.ts` for its effect alone, ahead of everything but the deployment's own
  * WebAssembly, which it hands out.
  */
@@ -57,6 +59,7 @@ installActionRedirects();
 installFetchCacheWrites();
 installResources();
 installRandomSafeContext();
+installEmptyFileInputs();
 installEmbeddedWasm();
 installClientRequests();
 installDebugLines();

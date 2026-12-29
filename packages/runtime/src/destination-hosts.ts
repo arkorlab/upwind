@@ -6,7 +6,7 @@ import type {
 import { PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
 import { AFTER_FILES, BEFORE_FILES, BEFORE_MIDDLEWARE, FALLBACK } from './rewritten-path.ts';
-import { type Capture, capturesOf, piecesOf } from './route-captures.ts';
+import { type Capture, capturesOf, holdsItsSlash, piecesOf } from './route-captures.ts';
 import { AUTHORITY, EXTERNAL, redirects } from './routing-routes.ts';
 
 /**
@@ -60,6 +60,8 @@ const MARKED_RULE = /^(?<table>\d+)-(?<rule>\d+)$/u;
  * text of its own, which would then be read as taking a value there (`standInsFor`).
  */
 const STAND_INS = ['upwindvalue', 'upwindreference'] as const;
+/** What follows one that stands for a value with the slash before it, or for neither. */
+const SLASH_WITHIN = 'withitsslash';
 const PARTS = [
   'protocol',
   'username',
@@ -103,10 +105,18 @@ function writtenOf(route: RoutingRoute): Written | undefined {
   return location === undefined ? undefined : { destination: location, byLocation: true };
 }
 
-/** `text` with `standIn` for each reference it makes to one of `captures`. */
+/**
+ * `text` with `standIn` for each reference it makes to one of `captures`, behind the slash of a path
+ * for one that holds it (`SLASHED_GROUP`).
+ */
 function withStandIns(text: string, captures: readonly Capture[], standIn: string): string {
   return piecesOf(text, captures)
-    .map((piece) => (typeof piece === 'string' ? piece : standIn))
+    .map((piece) => {
+      if (typeof piece === 'string') {
+        return piece;
+      }
+      return holdsItsSlash(piece) ? `/${standIn}${SLASH_WITHIN}` : standIn;
+    })
     .join('');
 }
 
@@ -224,7 +234,10 @@ function standInsFor(destination: string): readonly string[] {
 /** Each part of what was written, read as a URL, cut where `standIn` stands for a reference. */
 function partsOf(written: Referring, standIn: string, base: URL): string[][] | undefined {
   const read = parsed(withStandIns(written.destination, written.captures, standIn), base);
-  return read === undefined ? undefined : PARTS.map((part) => read[part].split(standIn));
+  const withSlash = `/${standIn}${SLASH_WITHIN}`;
+  return read === undefined
+    ? undefined
+    : PARTS.map((part) => read[part].split(withSlash).join(standIn).split(standIn));
 }
 
 /**

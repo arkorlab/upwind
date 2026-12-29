@@ -13,7 +13,7 @@ import {
   layImageConfiguredUnder,
   layStoredConfiguredOver,
 } from '../src/handlers/configured-headers.ts';
-import { replayedDocumentHeaders } from '../src/handlers/document-replay.ts';
+import { replayedDocumentHeaders } from '../src/handlers/document-headers.ts';
 import { handlePassthrough } from '../src/handlers/passthrough.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -388,7 +388,7 @@ describe('captured policies at the composed document boundary', () => {
 
     expect(judged.response.aheadOfMiddleware?.setCookies).toStrictEqual(judged.response.setCookies);
 
-    const document = replayedDocumentHeaders({}, judged.document, SCOPE);
+    const document = replayedDocumentHeaders({}, judged.document, SCOPE, 'ahead');
     const stored = new Headers();
     const image = new Headers();
     layStoredConfiguredOver(stored, judged.response, SCOPE, new Set());
@@ -412,6 +412,7 @@ describe('captured policies at the composed document boundary', () => {
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
       SCOPE,
+      'ahead',
     );
 
     expect(headers.get('content-security-policy')).toBe(`${policy} ${source}`);
@@ -428,6 +429,7 @@ describe('captured policies at the composed document boundary', () => {
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
       SCOPE,
+      'ahead',
     );
 
     expect(headers.get('content-security-policy-report-only')).toBe(policy);

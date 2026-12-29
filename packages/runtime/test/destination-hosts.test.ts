@@ -77,6 +77,18 @@ const SPELLED: Route = {
   destination: 'https://$region.upwindvalue.example/$1',
 };
 
+// `{ source: '/shop/:shop/:path*', destination: 'https://:shop.api.example.com/:path*/end' }`, as an
+// adapter writes a parameter a request may leave out: captured with the slash before it.
+const SHOP: Route = {
+  sourceRegex: '^/shop(?:/([^/]+?))(?<withSlasha>/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$',
+  destination: 'https://$1.api.example.com$withSlasha/end',
+};
+// `{ source: '/docs/:path*', destination: 'https://docs.example.com/:path*/end' }`, likewise.
+const DOCS: Route = {
+  sourceRegex: '^/docs(?<withSlasha>/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$',
+  destination: 'https://docs.example.com$withSlasha/end',
+};
+
 function deployment(): Store {
   return {
     manifest: {
@@ -85,7 +97,7 @@ function deployment(): Store {
       routing: {
         beforeMiddleware: [GO],
         middlewareMatchers: [],
-        beforeFiles: [REGIONAL, TEAM, STATIC, SPELLED, JOINED, NAMED, PREFIXED],
+        beforeFiles: [REGIONAL, TEAM, STATIC, SPELLED, JOINED, NAMED, PREFIXED, SHOP, DOCS],
         afterFiles: [],
         dynamicRoutes: [],
         onMatch: [],
@@ -153,7 +165,6 @@ describe('a rule that puts the request in the host it sends a request to', () =>
 
     expect(response.status).toBe(200);
     await expect(response.text()).resolves.toBe('upstream');
-    // What the request asked goes on with it, as it does to a host that is written out.
     expect(fetched()).toStrictEqual([`https://${host}/users?region=${value}`]);
     expect(marked(response)).toBe(false);
   });
@@ -193,6 +204,26 @@ describe('a rule that puts the request in the host it sends a request to', () =>
     expect(response.status).toBe(200);
     expect(fetched()).toStrictEqual(['https://static.example.com/a/b%2Fc']);
     expect(marked(response)).toBe(false);
+  });
+
+  it.each([
+    ['/docs', 'https://docs.example.com/end'],
+    ['/docs/a/b', 'https://docs.example.com/a/b/end'],
+    ['/shop/acme', 'https://acme.api.example.com/end'],
+    ['/shop/acme/a/b', 'https://acme.api.example.com/a/b/end'],
+  ])('reads a parameter captured with its slash as the path’s own (%s)', async (path, sent) => {
+    const response = await handle(path);
+
+    expect(response.status).toBe(200);
+    expect(fetched()).toStrictEqual([sent]);
+    expect(marked(response)).toBe(false);
+  });
+
+  it('refuses a value that moves such a path out of the host with it', async () => {
+    const response = await handle('/shop/user@attacker.example/a');
+
+    expect(response.status).toBe(400);
+    expect(fetched()).toStrictEqual([]);
   });
 
   it('redirects to the host its value names, and refuses one that moves it', async () => {

@@ -1,4 +1,5 @@
-import { decodedPath } from './pages-data-prefix.ts';
+import { decodedPath, requestSpelling } from './pages-data-prefix.ts';
+import { withoutTrailingSlash } from './trailing-slash.ts';
 
 /**
  * The name Next.js gives what it builds, read off the path a request asks by: one reading for the
@@ -38,34 +39,6 @@ export function builtNameOf(path: string): string | undefined {
 }
 
 /**
- * The escapes a URL writes in a path itself, each for a character it holds in no other way: a
- * control character, a space, `"`, `#`, `%`, `<`, `>`, `?`, `\`, `^`, a backquote, `{`, `}`, and
- * every character past ASCII. A `/` is none of them: a URL that escapes one asks for a segment
- * that holds it.
- */
-const URL_ESCAPES = /%(?:[01][\da-f]|2[0235]|3[cef]|5[ce]|60|7[bdf])|(?:%[89a-f][\da-f])+/giu;
-
-/**
- * The name a path asks by for what the application named itself: the path with the escapes a URL
- * had to write read back (`URL_ESCAPES`), and any other left as it is written. `/caf%C3%A9` asks for
- * `/café`, as no URL asks for it otherwise, and `/%64ashboard` for nothing named `/dashboard`: the
- * URL of that page is `/dashboard`, which is all that Next.js matches a page's own name against.
- * `undefined` where an escape in it is no character's.
- */
-export function writtenNameOf(path: string): string | undefined {
-  try {
-    return path.replaceAll(URL_ESCAPES, (escapes) => decodeURIComponent(escapes));
-  } catch {
-    return undefined;
-  }
-}
-
-/** A path without the one slash it may end in, the root's aside. */
-export function withoutTrailingSlash(path: string): string {
-  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-}
-
-/**
  * Every name a deployment's router may read `path` as: as it is written, decoded whole, and as the
  * name Next.js builds a member under (`builtNameOf`), each with and without the one slash it may end
  * in. Not which of them it does read it as, which depends on what the names are of, and on which
@@ -80,16 +53,35 @@ export function readingsOfPath(path: string): string[] {
   ];
 }
 
-/** What a URL holds in a segment of a path by its escape alone (`URL_ESCAPES`), and a `/`. */
-const ESCAPED_BY_URL = /[\p{Cc} "#%/<>?\\^`{}]|\P{ASCII}+/gu;
+/** What a URL keeps in a path set on it, and reads otherwise in one: a `%` of no escape, and a `\`. */
+const READ_OTHERWISE = /%(?![\da-f]{2})|\\/giu;
 
 /**
- * `text` as a URL writes it in a segment of a path: escaped where a URL holds a character in no other
- * way, and as it is otherwise, which `writtenNameOf` reads back. Throws for text no URL holds, one
- * with half a surrogate pair in it.
+ * The one path a page of its own is asked for by: its name, as a URL writes it (`/about%20us` for
+ * `/about us`, `/caf%C3%A9`). Next.js finds a page the build named by the path as it came, and
+ * answers any other spelling of it 404 (`getItem`, `server/lib/router-utils/filesystem.ts`): the
+ * path a Proxy, a matcher or a rule of `next.config` reads is the page that answers it.
  */
-export function urlSegmentOf(text: string): string {
-  return text.replaceAll(ESCAPED_BY_URL, (found) => encodeURIComponent(found));
+export function pagePathOf(name: string): string {
+  return requestSpelling(name.replaceAll(READ_OTHERWISE, (found) => encodeURIComponent(found)));
+}
+
+/** An escape of a byte, whose hex a URL keeps in the case it was written in. */
+const ESCAPED_BYTE = /%[\da-f]{2}/giu;
+
+/**
+ * Whether a path is the one a page of its own is asked for by (`pagePathOf`), the hex of its escapes
+ * in either case. A URL keeps a link as it was written, and some encoders write small letters (.NET's
+ * `HttpUtility.UrlEncode`): `/%e8%a8%98%e4%ba%8b` is a link to `/記事`, and answered 404 it broke one
+ * that had always led there. A matcher and a rule of `next.config` hold for either.
+ */
+export function isPagePath(pathname: string, name: string): boolean {
+  const path = pagePathOf(name);
+  return (
+    path === pathname ||
+    (path.includes('%') &&
+      path === pathname.replaceAll(ESCAPED_BYTE, (escaped) => escaped.toUpperCase()))
+  );
 }
 
 /** What a URL keeps in a path as it is written and `encodeURIComponent` escapes. */

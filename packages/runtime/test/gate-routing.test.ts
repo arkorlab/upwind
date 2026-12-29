@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { escapedNameOf } from '../src/name-spellings.ts';
 import { routingOf, untraced } from '../src/resolve-request.ts';
 import { landedRoute, pathnamesFor, routedHeaders } from '../src/routing.ts';
+import type { RoutedInput } from '../src/serve.ts';
 import { routerDynamicRoutes, routerPathnames, type Store } from '../src/store.ts';
 
 /**
@@ -116,7 +117,8 @@ async function landing(
   const url = new URL(path, 'https://app.test');
   const request = new Request(url, { headers: requestHeaders });
   const headers = routedHeaders(request, url, store.manifest.config.basePath);
-  const { resolvedPathname, invocationTarget } = await routingOf({ request } as never, store, {
+  const input = { request, initURL: url.href } as RoutedInput;
+  const { resolvedPathname, invocationTarget } = await routingOf(input, store, {
     url,
     headers,
     body: undefined,
@@ -140,6 +142,14 @@ async function servedPage(store: Store, path: string): Promise<string | undefine
   }
   const unescaped = escapedNameOf(store, route) ?? route;
   return store.slashSpellings.get(unescaped) ?? unescaped;
+}
+
+/** A deployment with a page of its own at `/sticks & stones`, and a rewrite of `/alias`. */
+function rewrittenTo(destination: string): Store {
+  return deployment({
+    pages: ['/sticks & stones'],
+    afterFiles: [{ sourceRegex: '^/alias$', destination }],
+  });
 }
 
 describe('where the router lands a request a gate is asked of', () => {
@@ -190,30 +200,23 @@ describe('where the router lands a request a gate is asked of', () => {
     },
   );
 
-  it('matches a class without regard to case', async () => {
-    await expect(landing(deployment(), '/POSTS/abc')).resolves.toBe(POST);
+  it('matches a class with case, as Next.js does', async () => {
+    await expect(landing(deployment(), '/POSTS/abc')).resolves.toBe(ALL);
   });
 
   /**
    * The router lands it on the spelling the runtime hands it (`namesWithSpellings`), ahead of the
    * catch-all that also matches it, and the page served is the one that spelling names. A page is
-   * spelled as a URL spells it alone: with the slash in its path escaped, or a letter, the path is a
-   * value of the catch-all's, as it is to Next.js.
+   * found by the path a URL writes its name as alone: written with an escape it has no need of, it
+   * is no page's, and the class behind takes it.
    */
-  it('lands a rewrite to a page of its own on that page, written as a URL writes it', async () => {
-    const store = deployment({
-      pages: ['/café'],
-      afterFiles: [
-        { sourceRegex: '^/alias$', destination: '/caf%c3%A9' },
-        { sourceRegex: '^/slash$', destination: '/private%2Farea' },
-        { sourceRegex: '^/letter$', destination: '/%70rivate/area' },
-      ],
-    });
+  it('lands a rewrite to a page of its own as a URL writes it on that page', async () => {
+    const written = rewrittenTo('/sticks%20&%20stones');
 
-    await expect(landing(store, '/alias')).resolves.toBe('/caf%c3%A9');
-    await expect(servedPage(store, '/alias')).resolves.toBe('/café');
-    await expect(servedPage(store, '/slash')).resolves.toBe(ALL);
-    await expect(servedPage(store, '/letter')).resolves.toBe(ALL);
+    await expect(landing(written, '/alias')).resolves.toBe('/sticks%20&%20stones');
+    await expect(servedPage(written, '/alias')).resolves.toBe('/sticks & stones');
+    await expect(landing(rewrittenTo('/private%2Farea'), '/alias')).resolves.toBe(ALL);
+    await expect(landing(rewrittenTo('/%70rivate'), '/alias')).resolves.toBe(ALL);
   });
 
   /**
@@ -291,14 +294,17 @@ describe('where the router lands a request a gate is asked of', () => {
       '/door',
       '/caf%c3%a9',
       '/caf%C3%A9/',
-      '/sticks%20&%20stones',
+      '/sticks%20%26%20stones',
+      '/rock%27n',
       '/posts/%E8%A8%98%E4%BA%8B',
       '/posts/a%2fb',
       '/files/men%C3%BC.txt',
     ].flatMap((path) => pathnamesFor(store, new URL(path, 'https://app.test')));
     const beyond = handed.filter((name) => !named.has(name));
 
-    expect(beyond).toContain('/caf%c3%A9');
+    expect(beyond).toStrictEqual(
+      expect.arrayContaining(['/caf%C3%A9', '/caf%c3%a9', '/caf%c3%A9']),
+    );
     expect(beyond.filter((name) => namesSpelledBy(name, named).length === 0)).toStrictEqual([]);
   });
 

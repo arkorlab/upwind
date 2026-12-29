@@ -141,7 +141,7 @@ upwind: something answers on port 3000 already; serve on another with --port
 
 ```console nocopy
 upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 24 of 24 answered as deployed; 1 of 1 deploy.checks answered
-  the build's routes, files and Functions: 24 requests judged — 24 passed, 0 failed; 0 not judged, as the application's own to answer
+  the build's routes, files and Functions: 24 requests judged — 24 passed, 0 failed; 0 not judged
   deploy.checks: / 200, expected below 500 — passed
   what the build lists was asked, in 1 s; no link was followed
 ```
@@ -159,6 +159,12 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 24 of 24 answered as deployed; 1 of 1 deploy.
 **終了時**には要約行に続けて、ビルドのリクエストのうち判定した数、合格した数、失敗した数、判定しなかったもの、`deploy.checks` の各項目のステータスと期待値を表示します。リクエストを送るのはビルドに含まれるもの（ルート、ファイル、Function、ブラウザーと同じ形で再度リクエストする一部のルート）だけです。サイトをクロールしたり、リンクをたどったりはしません。リクエストごとに実行されるページと Route Handler は、名前を表示します。[チェックに追加する](#add-your-dynamic-pages)か、[`upwind inspect`](/docs/reference/cli#upwind-inspect) で個別に確かめてください。
 
 **リクエストの送り方。** 1 人の訪問者として、最大 8 件のページまたはファイルに同時にリクエストを送ります。ページは、ブラウザーと同じ形での再リクエストと、クライアントルーターが取得するパーツも確認します。ファイルは、範囲を指定したリクエストとエンティティタグ付きのリクエストも確認します。
+
+**リクエストを作れないもの** :badge[次のリリース]{tone="next"} ビルドの内容には、確認用のリクエストを作れないものがあります。`has` が求める値をパターン（`[0-9]{4}` など）から割り出せない `headers()` のルールや、ブラウザーでの残り方の組み合わせが多すぎる Cookie です。その部分は判定しなかったものとして表示し、パスの残りの部分は判定します。0.11.0 以前では、このようなパスは失敗になります。`has` や `missing` の異なる `headers()` のルールが 2 つ以上当てはまるパスも、すべて失敗になります。
+
+**終わらないリダイレクト** :badge[次のリリース]{tone="next"} ブラウザーが永遠に回り続けるリダイレクトは失敗になります。`redirects()` のルールがリダイレクト先にも一致する場合、2 つのルールが互いにリダイレクトする場合、ミドルウェアがページやファイルをその URL 自身にリダイレクトする場合です。Next.js はルールの `source` の大文字と小文字を区別しません。そのため `/About` から `/about` へのルールも回り続けますが、`next build` は警告しません。Cookie を設定して一度だけ戻ってくるリダイレクトは合格です。`host` を条件にしたルールがある場合は、サイトのホスト名を `deploy.hostnames` に指定してください。それ以外のホストで回り続けるルールは、判定しなかったものとして表示します。
+
+**`i18n` のあるプロジェクト** `next.config` に `i18n` があるプロジェクトも、ほかのプロジェクトと同じように判定します。0.9.0 では、エッジが正しく応答していても、`_next/static` 以下の全ファイルが `Cache-Control` の違いを理由に失敗になります。
 
 `--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。`warnings` には[警告](#warnings)が、`notAsked` にはリクエストごとに実行されるページと Route Handler が、それぞれ配列で入ります。`notAsked` の各要素は `path` と `reason` を持ちます。進行状況とその他の行はすべて標準エラー出力に送ります。
 
@@ -226,8 +232,10 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 | `deploy.bindings — … — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here` | これらを読み取るコードは、デプロイ先でテストしてください。                                                                                                                                                                                                       |
 | `the stores deploy.bindings names — … — are not the account's here, which a preview does not reach: each is bound to one of the preview's own…`               | ストレージは空の状態で起動します。アカウントのデータには触れません。                                                                                                                                                                                             |
 | `the build declares N cron jobs, which a preview fires only with --crons`                                                                                     | [cron ジョブ](#cron-jobs) を参照してください。                                                                                                                                                                                                                   |
-| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | 認証設定でシークレットを指定しない限り、サインインを受け付けません。環境変数か env ファイルでいずれかを設定してください。                                                                                                                                        |
+| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | 認証設定自体で鍵を指定していない限り、セッションに署名する鍵がなく、サインインは失敗します。環境変数か env ファイルでいずれかを設定してください。                                                                                                                |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
+
+**`distDir` を変更している場合** :badge[次のリリース]{tone="next"} `distDir` に何を指定していても、Next.js の出力先ディレクトリーは数えません。0.11.0 以前では `.next` だけを除外するため、別の `distDir` を指定するとビルドの直後でも最初の警告が表示されます。
 
 **プロジェクト内のログファイル。** `.log` で終わるファイルは、`public` の中を除いて数えません。`public` がシンボリックリンクの場合や、中にシンボリックリンクがある場合は、リンクの先で何が配信されるかを調べないため、すべてのログを数えます。0.9.0 以前ではどのログも数えるため、`upwind build > build.log` のようにプロジェクト内へ保存すると、ビルドの直後でも最初の警告が表示され、ビルドし直しても消えません。これらの版では、ビルドの出力をプロジェクトの外に保存してください。
 

@@ -1,4 +1,4 @@
-import { matchersCover } from '@stayingupwind/core/paas';
+import { middlewareRuns } from '@stayingupwind/core/paas';
 import { REDIRECT_STATUSES } from '@stayingupwind/core/request';
 import { matchHas } from 'next/dist/shared/lib/router/utils/prepare-destination.js';
 
@@ -14,18 +14,22 @@ const maxQueryFields = 4096;
 const noQuery = Object.freeze(Object.create(null));
 
 // The shared router selects candidate paths. This entry evaluates their original conditions.
-// invoke may run the Go guest in this Worker or via a private Fetcher. locales is what an
-// app with i18n says of its own, by which its matchers are tried (matcherLocalesOfConfig).
+// invoke may run the Go guest in this Worker or via a private Fetcher. readBy is what of the
+// build the edge reads a matcher's path by (middlewareRuns): the case it minds, and with i18n
+// the locale its router puts in front of a path that names none.
 export function createGoProxyHandler(
   matchers,
   invoke,
-  { conditionCookies = [], conditionHeaders = [], locales } = {},
+  { conditionCookies = [], conditionHeaders = [], readBy = { routesAsWritten: true } } = {},
 ) {
-  const rules = matchers.map((rule) => prepareMatcher(rule, conditionHeaders, conditionCookies));
+  const rules = matchers.map((rule) =>
+    prepareMatcher(rule, conditionHeaders, conditionCookies, readBy),
+  );
   return async (request, context) => {
     const url = new URL(request.url);
-    // Read as the shared edge selector and the Function read them.
-    const candidates = rules.filter(({ paths }) => matchersCover(paths, url, locales));
+    // As the shared edge selector and the Function read them: read otherwise here, a path they send
+    // to the guard was let through unasked.
+    const candidates = rules.filter(({ path }) => middlewareRuns(path, url, request.headers));
     if (candidates.length === 0) return continueRouting();
     if (request.url.includes('#')) return new Response('Not Found', { status: 404 });
     if (
@@ -96,7 +100,7 @@ function goHeaders(request, url) {
   return headers;
 }
 
-function prepareMatcher(rule, conditionHeaders, conditionCookies) {
+function prepareMatcher(rule, conditionHeaders, conditionCookies, readBy) {
   const headers = new Set();
   const cookies = new Set();
   const conditions = [rule.has ?? [], rule.missing ?? []].flat();
@@ -111,8 +115,8 @@ function prepareMatcher(rule, conditionHeaders, conditionCookies) {
     has: rule.has,
     headers: [...headers],
     missing: rule.missing,
-    // A list of its own, by which the matcher keeps what it compiled.
-    paths: [rule],
+    // Its path alone, as middlewareRuns takes one: the conditions are this entry's to judge.
+    path: { ...readBy, middleware: { matchers: [{ sourceRegex: rule.sourceRegex }] } },
   };
 }
 

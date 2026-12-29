@@ -1,6 +1,7 @@
 import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import type { ForwardingContext } from '@stayingupwind/core/request';
 
+import { nonceSettingOf } from './handlers/csp-nonce.ts';
 import type { GateInput } from './handlers/gate.ts';
 import { gateObservation } from './handlers/observer.ts';
 import { headersToFindGate } from './handlers/routing-headers.ts';
@@ -59,9 +60,7 @@ export function gateInputOf(
     validated: state.validated,
     privateDelivery: state.privateDelivery,
     cspReportingPath: state.app === undefined ? undefined : state.cspReportingPath,
-    cspNonce: state.cspNonce
-      ? { mode: state.cspNonceMode, strictDynamic: state.cspStrictDynamic }
-      : undefined,
+    cspNonce: nonceSettingOf(state),
     now: input.runtime.now,
     tracing: input.runtime.tracing,
     documentGates: { memory: input.runtime.memory.documentGates, manifestId: state.manifestId },

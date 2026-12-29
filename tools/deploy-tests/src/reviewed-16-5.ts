@@ -49,7 +49,6 @@ const CARRIED_OVER: ReadonlySet<string> = new Set([
   'a-disconnect-on-cloudflare',
   'a-manifests-crossorigin',
   'an-html-404-for-a-subresource',
-  'app-router-pages-under-i18n',
   'expire-time',
   'googles-tag-manager',
   'metadata-streaming-parallel-routes',
@@ -61,6 +60,7 @@ const CARRIED_OVER: ReadonlySet<string> = new Set([
   'x-vercel-cache',
 ]);
 
+const GATE = 'deploy-gate';
 const EVERY_CASE = ['*'] as const;
 const RUNTIME_LOGS_RECORD = 'runtime-logs-read-with-vercels-cli';
 
@@ -76,7 +76,7 @@ const SPAN_END_CLOCK = 'still validates application clock reads inside startActi
  */
 const ADDED = [
   {
-    reading: 'deploy-gate',
+    reading: GATE,
     record: 'proxy-normalization-config',
     cases: {
       'test/e2e/routing-server/router/proxy-normalization-config/proxy-normalization-config.test.ts':
@@ -87,12 +87,21 @@ const ADDED = [
     },
   },
   {
-    reading: 'deploy-gate',
+    reading: GATE,
     record: 'rsc-contract',
     cases: {
       'test/e2e/routing-server/router/rsc-contract/rsc-contract.test.ts': [
         'RSC cache discriminator validation=true runs Proxy without a matcher on image optimization',
         'RSC cache discriminator validation=false runs Proxy without a matcher on image optimization',
+      ],
+    },
+  },
+  {
+    reading: GATE,
+    record: 'docs-route-selection',
+    cases: {
+      'test/e2e/routing-server/router/docs-route-selection/docs-route-selection.test.ts': [
+        'documented route selection boundaries keeps the reserved Pages error route inaccessible',
       ],
     },
   },

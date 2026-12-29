@@ -21,8 +21,10 @@ import {
   createWorker,
   deleteScript,
   getScriptSubdomain,
+  listAllVersions,
   listDeployments,
   listVersions,
+  liveDeployment,
   migrationTag,
   putScript,
   putSecret,
@@ -67,11 +69,11 @@ describe("a Worker's life on the account", () => {
     });
 
     await putScript(scope, 'shop-edge', form({ 'workers/tag': 'first' }));
-    const [first] = (await listDeployments(scope, 'shop-edge')) ?? [];
+    const first = await liveDeployment(scope, 'shop-edge');
     const candidate = await uploadVersion(scope, 'shop-edge', form({ 'workers/tag': 'second' }));
-    const [stillFirst] = (await listDeployments(scope, 'shop-edge')) ?? [];
 
-    expect(stillFirst).toStrictEqual(first);
+    expect(first).toBeDefined();
+    await expect(liveDeployment(scope, 'shop-edge')).resolves.toStrictEqual(first);
     // A secret is a new version deployed at once, which Cloudflare refuses while a newer one waits.
     await expect(putSecret(scope, 'shop-edge', { name: 'KEY', text: 'x' })).rejects.toMatchObject({
       status: 400,
@@ -83,7 +85,7 @@ describe("a Worker's life on the account", () => {
       [{ version_id: candidate.id, percentage: 100 }],
       'go',
     );
-    const [live] = (await listDeployments(scope, 'shop-edge')) ?? [];
+    const live = await liveDeployment(scope, 'shop-edge');
 
     expect(live?.versions).toStrictEqual([{ version_id: candidate.id, percentage: 100 }]);
     expect(
@@ -109,6 +111,43 @@ describe("a Worker's life on the account", () => {
     await deleteScript(scope, 'shop-cache', { force: true });
 
     await expect(listDeployments(scope, 'shop-cache')).resolves.toBeUndefined();
+    await expect(liveDeployment(scope, 'shop-cache')).resolves.toBeUndefined();
+  });
+
+  it('is listed whole, version by version and deployment by deployment, a hundred to a page', async () => {
+    const fake = fakeCloudflare();
+    const scope = scopeOf(fake);
+    await createWorker(scope, 'shop-edge', { enabled: false, previews_enabled: false });
+
+    await expect(listDeployments(scope, 'shop-edge')).resolves.toStrictEqual([]);
+    await expect(liveDeployment(scope, 'shop-edge')).resolves.toBeUndefined();
+
+    for (let index = 0; index < 101; index += 1) {
+      await putScript(scope, 'shop-edge', form());
+    }
+    const { versions = [], deployments = [] } = fake.scripts.get('shop-edge') ?? {};
+    const asked = async (listing: Promise<readonly { readonly id: string }[] | undefined>) => {
+      const before = fake.requests.length;
+      const listed = await listing;
+      return {
+        ids: listed?.map((one) => one.id),
+        queries: fake.requests.slice(before).map((request) => request.query),
+      };
+    };
+    const pages = [
+      { page: '1', per_page: '100' },
+      { page: '2', per_page: '100' },
+    ];
+
+    await expect(asked(listAllVersions(scope, 'shop-edge'))).resolves.toStrictEqual({
+      ids: versions.map((version) => version.id),
+      queries: pages,
+    });
+    await expect(asked(listDeployments(scope, 'shop-edge'))).resolves.toStrictEqual({
+      ids: deployments.map((deployment) => deployment.id),
+      queries: pages,
+    });
+    await expect(liveDeployment(scope, 'shop-edge')).resolves.toStrictEqual(deployments[0]);
   });
 });
 

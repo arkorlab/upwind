@@ -1,7 +1,7 @@
+import { type Route } from '@next/routing';
 import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
-import { closedConditions } from '../../adapter/src/rule-conditions.ts';
 import { resolveWithCookies } from '../src/routing-cookies.ts';
 import { routingRoutes } from '../src/routing-routes.ts';
 
@@ -115,9 +115,9 @@ const EXAMPLES: readonly Example[] = [
   },
 ];
 
-/** What the installed router sets for a rule on a request for `/docs/start`. */
+/** What the installed router sets for a rule, as it is handed it, on a request for `/docs/start`. */
 async function routed(
-  rule: Rule,
+  beforeMiddleware: Route[],
   { query = '', sent = {} }: Example,
 ): Promise<Record<string, string>> {
   const { resolvedHeaders } = await resolveWithCookies({
@@ -132,7 +132,7 @@ async function routed(
     basePath: '',
     pathnames: ['/docs/start'],
     routes: {
-      beforeMiddleware: routingRoutes([rule]),
+      beforeMiddleware,
       middlewareMatchers: [],
       beforeFiles: [],
       afterFiles: [],
@@ -146,24 +146,21 @@ async function routed(
 }
 
 describe('a header a rule makes of what its conditions took', () => {
-  describe.each([
-    { build: 'as the adapter closes its patterns', closed: true },
-    { build: 'as a build from before had them', closed: false },
-  ])('$build', ({ closed }) => {
-    it.each(EXAMPLES)('is filled in at the edge as in the router: $says', async (example) => {
-      const { headers, query = '', sent = {}, sets } = example;
-      const written = { sourceRegex: '^/docs/([^/]+)$', has: example.has };
-      const [{ has } = written] = closed ? closedConditions([written]) : [written];
-      const rule = { sourceRegex: written.sourceRegex, has: has ?? [], headers };
-
-      const judged = headerRulesFor(
-        { headerRules: [rule], routerReferences: 'one-pass' },
+  it.each(EXAMPLES)('is filled in at the edge as in the router: $says', async (example) => {
+    const { has, headers, query = '', sent = {}, sets } = example;
+    const rule: Rule = { sourceRegex: '^/docs/([^/]+)$', has, headers };
+    const atEdge = (routesAsWritten: true | undefined): Readonly<Record<string, string>> => {
+      return headerRulesFor(
+        { headerRules: [{ ...rule, headers }], routerReferences: 'one-pass', routesAsWritten },
         new URL(`https://app.example.test/docs/start${query}`),
         new Headers(sent),
-      );
+      ).headers;
+    };
 
-      expect(judged.headers).toStrictEqual(sets);
-      await expect(routed(rule, example)).resolves.toStrictEqual(sets);
-    });
+    expect(atEdge(true)).toStrictEqual(sets);
+    await expect(routed(routingRoutes([rule]), example)).resolves.toStrictEqual(sets);
+    // Of a build an earlier adapter made, whose Functions hand the router the rule as it is written.
+    expect(atEdge(undefined)).toStrictEqual(sets);
+    await expect(routed([rule as Route], example)).resolves.toStrictEqual(sets);
   });
 });

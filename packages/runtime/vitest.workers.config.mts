@@ -4,10 +4,10 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
 /**
- * The newest compatibility date the workerd bundled with the installed Miniflare accepts, as the
- * edge's suites run at.
+ * The date a Function runs at (`FUNCTION_COMPATIBILITY_DATE` of `@stayingupwind/adapter`), so that
+ * what passes here is what a deployment has.
  */
-const TEST_COMPATIBILITY_DATE = '2026-09-11';
+const TEST_COMPATIBILITY_DATE = '2026-09-15';
 
 /**
  * The runtime's suites that only `workerd` runs: what reaches `cloudflare:node` or

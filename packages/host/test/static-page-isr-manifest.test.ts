@@ -72,16 +72,13 @@ describe('the Host carries separately versioned ISR representation authority', (
   it('retains no-transform without copying application freshness into the pack', async () => {
     const page = {
       ...ISR_PAGE,
-      initialHeaders: { 'content-type': 'text/html', 'cache-control': 'public, s-maxage=2' },
-    };
-    const bundle = isrPageBundle(page);
-    bundle.routing.beforeMiddleware = [
-      {
-        sourceRegex: '^/something$',
-        headers: { 'CDN-Cache-Control': 's-maxage=60, no-transform' },
+      initialHeaders: {
+        'content-type': 'text/html',
+        'cache-control': 'public, s-maxage=2',
+        'cdn-cache-control': 's-maxage=60, no-transform',
       },
-    ];
-    const { input, output } = await seeded(bundle, page);
+    };
+    const { input, output } = await seeded(isrPageBundle(page), page);
 
     expect(output.staticPagePrivacy).toBe(2);
     expect(input.generation.headers['cache-control']).toBe('no-transform');

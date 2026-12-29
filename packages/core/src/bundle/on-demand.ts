@@ -1,9 +1,10 @@
-import { dynamicRouteFor, isReserved } from '../manifest/dynamic.ts';
+import { dynamicRouteFor, isExactPathname, isReserved } from '../manifest/dynamic.ts';
 import { gateFor } from '../manifest/gates.ts';
 import { findStaticFile } from '../manifest/manifest.ts';
-import { findRouteEntry, isExactPathname } from '../manifest/page-keys.ts';
-import type { DynamicRoute, ProjectManifest } from '../manifest/schema.ts';
-import { matchersCover } from '../paas/middleware-matchers.ts';
+import { findRouteEntry } from '../manifest/page-keys.ts';
+import type { DynamicRoute, MiddlewareMatcher, ProjectManifest } from '../manifest/schema.ts';
+import { middlewareApplies } from '../paas/middleware.ts';
+import { routeFlagsOf } from '../request/compiled-patterns.ts';
 import { isInternalPage } from './base-path.ts';
 import { pageRoutes } from './page-routes.ts';
 import { isPagesDataPathname } from './pages-data.ts';
@@ -51,8 +52,8 @@ export function directOnDemandRoute(
   const { pathname } = url;
   const { middleware, dynamicRoutes, reservedRoutes } = manifest;
   if (
-    manifest.i18n !== undefined ||
-    (middleware !== undefined && matchersCover(middleware.matchers, url, undefined)) ||
+    manifest.localeRouting !== undefined ||
+    (middleware !== undefined && matchersCover(manifest, middleware.matchers, url)) ||
     gateFor(manifest, url, headers) !== undefined ||
     findRouteEntry(manifest, pathname) !== undefined ||
     findStaticFile(manifest, pathname) !== undefined ||
@@ -82,6 +83,16 @@ export function directOnDemandRoute(
     return undefined;
   }
   return entries.find((entry) => entry.pathname === page.template)?.pathname;
+}
+
+/** Whether a matcher's pattern holds for a path, whatever its conditions. */
+function matchersCover(
+  manifest: ProjectManifest,
+  matchers: readonly MiddlewareMatcher[],
+  url: URL,
+): boolean {
+  const patterns = matchers.map(({ sourceRegex }) => ({ sourceRegex }));
+  return middlewareApplies(patterns, routeFlagsOf(manifest), url, new Headers());
 }
 
 function conditional(rule: Pick<DynamicRoute, 'has' | 'missing'>): boolean {

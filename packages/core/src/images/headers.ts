@@ -18,7 +18,7 @@ export interface ImageHeadersInput {
   readonly href: string;
   readonly contentType: string;
   readonly isStatic: boolean;
-  /** Seconds the client may keep the image; `max(minimumCacheTTL, upstream max-age)`. */
+  /** Seconds the client may keep the image: `minimumCacheTTL`, or what the source grants if longer. */
   readonly maxAge: number;
   readonly etag: string | undefined;
   readonly config: Pick<ImagesConfig, 'contentDispositionType' | 'contentSecurityPolicy'>;

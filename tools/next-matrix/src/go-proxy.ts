@@ -20,6 +20,7 @@ const TIMEOUT_MS = 15_000;
 const STARTUP_POLL_MS = 25;
 const FORWARDED = 'x-go-proxy';
 const VISITED = 'visited';
+const COOKIE_GATE = '/cookie-gate';
 
 function request(origin: URL, pathname: string, init?: RequestInit): Promise<Response> {
   return fetch(new URL(`/site${pathname}`, origin), {
@@ -113,10 +114,16 @@ async function actionsHold(origin: URL, conditional: boolean): Promise<void> {
   assert.equal(await outside.text(), 'from route.go');
 
   if (!conditional) return;
-  const hit = await request(origin, '/cookie-gate', { headers: { cookie: 'gate=one' } });
+  const hit = await request(origin, COOKIE_GATE, { headers: { cookie: 'gate=one' } });
   assert.equal(hit.headers.get(FORWARDED), VISITED);
   await hit.body?.cancel();
-  const ambiguous = await request(origin, '/cookie-gate', {
+  // Other cookies hold commas, as lists and JSON do. The Go route has the same guard.
+  const listed = { headers: { cookie: 'recent=1,2; gate=one' } };
+  const beside = await request(origin, COOKIE_GATE, listed);
+  assert.equal(beside.headers.get(FORWARDED), VISITED);
+  await beside.body?.cancel();
+  assert.equal(await (await request(origin, '/go', listed)).text(), 'from route.go');
+  const ambiguous = await request(origin, COOKIE_GATE, {
     headers: { cookie: 'gate=one; gate=two' },
   });
   assert.equal(ambiguous.status, BAD_REQUEST);

@@ -1458,6 +1458,7 @@ describe('a seed whose artifact projection could not read', () => {
           repairs: runner,
           arm,
           armAnswered: () => Promise.resolve(),
+          limits: () => limitsOf(parseVars({})),
           mutationHost: () => {
             return {
               storage: state.storage,

@@ -12,8 +12,9 @@ import { BACKSTAGE_ROUTES, NONCE_PARAMS, type StampedDigest } from './workers/pr
  * (`StackOptions.cspNonce`; `documentHeaders` in the edge): minted where the policies the
  * application laid on the document have somewhere for one to go, put in them as the setting says,
  * stamped on the scripts of the shell (`documents.ts`), and handed to the render that completes the
- * shell, which names its own scripts with it (`handNonceToRender` in the edge). What the edge makes
- * of a nonce is asked of its own code, on the stack's backstage.
+ * shell, which names its own scripts with it (`handNonceToRender` in the edge). And for each page
+ * Next.js wrote as a file, stamped on all of it (`fileNoncedOf`). What the edge makes of a nonce is
+ * asked of its own code, on the stack's backstage.
  */
 
 /** The policies a nonce goes in (`CSP_HEADERS` in the edge). */
@@ -89,8 +90,36 @@ function nonceIn(headers: IncomingHttpHeaders): string | undefined {
  * setting.
  */
 export async function noncedOf(stack: LocalStack, answer: Reading, laid: Headers): Promise<Nonced> {
+  return await noncedUnder(stack, answer, laid, stack.cspNonce);
+}
+
+/**
+ * The same of a file of the build, answered from storage: of a page Next.js wrote as one (`page`),
+ * where its policies have somewhere for a nonce (`withPageNonce` in the edge). Any other file goes
+ * out as it is, and the edge says nothing of the setting on it.
+ */
+export async function fileNoncedOf(
+  stack: LocalStack,
+  answer: Reading,
+  laid: Headers,
+  page: boolean,
+): Promise<Nonced> {
+  return await noncedUnder(
+    stack,
+    answer,
+    laid,
+    page && takesNonce(laid) ? stack.cspNonce : undefined,
+  );
+}
+
+/** What the edge did of a nonce on an answer, as `setting` has it do. */
+async function noncedUnder(
+  stack: LocalStack,
+  answer: Reading,
+  laid: Headers,
+  setting: CspNonceSetting | undefined,
+): Promise<Nonced> {
   const account = answeredBy(answer).split(';');
-  const setting = stack.cspNonce;
   const said = settingFailure(account, setting);
   if (said !== undefined) {
     return { kind: 'failed', reason: said };

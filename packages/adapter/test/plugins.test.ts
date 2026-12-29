@@ -31,9 +31,9 @@ describe('adapter plugins', () => {
         name: 'second',
         modifyConfig(config) {
           expect(config.poweredByHeader).toBe(false);
+          expect(config.supportsImmutableAssets).toBeUndefined();
 
           config.trailingSlash = true;
-          config.supportsImmutableAssets = false;
         },
       },
     ];

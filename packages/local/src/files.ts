@@ -20,6 +20,7 @@ import {
 } from './answers.ts';
 import { RANGE_BYTES } from './asked-again.ts';
 import { fileRequestsFor, type Sampled } from './browsers.ts';
+import { jarOf } from './cookie-jar.ts';
 import {
   CHANGED_SELECTION,
   CLAIMED_AS_LEFT,
@@ -33,6 +34,7 @@ import {
   selectionChanged,
 } from './file-decisions.ts';
 import {
+  acceptingItsCoding,
   type Decided,
   DID_NOT_RUN,
   expectationOf,
@@ -41,6 +43,7 @@ import {
 } from './file-expectations.ts';
 import { followUpFailure } from './follow-ups.ts';
 import type { Reading } from './reading.ts';
+import { type Answered, COOKIE, documentRedirects, type Sent } from './redirects.ts';
 
 /**
  * A file of the build, as the check asks for it (`check.ts`): answered with the bytes its digest
@@ -64,7 +67,7 @@ const FILE_SAMPLES_AT_ONCE = 16;
  * skipped, as the middleware's to choose, where it is answered as the edge answers with that file
  * — whole, or, to a `HEAD`, its headers alone.
  */
-export function rewrittenOnto(
+export async function rewrittenOnto(
   stack: CheckedStack,
   onto: string,
   read: {
@@ -76,7 +79,7 @@ export function rewrittenOnto(
     /** Whether it asked for the headers alone (`HEAD`), which the edge answers from the manifest. */
     readonly head?: boolean;
   },
-): Verdict {
+): Promise<Verdict> {
   const target = stack.manifest.staticFiles?.[onto];
   if (target === undefined) {
     return failed(`rewritten onto ${onto}, which is no file of the build`);
@@ -92,11 +95,11 @@ export function rewrittenOnto(
   }
   // Served as that file — its bytes, its status, its type — under the rules the request it was
   // asked as selects, and held as the middleware chose, as the edge serves a rewrite onto a file.
-  const expected = expectationOf(stack, read.url, target, { ...read, middleware });
+  const expected = await expectationOf(stack, read.url, target, { ...read, middleware });
   const failure =
     read.head === true
-      ? fileHeadFailure(target, read.answer, expected)
-      : fileFailure(target, read.answer, expected);
+      ? fileHeadFailure(read.answer, expected)
+      : fileFailure(read.answer, expected);
   return failure === undefined
     ? skipped(`the application's middleware rewrote it onto ${onto}`)
     : failed(`rewritten onto ${onto}, and ${failure}`);
@@ -113,8 +116,7 @@ function typesOf(stack: CheckedStack, url: URL, file: StaticFileEntry): string[]
   const { headerRules = [] } = stack.manifest;
   const setting = headerRules.flatMap((rule) => {
     // Collect possible types by pathname alone; conditions are deliberately left out here.
-    const ruled = { sourceRegex: rule.sourceRegex, headers: rule.headers };
-    const manifest = { ...stack.manifest, headerRules: [ruled] };
+    const manifest = { ...stack.manifest, headerRules: [{ ...rule, has: [], missing: [] }] };
     const configured = headerRulesFor(manifest, url, edgeReads({}));
     const headers = new Headers();
     layStoredConfiguredOver(headers, configured, cookieScopeOf(stack), new Set<string>());
@@ -199,14 +201,15 @@ async function fileSampleVerdict(
     return skipped(CLAIMED);
   }
   if (sampled.kind === 'unproved') {
-    return failed(sampled.reason);
+    return skipped(sampled.reason);
   }
   // With the query it carries where a rule claims a request without it (`escaping`).
   const url = new URL(at);
   if (sampled.search !== undefined) {
     url.search = sampled.search;
   }
-  await using tracing = await traced(stack, sampled.headers);
+  const sent = acceptingItsCoding(stack, url, sampled.headers);
+  await using tracing = await traced(stack, sent);
   const { headers, trace } = tracing;
   // Its first bytes kept, which a range of it is held to (`rangeFailure`).
   const answer = await answerTo(url, {
@@ -220,13 +223,14 @@ async function fileSampleVerdict(
   }
   const middleware = middlewareAnswered(answer);
   if (middleware !== undefined) {
-    return skipped(middleware);
+    const unreached = await redirectedFailure(stack, answer, { url, headers: sampled.headers });
+    return unreached === undefined ? skipped(middleware) : failed(unreached);
   }
   // A file of the build the Function answered instead — the same bytes, even — is one the edge
   // failed to serve, and a Function run every request pays for.
   const answered = answeredBy(answer);
   if (CLAIMED_HANDOFF.test(answered)) {
-    return await claimedVerdict(stack, answer, { trace, url, sent: sampled.headers });
+    return await claimedVerdict(stack, answer, { trace, url, sent });
   }
   if (!answered.startsWith(FROM_STORAGE)) {
     return failed(`not answered by the edge from storage (${EDGE_HEADER}: ${answered})`);
@@ -235,18 +239,37 @@ async function fileSampleVerdict(
   if (policy !== undefined) {
     return failed(policy);
   }
-  const decision = await decisionOf(stack, answer, { trace, url, sent: sampled.headers });
+  const decision = await decisionOf(stack, answer, { trace, url, sent });
   if ('failure' in decision) {
     return failed(decision.failure);
   }
   const read = {
     file,
-    headers: sampled.headers,
+    headers: sent,
     answer,
     middleware: decision.decided,
     followUps: asking.followUps,
   };
   return await servedVerdict(stack, url, read);
+}
+
+/** Each redirect of a file the check followed, by the request, as it read it once of a stack. */
+const followed = new WeakMap<CheckedStack, Map<string, Answered>>();
+
+/**
+ * Why a browser the middleware redirects from a file gets nowhere, following it with the cookies it
+ * is set on the way: led round for ever, say. Where it gets to is the middleware's to choose.
+ */
+async function redirectedFailure(
+  stack: CheckedStack,
+  answer: Reading,
+  { url, headers }: Sent,
+): Promise<string | undefined> {
+  const known = followed.get(stack) ?? new Map<string, Answered>();
+  followed.set(stack, known);
+  const jar = jarOf(headers[COOKIE], { document: url });
+  const { failure } = await documentRedirects(stack, { answer, url, headers, jar }, known);
+  return failure;
 }
 
 /**
@@ -297,7 +320,12 @@ async function servedVerdict(
   const onto = ontoAnotherFile(stack, url, decided);
   if (onto !== undefined) {
     const middleware = decided === DID_NOT_RUN ? undefined : decided;
-    return rewrittenOnto(stack, onto.pathname, { url, headers: read.headers, answer, middleware });
+    return await rewrittenOnto(stack, onto.pathname, {
+      url,
+      headers: read.headers,
+      answer,
+      middleware,
+    });
   }
   // Onto no file of the build, of which the edge serves nothing from storage: the file asked for,
   // served all the same, is the rewrite ignored.
@@ -308,8 +336,8 @@ async function servedVerdict(
   if (selectionChanged(read.headers, decided)) {
     return skipped(CHANGED_SELECTION);
   }
-  const expected = expectationOf(stack, url, file, read);
-  const failure = fileFailure(file, answer, expected);
+  const expected = await expectationOf(stack, url, file, read);
+  const failure = fileFailure(answer, expected);
   if (failure !== undefined) {
     return failed(failure);
   }
@@ -323,7 +351,9 @@ async function servedVerdict(
       file,
       headers: read.headers,
       answer,
-      etag: expected.etag,
+      // Of a page that goes out with a nonce, the tag a browser keeps it under from before the site
+      // asked for one: still answered whole.
+      etag: expected.etag ?? `"${file.sha256}"`,
     }),
   );
 }

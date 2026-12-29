@@ -1,14 +1,44 @@
 import type { ProjectManifest } from '@stayingupwind/core/manifest';
 import type { RequestClass } from '@stayingupwind/core/request';
 
-/** Signed candidate probes prove build shells, never visitor-facing generation records. */
+/** What of a project's setting and of the request says which tables its requests are classed by. */
+interface Classified {
+  readonly validated: boolean;
+  readonly cspNonce: boolean;
+}
+
+const withoutStaticPages = new WeakMap<ProjectManifest, ProjectManifest>();
+
+/**
+ * The manifest a request is classified by. Signed candidate probes prove build shells, never
+ * visitor-facing generation records.
+ *
+ * And a project that handed nonces over has no page the same to every visitor, which is what the
+ * table of static Pages Router pages is of: they are classed as the documents they are in `routes`
+ * too, which the edge composes with a nonce, rather than left to the Function one and all
+ * (`requestAllowsSharing`). The loading pages stay: which path has one, and which client waits for
+ * the page instead, is what their table says. One copy a manifest, as what is derived of a manifest
+ * is kept by it.
+ */
 export function manifestForClassification(
   manifest: ProjectManifest,
-  validated: boolean,
+  { validated, cspNonce }: Classified,
 ): ProjectManifest {
-  if (!validated || (manifest.staticPages === undefined && manifest.pagesFallbacks === undefined))
+  if (manifest.staticPages === undefined && manifest.pagesFallbacks === undefined) {
     return manifest;
-  return { ...manifest, staticPages: undefined, pagesFallbacks: undefined };
+  }
+  if (validated) {
+    return { ...manifest, staticPages: undefined, pagesFallbacks: undefined };
+  }
+  if (!cspNonce || manifest.staticPages === undefined) {
+    return manifest;
+  }
+  let documents = withoutStaticPages.get(manifest);
+  if (documents === undefined) {
+    documents = { ...manifest, staticPages: undefined };
+    withoutStaticPages.set(manifest, documents);
+  }
+  return documents;
 }
 
 const ASSET_CLASS = 'immutable-asset-candidate';
@@ -64,6 +94,31 @@ export function servedAtEdge(classification: RequestClass): boolean {
     case 'rsc':
     case 'action': {
       return false;
+    }
+  }
+}
+
+/** What `x-arkor-edge` says a request was proxied for: the class that sent it, or its own reason. */
+export function passthroughReason(classification: RequestClass): string {
+  switch (classification.kind) {
+    case 'passthrough': {
+      return classification.reason;
+    }
+    case 'rsc':
+    case 'rsc-payload':
+    case 'pages-data':
+    case 'pages-fallback':
+    case 'segment-prefetch':
+    case 'action':
+    case ASSET_CLASS:
+    case STATIC_FILE_CLASS:
+    case ROUTE_BODY_CLASS:
+    case STATIC_PAGE_CLASS:
+    case 'document': {
+      return classification.kind;
+    }
+    default: {
+      return 'unknown';
     }
   }
 }

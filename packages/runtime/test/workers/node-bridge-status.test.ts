@@ -45,6 +45,30 @@ describe('the status a Node.js render starts at', () => {
   });
 });
 
+describe('a status that allows no body', () => {
+  it.each([204, 205, 304])('goes out as %i without what the handler wrote', async (status) => {
+    const response = await invokeNodeHandler({
+      handler: (_req, res) => {
+        res.statusCode = status;
+        res.setHeader('x-from', 'the route');
+        res.end('a body the status has no room for');
+        return Promise.resolve();
+      },
+      request: new Request('https://app.test/reset', { method: 'POST' }),
+      requestMeta: {},
+      waitUntil: () => {
+        // Nothing is left to run.
+      },
+    });
+
+    expect({
+      status: response.status,
+      from: response.headers.get('x-from'),
+      body: response.body,
+    }).toStrictEqual({ status, from: 'the route', body: null });
+  });
+});
+
 /**
  * A completed Node.js response may leave its handler awaiting work. A GET's asynchronous error
  * hook needs that lifetime as much as a Server Action's writes. Safe requests retain that work

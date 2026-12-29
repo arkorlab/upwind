@@ -14,6 +14,7 @@ sidebar: Next.js の対応状況
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App Router の Server Components、ストリーミング、Server Actions                                 | app Function で処理                                                                                                                                                                                                                   |
 | Partial Prerendering、Cache Components                                                          | シェルはストレージから、残りは Function から配信                                                                                                                                                                                      |
+| Partial Prefetching（`partialPrefetching`）、Next.js 16.3 以降                                  | ビルドがパラメーターを未確定のまま残したシェルを、応答の裏で要求されたパラメーター用に完成させ、保存                                                                                                                                  |
 | `"use cache"`、ISR、`revalidateTag`／`updateTag`、キャッシュ対象の `fetch`                      | ビルド時に指定したホストのキャッシュモジュールで保持。`upwind build` では Upwind のものを指定。[キャッシュ](/docs/concepts/caching)を参照                                                                                             |
 | 独自の `cacheHandler`／`cacheHandlers`                                                          | Function に同梱。静的エクスポートでは同梱先の Function がない                                                                                                                                                                         |
 | Pages Router の `getStaticProps`、`getServerSideProps`、API ルート                              | クライアントルーターが要求する `_next/data` 出力も含む                                                                                                                                                                                |
@@ -23,7 +24,7 @@ sidebar: Next.js の対応状況
 | `next/og`                                                                                       | ビルド時に描画。動的ルートの場合は Function が描画                                                                                                                                                                                    |
 | WebAssembly                                                                                     | アップロード時に 1 回だけコンパイル。shiki などの[パッケージ内蔵のもの](/docs/develop/runtimes#packages-with-their-own-webassembly)も同様                                                                                             |
 | `instrumentation.ts`、ドラフトモード                                                            |                                                                                                                                                                                                                                       |
-| `basePath`, `trailingSlash`, `i18n`                                                             |                                                                                                                                                                                                                                       |
+| `basePath`, `trailingSlash`, `i18n`                                                             | `i18n` と App Router の併用は[ロケールが付くもの](/docs/concepts/requests#what-i18n-puts-a-locale-in-front-of)を参照                                                                                                                  |
 | 静的エクスポート（`output: 'export'`）                                                          | 通常と同じバンドルでサーバー関連の部分が空。[静的エクスポート](/docs/develop/static-export)を参照                                                                                                                                     |
 | cron ジョブ                                                                                     | `upwind.config.ts` または `vercel.json` で宣言し、ビルド時に検査。[スケジュール実行](/docs/storage/scheduled-work)を参照                                                                                                              |
 | Workflow SDK（`"use workflow"`、`workflow` 5.x）                                                | 専用の Function で実行。World はホストが提供。Upwind 0.9.0 では 5.12 未満。:badge[次のリリース]{tone="next"} `upwind deploy` では [Upwind の World](/docs/storage/workflow-sdk) を使用。[ワークフロー](/docs/storage/workflows)を参照 |
@@ -48,7 +49,8 @@ sidebar: Next.js の対応状況
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | エッジランタイムのルートの再検証                                  | ビルド時の出力を配信するか、リクエストごとに全体をレンダリング。再生成は行わない                                                                                                                       |
 | `experimental.optimizeCss`                                        | ディスク上のスタイルシートから重要な CSS をインライン化する機能だが、Function にはディスクがない。必要になった最初のレンダリングが `experimental.optimizeCss is not supported on this platform` で失敗 |
-| `partialFallback`                                                 | バンドルに記録するだけ。ただし `cacheComponents` と `partialPrefetching` が有効な場合は、要求されたパラメーターに対して部分的なフォールバックシェルをバックグラウンドで完成させる                      |
+| キャッチオールルート（`[...slug]`）の `partialFallback`           | ビルド時にプリレンダリングしていないパスには、常にビルド時のシェルで応答し、残りを Function がレンダリングする。`next start` は、最初のリクエストの後にシェルを完成させる                              |
+| `maxDuration`、`preferredRegion`                                  | どちらも適用しない。リクエストの長さに制限はなく、Function は各訪問者の近くで動く。[時間の制限とリージョン](/docs/develop/runtimes#time-limits-and-regions)を参照                                      |
 | `experimental.runtimeServerDeploymentId`                          | マニフェストは評価できるが、リクエスト時に Function が `NEXT_DEPLOYMENT_ID` を `process.env` 内に必要とする                                                                                            |
 | 実行時に `node:fs` 経由でファイルを読むキャッシュハンドラー       | インポートしたものは同梱されるが、実行時に読むファイルは同梱されない                                                                                                                                   |
 | トップレベルに `await` がある ES モジュールのキャッシュハンドラー | Function のバンドルは CommonJS のため、バンドラーが拒否                                                                                                                                                |
@@ -131,6 +133,8 @@ webpack のサーバー用 `output.chunkFilename` をカスタマイズする場
 @stayingupwind/adapter: cannot bundle Webpack server chunk "<name>". Set output.chunkFilename to a relative .js filename under server/chunks without "." or ".." segments.
 ```
 
+webpack の設定の `externals` でバンドルから除外したパッケージは、読み込む側のコードがそれなしでも動くなら、インストールされていなくてもかまいません。`bufferutil` がなくても動く `ws` がその例です。Function でも、その `require` は Node.js と同じように例外を投げます。0.10.0 以前では、このようなビルドは `bufferutil is imported but not known to be provided by the deployment runtime` で失敗します。
+
 webpack ではネイティブ Function（`Webpack server builds with native Node Functions are not supported`）、Turbopack が必要な Go ルートハンドラーと Go プロキシーは使えません。サーバーランタイムが Turbopack と webpack のどちらのものでもないビルドは `no supported Turbopack or Webpack server runtime found` で失敗します。
 
 ## セキュリティーリリース
@@ -141,7 +145,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 
 - 基準より古い正式版には警告が出ます。
 - canary の基準と同じリリースの canary（`16.6.0-canary.N`）には、canary 用の基準を適用します。番号が基準より先でも、修正後にビルドされたとは限りません。
-- それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.5 より前、`16.5.0-canary.N` は 16.5.2 より前です。
+- それ以外のプレリリースは、番号が示す正式版として判定します。`16.4.0-canary.N` は 16.4.0、`16.5.0-canary.N` は 16.5.0 とみなすため、どちらも 16.5.2 より前です。
 - Upwind が解釈できないバージョンには警告が出ません。
 
 警告は次の場所に表示されます。
@@ -151,6 +155,8 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
   ```txt
   @stayingupwind/adapter: Next.js 16.5.1 is older than 16.5.2, the first release with the newest Next.js security fixes that this adapter knows of. What answers a request is the Next.js this project installed: where a Server Action's redirect takes the request's headers, and whether a HEAD request ends the stream a Route Handler began, travel into the Function, and which origin a link is prefetched from travels to the browser. Nothing here stands in for them. Upgrade and build again — https://nextjs.org/blog/december-2026-security-release
   ```
+
+  Node ビルドでも、Function の代わりに `.arkor/node` と書いた同じ警告を表示します。:badge[次のリリース]{tone="next"}
 
   静的エクスポートは Next.js のサーバーコードを含みませんが、専用の文面で警告を出します。16.5.2 の修正の 1 つが、エクスポートに含まれるクライアントコードにあるためです。`//` で始まるパスをプリフェッチすると、サイトのオリジンの外にアクセスしていました（[GHSA-v7pf-f7p7-pj9g](https://github.com/vercel/next.js/security/advisories/GHSA-v7pf-f7p7-pj9g)）。
 
@@ -208,7 +214,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 - **静的エクスポートの不変アセット。** 16.4 より前の Next.js では、静的エクスポート時にアダプターが `supportsImmutableAssets` を要求しても、後で無効化されます。その場合、アダプターはビルド時のルーティングルールから不変アセットを判別します。
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
-- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外は `Unproved Next.js client manifest version or package identity; refusing native publication` で拒否されます。
+- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.11.0 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
 
 ### 16.5
 

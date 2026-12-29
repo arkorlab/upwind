@@ -12,7 +12,7 @@ import {
   createZstdDecompress,
 } from 'node:zlib';
 
-import { isLocalAddress } from '@stayingupwind/core/images';
+import { IMAGE_SOURCE_HEADERS, isLocalAddress } from '@stayingupwind/core/images';
 
 import { ImageDestinationError } from '../image-source-error.ts';
 import type { ImageSourceFetcher } from '../image-source-fetch.ts';
@@ -197,13 +197,7 @@ export function createImageSourceTransport(
         {
           agent,
           signal,
-          headers: {
-            accept: '*/*',
-            'accept-language': '*',
-            'sec-fetch-mode': 'cors',
-            'user-agent': 'node',
-            'accept-encoding': 'br, gzip, deflate, zstd',
-          },
+          headers: { ...IMAGE_SOURCE_HEADERS, 'accept-encoding': 'br, gzip, deflate, zstd' },
         },
         (response) => {
           try {

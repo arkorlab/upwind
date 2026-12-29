@@ -79,6 +79,8 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
+A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.11.0 and earlier, such a profile expires them at once.
+
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
 
 The edge checks for new invalidations behind a request, not before its first byte, and what a check learns applies once it lands, which may be after the request that began it has been answered. Busy isolates learn of an invalidation within a few seconds. An idle one learns of it from its next request, which may still get the page as it was, as with any stale-while-revalidate cache. A client that needs its own write back at once takes it from the response of the Server Action that made it, which is never answered from before it.
@@ -95,6 +97,8 @@ An invalidation that takes effect at once is also listed on the response, in `x-
 | Tags on one entry, including a page's accumulated tags            | 1,024            | Upwind                                     |
 
 A page with twenty tagged `fetch` calls passes 128 tags without any one call coming near it, which is why the per-entry limit is higher.
+
+A page of the build's that the cache cannot hold, such as one with more than 1,024 tags, is left out, and the log says `build entry not seeded` and why. The edge then keeps answering with the build's page until the next deploy. :badge[Next release]{tone="next"} A server built with `--target=node` starts without it and renders the page when it is asked for.
 
 The tag Next.js derives from a pathname is as long as the pathname, percent-encoded: a slug of about 28 Japanese characters makes one longer than 256. Upwind keeps such a tag under a digest of it, so a page with a long pathname is cached and revalidated as any other is. Up to 0.9.0, the cache refuses it, and every call that names it: a page the build prerendered at such a pathname is served as built until the next deployment, any other is rendered again for each request and finds none of the values it reads in the cache, and an invalidation that names the pathname is not recorded, nor are the other tags of the same call.
 
@@ -115,13 +119,15 @@ Each deployment's scope has ceilings, so that one deployment leaves the storage 
 
 | What                                                            | Ceiling | Variable                     |
 | --------------------------------------------------------------- | ------- | ---------------------------- |
-| Entries: pages, route responses and cached data                 | 50,000  | `QUOTA_ENTRIES_PER_SCOPE`    |
-| Bytes of what the entries hold                                  | 2 GiB   | `QUOTA_BODY_BYTES_PER_SCOPE` |
-| First renders started in one minute, of paths it has never held | 600     | `QUOTA_ATTEMPTS_PER_MINUTE`  |
-| Regenerations started in one minute, of what it has held        | 600     | `QUOTA_ATTEMPTS_PER_MINUTE`  |
+| Entries: pages, route responses and cached data                 | 250,000 | `QUOTA_ENTRIES_PER_SCOPE`    |
+| Bytes of what the entries hold                                  | 100 GiB | `QUOTA_BODY_BYTES_PER_SCOPE` |
+| First renders started in one minute, of paths it has never held | 3,000   | `QUOTA_ATTEMPTS_PER_MINUTE`  |
+| Regenerations started in one minute, of what it has held        | 3,000   | `QUOTA_ATTEMPTS_PER_MINUTE`  |
 | Tags it remembers the invalidation of                           | 100,000 | `QUOTA_TAGS_PER_SCOPE`       |
 
-`upwind preview`, `upwind deploy` and the Node.js target use these values. The variables are for a host that runs the cache Worker itself: it sets them on that Worker.
+`upwind preview` and `upwind deploy` use these values. :badge[Next release]{tone="next"} In 0.11.0 and earlier, they and the Node.js target use 50,000 entries, 2 GiB and 600 renders a minute. The [Node.js target](#the-nodejs-target) now has its disk as its only limit.
+
+The variables are for a host that runs the cache Worker itself: it sets them on that Worker. Where it sets none, the ceilings are 50,000 entries, 2 GiB, 600 of each kind of render a minute, and 100,000 tags.
 
 At a ceiling of entries, bytes or renders the request is answered all the same. Its page is rendered and not kept, and the Function logs `regeneration not started` with `quota_exceeded` as the reason.
 
@@ -129,11 +135,11 @@ At a ceiling of entries, bytes or renders the request is answered all the same. 
 
 1. renders that came to nothing, and generations that others have replaced;
 2. pages and data values past their `expire`, or expired at once by an invalidation;
-3. the pages and data values written the longest ago, no faster than would take a day to replace them all. With the ceilings above, that is 34 entries a minute.
+3. the pages and data values written the longest ago, no faster than would take a day to replace them all. With the ceilings above, that is 173 entries a minute.
 
 A page the scope let go of is rendered again at its next request. That is no first render: it counts with the regenerations, and there is a place for it past the ceiling. So requests for any number of made-up paths take neither the places nor the renders of the pages people read. A regeneration is judged by the bytes it adds to those it replaces, so the scope can be full and still keep its pages fresh.
 
-What the build prerendered is never let go of, and it counts. A deploy whose build has more pages than the ceiling is refused (`seeding refused (quota_exceeded)`), and a build that comes near it leaves little room for anything else: raise the ceiling for such a site.
+What the build prerendered is never let go of, and it counts. A deploy whose build has more pages than the ceiling is refused (`seeding refused (quota_exceeded)`), and a build that comes near it leaves little room for anything else: a host of your own raises the ceiling for such a site.
 
 Each time the scope makes room, the cache logs `the scope is full`, with what the scope holds, its ceilings and what it let go of. On Cloudflare the line is in the log of the cache Worker, `shop-cache` for a project named `shop`. It is normal now and then where visitors can ask for any number of paths. If it comes every minute, the deployment has more pages in use than it may hold.
 
@@ -161,6 +167,7 @@ A build with `--target=node` keeps its cache on disk, in one process. `cacheHost
 - `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
 - One process owns a deployment's cache; a second process that opens it is refused.
 - A new build is a new deployment, with a new scope.
+- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to about half of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.11.0, the server has the limits of a deployment there: 50,000 entries, 2 GiB and 600 renders of each kind a minute.
 
 See [Node.js](/docs/deploy/node).
 
@@ -189,6 +196,7 @@ What to know before you rely on one:
 - **No top-level `await`.** The Function's bundle is CommonJS, so an ES module that awaits at its top level fails the build.
 - **The file must exist.** A handler path recorded in `required-server-files.json` that is not on disk fails the build: `@stayingupwind/adapter: cacheHandler names <file>, which is not there to bundle into the Function`.
 - **A static export bundles none**, since its Function runs none of your code.
+- **On the [Node.js target](/docs/deploy/node)**, the server loads the module from its file, as `next start` does, and it runs in the server's one process. It takes what the table says and no more: pages stay in the server's own cache, where `next start` hands them to a `cacheHandler` too, so servers that share a handler's store do not share pages.
 
 ## Cache keys and scopes
 

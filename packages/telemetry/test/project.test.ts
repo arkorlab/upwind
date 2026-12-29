@@ -151,6 +151,19 @@ describe('project', () => {
       expect(sent).not.toContain(temp.root);
     });
 
+    /** A project half way to another language has two, and only one of them is in effect. */
+    it('names the configuration that is loaded where there are two', async () => {
+      await put('next.config.ts', '');
+      await put('next.config.js', '');
+      await put('upwind.config.js', '');
+      await put('upwind.jsonc', '');
+
+      expect(projectProperties(temp.root, 'salt')).toMatchObject({
+        next_config: 'next.config.js',
+        upwind_config: 'upwind.jsonc',
+      });
+    });
+
     it('reports exactly the fields docs/telemetry.md lists, and no others', () => {
       // A field added here is a field to add to the documentation, and to argue for there.
       expect(

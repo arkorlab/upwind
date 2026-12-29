@@ -141,7 +141,7 @@ An empty `PORT` names no port. A value that is not a whole number from 0 to 6553
 
 ```console nocopy
 upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 24 of 24 answered as deployed; 1 of 1 deploy.checks answered
-  the build's routes, files and Functions: 24 requests judged — 24 passed, 0 failed; 0 not judged, as the application's own to answer
+  the build's routes, files and Functions: 24 requests judged — 24 passed, 0 failed; 0 not judged
   deploy.checks: / 200, expected below 500 — passed
   what the build lists was asked, in 1 s; no link was followed
 ```
@@ -159,6 +159,12 @@ Each failure is printed with its path and reason, then the summary. If the stack
 **When it ends**, it prints the summary line and then the build's requests judged, passed and failed, the ones not judged, and each of `deploy.checks` with its status and what was expected. It asks what the build lists: its routes, files and Functions, and some routes again as a browser would ask them. It does not crawl the site or follow links. A page or a handler that runs for each request it names, for you to [add to the check](#add-your-dynamic-pages), or to ask for once with [`upwind inspect`](/docs/reference/cli#upwind-inspect).
 
 **How it asks.** It asks as one visitor, up to eight pages or files at a time. Each page is asked for again as a browser asks for it, and for the parts the client router fetches; each file, for a range of it and on its entity tag.
+
+**What it finds no request for.** :badge[Next release]{tone="next"} Some of what a build holds, the check cannot make a request to show: a `headers()` rule whose `has` asks for a value it cannot work out from the pattern, such as `[0-9]{4}`, or cookies a browser may keep in more ways than the check follows. It prints that as not judged, and judges the rest of the path. 0.11.0 and earlier fail such a path, and every path that two `headers()` rules with different `has` or `missing` apply to.
+
+**Redirects that never end.** :badge[Next release]{tone="next"} A redirect fails when it leads a browser round for ever: a `redirects()` rule that matches its own destination, two that lead to each other, or a middleware that redirects a page or a file to itself. Next.js matches a rule's `source` in any case, so one from `/About` to `/about` goes round too, and `next build` does not warn of it. A redirect that sets a cookie and comes back once passes. For rules with a `host` condition, list the site's hostnames in `deploy.hostnames`: a rule that goes round under any other host is printed as not judged.
+
+**With `i18n`.** A project with `i18n` in `next.config` is judged like any other. 0.9.0 fails every file under `_next/static` there, for its `Cache-Control`, though the edge answers it as it should.
 
 **`--json`**, with `--check`, prints one JSON object on stdout: `command`, `ok`, `exitCode`, `deploymentId`, `elapsedMs`, `build` (`judged`, `passed`, `failed`, `notJudged`), `failures`, `notJudged` and `deployChecks` (`path`, `expect`, `status`, `ok`, and the `reason` where one failed). A failed check adds `diagnostics`. `warnings` has the [warnings](#warnings) as an array, and `notAsked` the pages and handlers that run for each request, each with its `path` and a `reason`. The progress and every other line go to stderr.
 
@@ -226,8 +232,10 @@ A preview says what it would serve differently from your project, instead of lea
 | `deploy.bindings — … — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here` | Test the code that reads them on a deployment.                                                                                                                                                                                           |
 | `the stores deploy.bindings names — … — are not the account's here, which a preview does not reach: each is bound to one of the preview's own…`               | Storage starts empty, and your account's data is never touched.                                                                                                                                                                          |
 | `the build declares N cron jobs, which a preview fires only with --crons`                                                                                     | See [Cron jobs](#cron-jobs).                                                                                                                                                                                                             |
-| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | Sign-in will refuse to answer unless your auth configuration names its secret. Set one of them in the environment or an env file.                                                                                                        |
+| `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | The build has no key to sign sessions with, unless your auth configuration names one itself, so signing in will fail. Set one of them in the environment or an env file.                                                                 |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | Remove `PORT` from the secrets.                                                                                                                                                                                                          |
+
+**A `distDir` of your own.** :badge[Next release]{tone="next"} The directory Next.js writes to is not counted, whatever `distDir` names. In 0.11.0 and earlier only `.next` is left out, so with another `distDir` the first warning is printed right after a build too.
 
 **A log in the project.** A file whose name ends in `.log` is not counted, unless it is under `public`. If `public` is a symbolic link, or has one in it, every log is counted, because the link is not followed to see what it serves. In 0.9.0 and earlier every log is counted: with `upwind build > build.log` the first warning is printed right after a build, and building again does not clear it. On those versions, keep the build's output outside the project.
 

@@ -15,9 +15,16 @@ export interface Capture {
   readonly from: ReadOff;
 }
 
+/** A group that begins with the slash of a path, which a request may leave out (`SLASHED_GROUP`). */
+const WITH_ITS_SLASH = /^withSlash(?:Root|[a-z])$/u;
 const PLACE = /^\d+$/u;
 const STARTS_WITH_A_DIGIT = /^\d/u;
 const NOT_A_LETTER = /[^A-Za-z]/gu;
+
+/** Whether what a capture holds begins with the slash of the path it goes in, where it holds any. */
+export function holdsItsSlash({ name }: Capture): boolean {
+  return WITH_ITS_SLASH.test(name);
+}
 
 /** The groups a pattern captures, by place and by name; none of a pattern that does not compile. */
 function groupsOf(pattern: string): { readonly places: number; readonly names: string[] } {

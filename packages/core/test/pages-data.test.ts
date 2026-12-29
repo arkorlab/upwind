@@ -323,12 +323,21 @@ describe('the page a data request asks the props of', () => {
  * segment as it is written, and finds no page's props by it escaped.
  */
 describe('the page whose props a manifest says a path asks for', () => {
-  const NAMING = { pagesDataPrefix: '/_next/data/b', spelledSegments: ['@team'] };
+  const NAMING = {
+    dynamicRoutes: [{ sourceRegex: '^/@team/([^/]+?)(?:/)?$' }],
+    filesystemPages: {},
+    pagesDataPrefix: '/_next/data/b',
+    routesAsWritten: true as const,
+  };
 
   it('is the one the data URL names', () => {
     expect(propsPageAt(NAMING, '/_next/data/b/@team.json')).toBe('/@team');
     expect(propsPageAt(NAMING, '/_next/data/b/index.json')).toBe('/');
     expect(propsPageAt(NAMING, '/_next/data/b/@team/a%40b.json')).toBe('/@team/a@b');
+    expect(propsPageAt(NAMING, '/_next/data/b/%E6%97%A5%E6%9C%AC.json')).toBe('/日本');
+    expect(
+      propsPageAt({ ...NAMING, trailingSlash: true }, '/_next/data/b/%E6%97%A5%E6%9C%AC.json'),
+    ).toBe('/日本/');
     expect(
       propsPageAt(
         { ...NAMING, pagesDataBasePath: '/x', pagesDataPrefix: '/x/_next/data/b' },

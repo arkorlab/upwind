@@ -2,7 +2,7 @@
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
 `fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
-`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and
+`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand`, `fixtures/next-parity` and
 the instrumentation fixtures with each Next.js it is given, and holds each build to what the adapter
 promises: the bundle parses against `deploymentBundleSchema`, every patch the fixture was written to
 reach appears in `.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
@@ -46,6 +46,17 @@ Miniflare asks the built Function for parameters the build did not prerender, so
 prerenders each itself, in workerd, and every one has to be answered 200 with its own content. So does
 the page whose parameter is spelled as its own placeholder (`/page/[id]`).
 Pull-request CI builds it with 16.2.0 and the installed version.
+
+The `next-parity` fixture is one application under five settings: none, a base path with a slash at the
+end of each path, and `i18n` alone, with such a slash, and with both. Each is built three times — for
+Cloudflare, for Node.js and for `next start` — and every request `asks.js` lists is asked of all three
+servers with `node:http`, since the edge answers a stored page to a browser alone and `fetch` cannot
+send what a browser does. A deployment is held to what `next start` answers of the status, the
+redirect, the page, its cookies and the headers a browser or the client's router goes by; then
+`upwind preview --check` is run on the Cloudflare build, for a project with a nonce and for one
+without. What is left out of the comparison is written where it is, with the reason. Releases before
+16.5, whose `next start` reads a path with a locale another way, are compared without `i18n`.
+Pull-request CI builds it with the installed version, which takes some minutes.
 
 The `next-workflow` fixture is an application with a workflow of Vercel's Workflow SDK, whose engine
 has to be found where the SDK keeps it. It is built with the release it pins (5.5) and, as

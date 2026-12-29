@@ -85,6 +85,8 @@ interface Options {
   };
   /** The route was finished whole by the build: nothing resumes it. */
   readonly complete?: boolean;
+  /** The runtime cache keeps no entry for the route: its document is the build's until a deploy. */
+  readonly uncached?: boolean;
   /** How the Function answers the resume: with the rendered part, unless this says otherwise. */
   readonly resume?: (request: Request) => Promise<Response>;
 }
@@ -124,11 +126,13 @@ async function served(options: Options = {}): Promise<Served> {
       contentType: HTML,
       encoding: 'identity',
     },
-    cache: {
-      entryId: 'entry-index',
-      kind: 'app-page',
-      delivery: options.complete === true ? 'complete' : 'resume',
-    },
+    ...(options.uncached !== true && {
+      cache: {
+        entryId: 'entry-index',
+        kind: 'app-page',
+        delivery: options.complete === true ? 'complete' : 'resume',
+      },
+    }),
   };
   const manifest = buildProjectManifest({
     projectId: 'nonced',
@@ -231,6 +235,31 @@ describe('the nonce of a document a resume completes', () => {
     expect(document.resumes[0]?.headers.get(CSP)).toBe(`script-src 'nonce-${nonce ?? ''}'`);
     expect(document.resumes[0]?.headers.has(REPORT_ONLY)).toBe(false);
   });
+
+  /** Whether the cache keeps a route says nothing of its scripts, which no policy runs unnamed. */
+  it('is minted for a route the runtime cache keeps no entry of', async () => {
+    const document = await served({ uncached: true });
+    const { shell, rest } = await parts(document);
+    const nonce = nonceOf(document.response);
+
+    expect(nonce).toBeDefined();
+    expect(document.resumes[0]?.headers.get(CSP)).toBe(`script-src 'nonce-${nonce ?? ''}'`);
+    expect(named(shell, nonce)).toBe(3);
+    expect(named(rest, nonce)).toBe(2);
+  });
+
+  /** The application's word that the page runs no script, whatever the edge may append to it. */
+  it.each(["script-src 'none'", "script-src 'none' 'sha256-of-the-recovery-script='"])(
+    'is minted for no document whose policy is %s',
+    async (policy) => {
+      const document = await served({ policy });
+      const { shell } = await parts(document);
+
+      expect(document.response.headers.get(CSP)).toBe(policy);
+      expect(document.resumes[0]?.headers.has(CSP)).toBe(false);
+      expect(shell).toBe(SHELL);
+    },
+  );
 
   it('replaces whatever policy the visitor sent with the request', async () => {
     const document = await served({

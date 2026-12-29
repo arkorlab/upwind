@@ -1,11 +1,17 @@
-import type { ImageRequestParams, ImagesConfig } from '@stayingupwind/core/images';
+import {
+  type ImageRequestParams,
+  type ImagesConfig,
+  MAX_SOURCE_BYTES,
+} from '@stayingupwind/core/images';
+import { ROUTED_HEADER } from '@stayingupwind/core/paas';
 import { concatBytes, encodeUtf8 } from '@stayingupwind/core/util';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import {
   applicationHosts,
   fetchRemoteSource,
   imageFallback,
+  imageSource,
   sourceResponse,
 } from '../src/image-fallback.ts';
 
@@ -19,9 +25,11 @@ const HTTP_OK = 200;
 const HTTP_FOUND = 302;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_MISDIRECTED = 421;
 const HTTP_LOOP_DETECTED = 508;
 const KIB = 1024;
 const UPSTREAM_INVALID = '"url" parameter is valid but upstream response is invalid';
+const INTERNAL_INVALID = '"url" parameter is valid but internal response is invalid';
 const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const IMAGES: ImagesConfig = {
   path: '/_next/image',
@@ -41,6 +49,13 @@ const IMAGES: ImagesConfig = {
   contentDispositionType: 'attachment',
 };
 const OWN_HOSTS: ReadonlySet<string> = new Set(['app.example']);
+/** What the `fetch` of Next.js's own server sends. */
+const SENT_BY_NEXT = {
+  accept: '*/*',
+  'accept-language': '*',
+  'sec-fetch-mode': 'cors',
+  'user-agent': 'node',
+};
 const PARAMS: ImageRequestParams = {
   href: 'https://cdn.example/a.png',
   isAbsolute: true,
@@ -117,6 +132,30 @@ describe('the Worker’s own answer for an image source', () => {
     expect(net.fetched[0]?.headers.has('cookie')).toBe(false);
   });
 
+  /** By the transport itself, for which every other test here gives one of its own. */
+  it('asks for a remote source as Next.js’s own server does', async () => {
+    const net = network([
+      ['/a.png', () => redirect('/b.png')],
+      ['/b.png', () => new Response(body(png()))],
+    ]);
+    vi.stubGlobal('fetch', net.fetchImpl);
+    try {
+      const result = await fetchRemoteSource({
+        href: 'https://cdn.example/a.png',
+        images: IMAGES,
+        ownHosts: OWN_HOSTS,
+      });
+
+      expect(result.kind).toBe('ok');
+      expect(net.fetched.map(({ headers }) => Object.fromEntries(headers))).toStrictEqual([
+        SENT_BY_NEXT,
+        SENT_BY_NEXT,
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refuses a redirect past the count, in the optimizer’s words', async () => {
     const net = network([['/a.png', () => redirect('/a.png')]]);
 
@@ -169,6 +208,26 @@ describe('the Worker’s own answer for an image source', () => {
     expect(net.fetched).toHaveLength(1);
   });
 
+  it('follows a URL of this application where it redirects within it, but to the optimizer', async () => {
+    const own = network([
+      ['/a.png', () => redirect('https://app.example/b.png')],
+      ['/b.png', () => new Response(body(png()))],
+      ['/back.png', () => redirect('/_next/image?url=%2Fa.png&w=64&q=75')],
+    ]);
+    const input = { images: IMAGES, ownHosts: OWN_HOSTS, fetchImpl: own.fetchImpl };
+
+    const within = await fetchRemoteSource({ ...input, href: 'https://app.example/a.png' });
+    const back = await fetchRemoteSource({ ...input, href: 'https://app.example/back.png' });
+
+    expect(within.kind).toBe('ok');
+    expect(back.kind).toBe('refused');
+    expect(own.fetched.map((request) => new URL(request.url).pathname)).toStrictEqual([
+      '/a.png',
+      '/b.png',
+      '/back.png',
+    ]);
+  });
+
   it('follows a redirect to a local address when the application allows one', async () => {
     const net = network([
       ['/a.png', () => redirect('http://127.0.0.1/b.png')],
@@ -200,6 +259,22 @@ describe('the Worker’s own answer for an image source', () => {
 
     expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
     await expect(response.text()).resolves.toBe(UPSTREAM_INVALID);
+  });
+
+  it('refuses a source larger than the edge takes, whatever the configuration allows', async () => {
+    const source = new Response(body(png()), {
+      headers: { 'content-length': String(MAX_SOURCE_BYTES + 1) },
+    });
+
+    const response = await sourceResponse({
+      source,
+      params: PARAMS,
+      images: { ...IMAGES, maximumResponseBody: MAX_SOURCE_BYTES * 2 },
+      internal: false,
+      request: asked('GET'),
+    });
+
+    expect(response.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
   });
 
   /** Read whole before anything is answered, as the edge reads one: no 200 cut short. */
@@ -258,6 +333,188 @@ describe('the Worker’s own answer for an image source', () => {
 
     expect(response.status).toBe(HTTP_BAD_REQUEST);
     await expect(response.text()).resolves.toBe("The requested resource isn't a valid image.");
+  });
+});
+
+describe('a source at a URL of the application itself', () => {
+  const allowing: ImagesConfig = {
+    ...IMAGES,
+    domains: ['shop.example', '127.0.0.1', 'localhost'],
+    dangerouslyAllowLocalIP: true,
+  };
+
+  /** What asking for `url` comes to, of a request that reached the application as `headers` say. */
+  function askedFor(url: string, headers: Readonly<Record<string, string>> = {}) {
+    const request = new Request('http://127.0.0.1:3000/_next/image', { headers });
+    return imageFallback(request, new URLSearchParams({ url, w: '64', q: '75' }), allowing);
+  }
+
+  it('is fetched as any other the configuration allows', () => {
+    expect(askedFor('http://127.0.0.1:3000/a.png')).toMatchObject({
+      kind: 'remote',
+      params: { href: 'http://127.0.0.1:3000/a.png' },
+    });
+  });
+
+  it.each([
+    ['http://127.0.0.1:3000/_next/image?url=%2Fa.png&w=64&q=75', {}],
+    ['http://localhost:3000/_next/image?url=%2Fa.png&w=64&q=75', {}],
+    [
+      'https://shop.example/_next/image?url=%2Fa.png&w=64&q=75',
+      { 'x-forwarded-host': 'shop.example' },
+    ],
+    [
+      'https://shop.example:8443/_next/image?url=%2Fa.png&w=64&q=75',
+      { 'x-forwarded-host': 'other.example, shop.example:8443' },
+    ],
+  ])('is refused where it is the optimizer’s own: %s', async (url, headers) => {
+    const refused = askedFor(url, headers);
+
+    assert(refused.kind === 'response');
+
+    expect(refused.response.status).toBe(HTTP_BAD_REQUEST);
+    await expect(refused.response.text()).resolves.toBe('"url" parameter cannot be recursive');
+  });
+
+  /** Another server of the machine is free to answer at `/_next/image`, as another host is. */
+  it('is another server’s at another port, and at a host this application is not named by', () => {
+    const optimizer = '/_next/image?url=%2Fa.png&w=64&q=75';
+
+    expect(askedFor(`http://127.0.0.1:4000${optimizer}`).kind).toBe('remote');
+    expect(askedFor(`http://localhost:4000${optimizer}`).kind).toBe('remote');
+    expect(askedFor(`https://shop.example${optimizer}`).kind).toBe('remote');
+  });
+});
+
+describe('a source of the application itself', () => {
+  const client = new Request('http://127.0.0.1:3000/_next/image?url=%2Fa.png&w=64&q=75', {
+    headers: { 'x-forwarded-host': 'shop.example', cookie: 'session=visitor' },
+  });
+
+  /** What the source `/a.png` comes to where the application answers by `answers`, path by path. */
+  async function sourceOf(answers: Parameters<typeof network>[0], routing?: string) {
+    const application = network(answers);
+    const source = await imageSource({
+      request: client,
+      params: { ...PARAMS, href: '/a.png', isAbsolute: false },
+      images: IMAGES,
+      routed: routing,
+      route: (request) => application.fetchImpl(request),
+      isElsewhere: ({ status }) => status === HTTP_MISDIRECTED,
+    });
+    return { source, routed: application.fetched };
+  }
+
+  it('is asked of the router, wherever in the application it leads, with nothing of the client’s', async () => {
+    const { source, routed } = await sourceOf(
+      [
+        ['/a.png', () => redirect('/drawn/b.png?v=2')],
+        ['/drawn/b.png', () => redirect('https://shop.example/c.png')],
+        ['/c.png', () => new Response(body(png()))],
+      ],
+      'the routing the image came with',
+    );
+
+    expect(source).toMatchObject({ kind: 'ok', internal: true });
+    expect(source.response.status).toBe(HTTP_OK);
+    expect(
+      routed.map(({ url, headers }) => [url, headers.get(ROUTED_HEADER), headers.get('cookie')]),
+    ).toStrictEqual([
+      ['http://127.0.0.1:3000/a.png', 'the routing the image came with', null],
+      ['http://127.0.0.1:3000/drawn/b.png?v=2', null, null],
+      ['https://shop.example/c.png', null, null],
+    ]);
+  });
+
+  /** The address a proxy reaches it at, say: as it is, or as Next.js writes it in a handler's URL. */
+  it.each(['127.0.0.1', 'localhost'])(
+    'leads to itself by a local address it was reached at, as %s, which the network is not asked for',
+    async (hostname) => {
+      const { source, routed } = await sourceOf([
+        ['/a.png', () => redirect(`http://${hostname}:3000/b.png`)],
+        ['/b.png', () => new Response(body(png()))],
+      ]);
+
+      expect(source.kind).toBe('ok');
+      expect(routed).toHaveLength(2);
+    },
+  );
+
+  it('leads out to the internet, to a host no pattern names, with what is left of its redirects', async () => {
+    const net = network([
+      ['/near.png', () => redirect('/last.png')],
+      ['/far.png', () => redirect('/near.png')],
+      ['/last.png', () => new Response(body(png()))],
+    ]);
+    vi.stubGlobal('fetch', net.fetchImpl);
+    try {
+      const near = await sourceOf([['/a.png', () => redirect('https://moved.example/near.png')]]);
+      const far = await sourceOf([['/a.png', () => redirect('https://moved.example/far.png')]]);
+
+      expect(near.source).toMatchObject({ kind: 'ok', internal: false });
+      expect(far.source.response.status).toBe(HTTP_LOOP_DETECTED);
+      await expect(far.source.response.text()).resolves.toBe(UPSTREAM_INVALID);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('is refused once it has led through as many redirects as the configuration lets one', async () => {
+    const { source, routed } = await sourceOf([['/a.png', () => redirect('/a.png')]]);
+
+    expect(source.kind).toBe('refused');
+    expect(source.response.status).toBe(HTTP_LOOP_DETECTED);
+    await expect(source.response.text()).resolves.toBe(INTERNAL_INVALID);
+    expect(routed).toHaveLength(IMAGES.maximumRedirects + 1);
+  });
+
+  it.each([
+    ['the optimizer', '/_next/image?url=%2Fa.png&w=64&q=75', 'cannot be recursive'],
+    [
+      'the optimizer by a URL of its own',
+      'https://shop.example/_next/image?url=%2Fa.png&w=64&q=75',
+      'cannot be recursive',
+    ],
+    ['another server of the machine', 'http://127.0.0.1:4000/b.png', 'is not allowed'],
+    ['off the web', 'ftp://cdn.example/b.png', 'is invalid'],
+  ])('leads no source to %s', async (_label, location, message) => {
+    const { source, routed } = await sourceOf([['/a.png', () => redirect(location)]]);
+
+    expect(source.kind).toBe('refused');
+    expect(source.response.status).toBe(HTTP_BAD_REQUEST);
+    await expect(source.response.text()).resolves.toBe(`"url" parameter ${message}`);
+    expect(routed).toHaveLength(1);
+  });
+
+  it('is another app Function’s to answer whole, and none where it only leads to one', async () => {
+    const elsewhere = () => new Response(null, { status: HTTP_MISDIRECTED });
+
+    const whole = await sourceOf([['/a.png', elsewhere]]);
+    const led = await sourceOf([
+      ['/a.png', () => redirect('/b.png')],
+      ['/b.png', elsewhere],
+    ]);
+
+    expect(whole.source).toMatchObject({ kind: 'refused', response: { status: HTTP_MISDIRECTED } });
+    expect(led.source).toMatchObject({ kind: 'refused', response: { status: HTTP_BAD_REQUEST } });
+  });
+
+  it.each([
+    [404, 404],
+    [503, 503],
+    [304, 500],
+    [204, HTTP_BAD_REQUEST],
+  ])('is refused under a %s as the optimizer refuses it, with a %s', async (status, refused) => {
+    const response = await sourceResponse({
+      source: new Response(null, { status }),
+      params: PARAMS,
+      images: IMAGES,
+      internal: true,
+      request: asked('GET'),
+    });
+
+    expect(response.status).toBe(refused);
+    await expect(response.text()).resolves.toBe(INTERNAL_INVALID);
   });
 });
 

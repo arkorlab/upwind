@@ -2,7 +2,17 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { AVIF, GIF, JPEG, outputImageType, PNG, WEBP } from '@stayingupwind/core/images';
+import { canonicalJson } from '@stayingupwind/core/artifact';
+import {
+  AVIF,
+  GIF,
+  isAnimatedPng,
+  JPEG,
+  outputImageType,
+  PNG,
+  WEBP,
+} from '@stayingupwind/core/images';
+import { sharpReadsAvif } from '@stayingupwind/core/next';
 import { validatorMatches } from '@stayingupwind/core/request';
 
 import type {
@@ -10,9 +20,10 @@ import type {
   EncodeImageInput,
   ImageEncoder,
   ImageValidator,
+  SourceLimit,
 } from '../image-encoder.ts';
 import { sanitizeExif } from './image-exif.ts';
-import { hasTooManyChunks, isAnimatedPng, undecodablePng } from './image-png.ts';
+import { hasTooManyChunks, undecodablePng } from './image-png.ts';
 
 /**
  * An image resized and re-encoded on the native target, which has no edge in front of it to do it
@@ -31,7 +42,8 @@ import { hasTooManyChunks, isAnimatedPng, undecodablePng } from './image-png.ts'
  * is an optional dependency of Next.js, so an application that can optimize images under
  * `next start` has it, and the build copies it into the artifact beside Next.js
  * (`adapter/src/native/encoder-files.ts`). Where it is missing all the same, the source goes out as
- * it is, as it does on Workers, and that is said once.
+ * it is, as it does on Workers, and that is said once. An AVIF goes out as it is beside a `sharp`
+ * too old to be handed one (`sharpReadsAvif`), which the build says (`encoder-notice.ts`).
  */
 
 /** What of `sharp` is driven here. */
@@ -52,11 +64,32 @@ interface SharpPipeline {
   toBuffer(): Promise<Uint8Array>;
 }
 
+/** How `sharp` reads an image; what is `undefined` is left to it. */
+interface SharpInputOptions {
+  readonly limitInputPixels: number | undefined;
+  readonly sequentialRead: boolean | undefined;
+}
+
 export interface Sharp {
-  (input: Uint8Array): SharpPipeline;
+  (input: Uint8Array, options: SharpInputOptions): SharpPipeline;
+  readonly versions: { readonly sharp: string };
   block(options: { readonly operation: readonly string[] }): void;
   unblock(options: { readonly operation: readonly string[] }): void;
+  cache(enabled: boolean): void;
   concurrency(threads?: number): number;
+}
+
+/**
+ * What `next.config` sets of the optimizer beside `images`, under the names it has there
+ * (`experimental`), each for what Next.js uses it for; one that is not here is as Next.js leaves it.
+ */
+export interface ImageEncoderOptions {
+  readonly imgOptConcurrency?: number;
+  readonly imgOptMaxInputPixels?: number;
+  readonly imgOptMozjpeg?: boolean;
+  readonly imgOptOperationCache?: boolean;
+  readonly imgOptSequentialRead?: boolean;
+  readonly imgOptTimeoutInSeconds?: number;
 }
 
 /** How long one transformation may take, as Next.js's optimizer allows it by default. */
@@ -81,20 +114,33 @@ const CONCURRENCY_DIVISOR = 2;
  */
 const BLOCKED_LOADERS = ['VipsForeignLoad'];
 const LOADERS = [
-  'VipsForeignLoadHeif',
   'VipsForeignLoadJpeg',
   'VipsForeignLoadNsgif',
   'VipsForeignLoadPng',
   'VipsForeignLoadSvg',
   'VipsForeignLoadWebp',
 ];
+/** AVIF's, which stays blocked in a `sharp` that is handed none (`sharpReadsAvif`). */
+const AVIF_LOADER = 'VipsForeignLoadHeif';
 /** The formats whose animations `libvips` counts the frames of; of a PNG it reads the first alone. */
 const FRAMED: ReadonlySet<string> = new Set([GIF, WEBP]);
 
+/** How an image is read: the pixels one may have among it, which `sharp` bounds where none is set. */
+function inputOptionsOf(options: ImageEncoderOptions): SharpInputOptions {
+  return {
+    limitInputPixels: options.imgOptMaxInputPixels,
+    sequentialRead: options.imgOptSequentialRead,
+  };
+}
+
 /** Whether a GIF or a WebP is an animation, by its frames as `libvips` counts them. */
-async function hasFrames(sharp: Sharp, bytes: Uint8Array): Promise<boolean> {
+async function hasFrames(
+  sharp: Sharp,
+  bytes: Uint8Array,
+  options: ImageEncoderOptions,
+): Promise<boolean> {
   try {
-    const { pages } = await sharp(bytes).metadata();
+    const { pages } = await sharp(bytes, inputOptionsOf(options)).metadata();
     return pages !== undefined && pages > 1;
   } catch {
     // Unreadable: not an animation to pass on, but a source the encoder fails on below.
@@ -111,30 +157,52 @@ function detailOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function readsAvif(sharp: Sharp): boolean {
+  return sharpReadsAvif(sharp.versions.sharp);
+}
+
 /**
  * `sharp` as Next.js loads it (`getSharp`): from where `next` is installed, with only the loaders
- * the optimizer reads unblocked, and half the machine's threads.
+ * the optimizer reads unblocked, and as many threads as the application gives it, or half the
+ * machine's.
  */
-export function loadSharp(directory: string): Sharp {
+export function loadSharp(directory: string, options: ImageEncoderOptions = {}): Sharp {
   const project = createRequire(path.join(directory, 'package.json'));
   const sharp = createRequire(project.resolve('next/package.json'))('sharp') as Sharp;
   sharp.block({ operation: BLOCKED_LOADERS });
-  sharp.unblock({ operation: LOADERS });
+  sharp.unblock({ operation: readsAvif(sharp) ? [AVIF_LOADER, ...LOADERS] : LOADERS });
+  if (options.imgOptOperationCache !== undefined) {
+    sharp.cache(options.imgOptOperationCache);
+  }
   const threads = sharp.concurrency();
   if (threads > 1) {
-    sharp.concurrency(Math.floor(Math.max(threads / CONCURRENCY_DIVISOR, 1)));
+    sharp.concurrency(
+      options.imgOptConcurrency ?? Math.floor(Math.max(threads / CONCURRENCY_DIVISOR, 1)),
+    );
   }
   return sharp;
 }
 
+/** What the application sets of the encoder, once the server has said so. */
+const configured: { options: ImageEncoderOptions } = { options: {} };
 /** The encoder this process has, once looked for: `null` where there is none to load. */
-const loaded: { encoder?: Sharp | null } = {};
+const loaded: { encoder?: Sharp | null | undefined; mode?: string | undefined } = {};
+
+/**
+ * What the application sets of the encoder, said once as the server starts (`server.ts`), ahead of
+ * the first image: `sharp` is loaded by it.
+ */
+export function configureImageEncoder(options: ImageEncoderOptions): void {
+  configured.options = options;
+  loaded.encoder = undefined;
+  loaded.mode = undefined;
+}
 
 /** The encoder, loaded once from the project directory the server runs in. */
 function sharpOf(): Sharp | null {
   if (loaded.encoder === undefined) {
     try {
-      loaded.encoder = loadSharp(process.cwd());
+      loaded.encoder = loadSharp(process.cwd(), configured.options);
     } catch (error) {
       loaded.encoder = null;
       warn('images are served unresized: sharp could not be loaded', {
@@ -146,7 +214,12 @@ function sharpOf(): Sharp | null {
 }
 
 /** The pipeline set to encode as `format`, as `optimizeImage` sets each. */
-function encodedAs(pipeline: SharpPipeline, format: string, quality: number): SharpPipeline {
+function encodedAs(
+  pipeline: SharpPipeline,
+  format: string,
+  quality: number,
+  { imgOptMozjpeg: mozjpeg = true }: ImageEncoderOptions,
+): SharpPipeline {
   switch (format) {
     case AVIF: {
       return pipeline.avif({
@@ -161,7 +234,7 @@ function encodedAs(pipeline: SharpPipeline, format: string, quality: number): Sh
       return pipeline.png({ quality });
     }
     case JPEG: {
-      return pipeline.jpeg({ quality, mozjpeg: true });
+      return pipeline.jpeg({ quality, mozjpeg });
     }
     default: {
       return pipeline.gif();
@@ -173,15 +246,16 @@ function encodedAs(pipeline: SharpPipeline, format: string, quality: number): Sh
 async function transformed(
   sharp: Sharp,
   { bytes, upstreamType, params }: EncodeImageInput,
+  options: ImageEncoderOptions,
 ): Promise<EncodedImage> {
   const format = outputImageType(params.mimeType, upstreamType);
   const { quality } = params;
   try {
-    const pipeline = sharp(bytes)
-      .timeout({ seconds: TIMEOUT_SECONDS })
+    const pipeline = sharp(bytes, inputOptionsOf(options))
+      .timeout({ seconds: options.imgOptTimeoutInSeconds ?? TIMEOUT_SECONDS })
       .rotate()
       .resize(params.width, undefined, { withoutEnlargement: true });
-    const output = await encodedAs(pipeline, format, quality).toBuffer();
+    const output = await encodedAs(pipeline, format, quality, options).toBuffer();
     return {
       kind: 'encoded',
       bytes: new Uint8Array(output.buffer, output.byteOffset, output.byteLength),
@@ -209,8 +283,15 @@ function judgedPng(bytes: Uint8Array): EncodedImage | undefined {
   return undecodable === undefined ? undefined : failed(undecodable);
 }
 
-async function encodedWith(sharp: Sharp, input: EncodeImageInput): Promise<EncodedImage> {
+async function encodedWith(
+  sharp: Sharp,
+  input: EncodeImageInput,
+  options: ImageEncoderOptions,
+): Promise<EncodedImage> {
   const { bytes, upstreamType } = input;
+  // Judged by its type, and not left to the blocked loader: a block is the whole process's, for
+  // whatever else in it loads this `sharp` to lift.
+  if (upstreamType === AVIF && !readsAvif(sharp)) return { kind: 'as-is' };
   const judged = upstreamType === PNG ? judgedPng(bytes) : undefined;
   if (judged !== undefined) return judged;
   // A copy: the source goes out as it came where it is not encoded, under its own entity tag. Ahead
@@ -218,22 +299,35 @@ async function encodedWith(sharp: Sharp, input: EncodeImageInput): Promise<Encod
   const readable = Buffer.from(bytes);
   await sanitizeExif(readable);
   // The optimizer passes an animation on as it is (`ANIMATABLE_TYPES`).
-  if (FRAMED.has(upstreamType) && (await hasFrames(sharp, readable))) return { kind: 'as-is' };
-  return await transformed(sharp, { ...input, bytes: readable });
+  if (FRAMED.has(upstreamType) && (await hasFrames(sharp, readable, options))) {
+    return { kind: 'as-is' };
+  }
+  return await transformed(sharp, { ...input, bytes: readable }, options);
 }
 
 /** With `sharp` given: what a test drives, and what the module's own `encodeImage` is. */
 export function encodeImageWith(
   sharp: Sharp | null,
   input: EncodeImageInput,
+  options: ImageEncoderOptions = {},
 ): Promise<EncodedImage> | undefined {
   if (sharp === null) return undefined;
-  return encodedWith(sharp, input);
+  return encodedWith(sharp, input, options);
 }
 
-/** Whether there is an encoder to make an image with, as `encodeImage` would find it. */
-export function encoderAvailable(): boolean {
-  return sharpOf() !== null;
+function modeOf(sharp: Sharp | null, options: ImageEncoderOptions): string {
+  if (sharp === null) return 'original';
+  const mode = readsAvif(sharp) ? 'transform' : 'transform-but-avif';
+  return Object.keys(options).length === 0 ? mode : `${mode}${canonicalJson(options)}`;
+}
+
+/**
+ * What the encoder `encodeImage` would find makes of its sources, for an image to be kept under:
+ * nothing, all it can encode, or all but an AVIF, and by which options where the application sets any.
+ */
+export function encoderMode(): string {
+  loaded.mode ??= modeOf(sharpOf(), configured.options);
+  return loaded.mode;
 }
 
 /** The encodings under way, by what they are made of and for: one each, whoever asked for it. */
@@ -271,7 +365,13 @@ export function encodingOnce(
 }
 
 export const encodeImage: ImageEncoder = (input) =>
-  encodingOnce(input, () => encodeImageWith(sharpOf(), input));
+  encodingOnce(input, () => encodeImageWith(sharpOf(), input, configured.options));
+
+/**
+ * The most bytes of a source that are read: what the application allows, as `next start` reads them.
+ * The edge's bound (`sourceSizeLimit`) is the Images service's and an isolate's, and neither is here.
+ */
+export const sourceLimit: SourceLimit = ({ maximumResponseBody }) => maximumResponseBody;
 
 /**
  * Whether the client already holds the image the answer carries — its `If-None-Match` naming the

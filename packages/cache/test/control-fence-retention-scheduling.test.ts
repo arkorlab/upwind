@@ -132,7 +132,8 @@ describe('the next retention alarm while projected control fences expire', () =>
     expect(result.last).toStrictEqual({
       count: 0,
       pending: false,
-      next: NOW + SOON + INTERVAL,
+      // From when the run began that this one took further.
+      next: NOW + INTERVAL,
       floor: { revision: EXPIRED, timestamp: NOW - CONTROL_FENCE_LIFETIME_MS },
     });
   });

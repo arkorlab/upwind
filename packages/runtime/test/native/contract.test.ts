@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/require-await -- Next.js handler fixtures retain their async contract when completing synchronously. */
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 
 import { changesSomething, type InvokeInput } from '../../src/invocation.ts';
 import { closeNodeBridge, invokeNodeHandler } from '../../src/native/entry.ts';
@@ -51,6 +52,45 @@ describe('native invocation contract', () => {
     const empty = responseHeaders(['Connection', ', close, ,', 'X-Kept', 'yes']);
     assert.equal(empty.get('connection'), null);
     assert.equal(empty.get('x-kept'), 'yes');
+  });
+
+  it("answers 504 past the operator's deadline, and logs which route it was", async () => {
+    vi.stubEnv('UPWIND_NODE_HEADERS_TIMEOUT_MS', '20');
+    vi.resetModules();
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // Read below, and written nowhere.
+    });
+    const limited = await import('../../src/native/entry.ts');
+    try {
+      const response = await limited.invokeNodeHandler({
+        handler: async (_req, res) => {
+          await once(res, 'close');
+        },
+        request: new Request('https://app.test/reports?token=private'),
+        requestMeta: {},
+        waitUntil: () => {
+          /* No host task/reporting action is needed by this fixture. */
+        },
+      });
+      assert.equal(response.status, 504);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
+      assert.equal(await response.text(), 'Gateway Timeout');
+      assert.deepEqual(
+        warned.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown),
+        [
+          {
+            level: 'warn',
+            msg: 'next-runtime: no response headers within UPWIND_NODE_HEADERS_TIMEOUT_MS; answered 504',
+            method: 'GET',
+            pathname: '/reports',
+          },
+        ],
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      await limited.closeNodeBridge(500);
+    }
   });
 
   it('maps a closing singleton to a non-cacheable admission response', async () => {

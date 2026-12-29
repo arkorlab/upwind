@@ -22,7 +22,7 @@ import {
 } from './entries.ts';
 import { findGeneration, summaryOf } from './generations.ts';
 import type { EventInput } from './history.ts';
-import { entryFits, heldBefore, takeAttemptSlot } from './quotas.ts';
+import { entryFits, heldBefore, overAttempts, overQuota, takeAttemptSlot } from './quotas.ts';
 import { type AttemptRow, type EntryRow, toAttempt, toEntry, toEntryState } from './rows.ts';
 import { isRefusal, type Refusal, refuse, requireActiveScope } from './state.ts';
 import { type Apply, record, type TxInput } from './tx.ts';
@@ -265,11 +265,6 @@ function lease(input: TxInput, plan: StartPlan, entry: EntryRow, events: EventIn
   events.push(entryStateEvent(sql, entry.entry_id));
 }
 
-function noSlot(returning: boolean): Refusal {
-  const renders = returning ? 'regenerations' : 'first renders';
-  return refuse('quota_exceeded', `the scope has started as many ${renders} this minute as it may`);
-}
-
 function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptResponse | Refusal {
   const { sql, now, revision, limits } = input;
   const scope = requireActiveScope(sql);
@@ -289,11 +284,11 @@ function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptRespons
   if (existing === undefined) {
     if (!entryFits(input, scope, returning)) {
       finish(input, events);
-      return refuse('quota_exceeded', 'the scope holds as many entries as it may');
+      return overQuota('entries', limits.entriesPerScope);
     }
     if (!takeAttemptSlot(sql, now, slot)) {
       finish(input, events);
-      return noSlot(returning);
+      return overAttempts(slot);
     }
   }
   const entry = existing ?? createEntry(input, plan, events);
@@ -328,7 +323,7 @@ function applyStartAttempt(input: TxInput, plan: StartPlan): StartAttemptRespons
   }
   if (existing !== undefined && !takeAttemptSlot(sql, now, slot)) {
     finish(input, events);
-    return noSlot(returning);
+    return overAttempts(slot);
   }
   lease(input, plan, entry, events);
   record(input, events);
@@ -484,7 +479,7 @@ export function applyRecordArtifact(
       names: () => [upload.sha256, ...uploaded().map((blob) => blob.sha256)],
     })
   ) {
-    return refuse('quota_exceeded', 'the scope holds as many bytes as it may');
+    return overQuota('bytes', input.limits.bodyBytesPerScope);
   }
   const namespace = scope.repair_namespace;
   const fresh = replace && scope.pack_schema_version === 2 && typeof namespace === 'string';

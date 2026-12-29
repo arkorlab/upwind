@@ -21,22 +21,26 @@ const MIDDLEWARE = 'site-middleware';
 const MEMBERS: MiddlewareMatcher = {
   sourceRegex: String.raw`^(?:\/(_next\/data\/[^/]{1,}))?(?:\/((?!_next\/)[^/.]{1,}))\/members(?:\/((?:[^\/#\?]+?)(?:\/(?:[^\/#\?]+?))*))?(\.json|\.rsc|\.segments\/.+\.segment\.rsc)?[\/#\?]?$`,
 };
-type Locales = Pick<ProjectManifest, 'spelledPrefix' | 'staticFileLocales'>;
-/** What every manifest of an application with `i18n` has said of its locales since 0.4.0. */
-const LOCALES: Locales = {
+type Locales = Pick<ProjectManifest, 'localeRouting' | 'spelledPrefix' | 'staticFileLocales'>;
+/** What a manifest says of how the application's router puts a locale in front of a path. */
+const ROUTED: Locales = {
+  localeRouting: { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' },
+};
+/** What every manifest of an application with `i18n` from before that has said since 0.4.0. */
+const EARLIER: Locales = {
   staticFileLocales: { basePath: '', locales: ['en'] },
   spelledPrefix: { basePath: '', locales: ['en', 'fr'] },
 };
 
 /** The page at `pathname`, asked for: what is answered, and whether the middleware ran. */
-async function asked(pathname: string, locales: Locales = LOCALES) {
+async function asked(pathname: string, locales: Locales) {
   const document = pprDocument();
   const site = await seedSite({ document, pathname });
-  const manifest: ProjectManifest = {
+  const manifest = {
     ...site.manifest,
     ...locales,
     middleware: { matchers: [MEMBERS] },
-  };
+  } as ProjectManifest;
   let ran = false;
   const request = navigation(pathname);
   const ctx = createExecutionContext();
@@ -83,23 +87,37 @@ async function asked(pathname: string, locales: Locales = LOCALES) {
   return { ran, status: response.status };
 }
 
-describe('a page whose middleware asks for a locale in front of its path', () => {
-  it.each(['/members', '/members/team', '/fr/members'])(
-    'is the middleware’s to answer: %s',
-    async (pathname) => {
-      await expect(asked(pathname)).resolves.toStrictEqual({ ran: true, status: 401 });
-    },
-  );
+const DENIED = { ran: true, status: 401 };
+const SERVED = { ran: false, status: 200 };
 
-  it.each(['/about', '/fr/about', '/guides/members'])(
-    'is served without it where the matcher covers no such page: %s',
-    async (pathname) => {
-      await expect(asked(pathname)).resolves.toStrictEqual({ ran: false, status: 200 });
-    },
-  );
+describe('a page whose middleware asks for a locale in front of its path', () => {
+  describe.each([
+    ['a manifest that says how its router puts one there', ROUTED],
+    ['a manifest from before it did', EARLIER],
+  ])('by %s', (_said, locales) => {
+    it.each(['/members', '/members/team', '/fr/members', `/members${'/deeper'.repeat(20)}`])(
+      'is the middleware’s to answer: %s',
+      async (pathname) => {
+        await expect(asked(pathname, locales)).resolves.toStrictEqual(DENIED);
+      },
+    );
+
+    it.each(['/about', '/fr/about'])(
+      'is served without it where the matcher covers no such page: %s',
+      async (pathname) => {
+        await expect(asked(pathname, locales)).resolves.toStrictEqual(SERVED);
+      },
+    );
+  });
+
+  /** The earlier Function's router took any first segment for a locale, and the edge reads as it does. */
+  it('is served without it under a segment that is no locale, but by an earlier manifest', async () => {
+    await expect(asked('/guides/members', ROUTED)).resolves.toStrictEqual(SERVED);
+    await expect(asked('/guides/members', EARLIER)).resolves.toStrictEqual(DENIED);
+  });
 
   it('is tried on the path as it came in an application without i18n', async () => {
-    await expect(asked('/members', {})).resolves.toStrictEqual({ ran: false, status: 200 });
-    await expect(asked('/any/members', {})).resolves.toStrictEqual({ ran: true, status: 401 });
+    await expect(asked('/members', {})).resolves.toStrictEqual(SERVED);
+    await expect(asked('/any/members', {})).resolves.toStrictEqual(DENIED);
   });
 });

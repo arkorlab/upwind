@@ -39,6 +39,18 @@ describe('parseCronExpression', () => {
     expect([...parseCronExpression('0 0 1,15 * *').daysOfMonth]).toStrictEqual([1, 15]);
   });
 
+  it('takes a step over one value from it to the end of its field', () => {
+    expect([...parseCronExpression('0/15 * * * *').minutes]).toStrictEqual([0, 15, 30, 45]);
+    expect([...parseCronExpression('5/20 * * * *').minutes]).toStrictEqual([5, 25, 45]);
+    expect([...parseCronExpression('59/5 * * * *').minutes]).toStrictEqual([59]);
+    expect([...parseCronExpression('0 8/6,1 * * *').hours]).toStrictEqual([8, 14, 20, 1]);
+    expect([...parseCronExpression('0 0 1/10 * *').daysOfMonth]).toStrictEqual([1, 11, 21, 31]);
+    expect(cronExpressionError('60/5 * * * *')).toMatch(/minute: 60-60 is outside 0-59/u);
+    expect(cronExpressionError('0/0 * * * *')).toMatch(/"0" is not a step/u);
+    // It names days, as any other step does.
+    expect(cronExpressionError('0 0 1/2 * 1')).toMatch(/day of month and day of week/u);
+  });
+
   it('ignores the padding an expression was copied with', () => {
     expect([...parseCronExpression('  0   5 * * *  ').minutes]).toStrictEqual([0]);
   });

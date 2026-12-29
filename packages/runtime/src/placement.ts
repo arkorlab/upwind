@@ -109,7 +109,7 @@ const MISDIRECTED = new WeakSet<Response>();
 
 /**
  * The answer to a request for another Function's route: its name, the routing it came to where it
- * was routed here (`ROUTED_HEADER`), and the request's body as it arrived, for the edge to send on.
+ * was routed here (`ROUTED_HEADER`), and the request's body, for the edge to send on.
  */
 export function misdirected(
   owner: string,

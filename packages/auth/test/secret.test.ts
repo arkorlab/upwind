@@ -1,8 +1,4 @@
-import {
-  UPWIND_AUTH_BASE_PATH,
-  UPWIND_AUTH_LOCAL_DEV_ENV,
-  UPWIND_AUTH_SECRET_ENV,
-} from '@stayingupwind/core/paas';
+import { UPWIND_AUTH_LOCAL_DEV_ENV, UPWIND_AUTH_SECRET_ENV } from '@stayingupwind/core/paas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hasConfiguredSecret, missingProductionSecret, resolveSecret } from '../src/secret.ts';
@@ -19,6 +15,9 @@ const configuredOptions = [
     },
   ],
 ] as const;
+
+/** What Better Auth signs with when it is given nothing: the same in every copy of it. */
+const PUBLIC_DEFAULT = 'better-auth-secret-12345678901234567890';
 
 const configuredEnv = [
   ['BETTER_AUTH_SECRET', 'configured-key'],
@@ -49,9 +48,11 @@ describe('auth signing keys', () => {
 
     it.each([
       ['an empty secret', { secret: '' }],
+      ['a blank secret', { secret: ' ' }],
       ['an empty rotation list', { secrets: [] }],
-    ])('counts %s in config as explicitly configured', (_source, options) => {
-      expect(hasConfiguredSecret(options)).toBe(true);
+      ["Better Auth's public default", { secret: PUBLIC_DEFAULT }],
+    ])('counts %s in config as no key', (_source, options) => {
+      expect(hasConfiguredSecret(options)).toBe(false);
     });
 
     it.each(configuredEnv)('recognizes %s on its own', (name, value) => {
@@ -77,6 +78,25 @@ describe('auth signing keys', () => {
         expect(resolveSecret({})).toBe('generated-key');
       },
     );
+
+    it.each([
+      ['an empty secret', { secret: '' }],
+      ['an empty rotation list', { secrets: [] }],
+    ])('uses the generated key over %s in config', (_source, options) => {
+      vi.stubEnv('NODE_ENV', 'development');
+      vi.stubEnv(UPWIND_AUTH_SECRET_ENV, 'generated-key');
+
+      expect(resolveSecret(options)).toBe('generated-key');
+    });
+
+    it('gives a test run one key of its own when nothing names any', () => {
+      vi.stubEnv('NODE_ENV', 'test');
+      const key = resolveSecret({});
+
+      expect(key?.length).toBeGreaterThanOrEqual(32);
+      expect(key).not.toBe(PUBLIC_DEFAULT);
+      expect(resolveSecret({})).toBe(key);
+    });
 
     it.each([undefined, ''])('returns undefined if the generated key is %j', (value) => {
       vi.stubEnv('NODE_ENV', 'development');
@@ -109,29 +129,60 @@ describe('auth signing keys', () => {
   });
 
   describe('missingProductionSecret', () => {
-    it.each([undefined, 'generated-key'])(
-      'asks for a configured key in production when the generated key is %j',
-      (generated) => {
-        vi.stubEnv('NODE_ENV', 'production');
-        vi.stubEnv(UPWIND_AUTH_SECRET_ENV, generated);
-        const message = missingProductionSecret({});
+    it.each(['production', 'staging', undefined])('asks for a key with NODE_ENV=%j', (mode) => {
+      vi.stubEnv('NODE_ENV', mode);
 
-        expect(message).toContain(UPWIND_AUTH_BASE_PATH);
-        expect(message).toContain('Set AUTH_SECRET');
-      },
-    );
+      expect(missingProductionSecret({})).toContain('Set AUTH_SECRET');
+    });
 
-    it('returns no error when production uses rotating environment keys', () => {
+    it('does not take the generated key for one in production', () => {
       vi.stubEnv('NODE_ENV', 'production');
-      vi.stubEnv('BETTER_AUTH_SECRETS', '2:current-key,1:previous-key');
+      vi.stubEnv(UPWIND_AUTH_SECRET_ENV, 'generated-key');
+
+      expect(missingProductionSecret({ secret: resolveSecret({}) })).toContain('Set AUTH_SECRET');
+    });
+
+    it.each([
+      ['an empty secret', { secret: '' }],
+      ['a blank secret', { secret: ' ' }],
+      ["Better Auth's public default", { secret: PUBLIC_DEFAULT }],
+      ['an empty rotation list', { secrets: [] }],
+      ['a rotation with a blank key', { secrets: [{ value: 'current-key' }, { value: '' }] }],
+      [
+        'a rotation with the public default',
+        { secrets: [{ value: 'current-key' }, { value: PUBLIC_DEFAULT }] },
+      ],
+    ])('asks for a key in production given %s in config', (_source, options) => {
+      vi.stubEnv('NODE_ENV', 'production');
+
+      expect(missingProductionSecret(options)).toContain('Set AUTH_SECRET');
+    });
+
+    it.each([
+      ['BETTER_AUTH_SECRET', ''],
+      ['BETTER_AUTH_SECRET', PUBLIC_DEFAULT],
+      ['AUTH_SECRET', ' '],
+      ['AUTH_SECRET', PUBLIC_DEFAULT],
+      ['BETTER_AUTH_SECRETS', '2:current-key,1:'],
+      ['BETTER_AUTH_SECRETS', `1:${PUBLIC_DEFAULT}`],
+    ])('asks for a key in production given %s=%j', (name, value) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv(name, value);
+
+      expect(missingProductionSecret({})).toContain('Set AUTH_SECRET');
+    });
+
+    it.each(configuredEnv)('returns no error when production has %s', (name, value) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv(name, value);
 
       expect(missingProductionSecret({})).toBeUndefined();
     });
 
-    it('returns no error when production uses a key from config', () => {
+    it.each(configuredOptions)('returns no error when production has %s', (_source, options) => {
       vi.stubEnv('NODE_ENV', 'production');
 
-      expect(missingProductionSecret({ secret: 'configured-key' })).toBeUndefined();
+      expect(missingProductionSecret(options)).toBeUndefined();
     });
 
     it('returns no error for an unconfigured development run', () => {

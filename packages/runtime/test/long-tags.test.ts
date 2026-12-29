@@ -13,11 +13,11 @@ import {
 import { withRequestContext } from '../src/cache/context.ts';
 import {
   configureCacheHandlers,
-  invalidateNow,
   PlatformFetchCache,
   useCacheHandler,
 } from '../src/cache/handlers.ts';
 import { hostTagsOf } from '../src/cache/host-tags.ts';
+import { invalidateNow } from '../src/cache/invalidate.ts';
 import { type CacheRuntime, createCacheRuntime } from '../src/cache/runtime.ts';
 import { INVALIDATIONS_RECORDED_WITHIN_MS } from '../src/serve.ts';
 import { inRequest, requestKeeping } from './request-context.ts';

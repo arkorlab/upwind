@@ -8,14 +8,17 @@ import type { Target } from './target.ts';
 /**
  * Where a build's bundle is: `.arkor/` beside the project the adapter built, which is the application
  * itself, or, in a workspace whose build script builds one of its packages, that package. A build for
- * the Node.js target writes no bundle but a native artifact beneath it, `.arkor/node/`, described by
- * its `runtime.json`, which says the same of the build: its build id, deployment and static files.
+ * the Node.js target writes no bundle but a native artifact beneath it, `.arkor/node/`: its
+ * `runtime.json` says the same of the build id and the static files, and its `manifest.json` which
+ * deployment the application was built as. The `deploymentId` of the first is the build's own, new
+ * with each, which its server keeps its cache under.
  */
 
 const BUNDLE_DIRECTORY = '.arkor';
 const BUNDLE_FILE = 'bundle.json';
 const NATIVE_DIRECTORY = 'node';
 const NATIVE_RUNTIME_FILE = 'runtime.json';
+const NATIVE_MANIFEST_FILE = 'manifest.json';
 const BLOBS_DIRECTORY = 'blobs';
 /** How far below the application a workspace package is looked for: `apps/web`, `packages/a/b`. */
 const WORKSPACE_DEPTH = 3;
@@ -29,6 +32,13 @@ export function bundleFile(projectDir: string): string {
 export function buildFile(projectDir: string, target: Target): string {
   return target === 'node'
     ? path.join(projectDir, BUNDLE_DIRECTORY, NATIVE_DIRECTORY, NATIVE_RUNTIME_FILE)
+    : bundleFile(projectDir);
+}
+
+/** What names the deployment a build was made as (`NEXT_DEPLOYMENT_ID`). */
+function namingFile(projectDir: string, target: Target): string {
+  return target === 'node'
+    ? path.join(projectDir, BUNDLE_DIRECTORY, NATIVE_DIRECTORY, NATIVE_MANIFEST_FILE)
     : bundleFile(projectDir);
 }
 
@@ -61,7 +71,7 @@ export async function bundleProject(
     ...(await bundlesBelow(appDir, WORKSPACE_DEPTH, file)),
   ];
   const named = await Promise.all(
-    candidates.map(async (dir) => ({ dir, id: await deploymentOf(file(dir)) })),
+    candidates.map(async (dir) => ({ dir, id: await deploymentOf(namingFile(dir, target)) })),
   );
   const found = named
     .filter(({ id }) => deploymentId === undefined || id === deploymentId)

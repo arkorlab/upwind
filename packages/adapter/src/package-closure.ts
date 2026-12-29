@@ -9,6 +9,7 @@ import { MANIFEST, PACKAGES_DIR } from './package-links.ts';
  */
 
 interface PackageManifest {
+  readonly version?: string;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
@@ -29,6 +30,11 @@ async function isPackage(directory: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** The manifest of the package at `directory`, which has one (`packageFrom`). */
+export async function manifestOf(directory: string): Promise<PackageManifest> {
+  return JSON.parse(await readFile(path.join(directory, MANIFEST), 'utf8')) as PackageManifest;
 }
 
 /**
@@ -59,9 +65,7 @@ async function placed(reached: string): Promise<ReachedPackage> {
 async function requiredBy(real: string): Promise<readonly ReachedPackage[]> {
   // Node loads a directory with no manifest as well, by its `index.js`. It declares nothing.
   if (!(await isPackage(real))) return [];
-  const { dependencies, optionalDependencies, peerDependencies } = JSON.parse(
-    await readFile(path.join(real, MANIFEST), 'utf8'),
-  ) as PackageManifest;
+  const { dependencies, optionalDependencies, peerDependencies } = await manifestOf(real);
   const names = Object.keys({ ...dependencies, ...optionalDependencies, ...peerDependencies });
   const required: ReachedPackage[] = [];
   for (const name of names) {

@@ -1,3 +1,4 @@
+import { limitsOf, parseVars } from '@stayingupwind/cache/env';
 import { describe, expect, it } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
@@ -162,6 +163,22 @@ describe("the project's Workers behind its Functions", () => {
     expect(keyIdOf(read)).toBe(keyId);
     // The key's id is nothing of the key.
     expect(keyOf(cache)).not.toContain(keyId);
+  });
+
+  it('hold the cache to the limits of an account with no other host on it', async () => {
+    const fake = fakeCloudflare();
+    await run(fake);
+    const vars = Object.fromEntries(
+      bindingsOf(newest(fake, NAMES.cache)).flatMap((binding) =>
+        binding.type === 'plain_text' ? [[binding.name, binding.text]] : [],
+      ),
+    );
+    const limits = limitsOf(parseVars(vars));
+    const defaults = limitsOf(parseVars({}));
+
+    expect(limits.entriesPerScope).toBeGreaterThan(defaults.entriesPerScope);
+    expect(limits.attemptsPerMinute).toBeGreaterThan(defaults.attemptsPerMinute);
+    expect(limits.bodyBytesPerScope).toBeGreaterThan(defaults.bodyBytesPerScope);
   });
 
   it('let the prefetch Worker reach nothing a binding does not name', async () => {

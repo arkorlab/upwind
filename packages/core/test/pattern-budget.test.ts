@@ -235,16 +235,17 @@ describe('a request allowance for routing patterns', () => {
   });
 
   /**
-   * As the router of the application's Function looks for it, whose answer the edge's has to be: a
-   * value it was not looked for in was read as one without it, for a header made long enough.
+   * As the router of a Function an earlier adapter built looks for it, whose answer the edge's has to
+   * be: a value it was not looked for in was read as one without it, for a header made long enough.
    */
-  it('looks for a condition’s pattern inside a value of any length', () => {
+  it('looks for a condition’s pattern inside a value of any length for an earlier build', () => {
     const url = new URL('https://app.example.test/page');
     const inside = { type: 'header' as const, key: 'x-flag', value: 'needle' };
     const headers = new Headers({ 'x-flag': `${'a'.repeat(5000)}needle` });
 
-    expect(conditionsHold({ has: [inside] }, url, headers)).toBe(true);
-    expect(conditionsHold({ missing: [inside] }, url, headers)).toBe(false);
+    expect(conditionsHold({ has: [inside] }, url, headers, 'router')).toBe(true);
+    expect(conditionsHold({ missing: [inside] }, url, headers, 'router')).toBe(false);
+    expect(conditionsHold({ has: [inside] }, url, headers, 'next')).toBe(false);
   });
 
   it('reads a value too long to look in as neither', () => {
@@ -252,26 +253,11 @@ describe('a request allowance for routing patterns', () => {
     const costly = { type: 'header' as const, key: 'x-flag', value: 'a+b' };
     const headers = new Headers({ 'x-flag': `${'a'.repeat(5000)}c` });
 
-    expect(() => conditionsHold({ has: [costly] }, url, headers)).toThrow(
+    expect(() => conditionsHold({ has: [costly] }, url, headers, 'router')).toThrow(
       PatternBudgetExceededError,
     );
-    expect(() => conditionsHold({ missing: [costly] }, url, headers)).toThrow(
+    expect(() => conditionsHold({ missing: [costly] }, url, headers, 'router')).toThrow(
       PatternBudgetExceededError,
     );
-  });
-
-  /** A build from before the adapter closed a rule's patterns has its Function take it for a match. */
-  it('reads the text of a pattern closed at both ends as neither', () => {
-    const url = new URL('https://app.example.test/page');
-    const closed = { type: 'header' as const, key: 'x-flag', value: '^on$' };
-    const headers = new Headers({ 'x-flag': '^on$' });
-
-    expect(() => conditionsHold({ has: [closed] }, url, headers)).toThrow(
-      PatternBudgetExceededError,
-    );
-    expect(() => conditionsHold({ missing: [closed] }, url, headers)).toThrow(
-      PatternBudgetExceededError,
-    );
-    expect(anyConditionHolds([closed], url, headers)).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import { type Asked, routeVerdict } from './documents.ts';
 import { servedOtherThan } from './landings.ts';
 import { routedReads } from './routing-reads.ts';
 import { requestsForRules } from './rule-witnesses.ts';
+import { unjudged } from './unjudged.ts';
 
 interface FollowedRule extends Asked {
   readonly cookieChanges: CookieChanges;
@@ -31,8 +32,8 @@ export async function documentRuleFailure(
       (headers) => !headerRulesFor(alone, url, routedReads(url, headers)).conditioned,
     );
   });
-  const { requests, unproved } = requestsForRules(stack, url, asked.headers, rules);
-  if (unproved !== undefined) return unproved;
+  const { requests, unproved = [] } = requestsForRules(stack, url, asked.headers, rules);
+  for (const reason of unproved) unjudged(reason);
   for (const request of requests) {
     const witness = {
       ...asked,

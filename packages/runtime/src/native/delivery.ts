@@ -2,8 +2,8 @@ import {
   bodyHeaders,
   bodyTypeAllowed,
   edgeServableRouteBodies,
+  headerRuleSetOf,
   htmlType,
-  judgedHeaderRulesOf,
   narrowCacheControl,
   noTransform,
   pageDataArtifact,
@@ -22,9 +22,10 @@ import {
 } from '@stayingupwind/core/cache';
 import {
   type ConfiguredHeaders,
+  type HeaderRules,
   headerRulesFor,
   pathIsReserved,
-  type ReservedRoute,
+  type ReservedRules,
   type RouteBodyEntry,
   type StaticPageEntry,
 } from '@stayingupwind/core/manifest';
@@ -125,9 +126,9 @@ interface Admitted {
   readonly pages: ReadonlyMap<string, StaticPageEntry>;
   readonly fallbacks: ReadonlySet<Prerender>;
   readonly bodies: ReadonlyMap<string, Omit<RouteBodyEntry, 'entryId'>>;
-  readonly rules: Parameters<typeof headerRulesFor>[0];
+  readonly rules: HeaderRules;
   /** The routes that take a request elsewhere ahead of the filesystem (`reservedOf`). */
-  readonly reserved: readonly ReservedRoute[];
+  readonly reserved: ReservedRules;
 }
 
 const admissions = new WeakMap<Store['manifest'], Admitted>();
@@ -138,12 +139,12 @@ const admissions = new WeakMap<Store['manifest'], Admitted>();
  * page's own path from (`reservedRoutes`, `serving.ts`), each with its conditions. A rewrite after
  * the filesystem never reaches a page the build wrote; one ahead of it may lead the request through
  * other names before it lands back, and routing lays on the rules of each, judged against names
- * the decision below never sees. Each is tried on the path as it was asked for: no output admitted
- * below is of a build with `i18n` (`reproducesDynamicRouting`), whose router tries them on another.
+ * the decision below never sees. A build with `i18n` admits nothing to be shared (`admittedOf`), so
+ * none is asked here on a path behind a locale.
  */
-function reservedOf(bundle: Store['manifest']): ReservedRoute[] {
+function reservedOf(bundle: Store['manifest']): ReservedRules {
   const { beforeMiddleware, beforeFiles } = bundle.routing;
-  return [...beforeMiddleware, ...beforeFiles]
+  const reservedRoutes = [...beforeMiddleware, ...beforeFiles]
     .filter((route) => route.status !== undefined || route.destination !== undefined)
     .map((route) => {
       return {
@@ -153,6 +154,7 @@ function reservedOf(bundle: Store['manifest']): ReservedRoute[] {
         beforeFiles: true as const,
       };
     });
+  return { reservedRoutes, routesAsWritten: true };
 }
 
 /**
@@ -184,7 +186,7 @@ function admittedOf(store: Store): Admitted {
     pages,
     fallbacks: new Set(ownStaticFallbackPagesOf(bundle)),
     bodies,
-    rules: judgedHeaderRulesOf(bundle),
+    rules: headerRuleSetOf(bundle),
     reserved: reservedOf(bundle),
   };
   admissions.set(bundle, admitted);
@@ -500,7 +502,7 @@ function requestShares(request: Request, body: boolean): boolean {
  */
 function reservedFor(store: Store, request: Request, data: boolean): boolean {
   const { reserved } = admittedOf(store);
-  if (reserved.length === 0) return false;
+  if (reserved.reservedRoutes?.length === 0) return false;
   const url = new URL(request.url);
   if (!data) return pathIsReserved(reserved, url, request.headers, true);
   if (pathIsReserved(reserved, url, dataRequestHeaders(request.headers), true)) return true;

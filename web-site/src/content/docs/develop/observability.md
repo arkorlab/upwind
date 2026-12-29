@@ -44,10 +44,10 @@ Do not change other routes, `next.config.*` or dependencies. Report the final co
 
 On Cloudflare, each Function is a Worker named `<project>-<deployment>-app` (and `-app-2`… in a split build, `-mw` for the middleware). The edge is `<project>-edge`. Their logs are Cloudflare's:
 
-- **Workers Logs** keeps them for search in the Cloudflare dashboard, once you turn it on with `deploy.logs` (below).
+- **Workers Logs** keeps the Functions' logs for search in the Cloudflare dashboard, once you turn it on with `deploy.logs` (below). Upwind does not turn it on for the edge.
 - **Live tail** streams a Worker's logs as they happen, from the dashboard or with Cloudflare's `wrangler tail <worker-name>`. It needs no setting.
 
-What a cron job was answered is in the edge's logs. [Deploy to Cloudflare](/docs/deploy/cloudflare) has the full list of Workers a deploy makes.
+What a cron job was answered is in the edge's logs, so follow it with a live tail: `wrangler tail <project>-edge`. [Deploy to Cloudflare](/docs/deploy/cloudflare) has the full list of Workers a deploy makes.
 
 ### Turn on Workers Logs
 
@@ -59,7 +59,7 @@ What a cron job was answered is in the edge's logs. [Deploy to Cloudflare](/docs
 }
 ```
 
-`deploy.logs` defaults to `false`. With `true`, `upwind deploy` uploads every Function with Workers observability enabled, so Cloudflare keeps their logs and you can query them in the dashboard. Cloudflare's own Workers Logs limits and pricing apply. It takes effect from the next deploy.
+`deploy.logs` defaults to `false`. With `true`, `upwind deploy` uploads every Function with Workers observability enabled, so Cloudflare keeps their logs and you can query them in the dashboard. The edge's logs are not kept. Cloudflare's own Workers Logs limits and pricing apply. It takes effect from the next deploy.
 
 ## What the runtime logs
 

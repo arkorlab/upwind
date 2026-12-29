@@ -311,8 +311,9 @@ function topLevelStatements(written: string): readonly Statement[] {
 
 const DEFINITION = /^(?:async\s+)?(?:def|class)\s+(app|application|handler)(?!\p{XID_Continue})/u;
 const IMPORTED_AS = /\bas\s+(app|application|handler)\s*(?:,|\)|$)/u;
-const FROM_IMPORT = /^from\s+\S+\s+import\s+/u;
-const IMPORT = /^(?:from|import)\s/u;
+/** Python 3.15's imports may be lazy (PEP 810), and bind their names as any other. */
+const FROM_IMPORT = /^(?:lazy\s+)?from\s+\S+\s+import\s+/u;
+const IMPORT = /^(?:lazy\s+)?(?:from|import)\s/u;
 /** The brackets a target list unpacks into: `(app, settings)` and `[app, settings]`. */
 const UNPACKING: ReadonlySet<string> = new Set(['(', '[']);
 /** A starred target's `*` (`settings, *app`). */
@@ -327,7 +328,7 @@ function entryName(name: string): string | undefined {
 function importedEntry(raw: string): string | undefined {
   const aliased = IMPORTED_AS.exec(raw);
   if (aliased !== null) return aliased[1];
-  if (!raw.startsWith('from')) return undefined;
+  if (!FROM_IMPORT.test(raw)) return undefined;
   const names = raw.replace(FROM_IMPORT, '').replaceAll(/[()]/gu, '').split(',');
   return names.map((name) => entryName(name)).find((name) => name !== undefined);
 }

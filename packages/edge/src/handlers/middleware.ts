@@ -8,11 +8,11 @@ import {
   requestHeaderRulesFor,
 } from '@stayingupwind/core/manifest';
 import {
-  matcherLocalesOf,
   mergeMiddlewareResponseHeaders,
   MIDDLEWARE_ONLY_HEADER,
-  middlewareApplies,
+  middlewareRuns,
   type MiddlewareResult,
+  spelledRewrite,
 } from '@stayingupwind/core/paas';
 import {
   dataRequestHeaders,
@@ -117,6 +117,12 @@ export interface MiddlewareContinued extends Extract<
    * rules that run on a match it judges itself, on the request as it is finally matched.
    */
   readonly judgedRules?: ConfiguredHeaders | undefined;
+  /**
+   * That the redirects of `next.config` were asked of the request before the middleware ran, and
+   * none claimed it (`afterRedirects`). Next.js asks none of what the middleware made of it, and a
+   * Function the request is handed on to is told to ask none (`REDIRECTS_JUDGED_HEADER`).
+   */
+  readonly redirectsJudged?: true | undefined;
   /** A deny-only local signal retained before transport filtering removes privacy fields. */
   readonly routeBodyPrivate?: true | undefined;
 }
@@ -283,19 +289,16 @@ export function middlewareMatches(
   if (edge.app?.middlewareScriptName === undefined || manifest.middleware === undefined) {
     return false;
   }
-  const { matchers } = manifest.middleware;
-  const locales = matcherLocalesOf(manifest);
-  if (!rulesReadHeaders(matchers)) {
-    return middlewareApplies(matchers, url, headers, locales);
+  if (!rulesReadHeaders(manifest.middleware.matchers)) {
+    return middlewareRuns(manifest, url, headers);
   }
   const handed = handedHeaders(edge, headers);
-  return middlewareApplies(
-    matchers,
+  return middlewareRuns(
+    manifest,
     url,
     isPagesDataRequestPath(manifest.pagesDataBasePath ?? '', url.pathname)
       ? dataRequestHeaders(handed)
       : handed,
-    locales,
   );
 }
 
@@ -329,18 +332,6 @@ export function judgeHeaderRulesAhead(
   headers: Headers,
 ): RequestHeaderRules {
   return requestHeaderRulesFor(manifest, url, routedHeaders(edge, manifest.headerRules, headers));
-}
-
-/**
- * Whether a redirect of `next.config` answers the request, by the rules judged on it as it came
- * (`judgeHeaderRulesAhead`): the manifest carries one as the rule that sets its `Location`. Next.js
- * answers it before its middleware, which never hears of the request, so nothing of the middleware's
- * — an answer of its own, a cookie, a header — may reach the client with it. A rule of `headers()`
- * that sets a `Location` reads the same, and the Function, handed the request, runs the middleware.
- */
-export function redirectedAhead(rules: RequestHeaderRules): boolean {
-  const { headers } = rules.response.aheadOfMiddleware ?? rules.response;
-  return Object.hasOwn(headers, 'location');
 }
 
 /**
@@ -519,9 +510,10 @@ async function runMiddlewareIn(
   // is the only way every one of them is covered, including the next one somebody adds. A copy,
   // because a `Request`'s own headers are immutable.
   const client = withoutHostCredentials(new Headers(request.headers), edge.host.credentials);
+  const asked = new URL(request.url);
   let result: MiddlewareResult;
   try {
-    result = readMiddlewareAnswer(response, new URL(request.url), client, forwarded.headers);
+    result = readMiddlewareAnswer(response, asked, client, forwarded.headers);
   } catch (error) {
     // An answer that says in the middleware's own headers what no request can be — a rewrite to no
     // URL at all, an override naming no header — is the middleware failing as surely as a throw:
@@ -532,7 +524,9 @@ async function runMiddlewareIn(
   if (result.kind !== 'responded') {
     releaseStream(response.body, 'middleware');
   }
-  return { ...decided(result, response), middlewareMs };
+  const { pageSlash } = edge;
+  const spelled = pageSlash === undefined ? result : spelledRewrite(result, asked, pageSlash);
+  return { ...decided(spelled, response), middlewareMs };
 }
 
 type ExternalRewrite = Extract<MiddlewareResult, { kind: 'external-rewrite' }>;

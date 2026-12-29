@@ -1,6 +1,7 @@
 /* eslint-disable unicorn/no-keyword-prefix -- Native registration metadata uses className. */
 import { describe, expect, it } from 'vitest';
 
+import { FUNCTION_COMPATIBILITY_FLAGS } from '../../adapter/src/function.ts';
 import { runtimeOptions } from '../src/resources/local-runtime-options.ts';
 
 describe('combined local native class capabilities', () => {
@@ -74,5 +75,40 @@ describe('combined local native class capabilities', () => {
     });
 
     expect(workers).toContainEqual(expect.objectContaining({ config: expectedObjectConfig }));
+  });
+
+  it('runs each class under the flags its Function has, but the one about the zone it serves', () => {
+    const { workers } = runtimeOptions('/project', {
+      entries: [],
+      objects: [
+        {
+          declaration: { name: 'OBJECT', module: 'object.ts', className: 'Object' },
+          source: 'export class UpwindDurableObject {}',
+          inputs: [],
+        },
+      ],
+      workflows: [
+        {
+          declaration: { name: 'JOBS', module: 'jobs.ts', className: 'Jobs' },
+          source: 'export class UpwindCloudflareWorkflow {}',
+          inputs: [],
+        },
+      ],
+      ai: {
+        entries: [],
+        dispose: async () => {
+          /* No remote session is allocated. */
+        },
+      },
+    });
+    const flags = FUNCTION_COMPATIBILITY_FLAGS.filter(
+      (flag) => flag !== 'global_fetch_strictly_public',
+    );
+
+    expect(workers).toMatchObject([
+      { config: { name: 'upwind-local' } },
+      { config: { name: 'upwind-workflow-JOBS', compatibilityFlags: flags } },
+      { config: { name: 'upwind-object-OBJECT', compatibilityFlags: flags } },
+    ]);
   });
 });

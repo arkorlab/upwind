@@ -1,10 +1,11 @@
-import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
+import type { PageSlash } from '../paas/middleware.ts';
+import { compiledRules, patternOf, routeFlagsOf } from '../request/compiled-patterns.ts';
 import { testWithin } from '../request/pattern-budget.ts';
-import { asksForName } from './asked-names.ts';
-import { builtNameOf } from './built-names.ts';
+import { builtNameOf, isPagePath } from './built-names.ts';
 import { literalDocumentPath } from './rewrite-path.ts';
 import type { DynamicRoute, ProjectManifest, RouteEntry } from './schema.ts';
 import { spellsPrefixOf } from './spelled-prefix.ts';
+import { namesNoFile, withoutTrailingSlash } from './trailing-slash.ts';
 
 /**
  * What of a manifest tells a page of its own from a member of a dynamic route, and what its router
@@ -12,7 +13,11 @@ import { spellsPrefixOf } from './spelled-prefix.ts';
  */
 export type PagesOfTheirOwn = Pick<
   ProjectManifest,
-  'dynamicRoutes' | 'filesystemPages' | 'spelledPrefix' | 'spelledSegments'
+  | 'dynamicRoutes'
+  | 'filesystemPages'
+  | 'routesAsWritten'
+  | 'spelledPrefix'
+  | 'staticFileTrailingSlash'
 >;
 
 /**
@@ -20,6 +25,23 @@ export type PagesOfTheirOwn = Pick<
  * records of what it built that the edge reads — its routes, the pathnames it resolves exactly,
  * the Functions those are in.
  */
+
+/**
+ * How the deployment's Functions find a page by the slash after its path, for the edge to look for
+ * the one a middleware rewrites to by its name (`spelledRewrite`). `undefined` for a deployment from
+ * before they read a path as Next.js does (`routesAsWritten`), which routes the path as the
+ * middleware wrote it.
+ */
+export function pageSlashOf(
+  manifest: Pick<ProjectManifest, 'routesAsWritten' | 'staticFileTrailingSlash' | 'trailingSlash'>,
+): PageSlash | undefined {
+  return manifest.routesAsWritten === true
+    ? {
+        kept: manifest.trailingSlash === true,
+        either: manifest.staticFileTrailingSlash === true,
+      }
+    : undefined;
+}
 
 /** `pathname` decoded whole, or `undefined` where an escape in it is no escape. */
 function decodedWhole(pathname: string): string | undefined {
@@ -64,34 +86,41 @@ export function isOwnPage(manifest: PagesOfTheirOwn, key: string): boolean {
 
 /**
  * Whether every dynamic route's pattern takes `pathname` where it takes `key`, and none where it does
- * not, as the router matches them, without regard to case: what of the two is written otherwise is a
- * value in each, and the router tries the same routes for both.
+ * not, as the router matches them (`routeFlagsOf`): what of the two is written otherwise is a value
+ * in each, and the router tries the same routes for both.
  */
 export function matchedAlike(
-  dynamicRoutes: readonly DynamicRoute[] | undefined,
+  manifest: Pick<ProjectManifest, 'dynamicRoutes' | 'routesAsWritten'>,
   pathname: string,
   key: string,
 ): boolean {
-  return compiledRules(dynamicRoutes ?? [], 'i').every((compiled) => {
+  return compiledRules(manifest.dynamicRoutes ?? [], routeFlagsOf(manifest)).every((compiled) => {
     const pattern = patternOf(compiled);
     return testWithin(pattern, pathname) === testWithin(pattern, key);
   });
 }
 
 /**
- * The key `record` holds a pathname under, however the path spells it. Where no delimiter is
- * escaped, the path is read as spelled and then decoded, as it always was. Where one is, the
- * readings differ, and the order is that of Next.js's filesystem check, which finds a page of its
- * own (`isOwnPage`) as spelled and then decoded whole, ahead of any dynamic route (`getItem`,
- * `server/lib/router-utils/filesystem.ts`); a dynamic route then finds a member as spelled, or by
- * its built name (`builtNameOf`), reading an escaped slash as part of the value it is in.
+ * The key `record` holds a pathname under, as the deployment's Functions find the page it asks for.
+ *
+ * They find it as Next.js does (`routesAsWritten`): a page as spelled, or at the one path a URL writes
+ * its name as (`isPagePath`); and a member of a dynamic route by its built name (`builtNameOf`) as
+ * well, where the path writes the segments the route itself writes as a URL writes them
+ * (`memberSpelledBy`) — the route's pattern is matched with the path as it came, and only what it
+ * takes for a parameter is decoded. `/%61bout` is no page, whatever `/about` is, and
+ * `/docs/h%65llo` the member `/docs/hello`, unless `/docs/hello` is a page of its own.
+ *
+ * A deployment an earlier adapter built is read as the Functions of 0.9.0 read a path, which find a
+ * page wherever those of 0.10.0 and 0.11.0 do. Where no delimiter is escaped, the path is read as
+ * spelled and then decoded. Where one is, the readings differ, and the order is Next.js's: its
+ * filesystem check finds a page of its own (`isOwnPage`) as spelled and then decoded whole, ahead of
+ * any dynamic route (`getItem`, `server/lib/router-utils/filesystem.ts`); a dynamic route then finds
+ * a member as spelled, or by its built name (`builtNameOf`), reading an escaped slash as part of the
+ * value it is in.
  * `/docs/a%2fb` is the member `/docs/a%2Fb` (the value `a/b`), `/docs/c%2Fd` no member of a route
  * at `/docs/c/d`, and `/docs/a%2Fb` the page `/docs/a/b` where that is a page of its own. Decoded
  * whole for a member, an escaped slash was a separator, and the request was answered as another
  * page. Only a pathname with an escaped delimiter asks the dynamic routes' patterns anything.
- *
- * What the check finds decoded, Next.js's server renders by the path as it is written alone: which
- * page a path asks for is `servedPageKey`'s to say.
  *
  * A manifest from before the pages of their own were listed is read as it was then, as spelled and
  * then decoded whole: it is a build whose Functions find a page so.
@@ -106,15 +135,108 @@ export function pageKeyOf(
   pathname: string,
   manifest: PagesOfTheirOwn,
 ): string | undefined {
+  return spelledKeyOf(record, pathname, manifest) ?? slashedKeyOf(record, pathname, manifest);
+}
+
+/**
+ * The key of a page whose name reads as a file's, by that name with a slash after it: `/notes/v1.2/`
+ * for `/notes/v1.2`, in an application that keeps its pages behind a slash, or has no redirect take
+ * one off (`staticFileTrailingSlash`). Next.js takes one slash off whatever it looks for (`getItem`),
+ * and a record lists the spelling with one of the other names alone (`routerSpellings`). Not of a
+ * deployment from before its Functions read a path as Next.js does (`routesAsWritten`), which find
+ * none so. A redirect that takes the slash off claims a visitor's own path before any page is looked
+ * for.
+ */
+function slashedKeyOf(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
+  if (manifest.routesAsWritten !== true || manifest.staticFileTrailingSlash !== true) {
+    return undefined;
+  }
+  const bare = withoutTrailingSlash(pathname);
+  const key = bare === pathname ? undefined : spelledKeyOf(record, bare, manifest);
+  return key === undefined || namesNoFile(key) || key.endsWith('/') ? undefined : key;
+}
+
+/** The key `pageKeyOf` finds a pathname under as it stands, its slash with it. */
+function spelledKeyOf(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
   if (!pathname.includes('%')) {
     return Object.hasOwn(record, pathname) ? pathname : undefined;
   }
-  const key = decodedPageKey(record, pathname, manifest);
+  const key =
+    manifest.routesAsWritten === true
+      ? writtenPageKey(record, pathname, manifest)
+      : decodedPageKey(record, pathname, manifest);
   return key === undefined ||
     key === pathname ||
     spellsPrefixOf(manifest.spelledPrefix, pathname, key)
     ? key
     : undefined;
+}
+
+/** The same, of a deployment whose Functions read a path as it is written (`routesAsWritten`). */
+function writtenPageKey(
+  record: Readonly<Record<string, unknown>>,
+  pathname: string,
+  manifest: PagesOfTheirOwn,
+): string | undefined {
+  if (Object.hasOwn(record, pathname)) {
+    return pathname;
+  }
+  const decoded = decodedWhole(pathname);
+  if (decoded !== undefined && Object.hasOwn(record, decoded) && isPagePath(pathname, decoded)) {
+    return decoded;
+  }
+  const built = builtNameOf(pathname);
+  return built !== undefined &&
+    Object.hasOwn(record, built) &&
+    memberSpelledBy(manifest, pathname, built)
+    ? built
+    : undefined;
+}
+
+/** The first of the dynamic routes whose pattern matches a path, whatever its conditions. */
+function firstMatching(
+  dynamicRoutes: readonly DynamicRoute[],
+  pathname: string,
+): DynamicRoute | undefined {
+  return compiledRules(dynamicRoutes).find((compiled) => testWithin(patternOf(compiled), pathname))
+    ?.rule;
+}
+
+/**
+ * Whether a path asks for `name`, which its segments decode to, as a member of a dynamic route: the
+ * route that name is a member of is the one the path itself is matched by. A segment the path writes
+ * as a URL writes it is read as the name's, since a pattern is of the route's own text
+ * (`/%E6%97%A5%E6%9C%AC/…` for a route at `/日本/[slug]`). Not a page of its own, nor a path no pattern
+ * can be asked of here, which is the Function's to route; a pattern that would cost more than a
+ * request is allowed is refused, as the class of the path is then too.
+ */
+function memberSpelledBy(manifest: PagesOfTheirOwn, pathname: string, name: string): boolean {
+  const { dynamicRoutes, filesystemPages } = manifest;
+  if (
+    dynamicRoutes === undefined ||
+    filesystemPages === undefined ||
+    Object.hasOwn(filesystemPages, name)
+  ) {
+    return false;
+  }
+  const named = name.split('/');
+  const asked = pathname
+    .split('/')
+    .map((segment, at) => {
+      const own = named[at] ?? '';
+      return own !== '' && isPagePath(`/${segment}`, `/${own}`) ? own : segment;
+    })
+    .join('/');
+  const route = firstMatching(dynamicRoutes, asked);
+  return route !== undefined && route === firstMatching(dynamicRoutes, name);
 }
 
 /** The key `pageKeyOf` finds a pathname with an escape in it under, before the prefix is asked. */
@@ -152,14 +274,12 @@ function memberKey(
 }
 
 /**
- * The key `record` holds the page a pathname asks for under: the one `pageKeyOf` finds, where the
- * path is a spelling the router finds that page by (`asksForName`). What the edge answers a request
- * with itself is found so, and a page found by any other spelling is left to the deployment's
- * Function, which knows its routes, to answer or to refuse.
- *
- * What tells which Function a request goes to reads a path by `pageKeyOf` alone, and which gate it
- * is asked of by every reading there is (`gateFor`): a Function built before its own reading told the
- * spellings apart answers each of them.
+ * The key `record` holds the page under that the edge answers a path with itself: the one
+ * `pageKeyOf` finds, where the path writes it as Next.js finds a page. The Functions of the earlier
+ * adapters do not agree on any other spelling: those of 0.9.0 answer `/%61bout` with `/about`,
+ * those of 0.10.0 and 0.11.0 answer it 404, and no manifest says which it has. So the page is left
+ * to them there. Which Function is asked, and which gate ahead of it, goes by `pageKeyOf`, which
+ * finds a page for every spelling one of them does.
  */
 export function servedPageKey(
   record: Readonly<Record<string, unknown>>,
@@ -169,20 +289,20 @@ export function servedPageKey(
   const key = pageKeyOf(record, pathname, manifest);
   return key === undefined ||
     key === pathname ||
-    manifest.spelledSegments === undefined ||
-    asksForName(pathname, key, manifest.spelledSegments)
+    manifest.routesAsWritten === true ||
+    writtenPageKey(record, pathname, manifest) === key
     ? key
     : undefined;
 }
 
-/** The names of the pages a manifest finds before it matches a dynamic route. */
+/** The names of the pages a manifest finds ahead of any dynamic route. */
 function namedPages(manifest: ProjectManifest): Readonly<Record<string, unknown>> | undefined {
   return manifest.routeBodies === undefined && manifest.staticPages === undefined
     ? manifest.routes
     : manifest.exactPathnames;
 }
 
-/** The exact page key the router would select before dynamic route matching, by any spelling. */
+/** The exact page key the router would select before dynamic route matching. */
 export function exactRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
   const named = namedPages(manifest);
   return named === undefined ? undefined : pageKeyOf(named, pathname, manifest);
@@ -192,27 +312,6 @@ export function exactRouteKey(manifest: ProjectManifest, pathname: string): stri
 function servedRouteKey(manifest: ProjectManifest, pathname: string): string | undefined {
   const named = namedPages(manifest);
   return named === undefined ? undefined : servedPageKey(named, pathname, manifest);
-}
-
-/**
- * Whether a pathname Next.js resolves exactly, with no shell, is what was asked for, found as a
- * route is (`pageKeyOf`). Read as spelled alone, an escaped request for such a page passed this
- * guard to a dynamic class that matched the escapes, and the class's shell was served where
- * Next.js serves the page.
- *
- * So is a page with a shell of its own, where a path reads as it by a spelling the edge answers
- * nothing by (`servedPageKey`): which of the two a path like that asks for, the page or a member of
- * the class, is the Function's to say, and it resumes the member `/blog/%6Fne` from the page `one`
- * the build made.
- */
-export function isExactPathname(manifest: ProjectManifest, pathname: string): boolean {
-  const { exactPathnames, routes, spelledSegments } = manifest;
-  return (
-    (exactPathnames !== undefined && pageKeyOf(exactPathnames, pathname, manifest) !== undefined) ||
-    (spelledSegments !== undefined &&
-      pathname.includes('%') &&
-      pageKeyOf(routes, pathname, manifest) !== undefined)
-  );
 }
 
 /**

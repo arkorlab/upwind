@@ -822,24 +822,50 @@ function behindRedirect(value: string): typeof GATED {
  * value of any length.
  */
 describe('a gated route behind a redirect the request does not meet', () => {
-  /**
-   * Whether the Function takes the pattern's own text for a match of it, and serves the page, is for
-   * the version it was built with to say.
-   */
-  it('is answered by nothing of the application’s where the redirect is the Function’s to judge', async () => {
+  /** One built since its rules read as Next.js's do takes no pattern's own text for a match of it. */
+  it('is not what the request is for where the build reads the rule as Next.js does', async () => {
     const { gates, asked } = gatesAnswering(() => passing());
 
-    const { response, functionAsked } = await routed(
+    const { functionAsked } = await routed(
       navigation('/posts/abc', { headers: { 'x-plan': '^pro$' } }),
-      behindRedirect('^pro$'),
+      { ...behindRedirect('^pro$'), routesAsWritten: true },
       hostWith(gates),
     );
 
-    expect(response.status).toBe(503);
-    expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe('error;reason=gate-pattern-budget');
     expect(asked).toStrictEqual([]);
-    expect(functionAsked).toStrictEqual([]);
+    expect(functionAsked).toStrictEqual(['/posts/abc']);
   });
+
+  /**
+   * One an earlier adapter built takes the pattern's own text for a match, up to 0.9.0, or a cookie as
+   * it was sent, up to 0.10.0, and serves the page. Which release that was its manifest does not say,
+   * and the page of the one that does goes out with no gate asked where the edge takes it for the other.
+   */
+  it.each([
+    ['a header that is the pattern’s own text', 'header', { 'x-plan': '^pro$' }],
+    ['a cookie that is the pattern’s value once decoded', 'cookie', { cookie: 'x-plan=p%72o' }],
+  ] as const)(
+    'is answered by nothing of the application’s where the release it was built with decides: %s',
+    async (_, type, headers) => {
+      const { gates, asked } = gatesAnswering(() => passing());
+      const plan = { type, key: 'x-plan', value: '^pro$' };
+      const site = {
+        ...GATED,
+        reservedRoutes: [{ sourceRegex: POST_PATTERN, has: [plan], beforeFiles: true as const }],
+      };
+
+      const { response, functionAsked } = await routed(
+        navigation('/posts/abc', { headers }),
+        site,
+        hostWith(gates),
+      );
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe('error;reason=gate-pattern-budget');
+      expect(asked).toStrictEqual([]);
+      expect(functionAsked).toStrictEqual([]);
+    },
+  );
 
   it.each([
     { value: 'pro', plan: 'pro' },

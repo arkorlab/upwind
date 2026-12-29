@@ -76,10 +76,32 @@ export function withQueryPassed(location: string, search: string): string {
 }
 
 /**
+ * The query `asked` with what the query `own` sets, each in the place `asked` gives its key and
+ * otherwise after it: as Next.js's router lays one query over another
+ * (`{ ...args.query, ...parsedDestination.query }`), each pair spelled as it came.
+ */
+function laidOver(own: string, asked: string): string {
+  const pairs = asked.split('&').filter((pair) => pair !== '');
+  let left = own.split('&').filter((pair) => pair !== '');
+  const set = new Set(left.map((pair) => keyOf(pair)));
+  const merged = pairs.flatMap((pair) => {
+    const key = keyOf(pair);
+    if (!set.has(key)) {
+      return [pair];
+    }
+    // All of its values where the key stands first, and none where the request repeats it.
+    const placed = left.filter((each) => keyOf(each) === key);
+    left = left.filter((each) => keyOf(each) !== key);
+    return placed;
+  });
+  return [...merged, ...left].join('&');
+}
+
+/**
  * What routing came to for a request routed at `url`, with the query the request had by then
- * (`queryRoutedTo`) sent on to another origin a rule of `next.config` sends it to: what the
- * destination does not set itself, ahead of what it does, as Next.js orders them. Not where the
- * middleware sent it there (`middlewareRewrite`), which names the whole URL.
+ * (`queryRoutedTo`) sent on to another origin a rule of `next.config` sends it to, under what the
+ * destination sets itself (`laidOver`). Not where the middleware sent it there
+ * (`middlewareRewrite`), which names the whole URL.
  */
 export function withRequestQuerySent(
   routed: ResolveRoutesResult,
@@ -94,13 +116,12 @@ export function withRequestQuerySent(
   ) {
     return routed;
   }
-  const own = externalRewrite.search.slice(1);
-  const added = notSetBy(own, queryRoutedTo(resolvedHeaders, url, middlewareRewrite).slice(1));
-  if (added.length === 0) {
+  const asked = queryRoutedTo(resolvedHeaders, url, middlewareRewrite).slice(1);
+  if (asked === '') {
     return routed;
   }
   const sent = new URL(externalRewrite);
-  sent.search = `?${[...added, ...(own === '' ? [] : [own])].join('&')}`;
+  sent.search = laidOver(externalRewrite.search.slice(1), asked);
   return { ...routed, externalRewrite: sent };
 }
 

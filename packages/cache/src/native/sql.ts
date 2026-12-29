@@ -45,7 +45,9 @@ export function transaction<T>(database: DatabaseSync, body: () => T): T {
     database.exec('COMMIT');
     return value;
   } catch (error) {
-    database.exec('ROLLBACK');
+    // SQLite rolls back itself where it cannot go on, as on a full disk, and refuses to do so once
+    // more: that error took the place of the one that says why.
+    if (database.isTransaction) database.exec('ROLLBACK');
     throw error;
   }
 }

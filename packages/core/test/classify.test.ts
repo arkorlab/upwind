@@ -1519,7 +1519,7 @@ describe('a path that escapes what the application named itself', () => {
   const PAGES = ['/dashboard', '/blog/a@b', '/blog/one', '/@team', '/café'];
 
   /** An application of `PAGES`, two of them members of `/blog/[slug]`, and two files. */
-  function named(spelledSegments: readonly string[] | undefined): ProjectManifest {
+  function named(routesAsWritten: ProjectManifest['routesAsWritten']): ProjectManifest {
     const file: StaticFileEntry = {
       sha256: 'b'.repeat(64),
       byteLength: 1,
@@ -1538,7 +1538,7 @@ describe('a path that escapes what the application named itself', () => {
       app: { deploymentId: 'dpl_active', scriptName: 'app-1' },
       dynamicRoutes: [{ sourceRegex: '^/blog/([^/]+?)(?:/)?$' }],
       filesystemPages: [],
-      ...(spelledSegments !== undefined && { spelledSegments }),
+      routesAsWritten,
     });
   }
 
@@ -1547,33 +1547,36 @@ describe('a path that escapes what the application named itself', () => {
     ['/caf%C3%A9', 'document /café'],
     ['/@team', 'document /@team'],
     ['/blog/a@b', 'document /blog/a@b'],
-    // As an encoder of values writes the member's.
+    // As an encoder of values writes the member's, and as none does.
     ['/blog/a%40b', 'document /blog/a@b'],
+    ['/blog/%6Fne', 'document /blog/one'],
     // A file is found by its path decoded whole, as Next.js's filesystem check finds it.
     ['/robots%2Etxt', 'static-file'],
     ['/about', 'static-file'],
   ])('serves %s', (path, answer) => {
-    expect(served(named(['@team']), path)).toBe(answer);
+    expect(served(named(true), path)).toBe(answer);
   });
 
-  it.each([
-    '/%64ashboard',
-    '/dashboard%2F',
-    '/%40team',
-    '/%62log/one',
-    // The member's value, spelled as no encoder writes it: the Function tells it by the route.
-    '/blog/%6Fne',
-    '/%61bout',
-  ])('leaves %s to the Function', (path) => {
-    expect(served(named(['@team']), path)).toBe('route-not-proved');
-  });
+  it.each(['/%64ashboard', '/dashboard%2F', '/%40team', '/%62log/one', '/%61bout'])(
+    'leaves %s to the Function',
+    (path) => {
+      expect(served(named(true), path)).toBe('route-not-proved');
+    },
+  );
 
-  it('reads a manifest from before the segments were listed as it was', () => {
+  /**
+   * The Functions of 0.9.0 answer `/%64ashboard` with the page, and those of 0.10.0 and 0.11.0 answer
+   * it 404, which nothing in a manifest of theirs says. A page written as a file is found by all of
+   * them, as one of a static export is, which has no Function to ask.
+   */
+  it('leaves what earlier adapters read each their own way to their Functions', () => {
     const before = named(undefined);
 
-    expect(served(before, '/%64ashboard')).toBe('document /dashboard');
-    expect(served(before, '/%40team')).toBe('document /@team');
+    expect(served(before, '/%64ashboard')).toBe('route-not-proved');
+    expect(served(before, '/%40team')).toBe('route-not-proved');
+    expect(served(before, '/%62log/one')).toBe('route-not-proved');
     expect(served(before, '/blog/%6Fne')).toBe('document /blog/one');
+    expect(served(before, '/caf%C3%A9')).toBe('document /café');
     expect(served(before, '/%61bout')).toBe('static-file');
   });
 });

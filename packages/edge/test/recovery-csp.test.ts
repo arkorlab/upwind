@@ -17,8 +17,12 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import { documentHeaders, foldedAsSet, foldedHeadersOf } from '../src/handlers/document-headers.ts';
-import { replayedDocumentHeaders } from '../src/handlers/document-replay.ts';
+import {
+  documentHeaders,
+  foldedAsSet,
+  foldedHeadersOf,
+  replayedDocumentHeaders,
+} from '../src/handlers/document-headers.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { serveFromPointer } from '../src/route.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -27,6 +31,11 @@ import { navigation, pprDocument, seedSite } from './helpers/site.ts';
 
 const PATHNAME = '/docs/content-security-policy';
 const URL_TEXT = `https://site.example${PATHNAME}`;
+const FORWARDING = {
+  previewDomain: 'example',
+  previewHost: 'site.example',
+  clientIp: undefined,
+};
 const CSP = 'content-security-policy';
 const REPORT_ONLY = 'content-security-policy-report-only';
 const OLD_POLICY = `script-src 'self' ${LEGACY_RECOVERY_SCRIPT_CSP_SOURCE}`;
@@ -76,15 +85,11 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
   const original = JSON.stringify(manifest);
   const folded = foldedHeadersOf(complete ? foldedAsSet(manifest) : manifest, PATHNAME);
   const judged = requestHeaderRulesFor(manifest, new URL(URL_TEXT), new Headers());
-  const forwarding = {
-    previewDomain: 'example',
-    previewHost: 'site.example',
-    clientIp: undefined,
-  };
   const prepared = replayedDocumentHeaders(
     { ...entry.headers, ...folded },
     complete ? judged.response : judged.document,
-    forwarding,
+    FORWARDING,
+    'over',
   );
   const before = prepared.get(CSP);
   const edge: EdgeContext = {
@@ -92,7 +97,7 @@ function composed(example: Example, complete = false, middlewareHeaders?: Header
     ctx: createExecutionContext(),
     runtime: standaloneRuntime(env, { memory: createEdgeMemory(() => 0) }),
     host: standaloneHost(env),
-    forwarding,
+    forwarding: FORWARDING,
     app: manifest.app,
     originalUrl: undefined,
     policy: DEFAULT_DELIVERY_POLICY,

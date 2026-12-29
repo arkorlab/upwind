@@ -30,10 +30,7 @@ const HTTP_OK = 200;
 
 /**
  * Whether a host answers the router's requests for a document's parts and its payload beside the
- * document: one it serves itself. A rule only the client's router meets — Next.js sets its
- * deployment id on every RSC response by one — never applies to the document (`mayHoldForDocument`)
- * and does to each of those requests, where the host judges it as it judges every rule, on the
- * request (`headerRulesOf`, `dynamicRouting`).
+ * document: one it serves itself.
  */
 function partsServed(
   bundle: DeploymentBundle,
@@ -61,11 +58,11 @@ export interface PrefetchSegment {
  * under.
  *
  * Only the segments of a document the host itself serves. A page left to the Function — its path
- * claimed by a rule of `next.config`, a template the edge cannot resolve, a locale only the request
- * decides — must have its prefetches left there as well: answering the parts from one place and the
- * whole from another lets the two disagree about the page, and a navigation then lands on something
- * the document it started from did not describe. `options` is passed through so the caller asks the
- * one question here that it asked of its documents, rather than a second question of its own.
+ * claimed by a rule of `next.config`, a template the edge cannot resolve — must have its prefetches
+ * left there as well: answering the parts from one place and the whole from another lets the two
+ * disagree about the page, and a navigation then lands on something the document it started from did
+ * not describe. `options` is passed through so the caller asks the one question here that it asked
+ * of its documents, rather than a second question of its own.
  *
  * A bundle from before a segment's path was recorded yields none, which is the right answer for a
  * host that cannot tell which output is which: its Function answers every prefetch, as it did.
@@ -164,13 +161,12 @@ export interface RoutePagesData {
  * whose props `getServerSideProps` makes has no such output, and stays with the Function.
  *
  * And only in a build whose routing the host reproduces (`reproducesDynamicRouting`) and that leaves
- * a data URL as it is. Such a request is asked at a URL of its own, which none of the page's own
- * headers were judged against: the host judges every rule of the build against that URL instead, as
- * Next.js's routing does in a build with no middleware. A build with one matches its rules against
- * the page a data URL names, and runs its middleware for it (`shouldNormalizeNextData`); its props
- * stay with the Function. So do the props of a build whose base path or build id no request spells
- * as written (`namesPagesDataPrefix`), which no request asks for under the names the build gave
- * them.
+ * a data URL as it is. Such a request is asked at a URL of its own: the host judges every rule of
+ * the build against that URL, as Next.js's routing does in a build with no middleware. A build with
+ * one matches its rules against the page a data URL names, and runs its middleware for it
+ * (`shouldNormalizeNextData`); its props stay with the Function. So do the props of a build whose
+ * base path or build id no request spells as written (`namesPagesDataPrefix`), which no request asks
+ * for under the names the build gave them.
  */
 export function routePagesData(
   bundle: DeploymentBundle,

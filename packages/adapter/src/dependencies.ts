@@ -5,6 +5,7 @@ import type { FunctionModule } from '@stayingupwind/core/bundle';
 
 import { isBlobModule } from './blobs.ts';
 import type { DynamicLoad } from './dynamic-loads.ts';
+import type { HoldersOf } from './external-importers.ts';
 import {
   type AuditMode,
   findingsIn,
@@ -13,6 +14,7 @@ import {
   mergedWarnings,
   MISSING_BUILTINS,
   NAMED_OUTPUT,
+  refusalOf,
   warningsOf,
 } from './function-findings.ts';
 import { lineInFile } from './load-visits.ts';
@@ -470,7 +472,7 @@ export function bundleDependencies(
 }
 
 /** A load as the record names it: the file that makes it, the line, and the call. */
-function describeLoad(projectDir: string, load: DynamicLoad): string {
+export function describeLoad(projectDir: string, load: DynamicLoad): string {
   return `${displayPath(projectDir, load.file)}:${lineInFile(load)}: ${load.text}`;
 }
 
@@ -585,6 +587,8 @@ export interface FunctionSources {
   readonly app: string | undefined;
   readonly edge?: string | undefined;
   readonly linked?: string | undefined;
+  /** Says whose code asks for a module, where it is a chunk's (`external-importers.ts`). */
+  readonly holdersOf?: HoldersOf | undefined;
 }
 
 /**
@@ -627,6 +631,7 @@ function auditTarget(
   target: { output: string; mode: AuditMode },
 ): DependencyWarning[] {
   const { output, mode } = target;
+  const { holdersOf } = sources;
   const bundles = [
     { source: () => sources.app, bundle: dependencies, linked: false },
     { source: () => sources.edge, bundle: dependencies.edge, linked: false },
@@ -636,12 +641,16 @@ function auditTarget(
       ? []
       : [{ bundle, findings: findingsIn(source, bundle, { ...target, linked }) }];
   });
-  const problems = bundles.flatMap(({ findings }) =>
-    findings.filter((finding) => isRefused(finding, mode, output)),
-  );
+  const problems = bundles.flatMap(({ findings, bundle }) => {
+    return findings
+      .filter((finding) => isRefused(finding, mode, output))
+      .map((finding) => refusalOf(finding, bundle, holdersOf));
+  });
   if (problems.length > 0) {
-    const list = problems.map(({ problem }) => `  - ${problem}`).join('\n');
+    const list = problems.map((problem) => `  - ${problem}`).join('\n');
     throw new AuditError(`@stayingupwind/adapter: the ${kind} Function would not run:\n${list}`);
   }
-  return mergedWarnings(bundles.flatMap(({ findings, bundle }) => warningsOf(findings, bundle)));
+  return mergedWarnings(
+    bundles.flatMap(({ findings, bundle }) => warningsOf(findings, bundle, holdersOf)),
+  );
 }

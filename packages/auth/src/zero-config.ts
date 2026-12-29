@@ -1,6 +1,5 @@
-import type { BetterAuthOptions } from 'better-auth';
-
 import { envValue, isLocalDevelopment } from './environment.ts';
+import type { AuthOptions, Credential } from './options.ts';
 import { hasConfiguredSecret } from './secret.ts';
 
 /**
@@ -24,15 +23,27 @@ import { hasConfiguredSecret } from './secret.ts';
  * nothing yet, which is the only case where there is nothing to override.
  */
 
+/** What each credential is called, by convention, at the end of a variable that begins with a provider. */
+const VARIABLES: Readonly<Record<Credential, string>> = {
+  clientId: 'CLIENT_ID',
+  clientKey: 'CLIENT_KEY',
+  clientSecret: 'CLIENT_SECRET',
+};
+
 /**
- * What a credential is called, by convention, in an environment.
+ * The credentials the environment has for the provider with this id: `GITHUB_CLIENT_ID` is the
+ * `clientId` of `github`.
  *
- * Better Auth does not read these itself — a provider's `clientId` comes from the config and from
- * nowhere else — so this is not about finding credentials to use. It is about not standing in for a
- * provider in a project that plainly has real credentials to hand and has merely not wired them up
- * yet, which is a state every project passes through on its way to being configured.
+ * Better Auth does not read these itself. They are what a provider declared without credentials is
+ * given (`index.ts`), and a sign that a project is configured whatever its declaration says: one that
+ * has real credentials to hand, and has merely not wired them up yet, is not one to stand in for.
  */
-const CREDENTIAL_SUFFIXES: readonly string[] = ['CLIENT_ID', 'CLIENT_SECRET', 'CLIENT_KEY'];
+export function environmentCredentials(id: string): Readonly<Partial<Record<Credential, string>>> {
+  const found = Object.entries(VARIABLES).map(
+    ([option, suffix]) => [option, envValue(`${id.toUpperCase()}_${suffix}`)] as const,
+  );
+  return Object.fromEntries(found.filter(([, value]) => value !== undefined));
+}
 
 /**
  * Are there credentials in the environment for a provider this project declared?
@@ -47,12 +58,10 @@ const CREDENTIAL_SUFFIXES: readonly string[] = ['CLIENT_ID', 'CLIENT_SECRET', 'C
  * *for those providers*. Credentials for one the project has not declared say nothing about them:
  * there is no provider of that name to stand in for either way.
  */
-function credentialsInEnvironment(options: BetterAuthOptions): boolean {
-  const declared: Record<string, unknown> = options.socialProviders ?? {};
-  return Object.keys(declared).some((id) => {
-    const prefix = id.toUpperCase();
-    return CREDENTIAL_SUFFIXES.some((suffix) => envValue(`${prefix}_${suffix}`) !== undefined);
-  });
+function credentialsInEnvironment(options: AuthOptions): boolean {
+  return Object.keys(options.socialProviders ?? {}).some(
+    (id) => Object.keys(environmentCredentials(id)).length > 0,
+  );
 }
 
 /** One provider's declaration, as much of it as this needs to look at. */
@@ -80,6 +89,11 @@ export function hasCredential(value: unknown): boolean {
   return typeof value === 'string' && value !== '';
 }
 
+/** Does this declaration say anything about its provider's credentials, be it an empty string? */
+export function namesCredentials(declaration: Readonly<Record<string, unknown>>): boolean {
+  return Object.keys(VARIABLES).some((option) => declaration[option] !== undefined);
+}
+
 /**
  * Did the project's own config name a credential?
  *
@@ -88,7 +102,7 @@ export function hasCredential(value: unknown): boolean {
  * async. It is also a fair reading of the intent: nobody writes a function returning a config
  * without having something for it to return.
  */
-function credentialsInOptions(options: BetterAuthOptions): boolean {
+function credentialsInOptions(options: AuthOptions): boolean {
   const declared: Record<string, unknown> = options.socialProviders ?? {};
   return Object.values(declared).some((provider) => {
     if (typeof provider === 'function') {
@@ -109,7 +123,7 @@ function credentialsInOptions(options: BetterAuthOptions): boolean {
  * deployment that is broken, and the thing to do about it is to say so (`missingProductionSecret`)
  * rather than to make it appear to work.
  */
-export function isZeroConfig(options: BetterAuthOptions): boolean {
+export function isZeroConfig(options: AuthOptions): boolean {
   if (!isLocalDevelopment() || hasConfiguredSecret(options)) {
     return false;
   }

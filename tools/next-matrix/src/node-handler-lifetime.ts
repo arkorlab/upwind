@@ -11,10 +11,10 @@ const CLEANUP_MS = 5000;
 const HTTP_OK = 200;
 const OBSERVER_BINDING = 'OBSERVER';
 const ROOT = path.resolve(import.meta.dirname, '../../..');
-const HOLD = '  retainHandler(dispatch.input, res, handled);';
+const HOLD = '  retainHandler(dispatch.input, res, dispatch.handled);';
 const GUARDED_HOLD = [
   '  if (changesSomething(dispatch.input.request.method)) {',
-  '    dispatch.input.waitUntil(handled);',
+  '    dispatch.input.waitUntil(dispatch.handled);',
   '  }',
 ].join('\n');
 const WORKER = `
@@ -119,6 +119,7 @@ async function responseOutcome(
 const BRIDGE_MODULES = {
   'tasks.mjs': 'packages/runtime/src/tasks.ts',
   'invocation.ts': 'packages/runtime/src/invocation.ts',
+  'loopback-framing.ts': 'packages/runtime/src/loopback-framing.ts',
   'reframe.ts': 'packages/runtime/src/reframe.ts',
   'paced-response.ts': 'packages/runtime/src/paced-response.ts',
   'held-end.ts': 'packages/runtime/src/held-end.ts',
@@ -161,7 +162,12 @@ async function exercise(
       ].map((module) => moduleOf(module)),
       // The Function pins these in packages/adapter/src/function.ts.
       compatibilityDate: '2026-09-15',
-      compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+      compatibilityFlags: [
+        'nodejs_compat',
+        'global_fetch_strictly_public',
+        'fetch_redirect_error',
+        'enable_request_signal',
+      ],
       cf: false,
       telemetry: { enabled: false },
       log: new Log(LogLevel.NONE),

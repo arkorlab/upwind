@@ -31,12 +31,15 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 | 互換日付                       | `2026-09-15` | Cloudflare が既定値を変えてもデプロイの挙動が変わらないよう固定                                                                                                                                                                               |
 | `nodejs_compat`                | 有効         | Node.js 組み込みモジュール（`node:buffer`、`node:crypto`、`node:stream`、`node:async_hooks` など）と `process` を提供                                                                                                                         |
 | `global_fetch_strictly_public` | 有効         | 自分のホスト名への `fetch()` が `next start` と同様にフロントドアを経由してアプリに届く。無効だと Next.js 自身へのリクエスト（ページに転送する Server Action、リダイレクト後の RSC ペイロード）がゾーンのオリジンに届き、`522` で失敗するため |
+| `fetch_redirect_error`         | 有効         | :badge[次のリリース]{tone="next"} `fetch(url, { redirect: 'error' })` が Node.js と同じく、サーバーがリダイレクトを返したときに失敗する。無効だと、この `fetch()` は何も送らずに必ず例外を投げるため                                          |
+| `enable_request_signal`        | 有効         | :badge[次のリリース]{tone="next"} 応答の前にクライアントが離れると、`next start` と同様に `request.signal` が中止される。0.11.0 以前では [Go](/docs/develop/go) を使う場合だけ有効                                                            |
 
-このフラグはゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)にも適用されます。[Go ルートまたは Go プロキシー](/docs/develop/go)を提供する Function では `enable_request_signal` も、Go プロキシーではさらに `request_signal_passthrough` も有効になります。
+`global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)にも適用されます。[Go プロキシー](/docs/develop/go-proxy)があるビルドの Function では `request_signal_passthrough` も有効になります。
 
 ### ランタイムが提供するもの
 
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
+- **Node.js と同じフォームの読み取り**。:badge[次のリリース]{tone="next"} 空のままのファイル入力は、`formData()` で空の `File` になります。0.11.0 以前では空文字列です。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時に動作確認済みの一覧と照合します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **ほかのサーバーへのリクエスト**。`fetch` のほか、多くのパッケージが使う `node:http` と `node:https` でも送れます。リダイレクト、タイムアウト、アップロード、圧縮されたレスポンス、Cookie の扱いは Node.js と同じです。Stripe、OpenAI、Google、AWS のクライアントや、`axios`、`node-fetch`、`undici`、`got`（14 以降）は、そのまま動きます。`ws` で、ほかのサーバーの WebSocket に接続することもできます。
 - **TCP 接続**。`node:net` と `node:tls` で開けます。[PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
@@ -52,6 +55,22 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。[WebAssembly を内蔵するパッケージ](#packages-with-their-own-webassembly)がそのまま動きます。
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/external-databases)はリクエストごとに用意されるため、そのまま動きます。[MySQL、MongoDB、Redis のクライアント](/docs/storage/external-databases#what-works)も同じです。
 - **待ち受けソケット。** Function 内で `listen()` を呼び出してもエラーにはなりませんが、サーバーに接続は届きません。
+
+### 時間の制限とリージョン
+
+Next.js は、ルートセグメント設定の `maxDuration` と `preferredRegion` の扱いをプラットフォームに任せています。Upwind は、Cloudflare でも Node.js でもどちらも適用しません。
+
+- **リクエストの長さに制限はありません。** クライアントが接続している間は続けられます。Cloudflare が制限するのは CPU 時間です。データベース、モデル、他のサーバーの応答を待つ時間は含まれません。1 リクエストあたり Workers Paid では 30 秒、Workers Free では 10 ミリ秒です。これは [Cloudflare の既定値](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)で、`upwind deploy` が独自の制限を設定することはありません。
+- **レスポンス後の処理は 30 秒までです。** レスポンスを送り終えるかクライアントが切断した後、`after()` と `waitUntil` の処理を Cloudflare が続けさせるのはこの時間までです。
+- **Function は特定のリージョンではなく、各訪問者の近くで動きます。** Cloudflare は Worker 全体を特定のリージョンの近くに配置できますが、ルートごとには配置できません。`upwind deploy` は配置を指定しません。
+
+[Node.js ターゲット](/docs/deploy/node)では `next start` と同じく、リクエストは処理が終わるまで続き、サーバーは起動した場所で動きます。どちらのターゲットでも、遅い処理を打ち切るには `fetch(url, { signal: AbortSignal.timeout(5000) })` のようにルート自身で制限してください。
+
+:badge[次のリリース]{tone="next"} ビルドは、どちらかを設定しているルートを表示します。
+
+```text nocopy
+@stayingupwind/adapter: `maxDuration` is not applied: on Cloudflare a request may last as long as its client waits, and its CPU time is what is limited. Set for /api/chat, /reports/[id].
+```
 
 ### ライブラリーが参照するグローバル値
 
@@ -112,6 +131,8 @@ Next.js は `export const runtime = 'edge'` を指定したルートと、非推
 ```text nocopy
 @stayingupwind/adapter: on the deprecated edge runtime: /api/og, /legacy. Their code travels in the Function's own edge bundle, and a page among them is answered in full — the edge serves no shell ahead of a route that cannot resume one.
 ```
+
+[Node ビルド](/docs/deploy/node)でも該当するルートを表示し、サーバー自身の `edge.cjs` で実行します。:badge[次のリリース]{tone="next"}
 
 Next.js のエッジ用テンプレートの仕様により、次の動作になります。
 
@@ -174,6 +195,10 @@ Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers �
 
 Containers を実行できるホスト向けに、アダプターはアドオンを含む app Function を **Node Container** 用の成果物としてビルドできます。独立したルートは Workers に残り、静的ファイルとプリレンダリング結果は引き続きエッジが配信します。`proxy.ts` と `middleware.ts` で使うアドオンは対象外です。
 
+:badge[次のリリース]{tone="next"} 拒否した読み込みについては、ファイル、行、呼び出しを示し、続けて理由を表示します。`@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`。0.11.0 以前のメッセージは理由だけです。
+
+:badge[次のリリース]{tone="next"} Pages Router だけのプロジェクトも、`app/` ディレクトリーがあるプロジェクトと同じようにビルドできます。0.11.0 以前では、そのようなプロジェクトのほとんどを、ページや API ルートのコードを理由にビルドが拒否します。メッセージの多くは `refusing native publication` で終わります。
+
 成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
 ## Python Functions
@@ -182,7 +207,6 @@ Next.js プロジェクトでは、アプリと並べて Vercel 形式の Python
 
 ```python title="api/compute.py"
 from http.server import BaseHTTPRequestHandler
-
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -193,8 +217,11 @@ class handler(BaseHTTPRequestHandler):
 ```
 
 - **`handler`** は `BaseHTTPRequestHandler` のサブクラスです。**`app` と `application`** は WSGI または ASGI のアプリケーションです。ASGI アプリケーションへの WebSocket リクエストには対応していません。名前にアンダースコアを含むリクエストヘッダーは WSGI アプリケーションには渡されません。`X_User` は `X-User` と区別できなくなるためで、gunicorn や Django 付属のサーバーも同じように取り除きます。
-- **Python のデフォルトは 3.12** で、3.13 と 3.14 も選べます。最も近い `.python-version`、なければ `requires-python`、それもなければ `Pipfile.lock` で決まります。依存関係は、最も近いマニフェスト（`pyproject.toml`、`Pipfile.lock`、`Pipfile`、`requirements.txt` とその一般的な別名）のものを使います。どちらもすべての関数で一致している必要があります。
+- **Python のデフォルトは 3.12** で、3.13 と 3.14 も選べます。最も近い `.python-version`、なければ `requires-python`、それもなければ `Pipfile.lock` で決まります。3.15 も指定できます。範囲で指定した場合に 3.15 が選ばれるのは、ほかのバージョンがどれも範囲に入らないときだけです。:badge[次のリリース]{tone="next"} 依存関係は、最も近いマニフェスト（`pyproject.toml`、`Pipfile.lock`、`Pipfile`、`requirements.txt` とその一般的な別名）のものを使います。どちらもすべての関数で一致している必要があります。
 - **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
+- **失敗または終了した関数**は、`sys.exit()` による終了も含めて 500 を返し、トレースバックをログに残します。ほかの関数は動き続けます。:badge[次のリリース]{tone="next"}
+- **途中で切れたアップロード**が完全なものとして扱われることはありません。読み取ると `ConnectionResetError` が発生し、ASGI アプリケーションは `http.disconnect` を受け取ります。:badge[次のリリース]{tone="next"}
+- **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、WSGI アプリケーションでは `REMOTE_ADDR`、ASGI アプリケーションではスコープの `client`、`handler` では `client_address` に入ります。後の 2 つのポートは 0 です。アドレスが分からない場合は、順に `''`、`None`、`('', 0)` になります。:badge[次のリリース]{tone="next"} 0.11.0 以前では、どの訪問者にも同じ内部のアドレスが入ります。
 - **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。
 
 関数はコンテナーで動きます。ビルドは成功しますが、Containers を実行できるホストが必要です。
@@ -272,9 +299,11 @@ class handler(BaseHTTPRequestHandler):
 
 - **Node.js 組み込みモジュール**（`node:` の有無は問いません）。`assert`、`assert/strict`、`async_hooks`、`buffer`、`child_process`、`console`、`constants`、`crypto`、`dgram`、`diagnostics_channel`、`dns`、`events`、`fs`、`fs/promises`、`http`、`http2`、`https`、`inspector`、`module`、`net`、`os`、`path`、`path/posix`、`perf_hooks`、`punycode`、`querystring`、`readline`、`sqlite`、`stream`、`stream/promises`、`stream/web`、`string_decoder`、`timers`、`timers/promises`、`tls`、`tty`、`url`、`util`、`util/types`、`worker_threads`、`zlib`。
 - **追加の Node.js 組み込みモジュール**。`cluster`、`dns/promises`、`domain`、`path/win32`、`stream/consumers`、`v8`。0.9.0 までは、これらが残るとビルドに失敗します。`redis` 5.9 以降、`superagent`、`formidable`、`rate-limiter-flexible`、`prom-client` など、これらをインポートするパッケージも使えません。
-- **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。
+- **Cloudflare のモジュール**。`cloudflare:email`、`cloudflare:node`、`cloudflare:sockets`、`cloudflare:workers`、`cloudflare:workflows`。`next build` は各ルートを Node.js で読み込みますが、Node.js にはどれもありません。[この例](/docs/deploy/cloudflare#read-a-binding-in-your-code)のように、関数の中で `import()` を使ってください。
 
 0.10.0 では、それ以外は `X is imported but not known to be provided by the deployment runtime` で失敗します。:badge[次のリリース]{tone="next"} ビルドを続けて、一覧にない組み込みモジュールをインポートするパッケージの名前を示します。止まるのは、Function が起動できない場合だけです。インストールされていないパッケージや、Workers にまったくない `node:ffi`、`node:quic`、`node:sea`、`node:test/reporters`、`node:vfs` を起動時にインポートすると止まります。
+
+どちらのメッセージも、そのモジュールを使うパッケージか、`lib/sandbox.js` のようなプロジェクトのファイルの名前を示します。webpack のビルドでは、代わりにチャンクの名前になることがあります。:badge[次のリリース]{tone="next"}
 
 `process` がこの一覧にないのは、Function の `app.cjs` にはモジュールの代わりにグローバルの `process` を渡すため、外部モジュールとして残らないからです。ビルド時に ES モジュールとしてランタイムに委ねるパッケージ（`serverExternalPackages` に指定したパッケージなど）からは、`process` をインポートできます。
 

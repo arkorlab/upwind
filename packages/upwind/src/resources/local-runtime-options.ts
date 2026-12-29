@@ -20,6 +20,11 @@ import type { LocalCloudflareWorkflow } from './local-workflows.ts';
  * line with it.
  */
 const COMPATIBILITY_DATE = '2026-09-15';
+/**
+ * And the flags it gives a Function (`FUNCTION_COMPATIBILITY_FLAGS`), which each class runs under
+ * deployed, but `global_fetch_strictly_public`: that one is about the zone a Function serves.
+ */
+const COMPATIBILITY_FLAGS = ['nodejs_compat', 'fetch_redirect_error', 'enable_request_signal'];
 
 /** Local storage and Workflow state live under this project-owned directory. */
 export const PERSIST_DIR = '.upwind';
@@ -120,7 +125,7 @@ export function runtimeOptions(projectDir: string, input: LocalRuntimeOptions): 
           config: {
             name: workflowWorkerName(workflow.declaration.name),
             compatibilityDate: COMPATIBILITY_DATE,
-            compatibilityFlags: ['nodejs_compat'],
+            compatibilityFlags: COMPATIBILITY_FLAGS,
             manifest: {
               mainModule: ENTRY_MODULE,
               modules: {
@@ -154,7 +159,7 @@ export function runtimeOptions(projectDir: string, input: LocalRuntimeOptions): 
           config: {
             name: ownerName(object.declaration.name),
             compatibilityDate: COMPATIBILITY_DATE,
-            compatibilityFlags: ['nodejs_compat'],
+            compatibilityFlags: COMPATIBILITY_FLAGS,
             manifest: {
               mainModule: ENTRY_MODULE,
               modules,

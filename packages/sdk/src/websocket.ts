@@ -178,7 +178,12 @@ class UpgradeSocket extends Duplex {
     super();
     this.#codecs = codecs;
     this.encrypted = new URL(request.url).protocol === 'https:';
-    this.remoteAddress = request.headers.get('cf-connecting-ip') ?? '127.0.0.1';
+    // The names a deployment and `upwind dev` give the visitor's address under. Neither takes it
+    // from the visitor.
+    this.remoteAddress =
+      request.headers.get('cf-connecting-ip') ??
+      request.headers.get('x-forwarded-for') ??
+      '127.0.0.1';
     const deferred = Promise.withResolvers<Response>();
     this.response = deferred.promise;
     this.#resolve = deferred.resolve;

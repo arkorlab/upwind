@@ -1,4 +1,5 @@
-import type { HeaderRule, ManifestI18n, ReservedRoute } from '@stayingupwind/core/manifest';
+import type { HeaderRule, ReservedRoute } from '@stayingupwind/core/manifest';
+import type { LocaleRouting } from '@stayingupwind/core/request';
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
@@ -10,7 +11,7 @@ import { navigation, pprDocument, seedSite, type SiteOptions } from './helpers/s
 /**
  * The rules of `next.config` in an application with `i18n`, on a page and a file the edge holds.
  * `next build` has a rule ask for a locale in front of the path it names, and Next.js's router puts
- * the default one there before it tries any (`routedPathsOf`). Tried on the path as it was asked
+ * the default one there before it tries any (`rulePathnamesOf`). Tried on the path as it was asked
  * for, a redirect that guards a page claimed no request for it, and the page was served; and it went
  * out without the headers the application puts on it.
  */
@@ -18,7 +19,7 @@ import { navigation, pprDocument, seedSite, type SiteOptions } from './helpers/s
 const PAGE = '/members';
 const FILE = '/report.txt';
 const FRAMED = 'x-frame-options';
-const I18N: ManifestI18n = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
+const I18N: LocaleRouting = { basePath: '', locales: ['en', 'fr'], defaultLocale: 'en' };
 
 /** `source` as path-to-regexp escapes it, which `next build` compiles a rule with. */
 function escaped(source: string): string {
@@ -33,10 +34,7 @@ function localized(source: string): string {
 /** The page's own path with no locale: a source with `locale: false`, or of a rule of `next build`. */
 const LITERAL = String.raw`^${escaped(PAGE)}(?:\/)?$`;
 
-type Rules = Pick<
-  SiteOptions,
-  'fileHeaders' | 'foldedHeaderRules' | 'headerRules' | 'i18n' | 'reservedRoutes'
->;
+type Rules = Pick<SiteOptions, 'headerRules' | 'localeRouting' | 'reservedRoutes'>;
 
 /**
  * What the edge answers a navigation to `path` with: what it holds — or, of a request it leaves to
@@ -47,7 +45,7 @@ async function asked(rules: Rules, path: string, headers: Record<string, string>
     document: pprDocument(),
     pathname: PAGE,
     files: { [FILE]: 'the report' },
-    i18n: I18N,
+    localeRouting: I18N,
     ...rules,
   });
   const site = { ...env, POINTER: JSON.stringify(pointer) };
@@ -110,7 +108,7 @@ describe('a page a rule ahead of the filesystem claims', () => {
 
     await expect(asked({ reservedRoutes }, PAGE)).resolves.toMatchObject({ status: 200 });
     await expect(
-      asked({ reservedRoutes, i18n: { ...I18N, domains } }, PAGE),
+      asked({ reservedRoutes, localeRouting: { ...I18N, domains } }, PAGE),
     ).resolves.toMatchObject({ status: 307 });
   });
 });
@@ -137,27 +135,4 @@ describe('the headers a rule sets', () => {
     expect(without.headers.has(FRAMED)).toBe(false);
     expect(within.headers.get(FRAMED)).toBe('DENY');
   });
-
-  /**
-   * Its files store what the unconditional rules set, and its manifest those rules apart, for an edge
-   * that does not judge them. This one does, so neither takes the place of a rule judged after them.
-   */
-  it.each([PAGE, FILE])(
-    'are the rules’ last word, whatever is stored beside them: %s',
-    async (path) => {
-      const framed = { sourceRegex: localized(path), headers: { [FRAMED]: 'SAMEORIGIN' } };
-
-      const { headers } = await asked(
-        {
-          headerRules: [framed, { sourceRegex: localized(path), has: beta, headers: denied }],
-          foldedHeaderRules: [framed],
-          fileHeaders: { [FILE]: framed.headers },
-        },
-        path,
-        { cookie: 'beta=1' },
-      );
-
-      expect(headers.get(FRAMED)).toBe('DENY');
-    },
-  );
 });

@@ -46,8 +46,8 @@ pointer together use fewer bytes than the normal document and its pointer. The e
 these documents per response. The view keeps HTML preloads and document rewrites, and uses
 the same document slot on the pointer.
 
-The published package is TypeScript sources: `exports` names `.ts` files, and there is no build
-step. It runs as a Worker or under Node.
+Not on npm: `upwind` bundles it into the `dist` it ships. The package is TypeScript sources:
+`exports` names `.ts` files, and there is no build step. It runs as a Worker or under Node.
 
 ## Entry points
 
@@ -65,9 +65,9 @@ step. It runs as a Worker or under Node.
 | `./fingerprint`  | A deployment's fingerprint, which the edge's deployment checks read                                         |
 | `./pointer`      | The pointer that has the edge serve a site from a deployment's manifest                                     |
 
-`staticFilesWithoutHeadersOf(bundle, previous)` returns the file entries and rewrite aliases the
-manifest serves, including retained files from the previous deployment. Use it to inspect routing
-without evaluating the build's configured response headers.
+`staticFilesOf(bundle, previous)` returns the file entries and rewrite aliases the manifest serves,
+including retained files from the previous deployment. It evaluates none of the build's configured
+response headers: the edge judges those on each request.
 
 ## Route-gated pointer compatibility
 
