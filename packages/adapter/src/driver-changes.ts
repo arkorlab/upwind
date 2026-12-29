@@ -46,6 +46,10 @@ const servedMariadb: Change = (code, scope) => {
 const servedBottleneck = serving(MODULE_EXPORTS, 'scopedBottleneck');
 const servedBottleneckConnection = serving(MODULE_EXPORTS, 'scopedBottleneckConnection');
 
+/** Has Bottleneck's modules, which are served, for what is all of them in one, for older engines. */
+const bottleneckModules: Change = (code) =>
+  code.overwrite(0, code.original.length, `${MODULE_EXPORTS}=require('./lib/index.js');`);
+
 /** `p-queue`: a CommonJS module until release 6, an ES module since. */
 const servedPQueue: Change = (code, scope) => {
   const change = code.original.includes('exports.default = PQueue;')
@@ -129,11 +133,11 @@ const nodeZlibHandle: Change = (code) => {
 
 const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['bluebird/js/release/async.js', serving(MODULE_EXPORTS, 'scopedBluebirdQueue')],
-  // Each is the whole of it: `es5.js` for older engines, `light.js` without Redis.
-  ['bottleneck/es5.js', servedBottleneck],
+  ['bottleneck/es5.js', bottleneckModules],
   ['bottleneck/lib/index.js', servedBottleneck],
   ['bottleneck/lib/IORedisConnection.js', servedBottleneckConnection],
   ['bottleneck/lib/RedisConnection.js', servedBottleneckConnection],
+  // All of it in one as well, but Redis.
   ['bottleneck/light.js', servedBottleneck],
   ['es6-promise/dist/es6-promise.js', nodePromises],
   ['ioredis/built/index.js', serving(MODULE_EXPORTS, 'scopedIoredis')],

@@ -86,6 +86,7 @@
     "nodemailer": "catalog:",
     "p-queue": "catalog:",
     "p-queue-6": "npm:p-queue@6.6.2",
+    "p-queue-9": "npm:p-queue@9.3.0",
     "pg": "catalog:",
     "postgres": "catalog:",
     "postgres-4": "npm:postgres@4.3.0",

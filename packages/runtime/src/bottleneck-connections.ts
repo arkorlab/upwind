@@ -1,4 +1,4 @@
-import { shareListeners } from './bottleneck-limiters.ts';
+import { tellListeners } from './bottleneck-limiters.ts';
 import { perRequest } from './per-request.ts';
 import {
   type Instance,
@@ -39,7 +39,7 @@ export function scopedBottleneckConnection(RealConnection: InstanceClass): Insta
         // A client of its own: the application's would keep the listeners of every request.
         const client = options?.client?.duplicate?.() ?? options?.client;
         const connection = new RealConnection({ ...options, client });
-        shareListeners(this, connection);
+        tellListeners(this, connection);
         return connection;
       };
       serve(this, perRequest<Instance>(this, create));

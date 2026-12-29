@@ -112,7 +112,7 @@ A Function holds 64 MiB, code and files together. Where a package's files do not
 
 `p-queue` and Bottleneck run jobs a few at a time, such as the calls to an API that takes only so many at once. Keep the queue at module scope, as on Node.js. Upwind gives each request a queue of its own behind it, so no visitor waits for another's jobs, and the ones your code leaves in it are done after the answer, within the 30 seconds Workers allow. `octokit`, `@hubspot/api-client`, `@slack/web-api` and LangChain send their requests through such a queue.
 
-The limit you set holds within a request. To share one among all visitors, have Bottleneck count in Redis:
+The limit you set holds within a request. Workers run your app in many instances, so a limit for all visitors has to be counted outside them, which Bottleneck does in Redis:
 
 ```ts title="lib/reports.ts"
 import Bottleneck from 'bottleneck';

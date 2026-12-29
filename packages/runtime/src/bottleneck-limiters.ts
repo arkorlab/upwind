@@ -1,5 +1,11 @@
-import { lasting, perRequest } from './per-request.ts';
-import { type Instance, type InstanceClass, serve, servedClass } from './served-classes.ts';
+import { asMade, lasting, perRequest } from './per-request.ts';
+import {
+  type Instance,
+  type InstanceClass,
+  serve,
+  serveField,
+  servedClass,
+} from './served-classes.ts';
 
 /**
  * Bottleneck, which starts an application's jobs a few at a time and some time apart, served one
@@ -10,8 +16,9 @@ import { type Instance, type InstanceClass, serve, servedClass } from './served-
  * moment had one of them wait for good, and every later one.
  */
 
-/** What an application asks of a limiter, but its listeners, `chain` and `wrap`. */
+/** What an application asks of a limiter, but its listeners and `wrap`, which has it `schedule`. */
 const LIMITER = [
+  'chain',
   'check',
   'clients',
   'clusterQueued',
@@ -33,15 +40,29 @@ const LIMITER = [
   'updateSettings',
 ];
 
+/** What is read of a limiter: a group asks its store, and others can count over its connection. */
+const LIMITER_FIELDS = ['_store', 'connection', 'datastore'];
+
+type Method = (...args: unknown[]) => unknown;
+
 /** What an instance tells its listeners with, and keeps them in. */
 interface Events {
-  _events: unknown;
-  trigger: (...event: unknown[]) => Promise<unknown>;
+  readonly _events: Record<string, { readonly cb: Method }[] | undefined>;
+  trigger: (name: string, ...args: unknown[]) => Promise<unknown>;
 }
 
 /** Has what `made` tells its listeners told to those the application gave `own`. */
-export function shareListeners(own: Instance, made: Instance): void {
-  (made['Events'] as Events)._events = (own['Events'] as Events)._events;
+export function tellListeners(own: Instance, made: Instance): void {
+  const events = made['Events'] as Events;
+  const given = own['Events'] as Events;
+  // The connection a limiter or a group has made tells the listeners of that one.
+  if (events === given) return;
+  events.trigger = (name, ...args) => {
+    // It listens to itself as it stops, for the jobs that are being run.
+    const itsOwn = events._events[name];
+    if (itsOwn !== undefined) for (const { cb } of itsOwn) cb(...args);
+    return given.trigger(name, ...args);
+  };
 }
 
 /** Whether a limiter has jobs that are yet to be done. */
@@ -53,17 +74,34 @@ function hasJobs(limiter: Instance): boolean {
 function scopedLimiter(RealLimiter: InstanceClass): InstanceClass {
   return class Bottleneck extends servedClass(RealLimiter, LIMITER) {
     constructor(...args: unknown[]) {
-      super(...args);
-      // As they are now: a group gives each of its limiters the same options, changed for each.
-      const given = args.map((options) => ({ ...(options as Instance) }));
-      const create = (): Instance => {
-        const limiter = new RealLimiter(...given);
-        shareListeners(this, limiter);
-        // The limiter its jobs go through as well (`chain`).
-        limiter['_limiter'] = this['_limiter'];
+      const [options, ...invalid] = args as [Instance?, ...unknown[]];
+      // It runs no job, and needs no connection of its own.
+      super({ id: options?.['id'] }, ...invalid);
+      for (const name of LIMITER_FIELDS) serveField(this, name);
+      const make = (settings: Instance): Instance => {
+        const limiter = new RealLimiter(settings);
+        tellListeners(this, limiter);
+        const update = limiter['updateSettings'] as Method;
+        limiter['updateSettings'] = async (changed?: Instance) => {
+          Object.assign(settings, changed);
+          await Reflect.apply(update, limiter, [changed]);
+          return this;
+        };
         return limiter;
       };
-      serve(this, perRequest<Instance>(this, create, hasJobs));
+      // As they are now: a group gives each of its limiters the same options, changed for each.
+      const given = { ...options };
+      const first = make(given);
+      // With the limiter its jobs go through as well (`chain`).
+      const setUp = asMade(() => ({ settings: { ...given }, chained: first['_limiter'] }));
+      const create = (): Instance => {
+        const { chained, settings } = setUp();
+        // What Redis has of it is cleared once, where the application says so, not for each request.
+        const limiter = make({ ...settings, clearDatastore: false });
+        limiter['_limiter'] = chained;
+        return limiter;
+      };
+      serve(this, perRequest<Instance>(first, create, hasJobs));
     }
   };
 }
@@ -81,26 +119,44 @@ function scopedBatcher(RealBatcher: InstanceClass): InstanceClass {
   return class Batcher extends servedClass(RealBatcher, ['add']) {
     constructor(...args: unknown[]) {
       super(...args);
-      lastingBatches(this);
-      const create = (): Instance => {
-        const batcher = lastingBatches(new RealBatcher(...args));
-        shareListeners(this, batcher);
-        return batcher;
+      const make = (): Instance => {
+        const batcher = new RealBatcher(...args);
+        tellListeners(this, batcher);
+        return lastingBatches(batcher);
       };
       serve(
         this,
-        perRequest<Instance>(this, create, ({ _arr }) => (_arr as unknown[]).length > 0),
+        perRequest<Instance>(make(), make, ({ _arr }) => (_arr as unknown[]).length > 0),
       );
     }
   };
 }
 
-/** A class that makes a limiter for each key it is asked for: of `Limiter`. */
+/**
+ * A class that makes a limiter for each key it is asked for: of `Limiter`. One that nobody has asked
+ * for in its `timeout` is forgotten, as in Node.js: by a timer there, which on workerd ends with the
+ * request the group is made in. GitHub's client has a key for each installation of an app.
+ */
 function groupOf(RealGroup: InstanceClass, Limiter: InstanceClass): InstanceClass {
   return class Group extends RealGroup {
+    /** When each key was last asked for, the one it is longest ago for first. */
+    readonly #asked = new Map<string, number>();
+
     constructor(...args: unknown[]) {
       super(...args);
       this['Bottleneck'] = Limiter;
+    }
+
+    key(name = ''): unknown {
+      const now = Date.now();
+      this.#asked.delete(name);
+      this.#asked.set(name, now);
+      for (const [idle, asked] of this.#asked) {
+        if (now - asked <= (this['timeout'] as number)) break;
+        this.#asked.delete(idle);
+        Reflect.deleteProperty(this['instances'] as Instance, idle);
+      }
+      return Reflect.apply(super['key'] as Method, this, [name]);
     }
   };
 }

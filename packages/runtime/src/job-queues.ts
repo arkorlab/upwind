@@ -1,5 +1,12 @@
-import { perRequest } from './per-request.ts';
-import { type Instance, type InstanceClass, serve, servedClass } from './served-classes.ts';
+import { asMade, perRequest } from './per-request.ts';
+import {
+  type Instance,
+  type InstanceClass,
+  memberOf,
+  serve,
+  serveField,
+  servedClass,
+} from './served-classes.ts';
 
 /**
  * `p-queue`, which starts an application's jobs a few at a time, served one per request
@@ -12,6 +19,10 @@ import { type Instance, type InstanceClass, serve, servedClass } from './served-
  *
  * So what a queue limits is what one request does at once, as a pool of connections does. No
  * request waits for the jobs of another, nor for one that was cut off.
+ *
+ * The queue an application makes runs no job itself, not even one of the request it is made in: it
+ * has the application's listeners, which are told of every request's jobs, and a queue listens to
+ * itself as well (`onIdle`). The request it is made in was told that it was done as another was.
  */
 
 /** What an application asks of a queue, in one release or another. */
@@ -40,12 +51,9 @@ const P_QUEUE = [
   'timeout',
 ];
 
-/** What an application may have set on its queue since it made it. */
-const SETTINGS = ['concurrency', 'timeout'];
-
-/** Whether a queue runs a job, or is going to. */
-function isInUse({ isPaused, pending, size }: Instance): boolean {
-  return (pending as number) > 0 || (isPaused !== true && (size as number) > 0);
+/** Whether a queue runs a job, or keeps one: a queue that is paused may be about to go on. */
+function isInUse({ pending, size }: Instance): boolean {
+  return (pending as number) > 0 || (size as number) > 0;
 }
 
 type Method = (...args: unknown[]) => unknown;
@@ -62,22 +70,28 @@ function tellAlso(own: Instance, queue: Instance): void {
 }
 
 export function scopedPQueue(RealQueue: InstanceClass): InstanceClass {
-  const real = Reflect.get(RealQueue, 'prototype') as Instance;
   return class PQueue extends servedClass(RealQueue, P_QUEUE) {
     constructor(...args: unknown[]) {
       super(...args);
-      // Of the application's own queue: `this[name]` would ask for the very one that is being made.
-      const own = (name: string): unknown =>
-        Reflect.has(real, name) ? Reflect.get(real, name, this) : this[name];
-      const create = (): Instance => {
+      // Releases 7.4 to 9 keep it in a field.
+      if (memberOf(RealQueue, 'timeout') === undefined) serveField(this, 'timeout');
+      const make = (): Instance => {
         const queue = new RealQueue(...args);
-        for (const name of SETTINGS) queue[name] = own(name);
-        // One that is made to wait for it, by `autoStart: false`, may have been started since.
-        if (own('isPaused') === false) Reflect.apply(queue['start'] as Method, queue, []);
         tellAlso(this, queue);
         return queue;
       };
-      serve(this, perRequest<Instance>(this, create, isInUse));
+      const first = make();
+      const setUp = asMade(() => {
+        const { concurrency, isPaused, timeout } = first;
+        return { isPaused, settings: { concurrency, timeout } };
+      });
+      const create = (): Instance => {
+        const { isPaused, settings } = setUp();
+        const queue = Object.assign(make(), settings);
+        Reflect.apply(queue[isPaused === true ? 'pause' : 'start'] as Method, queue, []);
+        return queue;
+      };
+      serve(this, perRequest<Instance>(first, create, isInUse));
     }
   };
 }

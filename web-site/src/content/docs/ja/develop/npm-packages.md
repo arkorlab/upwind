@@ -112,7 +112,7 @@ const config: NextConfig = {
 
 `p-queue` と Bottleneck は、ジョブを数件ずつ実行するライブラリーです。同時に受け付ける数が決まっている API の呼び出しなどに使います。キューは Node.js と同じように、モジュールスコープに置いたままで動きます。Upwind がリクエストごとに専用のキューを用意するため、ほかの訪問者のジョブを待つことはなく、コードがキューに残したジョブも、応答のあとに実行されます。Workers が応答後の処理に認める時間は 30 秒です。`octokit`、`@hubspot/api-client`、`@slack/web-api`、LangChain も、こうしたキューを通してリクエストを送ります。
 
-設定した上限は、1 つのリクエストの中で守られます。すべての訪問者で 1 つの上限を共有するには、Bottleneck に Redis で数えさせます。
+設定した上限は、1 つのリクエストの中で守られます。Workers はアプリを多数のインスタンスで動かすため、すべての訪問者で 1 つの上限を共有するには、その外で数える必要があります。Bottleneck なら Redis で数えられます。
 
 ```ts title="lib/reports.ts"
 import Bottleneck from 'bottleneck';

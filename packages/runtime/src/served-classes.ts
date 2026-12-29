@@ -63,7 +63,9 @@ function servedMethod(name: PropertyKey, own: Method): Method {
   return function call(this: Instance, ...args: unknown[]): unknown {
     const instance = served(this);
     const method = instance === this ? own : (instance[name] as Method);
-    return Reflect.apply(method, instance, args);
+    const answer = Reflect.apply(method, instance, args);
+    // To one that answers with itself, to be asked again, the application keeps its own.
+    return answer === instance ? this : answer;
   };
 }
 

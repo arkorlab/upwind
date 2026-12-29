@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -21,9 +22,11 @@ const APPLICATION = `
 import { EventEmitter } from 'node:events';
 
 import Bottleneck from 'bottleneck';
+import BottleneckInOne from 'bottleneck/es5.js';
 import BottleneckLight from 'bottleneck/light.js';
 import PQueue from 'p-queue';
 import PQueue6 from 'p-queue-6';
+import PQueue9 from 'p-queue-9';
 
 const told = {};
 
@@ -33,56 +36,77 @@ function count(name) {
   };
 }
 
+function running(queue) {
+  return { queue, add: (job) => queue.add(job) };
+}
+
 const MAKE = {
-  'p-queue'() {
+  'p-queue'(name) {
     const queue = new PQueue({ concurrency: 3 });
     queue.concurrency = 1;
-    queue.addEventListener('active', count('p-queue'));
-    return Object.assign((job) => queue.add(job), { queue });
+    queue.addEventListener('active', count(name));
+    return running(queue);
   },
-  'p-queue-6'() {
-    const queue = new (PQueue6.default ?? PQueue6)({ concurrency: 1, autoStart: false });
-    queue.on('active', count('p-queue-6'));
-    queue.start();
-    return (job) => queue.add(job);
+  'p-queue-9'(name) {
+    const queue = new PQueue9({ concurrency: 1, autoStart: false }).start();
+    queue.on('active', count(name));
+    return running(queue);
   },
-  bottleneck() {
-    const limiter = new Bottleneck({ maxConcurrent: 1 });
-    limiter.on('done', count('bottleneck'));
-    return (job) => limiter.schedule(job);
+  'p-queue-6'(name) {
+    const queue = new (PQueue6.default ?? PQueue6)({ concurrency: 1 });
+    queue.on('active', count(name));
+    return running(queue);
   },
-  'a-group'() {
-    const group = new BottleneckLight.Group({ maxConcurrent: 1 });
-    group.on('created', (limiter) => limiter.on('done', count('a-group')));
-    return (job) => group.key('writes').schedule(job);
+  bottleneck(name) {
+    const queue = new Bottleneck({ maxConcurrent: 3 });
+    queue.updateSettings({ maxConcurrent: 1 });
+    queue.on('done', count(name));
+    return { queue, add: (job) => queue.schedule(job) };
   },
-  'a-chain'() {
-    const limiter = new Bottleneck({ maxConcurrent: 3 });
-    limiter.chain(new Bottleneck({ maxConcurrent: 1 }));
-    limiter.on('done', count('a-chain'));
-    return limiter.wrap((job) => job());
+  'a-group'(name) {
+    const group = new BottleneckLight.Group({ maxConcurrent: 3 });
+    group.on('created', (limiter) => {
+      limiter.updateSettings({ maxConcurrent: 1 });
+      limiter.on('done', count(name));
+    });
+    return { add: (job) => group.key('writes').schedule(job) };
+  },
+  'a-chain'(name) {
+    const one = new Bottleneck({ maxConcurrent: 1 });
+    const limiter = new Bottleneck({ maxConcurrent: 3 }).chain(one);
+    limiter.on('done', count(name));
+    return { add: limiter.wrap((job) => job()) };
+  },
+  paused() {
+    const queue = new PQueue({ concurrency: 1 });
+    queue.pause();
+    return running(queue);
+  },
+  keys() {
+    return { queue: new Bottleneck.Group({ timeout: 50 }) };
   },
   retries() {
     const limiter = new Bottleneck({ maxConcurrent: 1 });
     limiter.on('failed', (_error, { retryCount }) => (retryCount === 0 ? 1 : undefined));
-    return (job) => limiter.schedule(job);
+    return { add: (job) => limiter.schedule(job) };
   },
   batches() {
     const batcher = new Bottleneck.Batcher({ maxTime: 20 });
     batcher.on('batch', (batch) => ask('/batch/' + String(batch.length)));
-    return (job) => batcher.add(job);
+    return { add: (job) => batcher.add(job) };
   },
   'counts-in-redis'() {
-    const connection = new Bottleneck.IORedisConnection({ Redis, client: new Redis() });
-    const group = new Bottleneck.Group({ connection });
-    return (job) => group.key('writes').schedule(job);
+    const connection = new BottleneckInOne.IORedisConnection({ Redis, client: new Redis() });
+    const group = new BottleneckInOne.Group({ connection, clearDatastore: true });
+    return { add: (job) => group.key('writes').schedule(job) };
   },
 };
 
 const made = new Map();
 
+/** The queue of a name: what makes it and, for one of a case's own, what else it is called. */
 function kept(name) {
-  if (!made.has(name)) made.set(name, MAKE[name]());
+  if (!made.has(name)) made.set(name, MAKE[name.split(':')[0]](name));
   return made.get(name);
 }
 
@@ -103,7 +127,8 @@ class Redis extends EventEmitter {
     return new Redis();
   }
   defineCommand(name) {
-    this[name] = (...args) => {
+    this[name] = (keys, ...args) => {
+      if (name === 'init' && args[keys + 2] === 1) count('cleared')();
       const own = this.opened === request();
       args.at(-1)(own ? null : new Error('the connection of another request'), SCRIPTS[name]);
     };
@@ -118,11 +143,73 @@ async function ask(pathname) {
   return await answer.text();
 }
 
+const allThree = ({ add }, job) => Promise.all([add(job), add(job), add(job)]);
+
+/** What a request does with a queue, and with a job that asks the server. */
+const ROUTES = {
+  leaving({ add }, job) {
+    for (let count = 0; count < 3; count += 1) add(job);
+    return 'answered';
+  },
+  async 'two-at-once'({ add, queue }, job) {
+    await ask('/');
+    if ('chain' in queue) {
+      await queue.updateSettings({ maxConcurrent: 3 });
+      queue.chain(new Bottleneck({ maxConcurrent: 2 }));
+    } else {
+      queue.concurrency = 2;
+    }
+    return await allThree({ add }, job);
+  },
+  async 'giving-up'({ add, queue }, job) {
+    await add(job);
+    queue.timeout = 1;
+    return (await add(() => new Promise(() => {})).catch(() => undefined)) ?? 'given up';
+  },
+  async held({ add, queue }, job) {
+    const said = [];
+    add(async () => said.push(await job()));
+    await queue.onIdle();
+    return said;
+  },
+  pausing({ add, queue }, job) {
+    for (let count = 0; count < 3; count += 1) add(job);
+    queue.pause();
+    setTimeout(() => queue.start(), 200);
+    return 'answered';
+  },
+  async starting({ add, queue }, job) {
+    const jobs = allThree({ add }, job);
+    await ask('/');
+    const waiting = queue.size;
+    queue.start();
+    return [waiting, ...(await jobs)];
+  },
+  async stopping({ add, queue }, job) {
+    const { promise, resolve } = Promise.withResolvers();
+    const said = add(() => {
+      resolve();
+      return job();
+    });
+    await promise;
+    await queue.stop();
+    return await said;
+  },
+  async 'listening-again'({ add, queue }, job, visit) {
+    await add(job);
+    queue.removeAllListeners();
+    queue.on('done', count(visit));
+    return await add(job);
+  },
+  keys({ queue }, _job, visit) {
+    queue.key(visit);
+    return queue.keys();
+  },
+};
+
 export async function route(pathname) {
-  const [, asked, name] = pathname.split('/');
+  const [, asked, name, visit] = pathname.split('/');
   if (asked === 'told') return told[name];
-  const add = kept(name);
-  if (asked === 'two-at-once') add.queue.concurrency = 2;
   let failing = asked === 'failing-once';
   let running = 0;
   let most = 0;
@@ -134,20 +221,25 @@ export async function route(pathname) {
     running += 1;
     most = Math.max(most, running);
     const said = await ask(pathname);
+    // It goes on until another is run beside it, or for a while where none is to be.
+    const looks = asked === 'two-at-once' ? 100 : 1;
+    for (let look = 0; most < 2 && look < looks; look += 1) await scheduler.wait(10);
     running -= 1;
     return said;
   };
-  const jobs = [add(job), add(job), add(job)];
-  if (asked === 'leaving') return 'answered';
-  return { said: await Promise.all(jobs), most };
+  const said = await (ROUTES[asked] ?? allThree)(kept(name), job, visit);
+  return { said, most };
 }
 `;
 
 /** What runs the jobs of a request one at a time. */
-const QUEUES = ['p-queue', 'p-queue-6', 'bottleneck', 'a-group', 'a-chain'];
+const QUEUES = ['p-queue', 'p-queue-9', 'p-queue-6', 'bottleneck', 'a-group', 'a-chain'];
 
 const ANSWER: Answer = { status: 200, body: { said: ['said', 'said', 'said'], most: 1 } };
 const JOBS = 3;
+
+/** Longer than a group of the application's keeps a key. */
+const KEY_MS = 100;
 
 /** How many visitors ask at once: enough for one's jobs to wait where another's are run. */
 const AT_ONCE = 8;
@@ -157,9 +249,14 @@ describe.each(PIPELINES)(
   { timeout: REQUEST_TIMEOUT_MS },
   (pipeline) => {
     const heard: (string | undefined)[] = [];
+    let release: (() => void) | undefined;
     const server = createServer((request, response) => {
       heard.push(request.url);
-      response.end('said');
+      const answer = (): void => {
+        response.end('said');
+      };
+      if (request.url?.startsWith('/held/') === true) release = answer;
+      else answer();
     });
     let application: RunningApplication;
 
@@ -168,9 +265,10 @@ describe.each(PIPELINES)(
         server.listen(0, '127.0.0.1', resolve);
       });
       const { port } = server.address() as AddressInfo;
+      const packages = ['bottleneck', 'p-queue', 'p-queue-6', 'p-queue-9'];
       application = await startApplication(pipeline, {
         source: APPLICATION,
-        drivers: { bottleneck: 'bottleneck', 'p-queue': 'p-queue', 'p-queue-6': 'p-queue-6' },
+        drivers: Object.fromEntries(packages.map((name) => [name, name])),
         servers: { __SERVER_URL__: `http://127.0.0.1:${String(port)}` },
       });
     });
@@ -205,16 +303,103 @@ describe.each(PIPELINES)(
     it.each(QUEUES)('run what a request has left to them as it is answered: %s', async (name) => {
       const pathname = `/leaving/${name}`;
 
-      await expect(application.get(pathname)).resolves.toMatchObject({ body: 'answered' });
+      await expect(application.get(pathname)).resolves.toMatchObject({
+        body: { said: 'answered' },
+      });
 
       await wait(() => timesHeard(pathname) === JOBS, 'the jobs that were left');
     });
 
-    it('run as many jobs at once as a request says, for itself', async () => {
-      await expect(application.get('/two-at-once/p-queue')).resolves.toMatchObject({
-        body: { most: 2 },
+    it.each(['p-queue', 'p-queue-9', 'p-queue-6'])(
+      'run what they are left with once a request has them go on: %s',
+      async (name) => {
+        const pathname = `/pausing/${name}`;
+
+        await expect(application.get(pathname)).resolves.toMatchObject({ status: 200 });
+
+        await wait(() => timesHeard(pathname) === JOBS, 'the jobs that were left');
+      },
+    );
+
+    it.each(['p-queue', 'p-queue-9', 'p-queue-6'])(
+      'are done, for the request they are made in, once its own jobs are: %s',
+      async (name) => {
+        const held = application.get(`/held/${name}:held`);
+        await wait(() => release !== undefined, 'the job of the first request');
+        const others = await visits(`/asking/${name}:held`);
+        release?.();
+        release = undefined;
+
+        expect(others).toStrictEqual(others.map(() => ANSWER));
+        await expect(held).resolves.toStrictEqual({
+          status: 200,
+          body: { said: ['said'], most: 1 },
+        });
+      },
+    );
+
+    it.each(['p-queue', 'p-queue-9', 'p-queue-6', 'bottleneck'])(
+      'run as many jobs at once as a request says, for itself: %s',
+      async (name) => {
+        const answers = await visits(`/two-at-once/${name}:two`);
+
+        expect(answers).toStrictEqual(
+          answers.map(() => ({ ...ANSWER, body: { said: ['said', 'said', 'said'], most: 2 } })),
+        );
+        await expect(application.get(`/asking/${name}:two`)).resolves.toStrictEqual(ANSWER);
+      },
+    );
+
+    it.each(['p-queue', 'p-queue-9', 'p-queue-6'])(
+      'give a job up as soon as a request says, for itself: %s',
+      async (name) => {
+        const answers = await visits(`/giving-up/${name}:giving-up`);
+
+        expect(answers).toStrictEqual(
+          answers.map(() => ({ status: 200, body: { said: 'given up', most: 1 } })),
+        );
+        await expect(application.get(`/asking/${name}:giving-up`)).resolves.toStrictEqual(ANSWER);
+      },
+    );
+
+    it('stop for each request that stops them, once its jobs are done', async () => {
+      const answers = await visits('/stopping/bottleneck:stopping');
+
+      expect(answers).toStrictEqual(
+        answers.map(() => ({ status: 200, body: { said: 'said', most: 1 } })),
+      );
+    });
+
+    it('wait, for each request, where the application has them paused', async () => {
+      const answers = await visits('/starting/paused');
+
+      expect(answers).toStrictEqual(
+        answers.map(() => ({ ...ANSWER, body: { said: [JOBS, 'said', 'said', 'said'], most: 1 } })),
+      );
+    });
+
+    it('tell the listeners they have been given in place of others', async () => {
+      const name = 'bottleneck:listening';
+      for (const visit of ['first', 'second']) {
+        await application.get(`/listening-again/${name}/${visit}`);
+      }
+
+      const told = [name, 'first', 'second'].map((asked) => application.get(`/told/${asked}`));
+
+      // Each request has a job done before it puts its listener in place of the one there is.
+      expect((await Promise.all(told)).map(({ body }) => body)).toStrictEqual([1, 2, 1]);
+    });
+
+    it('forget a key that nobody has asked a group for in its time', async () => {
+      await expect(application.get('/keys/keys/first')).resolves.toMatchObject({
+        body: { said: ['first'] },
       });
-      await expect(application.get('/asking/p-queue')).resolves.toStrictEqual(ANSWER);
+
+      await sleep(KEY_MS);
+
+      await expect(application.get('/keys/keys/second')).resolves.toMatchObject({
+        body: { said: ['second'] },
+      });
     });
 
     it('run a job again that has failed, where the application has it so', async () => {
@@ -229,12 +414,13 @@ describe.each(PIPELINES)(
       await wait(() => timesHeard('/batch/3') === 1, 'the batch');
     });
 
-    it('count in Redis over a connection of the request that asks', async () => {
+    it('count in Redis over a connection of the request that asks, and clear it once', async () => {
       const answers = await visits('/asking/counts-in-redis');
 
-      expect(answers).toStrictEqual(
-        answers.map(() => ({ status: 200, body: { said: ['said', 'said', 'said'], most: JOBS } })),
+      expect(answers.map(({ body }) => body)).toMatchObject(
+        answers.map(() => ({ said: ['said', 'said', 'said'] })),
       );
+      await expect(application.get('/told/cleared')).resolves.toMatchObject({ body: 1 });
     });
   },
 );

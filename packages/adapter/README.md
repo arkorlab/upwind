@@ -1310,9 +1310,15 @@ jobs are done:
 | `bottleneck` | `Bottleneck` itself, those a `Group` makes, and `Batcher`           | `bottleneck-limiters.ts`    |
 | `bottleneck` | The connections to Redis that limiters share, or a `Group` has made | `bottleneck-connections.ts` |
 
-A limit is one request's, as the size of a pool is, and so is what a request changes of its queue: one
-that it pauses, or closes, stays open for the others. What a request's queue tells its listeners, those
-of the application's are told. Limiters that count in Redis hold one limit for every visitor.
+A limit is one request's, as the size of a pool is. Limiters that count in Redis hold one for every
+visitor.
+
+The queue an application makes runs no job itself. Each request's is set up as the application has set
+that one up at module scope, and what the request changes of it afterwards is its own. What any of them
+tells its listeners, the application's are told. A `Group` forgets the keys that nobody has asked for in
+its `timeout` as it is asked for another: its own timer ends with the request it was made in.
+
+`bottleneck/es5.js`, which is all of Bottleneck in one file, is bundled as the modules it is made of.
 
 `modifyConfig` leaves both packages out of the server chunks. webpack bundles a copy that the project
 directory does not resolve into them all the same, where it is served as it is: the Bottleneck that

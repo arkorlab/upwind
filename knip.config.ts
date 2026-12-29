@@ -43,6 +43,7 @@ const config: KnipConfig = {
         'nodemailer',
         'p-queue',
         'p-queue-6',
+        'p-queue-9',
         'pg',
         'postgres',
         'postgres-4',
