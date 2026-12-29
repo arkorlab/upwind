@@ -52,6 +52,22 @@ vi.mock(import('rolldown'), async (importOriginal) => {
   };
 });
 
+/** The directories that this process may not list, though it reads the files in them. */
+const unlisted = vi.hoisted(() => new Set<string>());
+
+vi.mock(import('node:fs'), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    readdirSync: new Proxy(original.readdirSync, {
+      apply(list, self, given: Parameters<typeof original.readdirSync>) {
+        if (unlisted.has(String(given[0]))) throw new Error('EACCES: permission denied');
+        return Reflect.apply(list, self, given);
+      },
+    }),
+  };
+});
+
 /** Longer than any clock's by which a file system says when a file has changed. */
 const TICK_MS = 30;
 
@@ -137,6 +153,7 @@ describe('a bundle that an earlier build made', () => {
   });
 
   afterEach(async () => {
+    unlisted.clear();
     await rm(root, { recursive: true, force: true });
   });
 
@@ -634,6 +651,18 @@ describe('a bundle that an earlier build made', () => {
 
       expect(first.code).toContain('hello');
       expect(second.code).not.toContain('hello');
+    });
+
+    it('is made in every build where a package may not be listed', async () => {
+      await written({ 'entry.js': "export { word } from 'words';\n" });
+      const first = await bundled();
+      unlisted.add(path.join(project, 'node_modules/words'));
+      const second = await bundled();
+      const third = await bundled();
+
+      expect(second.read).toContain('word.js');
+      expect(third.read).toContain('word.js');
+      expect(third.code).toBe(first.code);
     });
 
     it('is not made again where another project was given the same files as it was made', async () => {

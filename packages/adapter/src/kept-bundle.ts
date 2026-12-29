@@ -1,5 +1,13 @@
 import { hash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, type Stats, statSync } from 'node:fs';
+import {
+  type Dirent,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import { compareCodeUnits } from '@stayingupwind/core/util';
@@ -119,6 +127,15 @@ function found(file: string): Stats | undefined {
   }
 }
 
+/** What is in a directory; nothing where it may not be listed, or was removed just now. */
+function entriesOf(directory: string): Dirent[] | undefined {
+  try {
+    return readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+}
+
 /** What a request names by where it is, which is a file but for its extension, or a directory. */
 function namedBy({ specifier, importer }: Request): string | undefined {
   if (path.isAbsolute(specifier)) return path.normalize(specifier);
@@ -211,18 +228,18 @@ export class KeptBundle<T> {
 
   /**
    * The names in a directory, with what each is: all that decides which file there a request leads
-   * to. Nothing where there is no such directory.
+   * to. Null where there is no such directory, and nothing where that cannot be told.
    */
-  #namesIn(directory: string): string | null {
+  #namesIn(directory: string): string | null | undefined {
     const real = realPathOf(directory);
     if (real === undefined || found(real)?.isDirectory() !== true) return null;
-    const names = readdirSync(real, { withFileTypes: true }).map((entry) => {
+    const names = entriesOf(real)?.map((entry) => {
       if (entry.isDirectory()) return `${entry.name}/`;
       if (!entry.isSymbolicLink()) return entry.name;
       const target = realPathOf(path.join(real, entry.name));
       return `${entry.name}>${target === undefined ? '' : this.places.of(target)}`;
     });
-    return sha256([this.places.of(real), ...names.toSorted(compareCodeUnits)].join('\0'));
+    return names && sha256([this.places.of(real), ...names.toSorted(compareCodeUnits)].join('\0'));
   }
 
   /**
@@ -444,13 +461,17 @@ export class KeptBundle<T> {
       [...this.#named].every((file) => texts.has(file)) &&
       [...directories, ...manifests].every((file) => !this.#hasChanged(file));
     if (!isWhole) return;
+    const names: Record<string, string | null> = {};
+    for (const directory of directories) {
+      const own = this.#namesIn(directory);
+      if (own === undefined) return;
+      names[this.places.of(directory)] = own;
+    }
     for (const manifest of manifests) texts.set(manifest, sha256Of(manifest) ?? '');
     this.#write?.({
       made,
       files: Object.fromEntries([...texts].map(([file, text]) => [this.places.of(file), text])),
-      directories: Object.fromEntries(
-        [...directories].map((directory) => [this.places.of(directory), this.#namesIn(directory)]),
-      ),
+      directories: names,
       requests: [...this.#requests.values()],
     });
   }
