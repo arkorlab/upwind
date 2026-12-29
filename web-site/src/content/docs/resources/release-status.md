@@ -58,6 +58,8 @@ Do not install, upgrade or remove anything, and do not change any file. Report t
 
 These changes are on `main`, and ship with a release after 0.10.0. Upgrade all your Upwind packages together and build again. A deployment you made with an earlier release goes on being served, and `upwind rollback` and `upwind destroy` still know it.
 
+What else is new has the same badge on its own page: [large apps](/docs/develop/large-apps) are split across several Workers, and the [Workflow SDK](/docs/storage/workflow-sdk) runs on your own account.
+
 ### Before you upgrade past 0.10.0
 
 - **Set a signing key if you use auth.** In production without a key of yours, every call to auth fails with an error that names the variable to set, `auth.api` in a page among them. In 0.10.0, only the route Upwind writes does. See [the signing key](/docs/storage/auth#the-signing-key).
@@ -80,7 +82,7 @@ These changes are on `main`, and ship with a release after 0.10.0. Upgrade all y
 - **Go and Python.** A condition of a [Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) can test a header with commas in it, such as `User-Agent`. A [Python function](/docs/develop/runtimes#python-functions) that fails or exits leaves the others running, and a project can ask for Python 3.15.
 - **Builds.** `deploymentId` in `next.config` need not be a `dpl_…`. A package that webpack's [`externals`](/docs/concepts/nextjs-support#webpack) leaves out may be missing where the code can do without it. A project with a [native addon](/docs/develop/runtimes#on-a-host-that-runs-containers) builds with only the Pages Router too.
 - **Cron jobs.** A schedule may say [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax), and Cloudflare lists a firing whose job failed as failed.
-- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** fails on a redirect that leads a browser round for ever, and judges a path that several conditional rules of `headers()` cover.
+- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** fails on a redirect that leads a browser round for ever, and on a 5xx from `OPTIONS` even with unavailable bindings. It judges a path that several conditional rules of `headers()` cover. [`upwind try`](/docs/reference/cli#upwind-try) may keep more routes in `notVerified`.
 
 ## What changed from 0.9.0
 
@@ -100,8 +102,6 @@ Upgrade all your Upwind packages together and build again. See [Versioning](#ver
 - Use packages with [embedded WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly), including Prisma 7, without changing the generator in the schema.
 - [Large builds](/docs/develop/large-apps#how-much-memory-does-a-build-take) use less memory. `upwind deploy` retries interrupted uploads and reports progress every 30 seconds during long uploads.
 - On [Vercel](/docs/deploy/vercel), `upwind build` runs the project's own `next build` on its configured Node.js version, including 22.
-
-:badge[Next release]{tone="next"} [Preview checks](/docs/deploy/preview#check-a-build) fail on a 5xx from `OPTIONS` even with unavailable bindings. [Trial reports](/docs/reference/cli#upwind-try) may keep more routes in `notVerified`.
 
 ## What changed from 0.8.0
 

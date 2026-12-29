@@ -314,9 +314,9 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 | `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |
 | Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again. |
 
-**A 504 during an upload or a slow render.** By default the Node.js bridge waits 30 seconds from dispatch for response headers, including time spent uploading. Set [`UPWIND_NODE_HEADERS_TIMEOUT_MS`](/docs/reference/environment-variables) at startup to change that budget. A body already streaming can continue past the deadline.
+**A 504 during an upload or a slow render.** In 0.10.0 and earlier, the server waits 30 seconds for a route's response headers, the time the upload takes included. Set [`UPWIND_NODE_HEADERS_TIMEOUT_MS`](/docs/reference/environment-variables) at startup to change that. A body already streaming can continue past the deadline. :badge[Next release]{tone="next"} It waits as long as the route takes, so a 504 comes only where that variable is set.
 
-**A 503 under load.** Each bridge accepts 256 concurrent calls by default. A call occupies its slot until both the handler and the transport finish. Check for long streams and handlers still working after sending a response before increasing client concurrency.
+**A 503 under load.** 0.10.0 and earlier take 256 requests at a time. Each counts until both its handler and its response have finished. Check for long streams and handlers still working after sending a response before increasing client concurrency. :badge[Next release]{tone="next"} [There is no such limit](#slow-responses-and-open-streams).
 
 ## Related
 

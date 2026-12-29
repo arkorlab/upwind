@@ -202,18 +202,6 @@ import { createAuthClient } from '@stayingupwind/auth/client';
 export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```
 
-With a Next.js `basePath` of `/docs`, use `/docs/api/auth` in both calls above. The file stays at `app/api/auth/[...all]/route.ts`.
-
-:badge[Next release]{tone="next"} To keep automatic table creation for the default D1 database in development, replace the route file above with this one. Pass the same `basePath` to all three calls, including the Next.js prefix if you have one. Open that path followed by `/get-session` before a page calls `auth.api`.
-
-```ts title="app/api/auth/[...all]/route.ts"
-import { toNextHandler } from '@stayingupwind/auth/next';
-
-import { auth } from '../../../../auth';
-
-export const { GET, POST } = toNextHandler({ auth }, { basePath: '/api/auth' });
-```
-
 ## toNextHandler(config)
 
 ```ts
@@ -243,7 +231,6 @@ A plain `betterAuth(…)` export works too if it sets the matching `basePath` ex
 function missingProductionSecret(options: {
   secret?: string;
   secrets?: unknown;
-  basePath?: string;
 }): string | undefined;
 ```
 
@@ -252,8 +239,6 @@ Returns `undefined` in development, and in a run with a [configured signing key]
 ```text nocopy
 @stayingupwind/auth: this run has no key to sign sessions with, so nothing that makes or reads one can answer. Set AUTH_SECRET in the deployment's environment to a long random value, such as `openssl rand -base64 32` prints. An empty value counts as none, and so does Better Auth's public default, in a rotation too; the key upwind keeps in .upwind/ is this machine's own and is deliberately not read here.
 ```
-
-:badge[Next release]{tone="next"} If you pass `basePath`, the message names that path.
 
 ## overrideProviders(replace)
 

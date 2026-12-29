@@ -58,6 +58,8 @@ $ curl -s localhost:3000/__upwind
 
 次の変更は `main` に入っていて、0.10.0 より後のリリースに含まれます。Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。以前のリリースで作ったデプロイは引き続き配信され、`upwind rollback` と `upwind destroy` の対象にもなります。
 
+ほかの新機能には、それぞれのページで同じバッジが付いています。たとえば、[大規模なアプリ](/docs/develop/large-apps)は複数の Worker に分割され、[Workflow SDK](/docs/storage/workflow-sdk) は自分のアカウントで動きます。
+
 ### 0.10.0 からアップグレードする前の確認
 
 - **認証を使う場合は、署名鍵を設定してください。** 本番環境に自分の鍵がないと、ページで呼ぶ `auth.api` も含めて、認証の呼び出しはすべて失敗し、設定すべき変数名を示すエラーになります。0.10.0 では、Upwind が書き出すルートだけが失敗します。[署名鍵](/docs/storage/auth#the-signing-key)をご覧ください。
@@ -80,7 +82,7 @@ $ curl -s localhost:3000/__upwind
 - **Go と Python**。[Go Proxy](/docs/develop/go-proxy#conditions-on-a-worker) の条件で、`User-Agent` のようにカンマを含むヘッダーを調べられます。[Python 関数](/docs/develop/runtimes#python-functions)が失敗または終了しても、ほかの関数は動き続けます。Python 3.15 も指定できます。
 - **ビルド**。`next.config` の `deploymentId` は `dpl_…` 形式でなくてもかまいません。webpack の [`externals`](/docs/concepts/nextjs-support#webpack) で除外したパッケージは、なくても動くコードなら、インストールされていなくてもビルドできます。[ネイティブアドオン](/docs/develop/runtimes#on-a-host-that-runs-containers)を使うプロジェクトは、Pages Router だけでもビルドできます。
 - **cron ジョブ**。スケジュールに [`0/5`](/docs/storage/scheduled-work#the-schedule-syntax) を指定できます。ジョブが失敗すると、Cloudflare でもその実行が失敗として表示されます。
-- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** は、ブラウザーが永遠に回り続けるリダイレクトを失敗にします。条件付きの `headers()` のルールが複数当てはまるパスも判定します。
+- **[`upwind preview --check`](/docs/deploy/preview#check-a-build)** は、ブラウザーが永遠に回り続けるリダイレクトを失敗にします。`OPTIONS` の 5xx も、未接続のバインディングの有無にかかわらず失敗になります。条件付きの `headers()` のルールが複数当てはまるパスも判定します。[`upwind try`](/docs/reference/cli#upwind-try) の `notVerified` に残るルートが増える場合があります。
 
 ## 0.9.0 からの変更点
 
@@ -100,8 +102,6 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
 - [WebAssembly を内蔵するパッケージ](/docs/develop/runtimes#packages-with-their-own-webassembly)がそのまま動きます。Prisma 7 もスキーマのジェネレーター設定を変更せずに使えます。
 - [大規模なアプリのビルド](/docs/develop/large-apps#how-much-memory-does-a-build-take)に必要なメモリーが減りました。`upwind deploy` は途中で切れたアップロードを再試行し、時間がかかるときは 30 秒ごとに進捗を表示します。
 - [Vercel](/docs/deploy/vercel) では、`upwind build` がプロジェクトの Node.js で `next build` を実行します。Node.js 22 でも動きます。
-
-:badge[次のリリース]{tone="next"} [プレビューの検査](/docs/deploy/preview#check-a-build)で、未接続のバインディングがあっても `OPTIONS` の 5xx が失敗になります。[試行結果](/docs/reference/cli#upwind-try)の `notVerified` に残るルートが増える場合があります。
 
 ## 0.8.0 からの変更点
 
