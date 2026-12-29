@@ -13,7 +13,7 @@ import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
 import { type Ended, outputOf, type Work } from '../src/at-once.ts';
 import { beforeOf, edit, prepare } from '../src/before.ts';
 import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
-import { buildCommand, builtBy, outcomeOf } from '../src/measure.ts';
+import { adapterWork, buildCommand, builtBy, outcomeOf } from '../src/measure.ts';
 import { appOptions, serverModules } from '../src/options.ts';
 import { enlarge } from '../src/saved.ts';
 import { type Measured, rows, rowsOfChanges, spread } from '../src/table.ts';
@@ -257,6 +257,18 @@ describe('the command of a build', () => {
       env: { NEXT_ADAPTER_PATH: '' },
     });
     assert.deepEqual(buildCommand('/app', 'webpack', true).command, [next, 'build', '--webpack']);
+  });
+
+  it('is told what the adapter made, and nothing of it for one without Upwind', async () => {
+    const app = path.join(directory, 'made');
+    const size = { uncompressedBytes: 7 };
+    await mkdir(path.join(app, '.arkor'), { recursive: true });
+    const record = JSON.stringify({ app: { size }, edge: {} });
+    await writeFile(path.join(app, '.arkor', 'dependencies.json'), record);
+    const watched = { bundledBytes: { 'app-app.cjs': 7 } };
+    assert.deepEqual(adapterWork(app, watched, false), { ...watched, functions: { app: size } });
+    // As it is after a build with Upwind, whose output is still there.
+    assert.deepEqual(adapterWork(app, watched, true), { bundledBytes: {}, functions: {} });
   });
 });
 
@@ -598,6 +610,19 @@ setTimeout(() => {
         'change-0 #0 failed (1)',
       ),
     ]);
+  });
+
+  it('are told from those without Upwind, and not by which release of this measured them', () => {
+    const older = changesIn(10, false);
+    const newer = { ...older, withoutUpwind: false };
+    const table = rowsOfChanges([older, newer, { ...older, withoutUpwind: true }]);
+    assert.deepEqual(
+      table.map((row) => [row[0], row.at(-1)]),
+      [
+        ['main', 'built (2)'],
+        ['main (without Upwind)', 'built (1)'],
+      ],
+    );
   });
 });
 

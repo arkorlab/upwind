@@ -174,7 +174,7 @@ const CHANGES_HEADINGS = [
 export function rowsOfChanges(measured: readonly MeasuredChanges[]): string[][] {
   const groups = Map.groupBy(measured, (run) =>
     JSON.stringify([
-      [run.label, run.withoutUpwind, run.seeded, run.changes, run.atOnce, run.builds],
+      [run.label, run.withoutUpwind === true, run.seeded, run.changes, run.atOnce, run.builds],
       programs(run),
       run.app,
     ]),
@@ -185,7 +185,7 @@ export function rowsOfChanges(measured: readonly MeasuredChanges[]): string[][] 
       outcome: faults.length === 0 ? 'built' : faults.join('; '),
     }));
     return [
-      first.label,
+      first.withoutUpwind === true ? `${first.label} (without Upwind)` : first.label,
       first.seeded ? 'another checkout' : 'nothing',
       String(first.changes),
       String(first.atOnce),

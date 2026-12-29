@@ -170,6 +170,20 @@ function functionSizes(appDir: string): Record<string, unknown> {
   );
 }
 
+/**
+ * What a run says of the adapter's work: how large each Function is, and each file it bundled was.
+ * Nothing of a build without Upwind, whatever an earlier one has left in the application's `.arkor`.
+ */
+export function adapterWork(
+  appDir: string,
+  { bundledBytes }: Pick<WatchedRun, 'bundledBytes'>,
+  withoutUpwind: boolean,
+): { functions: Record<string, unknown>; bundledBytes: WatchedRun['bundledBytes'] } {
+  return withoutUpwind
+    ? { functions: {}, bundledBytes: {} }
+    : { functions: functionSizes(appDir), bundledBytes };
+}
+
 export function environment(): Record<string, unknown> {
   return {
     node: process.version,
@@ -264,15 +278,15 @@ async function main(): Promise<void> {
       splitMib: values['split-mib'],
       app: asked,
       server: serverJavaScript(appDir),
-      functions: functionSizes(appDir),
       ...watched,
+      ...adapterWork(appDir, watched, withoutUpwind),
       stopAboveMib,
       nodeOptions,
       installed: packages,
       environment: environment(),
     };
     appendFileSync(path.join(out, 'results.jsonl'), `${JSON.stringify(result)}\n`);
-    const bundled = Object.values(watched.bundledBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const bundled = Object.values(result.bundledBytes).reduce((sum, bytes) => sum + bytes, 0);
     process.stdout.write(
       `${label} ${bundler} run ${run}: ${outcome}; ` +
         `server JS ${mib(result.server.bytes)} MiB, bundled ${mib(bundled)} MiB; ` +
