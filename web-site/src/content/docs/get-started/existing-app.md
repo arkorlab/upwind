@@ -403,7 +403,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-`upwind build` does its half by itself: with `VERCEL` set and `NEXT_ADAPTER_PATH` not, it names no adapter, publishes no storage, runs your project's own `next build`, and says so:
+When `VERCEL` is set and `NEXT_ADAPTER_PATH` is unset, a standard `upwind build` runs the project's own `next build` on the Node.js version Vercel provides, including Node.js 22. It leaves the choice of adapter to `next.config`, skips local storage and prints this message.
 
 ```text nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.

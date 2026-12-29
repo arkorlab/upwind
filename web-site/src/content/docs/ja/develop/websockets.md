@@ -9,7 +9,7 @@ WebSocket の Route Handler は通常の App Router の `GET` です。アップ
 
 - **`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk` のバージョンをそろえます。**
 - **App Router のプロジェクトを使います。** WebSocket ハンドラーは App Router の Route Handler（`app/**/route.ts`）です。Pages Router の API ルートは対象外です。
-- **`ws` や Socket.IO サーバーを使う場合**は `ws` 8.23.4 以降の 8.x が必要です。Socket.IO には `socket.io` と `engine.io` も必要です。クライアントが送る内容はプロジェクトの `ws` が読み取ります。[それより古い版](https://github.com/websockets/ws/releases/tag/8.23.4)では、クライアントがわずかな通信でサーバーに大きな負荷をかけられます。0.9.0 は 8.22.0 以降の `ws` を受け入れますが、次のリリースでは対象外です。
+- **`ws` や Socket.IO サーバーを使う場合**は `ws` 8.23.4 以降の 8.x が必要です。Socket.IO には `socket.io` と `engine.io` も必要です。クライアントが送る内容はプロジェクトの `ws` が読み取ります。[それより古い版](https://github.com/websockets/ws/releases/tag/8.23.4)では、クライアントがわずかな通信でサーバーに大きな負荷をかけられます。Upwind 0.10.0 で `ws` の最低バージョンが 8.22.0 から 8.23.4 に上がりました。
 
 :::prompt{title="WebSocket のエコールートを追加する" description="Upwind プロジェクトで作業中のコーディングエージェントに貼り付けてください。ネイティブ WebSocket の Route Handler を追加し、`upwind dev` で動作を確認します。"}
 この Next.js アプリに Upwind の WebSocket Route Handler を使ってエコーエンドポイントを追加し、ローカルで動作することを確認してください。

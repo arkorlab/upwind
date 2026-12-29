@@ -100,7 +100,7 @@ A page with twenty tagged `fetch` calls passes 128 tags without any one call com
 
 A page of the build's that the cache cannot hold, such as one with more than 1,024 tags, is left out, and the log says `build entry not seeded` and why. The edge then keeps answering with the build's page until the next deploy. :badge[Next release]{tone="next"} A server built with `--target=node` starts without it and renders the page when it is asked for.
 
-The tag Next.js derives from a pathname is as long as the pathname, percent-encoded: a slug of about 28 Japanese characters makes one longer than 256. :badge[Next release]{tone="next"} Upwind keeps such a tag under a digest of it, so a page with a long pathname is cached and revalidated as any other is. Up to 0.9.0, the cache refuses it, and every call that names it: a page the build prerendered at such a pathname is served as built until the next deployment, any other is rendered again for each request and finds none of the values it reads in the cache, and an invalidation that names the pathname is not recorded, nor are the other tags of the same call.
+The tag Next.js derives from a pathname is as long as the pathname, percent-encoded: a slug of about 28 Japanese characters makes one longer than 256. Upwind keeps such a tag under a digest of it, so a page with a long pathname is cached and revalidated as any other is. Up to 0.9.0, the cache refuses it, and every call that names it: a page the build prerendered at such a pathname is served as built until the next deployment, any other is rendered again for each request and finds none of the values it reads in the cache, and an invalidation that names the pathname is not recorded, nor are the other tags of the same call.
 
 These are the limits of a tag, a call and an entry. A deployment's cache as a whole has ceilings of its own, one of them on the tags it remembers: see [How much it holds](#how-much-it-holds).
 
@@ -131,7 +131,7 @@ The variables are for a host that runs the cache Worker itself: it sets them on 
 
 At a ceiling of entries, bytes or renders the request is answered all the same. Its page is rendered and not kept, and the Function logs `regeneration not started` with `quota_exceeded` as the reason.
 
-**Room in a full cache.** :badge[Next release]{tone="next"} The scope then makes room behind the request, at once or, where it has just done so, a minute later, so that a later request for the page finds a place. It lets go of what can be missed least:
+**Room in a full cache.** The scope then makes room behind the request, at once or, where it has just done so, a minute later, so that a later request for the page finds a place. It lets go of what can be missed least:
 
 1. renders that came to nothing, and generations that others have replaced;
 2. pages and data values past their `expire`, or expired at once by an invalidation;
@@ -145,7 +145,7 @@ Each time the scope makes room, the cache logs `the scope is full`, with what th
 
 In 0.9.0 and earlier, first renders and regenerations share one count of 600 a minute. A full scope keeps no new page, and refuses a regeneration whose bytes do not fit beside those it replaces.
 
-**Tags past the ceiling.** :badge[Next release]{tone="next"} An invalidation takes effect however many tags the deployment has invalidated before. Past the ceiling, the scope forgets the tag invalidated the longest ago for each new one. Nothing that tag expired comes back: it stays expired by its own record. A new tag is refused only where Cloudflare KV has taken no writes for so long that the scope remembers twice as many tags as the ceiling.
+**Tags past the ceiling.** An invalidation takes effect however many tags the deployment has invalidated before. Past the ceiling, the scope forgets the tag invalidated the longest ago for each new one. Nothing that tag expired comes back: it stays expired by its own record. A new tag is refused only where Cloudflare KV has taken no writes for so long that the scope remembers twice as many tags as the ceiling.
 
 An app comes near the ceiling only if it names a new tag for each record or each visitor. In 0.9.0 and earlier, a scope at the ceiling refuses to invalidate any tag it has not invalidated before. The Function logs `tag invalidation failed`, your app is not told, and the pages and data with that tag stay as they are until their own `revalidate` time. A new deployment starts with a new scope, which remembers none.
 

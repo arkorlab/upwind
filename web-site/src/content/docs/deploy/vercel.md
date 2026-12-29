@@ -18,7 +18,7 @@ Vercel sets the `VERCEL` environment variable in its builds. When `VERCEL` is se
 - **names no adapter.** It runs your project's own `next build` with `NEXT_ADAPTER_PATH` set to empty, so a `.env` file cannot name one either.
 - **publishes no storage.** Nothing is bound for the build's prerendering to read.
 - **still prepares authentication.** A project that signs users in with `@stayingupwind/auth` still gets its route written before Next.js reads `app`, so the application is the same wherever it is built.
-- :badge[Next release]{tone="next"} **runs on the Node.js of your Vercel project**, 22 included. 0.9.0 stops there on a Node.js older than 24.10: [set 24.x in `package.json`](/docs/resources/troubleshooting#nodejs-is-too-old).
+- **uses the Node.js version set in your Vercel project**, including Node.js 22 as of Upwind 0.10.0. If you still use Upwind 0.9.0, [set Node.js 24.x in `package.json`](/docs/resources/troubleshooting#nodejs-is-too-old).
 - **says so**, in one line:
 
 ```text nocopy

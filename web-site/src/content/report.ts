@@ -94,7 +94,8 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     manual: 'Left for you',
     manualStep: {
       opennext_scripts: 'Replace the `preview` and `deploy` scripts, which still run OpenNext.',
-      kv_data: 'Move the data of the KV namespace `VISITS`. Upwind makes a new, empty one.',
+      kv_binding:
+        'Bind the existing KV namespace `VISITS` under `deploy.bindings` in `upwind.config.ts`. Use its ID from `wrangler.jsonc`.',
       opennext_context: 'Replace `getCloudflareContext()` with `@stayingupwind/sdk/kv`.',
       opennext_dev:
         'Remove `initOpenNextCloudflareForDev()` once you no longer develop with OpenNext.',
@@ -164,7 +165,8 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     manual: '手動で必要な作業',
     manualStep: {
       opennext_scripts: 'OpenNext を実行する `preview` と `deploy` のスクリプトを置き換えます。',
-      kv_data: 'KV 名前空間 `VISITS` のデータを移します。Upwind は新しい空の名前空間を作ります。',
+      kv_binding:
+        '`wrangler.jsonc` にある ID を使い、既存の KV 名前空間 `VISITS` を `upwind.config.ts` の `deploy.bindings` に設定します。',
       opennext_context: '`getCloudflareContext()` を `@stayingupwind/sdk/kv` に置き換えます。',
       opennext_dev: 'OpenNext での開発をやめたら、`initOpenNextCloudflareForDev()` を削除します。',
     },

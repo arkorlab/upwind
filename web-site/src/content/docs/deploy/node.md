@@ -221,7 +221,7 @@ proxy_set_header X-Client-IP $remote_addr;
 
 Your app then reads `x-client-ip`. nginx replaces whatever the client sent under that name, so your app can trust it as long as only the proxy can reach the server, as with `--hostname 127.0.0.1`. With [`@stayingupwind/auth`](/docs/storage/auth#the-rate-limit), name the header in `advanced.ipAddress.ipAddressHeaders`.
 
-:badge[Next release]{tone="next"} What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.9.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
+What fails outside of any request — an exception thrown from a timer, a promise rejection nothing handles — is logged, and the server keeps running, as `next start` does. Up to 0.9.0, that holds only once the server has loaded a page or a route handler; before that, such a failure ends the process.
 
 ## Shutting down
 

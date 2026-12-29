@@ -79,7 +79,7 @@ export const auth = defineAuth({
 - :badge[次のリリース]{tone="next"} `NODE_ENV` が `development` でも `test` でもなく、キーがない場合や、ローテーションに使えないキーが含まれる場合、インスタンスは何にも応答しません。`auth.handler`、すべての `auth.api` の呼び出し、`auth.$context` は、どこで使っても [`missingProductionSecret`](#missingproductionsecretoptions) のメッセージで失敗します。インスタンスの作成自体は失敗しないので、`next build` にキーは不要です。`auth.options` も読み取れるため、Better Auth の CLI によるマイグレーションにもキーは要りません。
 - 本番ではテーブルを作成しません。
 - ローカル開発以外では代替プロバイダーを追加しません。
-- Better Auth 自身の本番用ルールも Cloudflare で有効です。リクエスト数の上限、`Secure` 付きの Cookie、そしてどの `basePath` でも既定の鍵を使わないことです。Better Auth は式ではなく変数を読むため、各 Function は自分のコードを評価する前に変数を設定します。[本番で有効になるもの](/docs/storage/auth#what-production-turns-on)を参照してください。
+- Cloudflare では、各 Function がアプリのコードを実行する前に `NODE_ENV` を `production` に設定します。Better Auth はその値を読み取り、リクエスト数の制限と `Secure` 付きの Cookie を有効にします。どの `basePath` でも既定の鍵は使えません。[本番で有効になるもの](/docs/storage/auth#what-production-turns-on)を参照してください。
 
 ## ローカル開発と代替プロバイダー
 
@@ -96,7 +96,7 @@ OAuth 認証情報も署名キーもない場合、`defineAuth` は `upwind-fake
 
 `upwind dev` は待ち受けソケットから得たアドレスに応じて `UPWIND_AUTH_LOCAL_DEV` を設定します。ループバック（`127.0.0.0/8` または `::1`）なら `1`、ワイルドカードを含むそれ以外なら `0` です。`upwind dev` はデフォルトで `127.0.0.1` にバインドするので、代替プロバイダーをそのまま使えます。`--hostname` がループバック以外なら同じマシンからアクセスしても無効です。`upwind dev` 以外で起動したサーバーでも有効になりません。
 
-ページは、リクエストの宛先も確かめます。`Host` と `X-Forwarded-Host` にあるすべての名前が、`localhost`、`.localhost` の下の名前、ループバックアドレス、`upwind dev` の `--hostname` のいずれかであれば応答します。トンネル経由などのそれ以外のリクエストには `404` を返し、理由を `warn` レベルでログに出します。
+ログインページは、リクエストごとに宛先のホスト名も確認します。`Host` と `X-Forwarded-Host` にあるすべての名前が、`localhost`、`.localhost` の下の名前、ループバックアドレス、`upwind dev` の `--hostname` のいずれかであれば応答します。トンネル経由などのそれ以外のリクエストには `404` を返し、理由を `warn` レベルでログに出します。
 
 ### 代替プロバイダーの動作
 
@@ -159,7 +159,7 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 
 :badge[次のリリース]{tone="next"} `auth.mts` の場合だけ、生成ルートは拡張子を含めて `../../../../auth.mts` を読み込みます。`allowImportingTsExtensions` の設定にかかわらずビルドできるよう、このインポートの 1 行だけに `@ts-ignore` を付けます。`auth.mts` への変更時も別の拡張子に戻すときも、次の実行時に未編集のルートを更新します。編集済みならインポートを自分で直してください。
 
-0.10.0 以降は `export const dynamic = 'force-dynamic';` を生成せず、0.9.0 が生成した未編集のルートも更新します。`cacheComponents: true` を使う場合にこの行が残っていれば、自分で削除してください。
+Upwind 0.10.0 は、0.9.0 以前に生成したルートが未編集なら、`export const dynamic = 'force-dynamic'` の行を削除します。`cacheComponents: true` の場合、Next.js は `dynamic` を受け付けません。ルートを編集済みで Cache Components を使う場合は、この行を自分で削除してください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 

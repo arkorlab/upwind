@@ -110,7 +110,7 @@ This section is for platform builders. To see what the work comes to first, star
 A host checks bundles it did not build, so limit what checking one can take:
 
 - **Limit the size of the `bundle.json` you accept.** The more prerenders and rewrites a bundle has, the longer it may take to check.
-- :badge[Next release]{tone="next"} **Expect a refusal where a bundle's routing patterns cost too much to run.** The schema runs them for a build with route gates, and `stageDeployment` for any build. Both limit how much work that may be, and refuse a bundle that needs more, with `the build exceeds the routing pattern execution budget`. The functions of `@stayingupwind/core/bundle` that run these patterns throw a `BuildPatternBudgetExceededError`. Up to 0.9.0, some of these checks run the patterns with no limit.
+- **Expect a refusal where a bundle's routing patterns cost too much to run.** The schema runs them for a build with route gates, and `stageDeployment` for any build. Both limit how much work that may be, and refuse a bundle that needs more, with `the build exceeds the routing pattern execution budget`. The functions of `@stayingupwind/core/bundle` that run these patterns throw a `BuildPatternBudgetExceededError`. Up to 0.9.0, some of these checks run the patterns with no limit.
 
 ### Issue the deployment's id
 
@@ -120,7 +120,7 @@ The deployment's id names what a host keeps for it: its manifest, the scope of i
 - **Refuse a bundle that comes back with another id.** Never take the id from an uploaded bundle.
 - **Look an id up among the project's own deployments** before you act on it. The cache authority's `seedEntries`, `invalidateScope`, `retireScope` and `issueToken` take a scope by its id alone.
 
-:badge[Next release]{tone="next"} The authority holds a seed to the scope's owner. `seedScope` answers `conflict`, with no token, where the organization or the project is not the one the scope was first seeded for, or where a preview names the scope of a production deployment. `stageDeployment` then refuses the deployment. So name the same organization and project each time you seed a deployment. A preview can be seeded again as `production`, as a host that promotes one does.
+The authority holds a seed to the scope's owner. `seedScope` answers `conflict`, with no token, where the organization or the project is not the one the scope was first seeded for, or where a preview names the scope of a production deployment. `stageDeployment` then refuses the deployment. So name the same organization and project each time you seed a deployment. A preview can be seeded again as `production`, as a host that promotes one does.
 
 `upwind deploy` takes the id from the bundle: the build and everything a deploy writes are in one account, its own.
 

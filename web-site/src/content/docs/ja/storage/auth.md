@@ -10,7 +10,7 @@ description: Better Auth と `@stayingupwind/auth` を使ってサインイン�
 
 - **Next.js 16.2 以降と App Router。** `pages/` しかないプロジェクトではルートは自動生成されません。
 - **Node.js 24.10 以降。** Upwind のほかの機能と同じ要件です。
-- **`@stayingupwind/auth` と、バージョン 1.7.16 以降の `better-auth`。** `better-auth` はピア依存関係です。自分でインストールしたものを Upwind が使います。1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があります。0.10.0 以降では対象外です。
+- **`@stayingupwind/auth` と、1.7.16 以上 2 未満の `better-auth` が必要です。** 1.7 系のそれより前のリリースには[既知の脆弱性](https://better-auth.com/blog/security-release-2026-11-03)があるため、Upwind 0.10.0 で必要なバージョンを引き上げました。`better-auth` はピア依存関係なので、プロジェクトにインストールしてください。
 
   ::pm{type="install" pkg="@stayingupwind/auth better-auth"}
 
@@ -177,9 +177,9 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 ```
 
 - **`%5F%5Fupwind`** は、Next.js の規則に従って `__upwind` をエスケープしたものです。Next.js は名前が `_` で始まるフォルダーを非公開とみなし、ルーティングの対象から外します。
-- **このファイルは自分で管理できます。** コミットしてください。Upwind は一度編集したファイルには以後触れません。設定が JavaScript なら `route.js` になります。
+- **このファイルをコミットしてください。** 一度編集すると、Upwind はそのファイルに手を加えません。設定が JavaScript なら `route.js` になります。
 - **設定を削除するとルートも消えます。** `auth.ts` を削除すると、次の実行時に未編集のルートが削除されます。
-- **0.10.0 以降は `export const dynamic = 'force-dynamic';` を生成しません。** `cacheComponents: true` でもビルドできます。0.9.0 が生成した未編集のルートは更新されます。この行が残っていれば自分で削除してください。
+- **Cache Components と一緒に使えます。** Upwind 0.10.0 からは、`cacheComponents: true` のときに Next.js が受け付けない `dynamic` を指定しません。0.9.0 が生成したルートを編集している場合は、Cache Components を有効にする前に `export const dynamic = 'force-dynamic'` の行を削除してください。削除してもすべてのリクエストがハンドラーに届きます。
 - :badge[次のリリース]{tone="next"} `auth.mts` を使う場合、生成ルートは `../../../../auth.mts` を読み込みます。ルートを編集済みなら、[インポートを自分で直してください](/docs/reference/auth#the-route-upwind-writes)。
 - :badge[次のリリース]{tone="next"} **すべてのメソッドに応答します。** Better Auth 自身のエンドポイントが使うのは `GET` と `POST` ですが、SCIM などのプラグインは `PUT`、`PATCH`、`DELETE` も使います。0.10.0 までのファイルは `export const { GET, POST } = toNextHandler(config);` で終わり、ほかのメソッドには 405 が返ります。応答させるには、末尾の 2 文を上記のように書き換えてください。
 - **`toNextHandler(config)`** は `{ GET, POST }` を返します。どちらも同じハンドラーです。:badge[次のリリース]{tone="next"} `PUT`、`PATCH`、`DELETE` も含まれます。モジュールの `auth` エクスポートかデフォルトエクスポートを受け取り、次のように応答します。
@@ -308,7 +308,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 ## データベース
 
-デフォルトでは、ユーザー、セッション、アカウントはプロジェクトの D1 データベースに保存されます。`@stayingupwind/sdk/db` が参照するものと同じで、公開されたデータベースが 1 つだけという条件も同じです。ローカルでは設定なしで使える `UPWIND_D1` です。[データベース（D1）](/docs/storage/database)を参照してください。
+デフォルトでは、ユーザー、セッション、アカウントはプロジェクトの D1 データベースに保存されます。`@stayingupwind/sdk/db` が参照するものと同じで、公開されたデータベースが 1 つだけという条件も同じです。データベース名を設定していない場合は、ローカルの `UPWIND_D1` を使います。[データベース（D1）](/docs/storage/database)を参照してください。
 
 - **開発中はテーブルが自動作成されます。** プロジェクトのデータベースに対して Better Auth のマイグレーションが実行され、`user`、`session`、`account`、`verification` のテーブルとインデックス、それにプラグインに必要なものが作成されます。これは開発時に、プロジェクトのデータベースを使う場合だけです。
 - :badge[次のリリース]{tone="next"} **テーブルは最初のクエリーで作成されます。** ルート、自分でマウントしたハンドラー、ページや Server Action やプロキシーの `auth.api` のどこから来たクエリーでも同じです。0.10.0 までは、`/__upwind/auth` へのリクエストだけがテーブルを作成します。ページでセッションを読み取る前や、認証に独自のパスを指定する前に、`/__upwind/auth/get-session` を 1 回開いてください。開かなければ、Better Auth はテーブルがないという結果を記憶し、`upwind dev` の再起動まで `Database schema mismatch` を返し続けます。
@@ -334,7 +334,7 @@ export const authClient = createAuthClient({ basePath: UPWIND_AUTH_BASE_PATH });
 
 ### 本番で有効になるもの
 
-Better Auth には本番だけで働く規則があり、0.10.0 以降、Cloudflare へのデプロイではすべて有効になります。
+Upwind 0.10.0 からは、Cloudflare にデプロイしたアプリに Better Auth の本番用の設定が適用されます。
 
 - **訪問者ごとのリクエスト数の[上限](https://better-auth.com/docs/concepts/rate-limit)。** 10 秒間に 100 回まで、サインイン、サインアップ、パスワードやメールアドレスの変更は 3 回までです。超えると `429` を返し、待つ秒数を `X-Retry-After` に入れます。自分のコードからの `auth.api` の呼び出しは数えません。訪問者は Cloudflare から見えたアドレスで区別するので、ほかの訪問者になりすますことはできません。
 - **`Secure` 付きの Cookie。** 名前は `__Secure-` で始まります。ベース URL が `http` の場合は除きます。
@@ -350,7 +350,7 @@ export const auth = defineAuth({
 });
 ```
 
-0.9.0 では、Cloudflare へのデプロイでこの 3 つがどれも働きません。**有効になった最初のデプロイで、全員が一度サインアウトします。** セッション Cookie の名前が変わるためです。`https` のベース URL（`baseURL`、または環境変数 `BETTER_AUTH_URL`）をすでに設定しているプロジェクトは除きます。以前の名前とセッションを保つには、接頭辞を無効にして `Secure` だけを残します。
+0.9.0 からアップグレードしてセッション Cookie の名前に `__Secure-` が付くと、**Cloudflare への最初のデプロイで全員が一度サインアウトします。** `baseURL` または環境変数 `BETTER_AUTH_URL` ですでに HTTPS のベース URL を指定している場合は、Cookie 名は変わりません。以前の名前のままセッションを維持するには、接頭辞を無効にし、`Secure` を有効にしておきます。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -366,7 +366,7 @@ export const auth = defineAuth({
 
 ### `upwind deploy` を使う場合
 
-`deploy.secrets` にシークレット名、`deploy.storage` に D1 データベースを指定し、値は `upwind deploy` の環境変数か `--env-file` で渡します。
+`deploy.secrets` にシークレット名を指定し、値は `upwind deploy` の環境変数か `--env-file` で渡します。D1 データベースを新しく作る場合は、次の例のように `deploy.storage` に指定します。[既存のデータベース](/docs/deploy/cloudflare#stores-you-already-have)を使う場合は `deploy.bindings` に指定してください。
 
 ```ts title="upwind.config.ts"
 export default {

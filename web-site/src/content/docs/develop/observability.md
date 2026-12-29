@@ -79,7 +79,7 @@ The runtime also writes warnings as one JSON object per line, for log search:
 { "level": "warn", "msg": "next-runtime: …" }
 ```
 
-### What packages write for debugging :badge[Next release]{tone="next"}
+### What packages write for debugging
 
 Many packages write lines for debugging with Node.js's `util.debuglog`: the headers of a request, or the pieces of a file as it is written. As on Node.js, they stay out of the logs until the `NODE_DEBUG` variable names the package, as `NODE_DEBUG=needle,stream` does.
 

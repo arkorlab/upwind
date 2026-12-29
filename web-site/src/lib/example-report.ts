@@ -48,7 +48,7 @@ export type Reason = (typeof REASONS)[number];
 /** The steps left to a person, each known by how the CLI's own sentence begins. */
 const MANUAL_STEPS = {
   opennext_scripts: /^these scripts still run OpenNext/u,
-  kv_data: /^wrangler\.jsonc kv_namespaces\[0\] /u,
+  kv_binding: /^add to upwind\.config\.ts, [\s\S]*?\bVISITS: \{"type":"kv",/u,
   opennext_context: /^replace OpenNext's getCloudflareContext\(\)/u,
   opennext_dev: /^next\.config\.ts calls initOpenNextCloudflareForDev\(\)/u,
 } as const;

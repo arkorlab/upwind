@@ -42,7 +42,7 @@ Do not change any other page, layout or configuration file, and do not let eithe
 | `import store from '@stayingupwind/sdk/kv'`                                 | The one KV namespace published in this run, whatever it is called. Throws at first use when there is none or more than one.                                       |
 | `import { kv } from '@stayingupwind/sdk/kv'` or `from '@stayingupwind/sdk'` | `kv(name: string): KVNamespace \| undefined` — the namespace bound under that name, or `undefined` when nothing is, or when that name is another kind of storage. |
 
-The default export is a stand-in that resolves on first use, so importing it never fails; the rule it follows is in [The rule for a bare `db`](/docs/storage/overview#the-rule-for-a-bare-db), and it is the same for KV. Name the import what you like — `store` here, because `kv` is the named export. Locally the namespace is bound as `UPWIND_KV`.
+The default export is a stand-in that resolves on first use, so importing it never fails; the rule it follows is in [The rule for a bare `db`](/docs/storage/overview#the-rule-for-a-bare-db), and it is the same for KV. Name the import what you like — `store` here, because `kv` is the named export. The default local binding name is `UPWIND_KV`.
 
 Both give you Cloudflare's own `KVNamespace`, unwrapped; its reference is [Cloudflare's KV documentation](https://developers.cloudflare.com/kv/).
 
@@ -238,8 +238,8 @@ The tag name is yours; only the database's tag is set by Upwind. `"use cache"` n
 
 ## Locally
 
-- **One namespace, `UPWIND_KV`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Keys survive restarts. Delete `.upwind/` to start from empty.
-- **Or the namespaces you name.** :badge[Next release]{tone="next"} Each KV namespace of `deploy.storage` and `deploy.bindings` is bound locally under its own name, in place of `UPWIND_KV`, and the first keeps the keys that one had. See [Two databases in one project](/docs/storage/overview#two-databases-in-one-project).
+- **One namespace by default, `UPWIND_KV`**, kept in `.upwind/` and shared by `upwind dev` and `upwind build`. Keys survive restarts. Delete `.upwind/` to start from empty.
+- **Or the namespaces you name.** Each KV namespace of `deploy.storage` and `deploy.bindings` is bound locally under its own name, in place of `UPWIND_KV`. One of the local namespaces retains the keys from `UPWIND_KV`. See [Two databases in one project](/docs/storage/overview#two-databases-in-one-project).
 - **Expiry works.** A key put with `expirationTtl` or `expiration` is gone once its time has passed.
 - **The limits are enforced.** The local runtime refuses what Cloudflare refuses: a key over 512 bytes, a value over 25 MiB, metadata over 1024 bytes, an expiry under 60 seconds, a `cacheTtl` under 30.
 - **One process at a time.** While `upwind dev` runs, an `upwind build` of the same project gets no storage. Stop the dev server before building.
@@ -247,7 +247,7 @@ The tag name is yours; only the database's tag is set by Upwind. `"use cache"` n
 
 ## Deploy
 
-`upwind deploy` binds a namespace only when your configuration names one:
+To use an existing KV namespace, [list it in `deploy.bindings`](/docs/deploy/cloudflare#stores-you-already-have). To have `upwind deploy` create a new one, list it in `deploy.storage` as shown below.
 
 ```ts title="upwind.config.ts"
 export default {
@@ -281,7 +281,7 @@ These are Cloudflare's limits for KV, and the local namespace enforces the same 
 | Keys per bulk `get`                                       | 100                            |
 | Writes to one key, deployed                               | About one per second           |
 
-Upwind adds: one local namespace (`UPWIND_KV`), :badge[Next release]{tone="next"} or one for each you name, and binding names in `deploy.storage` matching `^[A-Za-z_$][\w$]{0,63}$`.
+Upwind provides `UPWIND_KV` by default. If you name KV namespaces in the configuration file, each gets its own local namespace. Binding names in `deploy.storage` must match `^[A-Za-z_$][\w$]{0,63}$`.
 
 ## Troubleshooting
 

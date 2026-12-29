@@ -100,7 +100,7 @@ Cloudflare credentials (`CLOUDFLARE_API_TOKEN` and the rest) are removed from th
 
 ### Storage
 
-A preview's storage is **its own and empty**, as a new deployment's is. It does not read `.upwind/`, where `upwind dev` keeps your development data, and it writes nothing there. When `deploy.storage` names anything, the preview says so as it starts:
+A preview uses **its own empty stores** for every KV namespace, R2 bucket and D1 database in `deploy.storage` and `deploy.bindings`. It does not read `.upwind/`, where `upwind dev` keeps your development data, and it writes nothing there. When `deploy.storage` names anything, the preview says so as it starts:
 
 ```text nocopy
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
@@ -237,9 +237,9 @@ A preview says what it would serve differently from your project, instead of lea
 
 **A `distDir` of your own.** :badge[Next release]{tone="next"} The directory Next.js writes to is not counted, whatever `distDir` names. In 0.10.0 and earlier only `.next` is left out, so with another `distDir` the first warning is printed right after a build too.
 
-**A log in the project.** :badge[Next release]{tone="next"} A file whose name ends in `.log` is not counted, unless it is under `public`. If `public` is a symbolic link, or has one in it, every log is counted, because the link is not followed to see what it serves. In 0.9.0 and earlier every log is counted: with `upwind build > build.log` the first warning is printed right after a build, and building again does not clear it. On those versions, keep the build's output outside the project.
+**A log in the project.** A file whose name ends in `.log` is not counted, unless it is under `public`. If `public` is a symbolic link, or has one in it, every log is counted, because the link is not followed to see what it serves. In 0.9.0 and earlier every log is counted: with `upwind build > build.log` the first warning is printed right after a build, and building again does not clear it. On those versions, keep the build's output outside the project.
 
-**`AGENTS.md` at the top of the project.** :badge[Next release]{tone="next"} It is not counted either: Next.js writes its rules for agents into it when its development server starts, and no build reads it. In 0.9.0 and earlier, a project built before `upwind dev` first ran is given the first warning once, naming `AGENTS.md`. The next build clears it.
+**`AGENTS.md` at the top of the project.** It is not counted either: Next.js writes its rules for agents into it when its development server starts, and no build reads it. In 0.9.0 and earlier, a project built before `upwind dev` first ran is given the first warning once, naming `AGENTS.md`. The next build clears it.
 
 ## How a preview differs from a deployment
 
@@ -253,18 +253,18 @@ A preview says what it would serve differently from your project, instead of lea
 
 ## Troubleshooting
 
-| Message                                                                                                              | What to do                                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | Build first.                                                                                                                         |
-| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | The build is from another version of the adapter. Build again.                                                                       |
-| `something answers on port N already; serve on another with --port`                                                  | Stop what holds the port, or pass `--port`.                                                                                          |
-| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | Set `X`, or pass an env file that sets it.                                                                                           |
-| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | This is 0.9.0's. Run the app with `upwind dev`, which runs its workflows. :badge[Next release]{tone="next"} A preview runs them too. |
-| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | Run the app with `upwind dev`, which runs its Durable Objects.                                                                       |
-| `Native-dependent Functions require a Container-capable host…`                                                       | The build has a Function that needs a Container. A preview cannot serve it.                                                          |
-| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | Use `upwind` and `@stayingupwind/adapter` from the same release or checkout.                                                         |
-| A page shows old content                                                                                             | A preview serves the last build. Run the build again; the staleness warning names changed files.                                     |
-| A page fails with a storage SDK error that it found no storage                                                       | A preview binds only the stores your configuration names. Add the store to `deploy.storage`.                                         |
+| Message                                                                                                              | What to do                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | Build first.                                                                                                                                                     |
+| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | The build is from another version of the adapter. Build again.                                                                                                   |
+| `something answers on port N already; serve on another with --port`                                                  | Stop what holds the port, or pass `--port`.                                                                                                                      |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | Set `X`, or pass an env file that sets it.                                                                                                                       |
+| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | Upwind 0.10.0 and earlier show this message. Run the app with `upwind dev`, which runs its workflows. :badge[Next release]{tone="next"} A preview runs them too. |
+| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | Run the app with `upwind dev`, which runs its Durable Objects.                                                                                                   |
+| `Native-dependent Functions require a Container-capable host…`                                                       | The build has a Function that needs a Container. A preview cannot serve it.                                                                                      |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | Use `upwind` and `@stayingupwind/adapter` from the same release or checkout.                                                                                     |
+| A page shows old content                                                                                             | A preview serves the last build. Run the build again; the staleness warning names changed files.                                                                 |
+| A page fails with a storage SDK error that it found no storage                                                       | A preview binds only the stores your configuration names. Use `deploy.storage` for a new store or `deploy.bindings` for an existing one.                         |
 
 ## Related
 
