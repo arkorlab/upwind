@@ -1062,6 +1062,45 @@ describe('collectStaticFiles', () => {
     expect(byPathname).toStrictEqual(contentTypes);
   });
 
+  it('types the pages, documents and streams under public/ as `next start` does', async () => {
+    const publicDir = path.join(dir, 'public');
+    await mkdir(publicDir, { recursive: true });
+    const contentTypes = {
+      '/animation.apng': 'image/apng',
+      '/book.epub': 'application/epub+zip',
+      '/captions.srt': 'application/x-subrip',
+      '/clip.m4v': 'video/x-m4v',
+      '/font.eot': 'application/vnd.ms-fontobject',
+      '/UPPERCASE.HTM': 'text/html; charset=utf-8',
+      '/legacy.htm': 'text/html; charset=utf-8',
+      '/manifest.mpd': 'application/dash+xml',
+      '/page.xhtml': 'application/xhtml+xml',
+      '/places.geojson': 'application/geo+json',
+      '/playlist.m3u8': 'application/vnd.apple.mpegurl',
+      '/report.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '/sheet.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '/slides.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      '/table.tsv': 'text/tab-separated-values; charset=utf-8',
+      '/voice.weba': 'audio/webm',
+    };
+    await Promise.all(
+      Object.keys(contentTypes).map((pathname) =>
+        writeFile(path.join(publicDir, path.basename(pathname)), pathname),
+      ),
+    );
+    const blobs = new BlobStore(dir);
+    await blobs.init();
+
+    const { files } = await collectStaticFiles(
+      { projectDir: dir, config: {}, outputs: outputs({}) } as unknown as BuildContext,
+      blobs,
+    );
+
+    expect(
+      Object.fromEntries(files.map((file) => [file.pathname, file.blob.contentType])),
+    ).toStrictEqual(contentTypes);
+  });
+
   it('takes the build output as named, and public/ files by their URL-encoded path', async () => {
     const chunk = path.join(dir, 'chunk.js');
     await writeFile(chunk, 'x');
