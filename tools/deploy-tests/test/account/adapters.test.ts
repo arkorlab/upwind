@@ -93,7 +93,7 @@ describe('the cache an application is given by vinext', () => {
   });
 
   it('is no other', () => {
-    expect(() => cacheOf('d1')).toThrow('must be kv, response-store or static-assets');
+    expect(() => cacheOf('d1')).toThrow('must be one of kv, response-store, static-assets');
   });
 });
 

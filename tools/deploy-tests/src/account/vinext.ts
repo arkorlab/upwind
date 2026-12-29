@@ -60,32 +60,31 @@ const RESPONSE_STORE = '@cloudflare/workers-response-store';
  * read, with KV for data. It answers with the status of a page as the build found it, and revalidates
  * no page.
  */
-export type VinextCache = 'kv' | 'response-store' | 'static-assets';
+export type VinextCache = keyof typeof CACHE_FLAGS;
+const CACHE_FLAGS = {
+  kv: ['--cdn-cache=data-cache', '--data-cache=kv'],
+  'response-store': [
+    '--cdn-cache=response-store',
+    '--response-store-mode=service-binding',
+    '--data-cache=none',
+    '--no-warm-cache',
+  ],
+  'static-assets': ['--cdn-cache=static-assets', '--data-cache=kv'],
+} as const;
 
 /** The cache a run is of (`ADAPTER_TEST_VINEXT_CACHE`). */
 export function cacheOf(value = process.env['ADAPTER_TEST_VINEXT_CACHE']): VinextCache {
-  if (value === undefined || value === '' || value === 'kv') {
-    return 'kv';
+  const asked = value === undefined || value === '' ? 'kv' : value;
+  if (!Object.hasOwn(CACHE_FLAGS, asked)) {
+    const caches = Object.keys(CACHE_FLAGS).join(', ');
+    throw new Error(`ADAPTER_TEST_VINEXT_CACHE must be one of ${caches}, not '${asked}'`);
   }
-  if (value === 'response-store' || value === 'static-assets') {
-    return value;
-  }
-  throw new Error(
-    `ADAPTER_TEST_VINEXT_CACHE must be kv, response-store or static-assets, not '${value}'`,
-  );
+  return asked as VinextCache;
 }
 
 /** What `vinext init` is told of a cache. */
 export function cacheFlags(cache: VinextCache): readonly string[] {
-  if (cache === 'response-store') {
-    return [
-      '--cdn-cache=response-store',
-      '--response-store-mode=service-binding',
-      '--data-cache=none',
-      '--no-warm-cache',
-    ];
-  }
-  return [`--cdn-cache=${cache === 'kv' ? 'data-cache' : cache}`, '--data-cache=kv'];
+  return CACHE_FLAGS[cache];
 }
 
 const OUTPUT = path.join('.cloudflare', 'output', 'v1', 'workers', 'default');
