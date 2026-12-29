@@ -33,13 +33,8 @@ import {
 import type { EdgeInstrumentation } from './edge-instrumentation.ts';
 import type { EdgeEntry } from './edge.ts';
 import { holdersIn } from './external-importers.ts';
-import {
-  type BundledCode,
-  type FunctionCode,
-  functionCode,
-  nameOf,
-  sourceOf,
-} from './function-code.ts';
+import { nameOf } from './function-code-input.ts';
+import { type BundledCode, type FunctionCode, functionCode, sourceOf } from './function-code.ts';
 import { functionSize, uncompressedBytes } from './function-size.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';

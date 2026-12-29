@@ -9,7 +9,7 @@ import { parseChunk } from './chunk-ast.ts';
 import { jsLiteral } from './codegen.ts';
 import { isStandIn } from './compiled-files.ts';
 import { AuditError } from './dependencies.ts';
-import type { NativeAddonEntryTrace } from './native-addons.ts';
+import { addonsIn, type NativeAddonEntryTrace } from './native-addons.ts';
 import { identifier, nativeBindings, stringOf, walk } from './native-ast.ts';
 import { nativeOperationGuards } from './native-guards.ts';
 import type { NativeLoaderSource } from './native-loaders.ts';
@@ -111,7 +111,8 @@ export class NativeFunctionRequiredError extends Error {
   }
 }
 
-function holdsMarker(code: string): boolean {
+/** Whether `code` has what stands in a bundle for the load of an addon, or a module that spells it. */
+export function holdsMarker(code: string): boolean {
   return code.includes(MARKER) || code.includes(CHILD_MARKER);
 }
 
@@ -191,11 +192,9 @@ export function nativeLoadsPlugin(
   options: NativeLoadsOptions = {},
 ): {
   readonly plugin: Plugin;
-  /** Whether there is a binary to look for the loads of: without one, no file is analysed. */
-  readonly analyses: boolean;
   /**
-   * The files that were. What each became is a matter of the traces and of what is on disk beside it,
-   * and not of its text alone.
+   * The files with something in them to follow. What each became is a matter of the traces and of what
+   * is on disk beside it, and not of its text alone.
    */
   readonly analysed: ReadonlySet<string>;
   /** The loads that `code` kept: a chunk's, or a file's compiled apart from one, by its own syntax. */
@@ -203,9 +202,7 @@ export function nativeLoadsPlugin(
   /** The same for a Node.js target, which is refused where one of them cannot be told. */
   retained(chunk: OutputChunk): Promise<readonly NativeLoad[]>;
 } {
-  const candidates = traces.some((trace) =>
-    Object.values(trace.assets).some((file) => file.endsWith('.node')),
-  );
+  const candidates = addonsIn(traces).length > 0;
   const loads = new Map<string, Pick<NativeSite, 'importer' | 'load'>>();
   const children = new Map<string, NativeChild>();
   const analysed = new Set<string>();
@@ -290,7 +287,6 @@ export function nativeLoadsPlugin(
         // module without it is not parsed. What the analysis reads of TypeScript and JSX is not
         // their text, so they always are.
         if (!isLoweredBeforeAnalysis(importer) && !mayHoldNativeOperation(source)) return null;
-        analysed.add(importer);
         if (Buffer.byteLength(source) > MAX_SOURCE_BYTES)
           throw new AuditError('native analysis source exceeds its limit');
         const target = options.nodeTarget === true ? 'node' : 'worker';
@@ -303,6 +299,11 @@ export function nativeLoadsPlugin(
         const checkWorker = mayUseNodeWorker(tree);
         if (!checkWorker && tree.every((node) => !mayUseNativeOperation(node))) return null;
         const bindings = nativeBindings(program);
+        const watchesWorkers = checkWorker && options.nodeTarget === true;
+        // Up to here a module is what its text says, whatever is on disk.
+        if (!watchesWorkers && tree.every((node) => !isNativeOperation(node, bindings)))
+          return null;
+        analysed.add(importer);
         const { mark, local } = markIn(importer);
         const context: NativeOperationContext = {
           projectDir: options.projectDir ?? path.dirname(importer),
@@ -322,17 +323,11 @@ export function nativeLoadsPlugin(
           bindings,
           markChild: childSiteMarker(source, analysis.code, markChild),
         };
-        const edits = await collectEdits(
-          tree,
-          context,
-          checkWorker && options.nodeTarget === true ? worker : undefined,
-          local,
-        );
+        const edits = await collectEdits(tree, context, watchesWorkers ? worker : undefined, local);
         if (edits.length === 0) return null;
         return { code: applyEdits(analysis.code, edits), moduleType: 'js' };
       },
     },
-    analyses: candidates,
     analysed,
     // Markers are written by the transform above, which runs only when some trace offers a
     // binary. Where none does, a marker in the code is one the application spelled itself, and

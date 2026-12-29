@@ -15,13 +15,20 @@ import path from 'node:path';
 
 import { HANDED_FILE } from './generate.ts';
 
-export const BEFORE = ['nothing', 'build', 'edit', 'restore'] as const;
+export const BEFORE = [
+  'nothing',
+  'build',
+  'edit',
+  'edit-handler',
+  'edit-shared',
+  'edit-config',
+  'restore',
+] as const;
 export type Before = (typeof BEFORE)[number];
 
 const CACHE = path.join('.next', 'cache');
 /** What the documentation has a CI job keep (`develop/build-performance`), and nothing beside it. */
 const RESTORED = ['turbopack', 'upwind', '.tsbuildinfo'].map((name) => path.join(CACHE, name));
-const EDITED = /<main(?: data-edited="(?<at>\d+)[^"]*")?/u;
 const BUILT = ['.arkor', '.upwind', '.next', HANDED_FILE];
 
 export function beforeOf(value: string): Before {
@@ -56,20 +63,65 @@ export function routePage(appDir: string, place: number): string {
   return path.join(appDir, 'app', `r${String(place).padStart(4, '0')}`, 'page.js');
 }
 
-/**
- * Changes what a route renders, the first one or that at `place`, to something no build before has
- * compiled, and says what.
- */
-export function edit(appDir: string, place = 0): string {
-  const route = routePage(appDir, place);
-  const page = existsSync(route) ? route : path.join(appDir, 'app', 'page.js');
-  const text = readFileSync(page, 'utf8');
-  const before = Number(EDITED.exec(text)?.groups?.['at'] ?? 0);
-  // With the place in it: checkouts that build at once are edited within the same millisecond.
-  const at = `${String(Math.max(Date.now(), before + 1))}-${String(place)}`;
-  writeFileSync(page, text.replace(EDITED, `<main data-edited="${at}"`));
+/** A place in a file of the application, and what an edit made at `at` has there. */
+interface Edit {
+  readonly file: string;
+  /** Finds the place, and under the name `at` when it was edited last. */
+  readonly place: RegExp;
+  readonly written: (at: string) => string;
+}
+
+/** Makes an edit no build before has compiled, and says what it wrote. */
+function make(appDir: string, { file, place, written }: Edit): string {
+  const text = readFileSync(path.join(appDir, file), 'utf8');
+  const found = place.exec(text);
+  if (found === null) throw new Error(`${file} is not as generate.ts wrote it`);
+  const at = String(Math.max(Date.now(), Number(found.groups?.['at'] ?? 0) + 1));
+  writeFileSync(path.join(appDir, file), text.replace(place, written(at)));
   return at;
 }
+
+/** Each keeps the answers of the routes, which `check.ts` works out of the same modules. */
+const HANDLER: Edit = {
+  file: 'app/api/h0000/route.js',
+  place: /Response\.json\(\{ (?:edited: (?<at>\d+), )?/u,
+  written: (at) => `Response.json({ edited: ${at}, `,
+};
+/** A module that every route imports: no number is ever the one it is compared with. */
+const SHARED: Edit = {
+  file: 'lib/core.js',
+  place: /mix\(a, b\) \{\n(?:  if \(b === -(?<at>\d+)\) return 1;\n)?/u,
+  written: (at) => `mix(a, b) {\n  if (b === -${at}) return 1;\n`,
+};
+const CONFIG: Edit = {
+  file: 'next.config.mjs',
+  place: /export default \{\n(?:  env: \{ EDITED_AT: '(?<at>\d+)' \},\n)?/u,
+  written: (at) => `export default {\n  env: { EDITED_AT: '${at}' },\n`,
+};
+
+/** Changes what a route renders, the first one or that at `place`, and says what it wrote. */
+export function edit(appDir: string, place = 0): string {
+  const route = path.relative(appDir, routePage(appDir, place));
+  // With the place in it: checkouts that build at once are edited within the same millisecond.
+  const named = (at: string): string => `${at}-${String(place)}`;
+  const at = make(appDir, {
+    file: existsSync(path.join(appDir, route)) ? route : path.join('app', 'page.js'),
+    place: /<main(?: data-edited="(?<at>\d+)[^"]*")?/u,
+    written: (when) => `<main data-edited="${named(when)}"`,
+  });
+  return named(at);
+}
+
+/** What is edited before a build that comes after another. */
+const EDITS: Readonly<Record<Before, ((appDir: string) => string) | undefined>> = {
+  nothing: undefined,
+  build: undefined,
+  edit,
+  'edit-handler': (appDir) => make(appDir, HANDLER),
+  'edit-shared': (appDir) => make(appDir, SHARED),
+  'edit-config': (appDir) => make(appDir, CONFIG),
+  restore: edit,
+};
 
 /**
  * Leaves the application as `before` says the next build is to find it. With `saved`, the adapter
@@ -90,5 +142,5 @@ export function prepare(appDir: string, before: Before, saved = false): void {
     throw new Error(`${appDir} has no build to come after: run one with --after nothing`);
   }
   if (before === 'restore') restore(appDir);
-  if (before !== 'build') edit(appDir);
+  EDITS[before]?.(appDir);
 }

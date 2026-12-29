@@ -19,8 +19,13 @@ export interface NodeManifestHandlerDirectory {
 function refuse(reason: string): never {
   throw new AuditError(`Unproved Pages handler ${reason}; refusing helper member`);
 }
+/**
+ * Without the change time: where pnpm hard-links every project's files to one copy in its store,
+ * installing or deleting another project of the same Next.js changes that time alone, and a build
+ * running meanwhile was refused with `source file replaced`.
+ */
 function identity(info: Awaited<ReturnType<typeof lstat>>): string {
-  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
 }
 export async function checkedNodeManifestHandlerDirectory(
   directory: string,

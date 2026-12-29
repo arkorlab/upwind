@@ -13,7 +13,7 @@ import { appFiles, type AppOptions, DEFAULTS, routesOf } from '../src/app.ts';
 import { type Ended, outputOf, type Work } from '../src/at-once.ts';
 import { beforeOf, edit, prepare } from '../src/before.ts';
 import { HANDED_FILE, readOptions, writeApp } from '../src/generate.ts';
-import { builtBy, outcomeOf } from '../src/measure.ts';
+import { adapterWork, buildCommand, builtBy, outcomeOf } from '../src/measure.ts';
 import { appOptions, serverModules } from '../src/options.ts';
 import { enlarge } from '../src/saved.ts';
 import { type Measured, rows, rowsOfChanges, spread } from '../src/table.ts';
@@ -233,6 +233,45 @@ describe('a build watched to its end', () => {
   });
 });
 
+describe('the command of a build', () => {
+  it('is the one a project runs: of Upwind, or of Next.js with the adapter named', async () => {
+    const app = path.join(directory, 'commands');
+    const adapter = path.join(app, 'node_modules', '@stayingupwind', 'adapter');
+    await mkdir(path.join(adapter, 'dist'), { recursive: true });
+    await writeFile(path.join(adapter, 'package.json'), '{"version":"0.9.0"}');
+    const bin = (name: string): string => path.join(app, 'node_modules', '.bin', name);
+    assert.deepEqual(buildCommand(app, 'turbopack'), {
+      command: [bin('upwind'), 'build'],
+      env: {},
+    });
+    const webpack = buildCommand(app, 'webpack');
+    assert.deepEqual(webpack.command, [bin('next'), 'build', '--webpack']);
+    assert.match(webpack.env['NEXT_ADAPTER_PATH'] ?? '', /adapter[/\\]dist[/\\]index\.js$/u);
+    assert.throws(() => buildCommand(app, 'rspack'), /turbopack or webpack, not rspack$/u);
+  });
+
+  it('is of Next.js alone, and names no adapter, for an application without Upwind', () => {
+    const next = path.join('/app', 'node_modules', '.bin', 'next');
+    assert.deepEqual(buildCommand('/app', 'turbopack', true), {
+      command: [next, 'build'],
+      env: { NEXT_ADAPTER_PATH: '' },
+    });
+    assert.deepEqual(buildCommand('/app', 'webpack', true).command, [next, 'build', '--webpack']);
+  });
+
+  it('is told what the adapter made, and nothing of it for one without Upwind', async () => {
+    const app = path.join(directory, 'made');
+    const size = { uncompressedBytes: 7 };
+    await mkdir(path.join(app, '.arkor'), { recursive: true });
+    const record = JSON.stringify({ app: { size }, edge: {} });
+    await writeFile(path.join(app, '.arkor', 'dependencies.json'), record);
+    const watched = { bundledBytes: { 'app-app.cjs': 7 } };
+    assert.deepEqual(adapterWork(app, watched, false), { ...watched, functions: { app: size } });
+    // As it is after a build with Upwind, whose output is still there.
+    assert.deepEqual(adapterWork(app, watched, true), { bundledBytes: {}, functions: {} });
+  });
+});
+
 describe('a measurement', () => {
   it('takes nothing away from a project that was not generated', async () => {
     const project = path.join(directory, 'measured');
@@ -315,6 +354,37 @@ describe('what a build finds of the one before it', () => {
     assert.match(await page(app), /<main data-edited="\d+-0" data-route="r0000"/u);
   });
 
+  it('is an edit of something else, which every route answers as before', async () => {
+    const app = path.join(directory, 'edited');
+    await writeApp(app, { ...SMALL, routes: 1, handlers: 1, pages: 0 });
+    await mkdir(path.join(app, '.next', 'cache'), { recursive: true });
+    const mixes = async (at: number): Promise<number> => {
+      const file = pathToFileURL(path.join(app, 'lib', 'core.js'));
+      file.searchParams.set('at', String(at));
+      const { mix } = (await import(file.href)) as { mix: (a: number, b: number) => number };
+      return mix(7, 11);
+    };
+    const before = await mixes(0);
+    const edits = [
+      ['edit-handler', 'app/api/h0000/route.js', /edited: \d+/gu],
+      ['edit-shared', 'lib/core.js', /b === -\d+/gu],
+      ['edit-config', 'next.config.mjs', /EDITED_AT: '\d+'/gu],
+    ] as const;
+    for (const [after, file, mark] of edits) {
+      prepare(app, after);
+      const once = await readFile(path.join(app, file), 'utf8');
+      prepare(app, after);
+      const twice = await readFile(path.join(app, file), 'utf8');
+      assert.equal(once.match(mark)?.length, 1);
+      assert.equal(twice.match(mark)?.length, 1);
+      assert.notEqual(twice, once);
+    }
+    assert.equal(await mixes(1), before);
+    assert.throws(() => {
+      prepare(app, 'edit-shared', true);
+    }, /--saved runs the adapter alone/u);
+  });
+
   it('is made without touching the results, wherever in the application they are kept', async () => {
     const app = await built('found-by-measuring');
     const results = path.join(app, 'restored', 'results.jsonl');
@@ -350,7 +420,10 @@ describe('what a build finds of the one before it', () => {
     assert.throws(() => {
       prepare(app, 'edit');
     }, /has no build to come after/u);
-    assert.throws(() => beforeOf('lunch'), /--after takes nothing, build, edit, restore/u);
+    assert.throws(
+      () => beforeOf('lunch'),
+      /--after takes nothing, build, edit, .+, restore, and was given lunch/u,
+    );
   });
 });
 
@@ -372,7 +445,7 @@ function changesIn(
     wallMs: seconds * 1000,
     cpuMs: seconds * 4000,
     diskBytes: 100 * MIB,
-    peak: { rssBytes: 1000 * MIB, anonBytes: 0, processRssBytes: 0 },
+    peak: { rssBytes: 1000 * MIB, anonBytes: 0, heldBytes: 900 * MIB, processRssBytes: 0 },
     each: [{ ms: seconds * 400 }, { ms: seconds * 600 }],
   } as unknown as MeasuredChanges;
 }
@@ -387,8 +460,9 @@ setTimeout(() => {
   console.log('at once: ' + (line.split('+').length - line.split('-').length));
   fs.appendFileSync('../running', '-');
   if (fs.existsSync('fails')) process.exit(1);
-  fs.rmSync('.arkor', { recursive: true, force: true });
-  fs.cpSync('app', '.arkor/blobs', { recursive: true });
+  const written = process.argv[1].endsWith('next') ? '.next/server' : '.arkor';
+  fs.rmSync(written, { recursive: true, force: true });
+  fs.cpSync('app', written + '/blobs', { recursive: true });
 }, 300);
 `;
   async function changes(name: string, count: number): Promise<Work> {
@@ -399,9 +473,12 @@ setTimeout(() => {
       await writeApp(checkout, { ...SMALL, routes: count });
       const bin = path.join(checkout, 'node_modules', '.bin');
       await mkdir(bin, { recursive: true });
-      await writeFile(path.join(bin, 'upwind'), UPWIND, { mode: 0o755 });
+      for (const program of ['upwind', 'next']) {
+        await writeFile(path.join(bin, program), UPWIND, { mode: 0o755 });
+      }
     }
-    return { checkouts, atOnce: 2, builds: 2, logs: path.join(directory, name) };
+    const logs = path.join(directory, name);
+    return { checkouts, atOnce: 2, builds: 2, withoutUpwind: false, logs };
   }
   function build(work: Work): Ended[] {
     const program = path.join(import.meta.dirname, '..', 'src', 'at-once.ts');
@@ -466,6 +543,21 @@ setTimeout(() => {
     ]);
   });
 
+  it('are built by Next.js alone where they are to be, and looked into the same', async () => {
+    const work: Work = { ...(await changes('alone', 1)), withoutUpwind: true };
+    const [checkout = ''] = work.checkouts;
+    const builds = build(work);
+    assert.equal(builds.length, 2);
+    assert.deepEqual(faultsOf(work, builds), []);
+    assert.deepEqual(await readdir(path.join(checkout, '.next')), ['server']);
+    await writeFile(
+      path.join(outputOf(work, checkout, 0), 'page.js'),
+      'data-edited="1700000000000-7"',
+    );
+    const stray = 'change-0 #0 is not what its source said (1700000000000-7)';
+    assert.deepEqual(faultsOf(work, builds), [stray]);
+  });
+
   it('are made in places of their own, with a route of its own for each', async () => {
     const app = path.join(directory, 'places');
     await writeApp(app, { ...SMALL, routes: 2 });
@@ -506,17 +598,31 @@ setTimeout(() => {
     ];
     const runs = [changesIn(10, false), changesIn(4, true, ['change-0 #0 failed'])];
     assert.deepEqual(rowsOfChanges(runs), [
-      row('nothing', '10.0', '5.0 (4.0–6.0)', '40.0', '1000', '100', 'built (1)'),
+      row('nothing', '10.0', '5.0 (4.0–6.0)', '40.0', '900', '1000', '100', 'built (1)'),
       row(
         'another checkout',
         '4.0',
         '2.0 (1.6–2.4)',
         '16.0',
+        '900',
         '1000',
         '100',
         'change-0 #0 failed (1)',
       ),
     ]);
+  });
+
+  it('are told from those without Upwind, and not by which release of this measured them', () => {
+    const older = changesIn(10, false);
+    const newer = { ...older, withoutUpwind: false };
+    const table = rowsOfChanges([older, newer, { ...older, withoutUpwind: true }]);
+    assert.deepEqual(
+      table.map((row) => [row[0], row.at(-1)]),
+      [
+        ['main', 'built (2)'],
+        ['main (without Upwind)', 'built (1)'],
+      ],
+    );
   });
 });
 
@@ -529,7 +635,12 @@ describe('the table of what was measured', () => {
     app: { routes: 40, handlers: 2, pages: 20 },
     server: { bytes: 13 * MIB },
     bundledBytes: {},
-    peak: { rssBytes: mib * MIB, anonBytes: 0, processRssBytes: 0 },
+    peak: {
+      rssBytes: mib * MIB,
+      anonBytes: 0,
+      heldBytes: (mib - 200) * MIB,
+      processRssBytes: 0,
+    },
     phasePeak: { adapter: { rssBytes: (mib - 100) * MIB, anonBytes: 0, processRssBytes: 0 } },
     phaseMs: { adapter: 4100 },
     wallMs: 14_400,
@@ -547,7 +658,13 @@ describe('the table of what was measured', () => {
     const alone = { ...run('main', 700), saved: true };
     const split = { ...alone, splitMib: '40', after: 'build' as const };
     const edited = { ...run('main', 500), after: 'restore' as const };
-    const uncounted = { ...run('0.8.0', 1800), cpuMs: undefined, phaseCpuMs: undefined };
+    const uncounted = {
+      ...run('0.8.0', 1800),
+      cpuMs: undefined,
+      phaseCpuMs: undefined,
+      peak: { rssBytes: 1800 * MIB, anonBytes: 0, processRssBytes: 0 },
+    };
+    const plain = { ...stopped, label: 'next', outcome: 'built', withoutUpwind: true };
     const measured = [
       run('0.9.0', 1800),
       run('main', 1000),
@@ -557,6 +674,7 @@ describe('the table of what was measured', () => {
       split,
       edited,
       uncounted,
+      plain,
     ];
     assert.deepEqual(rows(measured), [
       [
@@ -565,6 +683,7 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '1650 (1600–1700)',
         '1850 (1800–1900)',
         '1750 (1700–1800)',
         '4.1 (4.1–4.1)',
@@ -579,6 +698,7 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '800',
         '1000',
         '900',
         '4.1',
@@ -593,6 +713,7 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '700',
         '900',
         '-',
         '-',
@@ -607,6 +728,7 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '500',
         '700',
         '600',
         '4.1',
@@ -621,6 +743,7 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '500',
         '700',
         '600',
         '4.1',
@@ -635,6 +758,7 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '300',
         '500',
         '400',
         '4.1',
@@ -649,12 +773,28 @@ describe('the table of what was measured', () => {
         '42',
         '20',
         '13',
+        '-',
         '1800',
         '1700',
         '4.1',
         '14.4',
         '-',
         '-',
+        'built (1)',
+      ],
+      [
+        'next',
+        'turbopack (without Upwind)',
+        '42',
+        '20',
+        '13',
+        '700',
+        '900',
+        '-',
+        '-',
+        '14.4',
+        '-',
+        '40.2',
         'built (1)',
       ],
     ]);
@@ -679,7 +819,7 @@ describe('the table of what was measured', () => {
     };
     const table = rows([run('main', 1000), rebuilt, run('main', 1000)]);
     assert.deepEqual(
-      table.map((row) => row[5]),
+      table.map((row) => row[6]),
       ['1000 (1000–1000)', '1200'],
     );
   });

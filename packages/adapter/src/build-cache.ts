@@ -19,11 +19,12 @@ import { VERSION as ROLLDOWN_VERSION } from 'rolldown';
  *
  * Only that. A build's Function is bundled from files — the build's output, the packages it
  * names, whatever a patch reads beside them — and an answer kept from the build before is right
- * only if every one of those is known and unchanged, which is not something this adapter can say
- * of its bundle today. A function of its arguments alone has no such list to get wrong: the same
- * text, renamed by the same minifier, comes out the same. So what is kept is keyed by all of what
- * the function was given, by the adapter's own code, by the bundler it calls and by the Node.js that
- * runs it, and a key that matches is the same question asked again.
+ * only if every one of those is known and unchanged. What is kept of a bundle says which they were,
+ * and is compared with what there is before it is used (`kept-bundle.ts`). A function of its
+ * arguments alone has no such list to get wrong: the same text, renamed by the same minifier, comes
+ * out the same. So what is kept is keyed by all of what the function was given, by the adapter's own
+ * code, by the bundler it calls and by the Node.js that runs it, and a key that matches is the same
+ * question asked again.
  *
  * Kept under the build's `cache` directory, which is where Next.js keeps what it carries from
  * build to build and what a CI restores between them. Nothing here is needed: an entry that

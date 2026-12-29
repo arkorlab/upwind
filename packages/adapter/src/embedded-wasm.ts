@@ -271,6 +271,20 @@ export interface EmbeddedWasm extends TakenModule {
   readonly file: string;
 }
 
+/** The same without the file, in what JSON can carry: as it is kept for later builds. */
+export interface KeptWasm {
+  readonly sha256: string;
+  readonly base64: string;
+}
+
+export function asKeptWasm({ sha256, bytes }: EmbeddedWasm): KeptWasm {
+  return { sha256, base64: toBase64(bytes) };
+}
+
+export function embeddedIn(file: string, { sha256, base64 }: KeptWasm): EmbeddedWasm {
+  return { file, sha256, bytes: new Uint8Array(Buffer.from(base64, 'base64')) };
+}
+
 /** What the finished code has in it where a stand-in is, in whichever way it was written. */
 function tracesOf(sha256: string): readonly string[] {
   const standIn = standInFor(sha256);
