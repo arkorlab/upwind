@@ -92,7 +92,7 @@ We still run the suite against Upwind [every night](https://github.com/arkorlab/
 
 This is one page on one machine, and no score of Cache Components. We did not measure a deployment, where an invalidation also has to reach other locations. [The report](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md#cache-components-checked-again) has the times, the results with Upwind 0.9.0, and how to run it yourself.
 
-**Corrected on 2026-12-29.** This page had counted four checks, and said that the shell did not arrive first with vinext. It does: after 13 ms, with the dynamic parts after 409 ms and 1,610 ms. That check had also asked that the build make the shell.
+**Corrected on 2026-12-29.** This page had counted four checks, and said that the shell did not arrive first with vinext. It does: after 12 ms, with the dynamic parts after 409 ms and 1,609 ms. That check had also asked that the build make the shell.
 
 ### Build time and upload size
 
