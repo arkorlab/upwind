@@ -3,6 +3,7 @@ import {
   constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -65,10 +66,14 @@ function writtenMs(file: string): number | undefined {
   return statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 }
 
-/** When a file was written or put where it is, or something was put in or taken out of a directory. */
+/**
+ * When a file was written or put where it is, or something was put in or taken out of a directory. Of
+ * a link it is the time that this was made too, by which it may have come to lead to another file.
+ */
 function changedMs(file: string): number | undefined {
-  const found = statSync(file, { throwIfNoEntry: false });
-  return found && Math.max(found.ctimeMs, found.mtimeMs);
+  const own = lstatSync(file, { throwIfNoEntry: false });
+  const found = statSync(file, { throwIfNoEntry: false }) ?? own;
+  return own && found && Math.max(own.ctimeMs, own.mtimeMs, found.ctimeMs, found.mtimeMs);
 }
 
 /** Removes a file that may not be there, or be under something that is no directory. */
@@ -404,14 +409,18 @@ export function beginTypeCheck(
     process.once('exit', () => {
       try {
         if (writtenMs(record) === recordedMs) return;
-        // Of the record before, or by a second build that was refused for this one.
-        remove(note);
         const now = whereImportsLead(projectDir, distDir, tsconfigPath);
         const made = now.noteFor(record);
-        if (made !== undefined && isAsItWas(before, now, beganMs)) writeFileSync(note, made);
+        if (made !== undefined && isAsItWas(before, now, beganMs)) {
+          writeFileSync(note, made);
+          return;
+        }
       } catch {
-        // The record is left without a note, and the next build checks everything.
+        // What cannot be read cannot be noted either.
       }
+      // Not left for the next build to throw away: one that waits for this one to end has begun already,
+      // and starts from what is there.
+      discard(record);
     });
   } catch {
     // TypeScript would still trust its local record even without our note. Check from scratch.

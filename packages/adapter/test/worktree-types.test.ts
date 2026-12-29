@@ -228,6 +228,15 @@ const UNLINKED: Place = {
   after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
 };
 
+/** One whose `package.json` is a link, in a directory that has all it is asked for. */
+const MANIFEST_LINK = {
+  ...UNLINKED.before,
+  'lib/count.json': '{ "imports": { "#unit": "./src/count.ts" } }',
+  'lib/label.json': '{ "imports": { "#unit": "./src/label.ts" } }',
+  'packages/units/package.json': '->../../lib/count.json',
+  'packages/units/node_modules/.keep': '',
+};
+
 const INSTALLED: Place = {
   place: 'the `exports` of an installed package',
   before: {
@@ -328,6 +337,16 @@ const PLACES: readonly Place[] = [
     after: { 'packages/units/package.json': '{ "types": "../../lib/label.ts" }' },
   },
   UNLINKED,
+  {
+    place: 'where a `package.json` that is a link leads',
+    before: MANIFEST_LINK,
+    after: { 'packages/units/package.json': '->../../lib/label.json' },
+  },
+  {
+    place: 'the file that a `package.json` is a link to',
+    before: MANIFEST_LINK,
+    after: { 'lib/count.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
+  },
   NO_PACKAGE,
   INSTALLED,
   INNER_LINK,
@@ -649,6 +668,25 @@ describe('the type check of a build', () => {
       end();
 
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('finds the type error in a second build that waited for this one to end', async () => {
+      await put(main, ALIAS.before);
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      const record = await recordOf(main);
+      await put(main, ALIAS.after);
+      begin(main);
+      await put(main, { [RECORD]: record });
+      ending.shift()?.();
+
+      expect(check(main).errors).toStrictEqual([NOT_A_NUMBER]);
+
+      end();
+
+      expect(build(main).looked).toStrictEqual(new Set());
     });
 
     it('starts from the record of a build that found another type error', async () => {
