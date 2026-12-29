@@ -75,11 +75,11 @@ const PRERENDERED = { pathname: '/blog/one', route: '/blog/[slug]', params: { sl
 const PAGES = ['/about', '/pr/[id]', '/api/hello', '/api/items/[id]'];
 /**
  * And those it has none for: pages with neither `getStaticProps` nor `getServerSideProps`, which it
- * writes out as a file for each locale, and by no name without one.
+ * writes out as a document for each locale, and by no name without one.
  */
-const WRITTEN_OUT = ['/plain', '/written/[id]'];
+const DOCUMENTS = ['/plain', '/written/[id]', '/guide/[...path]'];
+const DOCUMENT_TYPE = 'text/html; charset=utf-8';
 const FILES = ['/hello.txt', '/static-docs/a.txt'];
-const HTML = 'text/html; charset=utf-8';
 
 /** Where a request went, as either router says it. */
 export type Found =
@@ -177,8 +177,7 @@ function builtRule(next: Next, rule: Rule, converted: Converted | undefined): Ro
 
 /** The dynamic routes as the adapter is handed them, both routers' in one order. */
 function builtDynamicRoutes(next: Next, { basePath = '', app = [] }: Application): Route[] {
-  const routes = [...APP, ...app, ...PAGES, ...WRITTEN_OUT];
-  const dynamic = routes.filter((route) => isDynamic(route));
+  const dynamic = [...APP, ...app, ...PAGES, ...DOCUMENTS].filter((route) => isDynamic(route));
   const suffix = String.raw`(\.rsc|\.segments/.+\.segment\.rsc|)(?:/)?$`;
   return next.sortPages(dynamic).map((route) => {
     const { namedRegex, routeKeys } = next.getNamedRouteRegex(route, { prefixRouteKeys: true });
@@ -259,7 +258,7 @@ async function storeOf(application: Application, next: Next, distDir: string): P
     ],
     staticFiles: [
       ...FILES.map((file) => fileAt(named(file), 'text/plain')),
-      ...inEachLocale(i18n, WRITTEN_OUT).map((page) => fileAt(named(page), HTML)),
+      ...inEachLocale(i18n, DOCUMENTS).map((page) => fileAt(named(page), DOCUMENT_TYPE)),
     ],
   };
   return {
@@ -442,7 +441,7 @@ function foundAs(
   const { config, entrypoints } = store.manifest;
   const bare = (pathname: string): string => pathname.slice(config.basePath.length) || '/';
   const file = store.staticFiles.get(name);
-  if (file !== undefined && file.blob.contentType !== HTML) {
+  if (file !== undefined && file.blob.contentType !== DOCUMENT_TYPE) {
     return { file: bare(name) };
   }
   const query = Object.entries(asks).filter((entry) => !isParameter(entry));
@@ -493,13 +492,13 @@ async function writtenBuild(application: Application, next: Next): Promise<strin
     ...[...PAGES.filter((route) => isApi(route)), ...localizedPages(i18n)].map(
       (page) => [page, `pages${page}.js`] as const,
     ),
-    ...inEachLocale(i18n, WRITTEN_OUT).map((page) => [page, `pages${page}.html`] as const),
+    ...inEachLocale(i18n, DOCUMENTS).map((page) => [page, `pages${page}.html`] as const),
   ];
   writeFileSync(path.join(dir, 'BUILD_ID'), BUILD_ID);
   write('routes-manifest.json', {
     ...(await rulesOf(application, next)),
     dataRoutes: [],
-    dynamicRoutes: [...PAGES, ...WRITTEN_OUT]
+    dynamicRoutes: [...PAGES, ...DOCUMENTS]
       .filter((route) => isDynamic(route))
       .map((page) => ({ page })),
   });

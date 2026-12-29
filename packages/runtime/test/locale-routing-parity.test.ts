@@ -52,6 +52,7 @@ const NAMES = [
   '/plain',
   '/written/7',
   '/written/7/',
+  '/guide/a/b',
   '/api',
   '/api/x',
   '/api/y/3',
@@ -120,13 +121,6 @@ function rewritesIn(table: string): CustomRoutes['rewrites']['beforeFiles'] {
   });
 }
 
-/**
- * The paths a rule with `locale: false` rewrites to a page the build wrote out, and names no locale
- * of. The page has a file for each locale and no other name: Next.js answers with the one of the
- * request's locale, and here none is found, as in every release so far.
- */
-const WRITTEN_OUT_UNNAMED = /\/both\/\w+\/(?:plain|written\/7)\/?(?:\?|$)/u;
-
 const EVERY_REWRITE = Object.fromEntries(TABLES.map((table) => [table, rewritesIn(table)]));
 const REWRITTEN = TABLES.flatMap((table) => {
   return KINDS.flatMap((kind) => {
@@ -136,7 +130,7 @@ const REWRITTEN = TABLES.flatMap((table) => {
       );
     });
   });
-}).filter((asked) => !WRITTEN_OUT_UNNAMED.test(asked));
+});
 
 /** What the path of a request `rewriting` sends on begins with, by how it writes where to. */
 const WRITINGS = ['/clone', '/absolute'] as const;

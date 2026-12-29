@@ -304,10 +304,13 @@ describe('the file a path that writes its name unescaped asks for', () => {
 
   it('finds no page the build wrote as a file, which Next.js renders by its own name alone', () => {
     const html = { ...FILE, contentType: 'text/html; charset=utf-8' };
-    const manifest = { staticFiles: { '/about%40us': html, '/a%40b.html': html } };
+    const names = ['/about%40us', '/v1.0%40us', '/a%40b.html'];
+    const manifest = { staticFiles: Object.fromEntries(names.map((name) => [name, html])) };
 
     expect(staticFileKey(manifest, '/about%40us')).toBe('/about%40us');
     expect(staticFileKey(manifest, '/about@us')).toBeUndefined();
+    expect(staticFileKey(manifest, '/v1.0%40us')).toBe('/v1.0%40us');
+    expect(staticFileKey(manifest, '/v1.0@us')).toBeUndefined();
     expect(staticFileKey(manifest, '/a@b.html')).toBe('/a%40b.html');
   });
 

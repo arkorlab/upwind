@@ -58,6 +58,7 @@ function storeOf(basePath = '', i18n: typeof I18N | null = I18N): Store {
         kind: 'pages-api' as const,
         pathname: `${basePath}/api/blog/[slug]`,
       },
+      { id: `${basePath}/[slug]`, kind: 'pages' as const, pathname: `${basePath}/[slug]` },
       { id: `${basePath}/en/[slug]`, kind: 'pages' as const, pathname: `${basePath}/en/[slug]` },
       { id: `${basePath}/fr/[slug]`, kind: 'pages' as const, pathname: `${basePath}/fr/[slug]` },
     ],

@@ -211,44 +211,30 @@ describe('a path that spells the name of a dynamic route', () => {
     await expect(routed(store, '/closed/[slug]', draft)).resolves.toBe(CLOSED);
   });
 
-  /**
-   * Next.js sends a Server Action whose page the client has left to that page, by the name of its
-   * route (`createForwardedActionResponse`), and the page runs one whatever values the route is closed
-   * to. Answered 404 here, the action never ran, and the client was told nothing of it.
-   */
-  describe('sent a Server Action', () => {
-    const ACTION = { method: 'POST', headers: { 'next-action': 'id' } };
-    const LOCALES = ['en', 'fr'];
+  it.each([
+    ['alone', undefined],
+    ['beside locales of the Pages Router', ['en', 'fr']],
+  ])(
+    'runs an action of a closed route there, which Next.js sends on to it by its name, %s',
+    async (_, locales) => {
+      const store = deployed({ ...APP, ...(locales !== undefined && { locales }) });
+      const action = { 'next-action': '00ab' };
+      const forwarded = { ...action, 'x-action-forwarded': '1' };
 
-    it.each<readonly [string, Record<string, string>]>([
-      ['a client', ACTION.headers],
-      ['a form', { 'content-type': 'multipart/form-data; boundary=b' }],
-      ['a form that encodes it as a URL', { 'content-type': 'application/x-www-form-urlencoded' }],
-    ])('is the closed page of the App Router that holds it, sent by %s', async (_, headers) => {
-      const action = { method: 'POST', headers };
-
-      await expect(routed(deployed(APP), CLOSED, action)).resolves.toBe(CLOSED);
-      await expect(routed(deployed({ ...APP, locales: LOCALES }), CLOSED, action)).resolves.toBe(
+      await expect(routed(store, CLOSED, { method: 'POST', headers: forwarded })).resolves.toBe(
         CLOSED,
       );
-    });
 
-    it('is no page for a request that can be none', async () => {
-      const { headers } = ACTION;
-
-      await expect(routed(deployed(APP), CLOSED, { headers })).resolves.toBeUndefined();
-      await expect(routed(deployed(APP), CLOSED, { method: 'POST' })).resolves.toBeUndefined();
-    });
-
-    it('is no page where the route can hold none', async () => {
-      const handler = { ...APP, pages: [{ pathname: CLOSED, kind: 'app-route', closed: true }] };
-
-      await expect(
-        routed(deployed(handler as Application), CLOSED, ACTION),
-      ).resolves.toBeUndefined();
-      await expect(routed(deployed(PAGES), CLOSED, ACTION)).resolves.toBeUndefined();
-    });
-  });
+      // What renders the page is answered as any request for the name is.
+      for (const init of [
+        { headers: forwarded },
+        { method: 'POST', headers: action },
+        { method: 'POST', headers: { 'x-action-forwarded': '1' } },
+      ]) {
+        await expect(routed(store, CLOSED, init)).resolves.toBeUndefined();
+      }
+    },
+  );
 
   it('finds the page of an open route whose value is spelled so', async () => {
     const store = deployed({ pages: [{ pathname: '/blog/[slug]' }] });

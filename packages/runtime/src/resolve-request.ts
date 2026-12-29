@@ -1,13 +1,12 @@
 import { type ResolveRoutesResult } from '@next/routing';
 import { CACHE_OUTCOME_HEADER, MIDDLEWARE_SET_COOKIE_HEADER } from '@stayingupwind/core/paas';
+import { NEXT_ACTION_HEADER } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterBody } from './after-body.ts';
 import { keptToTheirHosts } from './destination-hosts.ts';
 import { outcomeOn } from './generations.ts';
 import { edgeJudgedRedirects, edgeJudgesHeaderRules } from './incoming.ts';
-import { kindsOf } from './locale-tables.ts';
-import { possibleServerAction } from './methods.ts';
 import { answeredItself, middlewareInvoker, type MiddlewareTrace } from './middleware-invoke.ts';
 import { namesClass } from './name-spellings.ts';
 import { withLocationSettled } from './redirect-locations.ts';
@@ -62,15 +61,17 @@ export function untraced(): MiddlewareTrace {
   };
 }
 
+/** What Next.js marks a Server Action with that it sends on to the route the action is of. */
+const FORWARDED_ACTION_HEADER = 'x-action-forwarded';
+
 /**
- * Whether a request may be a Server Action sent to the page that holds it, `name`, by the name of the
- * page's route. Next.js sends one there whose page the client has left
- * (`createForwardedActionResponse`, `server/app-render/action-handler.ts`), and runs it whatever values
- * the route is closed to (`isPossibleServerAction`, `build/templates/app-page-runtime.ts`).
+ * Whether Next.js sent a Server Action on, from a page that does not have it: one a visitor still
+ * holds of the page they came from (`createForwardedActionResponse`,
+ * `server/app-render/action-handler.ts`). It is run where it is sent, and no page is rendered.
  */
-function mayBeForwardedAction(store: Store, request: Request, name: string): boolean {
-  const page = store.slashSpellings.get(name) ?? name;
-  return possibleServerAction(request) && kindsOf(store).get(page) === 'app-page';
+function isForwardedAction({ method, headers }: Request): boolean {
+  const isForwarded = (headers.get(FORWARDED_ACTION_HEADER) ?? '') !== '';
+  return isForwarded && method === 'POST' && headers.has(NEXT_ACTION_HEADER);
 }
 
 /**
@@ -79,7 +80,10 @@ function mayBeForwardedAction(store: Store, request: Request, name: string): boo
  * of each template and class for a pattern to land on, and finds a path that spells one by it, as it
  * finds a page: `/closed/[slug]`, of a route with `dynamicParams = false`, whose pattern takes
  * nothing but a draft's request, rendered the page of the value `[slug]` where Next.js answers 404.
- * A Server Action Next.js itself sends there is let through (`mayBeForwardedAction`).
+ *
+ * But Next.js asks for a route by that name itself, to have an action of the route's run
+ * (`isForwardedAction`): answered 404, the action failed on every page but its own
+ * (`dynamic-params-request-modes`).
  */
 function butForOwnName(
   store: Store,
@@ -91,7 +95,7 @@ function butForOwnName(
     resolvedPathname === undefined ||
     routeMatches !== undefined ||
     !namesClass(store, resolvedPathname) ||
-    mayBeForwardedAction(store, request, resolvedPathname)
+    isForwardedAction(request)
   ) {
     return routed;
   }

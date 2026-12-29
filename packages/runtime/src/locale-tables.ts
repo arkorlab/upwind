@@ -1,5 +1,6 @@
 import type { Route as RoutingRoute } from '@next/routing';
 import type { EntrypointKind, Route } from '@stayingupwind/core/bundle';
+import { isPageFile } from '@stayingupwind/core/manifest';
 
 import { escapeRegex } from './escape-regex.ts';
 import { casedRoutes } from './routing-tables.ts';
@@ -61,6 +62,32 @@ export function kindsOf(store: Store): ReadonlyMap<string, EntrypointKind> {
   );
   kinds.set(store, byRoute);
   return byRoute;
+}
+
+/** Each store's documents, by their paths without a locale (`documentsOf`). */
+const documents = new WeakMap<Store, ReadonlySet<string>>();
+
+/**
+ * The pages of the Pages Router the build wrote as a document for each locale (`/en/blog/[slug]`),
+ * each by its path without one. No code answers such a page, and so nothing of the build has that
+ * path for its name, where a page that is rendered has an entrypoint of it beside each locale's.
+ */
+export function documentsOf(store: Store): ReadonlySet<string> {
+  const known = documents.get(store);
+  if (known !== undefined) {
+    return known;
+  }
+  const { config } = store.manifest;
+  const named = `${config.basePath}/${config.i18n?.defaultLocale ?? ''}`;
+  const bare = new Set(
+    [...store.staticFiles.values()]
+      .filter(({ pathname, blob }) => isPageFile(pathname, blob.contentType))
+      .filter(({ pathname }) => pathname === named || pathname.startsWith(`${named}/`))
+      .map(({ pathname }) => `${config.basePath}${pathname.slice(named.length)}` || '/')
+      .filter((name) => !kindsOf(store).has(name)),
+  );
+  documents.set(store, bare);
+  return bare;
 }
 
 /** A dynamic route `next build` wrote to match behind a locale, taken apart at the locale. */
@@ -134,34 +161,15 @@ function literal(store: Store, { route, base, rest, page }: BehindLocale): Route
   };
 }
 
-/** The name of the page a route leads to, without the locale and without a suffix's reference. */
-function pageOf({ page }: BehindLocale): string {
-  const [path = ''] = page.split('?', 1);
-  return path.replace(SUFFIX_REFERENCE, '');
-}
-
-/** The kind of code the page a route leads to runs; `undefined` where the build has none for it. */
-function kindOf(store: Store, behind: BehindLocale): EntrypointKind | undefined {
-  return kindsOf(store).get(`${store.manifest.config.basePath}${pageOf(behind)}`);
-}
-
 /** Whether a route is the App Router's: by its entrypoint, or else as no page of any locale's. */
-function isAppRoute(store: Store, behind: BehindLocale): boolean {
+function isAppRoute(store: Store, { page }: BehindLocale): boolean {
   const { basePath, i18n } = store.manifest.config;
-  const kind = kindOf(store, behind);
+  const [path = ''] = page.split('?', 1);
+  const name = path.replace(SUFFIX_REFERENCE, '');
+  const kind = kindsOf(store).get(`${basePath}${name}`);
   return kind === undefined
-    ? !store.pathnames.includes(`${basePath}/${i18n?.defaultLocale ?? ''}${pageOf(behind)}`)
+    ? !store.pathnames.includes(`${basePath}/${i18n?.defaultLocale ?? ''}${name}`)
     : kind === 'app-page' || kind === 'app-route';
-}
-
-/**
- * A route of the Pages Router as it is matched. The build writes a page with neither `getStaticProps`
- * nor `getServerSideProps` out as a file for each locale, and has no code for it, and nothing by its
- * name without a locale: matched so, every request for one was answered 404. Its route stays as the
- * build wrote it, and names the page of the locale it is matched behind.
- */
-function pageRoute(store: Store, behind: BehindLocale): Route {
-  return kindOf(store, behind) === undefined ? behind.route : unlocalized(store, behind);
 }
 
 /** What a route begins with, which Next.js orders the routes by: a fixed segment, `[x]`, `[...x]`. */
@@ -209,10 +217,11 @@ function readAs(store: Store, reading: AppReading, route: Route): readonly Ranke
   const first = firstSegmentOf(behind.page);
   const rankOf = (matched: Matched): number =>
     EITHER_ORDER.findIndex((tried) => tried.includes(`${matched} ${first}`));
+  const bare = unlocalized(store, behind);
   if (!isAppRoute(store, behind)) {
-    return [{ route: pageRoute(store, behind), rank: rankOf('page') }];
+    return [{ route: bare, rank: rankOf('page') }];
   }
-  const inferred = { route: unlocalized(store, behind), rank: rankOf('bare') };
+  const inferred = { route: bare, rank: rankOf('bare') };
   const spelled = { route: literal(store, behind), rank: rankOf('spelled') };
   return {
     inferred: [inferred],
