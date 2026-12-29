@@ -175,6 +175,8 @@ describe('the server files another checkout compiled', () => {
     const file = path.join(inside, '.git');
     const text = await readFile(file, 'utf8');
     const gitdir = text.trim().slice('gitdir: '.length);
+    // Git hides the file on Windows, which then lets nobody write over it.
+    await rm(file);
     await writeFile(file, `gitdir: ${path.relative(inside, gitdir)}\n`);
     await writeFile(path.join(gitdir, 'gitdir'), `${path.relative(gitdir, file)}\n`);
     build(inside);
