@@ -49,6 +49,7 @@ description: npm パッケージは、インストールしたまま Upwind で�
 | 言語                    | `compromise`、`franc`、`i18next`、`libphonenumber-js`                                                                                                                 | `natural`、`kuromoji`                                                                                                                                                 |
 | 日付                    | `dayjs`、`luxon`、`date-fns-tz`、`moment-timezone`、`rrule`、`ical-generator`                                                                                         |                                                                                                                                                                       |
 | SQL                     | `kysely`、`drizzle-orm`                                                                                                                                               | `knex`                                                                                                                                                                |
+| ジョブの同時実行数      | `p-limit`                                                                                                                                                             | `p-queue`、`bottleneck`                                                                                                                                               |
 | ログ                    | `pino`、`pino-pretty`、`winston`、`consola`                                                                                                                           |                                                                                                                                                                       |
 | ブロックチェーン        | `ethers`、`viem`、`@solana/web3.js`                                                                                                                                   |                                                                                                                                                                       |
 
@@ -106,6 +107,31 @@ const config: NextConfig = {
 ```
 
 1 つの Function に入るのは、コードとファイルを合わせて 64 MiB までです。パッケージのファイルが入りきらない場合、ビルドは[アプリを分割](/docs/develop/large-apps)して場所を空けます。それでも入らないファイルは入れずに、どのパッケージのものかを知らせます。
+
+## ジョブのキュー :badge[次のリリース]{tone="next"}
+
+`p-queue` と Bottleneck は、ジョブを数件ずつ実行するライブラリーです。同時に受け付ける数が決まっている API の呼び出しなどに使います。キューは Node.js と同じように、モジュールスコープに置いたままで動きます。Upwind がリクエストごとに専用のキューを用意するため、ほかの訪問者のジョブを待つことはなく、コードがキューに残したジョブも、応答のあとに実行されます。Workers が応答後の処理に認める時間は 30 秒です。`octokit`、`@hubspot/api-client`、`@slack/web-api`、LangChain も、こうしたキューを通してリクエストを送ります。
+
+設定した上限は、1 つのリクエストの中で守られます。すべての訪問者で 1 つの上限を共有するには、Bottleneck に Redis で数えさせます。
+
+```ts title="lib/reports.ts"
+import Bottleneck from 'bottleneck';
+import Redis from 'ioredis';
+
+const limiter = new Bottleneck({
+  id: 'reports',
+  maxConcurrent: 2,
+  datastore: 'ioredis',
+  Redis,
+  clientOptions: process.env.REDIS_URL,
+});
+
+export function fetchReport(url: string) {
+  return limiter.schedule({ expiration: 10_000 }, () => fetch(url));
+}
+```
+
+`expiration` は、途中で打ち切られたジョブの枠を空けるための制限時間です。
 
 ## ネイティブアドオン
 

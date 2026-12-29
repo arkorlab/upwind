@@ -23,9 +23,10 @@ export function serve(own: Instance, current: () => Instance): void {
 
 type Method = (...args: unknown[]) => unknown;
 
-/** A method of a class or a getter, as its property is described. */
+/** A method of a class, or what one of its values is read and set with, as its property has them. */
 interface Member {
   readonly get?: Method;
+  readonly set?: Method;
   readonly value?: Method;
 }
 
@@ -48,6 +49,15 @@ function servedGetter(name: PropertyKey, own: Method): Method {
   };
 }
 
+/** The setter `own`, but of the instance that serves the one it is written to. */
+function servedSetter(name: PropertyKey, own: Method): Method {
+  return function write(this: Instance, value: unknown): void {
+    const instance = served(this);
+    if (instance === this) Reflect.apply(own, this, [value]);
+    else instance[name] = value;
+  };
+}
+
 /** The method `own`, but of the instance that serves the one it is called on. */
 function servedMethod(name: PropertyKey, own: Method): Method {
   return function call(this: Instance, ...args: unknown[]): unknown {
@@ -59,7 +69,8 @@ function servedMethod(name: PropertyKey, own: Method): Method {
 
 /**
  * A subclass, so that `instanceof` holds and an application can extend it, whose `names` — methods,
- * and what a getter works out — are those of the instance an instance is served by (`serve`).
+ * and what is read and set by accessors — are those of the instance an instance is served by
+ * (`serve`).
  */
 export function servedClass(Real: InstanceClass, names: readonly string[]): InstanceClass {
   class Served extends Real {}
@@ -67,10 +78,11 @@ export function servedClass(Real: InstanceClass, names: readonly string[]): Inst
     // Not every release has every one of them.
     const member = memberOf(Real, name);
     if (member === undefined) continue;
-    const { get, value } = member;
+    const { get, set, value } = member;
     Object.defineProperty(Served.prototype, name, {
       ...member,
       ...(get !== undefined && { get: servedGetter(name, get) }),
+      ...(set !== undefined && { set: servedSetter(name, set) }),
       ...(value !== undefined && { value: servedMethod(name, value) }),
     });
   }

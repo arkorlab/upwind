@@ -1291,6 +1291,34 @@ pnpm always, and under npm where it has another of its own.
 `test/ssh2.test.ts` bundles 1.17 and 2.0 as each install leaves them and as each bundler loads them,
 and connects with both from workerd to ssh2's own server.
 
+## Queues an application runs its jobs in
+
+`p-queue` and Bottleneck start an application's jobs a few at a time. One kept at module scope takes the
+jobs of every request, and whichever job ends starts the next. On workerd that one was started in a
+request that was not its own, and cut off as that request ended: its own was never answered, and the
+queue, which went on counting it as running, started none after it. Every client of `octokit` sends what
+it writes through the same limiters of Bottleneck's, so two visitors who wrote to GitHub at the same
+moment were enough. HubSpot's client goes through Bottleneck too; Slack's and LangChain go through
+`p-queue`.
+
+So they are served one per request, by the mechanism of the clients above, and a request lasts until its
+jobs are done:
+
+| Package      | What is served per request                                          | In the runtime              |
+| ------------ | ------------------------------------------------------------------- | --------------------------- |
+| `p-queue`    | `PQueue`, from release 6                                            | `job-queues.ts`             |
+| `bottleneck` | `Bottleneck` itself, those a `Group` makes, and `Batcher`           | `bottleneck-limiters.ts`    |
+| `bottleneck` | The connections to Redis that limiters share, or a `Group` has made | `bottleneck-connections.ts` |
+
+A limit is one request's, as the size of a pool is, and so is what a request changes of its queue: one
+that it pauses, or closes, stays open for the others. What a request's queue tells its listeners, those
+of the application's are told. Limiters that count in Redis hold one limit for every visitor.
+
+`modifyConfig` leaves both packages out of the server chunks. webpack bundles a copy that the project
+directory does not resolve into them all the same, where it is served as it is: the Bottleneck that
+`octokit` brings, under pnpm, unless the project depends on it as well. `test/job-queues.test.ts` runs
+both packages in workerd, for visitors who ask at once and for jobs a request has left to them.
+
 ## MCP route handlers
 
 On Cloudflare, `@next/mcp` validates tool schemas with the MCP SDK's Workers validator. The SDK's

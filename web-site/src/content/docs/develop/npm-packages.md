@@ -49,6 +49,7 @@ Each of these was run in a Route Handler on the Workers runtime, in its newest r
 | Language              | `compromise`, `franc`, `i18next`, `libphonenumber-js`                                                                                                                 | `natural`, `kuromoji`                                                                                                                                                 |
 | Dates                 | `dayjs`, `luxon`, `date-fns-tz`, `moment-timezone`, `rrule`, `ical-generator`                                                                                         |                                                                                                                                                                       |
 | SQL                   | `kysely`, `drizzle-orm`                                                                                                                                               | `knex`                                                                                                                                                                |
+| Jobs, a few at a time | `p-limit`                                                                                                                                                             | `p-queue`, `bottleneck`                                                                                                                                               |
 | Logs                  | `pino`, `pino-pretty`, `winston`, `consola`                                                                                                                           |                                                                                                                                                                       |
 | Blockchains           | `ethers`, `viem`, `@solana/web3.js`                                                                                                                                   |                                                                                                                                                                       |
 
@@ -106,6 +107,31 @@ const config: NextConfig = {
 ```
 
 A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build [splits the app](/docs/develop/large-apps) to make room for them. Files that still do not fit are left out, and the build says which package's they are.
+
+## Queues of jobs :badge[Next release]{tone="next"}
+
+`p-queue` and Bottleneck run jobs a few at a time, such as the calls to an API that takes only so many at once. Keep the queue at module scope, as on Node.js. Upwind gives each request a queue of its own behind it, so no visitor waits for another's jobs, and the ones your code leaves in it are done after the answer, within the 30 seconds Workers allow. `octokit`, `@hubspot/api-client`, `@slack/web-api` and LangChain send their requests through such a queue.
+
+The limit you set holds within a request. To share one among all visitors, have Bottleneck count in Redis:
+
+```ts title="lib/reports.ts"
+import Bottleneck from 'bottleneck';
+import Redis from 'ioredis';
+
+const limiter = new Bottleneck({
+  id: 'reports',
+  maxConcurrent: 2,
+  datastore: 'ioredis',
+  Redis,
+  clientOptions: process.env.REDIS_URL,
+});
+
+export function fetchReport(url: string) {
+  return limiter.schedule({ expiration: 10_000 }, () => fetch(url));
+}
+```
+
+`expiration` frees the place of a job that was cut off.
 
 ## Native addons
 
