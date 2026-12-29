@@ -7,6 +7,17 @@ export type AdapterName = (typeof ADAPTERS)[number];
 
 export const ADAPTER_ENV = 'ADAPTER_TEST_ADAPTER';
 
+/** A deployment and its deletion. Each extra Worker needs an upload, subdomain
+ * checks and deletion. The two 32-Function apps in run 52438031565 took 356 requests. */
+const UPWIND_BASE = 70;
+const PER_EXTRA_FUNCTION = 4;
+export const MAX_FUNCTIONS = 32;
+export const OTHER_ADAPTER_REQUESTS = 30;
+
+export function upwindRequests(functions: number): number {
+  return UPWIND_BASE + PER_EXTRA_FUNCTION * (functions - 1);
+}
+
 export function adapterName(env: NodeJS.ProcessEnv = process.env): AdapterName {
   const value = env[ADAPTER_ENV];
   const name = ADAPTERS.find((known) => known === value);
@@ -55,10 +66,9 @@ export interface BuildOptions {
 }
 
 export interface Adapter {
-  /** About how many requests a deployment and its deletion make of Cloudflare's API. */
-  readonly cost: number;
   /** Install and build the application; nothing for upwind, whose build the hook has done. */
   readonly build?: (appDir: string, options: BuildOptions) => Promise<Built>;
+  /** Ask the relay for room once the build is known, before the first API call. */
   readonly deploy: (deployment: Deployment) => Promise<Deployed>;
 }
 

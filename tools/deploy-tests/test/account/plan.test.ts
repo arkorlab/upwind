@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { upwindRequests } from '../../src/account/adapter.ts';
 import { planOf } from '../../src/account/plan.ts';
-import { upwind } from '../../src/account/upwind.ts';
 
 const SMOKE = 'test/e2e/hello-world/hello-world.test.ts';
 const given = {
@@ -47,8 +47,19 @@ describe('the plan of a run', () => {
       const plan = planOf({ ...given, TESTS: 'all', PARALLEL: String(parallel) });
 
       expect(plan.jobBudget * plan.parallel).toBeLessThanOrEqual(600);
-      expect(plan.jobBudget).toBeGreaterThanOrEqual(upwind.cost);
+      expect(plan.jobBudget).toBeGreaterThanOrEqual(upwindRequests(1));
     }
+  });
+
+  it('fits a 32-Function deploy in one window even at the highest requested parallelism', () => {
+    const input = { ...given, TESTS: 'all', FUNCTION_LIMIT: '3', PARALLEL: '8' };
+    const plan = planOf(input);
+
+    expect(plan.parallel).toBe(3);
+    expect(plan.jobBudget).toBeGreaterThanOrEqual(upwindRequests(32));
+    expect(plan.jobBudget * plan.parallel).toBeLessThanOrEqual(600);
+    expect(planOf({ ...input, ADAPTER: 'vinext' }).parallel).toBe(8);
+    expect(planOf({ ...input, FUNCTION_LIMIT: '' }).parallel).toBe(8);
   });
 
   it('holds a Function to the MiB named, and to nothing of its own where none are', () => {

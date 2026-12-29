@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import path from 'node:path';
 
 import { bundleProject, readBundle } from '../bundle-project.ts';
-import type { Adapter, Deployed, Deployment } from './adapter.ts';
+import { type Adapter, type Deployed, type Deployment, upwindRequests } from './adapter.ts';
 import { RELAY_ENV } from './client.ts';
 import { cloudflareVariables } from './opennext.ts';
 import { applicationEnv, run } from './run.ts';
@@ -69,7 +69,9 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
   }
   const { name, relay, deadline } = deployment;
   const dir = await projectFor(deployment, installed);
-  const { deploymentId } = await readBundle(dir);
+  const { deploymentId, functions } = await readBundle(dir);
+  const count = 1 + Object.keys(functions.split ?? {}).length;
+  await relay.admitted(name, upwindRequests(count), deadline);
   const variables = Object.fromEntries(deployment.env.map((entry) => [entry.name, entry.value]));
   await run(
     process.execPath,
@@ -95,4 +97,4 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
   return { script: `${name}-edge`, ready: { path: READINESS_PATH, holds: deploymentId } };
 }
 
-export const upwind: Adapter = { cost: 70, deploy };
+export const upwind: Adapter = { deploy };

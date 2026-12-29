@@ -57,7 +57,7 @@ on:
         default: ''
         type: string
       parallel:
-        description: 'Jobs at once, 1 to 8: they share what a run may ask of the API'
+        description: 'Maximum jobs at once, 1 to 8. With a Function limit for upwind, at most 3 share the API budget.'
         default: '4'
         type: string
       functionLimit:
@@ -310,6 +310,15 @@ jobs:
           path: ${{ runner.temp }}/deploy-results
           if-no-files-found: error
           retention-days: 30
+      # Save the evidence first. Re-running failed jobs must repeat the affected
+      # shards as well as the report, without repeating every successful shard.
+      - name: Flag cases blocked by the API
+        if: steps.results.outputs.blocked != ''
+        env:
+          BLOCKED: ${{ steps.results.outputs.blocked }}
+        run: |
+          echo "::error::$BLOCKED cases could not be measured. Re-run failed jobs."
+          exit 1
 
   # What this run left where a shard was cut off before its relay could delete it, or `preflight`; it
   # fails where something of the run's is still there at the end.

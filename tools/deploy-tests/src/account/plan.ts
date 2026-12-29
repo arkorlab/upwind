@@ -1,4 +1,4 @@
-import { ADAPTERS } from './adapter.ts';
+import { ADAPTERS, MAX_FUNCTIONS, upwindRequests } from './adapter.ts';
 
 /**
  * What a run on a Cloudflare account is, from what it was dispatched with: which adapters, how many
@@ -80,8 +80,15 @@ export function planOf(given: Readonly<Record<string, string | undefined>>): Pla
       : [whole('only', only, total)];
   // A shard of every adapter before the next shard of any: a run that is stopped has compared some.
   const include = shards.flatMap((shard) => adapters.map((adapter) => ({ adapter, shard })));
-  const parallel = Math.min(whole('parallel', valueOf('PARALLEL'), MAX_PARALLEL), include.length);
   const limit = valueOf('FUNCTION_LIMIT');
+  // A forced split can take more than a job's usual share. Give it room before
+  // starting the CLI, whose own request timeout is shorter than the API window.
+  const largest = upwindRequests(limit !== '' && adapters.includes('upwind') ? MAX_FUNCTIONS : 1);
+  const parallel = Math.min(
+    whole('parallel', valueOf('PARALLEL'), MAX_PARALLEL),
+    include.length,
+    Math.floor(RUN_BUDGET / largest),
+  );
   return {
     matrix: { include },
     total,
