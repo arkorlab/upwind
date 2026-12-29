@@ -80,6 +80,18 @@ runtime and the core they share), and everything else stays at the version their
 tables say which commit was packed, and whether the checkout had uncommitted changes
 under `packages/` when it was.
 
+### Check other versions
+
+`--versions` puts other published versions in place of the pinned ones. This is how the newest ones of
+2026-12-29 were checked:
+
+```sh
+node src/prepare.ts --work-dir /path/outside/any/repository/newest --fixtures cache-components \
+  --versions upwind@0.10.0,@stayingupwind/adapter@0.10.0,wrangler@4.177.0,vite@8.4.6
+node src/bench.ts --work-dir /path/outside/any/repository/newest --fixtures cache-components \
+  --preflight-only --out results/my-run
+```
+
 To probe a server you started yourself:
 
 ```sh
@@ -113,7 +125,7 @@ not, and a comparison of builds should not be a comparison of who ran `tsc`.
 | Route                        | What it is                                                                                                                                                                                                                           |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `/`                          | A static shell holding a `"use cache"` entry tagged `bench-shell`, and three `<Suspense>` holes that wait for the request: a second `"use cache"` entry tagged `bench-runtime`, a part that waits 400 ms and one that waits 1600 ms. |
-| `POST /api/revalidate?tag=…` | Calls `revalidateTag(tag, 'max')`.                                                                                                                                                                                                   |
+| `POST /api/revalidate?tag=…` | Calls `revalidateTag(tag, 'max')`, or `revalidateTag(tag, { expire: 0 })` with `&expire=now`.                                                                                                                                        |
 
 Each target's changes to a fixture are files under [`overlays/<target>/<fixture>`](overlays), copied
 over the fixture when the application is written. `summary.md` lists them, with the reason for
@@ -148,15 +160,22 @@ read back over HTTP as it arrives. A page is asked for the way a browser asks wh
 it — the `Accept` and `Sec-Fetch-*` headers of a navigation — because a host may answer that
 differently from a bare request, and it is the request a visitor makes.
 
-| Feature                    | What has to be true                                                                                                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Static page                | `/` answers 200 with a whole document; three requests get the same render; the time written into it predates the server's start, so the build made it.                                                                                                                               |
-| Cookie-dependent page      | No cookie, visitor A, visitor B, no cookie again: each gets its own greeting, rendered after the server started, and none may be stored by a shared cache.                                                                                                                           |
-| Dynamic OG image           | A whole PNG — every chunk's checksum, through `IEND`, pixels that inflate — of 1200×630, with more than one colour in it, and different pixels for a different title.                                                                                                                |
-| Static shell arrives first | The shell and both fallbacks are on the wire at least half of each delay before the delayed parts (200 ms and 800 ms), and the shell's cache entry predates the server's start: it is the build's prerender, not a render on demand.                                                 |
-| Dynamic content streams    | The fast part arrives at least 600 ms before the slow one, the slow one really waited, both were rendered after the server started, and no two requests get the same parts.                                                                                                          |
-| Cache Components           | Three requests see the same shell entry and the same runtime entry, and the runtime entry was made by the running server.                                                                                                                                                            |
-| Revalidation by tag        | Revalidating an unrelated tag changes neither entry. Revalidating `bench-runtime` replaces the runtime entry and leaves the shell's; revalidating `bench-shell` does the reverse. Each new entry postdates its revalidation and then stays. A stale answer or two first is accepted. |
+| Feature                        | What has to be true                                                                                                                                                                                                                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Static page                    | `/` answers 200 with a whole document; three requests get the same render; the time written into it predates the server's start, so the build made it.                                                                                                                                        |
+| Cookie-dependent page          | No cookie, visitor A, visitor B, no cookie again: each gets its own greeting, rendered after the server started, and none may be stored by a shared cache.                                                                                                                                    |
+| Dynamic OG image               | A whole PNG — every chunk's checksum, through `IEND`, pixels that inflate — of 1200×630, with more than one colour in it, and different pixels for a different title.                                                                                                                         |
+| Shell arrives first            | The shell and both fallbacks are on the wire at least half of each delay before the delayed parts (200 ms and 800 ms), whoever rendered the shell and when.                                                                                                                                   |
+| Shell is prerendered           | The cache entry in the shell predates the server's start: the build made it.                                                                                                                                                                                                                  |
+| Dynamic content streams        | The fast part arrives at least 600 ms before the slow one, the slow one really waited, both were rendered after the server started, and no two requests get the same parts.                                                                                                                   |
+| `"use cache"` entries are kept | Three requests see the same shell entry and the same runtime entry, and the runtime entry was made by the running server.                                                                                                                                                                     |
+| A tag marks an entry stale     | `revalidateTag(tag, 'max')`, for the runtime entry and for the shell's, each a check of its own. The entry is replaced within 20 s and the other one is left alone; the new one postdates the call and then stays. An unrelated tag changes neither. A stale answer or two first is accepted. |
+| A tag expires an entry         | `revalidateTag(tag, { expire: 0 })`, for each entry again. The very next document has to carry a new one.                                                                                                                                                                                     |
+
+Each check asks one thing, so that its name says what failed. Until 2026-12-29 the first two were one
+check, "Static shell arrives first", and vinext was reported as failing it: its shell does arrive
+first, and is made on request. The tag checks run last, after the browser, because a page that breaks
+once its tag is revalidated would otherwise fail the others too.
 
 Three more checks guard the harness rather than compare the targets. **Client assets**: every
 script and stylesheet the page names answers, whole. **Source edit**: the page carries the token the
@@ -168,6 +187,15 @@ A response counts only if its status is 200 and its body was framed to its end. 
 before its last chunk, one shorter than its `content-length`, an error status and a timeout are
 each a failure, and a probe that throws is a failed check. A page must also reach its `</html>`: a
 renderer can stop half way and still end the response as usual.
+
+**Ask for no compression when you time a stream.** The probes send `Accept-Encoding: identity`. Asked
+for gzip or Brotli, the `wrangler dev` that serves OpenNext here holds the whole response until its end:
+the shell then arrives after 1.6 s, with everything else. That is Wrangler's local server and not
+OpenNext, since a Worker of ten lines that streams two chunks is held back in the same way (Wrangler
+4.176.1). `upwind preview` compresses as it streams, and `vite preview` did not compress.
+
+**What a local run cannot show.** One machine is one isolate and one location. How fast an invalidation
+reaches other isolates and locations, KV's eventual consistency among them, was not measured.
 
 ## What is measured
 

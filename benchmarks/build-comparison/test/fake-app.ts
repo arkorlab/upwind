@@ -33,7 +33,10 @@ export type Fault =
   | 'dynamic-parts-prerendered'
   | 'entries-not-cached'
   | 'revalidation-ignored'
-  | 'revalidation-clears-everything';
+  | 'revalidation-clears-everything'
+  | 'expiry-serves-stale-once'
+  | 'shell-tag-ignored'
+  | 'page-breaks-when-shell-expires';
 
 export interface FakeApp {
   readonly baseUrl: string;
@@ -121,6 +124,9 @@ export function startFakeApp(
     faults.has('shell-rendered-on-demand') ? startedAtMs + 1 : startedAtMs - BUILD_AGE_MS,
   );
   let runtime: Entry | undefined;
+  /** What a revalidation left for after the next document, and whether the page still renders. */
+  let afterNextDocument: (() => void) | undefined;
+  let broken = false;
   const prerenderedParts = {
     fast: entry(startedAtMs - BUILD_AGE_MS),
     slow: entry(startedAtMs - BUILD_AGE_MS),
@@ -193,6 +199,9 @@ export function startFakeApp(
     const fastHtml = `<div hidden="">${code('dynamic-fast', parts.fast)}</div>`;
     const slowHtml = `<div hidden="">${code('dynamic-slow', parts.slow)}</div>${DOCUMENT_END}`;
     response.writeHead(200, { 'content-type': documentType });
+    const replace = afterNextDocument;
+    afterNextDocument = undefined;
+    replace?.();
     if (faults.has('buffered-document')) {
       setTimeout(() => {
         response.end(shellHtml + runtimeHtml + fastHtml + slowHtml);
@@ -222,13 +231,25 @@ export function startFakeApp(
       return;
     }
     const everything = faults.has('revalidation-clears-everything');
-    if (!faults.has('revalidation-ignored')) {
-      if (tag === 'bench-shell' || everything) {
+    const expires = url.searchParams.get('expire') === 'now';
+    const replace = (): void => {
+      if ((tag === 'bench-shell' && !faults.has('shell-tag-ignored')) || everything) {
         shell = entry(Date.now());
         shellToken = editToken;
       }
       if (tag === 'bench-runtime' || everything) {
         runtime = entry(Date.now());
+      }
+    };
+    if (faults.has('page-breaks-when-shell-expires') && expires && tag === 'bench-shell') {
+      broken = true;
+    }
+    if (!faults.has('revalidation-ignored')) {
+      // An entry that is only stale is served once more, as Next.js serves it.
+      if (expires && !faults.has('expiry-serves-stale-once')) {
+        replace();
+      } else {
+        afterNextDocument = replace;
       }
     }
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -237,7 +258,7 @@ export function startFakeApp(
 
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://fake');
-    if (faults.has('http-500') && url.pathname !== '/assets/app.js') {
+    if ((faults.has('http-500') || broken) && url.pathname !== '/assets/app.js') {
       response.writeHead(500, { 'content-type': 'text/plain' });
       response.end('Internal Server Error');
       return;

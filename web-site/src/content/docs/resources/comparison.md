@@ -73,21 +73,26 @@ We still run the suite against Upwind [every night](https://github.com/arkorlab/
 
 ### Cache Components
 
-**All three sent the static shell first, and streamed the rest.** They differed in who makes the shell, and in whether a tag replaces it. We built a small app with Cache Components on 2026-12-26, and served it locally:
+**All three sent the static shell first, and streamed the rest.** They differed in who makes the shell, and in whether a tag replaces it. We built a small app with Cache Components on 2026-12-29, and served it locally:
 
-| What we saw                                       | Upwind 0.9.0 | OpenNext 1.21.2 ¹ | vinext 1.4.9 |
-| ------------------------------------------------- | ------------ | ----------------- | ------------ |
-| The shell arrives before the dynamic content      | yes          | yes               | yes          |
-| The shell is made in the build                    | yes          | yes               | no ²         |
-| Dynamic content streams                           | yes          | yes               | yes          |
-| `"use cache"` entries are reused                  | yes          | yes               | yes          |
-| A tag replaces an entry that is read on a request | yes          | yes               | yes          |
-| A tag replaces an entry in the shell              | yes          | not within 20 s   | yes          |
+| What we saw                                       | Upwind 0.10.0 | OpenNext 1.21.2 ¹ | vinext 1.4.9 |
+| ------------------------------------------------- | ------------- | ----------------- | ------------ |
+| The shell arrives before the dynamic content      | yes           | yes               | yes          |
+| The shell is made in the build                    | yes           | yes               | no ²         |
+| Dynamic content streams                           | yes           | yes               | yes          |
+| `"use cache"` entries are reused                  | yes           | yes               | yes          |
+| A tag replaces an entry that is read on a request | yes           | yes               | yes          |
+| A tag replaces an entry in the shell              | yes           | no ³              | yes          |
 
 - ¹ With `experimental.maxPostponedStateSize: '25mb'` in `next.config`. Without it, the dynamic parts did not arrive.
-- ² The cached entry in vinext's shell was made after the server had started.
+- ² The running Worker makes vinext's shell, and keeps the cached entry in it.
+- ³ With `revalidateTag(tag, 'max')`, the old shell was still served after 20 s. With `{ expire: 0 }`, the page answered 500.
 
-This is one app on one machine, and no score of Cache Components. Until 2026-12-29 this page counted four checks, and said that the shell did not arrive first with vinext. It does: after 12 ms, with the dynamic parts after 409 ms and 1,610 ms. That check had also asked that the build make the shell.
+`next start` does all six. Upwind was the slowest of those that replaced the shell: 1.3 s after `revalidateTag(tag, 'max')`, where `next start` and vinext took 0.3 s.
+
+This is one page on one machine, and no score of Cache Components. We did not measure a deployment, where an invalidation also has to reach other locations. [The report](https://github.com/arkorlab/upwind/blob/main/benchmarks/build-comparison/REPORT.md#cache-components-checked-again) has the times, the results with Upwind 0.9.0, and how to run it yourself.
+
+**Corrected on 2026-12-29.** This page had counted four checks, and said that the shell did not arrive first with vinext. It does: after 12 ms, with the dynamic parts after 409 ms and 1,609 ms. That check had also asked that the build make the shell.
 
 ### Build time and upload size
 

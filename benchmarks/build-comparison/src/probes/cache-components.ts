@@ -1,6 +1,9 @@
 /**
- * Probes for the `cache-components` fixture: `"use cache"` entries, a static shell that arrives
- * first, dynamic parts streamed behind it, and revalidation by tag.
+ * Probes for the `cache-components` fixture: a static shell that arrives first, whether the build
+ * made it, dynamic parts streamed behind it, `"use cache"` entries, and what a tag does to them.
+ *
+ * Each probe answers one question. Until 2026-12-29 one of them asked two, whether the shell came
+ * first and whether the build had made it, and reported the second's failure under the first's name.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -98,11 +101,11 @@ function checkDocument(record: FeatureRecorder, label: string, document: Documen
 }
 
 /**
- * The static shell is on the wire before the dynamic parts are ready, and it is the build's own:
- * the cache entry written into it was made before the server started.
+ * The static shell is on the wire before the dynamic parts are ready, whoever rendered it and when:
+ * that is `probeShellPrerendered`.
  */
-export function probeStaticShellFirst(context: ProbeContext): Promise<FeatureResult> {
-  return guarded('static-shell-first', 'Static shell arrives first', async (record) => {
+export function probeShellFirst(context: ProbeContext): Promise<FeatureResult> {
+  return guarded('shell-first', 'Shell arrives before the dynamic parts', async (record) => {
     const delays = await delaysOf(context.fixtureDir);
     const document = await readDocument(context);
     if (!checkDocument(record, 'document', document)) {
@@ -140,11 +143,37 @@ export function probeStaticShellFirst(context: ProbeContext): Promise<FeatureRes
       slowAtMs - shellAtMs >= delays.slow * DELAY_FRACTION,
       `shell at ${round(shellAtMs)} ms, slow part at ${round(slowAtMs)} ms`,
     );
-    const entry = findFirst(document.response.text, 'cached-shell');
+  });
+}
+
+const SHELL_COMPLETE = new RegExp(`${markerOf('cached-shell')}[^<>]*>[^<]*</code>`, 'u');
+
+/**
+ * The shell is the build's own: the cache entry written into it was made before the server started.
+ * It has to run before a probe that revalidates the shell's tag, which replaces that entry.
+ */
+export function probeShellPrerendered(context: ProbeContext): Promise<FeatureResult> {
+  return guarded('shell-prerendered', 'Shell is prerendered by the build', async (record) => {
+    // Read no further than the shell: that nothing dynamic follows it is for the other probes to say.
+    const response = await request(`${context.baseUrl}/`, {
+      headers: NAVIGATION,
+      stopWhen: (text) => SHELL_COMPLETE.test(text),
+    });
+    const entry = findFirst(response.text, 'cached-shell');
+    const failure = pageFailure(response);
+    if (
+      !record.check(
+        'the document carries the shell entry',
+        failure === undefined && entry?.id !== undefined,
+        failure ?? `shell ${entry?.id ?? 'missing'}`,
+      )
+    ) {
+      return;
+    }
     const createdAtMs = Date.parse(entry?.text ?? '');
     record.note('shellEntry', entry);
     record.check(
-      'the shell is the one the build prerendered (its cache entry predates the server)',
+      'the cache entry in the shell predates the server',
       Number.isFinite(createdAtMs) && createdAtMs < context.serverStartedAtMs,
       `shell entry created at ${entry?.text ?? 'nothing'}, server started at ${new Date(context.serverStartedAtMs).toISOString()}`,
     );
@@ -283,12 +312,17 @@ export function probeCacheComponents(context: ProbeContext): Promise<FeatureResu
   });
 }
 
+/** `stale` is `revalidateTag(tag, 'max')`; `expire` is `revalidateTag(tag, { expire: 0 })`. */
+type Mode = 'stale' | 'expire';
+
 async function revalidate(
   record: FeatureRecorder,
   context: ProbeContext,
   tag: string,
+  mode: Mode,
 ): Promise<boolean> {
-  const response = await request(`${context.baseUrl}/api/revalidate?tag=${tag}`, {
+  const query = `tag=${tag}${mode === 'expire' ? '&expire=now' : ''}`;
+  const response = await request(`${context.baseUrl}/api/revalidate?${query}`, {
     headers: SAME_ORIGIN_FETCH,
     method: 'POST',
   });
@@ -300,7 +334,7 @@ async function revalidate(
     accepted = false;
   }
   return record.check(
-    `POST /api/revalidate?tag=${tag} was accepted`,
+    `POST /api/revalidate?${query} was accepted`,
     failure === undefined && accepted,
     failure ?? `HTTP ${response.status}: ${response.text.slice(0, 200)}`,
   );
@@ -315,7 +349,7 @@ function sleep(ms: number): Promise<void> {
 /** Asks for `/` until the named entry is no longer `previous`, and says how long that took. */
 async function pollForChange(
   context: ProbeContext,
-  entry: 'shell' | 'runtime',
+  entry: EntryName,
   previous: string | undefined,
 ): Promise<{ entries: Entries | undefined; requests: number; elapsedMs: number }> {
   const started = Date.now();
@@ -353,61 +387,71 @@ async function settles(
   );
 }
 
+type EntryName = 'shell' | 'runtime';
+
 /**
- * `revalidateTag` replaces exactly what was tagged: an unrelated tag changes nothing, the runtime
- * entry's tag replaces the runtime entry alone, and the shell entry's tag replaces the prerendered
- * shell alone. Revalidation may serve the stale entry once more, so each change is waited for.
+ * One entry's tag replaces that entry and leaves the other alone. An entry marked stale may be
+ * served once more or twice, so its change is waited for; one that is expired may not be served
+ * again, so the very next document has to carry a new one.
+ *
+ * The two entries are probed apart, because they are kept in different places: an adapter may
+ * replace the one it reads at request time and never the one inside a prerendered shell.
  */
-export function probeTagRevalidation(context: ProbeContext): Promise<FeatureResult> {
-  return guarded('tag-revalidation', 'Revalidation by tag', async (record) => {
-    const before = await readEntries(context);
-    if (
-      !record.check(
-        'both cache entries are readable before revalidating',
-        before.failure === undefined,
-        before.failure ?? `shell ${before.shell}, runtime ${before.runtime}`,
-      )
-    ) {
-      return;
-    }
-    record.note('before', before);
-
-    if (await revalidate(record, context, 'bench-unrelated')) {
-      await settles(record, context, before, 'after an unrelated tag');
-    }
-
-    let current = before;
-    for (const entry of ['runtime', 'shell'] as const) {
-      const other = entry === 'runtime' ? 'shell' : 'runtime';
-      const revalidatedAtMs = Date.now();
-      if (!(await revalidate(record, context, `bench-${entry}`))) {
-        continue;
-      }
-      const changed = await pollForChange(context, entry, current[entry]);
-      record.note(`${entry}Change`, {
-        requests: changed.requests,
-        elapsedMs: changed.elapsedMs,
-        entries: changed.entries,
-      });
+function probeTag(entry: EntryName, mode: Mode, feature: string, title: string) {
+  return (context: ProbeContext): Promise<FeatureResult> =>
+    guarded(feature, title, async (record) => {
+      const other: EntryName = entry === 'runtime' ? 'shell' : 'runtime';
+      const before = await readEntries(context);
       if (
         !record.check(
-          `the ${entry} entry was replaced after its tag was revalidated`,
-          changed.entries !== undefined,
-          changed.entries === undefined
-            ? `still ${current[entry]} after ${changed.requests} requests over ${changed.elapsedMs} ms`
-            : `${current[entry]} → ${changed.entries[entry]} after ${changed.requests} requests, ${changed.elapsedMs} ms`,
-        ) ||
-        changed.entries === undefined
+          'both cache entries are readable before revalidating',
+          before.failure === undefined,
+          before.failure ?? `shell ${before.shell}, runtime ${before.runtime}`,
+        )
       ) {
-        continue;
+        return;
+      }
+      record.note('before', before);
+
+      if (mode === 'stale' && (await revalidate(record, context, 'bench-unrelated', mode))) {
+        await settles(record, context, before, 'after an unrelated tag');
+      }
+
+      const revalidatedAtMs = Date.now();
+      if (!(await revalidate(record, context, `bench-${entry}`, mode))) {
+        return;
+      }
+      let after: Entries | undefined;
+      if (mode === 'expire') {
+        const next = await readEntries(context);
+        record.note('change', { requests: 1, entries: next });
+        after = next.failure === undefined && next[entry] !== before[entry] ? next : undefined;
+        record.check(
+          `the very next document carries a new ${entry} entry`,
+          after !== undefined,
+          next.failure ?? `${before[entry]} → ${next[entry]}`,
+        );
+      } else {
+        const changed = await pollForChange(context, entry, before[entry]);
+        record.note('change', changed);
+        after = changed.entries;
+        record.check(
+          `the ${entry} entry was replaced after its tag was revalidated`,
+          after !== undefined,
+          after === undefined
+            ? `still ${before[entry]} after ${changed.requests} requests over ${changed.elapsedMs} ms`
+            : `${before[entry]} → ${after[entry]} after ${changed.requests} requests, ${changed.elapsedMs} ms`,
+        );
+      }
+      if (after === undefined) {
+        return;
       }
       record.check(
         `the ${other} entry was left alone by the ${entry} tag`,
-        changed.entries[other] === current[other],
-        `${other} entry: ${current[other]} → ${changed.entries[other]}`,
+        after[other] === before[other],
+        `${other} entry: ${before[other]} → ${after[other]}`,
       );
-      const createdAt =
-        entry === 'runtime' ? changed.entries.runtimeCreatedAt : changed.entries.shellCreatedAt;
+      const createdAt = entry === 'runtime' ? after.runtimeCreatedAt : after.shellCreatedAt;
       const createdAtMs = Date.parse(createdAt ?? '');
       record.check(
         `the new ${entry} entry was made after the revalidation`,
@@ -416,8 +460,14 @@ export function probeTagRevalidation(context: ProbeContext): Promise<FeatureResu
         Number.isFinite(createdAtMs) && createdAtMs >= revalidatedAtMs - 1000,
         `created at ${createdAt ?? 'nothing'}, revalidated at ${new Date(revalidatedAtMs).toISOString()}`,
       );
-      current = changed.entries;
-      await settles(record, context, current, `after the ${entry} tag`);
-    }
-  });
+      await settles(record, context, after, `after the ${entry} tag`);
+    });
 }
+
+/** In this order: a shell that cannot be made again may leave nothing for a later probe to read. */
+export const TAG_PROBES = [
+  probeTag('runtime', 'stale', 'tag-stale-runtime', 'Tag marks a request-time entry stale'),
+  probeTag('runtime', 'expire', 'tag-expire-runtime', 'Tag expires a request-time entry at once'),
+  probeTag('shell', 'stale', 'tag-stale-shell', 'Tag marks the shell stale'),
+  probeTag('shell', 'expire', 'tag-expire-shell', 'Tag expires the shell at once'),
+] as const;

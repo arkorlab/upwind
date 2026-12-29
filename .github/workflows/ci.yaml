@@ -670,6 +670,22 @@ jobs:
           path: ${{ runner.temp }}/website-adapter-config-check.json
           retention-days: 14
 
+  # The checks behind the published comparison of builds, each held to a server that is right and to
+  # servers wrong in one way: a check that fails under another's name is a wrong claim about a tool.
+  build-comparison-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - run: node --test 'benchmarks/build-comparison/test/*.test.ts'
+
   # The Cache Components example, on the released packages its lockfile names: built, served in
   # `workerd`, and asked by its own `verify.mjs` whether its cache holds and is invalidated.
   cache-components-example:

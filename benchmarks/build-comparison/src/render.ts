@@ -5,7 +5,7 @@
  * decides either.
  */
 import type { Spread } from './lib/stats.ts';
-import { FEATURES, type FixtureName } from './probes/index.ts';
+import { FEATURES, type FixtureName, FORMER_FEATURES } from './probes/index.ts';
 import type { ReportText } from './report-text.ts';
 import type { ArtifactSummary, Summary } from './report.ts';
 import { type Results, uncountedRuns } from './results.ts';
@@ -101,7 +101,21 @@ function featureSection(
   fixture: FixtureName,
   text: ReportText,
 ): string {
-  const names = [...FEATURES[fixture], 'assets', 'source-edit', 'hydration'];
+  const recorded = new Set(
+    summary.features
+      .filter((entry) => entry.fixture === fixture)
+      .flatMap((entry) => Object.keys(entry.features)),
+  );
+  // An earlier run is shown by the checks it made, and not as having skipped those of today.
+  const compared = [...FORMER_FEATURES[fixture], ...FEATURES[fixture]].filter((feature) =>
+    recorded.has(feature),
+  );
+  const names = [
+    ...(compared.length === 0 ? FEATURES[fixture] : compared),
+    'assets',
+    'source-edit',
+    'hydration',
+  ];
   const of = (target: TargetName) =>
     summary.features.find((entry) => entry.fixture === fixture && entry.target === target);
   const rows = names.map((feature) => [

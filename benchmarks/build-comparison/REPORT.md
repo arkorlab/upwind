@@ -6,7 +6,8 @@ The same two Next.js apps, built for Cloudflare Workers with Upwind 0.9.0, OpenN
 1.4.9, beside a plain `next build`. Measured on 2026-12-26.
 
 - **On an app with Cache Components, all three sent the shell first and streamed the rest.** OpenNext did
-  not replace the prerendered shell by its tag within 20 s, and vinext does not prerender the shell.
+  not replace the prerendered shell by its tag, and vinext does not prerender the shell
+  ([checked again on 2026-12-29](#cache-components-checked-again)).
 - **Upwind has the shortest build of the three.** A clean build took 2.9 s, against 4.4 s with
   vinext and 9.0 s with OpenNext. After one file changed: 1.7 s, 3.1 s and 7.7 s, in that order.
 - **Upwind's build needs the least memory of the three:** 861 MiB at its peak, against 1,069 MiB with
@@ -64,12 +65,50 @@ with a 500 MiB limit, `workerd` refuses any above 128 MiB, and all four checks f
 A build that does less is not a faster build of the same app, so **neither is timed on
 `cache-components`**.
 
-> **Corrected on 2026-12-29.** This report opened by saying that Upwind alone passes every check. "Static
-> shell arrives first" asks two things: that the shell arrives before the delayed parts, and that the
-> build made it. With vinext it did arrive first, after 12 ms, with the delayed parts after 409 ms and
-> 1,610 ms, and failed on the second alone. "Revalidation by tag" asks two things as well: OpenNext
-> replaced the entry read on a request after 290 ms, and failed on the one in the shell. The results are
-> as they were recorded.
+The table for `cache-components` is as it was recorded, and two of its rows ask more than one thing:
+[what follows](#cache-components-checked-again) replaces it.
+
+### Cache Components, checked again
+
+> **Corrected on 2026-12-29.** This report opened by saying that Upwind alone passes every check, and that
+> vinext fails "Static shell arrives first". That check asked two things: that the shell arrives before
+> the delayed parts, and that the build made it. vinext's shell did arrive first, and failed on the second
+> alone. We split the checks so that each asks one thing, and measured again.
+
+The same versions as on 2026-12-26, on 2026-12-29
+([summary](results/2026-12-29-linux-x64-node24-cache-components/summary.md)):
+
+| `cache-components`                                              | Next.js | Upwind | OpenNext ¹ | vinext |
+| --------------------------------------------------------------- | ------- | ------ | ---------- | ------ |
+| Shell arrives before the dynamic parts                          | yes     | yes    | yes        | yes    |
+| Shell is prerendered by the build                               | yes     | yes    | yes        | **no** |
+| Dynamic content streams                                         | yes     | yes    | yes        | yes    |
+| `"use cache"` entries are kept                                  | yes     | yes    | yes        | yes    |
+| `revalidateTag(tag, 'max')` replaces an entry read on a request | yes     | yes    | yes        | yes    |
+| `revalidateTag(tag, { expire: 0 })` does so at once             | yes     | yes    | yes        | yes    |
+| `revalidateTag(tag, 'max')` replaces an entry in the shell      | yes     | yes    | **no**     | yes    |
+| `revalidateTag(tag, { expire: 0 })` does so at once             | yes     | yes    | **no**     | yes    |
+
+| Arrival in ms, first request probed | Next.js | Upwind | OpenNext ¹ | vinext |
+| ----------------------------------- | ------- | ------ | ---------- | ------ |
+| Shell                               | 4       | 9      | 10         | 13     |
+| Part that waits 400 ms              | 409     | 414    | 414        | 410    |
+| Part that waits 1,600 ms            | 1,610   | 1,613  | 1,614      | 1,610  |
+
+- **vinext** makes the shell in the running Worker. Its cached entry is kept in KV, so what a visitor
+  loses is the build's prerender, and not the order in which the page arrives. With
+  `prerender: { routes: '*' }` too, the build skips this page and the result is the same.
+- **OpenNext** hangs in `workerd` when it regenerates the shell, and the runtime cancels the request.
+  Marked stale, the old shell was still served after 20 s and 76 requests. Expired, the page answered 500.
+- **Upwind** takes longer than the others to replace a stale shell: 1.3 s and 6 page loads, where Next.js
+  and vinext took 0.3 s and 2. We have not established why.
+
+**The newest versions of 2026-12-29 give the same table:** Upwind 0.10.0, Wrangler 4.177.0 and Vite 8.4.6,
+with Next.js, OpenNext and vinext as above, which were still the newest
+([summary](results/2026-12-29-linux-x64-node24-cache-components-newest/summary.md)).
+
+All of it is one page on one machine, served by each tool's local server. It is not a score of Cache
+Components, and [not a measurement of a deployment](README.md#what-counts-as-working).
 
 ## Build time
 

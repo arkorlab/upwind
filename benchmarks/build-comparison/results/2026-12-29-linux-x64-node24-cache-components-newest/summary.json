@@ -1,0 +1,575 @@
+{
+  "schemaVersion": 1,
+  "source": "results.json",
+  "features": [
+    {
+      "fixture": "cache-components",
+      "target": "next",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-prerendered": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-shell": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-shell": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "upwind",
+      "status": "ok",
+      "failure": null,
+      "features": {
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-prerendered": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-shell": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-shell": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "opennext",
+      "status": "probes-failed",
+      "failure": "tag-stale-shell: the shell entry was replaced after its tag was revalidated (still 16a44e96-fc7e-45bf-bafa-1947085e2f02 after 75 requests over 20122 ms); tag-expire-shell: the very next document carries a new shell entry (HTTP 500, expected 200)",
+      "features": {
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-prerendered": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-shell": {
+          "ok": false,
+          "skipped": null,
+          "firstFailure": "the shell entry was replaced after its tag was revalidated: still 16a44e96-fc7e-45bf-bafa-1947085e2f02 after 75 requests over 20122 ms"
+        },
+        "tag-expire-shell": {
+          "ok": false,
+          "skipped": null,
+          "firstFailure": "the very next document carries a new shell entry: HTTP 500, expected 200"
+        }
+      }
+    },
+    {
+      "fixture": "cache-components",
+      "target": "vinext",
+      "status": "probes-failed",
+      "failure": "shell-prerendered: the cache entry in the shell predates the server (shell entry created at 2026-12-29T10:53:50.224Z, server started at 2026-12-29T10:53:49.255Z)",
+      "features": {
+        "source-edit": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-first": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "shell-prerendered": {
+          "ok": false,
+          "skipped": null,
+          "firstFailure": "the cache entry in the shell predates the server: shell entry created at 2026-12-29T10:53:50.224Z, server started at 2026-12-29T10:53:49.255Z"
+        },
+        "streaming": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "cache-components": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "assets": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "hydration": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-runtime": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-stale-shell": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        },
+        "tag-expire-shell": {
+          "ok": true,
+          "skipped": null,
+          "firstFailure": null
+        }
+      }
+    }
+  ],
+  "timings": [],
+  "artifacts": [
+    {
+      "fixture": "cache-components",
+      "target": "next",
+      "counted": true,
+      "runs": 1,
+      "workerBytes": null,
+      "workerJsBytes": null,
+      "workerOtherBytes": null,
+      "workerGzipBytes": null,
+      "workerFiles": null,
+      "assetsBytes": {
+        "n": 1,
+        "median": 573777,
+        "min": 573777,
+        "max": 573777
+      },
+      "assetsGzipBytes": {
+        "n": 1,
+        "median": 177327,
+        "min": 177327,
+        "max": 177327
+      },
+      "assetsFiles": {
+        "n": 1,
+        "median": 10,
+        "min": 10,
+        "max": 10
+      },
+      "largestFileBytes": {
+        "n": 1,
+        "median": 229610,
+        "min": 229610,
+        "max": 229610
+      },
+      "largestFile": {
+        "label": ".next/static/chunks/0ke_wwew7o9pc.js",
+        "group": "assets",
+        "bytes": 229610
+      },
+      "largestWorkerFile": null,
+      "workerParts": [],
+      "reference": [
+        {
+          "label": ".next/server (Node.js server output, not a Worker)",
+          "files": 133,
+          "bytes": 7746523,
+          "gzipBytes": 2058928,
+          "largest": {
+            "path": ".next/server/chunks/_1dx4vgkzgoa5q._.js.map",
+            "label": ".next/server/chunks/_1dx4vgkzgoa5q._.js.map",
+            "bytes": 1552928,
+            "gzipBytes": 413466
+          }
+        }
+      ],
+      "notes": [
+        "Builds no Worker. `.next/server` is what `next start` loads on Node.js and is listed for reference only."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "upwind",
+      "counted": true,
+      "runs": 1,
+      "workerBytes": {
+        "n": 1,
+        "median": 4232467,
+        "min": 4232467,
+        "max": 4232467
+      },
+      "workerJsBytes": {
+        "n": 1,
+        "median": 4137869,
+        "min": 4137869,
+        "max": 4137869
+      },
+      "workerOtherBytes": {
+        "n": 1,
+        "median": 94598,
+        "min": 94598,
+        "max": 94598
+      },
+      "workerGzipBytes": {
+        "n": 1,
+        "median": 1167784,
+        "min": 1167784,
+        "max": 1167784
+      },
+      "workerFiles": {
+        "n": 1,
+        "median": 46,
+        "min": 46,
+        "max": 46
+      },
+      "assetsBytes": {
+        "n": 1,
+        "median": 615559,
+        "min": 615559,
+        "max": 615559
+      },
+      "assetsGzipBytes": {
+        "n": 1,
+        "median": 192381,
+        "min": 192381,
+        "max": 192381
+      },
+      "assetsFiles": {
+        "n": 1,
+        "median": 21,
+        "min": 21,
+        "max": 21
+      },
+      "largestFileBytes": {
+        "n": 1,
+        "median": 2117717,
+        "min": 2117717,
+        "max": 2117717
+      },
+      "largestFile": {
+        "label": "app Function: app.cjs",
+        "group": "worker",
+        "bytes": 2117717
+      },
+      "largestWorkerFile": {
+        "label": "app Function: app.cjs",
+        "bytes": 2117717
+      },
+      "workerParts": [
+        {
+          "label": "app Function (built by this build)",
+          "files": 41,
+          "bytes": 2679873,
+          "jsBytes": 2585275,
+          "gzipBytes": 770157
+        },
+        {
+          "label": "shared Workers shipped in the `upwind` package (edge, cache, cache-read, prefetch, agent)",
+          "files": 5,
+          "bytes": 1552594,
+          "jsBytes": 1552594,
+          "gzipBytes": 397627
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: every module of every Function in `.arkor/bundle.json`, plus the five Workers `upwind deploy` uploads from its own package, the edge and the agent with every deploy and the other three where they changed (identical for every application; they do not come out of the build that was timed). Assets: every static file, prerender body and postponed state the bundle names, each stored once — what a deploy stages in the project’s bucket.",
+        "This is the bundle `upwind build` writes, the one `upwind preview` serves. The build `upwind deploy` runs also sets a deployment id and leaves prefetch segments out of the Function, which makes the Function slightly smaller; it was not weighed."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "opennext",
+      "counted": false,
+      "runs": 1,
+      "workerBytes": {
+        "n": 1,
+        "median": 5150003,
+        "min": 5150003,
+        "max": 5150003
+      },
+      "workerJsBytes": {
+        "n": 1,
+        "median": 5150003,
+        "min": 5150003,
+        "max": 5150003
+      },
+      "workerOtherBytes": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "workerGzipBytes": {
+        "n": 1,
+        "median": 1078343,
+        "min": 1078343,
+        "max": 1078343
+      },
+      "workerFiles": {
+        "n": 1,
+        "median": 1,
+        "min": 1,
+        "max": 1
+      },
+      "assetsBytes": {
+        "n": 1,
+        "median": 639461,
+        "min": 639461,
+        "max": 639461
+      },
+      "assetsGzipBytes": {
+        "n": 1,
+        "median": 189055,
+        "min": 189055,
+        "max": 189055
+      },
+      "assetsFiles": {
+        "n": 1,
+        "median": 14,
+        "min": 14,
+        "max": 14
+      },
+      "largestFileBytes": {
+        "n": 1,
+        "median": 5150003,
+        "min": 5150003,
+        "max": 5150003
+      },
+      "largestFile": {
+        "label": ".build-comparison-upload/worker.js",
+        "group": "worker",
+        "bytes": 5150003
+      },
+      "largestWorkerFile": {
+        "label": ".build-comparison-upload/worker.js",
+        "bytes": 5150003
+      },
+      "workerParts": [
+        {
+          "label": "the Worker",
+          "files": 1,
+          "bytes": 5150003,
+          "jsBytes": 5150003,
+          "gzipBytes": 1078343
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "The Worker is not minified: Wrangler minifies only where its configuration says `minify`, and the one OpenNext’s generator writes does not.",
+        "Worker: what `wrangler deploy --dry-run --outdir` wrote, less the source map — the modules a deploy uploads. Assets: `.open-next/assets`, less `_headers`, plus the cache seed in `.open-next/cache` (the prerendered pages), which a deploy copies into R2."
+      ]
+    },
+    {
+      "fixture": "cache-components",
+      "target": "vinext",
+      "counted": false,
+      "runs": 1,
+      "workerBytes": {
+        "n": 1,
+        "median": 1083346,
+        "min": 1083346,
+        "max": 1083346
+      },
+      "workerJsBytes": {
+        "n": 1,
+        "median": 1083346,
+        "min": 1083346,
+        "max": 1083346
+      },
+      "workerOtherBytes": {
+        "n": 1,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "workerGzipBytes": {
+        "n": 1,
+        "median": 357520,
+        "min": 357520,
+        "max": 357520
+      },
+      "workerFiles": {
+        "n": 1,
+        "median": 109,
+        "min": 109,
+        "max": 109
+      },
+      "assetsBytes": {
+        "n": 1,
+        "median": 485084,
+        "min": 485084,
+        "max": 485084
+      },
+      "assetsGzipBytes": {
+        "n": 1,
+        "median": 147970,
+        "min": 147970,
+        "max": 147970
+      },
+      "assetsFiles": {
+        "n": 1,
+        "median": 12,
+        "min": 12,
+        "max": 12
+      },
+      "largestFileBytes": {
+        "n": 1,
+        "median": 323529,
+        "min": 323529,
+        "max": 323529
+      },
+      "largestFile": {
+        "label": ".cloudflare/output/v1/workers/default/bundle/ssr/index.js",
+        "group": "worker",
+        "bytes": 323529
+      },
+      "largestWorkerFile": {
+        "label": ".cloudflare/output/v1/workers/default/bundle/ssr/index.js",
+        "bytes": 323529
+      },
+      "workerParts": [
+        {
+          "label": "the Worker",
+          "files": 109,
+          "bytes": 1083346,
+          "jsBytes": 1083346,
+          "gzipBytes": 357520
+        }
+      ],
+      "reference": [],
+      "notes": [
+        "Worker: every module under `.cloudflare/output/v1/workers/default/bundle`, which is what `cf deploy --prebuilt` uploads without bundling again (its dry run reports the same total). Assets: `…/default/assets`, less `.assetsignore`, `_headers` and `.vite/`."
+      ]
+    }
+  ]
+}
