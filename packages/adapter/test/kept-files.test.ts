@@ -29,13 +29,16 @@ import type { Patch } from '../src/patches/types.ts';
 import { arkorWasmGlobal, WasmCollector, wasmModuleName } from '../src/wasm.ts';
 
 /**
- * A server file is compiled once: the next build has what it came to, for as long as nothing it
- * came of has changed. Whatever a build keeps, the Function it makes is the one it would have made
- * with nothing kept, which is what the tests here compare it with.
+ * A server file is compiled once, and the modules that the files ask for are bundled once: the next
+ * build has what each came to, for as long as nothing it came of has changed. Whatever a build keeps,
+ * the Function it makes is the one it would have made with nothing kept, which is what the tests here
+ * compare it with.
  */
 
 /** The files that were compiled by themselves, by name, since this was last emptied. */
 const compiled = vi.hoisted((): string[] => []);
+/** And those that the bundle around them was made of. */
+const bundled = vi.hoisted((): string[] => []);
 /** Where they are: the build's own, and the runtimes of Next.js that render its routes. */
 const APART = ['server', 'next-server'].map((name) => `${path.sep}${name}${path.sep}`);
 
@@ -49,6 +52,7 @@ vi.mock(import('rolldown'), async (importOriginal) => {
       transform(_code, id) {
         const isApart = apart && APART.some((directory) => id.includes(directory));
         if (isApart) compiled.push(path.basename(id));
+        if (!apart && path.isAbsolute(id)) bundled.push(path.basename(id));
         return null;
       },
     };
@@ -67,6 +71,42 @@ const ENGINE = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 5, 1,
 
 /** A text no build has reason to have, for a patch of the tests' own to find its file by. */
 const PATCHED = 'patched by the test';
+
+/** The patches of every bundle, for a test to have one of its own among them. */
+const OWN_PATCHES = PATCHES as Patch[];
+
+/** Has a patch of the test's own write this into the files that ask for it, where they are its. */
+function withPatch(
+  textFor: (ctx: PatchContext) => string,
+  isIts: (ctx: PatchContext) => boolean = () => true,
+): void {
+  OWN_PATCHES.push({
+    name: 'of-the-test',
+    target: /\/(?:server\/chunks|node_modules)\/.*\.js$/u,
+    matchesFile: (_file, ctx) => isIts(ctx),
+    marker: (source) => source.includes(PATCHED),
+    reaches: ['build-output'],
+    apply: (source, _file, ctx) => {
+      return {
+        contents: source.replace(PATCHED, () => textFor(ctx)),
+        edits: 1,
+        notes: ['written'],
+      };
+    },
+  });
+}
+
+/** What a Function carries a WebAssembly module as. */
+function moduleNameOf(bytes: Buffer): string {
+  return wasmModuleName(createHash('sha256').update(bytes).digest('hex'));
+}
+
+/** A native addon of a project's, and a route that has it in its trace. */
+const ADDON = 'node_modules/addon/addon.node';
+function tracing(project: string): Partial<BuildFunctionInput> {
+  const assets = { [ADDON]: path.join(project, ADDON) };
+  return { entryTraces: [{ id: '/route', assets }] satisfies NativeAddonEntryTrace[] };
+}
 
 /** Where a project's compiled files are kept. */
 function keptIn(project: string): string {
@@ -105,6 +145,8 @@ describe('the server files an earlier build compiled', () => {
   });
 
   afterEach(async () => {
+    const at = OWN_PATCHES.findIndex(({ name }) => name === 'of-the-test');
+    if (at !== -1) OWN_PATCHES.splice(at, 1);
     await rm(root, { recursive: true, force: true });
   });
 
@@ -141,6 +183,7 @@ describe('the server files an earlier build compiled', () => {
     const blobStore = new BlobStore(outDir);
     await blobStore.init();
     compiled.length = 0;
+    bundled.length = 0;
     const code = await functionCode(
       {
         kind: 'app',
@@ -171,6 +214,8 @@ describe('the server files an earlier build compiled', () => {
     return {
       /** What this build compiled itself. */
       compiled: [...new Set(compiled)].toSorted((a, b) => a.localeCompare(b)),
+      /** What it bundled around them, which is nothing where it had the bundle of an earlier build. */
+      bundled: [...new Set(bundled)],
       text,
       record: bundleDependencies(project, distDir, code.app.trace),
       /** The WebAssembly it carries, by name. */
@@ -189,9 +234,12 @@ describe('the server files an earlier build compiled', () => {
   }
 
   /** The same build with nothing kept, which keeps nothing for the next one either. */
-  async function buildFromNothing(chunks: Readonly<Record<string, string>>) {
+  async function buildFromNothing(
+    chunks: Readonly<Record<string, string>>,
+    given?: Partial<BuildFunctionInput>,
+  ) {
     await rm(keptIn(projectDir), { recursive: true });
-    const built = await build(chunks);
+    const built = await build(chunks, given);
     await rm(keptIn(projectDir), { recursive: true });
     return built;
   }
@@ -219,7 +267,9 @@ describe('the server files an earlier build compiled', () => {
     const second = await build(CHUNKS);
 
     expect(first.compiled).toStrictEqual(['asks.js', 'plain.js', 'reads.js']);
+    expect(first.bundled).toContain('index.js');
     expect(second.compiled).toStrictEqual([]);
+    expect(second.bundled).toStrictEqual([]);
     expect(functionOf(second)).toStrictEqual(functionOf(first));
     // The record is of all of it: what is left to the runtime, and the load no bundler can follow.
     expect(second.record.externals).toStrictEqual(['node:path']);
@@ -323,10 +373,350 @@ describe('the server files an earlier build compiled', () => {
     const first = await build(CHUNKS);
     const other = path.join(root, 'elsewhere/checkout');
     await cp(projectDir, other, { recursive: true });
+    await rm(projectDir, { recursive: true });
     const moved = await build(CHUNKS, {}, other);
 
     expect(moved.compiled).toStrictEqual([]);
+    expect(moved.bundled).toStrictEqual([]);
     expect(functionOf(moved)).toStrictEqual(functionOf(first));
+  });
+
+  describe('and the bundle of what they ask for', () => {
+    beforeEach(async () => {
+      await written({ 'node_modules/counter/other.js': 'exports.next = () => 7;' });
+    });
+
+    it('is not made again for a file that asks for the same modules', async () => {
+      const changed = { ...CHUNKS, 'plain.js': "exports.plain = 'another page';" };
+      await build(CHUNKS);
+      const built = await build(changed);
+      const fromNothing = await buildFromNothing(changed);
+
+      expect(built.compiled).toStrictEqual(['plain.js']);
+      expect(built.bundled).toStrictEqual([]);
+      await expect(built.load('plain.js')).resolves.toStrictEqual({ plain: 'another page' });
+      expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+    });
+
+    it.each<{
+      where: string;
+      chunks?: Readonly<Record<string, string>>;
+      files?: Readonly<Record<string, string>>;
+      count: number;
+    }>([
+      {
+        where: 'a file asks for another module',
+        chunks: { 'asks.js': "exports.next = () => require('counter/other.js').next();" },
+        count: 7,
+      },
+      {
+        where: 'a file asks for one more',
+        chunks: { 'plain.js': "exports.plain = require('counter/other.js');" },
+        count: 1,
+      },
+      {
+        where: 'a file of a package has changed',
+        files: { 'node_modules/counter/index.js': 'exports.next = () => 42;' },
+        count: 42,
+      },
+      {
+        where: 'a package says something else of its files',
+        files: { 'node_modules/counter/package.json': '{"name":"counter","main":"other.js"}' },
+        count: 7,
+      },
+      {
+        where: 'a package is installed nearer than the one it has',
+        files: {
+          '.next/node_modules/counter/package.json': '{"name":"counter","main":"index.js"}',
+          '.next/node_modules/counter/index.js': 'exports.next = () => 9;',
+        },
+        count: 9,
+      },
+      {
+        where: 'the application has another file',
+        chunks: { 'more.js': "exports.more = require('counter/other.js');" },
+        count: 1,
+      },
+    ])('is made again where $where', async ({ chunks = {}, files = {}, count }) => {
+      const changed = { ...CHUNKS, ...chunks };
+      await build(CHUNKS);
+      await written(files);
+      const built = await build(changed);
+      const again = await build(changed);
+      const fromNothing = await buildFromNothing(changed);
+
+      expect(built.bundled).toContain('route.js');
+      expect(again.bundled).toStrictEqual([]);
+      await expect(counted(built)).resolves.toBe(count);
+      expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+      expect(functionOf(again)).toStrictEqual(functionOf(fromNothing));
+    });
+
+    it.each<{ what: string; given: (project: string) => Partial<BuildFunctionInput> }>([
+      { what: 'kind of Function', given: () => ({ kind: 'workflow', name: 'app' }) },
+      { what: 'preview data', given: () => ({ previewData: false }) },
+      { what: 'repository', given: (project) => ({ repoRoot: path.dirname(project) }) },
+      {
+        what: 'route',
+        given: (project) => {
+          const filePath = path.join(project, '.next/server/app/route.js');
+          return { entries: [{ id: '/other', filePath }] };
+        },
+      },
+      {
+        what: 'registration of a route',
+        given: (project) => {
+          const filePath = path.join(project, '.next/server/app/route.js');
+          const registration = path.join(project, 'registers.cjs');
+          return { entries: [{ id: '/route', filePath, registration }] };
+        },
+      },
+      {
+        what: 'library beside the code',
+        given: (project) => {
+          const name = 'node_modules/typescript/lib/lib.d.ts';
+          return { files: [{ name, filePath: path.join(project, name) }] };
+        },
+      },
+      {
+        what: 'bundler',
+        given: () => ({ patch: { bundler: 'webpack' } as PatchContext }),
+      },
+      {
+        what: 'instrumentation hook',
+        given: (project) => {
+          const instrumentation = path.join(project, 'registers.cjs');
+          return { patch: { instrumentation } as PatchContext };
+        },
+      },
+      {
+        what: 'cache handlers',
+        given: (project) => {
+          const cacheHandlers = path.join(project, 'registers.cjs');
+          return { patch: { cacheHandlers } as PatchContext };
+        },
+      },
+      {
+        what: 'WebAssembly',
+        given: () => {
+          const wasm = [{ chunkPath: 'a.wasm', global: arkorWasmGlobal('a'.repeat(64)) }];
+          return { patch: { wasm } as unknown as PatchContext };
+        },
+      },
+      {
+        what: 'workflow engine',
+        given: () => {
+          const workflowEngine = { quickjs: 'theEngine', extensions: {} };
+          return { patch: { workflowEngine } as unknown as PatchContext };
+        },
+      },
+      {
+        what: 'copy of a chunk',
+        given: (project) => {
+          const chunks = path.join(project, '.next/server/chunks');
+          const copies = new Map([[path.join(chunks, 'plain.js'), path.join(chunks, 'asks.js')]]);
+          return { patch: { copies } as unknown as PatchContext };
+        },
+      },
+      { what: 'native addon in its traces', given: (project) => tracing(project) },
+    ])('is another for a Function with another $what', async ({ given }) => {
+      await written({
+        'registers.cjs': 'exports.register = () => undefined;',
+        'node_modules/typescript/lib/lib.d.ts': '',
+      });
+      const input = given(projectDir);
+      await build(CHUNKS);
+      const built = await build(CHUNKS, input);
+      const again = await build(CHUNKS, input);
+      const fromNothing = await buildFromNothing(CHUNKS, input);
+
+      expect(built.bundled).not.toStrictEqual([]);
+      expect(again.bundled).toStrictEqual([]);
+      expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+      expect(functionOf(again)).toStrictEqual(functionOf(fromNothing));
+    });
+
+    it.each<{ part: string; other: (chunks: string) => Partial<PatchContext> }>([
+      { part: 'the bundler', other: () => ({ bundler: 'turbopack' }) },
+      {
+        part: 'the chunks there are',
+        other(chunks) {
+          const names = ['asks.js', 'plain.js', 'unasked.js'];
+          return { chunks: names.map((name) => path.join(chunks, name)) };
+        },
+      },
+      {
+        part: 'which chunks are copies',
+        other(chunks) {
+          const copy = path.join(chunks, 'unasked.js');
+          return { copies: new Map([[copy, path.join(chunks, 'plain.js')]]) };
+        },
+      },
+    ])('is another where a patch wrote $part into a package', async ({ other }) => {
+      const chunks = { 'asks.js': "exports.asks = require('patched');", 'plain.js': '' };
+      const patch = other(path.join(projectDir, '.next/server/chunks')) as PatchContext;
+      withPatch(({ bundler, chunks: all, copies }) => String([bundler, all.length, copies?.size]));
+      await written({
+        'node_modules/patched/package.json': '{"name":"patched","main":"index.js"}',
+        'node_modules/patched/index.js': `module.exports = '${PATCHED}';`,
+      });
+      const first = await build(chunks);
+      const same = await build(chunks);
+      const built = await build(chunks, { patch });
+      const fromNothing = await buildFromNothing(chunks, { patch });
+
+      expect(same.bundled).toStrictEqual([]);
+      expect(built.bundled).toContain('index.js');
+      expect(built.text).not.toBe(first.text);
+      expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+    });
+
+    describe('where a package imports WebAssembly', () => {
+      const chunks = { 'engine.js': "module.exports = require('engine');" };
+      const engine = 'node_modules/engine/engine.wasm';
+
+      beforeEach(async () => {
+        await written({
+          'node_modules/engine/package.json': '{"name":"engine","main":"index.js"}',
+          'node_modules/engine/index.js': "exports.load = () => import('./engine.wasm?module');",
+        });
+        await writeFile(path.join(projectDir, engine), ENGINE);
+      });
+
+      /** What a Function is given whose traces name it. */
+      async function offered(): Promise<Partial<BuildFunctionInput>> {
+        const wasm = new WasmCollector();
+        await wasm.offer(path.join(projectDir, engine));
+        return { wasm };
+      }
+
+      it('has it carried by a Function that did not make the bundle again', async () => {
+        const first = await build(chunks, await offered());
+        const second = await build(chunks, await offered());
+
+        expect(first.wasm).toStrictEqual([moduleNameOf(ENGINE)]);
+        expect(second.bundled).toStrictEqual([]);
+        expect(functionOf(second)).toStrictEqual(functionOf(first));
+      });
+
+      it('is made again where it is another', async () => {
+        // The same with a section of its own, which says nothing.
+        const other = Buffer.concat([ENGINE, Buffer.from([0, 2, 1, 120])]);
+        await build(chunks, await offered());
+        await writeFile(path.join(projectDir, engine), other);
+        const built = await build(chunks, await offered());
+        const fromNothing = await buildFromNothing(chunks, await offered());
+
+        expect(built.bundled).toContain('index.js');
+        expect(built.wasm).toStrictEqual([moduleNameOf(other)]);
+        expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+      });
+
+      it('is refused as it always was where no trace names it any more', async () => {
+        await build(chunks, await offered());
+
+        await expect(build(chunks)).rejects.toThrow(/engine\.wasm/u);
+      });
+
+      it('is not carried once no file asks for it, whatever the kept bundle asks', async () => {
+        const asking = { 'engine.js': "exports.load = () => import('engine/engine.wasm?module');" };
+        const first = await build(asking, await offered());
+        const second = await build({ 'engine.js': 'exports.load = 0;' }, await offered());
+
+        expect(first.wasm).toStrictEqual([moduleNameOf(ENGINE)]);
+        expect(second.wasm).toStrictEqual([]);
+      });
+    });
+
+    it('is made in every build where a package looks for its modules on disk', async () => {
+      const chunks = { 'words.js': "module.exports = require('words');" };
+      await written({
+        'node_modules/words/package.json': '{"name":"words","main":"index.js"}',
+        'node_modules/words/index.js': "exports.word = (name) => require('./all/' + name + '.js');",
+        'node_modules/words/all/hello.js': "module.exports = 'hello';",
+      });
+      const first = await build(chunks);
+      const second = await build(chunks);
+      await written({ 'node_modules/words/all/bye.js': "module.exports = 'bye';" });
+      const third = await build(chunks);
+
+      expect(second.bundled).toContain('hello.js');
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
+      expect(third.bundled).toContain('bye.js');
+    });
+
+    it('is made in every build where one of its modules needs a native addon', async () => {
+      const chunks = { 'loads.js': "exports.load = () => require('addon');" };
+      const loader = [
+        "exports.load = () => { throw new Error('Failed to load native binding'); };",
+        'exports.load();',
+      ].join('\n');
+      await written({
+        'node_modules/addon/package.json': '{"name":"addon","main":"index.js"}',
+        'node_modules/addon/index.js': loader,
+      });
+      const first = await build(chunks);
+      const second = await build(chunks);
+
+      expect(second.bundled).toContain('index.js');
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
+    });
+
+    it('is made again once a file of the application needs one', async () => {
+      const loader = "exports.load = () => { throw new Error('Failed to load native binding'); };";
+      const changed = { ...CHUNKS, 'plain.js': loader };
+      await build(CHUNKS);
+      const built = await build(changed);
+      const fromNothing = await buildFromNothing(changed);
+
+      expect(built.bundled).toContain('route.js');
+      expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+    });
+
+    it('is not made again for the native addon of a package that nothing in it loads', async () => {
+      const chunks = {
+        'asks.js': "exports.asked = require('speaks').name;",
+        // Read as an analysis of addons reads it, which `process` could be loading one by.
+        'plain.js': 'const own = process; exports.plain = own.title;',
+      };
+      await written({
+        [ADDON]: '',
+        'node_modules/speaks/package.json': '{"name":"speaks","main":"index.js"}',
+        'node_modules/speaks/index.js': 'const own = process; exports.name = own.title;',
+      });
+      const first = await build(chunks, tracing(projectDir));
+      const second = await build(chunks, tracing(projectDir));
+
+      expect(first.bundled).toContain('index.js');
+      expect(second.compiled).toStrictEqual([]);
+      expect(second.bundled).toStrictEqual([]);
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
+    });
+
+    it.each([
+      { where: 'loads one in some route', condition: "process.platform === 'none-there-is'" },
+      { where: 'was looked at for one that it never loads', condition: 'false' },
+    ])('is made in every build where a module of it $where', async ({ condition }) => {
+      const chunks = { 'asks.js': "exports.asked = require('may').name;" };
+      const code = `if (${condition}) require('../addon/addon.node');\nexports.name = 'may';`;
+      await written({
+        [ADDON]: '',
+        'node_modules/may/package.json': '{"name":"may","main":"index.js"}',
+        'node_modules/may/index.js': code,
+      });
+      const first = await build(chunks, tracing(projectDir));
+      const second = await build(chunks, tracing(projectDir));
+
+      expect(second.bundled).toContain('index.js');
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
+    });
+
+    it('is made again for a file that spells what stands for one, which is refused', async () => {
+      const marker = "exports.load = () => __UPWIND_NATIVE_CAPABILITY__('one');";
+      await build(CHUNKS);
+
+      await expect(build({ ...CHUNKS, 'plain.js': marker })).rejects.toThrow(/native capability/u);
+    });
   });
 
   describe('are compiled again where the modules they ask for', () => {
@@ -429,37 +819,10 @@ describe('the server files an earlier build compiled', () => {
   });
 
   describe('are compiled again where what a patch wrote into them', () => {
-    const patches = PATCHES as Patch[];
     const chunks = {
       'patched.js': `exports.what = '${PATCHED}';`,
       'plain.js': 'exports.plain = 1;',
     };
-
-    /** Has a patch of the test's own write this into the chunks that ask for it, where they are its. */
-    function withPatch(
-      textFor: (ctx: PatchContext) => string,
-      isIts: (ctx: PatchContext) => boolean = () => true,
-    ): void {
-      patches.push({
-        name: 'of-the-test',
-        target: /\/server\/chunks\/.*\.js$/u,
-        matchesFile: (_file, ctx) => isIts(ctx),
-        marker: (source) => source.includes(PATCHED),
-        reaches: ['build-output'],
-        apply: (source, _file, ctx) => {
-          return {
-            contents: source.replace(PATCHED, () => textFor(ctx)),
-            edits: 1,
-            notes: ['written'],
-          };
-        },
-      });
-    }
-
-    afterEach(() => {
-      const at = patches.findIndex(({ name }) => name === 'of-the-test');
-      if (at !== -1) patches.splice(at, 1);
-    });
 
     it('was read out of a part of the build that is now another', async () => {
       const [one = '', another = ''] = ['a', 'b'].map((digit) => arkorWasmGlobal(digit.repeat(64)));
@@ -611,6 +974,8 @@ describe('the server files an earlier build compiled', () => {
 
     expect(first.sources).toContain('one.ts');
     expect(second.compiled).toStrictEqual([]);
+    // What is in a map comes of more files than the bundle is made of.
+    expect(second.bundled).toContain('route.js');
     expect(second.sources).toStrictEqual(first.sources);
     expect(functionOf(second)).toStrictEqual(functionOf(first));
 
@@ -686,6 +1051,63 @@ describe('the server files an earlier build compiled', () => {
       expect(built.text).toContain('the handler');
       expect(after.compiled).toStrictEqual([]);
       expect(after.text).not.toContain('the handler');
+    });
+  });
+
+  describe('and the middleware’s, which has React alone of the page runtime', () => {
+    const runtime = 'next/dist/compiled/next-server/app-page-turbo.runtime.prod.js';
+    const given = { kind: 'middleware', name: 'app' } as const;
+    /** A chunk that reads this of the runtime, as Turbopack writes one. */
+    const reading = (member: string): string => {
+      const declared = `(e,r)=>{r.exports=e.x("${runtime}",()=>require("${runtime}"))}`;
+      return `module.exports=[1,${declared},2,(e,r)=>{r.exports=e.r(1).vendored["react-rsc"].${member}}];`;
+    };
+    const chunks = { 'reads.js': reading('React') };
+
+    beforeEach(async () => {
+      const next = path.dirname(createRequire(import.meta.url).resolve('next/package.json'));
+      await symlink(next, path.join(projectDir, 'node_modules/next'));
+    });
+
+    it('is not made again', async () => {
+      const first = await build(chunks, given);
+      const second = await build(chunks, given);
+
+      expect(first.compiled).toStrictEqual(['reads.js']);
+      expect(first.record.stubs).toStrictEqual([runtime]);
+      expect(first.bundled).not.toContain(path.basename(runtime));
+      expect(second.compiled).toStrictEqual([]);
+      expect(second.bundled).toStrictEqual([]);
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
+    });
+
+    it('is made with the runtime once the middleware reads more of it', async () => {
+      const more = { 'reads.js': reading('ReactDOM') };
+      await build(chunks, given);
+      const built = await build(more, given);
+      const again = await build(more, given);
+      const fromNothing = await buildFromNothing(more, given);
+
+      expect(built.bundled).toContain(path.basename(runtime));
+      expect(built.record.stubs).not.toContain(runtime);
+      expect(again.bundled).toStrictEqual([]);
+      expect(functionOf(built)).toStrictEqual(functionOf(fromNothing));
+      expect(functionOf(again)).toStrictEqual(functionOf(fromNothing));
+    });
+
+    it('is made with the runtime where a package asks for it, and kept so', async () => {
+      const asked = { ...chunks, 'asks.js': "module.exports = require('asks-next');" };
+      await written({
+        'node_modules/asks-next/package.json': '{"name":"asks-next","main":"index.js"}',
+        'node_modules/asks-next/index.js': `module.exports = require('${runtime}');`,
+      });
+      const first = await build(asked, given);
+      const second = await build(asked, given);
+
+      expect(first.bundled).toContain(path.basename(runtime));
+      expect(first.record.stubs).not.toContain(runtime);
+      expect(second.bundled).toStrictEqual([]);
+      expect(functionOf(second)).toStrictEqual(functionOf(first));
     });
   });
 

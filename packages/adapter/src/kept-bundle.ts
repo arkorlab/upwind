@@ -1,136 +1,228 @@
 import { hash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, type Stats, statSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Plugin, PluginContext, PluginContextResolveOptions, ResolvedId } from 'rolldown';
+import { compareCodeUnits } from '@stayingupwind/core/util';
+import {
+  type InputOptions,
+  type Plugin,
+  type PluginContext,
+  type PluginContextResolveOptions,
+  type ResolvedId,
+  rolldown,
+} from 'rolldown';
 
-import { type BuildCache, buildCache, COMPILED_FILES, type Recalled } from './build-cache.ts';
+import type { BuildCache, Recalled } from './build-cache.ts';
+import { packageRootOf } from './dependencies.ts';
+import { isUnder } from './fs.ts';
+import { type Places, placesIn } from './places.ts';
+import { askerOf } from './server-files.ts';
 
 /**
  * A bundle an earlier build made, handed to this one where it would come out the same.
  *
- * The runtime of a Function is three hundred files of Upwind's own and of the packages it uses, and
- * none of the application's. Every build bundled it again, for each Function: near half a second, and
- * most of what the adapter did of a build of a small application that had changed one page.
+ * Bundling is most of what the adapter does of a build once the application's own files are compiled
+ * (`kept-files.ts`), and what it bundles is nearly always what it bundled the time before: Upwind's own
+ * runtime, and the part of Next.js and of the packages that the application asks for.
  *
- * What a bundle was made of is known once it has been made, so it is kept with a list of that: every
- * file, by what was in it, and every module that one of them asked for, with where that was found.
- * The build after it reads the files, and has the bundler it is about to run answer the same
- * questions, before anything is loaded. A package that was patched, replaced or installed beside
- * another is a file or an answer that is not the one there was, and the bundle is made again.
+ * What a bundle was made of is known once it has been made, so it is kept with a list of that:
+ *
+ * - **every file**, by what was in it, with the manifests that say what it is;
+ * - **every directory** of a package that it has a file from, or that a file of a package looked in,
+ *   by the names there: they answer each request for a file by where it is (`./store`), which nearly
+ *   all of a package's own are;
+ * - **every other request**, by what it led to: the name of another package, as a rule, which is
+ *   looked for in more places than those, and which the plugins may answer.
+ *
+ * The build after it reads the files and the names, and has the bundler it is about to run answer the
+ * same requests, with nothing loaded. A package that was patched, replaced or installed beside
+ * another is a file, a name or an answer that is not the one there was, and the bundle is made again.
  *
  * What it is kept under says the rest: all that its caller bundles it with, and what every kept
  * answer is kept under (`build-cache.ts`).
  */
 
-/** A module that a file asked for, where the resolver had to find it. */
+/** A module that a file asked for, and that the resolver had to find. */
 interface Request {
   readonly kind: PluginContextResolveOptions['kind'];
   readonly specifier: string;
   readonly importer: string;
-  /** The file it led to, what the runtime is left to load by that name, or nothing. */
+}
+
+/** With the file it led to, what the runtime is left to load by that name, or nothing. */
+interface Answered extends Request {
   readonly became: string | null;
 }
 
-/**
- * What is kept of a bundle. A file is named by its place, which is where it is from the build's
- * directory: the same in every checkout of a repository.
- */
-interface Kept {
-  readonly code: string;
+/** What is kept of a bundle, with every module by its place (`places.ts`). */
+interface Kept<T> {
+  readonly made: T;
   readonly files: Readonly<Record<string, string>>;
-  readonly requests: readonly Request[];
+  readonly directories: Readonly<Record<string, string | null>>;
+  readonly requests: readonly Answered[];
+}
+
+/** The options of a bundle, with its plugins as one list. */
+export interface BundleOptions extends Omit<InputOptions, 'plugins'> {
+  readonly plugins: Plugin[];
+}
+
+/** The files that a bundle holds something else in the place of (`FilesApart`). */
+export interface StandIns {
+  has(file: string): boolean;
+  /** What stands for a file in the bundle of this build, which is asked for modules by `context`. */
+  textOf(file: string, context: PluginContext): Promise<string | undefined>;
 }
 
 const QUESTION = 'bundle';
-/** An id that no file has: a module that the bundle's plugins make up. */
-const GENERATED = '\0';
+/** The one module of a bundle that is made to ask the bundler something. */
+const NOTHING = '\0upwind:nothing';
+/** Says of a question that it is asked here, and by no file. */
+const ASKED_HERE = 'upwind-kept-bundle';
 /**
  * Files that become the same wherever they are. What a TypeScript one becomes, a `tsconfig.json` above
  * it decides too, but not of one in an installed package: the bundler looks for none there.
  */
 const READ_AS_IS = /\.(?:[cm]?js|json)$/u;
 const INSTALLED = /[/\\]node_modules[/\\]/u;
-/** Of a file that the bundler handed to no plugin: a `tsconfig.json`, by whatever name. */
-const CONFIGURATION = '.json';
-const RELATIVE = /^\.{1,2}\//u;
+const RELATIVE = /^\.{1,2}(?:\/|$)/u;
 const PACKAGE_JSON = 'package.json';
 
-function sha256(text: string): string {
+function sha256(text: NodeJS.ArrayBufferView | string): string {
   return hash('sha256', text);
 }
 
-/** What is in a file, as the bundler reads it; nothing where it is gone. */
+/** What is in a file; nothing where it is gone. */
 function sha256Of(file: string): string | undefined {
   try {
-    return sha256(readFileSync(file, 'utf8'));
+    return sha256(readFileSync(file));
   } catch {
     return undefined;
   }
 }
 
-/** Whether a file is where its name says, through no symbolic link. */
-function isWhereItSays(file: string): boolean {
+/** Where a path leads, through the symbolic links on its way; nothing where it leads nowhere. */
+function realPathOf(file: string): string | undefined {
   try {
-    return realpathSync.native(file) === file;
+    return realpathSync.native(file);
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** What there is at a path; nothing where there is nothing. */
+function found(file: string): Stats | undefined {
+  try {
+    return statSync(file);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a request names by where it is, which is a file but for its extension, or a directory. */
+function namedBy({ specifier, importer }: Request): string | undefined {
+  if (path.isAbsolute(specifier)) return path.normalize(specifier);
+  return RELATIVE.test(specifier) && path.isAbsolute(importer)
+    ? path.join(path.dirname(importer), specifier)
+    : undefined;
+}
+
+/** The directories that files of packages are in, each with those above it in the package. */
+function directoriesOf(files: readonly string[]): Set<string> {
+  const directories = new Set<string>();
+  for (const file of files) {
+    const root = packageRootOf(file) ?? file;
+    let at = path.dirname(file);
+    while (!directories.has(at) && (at === root || isUnder(root, at))) {
+      directories.add(at);
+      at = path.dirname(at);
+    }
+  }
+  return directories;
 }
 
 /**
- * The file a request names in full, as nearly all of a package's own do (`./store.js`). It leads
- * there whatever else is installed, so there is nothing to ask: that the file is there still, and is
- * the same, is all of the answer. Nothing where the resolver has to look for what is meant.
+ * Has the bundler of `options` make a bundle of nothing, for `ask` to find out how it would answer.
+ * Of its plugins, it has what they answer a request for a module with.
  */
-function namedInFull(specifier: string, importer: string): string | undefined {
-  let file: string;
-  if (path.isAbsolute(specifier)) file = path.normalize(specifier);
-  else if (RELATIVE.test(specifier) && path.isAbsolute(importer)) {
-    file = path.join(path.dirname(importer), specifier);
-  } else return undefined;
-  return isWhereItSays(file) ? file : undefined;
+async function askingBundler(
+  { plugins, ...options }: BundleOptions,
+  ask: (context: PluginContext) => Promise<boolean>,
+): Promise<boolean> {
+  let answer = false;
+  const asking: Plugin = {
+    name: 'upwind-asking',
+    async buildStart() {
+      // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
+      answer = await ask(this);
+    },
+    resolveId: (specifier) => (specifier === NOTHING ? specifier : null),
+    load: (id) => (id === NOTHING ? '' : null),
+  };
+  const answering = plugins.map(({ name, resolveId }) => ({ name, resolveId }));
+  await using bundle = await rolldown({
+    ...options,
+    input: NOTHING,
+    plugins: [asking, ...answering],
+    logLevel: 'silent',
+  });
+  // As an ES module it would have the bundler's own runtime in it, and that asks for `node:module`.
+  await bundle.generate({ format: 'cjs' });
+  return answer;
 }
 
-export class KeptBundle {
+export class KeptBundle<T> {
   readonly #distDir: string;
   readonly #cache: BuildCache;
   readonly #question: string;
-  #write: Recalled<Kept>['keep'];
-  /** What the bundle being made is made of. */
-  readonly #files = new Map<string, string>();
-  readonly #requests = new Map<string, Request>();
+  /** When what the bundle is made of began to be read. */
+  readonly #begunMs = performance.timeOrigin + performance.now();
+  #write: Recalled<Kept<T>>['keep'];
+  /** The bundler that makes the bundle, to ask it as `recall` asks its own. */
+  #bundler: PluginContext | undefined;
+  /** What the bundle being made is made of: its files, by the text the bundler has of each. */
+  readonly #texts = new Map<string, string>();
+  /** The files that a plugin read, for the bundler to have another text of, by what was in them. */
+  readonly #read = new Map<string, string>();
   /** The files that were asked for by their full names. */
   readonly #named = new Set<string>();
-  #isWhole = true;
-  /** The manifest above each directory that a file was in. */
+  /** What the files of packages asked for by where it is, whether anything is there or not. */
+  readonly #looked = new Set<string>();
+  readonly #requests = new Map<string, Answered>();
+  /** What was found of a directory: the nearest manifest above what is in it. */
   readonly #manifests = new Map<string, string | undefined>();
-  #code: string | undefined;
+  /** And whose files' requests for a package are answered as those of its own. */
+  readonly #scopes = new Map<string, string>();
+  /** Whether the text of every file in the bundle is known. */
+  #isWhole = false;
+  /** What the modules of the bundle are called where it is kept. */
+  readonly places: Places;
 
   /**
    * `madeWith` is everything that decides what the bundle is, beside the files it loads: any path in
-   * it by its place (`placeOf`), so that another checkout has the same.
+   * it by its place, so that another checkout has the same.
    */
-  constructor(distDir: string, madeWith: (placeOf: (file: string) => string) => unknown) {
-    this.#distDir = distDir;
-    this.#cache = buildCache(distDir, COMPILED_FILES);
-    this.#question = JSON.stringify(madeWith((file) => this.#placeOf(file)));
+  constructor(cache: BuildCache, distDir: string, madeWith: (places: Places) => unknown) {
+    this.#cache = cache;
+    this.#distDir = realPathOf(distDir) ?? distDir;
+    this.places = placesIn(this.#distDir);
+    this.#question = JSON.stringify(madeWith(this.places));
   }
 
-  #placeOf(id: string): string {
-    if (id.startsWith(GENERATED)) return id;
-    return path.relative(this.#distDir, id).split(path.sep).join('/');
-  }
-
-  #fileAt(place: string): string {
-    return place.startsWith(GENERATED) ? place : path.join(this.#distDir, place);
-  }
-
-  #whatBecame(resolved: ResolvedId | null): Request['became'] {
-    if (resolved === null) return null;
-    return resolved.external === false
-      ? `file:${this.#placeOf(resolved.id)}`
-      : `runtime:${resolved.id}`;
+  /**
+   * The names in a directory, with what each is: all that decides which file there a request leads
+   * to. Nothing where there is no such directory.
+   */
+  #namesIn(directory: string): string | null {
+    const real = realPathOf(directory);
+    if (real === undefined || found(real)?.isDirectory() !== true) return null;
+    const names = readdirSync(real, { withFileTypes: true }).map((entry) => {
+      if (entry.isDirectory()) return `${entry.name}/`;
+      if (!entry.isSymbolicLink()) return entry.name;
+      const target = realPathOf(path.join(real, entry.name));
+      return `${entry.name}>${target === undefined ? '' : this.places.of(target)}`;
+    });
+    return sha256([this.places.of(real), ...names.toSorted(compareCodeUnits)].join('\0'));
   }
 
   /**
@@ -147,110 +239,225 @@ export class KeptBundle {
     return manifest;
   }
 
-  /** Notes a file, with its manifest. */
-  #note(file: string, text: string): void {
-    this.#files.set(this.#placeOf(file), sha256(text));
-    if (!READ_AS_IS.test(file) && !INSTALLED.test(file)) this.#isWhole = false;
-    const manifest = this.#manifestOf(path.dirname(file));
-    if (manifest === undefined || this.#files.has(this.#placeOf(manifest))) return;
-    const found = sha256Of(manifest);
-    if (found !== undefined) this.#files.set(this.#placeOf(manifest), found);
-  }
-
-  /** Whether the files are the ones there were, each where it was, under the manifest it had. */
-  #areTheSame(files: Kept['files']): boolean {
-    return Object.entries(files).every(([place, before]) => {
-      const file = this.#fileAt(place);
-      const manifest = this.#manifestOf(path.dirname(file));
-      return (
-        (manifest === undefined || Object.hasOwn(files, this.#placeOf(manifest))) &&
-        isWhereItSays(file) &&
-        sha256Of(file) === before
-      );
-    });
-  }
-
-  async #lookUp(context: PluginContext): Promise<void> {
-    const { answer, keep } = this.#cache.recall<Kept>(QUESTION, [this.#question]);
-    // Reading the entry again to replace it would parse an outdated bundle a second time.
-    this.#write = keep;
-    if (answer === undefined || !this.#areTheSame(answer.files)) return;
-    const { requests } = answer;
-    const answers = await Promise.all(
-      requests.map(({ kind, specifier, importer }) =>
-        context.resolve(specifier, this.#fileAt(importer), { kind }),
-      ),
+  /** The nearest directory where a name may lead elsewhere than from the one above. */
+  #scopeOf(directory: string): string {
+    const known = this.#scopes.get(directory);
+    if (known !== undefined) return known;
+    const parent = path.dirname(directory);
+    const isOwn = [PACKAGE_JSON, 'node_modules'].some((name) =>
+      existsSync(path.join(directory, name)),
     );
-    const isTheSame = answers.every((each, at) => this.#whatBecame(each) === requests[at]?.became);
-    if (isTheSame) this.#code = answer.code;
+    const scope = isOwn || parent === directory ? directory : this.#scopeOf(parent);
+    this.#scopes.set(directory, scope);
+    return scope;
   }
 
-  /** Notes what a file asks for, and where that is found. */
-  async #ask(
-    context: PluginContext,
-    { kind, specifier, importer }: { [K in 'kind' | 'specifier' | 'importer']: Request[K] },
-  ): Promise<void> {
-    const named = namedInFull(specifier, importer);
-    if (named !== undefined) {
-      this.#named.add(this.#placeOf(named));
-      return;
-    }
-    // The files of one directory are all answered alike, but for a `tsconfig.json` that says of which
-    // files it speaks: and the bundler looks for none above an installed package.
-    const from = INSTALLED.test(importer) ? path.dirname(importer) : importer;
-    const question = JSON.stringify([kind, specifier, from]);
-    if (this.#requests.has(question)) return;
-    const resolved = await context.resolve(specifier, importer, { kind });
-    const became = this.#whatBecame(resolved);
-    this.#requests.set(question, { kind, specifier, importer: this.#placeOf(importer), became });
+  /** What tells the files apart whose requests for a package may be answered otherwise. */
+  #askerOf(importer: string): string {
+    if (INSTALLED.test(importer)) return this.#scopeOf(path.dirname(importer));
+    // A `tsconfig.json` says which files it speaks of, and none is a file that the build wrote.
+    return path.isAbsolute(importer) && isUnder(this.#distDir, importer)
+      ? askerOf(importer)
+      : importer;
   }
 
-  /** What the bundle came to, where an earlier build's is this one's. */
-  get code(): string | undefined {
-    return this.#code;
+  #whatBecame(resolved: ResolvedId | null): Answered['became'] {
+    if (resolved === null) return null;
+    return resolved.external === false
+      ? `file:${this.places.of(resolved.id)}`
+      : `runtime:${resolved.id}`;
   }
 
   /**
-   * First among the plugins of the bundle. Where the kept one is right, nothing of it is loaded; it
-   * is `code` then that is to be written, and not what the bundler made.
+   * Notes what a file asks for, and where that is found. A plugin on its way to an answer asks for
+   * modules too, and is left out of that answer (`skipSelf`): asked from outside of it, the question
+   * is one more that the bundler answers as it did.
    */
-  get plugin(): Plugin {
-    const lookUp = this.#lookUp.bind(this);
+  async #note(request: Request): Promise<void> {
+    const { kind, specifier, importer } = request;
+    const file = namedBy(request);
+    if (file !== undefined && INSTALLED.test(importer)) {
+      this.#looked.add(file);
+      return;
+    }
+    // It leads there whatever else there is: that the file is there still, and is the same, is all
+    // of the answer.
+    if (file !== undefined && found(file)?.isFile() === true && realPathOf(file) === file) {
+      this.#named.add(file);
+      return;
+    }
+    const question = JSON.stringify([kind, specifier, this.#askerOf(importer)]);
+    if (this.#requests.has(question)) return;
+    const asked = { kind, specifier, importer: this.places.of(importer) };
+    this.#requests.set(question, { ...asked, became: null });
+    try {
+      const resolved = await this.#bundler?.resolve(specifier, importer, {
+        kind,
+        custom: { [ASKED_HERE]: true },
+      });
+      this.#requests.set(question, { ...asked, became: this.#whatBecame(resolved ?? null) });
+    } catch {
+      // Refused by a plugin, which says why to the file that asks, as the bundler comes to it.
+      this.#requests.delete(question);
+    }
+  }
+
+  /** Whether the files are the ones there were, each where it was, and what is around them. */
+  #isOnDisk({ files, directories }: Kept<T>, standIns: StandIns | undefined): boolean {
+    const names = Object.entries(directories);
+    return (
+      names.every(([place, before]) => this.#namesIn(this.places.at(place)) === before) &&
+      Object.entries(files).every(([place, before]) => {
+        const file = this.places.at(place);
+        if (standIns?.has(file) === true) return true;
+        return this.#isInPlace(file, files) && sha256Of(file) === before;
+      })
+    );
+  }
+
+  /** Whether a file is where it was, through no link, under the manifest it had. */
+  #isInPlace(file: string, files: Kept<T>['files']): boolean {
+    // The names in the directories of its package have said so.
+    if (INSTALLED.test(file)) return true;
+    const manifest = this.#manifestOf(path.dirname(file));
+    return (
+      realPathOf(file) === file &&
+      (manifest === undefined || Object.hasOwn(files, this.places.of(manifest)))
+    );
+  }
+
+  /** Whether the bundler answers as it did, and is given the same for the files with a stand-in. */
+  async #isAnswered(
+    context: PluginContext,
+    { files, requests }: Kept<T>,
+    standIns: StandIns | undefined,
+  ): Promise<boolean> {
+    const answers = await Promise.all(
+      requests.map(async ({ kind, specifier, importer, became }) => {
+        const resolved = await context.resolve(specifier, this.places.at(importer), { kind });
+        return this.#whatBecame(resolved) === became;
+      }),
+    );
+    if (answers.includes(false)) return false;
+    const held = await Promise.all(
+      Object.entries(files).map(async ([place, before]) => {
+        const file = this.places.at(place);
+        if (standIns?.has(file) !== true) return true;
+        const text = await standIns.textOf(file, context);
+        return text !== undefined && sha256(text) === before;
+      }),
+    );
+    return !held.includes(false);
+  }
+
+  /**
+   * Whether a file was written, or something was put into a directory, since the bundle was begun.
+   * Not by the change time of a file: where pnpm hard-links every project's files to one copy in its
+   * store, installing another project changes that time alone.
+   */
+  #hasChanged(file: string): boolean {
+    const there = found(file);
+    if (there === undefined) return false;
+    const changedMs = there.isDirectory() ? Math.max(there.mtimeMs, there.ctimeMs) : there.mtimeMs;
+    return changedMs > this.#begunMs;
+  }
+
+  /**
+   * What the bundle came to, where an earlier build's is this one's. `options` are those it is to be
+   * made with: its bundler is asked with them how it would answer, and what the plugins report of
+   * that is not of the bundle.
+   */
+  async recall(options: BundleOptions, standIns?: StandIns): Promise<T | undefined> {
+    const { answer, keep } = this.#cache.recall<Kept<T>>(QUESTION, [this.#question]);
+    // Reading the entry again to replace it would parse an outdated bundle a second time.
+    this.#write = keep;
+    if (answer === undefined || !this.#isOnDisk(answer, standIns)) return undefined;
+    try {
+      const isTheSame = await askingBundler(options, async (context) =>
+        this.#isAnswered(context, answer, standIns),
+      );
+      return isTheSame ? answer.made : undefined;
+    } catch {
+      // What a plugin refuses to answer it refuses again, and says why, as the bundle is made.
+      return undefined;
+    }
+  }
+
+  /** Has what was in a file that a plugin read, where the bundler is to have another text of it. */
+  hasRead(file: string, text: string): void {
+    this.#read.set(file, sha256(text));
+  }
+
+  /**
+   * Notes what the bundle is made of, once it is known that no kept one will do (`recall`). First among
+   * its plugins, none of which it answers for. Nothing where no build after this one would find it.
+   */
+  get plugin(): Plugin | undefined {
+    if (this.#write === undefined) return undefined;
     const note = this.#note.bind(this);
-    const ask = this.#ask.bind(this);
+    const begin = (bundler: PluginContext): void => {
+      this.#bundler = bundler;
+    };
+    const isWhole = (ids: Iterable<string>): void => {
+      this.#isWhole = [...ids].every((id) => !path.isAbsolute(id) || this.#texts.has(id));
+    };
     return {
       name: 'upwind-kept-bundle',
-      async buildStart() {
+      buildStart() {
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
-        await lookUp(this);
+        begin(this);
       },
-      async resolveId(specifier, importer, { kind }) {
-        // The bundler resolves it as it would have: what is handed on from here says less of it.
-        // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
-        if (importer !== undefined) await ask(this, { kind, specifier, importer });
+      async resolveId(specifier, importer, { kind, custom }) {
+        if (importer !== undefined && custom?.[ASKED_HERE] !== true) {
+          // The bundler resolves it as it would have: what is handed on from here says less of it.
+          await note({ kind, specifier, importer });
+        }
         return null;
       },
-      load: () => (this.#code === undefined ? null : { code: '', moduleType: 'js' }),
-      transform(text, id) {
-        if (path.isAbsolute(id)) note(id, text);
+      transform: (text, id) => {
+        if (path.isAbsolute(id)) this.#texts.set(id, sha256(text));
         return null;
+      },
+      buildEnd() {
+        // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
+        isWhole(this.getModuleIds());
       },
     };
   }
 
   /**
-   * Keeps what the bundle came to for the builds after this one, where all it was made of is known:
-   * `loaded` are the files the bundler read. A `tsconfig.json` among them said where a module was
-   * found, and no more, for those that are kept: that is asked again.
+   * Keeps what the bundle came to for the builds after this one, where all it was made of is known,
+   * and none of it was installed or removed as the bundle was made.
    */
-  keep(code: string, loaded: readonly string[]): void {
-    const places = loaded
-      .filter((file) => !file.endsWith(CONFIGURATION))
-      .map((file) => this.#placeOf(file));
-    const isWhole = [...places, ...this.#named].every((place) => this.#files.has(place));
-    if (!isWhole || !this.#isWhole) return;
-    const files = Object.fromEntries(this.#files);
-    const requests = [...this.#requests.values()];
-    this.#write?.({ code, files, requests });
+  keep(made: T): void {
+    const texts = new Map(this.#texts);
+    for (const [file, text] of this.#read) texts.set(file, text);
+    const files = [...texts.keys()];
+    const others = files.filter((file) => !INSTALLED.test(file));
+    const directories = directoriesOf(files.filter((file) => INSTALLED.test(file)));
+    for (const file of this.#looked) {
+      directories.add(path.dirname(file));
+      if (found(file)?.isDirectory() === true) directories.add(file);
+    }
+    const manifests = new Set(others.flatMap((file) => this.#manifestOf(path.dirname(file)) ?? []));
+    for (const directory of directories) {
+      const manifest = path.join(directory, PACKAGE_JSON);
+      if (existsSync(manifest)) manifests.add(manifest);
+    }
+    const isWhole =
+      this.#isWhole &&
+      others.every((file) => READ_AS_IS.test(file)) &&
+      [...this.#named].every((file) => texts.has(file)) &&
+      [...directories, ...manifests].every((file) => !this.#hasChanged(file));
+    if (!isWhole) return;
+    for (const manifest of manifests) texts.set(manifest, sha256Of(manifest) ?? '');
+    this.#write?.({
+      made,
+      files: Object.fromEntries([...texts].map(([file, text]) => [this.places.of(file), text])),
+      directories: Object.fromEntries(
+        [...directories].map((directory) => [this.places.of(directory), this.#namesIn(directory)]),
+      ),
+      requests: [...this.#requests.values()],
+    });
   }
 }

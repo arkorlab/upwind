@@ -23,11 +23,11 @@ Do not change application code or `next.config`. Report the files you changed, t
 
 `upwind build` runs your project's own `next build`, then makes `.arkor/` out of what that wrote. Each half keeps what it compiled under `.next/cache`, and the next build compiles what has changed since. There is nothing to turn on.
 
-| What is kept                                                                                                                           | Where                      | Who keeps it                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- |
-| Your source, as Turbopack compiled it                                                                                                  | `.next/cache/turbopack`    | Next.js, from 16.3                                       |
-| What TypeScript knew, for a check of what has changed                                                                                  | `.next/cache/.tsbuildinfo` | Next.js, where `tsconfig.json` turns `incremental` on    |
-| The server files, and the runtimes of Next.js and Upwind that run them, as compiled for the Function :badge[Next release]{tone="next"} | `.next/cache/upwind`       | Upwind. In 0.9.0 it holds React's and Next.js's own code |
+| What is kept                                                                                                                                                  | Where                      | Who keeps it                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- |
+| Your source, as Turbopack compiled it                                                                                                                         | `.next/cache/turbopack`    | Next.js, from 16.3                                       |
+| What TypeScript knew, for a check of what has changed                                                                                                         | `.next/cache/.tsbuildinfo` | Next.js, where `tsconfig.json` turns `incremental` on    |
+| The server files, the packages they use, and the runtimes of Next.js and Upwind that run them, as compiled for the Function :badge[Next release]{tone="next"} | `.next/cache/upwind`       | Upwind. In 0.9.0 it holds React's and Next.js's own code |
 
 Nothing else is carried over. Every build checks the types, prerenders the pages and audits the finished Function, and a build that reused its cache writes the same code as a build from nothing, byte for byte.
 
@@ -36,11 +36,13 @@ Nothing else is carried over. Every build checks the types, prerenders the pages
 `next build` writes the files of the route you edited anew and leaves the others as they were, so an edited page is usually a file or two. Upwind compiles a server file again when anything it was compiled from is no longer what it was :badge[Next release]{tone="next"}:
 
 - its text, or the text of its source map where the Function carries maps;
-- which packages it can import: one it asks for was installed, or removed (a package's own code is read by every build);
+- which packages it can import: one it asks for was installed, or removed;
 - what the build compiles it for: the Function's kind, the WebAssembly it carries, the module that holds the OpenTelemetry API;
 - the version of Upwind, of its bundler or of Node.js.
 
 A file that loads a native addon is compiled by every build, because what it becomes depends on the binaries beside it.
+
+The packages that your server files use are bundled together, with the parts of Next.js that run them. A build bundles them again when they would come out otherwise :badge[Next release]{tone="next"}: a package was installed, updated, patched or removed, or a server file asks for another one than before. Every build does so where one of the packages loads a native addon, or a module by a name it puts together as it runs, and where the Function carries source maps.
 
 The runtimes are the same in every build, and are compiled again when you update Next.js or Upwind.
 
