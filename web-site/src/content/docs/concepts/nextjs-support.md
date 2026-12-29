@@ -1,6 +1,6 @@
 ---
 title: Next.js support
-description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and fails none of Next.js's own deployment tests. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
+description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and is run against Next.js's own deployment tests every night. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
 sidebar: Next.js support
 ---
 
@@ -55,14 +55,11 @@ You do not import anything from Upwind for any of these. Your code stays Next.js
 
 ## Held to Next.js's own tests
 
-Next.js has a test suite for deployments, which checks in detail that an app behaves as it does on Vercel. We run all of it against Upwind every night, on both of its targets. **Upwind fails none of it:**
+Next.js has a test suite for deployments, which checks in detail that an app behaves as it does on Vercel. We run all of it against Upwind every night, on both of its targets: workerd, Cloudflare's runtime, and Node.js. [The runs](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml) are public.
 
-| Served by                                                              | Passed | Failed | Not counted |
-| ---------------------------------------------------------------------- | ------ | ------ | ----------- |
-| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,786  | 0      | 119         |
-| Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,803  | 0      | 102         |
+**Upwind does not pass every case.** Until 2026-12-29 this page said that it failed none, which was wrong. Asked for `/_error` directly, `next start` answers 404, and Upwind 0.9.0 and 0.10.0 answer 200, on both targets. Next.js expects an adapter to fail that case, so the run reported it as a pass. Other cases that do not pass are in [the list of what we leave out, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). Most of them need Vercel's own infrastructure, and some pass with `next start`.
 
-These are the results of Upwind 0.9.0 with Next.js 16.5.3, on 2026-12-26: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
+[What was wrong with the results we withdrew](/docs/resources/comparison#nextjss-own-tests)
 
 ## Which Next.js
 

@@ -1,6 +1,6 @@
 ---
 title: Next.js の対応状況
-description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストで 1 件も失敗しません。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
+description: Upwind は App Router、Pages Router、Cache Components をはじめとする Next.js `>=16.2.0 <17` の機能に対応し、Next.js 自身のデプロイテストを毎晩実行しています。全機能の一覧、未対応のわずかな機能、バンドラー、セキュリティー修正の基準バージョン、Next.js の各リリースの検証方法を紹介します。
 sidebar: Next.js の対応状況
 ---
 
@@ -55,14 +55,11 @@ sidebar: Next.js の対応状況
 
 ## Next.js 自身のテストで確かめています
 
-Next.js には、デプロイしたアプリが Vercel 上と同じように動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲットの両方で毎晩実行しています。**Upwind は 1 件も失敗しません。**
+Next.js には、デプロイしたアプリが Vercel 上と同じように動くかを細かく確かめるテストがあります。私たちはその全部を、Upwind の 2 つのターゲット（Cloudflare のランタイム workerd と Node.js）の両方で毎晩実行しています。[実行記録](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)は公開しています。
 
-| 配信方法                                                              | 合格  | 失敗 | 集計の対象外 |
-| --------------------------------------------------------------------- | ----- | ---- | ------------ |
-| Cloudflare のランタイム workerd（`upwind deploy` と同じビルド）       | 4,786 | 0    | 119          |
-| Node.js（[`upwind build --target=node`](/docs/deploy/node) のビルド） | 4,803 | 0    | 102          |
+**Upwind は、すべてのケースに合格するわけではありません。** このページでは 2026-12-29 まで「1 件も失敗しない」と説明していましたが、誤りでした。`/_error` に直接リクエストすると、`next start` は 404 を返しますが、Upwind 0.9.0 と 0.10.0 は、どちらのターゲットでも 200 を返します。Next.js がこのケースを「アダプターでは失敗するはず」と指定しているため、実行結果では合格になっていました。合格しないケースはほかにもあり、[集計から外したケースと理由の一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)（英語）にあります。多くは Vercel 独自のインフラが必要なケースですが、`next start` なら合格するものも含まれます。
 
-Upwind 0.9.0 と Next.js 16.5.3 を組み合わせた、2026-12-26 の結果です（[workerd の実行記録](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[Node.js の実行記録](https://github.com/arkorlab/upwind/actions/runs/51972299688)）。「集計の対象外」の多くは、Vercel 独自のインフラが必要なテストです（[理由付きの一覧](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md)、英語）。同じテストで OpenNext は 1,109 件、vinext は 1,147 件に失敗します（[比較](/docs/resources/comparison#nextjss-own-tests)）。
+[取り下げた結果の何が誤っていたか](/docs/resources/comparison#nextjss-own-tests)
 
 ## 対応する Next.js のバージョン
 

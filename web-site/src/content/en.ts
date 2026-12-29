@@ -51,7 +51,7 @@ export const en = {
       'Deploy your existing Next.js app to Cloudflare Workers or Node.js.',
       'Built on the official Next.js Adapter\u00a0API, Upwind keeps your `next build`, Cache Components and streaming.',
     ],
-    badge: '{passed} official Next.js deployment tests passed, 0 failed',
+    badge: 'Tested every night with Next.js’s own deployment tests',
   },
   why: {
     title: 'Why Upwind',
@@ -81,16 +81,14 @@ export const en = {
     fromOpennext: 'Migrate from OpenNext',
   },
   proof: {
-    title: '{passed} Next.js tests passed. Zero failed.',
-    body: 'Next.js ships its own test suite for deployments. We ran the same tests on OpenNext and vinext.',
+    title: 'One small app, built with all three.',
+    body: 'The median of five clean builds. We have withdrawn our counts of Next.js’s deployment tests for the three: some failures came from our own setup.',
     measure: 'Measured',
     rows: {
-      tests: 'Failed Next.js tests',
-      cache: 'Cache Components checks',
-      build: 'Clean build time (same\u00a0app)',
+      build: 'Clean build time',
     },
     seconds: '{n} s',
-    report: 'See how each was measured',
+    report: 'See how it was measured, and what we corrected',
     daily: {
       title: 'Tested every night.',
       body: 'The Next.js deployment tests run on both Cloudflare’s runtime and Node.js. Every Next.js release in the supported range is checked too.',

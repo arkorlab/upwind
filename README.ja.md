@@ -18,18 +18,14 @@ Next.js 公式の Adapter API で動き、`next build`、Cache Components、ス�
 
 ## Upwind を選ぶ理由
 
-**Next.js のデプロイテストで動作を確認しました。** Node.js 24 と workerd でローカル実行した 4,905 件のうち、Upwind は 4,786 件に合格し、失敗は 0 件でした。[残りの 119 件](tools/deploy-tests/REVIEWED.md)は合否の集計から除いています。
+**Next.js のデプロイテストを、毎晩実行しています。** Cloudflare のランタイムと Node.js の両方が対象で、[実行記録](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml)は公開しています。
 
-<a href="https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests-ja.png" width="100%" alt="Next.js 公式のデプロイテストの失敗数: Upwind 0 件、OpenNext 1,109 件、vinext 1,147 件"></a>
-
-砂の 1 粒が、失敗したテスト 1 件を表しています。実行結果はすべて公開しています: [Upwind](https://github.com/arkorlab/upwind/actions/runs/51968340983)、[OpenNext](https://github.com/arkorlab/upwind/actions/runs/51734164043)、[vinext](https://github.com/arkorlab/upwind/actions/runs/51748103096)
-
-<sub>Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9（2026-12-25、2026-12-26）。[測り方](https://upwind.surf/ja/docs/resources/comparison#nextjss-own-tests) · [自分で実行する](tools/deploy-tests/README.md#to-compare-with)（英語）</sub>
+> **訂正（2026-12-29）:** ここに掲載していた Upwind、OpenNext、vinext のテストの失敗件数を取り下げました。ほかの 2 つの失敗には私たちの設定が原因のものがあり、「Upwind の失敗は 0 件」という説明も誤りでした。[何が誤っていたか](tools/deploy-tests/CORRECTIONS.md)（英語）
 
 - **いつもの `next build` でそのまま動きます。** Next.js 公式の Adapter API で、ビルドの出力を受け取ります。フォークや再実装ではないので、アプリを書き換えずに済みます。
-- **Cache Components と PPR が Workers で動きます。** プリレンダリング済みのシェルをストレージからすぐに送り、残りをストリーミングします。[4 つの確認すべて](https://upwind.surf/ja/docs/resources/comparison#cache-components)に合格したのは、3 つのうち Upwind だけです。
+- **Cache Components と PPR が Workers で動きます。** プリレンダリング済みのシェルをストレージからすぐに送り、残りをストリーミングします。[Upwind、OpenNext、vinext での動作](https://upwind.surf/ja/docs/resources/comparison#cache-components)も確かめました。
 - **Worker のサイズ上限は Upwind が引き受けます。** 0.11.0 から、1 つの Cloudflare Worker に収まらないアプリは、デプロイ時に自動で複数の Worker に分割します。設定もコードの変更も要りません。[大規模アプリケーション](https://upwind.surf/ja/docs/develop/large-apps)
-- **小規模なアプリのクリーンビルドは 3 つの中で最短でした。** 5 回の中央値は Upwind が 2.9 秒、vinext が 4.4 秒、OpenNext が 9.0 秒でした。[測定の報告](benchmarks/build-comparison/REPORT.md)（英語）
+- **小さなアプリを、OpenNext と vinext より速くビルドしました。** クリーンビルド 5 回の中央値は、Upwind が 2.9 秒、vinext が 4.4 秒、OpenNext が 9.0 秒でした（Next.js 16.5.3、Upwind 0.9.0、@opennextjs/cloudflare 1.21.2、vinext 1.4.9、2026-12-26）。[測定の報告](benchmarks/build-comparison/REPORT.md)（英語）
 - **Vercel Pro より安く始められます。** Upwind は無料です。Cloudflare の [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) は月 5 ドルから、[Vercel Pro](https://vercel.com/docs/plans/pro-plan) は月 20 ドルからです。Cloudflare はデータ転送に課金せず、[ネットワーク](https://www.cloudflare.com/network/)は 330 を超える都市にあります。
 - **ベンダーロックインはありません。** Upwind を削除するときの差分はわずかです。同じアプリを Node.js サーバー向けにもビルドでき、Vercel へのデプロイも続けられます。
 

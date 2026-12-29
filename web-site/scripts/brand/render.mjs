@@ -1,6 +1,6 @@
 /**
- * Draws the brand's pictures from their templates in `src/brand/upwind`: `card.ts` for the banners and
- * releases, `tally.ts` for the test results in the README.
+ * Draws the brand's pictures from their template in `src/brand/upwind`: `card.ts`, for the banners and
+ * releases.
  *
  *   node scripts/brand/render.mjs            the README's pictures and the site's icons, in place
  *   node scripts/brand/render.mjs --check    the same, compared with what is committed
@@ -27,10 +27,8 @@ import { createElement } from 'react';
 import { PALETTE } from '../../src/brand/palette.ts';
 import { card, CARD_FONTS, japaneseFamily } from '../../src/brand/upwind/card.ts';
 import { MARK_PATH, MARK_VIEW_BOX } from '../../src/brand/upwind/mark.ts';
-import { TALLY, tally } from '../../src/brand/upwind/tally.ts';
 import { en } from '../../src/content/en.ts';
 import { ja } from '../../src/content/ja.ts';
-import { PROOF_ROWS, PROOF_TOOLS } from '../../src/lib/landing.ts';
 import { slicesFor } from './fonts.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -70,15 +68,6 @@ async function png(words, { width, height }, picture) {
 
 const draw = (input) =>
   png(input.title.join(''), input, (japaneseSlices) => card({ ...input, japaneseSlices }));
-
-/** Next.js's own deployment tests that failed with each tool, from the figures the site shows. */
-function drawTests({ proof }) {
-  const { figures } = PROOF_ROWS.find(({ id }) => id === 'tests');
-  // On one line here: a `|` is where the page may end one.
-  const title = proof.rows.tests.replaceAll('|', '');
-  const counts = PROOF_TOOLS.map((name, index) => ({ name, figure: figures[index] }));
-  return png(title, TALLY, (japaneseSlices) => tally({ title, counts, japaneseSlices }));
-}
 
 /** The mark on a tab, in the colour that shows on the reader's own browser. */
 function iconSvg() {
@@ -140,8 +129,6 @@ async function committed() {
   );
   return [
     ...banners,
-    [path.join(ASSETS, 'tests.png'), await drawTests(en)],
-    [path.join(ASSETS, 'tests-ja.png'), await drawTests(ja)],
     [path.join(ROOT, 'src/app/icon.svg'), Buffer.from(iconSvg())],
     [path.join(ROOT, 'src/app/apple-icon.png'), await touchIcon()],
   ];
