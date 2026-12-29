@@ -45,7 +45,7 @@ export async function postBySlug(slug: string) {
 | `import db from '@stayingupwind/sdk/db'`                                        | 名前にかかわらず、今回の実行で公開された唯一の D1 データベース。0 個または複数の場合は初回使用時に例外を投げます。                                           |
 | `import { d1 } from '@stayingupwind/sdk/db'` または `from '@stayingupwind/sdk'` | `d1(name: string): D1Database \| undefined`。指定した名前のデータベースを返します。その名前がない場合や別の種類のストレージの場合は `undefined` を返します。 |
 
-デフォルトエクスポートは初回使用時に参照先が決まる代理オブジェクトなので、インポート自体は失敗しません。名前にかかわらずその種類のものが 1 つだけという条件については、[名前を指定せずに `db` を使うときのルール](/docs/storage/overview#the-rule-for-a-bare-db)を参照してください。ローカルでは `UPWIND_D1` という名前でバインドされます。
+デフォルトエクスポートは初回使用時に参照先が決まる代理オブジェクトなので、インポート自体は失敗しません。名前にかかわらずその種類のものが 1 つだけという条件については、[名前を指定せずに `db` を使うときのルール](/docs/storage/overview#the-rule-for-a-bare-db)を参照してください。ローカルのデフォルトのバインディング名は `UPWIND_D1` です。
 
 どちらの方法でも、ラッパーを介さずに Cloudflare の `D1Database` そのものを取得できます。以下のメソッドはすべて Cloudflare が提供しています。詳しい動作は [Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。
 
@@ -263,13 +263,12 @@ export function latestPosts() {
 
 ### Prisma
 
-Prisma 7 は、スキーマに `runtime = "workerd"` の 1 行を加えると Workers で動きます。
+Upwind 0.10.0 では、Prisma 7 の `prisma-client` と `prisma-client-js` のどちらで生成したクライアントも、[内蔵の WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly) を使ってそのまま Workers で動きます。スキーマの `runtime = "workerd"` は省略できます。
 
 ```prisma title="prisma/schema.prisma"
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
-  runtime  = "workerd"
 }
 
 datasource db {
@@ -288,11 +287,11 @@ import { PrismaClient } from '@/generated/prisma/client';
 export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
 ```
 
-- **この行がないと、0.9.0 ではビルドは成功しても、クエリーがすべて失敗します。** エラーは `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` です。Prisma の Node.js 用クライアントは実行中に WebAssembly をコンパイルしますが、Workers はこれを拒否します。以前からある `prisma-client-js` ジェネレーターも同じなので、`prisma-client` に変更してください。:badge[次のリリース]{tone="next"} どちらのクライアントも[そのまま動く](/docs/develop/runtimes#packages-with-their-own-webassembly)ので、この行は不要です。
+- **Upwind 0.9.0 で Workers にデプロイする場合**は、`prisma-client` を使い、`generator client` ブロックに `runtime = "workerd"` を加えてください。これがないと、ビルドは成功してもすべてのクエリーが `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` で失敗します。
 - **D1 では、Prisma のトランザクションを使えません。** Prisma は警告を出し、`$transaction` やネストした書き込みのクエリーを 1 つずつ実行します。まとめて反映したい書き込みには [`db.batch()`](#batch-statements) を使ってください。
-- **Prisma 8** を PostgreSQL で使う場合、この行は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
+- **Prisma 8** を PostgreSQL で使う場合、`runtime` の指定は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
 - **PostgreSQL や MySQL で使う場合**は、[自分のデータベースで Prisma を使う方法](/docs/storage/external-databases#prisma)をご覧ください。
-- **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、この行を外してください。
+- **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、`runtime = "workerd"` を外してください。
 
 ## データベースを読み取るページのキャッシュ
 
@@ -353,8 +352,8 @@ export default async function Posts() {
 
 ## ローカルでの動作
 
-- **データベースは `UPWIND_D1` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動しても行は残ります。空の状態からやり直すには `.upwind/` を削除します。
-- **設定ファイルに書いたデータベースも使えます。** :badge[次のリリース]{tone="next"} `deploy.storage` と `deploy.bindings` の D1 データベースは、`UPWIND_D1` の代わりに、それぞれの名前でローカルにバインドされます。最初の 1 つが `UPWIND_D1` の行を引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
+- **デフォルトのデータベースは `UPWIND_D1` です。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動しても行は残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いたデータベースも使えます。** `deploy.storage` と `deploy.bindings` の D1 データベースは、`UPWIND_D1` の代わりに、それぞれの名前でローカルにバインドされます。そのうち 1 つが `UPWIND_D1` の行を引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **デプロイ先と同じエンジンを使います。** ローカルでは Cloudflare Workers と同じランタイムが、アダプターが Function のビルドに使う互換性日付で動作します。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行するとストレージを使えず、プリレンダリング中にデータベースを読み取るページがあるとビルドが失敗します。ビルド前に開発サーバーを停止してください。
 - **プリレンダリング中に読み取れます。** `generateStaticParams` と静的にレンダリングされるページは、`upwind build` の実行中に 1 つのプリレンダリング用プロセスでローカルの行を読み取ります。[ビルド時のストレージ](/docs/storage/overview#storage-during-a-build)を参照してください。
@@ -362,7 +361,7 @@ export default async function Posts() {
 
 ## デプロイ
 
-`upwind deploy` は設定で指定した場合だけデータベースをバインドします。
+既存の D1 データベースを使う場合は、[`deploy.bindings` に指定します](/docs/deploy/cloudflare#stores-you-already-have)。`upwind deploy` で新しく作る場合は、次の例のように `deploy.storage` に指定します。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -390,13 +389,13 @@ export default {
 
 Upwind 独自のクエリー制限はありません。ステートメント、結果、データベースのサイズやデータベース数には、プランに応じた Cloudflare D1 の制限が適用されます。[Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。Upwind が追加する制限は次のとおりです。
 
-| 制限項目                            | 値                                                                                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ローカルデータベース                | `UPWIND_D1` の 1 つ。:badge[次のリリース]{tone="next"} または設定ファイルに書いたもの。0.9.0 では、`deploy.storage` の名前はローカルで公開されません。 |
-| ローカルストレージを使うプロセス数  | プロジェクトごとに同時に 1 つまで。                                                                                                                    |
-| ローカルストレージの起動時間        | 20 秒。超えると今回の実行ではストレージを公開せず、その旨を表示します。                                                                                |
-| `deploy.storage` のバインディング名 | `^[A-Za-z_$][\w$]{0,63}$`                                                                                                                              |
-| アカウント上の D1 データベース名    | 最大 63 文字。超える場合は短縮して末尾にハッシュを付けます。                                                                                           |
+| 制限項目                            | 値                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| ローカルデータベース                | デフォルトの `UPWIND_D1` または設定ファイルで指定した各 D1 データベース。0.9.0 ではローカルで使えるのは `UPWIND_D1` だけです。 |
+| ローカルストレージを使うプロセス数  | プロジェクトごとに同時に 1 つまで。                                                                                            |
+| ローカルストレージの起動時間        | 20 秒。超えると今回の実行ではストレージを公開せず、その旨を表示します。                                                        |
+| `deploy.storage` のバインディング名 | `^[A-Za-z_$][\w$]{0,63}$`                                                                                                      |
+| アカウント上の D1 データベース名    | 最大 63 文字。超える場合は短縮して末尾にハッシュを付けます。                                                                   |
 
 ## トラブルシューティング
 

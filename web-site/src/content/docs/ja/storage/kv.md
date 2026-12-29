@@ -42,7 +42,7 @@ export async function isEnabled(flag: string) {
 | `import store from '@stayingupwind/sdk/kv'`                                     | 名前にかかわらず、今回の実行で公開された唯一の KV 名前空間。0 個または複数の場合は初回使用時に例外を投げます。                                            |
 | `import { kv } from '@stayingupwind/sdk/kv'` または `from '@stayingupwind/sdk'` | `kv(name: string): KVNamespace \| undefined`。指定した名前の名前空間を返します。その名前がない場合や別の種類のストレージの場合は `undefined` を返します。 |
 
-デフォルトエクスポートは初回使用時に参照先が決まる代理オブジェクトなので、インポート自体は失敗しません。[名前を指定せずに `db` を使うときのルール](/docs/storage/overview#the-rule-for-a-bare-db)は KV にも当てはまります。インポート名は自由です。ここでは `store` を使います。`kv` は名前付きエクスポートだからです。ローカルでは `UPWIND_KV` という名前でバインドされます。
+デフォルトエクスポートは初回使用時に参照先が決まる代理オブジェクトなので、インポート自体は失敗しません。[名前を指定せずに `db` を使うときのルール](/docs/storage/overview#the-rule-for-a-bare-db)は KV にも当てはまります。インポート名は自由です。ここでは `store` を使います。`kv` は名前付きエクスポートだからです。ローカルのデフォルトのバインディング名は `UPWIND_KV` です。
 
 どちらの方法でも、ラッパーを介さずに Cloudflare の `KVNamespace` そのものを取得できます。仕様は [Cloudflare の KV ドキュメント](https://developers.cloudflare.com/kv/)を参照してください。
 
@@ -229,8 +229,8 @@ export async function setNotice(text: string) {
 
 ## ローカルでの動作
 
-- **名前空間は `UPWIND_KV` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動してもキーは残ります。空の状態からやり直すには `.upwind/` を削除します。
-- **設定ファイルに書いた名前空間も使えます。** :badge[次のリリース]{tone="next"} `deploy.storage` と `deploy.bindings` の KV 名前空間は、`UPWIND_KV` の代わりに、それぞれの名前でローカルにバインドされます。最初の 1 つが `UPWIND_KV` のキーを引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
+- **デフォルトの名前空間は `UPWIND_KV` です。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動してもキーは残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いた名前空間も使えます。** `deploy.storage` と `deploy.bindings` の KV 名前空間は、`UPWIND_KV` の代わりに、それぞれの名前でローカルにバインドされます。そのうち 1 つが `UPWIND_KV` のキーを引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **有効期限が適用されます。** `expirationTtl` または `expiration` で保存したキーは期限を過ぎると消えます。
 - **制限が適用されます。** ローカルランタイムも Cloudflare と同様に、512 バイトを超えるキー、25 MiB を超える値、1024 バイトを超えるメタデータ、60 秒未満の有効期限、30 未満の `cacheTtl` を拒否します。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行すると、ストレージは使えません。ビルド前に開発サーバーを停止してください。
@@ -238,7 +238,7 @@ export async function setNotice(text: string) {
 
 ## デプロイ
 
-`upwind deploy` は設定で指定した場合だけ名前空間をバインドします。
+既存の KV 名前空間を使う場合は、[`deploy.bindings` に指定します](/docs/deploy/cloudflare#stores-you-already-have)。`upwind deploy` で新しく作る場合は、次の例のように `deploy.storage` に指定します。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -272,7 +272,7 @@ export default {
 | `get` の一括取得でのキー数                             | 100                                 |
 | デプロイ先での 1 キーへの書き込み                      | 毎秒約 1 回                         |
 
-Upwind には、ローカルの名前空間が 1 つ（`UPWIND_KV`。:badge[次のリリース]{tone="next"} 設定ファイルに書いた場合はその数だけ）であることと、`deploy.storage` のバインディング名が `^[A-Za-z_$][\w$]{0,63}$` に一致する必要があるという制限もあります。
+ローカルではデフォルトで `UPWIND_KV` を使います。設定ファイルに KV 名前空間を指定すると、それぞれに専用のローカル名前空間が割り当てられます。`deploy.storage` のバインディング名は `^[A-Za-z_$][\w$]{0,63}$` に一致する必要があります。
 
 ## トラブルシューティング
 

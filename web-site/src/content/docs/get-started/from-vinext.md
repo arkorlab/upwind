@@ -104,11 +104,11 @@ We moved an app made with `create-vinext-app` to Upwind 0.9.0 with the steps on 
 | `VINEXT_KV_CACHE`                   | Nothing. The [runtime cache](/docs/concepts/caching) comes with every deployment                                               |
 | `imagesOptimizer()`                 | [`deploy.images: true`](/docs/deploy/cloudflare)                                                                               |
 
-With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. :badge[Next release]{tone="next"} That works everywhere. With 0.9.0, it works once deployed and in `upwind preview`, and `upwind dev` and `upwind build` give an app one store of each kind: read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
+With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. With Upwind 0.10.0 the same name works in development, at build time, in preview and when deployed. With 0.9.0, it works once deployed and in `upwind preview`, and `upwind dev` and `upwind build` give an app one store of each kind: read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
 
 ## Your data
 
-:badge[Next release]{tone="next"} Bind [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), and both deployments use the same data. With 0.9.0, [copy the data](/docs/get-started/from-opennext#copy-your-data) into the stores the first `upwind deploy` makes.
+Bind [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), and both deployments use the same data. With 0.9.0, [copy the data](/docs/get-started/from-opennext#copy-your-data) into the stores the first `upwind deploy` makes.
 
 ## Test before you switch
 
