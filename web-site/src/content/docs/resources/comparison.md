@@ -37,7 +37,7 @@ Between those two, OpenNext keeps your own `next build` and also takes Next.js 1
 | You are on Next.js 15 and cannot upgrade yet                                         | [OpenNext](https://opennext.js.org/cloudflare)                                                                     |
 | You want to build with Vite rather than with `next build`                            | [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/), which Cloudflare recommends |
 
-Upwind takes Next.js 16.2 and later 16.x. It binds [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), with their data. With 0.9.0, that data is [copied into the stores a deploy makes, or reached over a service binding](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database).
+Upwind takes Next.js 16.2 and later 16.x. It binds [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), with their data.
 
 ## From Vercel to Cloudflare
 

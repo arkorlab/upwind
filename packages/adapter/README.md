@@ -1316,6 +1316,42 @@ package as it is. With `next build --webpack`, Next.js leaves a package out only
 directory resolves the same copy, so where only `@next/mcp` resolves the server package (as pnpm
 installs it), the package is bundled into the chunks with Ajv.
 
+## Queues an application runs its jobs in
+
+`p-queue` and Bottleneck start an application's jobs a few at a time. One kept at module scope takes the
+jobs of every request, and whichever job ends starts the next. On workerd that one was started in a
+request that was not its own, and cut off as that request ended: its own was never answered, and the
+queue, which went on counting it as running, started none after it. Every client of `octokit` sends what
+it writes through the same limiters of Bottleneck's, so two visitors who wrote to GitHub at the same
+moment were enough. HubSpot's client goes through Bottleneck too; Slack's and LangChain go through
+`p-queue`.
+
+So they are served one per request, by the mechanism of the clients above, and a request lasts until its
+jobs are done:
+
+| Package      | What is served per request                                          | In the runtime              |
+| ------------ | ------------------------------------------------------------------- | --------------------------- |
+| `p-queue`    | `PQueue`, from release 6                                            | `job-queues.ts`             |
+| `bottleneck` | `Bottleneck` itself, those a `Group` makes, and `Batcher`           | `bottleneck-limiters.ts`    |
+| `bottleneck` | The connections to Redis that limiters share, or a `Group` has made | `bottleneck-connections.ts` |
+
+A limit is one request's, as the size of a pool is. Limiters that count in Redis hold one for every
+visitor.
+
+The queue an application makes runs no job itself. Each request's is set up as the application has set
+that one up at module scope, and waits where it is paused there, until a request has started it. What the
+request changes otherwise is its own. What any of them tells its listeners, the application's are told.
+
+A `Group` forgets the keys that nobody has asked for in its `timeout` as it is asked for another: its own
+timer ends with the request it was made in. A request that asks again is given what it was given before.
+
+`bottleneck/es5.js`, which is all of Bottleneck in one file, is bundled as the modules it is made of.
+
+`modifyConfig` leaves both packages out of the server chunks. webpack bundles a copy that the project
+directory does not resolve into them all the same, where it is served as it is: the Bottleneck that
+`octokit` brings, under pnpm, unless the project depends on it as well. `test/job-queues.test.ts` runs
+both packages in workerd, for visitors who ask at once and for jobs a request has left to them.
+
 ## Versions 14 and 15 of `got`
 
 `got` 14 and 15 ask through `http2-wrapper` 2, which reaches, as it is loaded, for a class Node.js keeps

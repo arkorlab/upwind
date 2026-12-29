@@ -30,12 +30,13 @@ Each of these was run in a Route Handler on the Workers runtime, in its newest r
 
 | For                   | Upwind 0.10.0                                                                                                                                                                                                                                                                                                | Also checked with :badge[Next release]{tone="next"} |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| Reading PDF files     | `unpdf`                                                                                                                                                                                                                                                                                                      | `pdf-parse`, `pdfjs-dist`, `pdf2json`, `pdfreader`  |
+| Reading PDF files     | `unpdf`, `pdf2json`, `pdfreader`                                                                                                                                                                                                                                                                             | `pdf-parse`, `pdfjs-dist`                           |
 | Making PDF files      | `pdf-lib`, `jspdf`                                                                                                                                                                                                                                                                                           | `@react-pdf/renderer`, `pdfkit`                     |
 | Office files          | `docx`, `mammoth`, `docxtemplater`, `exceljs`, `xlsx`, `pptxgenjs`, `csv-parse`, `papaparse`                                                                                                                                                                                                                 |                                                     |
 | E-mail                | `resend`, `@sendgrid/mail`, `@react-email/render`, `mjml`, `juice`, `nodemailer` 9 and later                                                                                                                                                                                                                 |                                                     |
 | AI                    | `ai`, `openai`, `@anthropic-ai/sdk`, `@langchain/openai`, `gpt-tokenizer`, `js-tiktoken`                                                                                                                                                                                                                     | `tiktoken`                                          |
-| Services              | `stripe`, `@aws-sdk/client-s3`, `@supabase/supabase-js`, `firebase-admin/auth`, `octokit`, `@slack/web-api`, `@notionhq/client`, `algoliasearch`, `inngest`, `twilio`, `google-auth-library`, `@google-cloud/storage`, `@elastic/elasticsearch`, `@vercel/blob`, `@qdrant/js-client-rest`, `@discordjs/rest` | `grammy`, `telegraf`, `pusher`                      |
+| Services              | `stripe`, `@aws-sdk/client-s3`, `@supabase/supabase-js`, `firebase-admin/auth`, `octokit`, `@slack/web-api`, `@notionhq/client`, `algoliasearch`, `inngest`, `twilio`, `google-auth-library`, `@google-cloud/storage`, `@elastic/elasticsearch`, `@vercel/blob`, `@qdrant/js-client-rest`, `@discordjs/rest` |                                                     |
+| Bots and live events  | `grammy`, `telegraf`, `pusher`                                                                                                                                                                                                                                                                               |                                                     |
 | HTTP                  | `got`, `ky`, `form-data`, `axios`, `node-fetch`, `superagent`, `undici`, `eventsource`, `ws` as a client                                                                                                                                                                                                     |                                                     |
 | SSH and SFTP          |                                                                                                                                                                                                                                                                                                              | `ssh2`, `ssh2-sftp-client`, `node-ssh`              |
 | Sign-in and passwords | `better-auth`, `jose`, `jsonwebtoken`, `iron-session`, `bcryptjs`, `otplib`, `@simplewebauthn/server`, `crypto-js`, `hash-wasm`                                                                                                                                                                              |                                                     |
@@ -46,9 +47,10 @@ Each of these was run in a Route Handler on the Workers runtime, in its newest r
 | APIs                  | `hono`, `@trpc/server`, `graphql-yoga`, `@apollo/server`                                                                                                                                                                                                                                                     |                                                     |
 | Pictures              | `jimp`, `qrcode`, `svgo`, `image-size`, `file-type`, `blurhash`, `echarts` as SVG                                                                                                                                                                                                                            |                                                     |
 | Archives and uploads  | `archiver`, `jszip`, `adm-zip`, `fflate`, `busboy`, `formidable`                                                                                                                                                                                                                                             | `unzipper`                                          |
-| Language              | `compromise`, `franc`, `i18next`, `libphonenumber-js`                                                                                                                                                                                                                                                        | `natural`, `kuromoji`                               |
+| Language              | `compromise`, `franc`, `i18next`, `libphonenumber-js`, `natural`                                                                                                                                                                                                                                             | `kuromoji`                                          |
 | Dates                 | `dayjs`, `luxon`, `date-fns-tz`, `moment-timezone`, `rrule`, `ical-generator`                                                                                                                                                                                                                                |                                                     |
 | SQL                   | `kysely`, `drizzle-orm`                                                                                                                                                                                                                                                                                      | `knex`                                              |
+| Jobs, a few at a time | `p-limit`                                                                                                                                                                                                                                                                                                    | `p-queue`, `bottleneck`                             |
 | Logs                  | `pino`, `pino-pretty`, `winston`, `consola`                                                                                                                                                                                                                                                                  |                                                     |
 | Blockchains           | `ethers`, `viem`, `@solana/web3.js`                                                                                                                                                                                                                                                                          |                                                     |
 
@@ -106,6 +108,31 @@ const config: NextConfig = {
 ```
 
 A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build [splits the app](/docs/develop/large-apps) to make room for them. Files that still do not fit are left out, and the build says which package's they are.
+
+## Queues of jobs :badge[Next release]{tone="next"}
+
+`p-queue` and Bottleneck run jobs a few at a time, such as the calls to an API that takes only so many at once. Keep the queue at module scope, as on Node.js. Upwind gives each request a queue of its own behind it, so no visitor waits for another's jobs, and the ones your code leaves in it are done after the answer, within the 30 seconds Workers allow. `octokit`, `@hubspot/api-client`, `@slack/web-api` and LangChain send their requests through such a queue.
+
+The limit you set holds within a request. Workers run your app in many instances, so a limit for all visitors has to be counted outside them, which Bottleneck does in Redis:
+
+```ts title="lib/reports.ts"
+import Bottleneck from 'bottleneck';
+import Redis from 'ioredis';
+
+const limiter = new Bottleneck({
+  id: 'reports',
+  maxConcurrent: 2,
+  datastore: 'ioredis',
+  Redis,
+  clientOptions: process.env.REDIS_URL,
+});
+
+export function fetchReport(url: string) {
+  return limiter.schedule({ expiration: 10_000 }, () => fetch(url));
+}
+```
+
+`expiration` frees the place of a job that was cut off.
 
 ## Native addons
 
