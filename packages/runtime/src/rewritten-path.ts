@@ -101,11 +101,7 @@ function appliedRewrites(headers: Headers): Applied[] {
  */
 export function withEveryValue(routed: ResolveRoutesResult): ResolveRoutesResult {
   const { invocationTarget: target, resolvedHeaders: headers } = routed;
-  if (
-    target === undefined ||
-    headers === undefined ||
-    [...headers.keys()].every((name) => !name.startsWith(REPEATED_MARK))
-  ) {
+  if (target === undefined || headers === undefined) {
     return routed;
   }
   const given = new Map<string, string[]>();
@@ -116,6 +112,9 @@ export function withEveryValue(routed: ResolveRoutesResult): ResolveRoutesResult
     }
   }
   const repeated = [...given].filter(([, values]) => values.length > 1);
+  if (repeated.length === 0) {
+    return routed;
+  }
   const query = { ...target.query, ...Object.fromEntries(repeated) };
   return { ...routed, resolvedQuery: query, invocationTarget: { ...target, query } };
 }
@@ -215,10 +214,9 @@ function settleRewrittenPath(
     return;
   }
   const inOrder = appliedRewrites(headers);
-  for (const name of [...headers.keys()]) {
-    if (name.startsWith(REWRITE_MARK)) {
-      headers.delete(name);
-    }
+  for (const { table, rule } of inOrder) {
+    headers.delete(`${REWRITE_MARK}${table}-${rule}`);
+    headers.delete(`${REPEATED_MARK}${table}-${rule}`);
   }
   // A middleware's rewrite to another origin is answered from there: nothing is said of it.
   if (

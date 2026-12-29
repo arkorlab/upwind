@@ -294,8 +294,8 @@ describe('the name index used for a direct hit', () => {
     const store = storeOf(manifestOf(false));
     const { dynamicRoutes = [] } = routing;
     const manifest = { ...store.manifest, routing: { ...direct, ...routing } };
-    const asked = { ...store, manifest, dynamicRoutes } as unknown as Store;
-    return routerAsk(asked, {
+    const own = { ...store, manifest, dynamicRoutes } as unknown as Store;
+    return routerAsk(own, {
       url: new URL(path, 'https://docs.example'),
       headers: new Headers(),
       skipHeaderRules: false,
