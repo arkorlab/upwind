@@ -103,16 +103,20 @@ export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, h
 const SOURCE = sourceOf(ANY_CONFIG, EXPORTED);
 const MTS_SOURCE = sourceOf(MTS_CONFIG, EXPORTED);
 
+function sourceFor(configFile: string): string {
+  return configFile.endsWith('.mts') ? MTS_SOURCE : SOURCE;
+}
+
 /** What it exported in the releases before, and what it was besides up to 0.9.0. */
 const EARLIER_EXPORTED = 'export const { GET, POST } = toNextHandler(config);';
 const EARLIER_DYNAMIC = "export const dynamic = 'force-dynamic';";
 
 const GENERATED: ReadonlySet<string> = new Set([
-  SOURCE,
   MTS_SOURCE,
+  SOURCE,
+  sourceOf(ANY_CONFIG, `${EARLIER_DYNAMIC}\n\n${EARLIER_EXPORTED}`),
   sourceOf(ANY_CONFIG, EARLIER_EXPORTED),
   sourceOf(MTS_CONFIG, EARLIER_EXPORTED),
-  sourceOf(ANY_CONFIG, `${EARLIER_DYNAMIC}\n\n${EARLIER_EXPORTED}`),
 ]);
 
 /** Whether a route is one upwind wrote, in this release or an earlier one, and nobody has changed. */
@@ -263,7 +267,7 @@ export async function ensureAuthRoute(
     }
     return;
   }
-  const source = layout.configFile.endsWith('.mts') ? MTS_SOURCE : SOURCE;
+  const source = sourceFor(layout.configFile);
   const existing = await contentsOf(file);
   if (existing !== undefined && (existing === source || !isGenerated(existing))) {
     // Already ours and unchanged, or theirs now. Neither is written to, and neither is spoken about:

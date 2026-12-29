@@ -82,7 +82,7 @@ describe('auth below the `basePath` of `next.config`', () => {
     const callbacks = [post, checked].map(async (answer) => callbackOf(answer, '/api/auth'));
 
     await expect(Promise.all(callbacks)).resolves.toStrictEqual(
-      Array(2).fill(`${ORIGIN}/docs/api/auth/callback/github`),
+      callbacks.map(() => `${ORIGIN}/docs/api/auth/callback/github`),
     );
   });
 

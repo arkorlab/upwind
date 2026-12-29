@@ -52,12 +52,12 @@ export const { GET, POST } = toNextHandler(config);
 `;
 
 /** The same route for an `auth.mts`, which Next.js finds by its whole name alone. */
-const forMts = (route: string): string =>
-  route.replace(
-    "import * as config from '../../../../auth';",
-    () => `// @ts-ignore TS5097: Next.js needs the .mts extension even without allowImportingTsExtensions.
-import * as config from '../../../../auth.mts';`,
-  );
+function forMts(route: string): string {
+  return route.replace("import * as config from '../../../../auth';", () => {
+    return `// @ts-ignore TS5097: Next.js needs the .mts extension even without allowImportingTsExtensions.
+import * as config from '../../../../auth.mts';`;
+  });
+}
 
 /** An auth config that is upwind's to serve. */
 const CONFIG = "export { defineAuth } from '@stayingupwind/auth';";

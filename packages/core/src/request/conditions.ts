@@ -433,10 +433,11 @@ export function conditionsHold(
   headers: Headers,
   reading: ConditionReading,
 ): boolean {
-  const holds = (condition: RouteHas): boolean =>
-    reading === 'next'
+  const holds = (condition: RouteHas): boolean => {
+    return reading === 'next'
       ? ruleValueMatches(condition, conditionValue(condition, url, headers))
       : earlierRuleHolds(condition, url, headers);
+  };
   return (
     (rule.has ?? []).every((condition) => holds(condition)) &&
     (rule.missing ?? []).every((condition) => !holds(condition))
@@ -500,9 +501,10 @@ export function withCookiesRead<Matcher extends Conditioned>(
   headers: Headers,
 ): readonly Matcher[] {
   const here = (condition: RouteHas): boolean => isReadHere(condition, headers);
-  const asked = matchers.some(({ has = [], missing = [] }) => {
-    return has.some((condition) => here(condition)) || missing.some((condition) => here(condition));
-  });
+  const asked = matchers.some(
+    ({ has = [], missing = [] }) =>
+      has.some((condition) => here(condition)) || missing.some((condition) => here(condition)),
+  );
   if (!asked) {
     return matchers;
   }

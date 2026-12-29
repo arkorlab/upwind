@@ -213,6 +213,7 @@ describe('the headers a request to an application with i18n is given', () => {
     for (const options of [{ headerRules }, { i18n: true, headerRules }]) {
       const rules = headerRuleSetOf(fixtureBundle(options));
       const set = headerRulesFor(rules, asked, new Headers());
+
       expect(set.headers).toStrictEqual({ 'set-cookie': 'second=2; Path=/' });
       expect(set.setCookies).toStrictEqual(cookies);
     }
