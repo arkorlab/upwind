@@ -44,7 +44,7 @@ npx upwind deploy
 
 - **ゾーン内に HTTP のまま残すホスト名がある場合**は、この設定を使わず、転送したいホスト名だけに [リダイレクトルール](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) を追加します。
 - **HSTS** を使うと、一度サイトを訪れたブラウザーは、それ以降は自分から `https://` でアクセスします。設定はダッシュボードの同じページにあります。HTTPS での配信をやめたホスト名には、ブラウザーがこの設定を忘れるまでアクセスできなくなります。先に [必要な条件](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/) を確認してください。
-- **アプリ自身のルール**（`redirects()` や `proxy.ts`）では、訪問者が使ったスキームを `x-forwarded-proto` から読み取れます。:badge[次のリリース]{tone="next"} 0.9.0 まではエッジがどの訪問者についても `https` と伝えるため、転送は Cloudflare に任せてください。
+- **アプリ自身のルール**（`redirects()` や `proxy.ts`）では、訪問者が使ったスキームを `x-forwarded-proto` から読み取れます。:badge[次のリリース]{tone="next"} 0.10.0 まではエッジがどの訪問者についても `https` と伝えるため、転送は Cloudflare に任せてください。
 
 :::steps
 1. プロジェクトに名前を付ける
@@ -566,7 +566,7 @@ declare module 'cloudflare:workers' {
 
 - **ビルド中はこれらのどれもありません**。プリレンダリングされるページや、`cacheComponents` を有効にしたときの `GET` ハンドラーは、バインディングなしで得た結果をそのまま持ち続けます。先に `next/server` の `await connection()` を呼び出すと、Next.js はリクエスト時に実行します。
 - **`upwind preview` では、これらの名前はどれも `undefined` です**。モジュールはありますが、バインディングは含まれていません。
-- **一部は `@stayingupwind/sdk` から名前で取得できます**。:badge[次のリリース]{tone="next"} ストアのほか、`service('IMAGES_API')` と `durableObject('REPOS')` が対象で、動的なインポートは要りません。手元では、後の 2 つは `undefined` になります。0.9.0 の SDK は、`deploy.bindings` でバインドしたものを見つけません。
+- **一部は `@stayingupwind/sdk` から名前で取得できます**。ストアのほか、`service('IMAGES_API')` と `durableObject('REPOS')` が対象で、動的なインポートは要りません。手元では、後の 2 つは `undefined` になります。0.9.0 の SDK は、`deploy.bindings` でバインドしたものを見つけません。
 - **[Go のルート](/docs/develop/go)には渡りません**。Go のコードが読み取れるのは変数とシークレットだけです。バインディングは TypeScript のルートで読み取ってください。
 
 ### デプロイ前のチェック
@@ -623,7 +623,7 @@ export default {
 | リクエストのためにレンダリングされたもの: 動的なページ、`getServerSideProps`、プリレンダリングされていないパスへの最初の訪問、シェルに続く部分  | Next.js が書き出すスクリプト。エッジがリクエストに付けた nonce を使い、Next.js がレンダリングしながら付けます。 |
 | ページではない HTML: `public/` のファイル、ルートハンドラーや API ルートの応答                                                                  | なし                                                                                                            |
 
-0.9.0 までは、エッジが自ら配信するページと、そのシェルに続く部分にだけ付きます。リクエストのために全体がレンダリングされたページ、Pages Router のページ、not-found ページ、エラーページには付かないため、`script-src 'self'` の下ではインラインスクリプトがブロックされます。
+0.10.0 までは、エッジが自ら配信するページと、そのシェルに続く部分にだけ付きます。リクエストのために全体がレンダリングされたページ、Pages Router のページ、not-found ページ、エラーページには付かないため、`script-src 'self'` の下ではインラインスクリプトがブロックされます。
 
 **リクエストのためにレンダリングされる部分では、自分のスクリプトに自分で nonce を付けてください。** この部分には訪問者が送った内容が含まれることがあるため、エッジは手を加えません。nonce はリクエストのポリシーから読み取ります。
 

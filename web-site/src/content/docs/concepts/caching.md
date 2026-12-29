@@ -79,7 +79,7 @@ Next.js derives an App Router page's implicit tags from its route: `_N_T_/layout
 | `revalidateTag(tag, profile)`        | Marks the entries stale at once, and lets them be served stale until the profile's `expire` passes, regenerating behind |
 | `revalidatePath(path)`               | Invalidates the implicit tag Next.js derives for that path (`_N_T_<path>`)                                              |
 
-A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.9.0 and earlier, such a profile expires them at once.
+A profile with no `expire` sets no such limit: its entries are served stale until they have been regenerated. :badge[Next release]{tone="next"} In 0.10.0 and earlier, such a profile expires them at once.
 
 An invalidation is in force in the isolate that made it before the host has even answered, so the request that invalidated never reads what it invalidated. Other isolates learn of it through their reads of the tags. A Function whose view of the tags is behind an invalidation made in the last ten minutes catches up before it judges a request, waiting at most one second; past that, it judges with what it has, and the catch-up continues behind.
 
@@ -125,7 +125,7 @@ Each deployment's scope has ceilings, so that one deployment leaves the storage 
 | Regenerations started in one minute, of what it has held        | 3,000   | `QUOTA_ATTEMPTS_PER_MINUTE`  |
 | Tags it remembers the invalidation of                           | 100,000 | `QUOTA_TAGS_PER_SCOPE`       |
 
-`upwind preview` and `upwind deploy` use these values. :badge[Next release]{tone="next"} In 0.9.0 and earlier, they and the Node.js target use 50,000 entries, 2 GiB and 600 renders a minute. The [Node.js target](#the-nodejs-target) now has its disk as its only limit.
+`upwind preview` and `upwind deploy` use these values. :badge[Next release]{tone="next"} In 0.10.0 and earlier, they and the Node.js target use 50,000 entries, 2 GiB and 600 renders a minute. The [Node.js target](#the-nodejs-target) now has its disk as its only limit.
 
 The variables are for a host that runs the cache Worker itself: it sets them on that Worker. Where it sets none, the ceilings are 50,000 entries, 2 GiB, 600 of each kind of render a minute, and 100,000 tags.
 
@@ -167,7 +167,7 @@ A build with `--target=node` keeps its cache on disk, in one process. `cacheHost
 - `upwind start --cache-dir <dir>`, or `UPWIND_NODE_CACHE_DIR`, puts it elsewhere. Keep it on a disk that survives restarts.
 - One process owns a deployment's cache; a second process that opens it is refused.
 - A new build is a new deployment, with a new scope.
-- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.9.0, the server has the limits of a deployment, 50,000 entries, 2 GiB and 600 regenerations a minute, and past them it makes new pages again for each request.
+- :badge[Next release]{tone="next"} Only the disk limits how much the cache holds. Pages and values take up to a quarter of the free space. Past that, once nothing expired or replaced is left to delete, those that have gone longest without a new render are deleted, and made again when they are next asked for. Up to 0.10.0, the server has the limits of a deployment there: 50,000 entries, 2 GiB and 600 renders of each kind a minute.
 
 See [Node.js](/docs/deploy/node).
 

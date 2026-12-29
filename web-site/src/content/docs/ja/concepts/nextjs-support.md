@@ -211,7 +211,7 @@ webpack ではネイティブ Function（`Webpack server builds with native Node
 - **静的エクスポートの不変アセット。** 16.4 より前の Next.js では、静的エクスポート時にアダプターが `supportsImmutableAssets` を要求しても、後で無効化されます。その場合、アダプターはビルド時のルーティングルールから不変アセットを判別します。
 - **エージェント用ファイル。** 16.4 以降は Next.js が `CLAUDE.md` を生成しなくなりました。`upwind dev` は 16.4 の `syncAgentRulesForDev` を `next dev` と同様に呼び出します。エージェントの実行中だけルールのブロックを書き込み、`agentRules` が `false` のときは取り除きます。
 - **16.4.2** では Pages Router の API テンプレートがルートモジュールを非公開にしています。`external-pages-api-dist` パッチが、`distDir` がプロジェクトディレクトリーの外にあるビルドでこれに対応します。
-- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.9.0 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
+- **ネイティブ Function** は、Node.js のネイティブアドオンが必要な Function を Node.js コンテナーで実行します。対応するのは公開されたままの Next.js 16.4.3〜16.4.6 と 16.5.0〜16.5.3 のみです。それ以外のバージョンは拒否されます。:badge[次のリリース]{tone="next"} メッセージは、アドオン、対応するリリース、プロジェクトのバージョンを示します。`A Function that loads a native Node.js addon (<file>) requires Next.js <releases>; found <version>`。0.10.0 以前のメッセージは `Unproved Next.js client manifest version or package identity; refusing native publication` のように、そのどれも示しません。
 
 ### 16.5
 

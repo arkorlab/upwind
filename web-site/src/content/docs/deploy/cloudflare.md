@@ -44,7 +44,7 @@ A domain of your own answers `http://` as well, and the edge serves the site the
 
 - **If another hostname of the zone has to stay on plain HTTP**, leave the setting off, and add a [redirect rule](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) for this one.
 - **HSTS** has a browser that visited the site once ask for `https://` by itself from then on. It is on the same page of the dashboard. Read [what it requires](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/http-strict-transport-security/) first: a hostname that stops serving HTTPS is out of reach until the browser forgets it.
-- **A rule of your app's own**, in `redirects()` or `proxy.ts`, can read the scheme in `x-forwarded-proto`. :badge[Next release]{tone="next"} Up to 0.9.0, the edge tells the app `https` for every visitor, so leave the redirect to Cloudflare there.
+- **A rule of your app's own**, in `redirects()` or `proxy.ts`, can read the scheme in `x-forwarded-proto`. :badge[Next release]{tone="next"} Up to 0.10.0, the edge tells the app `https` for every visitor, so leave the redirect to Cloudflare there.
 
 :::steps
 1. Name the project
@@ -566,7 +566,7 @@ Cloudflare's [`@cloudflare/workers-types`](https://www.npmjs.com/package/@cloudf
 
 - **A build has none of these.** A page, or with `cacheComponents` a `GET` handler, that is prerendered keeps what it got without them. Call `await connection()` from `next/server` first, and Next.js leaves it to the request.
 - **Under `upwind preview`, each of these names is `undefined`.** The module is there, and the bindings are not in it.
-- **`@stayingupwind/sdk` finds some by name.** :badge[Next release]{tone="next"} It has your stores, `service('IMAGES_API')` and `durableObject('REPOS')`, with nothing to import dynamically. On your machine, the last two are `undefined`. In 0.9.0, it finds nothing of `deploy.bindings`.
+- **`@stayingupwind/sdk` finds some by name.** It has your stores, `service('IMAGES_API')` and `durableObject('REPOS')`, with nothing to import dynamically. On your machine, the last two are `undefined`. In 0.9.0, it finds nothing of `deploy.bindings`.
 - **[Go routes](/docs/develop/go) do not get them.** Go code reads variables and secrets only. Read a binding in a TypeScript route.
 
 ### What a deploy checks
@@ -623,7 +623,7 @@ Who wrote a script decides what names it. :badge[Next release]{tone="next"}
 | Rendered for the request: a dynamic page, `getServerSideProps`, the first visit to a path that was not prerendered, what follows a shell | Those Next.js writes. It names them as it renders, with the nonce the edge puts on the request.   |
 | HTML that is no page: a file of `public/`, the answer of a route handler or an API route                                                 | None.                                                                                             |
 
-In 0.9.0 and earlier, only the pages the edge serves itself, and what follows their shells, carry one. A page rendered whole for the request, a page of the Pages Router and a not-found or error page do not, so under `script-src 'self'` their inline scripts are blocked.
+In 0.10.0 and earlier, only the pages the edge serves itself, and what follows their shells, carry one. A page rendered whole for the request, a page of the Pages Router and a not-found or error page do not, so under `script-src 'self'` their inline scripts are blocked.
 
 **Name your own scripts in what is rendered for the request.** The edge leaves them alone, because that part of a page can repeat what a visitor sent. Read the nonce from the policy on the request:
 

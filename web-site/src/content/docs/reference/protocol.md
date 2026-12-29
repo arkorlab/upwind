@@ -51,7 +51,7 @@ These headers are left on the request for the app:
 | `x-middleware-set-cookie` | cookies                      | Beside `x-arkor-middleware-done`: the cookies the middleware set, for the render to read            |
 | `content-security-policy` | `script-src 'nonce-<nonce>'` | With `deploy.cspNonce`: the nonce Next.js names its scripts with. :badge[Next release]{tone="next"} |
 
-The edge also writes the headers a proxy writes, for the app to read: `x-forwarded-for` (the visitor's address), `x-forwarded-host`, `x-forwarded-proto` and `via`. The request's URL is under the same host and scheme. :badge[Next release]{tone="next"} The scheme is the one the visitor came over, `http` or `https`; up to 0.9.0 it is always `https`.
+The edge also writes the headers a proxy writes, for the app to read: `x-forwarded-for` (the visitor's address), `x-forwarded-host`, `x-forwarded-proto` and `via`. The request's URL is under the same host and scheme. :badge[Next release]{tone="next"} The scheme is the one the visitor came over, `http` or `https`; up to 0.10.0 it is always `https`.
 
 ### Path values
 
@@ -250,7 +250,7 @@ A Node.js Function is configured through one variable instead, `ARKOR_NODE_RUNTI
 
 A request on `UPWIND_PYTHON` whose upload has no known length also carries `x-upwind-python-body: chunked`: the Function put the upload in chunks itself, inside the ones HTTP sends it in, and the server takes it out of them. The host passes the header and the body on as they are. :badge[Next release]{tone="next"}
 
-The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` and `enable_request_signal` :badge[Next release]{tone="next"}; a Go Proxy adds `request_signal_passthrough`. In 0.9.0, Go routes and a Go Proxy add `enable_request_signal`.
+The Function's modules are `arkor:app`, `arkor:edge`, `arkor:wasm` and `arkor:cache-host`, and the build defines `__ARKOR_FUNCTION_KIND__` (`'app'`, `'middleware'` or `'workflow'`), `__ARKOR_FUNCTION_NAME__`, `__ARKOR_WORKFLOW_SDK__` (whether any Function of the deployment carries the Workflow SDK), `__ARKOR_BUNDLE_ROOT__`, `__UPWIND_GO_ROUTES__`, `__UPWIND_GO_PROXY__`, `__UPWIND_PYTHON_ROUTES__` and `__UPWIND_RUST_STATUS_FILES__`. Each Function has compatibility date `2026-09-15` and flags `nodejs_compat` and `global_fetch_strictly_public`, and `fetch_redirect_error` and `enable_request_signal` :badge[Next release]{tone="next"}; a Go Proxy adds `request_signal_passthrough`. In 0.10.0 and earlier, only Go routes and a Go Proxy add `enable_request_signal`.
 
 ## The manifest
 

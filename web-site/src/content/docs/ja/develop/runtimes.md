@@ -32,14 +32,14 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 | `nodejs_compat`                | 有効         | Node.js 組み込みモジュール（`node:buffer`、`node:crypto`、`node:stream`、`node:async_hooks` など）と `process` を提供                                                                                                                         |
 | `global_fetch_strictly_public` | 有効         | 自分のホスト名への `fetch()` が `next start` と同様にフロントドアを経由してアプリに届く。無効だと Next.js 自身へのリクエスト（ページに転送する Server Action、リダイレクト後の RSC ペイロード）がゾーンのオリジンに届き、`522` で失敗するため |
 | `fetch_redirect_error`         | 有効         | :badge[次のリリース]{tone="next"} `fetch(url, { redirect: 'error' })` が Node.js と同じく、サーバーがリダイレクトを返したときに失敗する。無効だと、この `fetch()` は何も送らずに必ず例外を投げるため                                          |
-| `enable_request_signal`        | 有効         | :badge[次のリリース]{tone="next"} 応答の前にクライアントが離れると、`next start` と同様に `request.signal` が中止される。0.9.0 では [Go](/docs/develop/go) を使う場合だけ有効                                                                 |
+| `enable_request_signal`        | 有効         | :badge[次のリリース]{tone="next"} 応答の前にクライアントが離れると、`next start` と同様に `request.signal` が中止される。0.10.0 以前では [Go](/docs/develop/go) を使う場合だけ有効                                                                 |
 
-`global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。:badge[次のリリース]{tone="next"} エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)にも適用されます。[Go プロキシー](/docs/develop/go-proxy)があるビルドの Function では `request_signal_passthrough` も有効になります。
+`global_fetch_strictly_public` はゾーン全体に適用されます。ゾーン内のどのホスト名への `fetch()` も、必ずそのゾーンの Workers とセキュリティー機能を通り、オリジンには直接届きません。エッジが[自分で取得するもの](/docs/concepts/requests#fetching-from-your-own-zone)にも適用されます。[Go プロキシー](/docs/develop/go-proxy)があるビルドの Function では `request_signal_passthrough` も有効になります。
 
 ### ランタイムが提供するもの
 
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
-- **Node.js と同じフォームの読み取り**。:badge[次のリリース]{tone="next"} 空のままのファイル入力は、`formData()` で空の `File` になります。0.9.0 では空文字列です。
+- **Node.js と同じフォームの読み取り**。:badge[次のリリース]{tone="next"} 空のままのファイル入力は、`formData()` で空の `File` になります。0.10.0 以前では空文字列です。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時に動作確認済みの一覧と照合します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **ほかのサーバーへのリクエスト**。`fetch` のほか、多くのパッケージが使う `node:http` と `node:https` でも送れます。:badge[次のリリース]{tone="next"} リダイレクト、タイムアウト、アップロード、圧縮されたレスポンス、Cookie の扱いは Node.js と同じです。Stripe、OpenAI、Google、AWS のクライアントや、`axios`、`node-fetch`、`undici`、`got`（14 以降）は、そのまま動きます。`ws` で、ほかのサーバーの WebSocket に接続することもできます。
 - **TCP 接続**。`node:net` と `node:tls` で開けます。:badge[次のリリース]{tone="next"} [PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
@@ -195,9 +195,9 @@ Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers �
 
 Containers を実行できるホスト向けに、アダプターはアドオンを含む app Function を **Node Container** 用の成果物としてビルドできます。独立したルートは Workers に残り、静的ファイルとプリレンダリング結果は引き続きエッジが配信します。`proxy.ts` と `middleware.ts` で使うアドオンは対象外です。
 
-:badge[次のリリース]{tone="next"} 拒否した読み込みについては、ファイル、行、呼び出しを示し、続けて理由を表示します。`@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`。0.9.0 以前のメッセージは理由だけです。
+:badge[次のリリース]{tone="next"} 拒否した読み込みについては、ファイル、行、呼び出しを示し、続けて理由を表示します。`@stayingupwind/adapter: a native addon is loaded in a way this build cannot follow, at <file>:<line>: <call>: <reason>`。0.10.0 以前のメッセージは理由だけです。
 
-:badge[次のリリース]{tone="next"} Pages Router だけのプロジェクトも、`app/` ディレクトリーがあるプロジェクトと同じようにビルドできます。0.9.0 以前では、そのようなプロジェクトのほとんどを、ページや API ルートのコードを理由にビルドが拒否します。メッセージの多くは `refusing native publication` で終わります。
+:badge[次のリリース]{tone="next"} Pages Router だけのプロジェクトも、`app/` ディレクトリーがあるプロジェクトと同じようにビルドできます。0.10.0 以前では、そのようなプロジェクトのほとんどを、ページや API ルートのコードを理由にビルドが拒否します。メッセージの多くは `refusing native publication` で終わります。
 
 成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
 
@@ -221,7 +221,7 @@ class handler(BaseHTTPRequestHandler):
 - **`next.config` のヘッダー、リダイレクト、リライトとミドルウェア**は、ほかのルートと同じように関数にも適用されます。
 - **失敗または終了した関数**は、`sys.exit()` による終了も含めて 500 を返し、トレースバックをログに残します。ほかの関数は動き続けます。:badge[次のリリース]{tone="next"}
 - **途中で切れたアップロード**が完全なものとして扱われることはありません。読み取ると `ConnectionResetError` が発生し、ASGI アプリケーションは `http.disconnect` を受け取ります。:badge[次のリリース]{tone="next"}
-- **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、WSGI アプリケーションでは `REMOTE_ADDR`、ASGI アプリケーションではスコープの `client`、`handler` では `client_address` に入ります。後の 2 つのポートは 0 です。アドレスが分からない場合は、順に `''`、`None`、`('', 0)` になります。:badge[次のリリース]{tone="next"} 0.9.0 以前では、どの訪問者にも同じ内部のアドレスが入ります。
+- **[訪問者のアドレス](/docs/concepts/requests#the-visitors-address)**は、WSGI アプリケーションでは `REMOTE_ADDR`、ASGI アプリケーションではスコープの `client`、`handler` では `client_address` に入ります。後の 2 つのポートは 0 です。アドレスが分からない場合は、順に `''`、`None`、`('', 0)` になります。:badge[次のリリース]{tone="next"} 0.10.0 以前では、どの訪問者にも同じ内部のアドレスが入ります。
 - **ビルドは次のものを拒否します。** 動的セグメント（`api/users/[id].py`）、`basePath`、静的エクスポート、同じパスに応答する 2 つの関数、Next.js アプリも応答するパスです。
 
 関数はコンテナーで動きます。ビルドは成功しますが、Containers を実行できるホストが必要です。
