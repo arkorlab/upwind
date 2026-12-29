@@ -1,5 +1,6 @@
 import { type Blocker, blockersOf, type RunCommand } from './blockers.ts';
-import { type EditPlan, lineDiff, planEdits } from './edits.ts';
+import { type EditPlan, planEdits } from './edits.ts';
+import { lineDiff } from './line-diff.ts';
 import { pnpmBuildsStep } from './pnpm.ts';
 import type { ProjectFacts } from './project.ts';
 import { remaining } from './steps.ts';
@@ -22,7 +23,14 @@ export async function readPlan(
   run: RunCommand,
 ): Promise<MigrationPlan> {
   const { openNext } = facts;
-  const read = await readWrangler(projectDir, openNext.dependency || openNext.config !== undefined);
+  const read =
+    facts.buildDirectoryIssue === undefined
+      ? await readWrangler(
+          projectDir,
+          openNext.dependency || openNext.config !== undefined,
+          facts.buildDirectory,
+        )
+      : undefined;
   const unread = read !== undefined && 'why' in read ? read.why : undefined;
   const wrangler = read !== undefined && 'report' in read ? read.report : undefined;
   const blockers = blockersOf(projectDir, facts, { ...run, wrangler: unread });

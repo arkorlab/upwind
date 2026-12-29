@@ -319,12 +319,15 @@ export async function runTelemetryCommand(args: readonly string[]): Promise<numb
       console.error(`upwind: could not write ${choicePath(file)}`);
       return 1;
     }
-    console.log(`upwind: telemetry is ${enabled ? 'enabled' : 'disabled'} on this machine.`);
+    if (enabled) {
+      console.log('upwind: Saved your preference to share anonymous usage data on this machine.');
+    }
   }
   // What a run would decide now, asked of a run that delivers nothing and never finishes. Not for a
   // machine that has just said no: deciding would be nothing to say, and nothing to write.
   if (action === 'disable') {
-    console.log(`Nothing more is sent from here. Saved in ${choicePath(file)}.`);
+    console.log('upwind: Telemetry is off. Upwind will stop sending usage data from this machine.');
+    console.log(`Saved in ${choicePath(file)}.`);
     return 0;
   }
   const now = createTelemetry({
@@ -337,15 +340,32 @@ export async function runTelemetryCommand(args: readonly string[]): Promise<numb
       // And never finished: this command reports nothing of itself.
     },
   });
-  if (now.consent.enabled) {
-    console.log(
-      now.delivery === 'off'
-        ? 'upwind: telemetry is enabled, and this copy of upwind runs from its sources, so it sends nothing.'
-        : `upwind: telemetry is enabled. This machine's events go by the random ID ${String(now.anonymousId)}.`,
-    );
+  if (!now.consent.enabled) {
+    console.log(`upwind: Telemetry is off because ${describeRefusal(now.consent.by)}.`);
+  } else if (now.delivery === 'off') {
+    console.log("upwind: You're running Upwind from source. We don't send usage data from here.");
+  } else if (now.delivery === 'debug') {
+    console.log('upwind: Debug mode prints usage events here. Nothing gets sent.');
   } else {
-    console.log(`upwind: telemetry is disabled: ${describeRefusal(now.consent.by)}.`);
+    console.log(
+      `upwind: Telemetry is on. We send anonymous usage data under a random ID (${String(now.anonymousId)}).`,
+    );
+    console.log('Want to turn it off? Run `upwind telemetry disable`.');
   }
-  console.log(`The choice is kept in ${choicePath(file)}. Read what is collected at ${DOCS_URL}`);
+  console.log(`Settings file: ${choicePath(file)}\nWhat we collect: ${DOCS_URL}`);
   return 0;
+}
+
+const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
+const ANY_ADDRESS: ReadonlySet<string> = new Set(['0.0.0.0', '::']);
+
+/** What a hostname a server was asked to bind is, without saying which. */
+export function hostnameKind(hostname: string | undefined): string {
+  if (hostname === undefined) {
+    return 'default';
+  }
+  if (ANY_ADDRESS.has(hostname)) {
+    return 'any';
+  }
+  return LOOPBACK.has(hostname) ? 'loopback' : 'other';
 }

@@ -16,3 +16,21 @@ const DEFAULT_ENGINE = 'quickjs';
 export function installWorkflowSdk(): void {
   process.env['WORKFLOW_VM'] ??= DEFAULT_ENGINE;
 }
+
+/**
+ * A delivery, as the workflow Function takes it: at the one route the Function has, whatever path it
+ * was posted at.
+ *
+ * Where that route is depends on the build: under the project's `basePath`, and under the prefix
+ * `withWorkflow` may be told to keep its routes below. A host has more than one build to deliver to at
+ * once, since a run goes on in the one it was started in. It would have to keep that path for each of
+ * them, where a request to this Function can be for nothing else.
+ */
+export function atFlowRoute(request: Request, route: string): Request {
+  const url = new URL(request.url);
+  if (url.pathname === route) {
+    return request;
+  }
+  url.pathname = route;
+  return new Request(url, request);
+}

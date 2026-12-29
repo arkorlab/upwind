@@ -2,7 +2,7 @@ import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import type { EditPlan } from './edits.ts';
 import type { Manager } from './manager.ts';
 import type { ProjectFacts } from './project.ts';
-import { goInto } from './shell.ts';
+import { goInto, shellPath } from './shell.ts';
 import type { WranglerItem, WranglerReport } from './wrangler.ts';
 
 /**
@@ -27,39 +27,67 @@ function exec(manager: Manager, command: string): string {
   }
 }
 
+/** A directory from a build script is one argument even when its name contains spaces. */
+function target(directory: string): string {
+  return directory === '.' ? '' : ` ${shellPath(directory)}`;
+}
+
+/** The same commands after a migration, at dev startup and after a build. */
+export function buildAndPreview(
+  manager: Manager,
+  directory: string,
+  webpack = false,
+): { readonly build: string; readonly preview: string; readonly check: string } {
+  const app = target(directory);
+  const build = exec(manager, `upwind build${webpack ? ' --webpack' : ''}${app}`);
+  const preview = exec(manager, `upwind preview${app}`);
+  return { build, preview, check: `${preview} --check` };
+}
+
 /** The checks, in order, as they are run in the app's directory: none of them reaches an account. */
 export function checksInApp(
   manager: Manager,
+  directory = '.',
+  webpack = false,
 ): readonly [install: string, build: string, check: string] {
-  return [
-    `${manager} install`,
-    exec(manager, 'upwind build'),
-    exec(manager, 'upwind preview --check'),
-  ];
+  const { build, check } = buildAndPreview(manager, directory, webpack);
+  return [`${manager} install`, build, check];
 }
 
 /** The checks, in order and in one shell, from where the person is. */
-export function checks(manager: Manager, projectDir: string): string[] {
+export function checks(
+  manager: Manager,
+  projectDir: string,
+  directory: string,
+  webpack: boolean,
+): string[] {
   const going = goInto(projectDir);
-  return [...(going === undefined ? [] : [going]), ...checksInApp(manager)];
+  return [...(going === undefined ? [] : [going]), ...checksInApp(manager, directory, webpack)];
 }
 
 /** The plan of a first deploy, which reads a Cloudflare login where there is one. */
-export function planning(manager: Manager): { readonly command: string; readonly note: string } {
+export function planning(
+  manager: Manager,
+  directory: string,
+  webpack: boolean,
+): { readonly command: string; readonly note: string } {
   return {
-    command: exec(manager, 'upwind deploy --dry-run'),
+    command: exec(
+      manager,
+      `upwind deploy${target(directory)} --dry-run${webpack ? ' --webpack' : ''}`,
+    ),
     note: 'it builds and says what a deploy would make, and makes nothing; it reads the Cloudflare token or Wrangler login this machine has, where it has one',
   };
 }
 
 /** The `deploy.bindings` entries the ready items would be, as they are written in upwind.config.ts. */
-function bindingsSnippet(items: readonly WranglerItem[], crons: number): string[] {
+function bindingsSnippet(items: readonly WranglerItem[], crons: number, file: string): string[] {
   const ready = items.filter((item) => item.readiness === 'ready' && item.binding !== undefined);
   if (ready.length === 0) {
     return [];
   }
   return [
-    'add to upwind.config.ts, with each id from where it says:',
+    `add to ${file}, with each id from where it says:`,
     '  export default {',
     '    deploy: {',
     '      bindings: {',
@@ -100,13 +128,16 @@ function contextStep(facts: ProjectFacts, version: string): string {
  * The secret the project's cron routes check, which Vercel's own settings held: a deployment has the
  * secrets it is given and no others, and without this one each job is refused.
  */
-function cronSecretStep({ vercel, upwindConfig }: ProjectFacts): string | undefined {
+function cronSecretStep(
+  { vercel, upwindConfig }: ProjectFacts,
+  config: string,
+): string | undefined {
   if (vercel.cronSecretIn.length === 0 || upwindConfig?.namesCronSecret === true) {
     return undefined;
   }
   return [
     `give the cron jobs' ${CRON_SECRET}, which ${vercel.cronSecretIn.join(', ')} ${vercel.cronSecretIn.length === 1 ? 'reads' : 'read'}: \`upwind preview\` and \`upwind deploy\` take no secret from a .env file they are not given, and without it a route that checks it refuses each job;`,
-    `with \`--env-file <file>\` on both, or by naming it in deploy.secrets of ${upwindConfig?.file ?? 'upwind.config.ts'} and setting it in the environment of both`,
+    `with \`--env-file <file>\` on both, or by naming it in deploy.secrets of ${upwindConfig?.file ?? config} and setting it in the environment of both`,
     ...(upwindConfig === undefined
       ? ['— where you add that file, copy `crons` into it: vercel.json is not read beside it']
       : []),
@@ -122,7 +153,9 @@ export function remaining(
 ): string[] {
   const steps = [...plan.manual];
   const items = wrangler?.items ?? [];
-  const snippet = bindingsSnippet(items, facts.vercel.crons);
+  const config =
+    facts.buildDirectory === '.' ? 'upwind.config.ts' : `${facts.buildDirectory}/upwind.config.ts`;
+  const snippet = bindingsSnippet(items, facts.vercel.crons, config);
   if (snippet.length > 0) {
     steps.push(snippet.join('\n     '));
   }
@@ -133,7 +166,7 @@ export function remaining(
       steps.push(`${file} ${named}: ${item.note}`);
     }
   }
-  const cronSecret = cronSecretStep(facts);
+  const cronSecret = cronSecretStep(facts, config);
   if (cronSecret !== undefined) {
     steps.push(cronSecret);
   }

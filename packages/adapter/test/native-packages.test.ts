@@ -161,11 +161,94 @@ describe('the packages that need a native addon', () => {
       },
     ],
     [
+      'returns an `import()` with others, which a `try` does not see fail either',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load(isNative) {
+          try {
+            return isNative ? Promise.all([import('./addon.js'), import('node:path')]) : undefined;
+          } catch { return { hash: () => 1 }; }
+        }`,
+      },
+    ],
+    [
+      'makes sure that what a `try` returns is a promise, and one of an `import()`',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load(fallback) {
+          try { return Promise.resolve(import('./addon.js') ?? fallback); } catch { return fallback; }
+        }`,
+      },
+    ],
+    [
+      'returns what TypeScript has written for an `import()` out of a `try`',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `exports.load = () => {
+          try { return Promise.resolve().then(() => require('./addon')); }
+          catch { return { hash: () => 1 }; }
+        };`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'does not wait for an `import()` in a function whose failure it catches',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const warm = () => (async () => {
+          import('./addon.js');
+        })().catch(() => undefined);`,
+      },
+    ],
+    [
+      'keeps the promise of an `import()` for the next time, and returns it', // @smithy/node-http-handler
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `let loading;
+        export const load = () => (loading ??= import('./addon.js'));`,
+      },
+    ],
+    [
+      'starts an `import()`, and goes on to something else',
+      {
+        ...BOUND,
+        'node_modules/package/index.js':
+          "export const warm = (start) => (import('./addon.js'), start());",
+      },
+    ],
+    [
+      'loads each of its addons in a list, and goes on with those that have something',
+      {
+        'node_modules/package/index.js': `const names = ['Release', 'Debug'];
+        module.exports = names.map((each) => require('./build/' + each + '/a.node')).filter(Boolean);`,
+        'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'returns an `import()` out of a `try` in a function it calls at once',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const load = () => (() => {
+          try { return import('./addon.js'); } catch { return { hash: () => 1 }; }
+        })();`,
+      },
+    ],
+    [
       'says more of the failure of an `import()` than its addon did',
       {
         'node_modules/package/index.js': `export const load = (file) => import(file)
           .catch((cause) => { throw new Error('Has no addon', { cause }); });`,
         'node_modules/package/build/Release/a.node': ADDON,
+      },
+    ],
+    [
+      'says more of the failure of an `import()`, by a promise that rejects', // jspdf
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const load = () => import('./addon.js')
+          .catch((cause) => Promise.reject(new Error('Has no addon', { cause })))
+          .catch(function (error) { return Promise.reject(error); });`,
       },
     ],
     [
@@ -439,6 +522,121 @@ describe('the packages that need a native addon', () => {
             return isNative ? addon : await (isNative ? import('./addon.js') : undefined);
           } catch { return { hash: () => 1 }; }
         }`,
+      },
+    ],
+    [
+      'returns an `import()` out of a function that is called and awaited in a `try`',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export async function load() {
+          try { return await (() => { return import('./addon.js'); })(); }
+          catch { return { hash: () => 1 }; }
+        }`,
+      },
+    ],
+    [
+      'gives a handler to what it has put an `import()` in',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export function load() {
+          try { return Promise.all([import('./addon.js')]).catch(() => [{ hash: () => 1 }]); }
+          catch { return []; }
+        }`,
+      },
+    ],
+    [
+      'keeps the promise of an `import()`, and awaits it where its failure is caught',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export async function hash() {
+          const loading = Promise.resolve(import('./addon.js'));
+          try { return (await loading).hash(); } catch { return 1; }
+        }`,
+      },
+    ],
+    [
+      'keeps the promise of an `import()` for the next time, and awaits it in a `try`',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `let loading;
+        export async function hash() {
+          loading ??= import('./addon.js');
+          try { return (await loading).hash(); } catch { return 1; }
+        }`,
+      },
+    ],
+    [
+      'makes a promise that rejects with its addon’s failure, and gives that a handler',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `exports.load = () => (() => {
+          try { return Promise.resolve(require('./addon')); }
+          catch (error) { return Promise.reject(error); }
+        })().catch(() => ({ hash: () => 1 }));`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'makes a promise of a function that loads its addon, and gives that a handler',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `const { promisify } = require('node:util');
+        exports.load = () => promisify((done) => { done(null, require('./addon')); })()
+          .catch(() => ({ hash: () => 1 }));`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'gives a handler to each `import()` in a list',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `const optional = (each) => each.catch(() => undefined);
+        export const load = () => Promise.all(
+          [import('./addon.js'), import('node:path')].map((each) => optional(each)),
+        );`,
+      },
+    ],
+    [
+      'waits for an `import()` to end, however it does',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export async function hash() {
+          const [{ value }] = await Promise.allSettled([import('./addon.js')]);
+          return value === undefined ? 1 : value.hash();
+        }`,
+      },
+    ],
+    [
+      'gives a handler to the function that awaits its `import()`, called at once',
+      {
+        ...BOUND,
+        'node_modules/package/index.js': `export const loaded = (async () => {
+          return await import('./addon.js');
+        })().catch(() => ({ hash: () => 1 }));`,
+      },
+    ],
+    [
+      'catches the failure of an `import()` that TypeScript has written for CommonJS',
+      {
+        ...GYP_BUILD,
+        'node_modules/package/index.js': `exports.load = async () => {
+          try { return await Promise.resolve().then(() => require('./addon')); }
+          catch { return { hash: () => 1 }; }
+        };`,
+        'node_modules/package/addon.js': "module.exports = require('node-gyp-build')(__dirname);",
+        'node_modules/package/prebuilds/linux-x64/package.node': ADDON,
+      },
+    ],
+    [
+      'catches the failure of each file its addon may be in, tried at once',
+      {
+        'node_modules/package/index.js': `export async function load(files) {
+          try { return await Promise.all(files.map((file) => import(file))); }
+          catch { return [{ hash: () => 1 }]; }
+        }`,
+        'node_modules/package/build/Release/a.node': ADDON,
       },
     ],
     [

@@ -11,7 +11,7 @@ import { registerNextTransform } from '../resources/source-loader.ts';
 import { prepareBunExternals } from './bun-externals.ts';
 import { installNextRestartLoader } from './next-restart-loader.ts';
 import { installNextRewriteLoader } from './next-rewrite-loader.ts';
-import { completeNextStartup } from './next-startup.ts';
+import { completeNextStartup, type DevTarget, prepareForDev } from './next-startup.ts';
 import { installWebSocketDev } from './websocket-loader.ts';
 
 /**
@@ -42,6 +42,7 @@ type NextApp = ReturnType<NextFactory>;
 export type NextHandler = ReturnType<NextApp['getRequestHandler']>;
 
 export interface RunningNext {
+  readonly target: DevTarget;
   readonly handle: NextHandler;
   readonly version: string | undefined;
   close: () => Promise<void>;
@@ -87,9 +88,10 @@ export async function startNextApp(options: {
   return completeNextStartup(
     () => app.close(),
     async () => {
-      await app.prepare();
+      const target = await prepareForDev(options.projectDir, () => app.prepare());
       const manifest = resolveFromProject(options.projectDir, 'next/package.json');
       return {
+        target,
         handle: app.getRequestHandler(),
         version: manifest === undefined ? undefined : await packageVersion(manifest),
         close: async () => app.close(),

@@ -7,7 +7,7 @@ sidebar: From OpenNext
 Move an app from OpenNext to Upwind on a branch, while your OpenNext deployment keeps serving. It is still your own `next build`, and what follows it changes: Next.js hands Upwind the output, where OpenNext converts it.
 
 - **It behaves as Next.js does.** Upwind fails none of Next.js's own deployment tests. OpenNext 1.21.2 [fails 1,109](/docs/resources/comparison#nextjss-own-tests), many of them in Cache Components and prefetching.
-- **It builds in a third of the time.** A clean build of the same app took [2.9 s against 9.1 s](/docs/resources/comparison#build-time-and-upload-size).
+- **It builds in a third of the time.** A clean build of the same app took [2.9 s against 9.0 s](/docs/resources/comparison#build-time-and-upload-size).
 - **A deployment is checked before it takes the traffic**, and `upwind rollback` goes back to an earlier one.
 - **Your data stays where it is.** Upwind binds [the KV namespaces, R2 buckets and D1 databases you have](#keep-your-stores), so there is nothing to copy.
 

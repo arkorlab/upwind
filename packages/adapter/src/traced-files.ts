@@ -15,6 +15,7 @@ import {
   PACKAGES_DIR,
   storedIn,
 } from './package-links.ts';
+import { dataOf } from './swept-traces.ts';
 
 /**
  * The files an application reads through `node:fs` while it serves a request, as the build traced
@@ -324,7 +325,7 @@ export interface TracedOutput {
 }
 
 /**
- * What the outputs on the Node.js runtime list, each file once.
+ * What the outputs on the Node.js runtime list that can be data (`dataOf`), each file once.
  *
  * Every output lists all of what it reads, and most of that is the same for each: Next.js's own
  * files, and the packages the routes share. One listed again as what it was is not looked at again:
@@ -335,7 +336,8 @@ export function listedAssets(outputs: readonly TracedOutput[]): Asset[] {
   const listed = new Map<string, string>();
   for (const output of outputs) {
     if (output.runtime === 'edge' || output.runtime === 'go') continue;
-    for (const [given, filePath] of Object.entries(output.assets)) {
+    const read = dataOf(output.assets);
+    for (const [given, filePath] of Object.entries(read)) {
       const logical = logicalName(given);
       if (listed.get(logical) === filePath) continue;
       listed.set(logical, filePath);

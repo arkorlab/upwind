@@ -37,6 +37,7 @@ Each of these was run in a Route Handler on the Workers runtime, in its newest r
 | AI                    | `ai`, `openai`, `@anthropic-ai/sdk`, `@langchain/openai`, `gpt-tokenizer`, `js-tiktoken`                                                                                                                                                                                                                     | `tiktoken`                                          |
 | Services              | `stripe`, `@aws-sdk/client-s3`, `@supabase/supabase-js`, `firebase-admin/auth`, `octokit`, `@slack/web-api`, `@notionhq/client`, `algoliasearch`, `inngest`, `twilio`, `google-auth-library`, `@google-cloud/storage`, `@elastic/elasticsearch`, `@vercel/blob`, `@qdrant/js-client-rest`, `@discordjs/rest` | `grammy`, `telegraf`, `pusher`                      |
 | HTTP                  | `got`, `ky`, `form-data`, `axios`, `node-fetch`, `superagent`, `undici`, `eventsource`, `ws` as a client                                                                                                                                                                                                     |                                                     |
+| SSH and SFTP          |                                                                                                                                                                                                                                                                                                              | `ssh2`, `ssh2-sftp-client`, `node-ssh`              |
 | Sign-in and passwords | `better-auth`, `jose`, `jsonwebtoken`, `iron-session`, `bcryptjs`, `otplib`, `@simplewebauthn/server`, `crypto-js`, `hash-wasm`                                                                                                                                                                              |                                                     |
 | HTML                  | `cheerio`, `linkedom`, `sanitize-html`, `turndown`, `@mozilla/readability`                                                                                                                                                                                                                                   | `jsdom`, `isomorphic-dompurify`                     |
 | Markdown and code     | `marked`, `markdown-it`, `unified` with `remark-parse`, `remark-gfm`, `remark-rehype` and `rehype-stringify`, `gray-matter`, `highlight.js`, `prismjs`, `katex`, `shiki`                                                                                                                                     | `prettier`, `@babel/core`                           |
@@ -51,7 +52,7 @@ Each of these was run in a Route Handler on the Workers runtime, in its newest r
 | Logs                  | `pino`, `pino-pretty`, `winston`, `consola`                                                                                                                                                                                                                                                                  |                                                     |
 | Blockchains           | `ethers`, `viem`, `@solana/web3.js`                                                                                                                                                                                                                                                                          |                                                     |
 
-Drivers and ORMs have a page of their own: [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases).
+Drivers and ORMs have a page of their own: [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases). For what differs with `ssh2`, see [SSH connections](/docs/develop/runtimes#ssh-connections-with-ssh2).
 
 ### Packages to name in `next.config`
 
@@ -67,7 +68,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-:badge[Next release]{tone="next"} With that line they run on Workers as well.
+:badge[Next release]{tone="next"} With that line they run on Workers as well. The build for Workers names `ssh2` itself. For `next dev` and for Node.js, name it too.
 
 ## Files a package reads :badge[Next release]{tone="next"}
 
@@ -104,7 +105,7 @@ const config: NextConfig = {
 };
 ```
 
-A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build leaves them out and says which package's they are.
+A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build [splits the app](/docs/develop/large-apps) to make room for them. Files that still do not fit are left out, and the build says which package's they are.
 
 ## Native addons
 

@@ -33,7 +33,7 @@ description: Better Auth と `@stayingupwind/auth` を使ってサインイン�
 :::steps
 1. `auth.ts` を作成する
 
-   `app` と同じ階層、つまり `proxy.ts` や `instrumentation.ts` を置くディレクトリーに作成します。通常はプロジェクトルート、`app` が `src/` 配下にあれば `src/` です。ファイル名は `auth.ts` のほか、拡張子を `.tsx`、`.mts`、`.js`、`.jsx`、`.mjs` にしてもかまいません。インスタンスは `auth` という名前で、またはモジュールのデフォルトとしてエクスポートします。
+   `app` と同じ階層に作成します。通常はプロジェクトルート、`app` が `src/` 配下にあれば `src/` です。TypeScript では `auth.ts` または `auth.tsx` を使ってください。0.10.0 で `auth.mts` を使っていて生成ルートで `Can't resolve '../../../../auth'` や `TS2307` が出たら、[`auth.ts` に名前を変更してください](/docs/reference/auth#the-route-upwind-writes)。JavaScript では `auth.js`、`auth.jsx`、`auth.mjs` を使えます。インスタンスは `auth` という名前で、またはモジュールのデフォルトとしてエクスポートします。
 
    ```ts title="auth.ts"
    import { defineAuth } from '@stayingupwind/auth';
@@ -145,7 +145,7 @@ Route Handler では `request.headers` を、Server Action では `await headers
 
 ## ルート
 
-`upwind dev` と `upwind build` は認証設定を見つけると、次のルートがなければ作成します。以前のバージョンの Upwind が生成したルートが未編集なら、更新します。
+`upwind dev` と `upwind build` は、認証設定のある App Router プロジェクトに次のファイルを生成します。未編集であれば、必要に応じて更新します。
 
 ```ts title="app/%5F%5Fupwind/auth/[...all]/route.ts"
 // このプロジェクトには app と同じ階層に認証設定があるため、upwind が生成しました。
@@ -163,6 +163,7 @@ export const { GET, POST } = toNextHandler(config);
 - **このファイルをコミットしてください。** 一度編集すると、Upwind はそのファイルに手を加えません。設定が JavaScript なら `route.js` になります。
 - **設定を削除するとルートも消えます。** `auth.ts` を削除すると、次の実行時に未編集のルートが削除されます。
 - **Cache Components と一緒に使えます。** Upwind 0.10.0 からは、`cacheComponents: true` のときに Next.js が受け付けない `dynamic` を指定しません。0.9.0 が生成したルートを編集している場合は、Cache Components を有効にする前に `export const dynamic = 'force-dynamic'` の行を削除してください。削除してもすべてのリクエストがハンドラーに届きます。
+- :badge[次のリリース]{tone="next"} `auth.mts` を使う場合、生成ルートは `../../../../auth.mts` を読み込みます。ルートを編集済みなら、[インポートを自分で直してください](/docs/reference/auth#the-route-upwind-writes)。
 - **`toNextHandler(config)`** は `{ GET, POST }` を返します。モジュールの `auth` エクスポートかデフォルトエクスポートを受け取り、次のように応答します。
 
 | 条件                                                          | 応答                                                                                                                                                                                                                                                       |
@@ -178,7 +179,7 @@ export const { GET, POST } = toNextHandler(config);
 
 ### 独自のベースパス
 
-`basePath` を設定したら、自分でルートをマウントし、クライアントにもパスを指定する必要があります。指定しなければクライアントは `/__upwind/auth` を呼び続けます。
+`basePath` に `/__upwind/auth` 以外を指定したら、自分でルートをマウントし、クライアントにも同じパスを指定してください。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -200,7 +201,19 @@ import { createAuthClient } from '@stayingupwind/auth/client';
 export const authClient = createAuthClient({ basePath: '/api/auth' });
 ```
 
-Next.js アプリで `basePath`（例として `/docs`）を設定すると、`/__upwind/auth` を含むすべてのパスにそのプレフィックスが付きます。両方にパス全体を指定し（`defineAuth({ basePath: '/docs/__upwind/auth' })` と `createAuthClient({ basePath: '/docs/__upwind/auth' })`）、上記のとおり自分でマウントしてください。
+Next.js の `basePath` が `/docs` なら、ルートファイルの場所は `app/api/auth/[...all]/route.ts` のまま、`defineAuth` と `createAuthClient` の両方に `basePath: '/docs/api/auth'` を指定します。Next.js がルートの URL にプレフィックスを付けます。
+
+この場合は開発時も、**サインインの前に[テーブル](#the-database)を作成してください**。Upwind の生成ルートはデフォルトの D1 データベースで自動的にマイグレーションを実行しますが、Better Auth の `toNextJsHandler` は実行しません。
+
+:badge[次のリリース]{tone="next"} 開発時にデフォルトの D1 データベースでテーブルの自動作成を使うには、上のルートファイルを次の内容に置き換えます。3 か所の `basePath` には、Next.js のプレフィックスがあればそれも含めて同じ値を指定してください。ページから `auth.api` を呼ぶ前に、そのパスの末尾に `/get-session` を付けた URL を一度開きます。
+
+```ts title="app/api/auth/[...all]/route.ts"
+import { toNextHandler } from '@stayingupwind/auth/next';
+
+import { auth } from '../../../../auth';
+
+export const { GET, POST } = toNextHandler({ auth }, { basePath: '/api/auth' });
+```
 
 Better Auth のクライアントを直接使う場合は、パッケージからパスを取得します。
 

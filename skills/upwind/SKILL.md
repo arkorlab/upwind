@@ -124,6 +124,8 @@ In the app's directory, on a branch if the user works with branches, run `npx --
 
 The Upwind `dev` and `build` scripts need Node.js 24.10 or later locally and in CI. Tell the user before you change anything if their Node.js is older. Keep the Vercel setup. From 0.10.0, with `VERCEL` set and `NEXT_ADAPTER_PATH` unset, `upwind build` runs the project's own `next build` on its configured Node.js version, including 22. Upwind 0.9.0 and installs with Yarn 1 still need Node.js 24.10 or later there.
 
+Report the build and the local Workers check separately. Name the bundle (`.arkor/bundle.json`), which checks passed or failed and what was skipped or never requested. Give the project's command to open that build with `upwind preview`. A successful build alone does not verify the pages.
+
 Do not touch `AGENTS.md`, `CLAUDE.md` or the hosting configuration, and do not commit or push unless asked.
 
 Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://upwind.surf/docs/deploy/node.md).
@@ -131,6 +133,8 @@ Deploy only when the user asks for a deployment. It needs a Cloudflare account o
 ## Everyday use
 
 Use the version the project installed: `upwind --help` and `upwind <command> --help-all` describe exactly that version, offline. Keep `upwind` and every `@stayingupwind/*` package at the same version. `.arkor/` is build output, and `.upwind/` is the user's local data: do not edit or delete either unasked.
+
+When the user asks how to tell whether Upwind is running, use the address printed by `upwind dev`. Check `/__upwind` for the project and `ready`, then request an actual page. Next.js still serves the pages and `/_next`. Even plain `next dev` can log `Applying modifyConfig from upwind` when the config names the adapter. Run `upwind preview` to serve the built bundle on the local Workers runtime. See https://upwind.surf/docs/develop/dev-server.md
 
 Every documentation page is Markdown at its address plus `.md`. Read only what the task needs:
 

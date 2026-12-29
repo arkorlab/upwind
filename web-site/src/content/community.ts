@@ -6,7 +6,7 @@ import type { Locale } from '@/i18n/locales.ts';
  * **Who is here:** everybody outside Arkor whose pull request was merged, or whose bug report led to a
  * fix. Those with a pull request come first, the newest merge at the top, and then those who reported.
  * To add somebody, add an entry; to take somebody off, delete theirs. Their picture is fetched when the
- * site is built (`app/community/[file]/route.ts`) and is not in the repository, so deleting the entry
+ * site is built (`scripts/avatars.ts`) and is not in the repository, so deleting the entry
  * deletes all of it.
  *
  * **What is said of them** is one thing they did, taken from the pull request or the issue, and no more

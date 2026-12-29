@@ -151,7 +151,7 @@ The server keeps the runtime cache — ISR pages, `fetch` cache, tags — and op
 - **Persist it.** Keep the directory across restarts, on a volume in a container, so pages regenerated and images made stay made.
 - **One process per build.** A deployment's cache is opened exclusively: a second server for the same build on the same cache directory is refused. To run several processes, give each its own `--cache-dir`. Servers do not share or coordinate their caches.
 - **A new build is a new cache.** Each build is a new deployment with its own id, so it starts its own cache scope; the old one is left on disk.
-- **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour.
+- **Images.** An optimized image up to 8 MiB is kept for as long as clients are told they may keep it. The images directory holds up to `images.maximumDiskCacheSize` from your `next.config` (`0` keeps none), or by default up to half the free disk where it is; the least recently used go first, and the directory is looked over every hour. :badge[Next release]{tone="next"} If an entry including its metadata would exceed the entire disk allowance, the server skips it and keeps the other images. Within one process, concurrent requests for the same key share a disk read and identical writes. Through 0.10.0, trying to cache an oversized image can evict every other image.
 
 ## Behind a reverse proxy
 
@@ -280,6 +280,10 @@ A Node artifact cannot be deployed with `upwind deploy` (``this is a native Node
 | A second server of the same build fails to start                                        | Its build's cache is open in the first one. Give each process its own `--cache-dir`.            |
 | `Error: … was compiled against a different Node.js version` or a missing native binding | A native addon was built on another platform or Node.js version. Build where you run.           |
 | Images are served at full size                                                          | `sharp` was not found beside `next` when you built. Install it in the project, and build again. |
+
+**A 504 during an upload or a slow render.** By default the Node.js bridge waits 30 seconds from dispatch for response headers, including time spent uploading. Set [`UPWIND_NODE_HEADERS_TIMEOUT_MS`](/docs/reference/environment-variables) at startup to change that budget. A body already streaming can continue past the deadline.
+
+**A 503 under load.** Each bridge accepts 256 concurrent calls by default. A call occupies its slot until both the handler and the transport finish. Check for long streams and handlers still working after sending a response before increasing client concurrency.
 
 ## Related
 

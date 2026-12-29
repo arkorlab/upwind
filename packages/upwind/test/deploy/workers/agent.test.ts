@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   AGENT_HEADER,
+  AGENT_LIVE,
   AGENT_PATHS,
   AGENT_RETIRES,
   AGENT_SEEDS,
@@ -73,8 +74,16 @@ describe('the deploy agent', () => {
     return { status: answer.status, said: await answer.text() };
   };
 
+  /** What a run tells of a deployment, or asks, of an agent bound to the project's World. */
+  const tell = (
+    path: string,
+    body: unknown,
+    named: Readonly<Record<string, string>>,
+    on = 'agent-with-workflows',
+  ): Promise<Response> => ask(path, { method: 'POST', body: JSON.stringify(body), named, on });
+
   beforeAll(async () => {
-    stack = await runStack();
+    stack = await runStack({ dispatch: () => new Response(null, { status: 204 }) });
     unkeyed = await runStack({ agentKey: '' });
   }, 60_000);
 
@@ -282,5 +291,59 @@ describe('the deploy agent', () => {
 
     await expect(purged.json()).resolves.toMatchObject({ more: false });
     expect((await ask(bundle)).status).toBe(404);
+  });
+
+  it("tells the World of the project's deployments, and asks it what one has to finish", async () => {
+    const deploymentId = 'dpl_4Fixture2Minima1AppXy';
+    const staged = { [AGENT_SEEDS]: deploymentId };
+    const deletable = { [AGENT_RETIRES]: deploymentId };
+
+    for (const path of [AGENT_PATHS.registerDeployment, AGENT_PATHS.makeDeploymentLive]) {
+      expect((await tell(path, { deploymentId }, staged)).status).toBe(204);
+    }
+
+    const live = await tell(AGENT_PATHS.retireDeployment, { deploymentId }, deletable);
+
+    // Whatever asks for it: the live deployment is not taken down.
+    await expect(live.json()).resolves.toStrictEqual({ unfinishedRuns: 0, retired: false });
+
+    const next = 'dpl_5Fixture2Minima1AppXy';
+    await tell(AGENT_PATHS.makeDeploymentLive, { deploymentId: next }, { [AGENT_SEEDS]: next });
+    const before = await tell(AGENT_PATHS.retireDeployment, { deploymentId }, deletable);
+
+    await expect(before.json()).resolves.toStrictEqual({ unfinishedRuns: 0, retired: true });
+
+    // Refused for good, rather than with what a caller waits out (`agent-client.ts`).
+    for (const body of [{}, { deploymentId: 'dpl_no' }, null, { deploymentId: 7 }]) {
+      expect((await tell(AGENT_PATHS.registerDeployment, body, staged)).status).toBe(422);
+    }
+
+    const without = await tell(AGENT_PATHS.registerDeployment, { deploymentId }, staged, 'agent');
+
+    expect(without.status).toBe(422);
+    await expect(without.text()).resolves.toBe('the project has no workflows');
+  });
+
+  it('tells the World of the deployments the run named alone, and of each what it is named for', async () => {
+    const deploymentId = 'dpl_6Fixture2Minima1AppXy';
+    const other = 'dpl_7Fixture2Minima1AppXy';
+    const asked = [
+      AGENT_PATHS.registerDeployment,
+      AGENT_PATHS.makeDeploymentLive,
+      AGENT_PATHS.retireDeployment,
+    ];
+    const told = async (named: Readonly<Record<string, string>>): Promise<number[]> => {
+      const answers = await Promise.all(asked.map((path) => tell(path, { deploymentId }, named)));
+      return answers.map((answer) => answer.status);
+    };
+
+    await expect(told({})).resolves.toStrictEqual([403, 403, 403]);
+    await expect(
+      told({ [AGENT_SEEDS]: other, [AGENT_RETIRES]: other, [AGENT_LIVE]: other }),
+    ).resolves.toStrictEqual([403, 403, 403]);
+    // One the edge serves already is said to be live again, and is neither staged nor deleted.
+    await expect(told({ [AGENT_LIVE]: deploymentId })).resolves.toStrictEqual([403, 204, 403]);
+    await expect(told({ [AGENT_RETIRES]: deploymentId })).resolves.toStrictEqual([403, 403, 200]);
+    await expect(told({ [AGENT_SEEDS]: deploymentId })).resolves.toStrictEqual([204, 204, 403]);
   });
 });

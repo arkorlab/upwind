@@ -14,8 +14,31 @@
  */
 export const UPWIND_CACHE_HOST_MODULE_ENV = 'UPWIND_CACHE_HOST_MODULE';
 
+/**
+ * The World the same two commands name for a project that uses Vercel's Workflow SDK, as the path of a
+ * module the adapter takes for its `workflowWorldModule`: upwind's own, which `upwind preview` and
+ * `upwind deploy` bind the Functions to. A build that does not use the SDK has nothing to register it
+ * in, and is the same with it as without.
+ */
+export const UPWIND_WORKFLOW_WORLD_MODULE_ENV = 'UPWIND_WORKFLOW_WORLD_MODULE';
+
+/**
+ * The file where the adapter writes what it knows of a build and the CLI does not, for what `upwind
+ * build` says at its end. A JSON object to a line.
+ */
+export const UPWIND_BUILD_NOTES_ENV = 'UPWIND_BUILD_NOTES';
+
 /** The CLI sets this to `1` when the deployment target can route to split Workers. */
 export const UPWIND_BUILD_SPLIT_ROUTING_ENV = 'UPWIND_BUILD_SPLIT_ROUTING';
+
+/**
+ * The CLI sets this to `1`, beside the one above, for a build it deploys or previews itself: the
+ * adapter then splits the routes of an application no single Worker could take, and of one whose
+ * project asks for it (`functions.split`). Every build the CLI runs has it said again, `1` or empty,
+ * so that none takes it from the environment of another. A host that names its own cache host or
+ * adapter is not told to split by size here: its adapter's `functions.split` says whether it does.
+ */
+export const UPWIND_BUILD_SPLIT_BY_SIZE_ENV = 'UPWIND_BUILD_SPLIT_BY_SIZE';
 
 /**
  * The CLI sets this to `0`: what it deploys to runs no Function in a Node Container, so a build

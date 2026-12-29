@@ -9,9 +9,11 @@ import { EXISTING_BINDING_KINDS } from '../../src/deploy/existing-bindings.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import { parseMigrateRequest } from '../../src/migrate/args.ts';
 import { runMigrate } from '../../src/migrate/command.ts';
-import { rewriteScript } from '../../src/migrate/edits.ts';
 import { readProject } from '../../src/migrate/project.ts';
+import { buildDirectory, rewriteScript } from '../../src/migrate/scripts.ts';
+import { fromHere } from '../../src/migrate/shell.ts';
 import { namesSecret } from '../../src/migrate/upwind-config.ts';
+import { buildsWithWebpack } from '../../src/migrate/webpack.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import {
   COMPLEX,
@@ -81,6 +83,8 @@ describe('`upwind migrate`', () => {
     const out = said.join('\n');
 
     expect(snapshot(dir, PLAIN)).toStrictEqual(PLAIN);
+    expect(said[1]).toContain('This is a dry run.');
+    expect(said[2]).toContain("We won't install packages, run your code or deploy anything.");
     expect(
       [
         'package manager: pnpm (packageManager)',
@@ -89,7 +93,10 @@ describe('`upwind migrate`', () => {
         `+     "upwind": "${String(await ownVersion())}",`,
         '-     "dev": "next dev --port 4000",',
         '+     "dev": "upwind dev --port 4000",',
-        'upwind: a dry run: nothing was written',
+        'No files changed.',
+        `migrate ${fromHere(dir)} --apply`,
+        'test on Workers locally',
+        "If you're signed in, it uses your Cloudflare credentials",
       ].filter((line) => !out.includes(line)),
     ).toStrictEqual([]);
   });
@@ -99,6 +106,10 @@ describe('`upwind migrate`', () => {
     const version = String(await ownVersion());
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+    expect(said[1]).toContain("With --apply, we'll write");
+    expect(said.join('\n')).toContain(
+      'upwind: wrote package.json, next.config.ts, .gitignore\n\nRun these to install',
+    );
 
     const manifest = JSON.parse(read(dir, 'package.json')) as Record<
       string,
@@ -139,7 +150,8 @@ describe('`upwind migrate`', () => {
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
     expect(snapshot(dir, PLAIN)).toStrictEqual(after);
-    expect(said).toContain('changes: none — the files are as upwind needs them');
+    expect(said).toContain('No automatic edits needed.');
+    expect(said).toContain('Run these to install, build and test on Workers locally.');
   });
 
   it('asks before writing at a terminal, and writes nothing for anything but yes', async () => {
@@ -153,7 +165,11 @@ describe('`upwind migrate`', () => {
     }
     const dir = written(PLAIN);
 
+    said = [];
+
     await expect(runMigrate(options(dir), { ask: () => Promise.resolve('y') })).resolves.toBe(0);
+
+    expect(said[1]).toContain('ask before editing any files');
     expect(read(dir, 'package.json')).toContain('"upwind dev --port 4000"');
   });
 
@@ -477,7 +493,7 @@ describe('`upwind migrate`', () => {
     ).toStrictEqual([]);
   });
 
-  it('leaves a wrapped config and wrapped scripts alone, with the steps to take', async () => {
+  it('leaves a wrapped config and a wrapped dev script alone, with the steps to take, and keeps the build with webpack', async () => {
     const dir = written(COMPLEX);
 
     await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
@@ -486,10 +502,19 @@ describe('`upwind migrate`', () => {
 
     expect(read(dir, 'next.config.mjs')).toBe(COMPLEX['next.config.mjs']);
     expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
-      scripts: { dev: 'dotenv -e .env.local -- next dev', build: 'next build --webpack' },
+      scripts: { dev: 'dotenv -e .env.local -- next dev', build: 'upwind build --webpack' },
     });
     expect(out).toContain('next.config.mjs has no one object this can add to safely');
-    expect(out).toContain('the build script passes `--webpack` to `next build`');
+    // The build keeps its bundler, in the script and in the checks that follow: `upwind build`
+    // passes --webpack on, and a Turbopack build would not be this app's.
+    expect(
+      [
+        'the dev script is `dotenv -e .env.local -- next dev`, which runs more than',
+        'scripts.build: next build --webpack → upwind build --webpack',
+        '  yarn upwind build --webpack',
+        'yarn upwind deploy --dry-run --webpack',
+      ].filter((line) => !out.includes(line)),
+    ).toStrictEqual([]);
     expect(out).toContain('main (main): a Worker entry of your own');
     expect(out).toContain('queues (queues): Queues are not bound by upwind deploy yet');
     expect(out).toContain('services[0] SEARCH (service)');
@@ -576,6 +601,9 @@ describe('`upwind migrate`', () => {
       devDependencies: { upwind: 'workspace:*', '@stayingupwind/adapter': 'file:../adapter.tgz' },
     });
     expect(said.join('\n')).toContain(
+      "Your app doesn't specify a version. Upwind needs 24.10 or later.",
+    );
+    expect(said.join('\n')).toContain(
       'upwind is installed from `workspace:*`, which is left as it is',
     );
   });
@@ -594,7 +622,7 @@ describe('`upwind migrate`', () => {
     const app = path.join(dir, 'apps/web');
 
     await expect(runMigrate(options(app, { apply: true }))).resolves.toBe(0);
-    expect(said.join('\n')).toContain('this app is in one rooted at ../..');
+    expect(said.join('\n')).toContain('Workspace root: ../..');
     expect(read(dir, 'package.json')).toBe(MONOREPO['package.json']);
   });
 });
@@ -617,6 +645,195 @@ describe('a script rewritten for upwind', () => {
     ]) {
       expect(rewriteScript('dev', script)).toHaveProperty('manual');
     }
+  });
+});
+
+/** PLAIN, with this build script in place of `next build`. */
+function builtWith(build: string): Fixture {
+  const manifest = JSON.parse(PLAIN['package.json'] ?? '{}') as {
+    scripts: Record<string, string>;
+  };
+  return {
+    ...PLAIN,
+    'package.json': `${JSON.stringify({ ...manifest, scripts: { ...manifest.scripts, build } }, undefined, 2)}\n`,
+  };
+}
+
+describe('an app that is built with webpack', () => {
+  let said: string[];
+
+  beforeEach(() => {
+    said = [];
+    const keep = (text: string): void => {
+      said.push(text);
+    };
+    vi.spyOn(console, 'log').mockImplementation(keep);
+    vi.spyOn(console, 'error').mockImplementation(keep);
+    vi.spyOn(console, 'warn').mockImplementation(keep);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps --webpack on the build script, which `upwind build` passes on, and not on dev', () => {
+    expect(rewriteScript('build', 'next build --webpack')).toStrictEqual({
+      script: 'upwind build --webpack',
+    });
+    expect(rewriteScript('build', 'next build site --webpack')).toStrictEqual({
+      script: 'upwind build site --webpack',
+    });
+    expect(rewriteScript('build', 'next build --webpack --debug')).toHaveProperty('manual');
+    expect(rewriteScript('dev', 'next dev --webpack')).toHaveProperty('manual');
+    expect(buildDirectory('next build --webpack site')).toBe('site');
+    expect(buildDirectory('next build site --webpack')).toBe('site');
+    expect(buildDirectory('next build --webpack')).toBeUndefined();
+  });
+
+  it('keeps the shell continuation before --webpack without inventing a directory', () => {
+    const script = 'next build \\\n  --webpack';
+
+    expect(rewriteScript('build', script)).toStrictEqual({
+      script: 'upwind build \\\n  --webpack',
+    });
+    expect(buildsWithWebpack(script)).toBe(true);
+    expect(buildDirectory(script)).toBeUndefined();
+  });
+
+  it('keeps the flag outside a command substitution without inventing a literal directory', () => {
+    for (const script of [
+      'next build $(pwd) --webpack',
+      'next build "$(dirname "$(pwd)")" --webpack',
+      'upwind build `pwd` --webpack',
+    ]) {
+      expect(buildsWithWebpack(script)).toBe(true);
+      expect(buildDirectory(script)).toBeUndefined();
+    }
+
+    expect(buildsWithWebpack('next build $(echo --webpack)')).toBe(false);
+    expect(buildsWithWebpack('echo $(next build --webpack) && next build')).toBe(false);
+    expect(buildsWithWebpack('next build $(pwd) && echo --webpack')).toBe(false);
+  });
+
+  it('tells a webpack build from the script, wrapped or not, and from no other flag', () => {
+    for (const script of [
+      'next build --webpack',
+      "next build '--webpack'",
+      'upwind build "--webpack"',
+      '(next build --webpack)',
+      'next build --webpack>build.log',
+      'next build --webpack # $(unfinished',
+      'next build --webpack # unmatched `',
+      'next build "web #1" --webpack',
+      'next build web#1 --webpack',
+      'upwind build --webpack',
+      'next build site --webpack',
+      'dotenv -- next build --webpack',
+      'prisma generate && next build --webpack',
+      './node_modules/.bin/next build --webpack',
+    ]) {
+      expect([script, buildsWithWebpack(script)]).toStrictEqual([script, true]);
+    }
+    for (const script of [
+      'next build',
+      'upwind build',
+      'next build --webpack-stats',
+      'next build # --webpack',
+      'next build -- --webpack',
+      'next build > --webpack',
+      'next build "site --webpack app"',
+      'next build\necho --webpack',
+      'next dev --webpack && next build',
+      'next build && next export --webpack',
+      'next build; webpack --webpack',
+      'wrapper --webpack -- next build',
+      'connext build --webpack',
+    ]) {
+      expect([script, buildsWithWebpack(script)]).toStrictEqual([script, false]);
+    }
+
+    // No build script at all: nothing names a bundler, so the build is as Next.js chooses.
+    expect(buildsWithWebpack()).toBe(false);
+  });
+
+  it('is migrated to `upwind build --webpack`, and checked and planned with webpack too', async () => {
+    const fixture = builtWith('next build --webpack');
+    const dir = written(fixture);
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(read(dir, 'package.json')).toContain('"build": "upwind build --webpack"');
+    expect(
+      [
+        'scripts.build: next build --webpack → upwind build --webpack',
+        '  pnpm upwind build --webpack',
+        '  pnpm upwind deploy --dry-run --webpack',
+      ].filter((line) => !out.includes(line)),
+    ).toStrictEqual([]);
+    expect(out).not.toContain('does not take');
+  });
+
+  it('checks the project named by the script and keeps quoted flags out of its path', async () => {
+    const dir = written({
+      ...builtWith(`next build '--webpack' "my site & docs"`),
+      'my site & docs/next.config.mjs': 'export default {}',
+    });
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(read(dir, 'my site & docs/next.config.mjs')).toContain('adapterPath');
+    expect(out).toContain("pnpm upwind build --webpack 'my site & docs'");
+    expect(out).toContain("pnpm upwind preview 'my site & docs' --check");
+    expect(out).toContain("pnpm upwind deploy 'my site & docs' --dry-run --webpack");
+    expect(buildDirectory("upwind build '--webpack'")).toBeUndefined();
+  });
+
+  it('keeps a parenthesized directory in both the migration and the new dev script', async () => {
+    const dir = written({
+      'package.json': JSON.stringify({
+        scripts: { build: 'next build "web (legacy)" --webpack' },
+        dependencies: { next: '^16.0.0' },
+      }),
+      'web (legacy)/next.config.mjs': 'export default {}',
+    });
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    expect(read(dir, 'web (legacy)/next.config.mjs')).toContain('adapterPath');
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: { dev: 'upwind dev "web (legacy)"', build: 'upwind build "web (legacy)" --webpack' },
+    });
+  });
+
+  it('keeps redirection targets out of the build, preview and deployment plan', async () => {
+    const dir = written(builtWith('next build --webpack >build.log'));
+
+    await expect(runMigrate(options(dir, { apply: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(read(dir, 'package.json')).toContain('"build": "upwind build --webpack >build.log"');
+    expect(out).toContain('  pnpm upwind build --webpack\n');
+    expect(out).toContain('  pnpm upwind preview --check\n');
+    expect(said).toContain('  pnpm upwind deploy --dry-run --webpack');
+    expect(buildDirectory('next build site --webpack 2>> "build log"')).toBe('site');
+    expect(buildDirectory('next build --webpack ">build.log"')).toBe('>build.log');
+  });
+
+  it('leaves the checks of an app built with Turbopack as they were', async () => {
+    const dir = written(PLAIN);
+
+    await expect(runMigrate(options(dir, { dryRun: true }))).resolves.toBe(0);
+
+    const out = said.join('\n');
+
+    expect(out).toContain('  pnpm upwind build\n');
+    expect(said).toContain('  pnpm upwind deploy --dry-run');
+    expect(out).not.toContain('--webpack');
   });
 });
 

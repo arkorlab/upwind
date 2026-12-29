@@ -31,6 +31,8 @@ Upwind のエッジ `@stayingupwind/edge` は `upwind preview` と `upwind deplo
 
    `GET` または `HEAD` で `staticFiles` にあるパス名を要求すると、誰からのリクエストでも**静的ファイル**としてストレージから配信されます。Cookie、クエリーキー、ヘッダーで応答は変わりません。唯一の例外は、`dpl` クエリーでそのファイルをビルドしていないデプロイを指定した場合です。
 
+   プリレンダリング済みの Route Handler も画像などを返せます。保存された `GET` の応答と `staticFiles` は別扱いです。アプリから見える Cookie や `Authorization` ヘッダーがあれば、エッジはリクエストを Function に渡します（`route-body-unshareable`）。言語設定の Cookie だけでも、外部サービスへの問い合わせを含め、ハンドラーが再実行されることがあります。取得をビルド時だけに限りたい公開ファイルは、ビルドコマンドの実行前に `public/` に保存してください。
+
 2. メソッド
 
    `POST` に `Next-Action` ヘッダーが付いていれば **Server Action** として必ず Function が処理します。それ以外でも `GET` と `HEAD` を除くメソッドは Function に渡します（`method`）。`HEAD` は `GET` と同様に扱い、本文を返しません。`Service-Worker` または `Range` ヘッダーがあるリクエストも Function に渡します（`service-worker`、`range`）。
@@ -162,6 +164,10 @@ Pages Router のクライアントは `/_next/data/<buildId>/<page>.json` でペ
 
 `next/image` は指定した設定のままです。`/_next/image` にはエッジがバンドルの `config.images` に従って応答します。許可される `sizes`、`formats`、`qualities`、`remotePatterns`、`localPatterns`、`minimumCacheTTL`、`dangerouslyAllowSVG` が対象です。ローカルの画像はストレージから読み、リモートの画像は取得しに行きます。`images.path` を設定した場合、エッジはそのパスでも応答します。
 
+**`/_next/image` が 413 を返す場合。** Upwind が受け付ける元画像の上限は、`images.maximumResponseBody` と **20 MiB**（20,971,520 バイト）の小さいほうです。Node.js でも `deploy.images` が無効でも同じです。元画像を小さくするか、その `Image` に `unoptimized` を指定してブラウザーから元画像を直接取得してください。
+
+**画像を差し替えてすぐに反映したい場合**は、新しい URL を使ってください。:badge[次のリリース]{tone="next"} 通常の最適化画像の有効期間には、`images.minimumCacheTTL` と元画像のキャッシュ期間の大きいほうを使います。元画像の `Cache-Control` は `s-maxage` を優先し、なければ `max-age` を読みます。どちらも上限は 2,147,483,648 秒です。0.10.0 までは `max-age` だけを参照し、この上限はありません。
+
 - **`upwind deploy` では**、`deploy.images` が `true` の場合、エッジが Cloudflare Images で画像を変換します。無効なら元の画像をそのまま返します。TIFF はどちらの場合も、Next.js 16.5.2 と同じく元の画像をそのまま返します。
 - **`upwind preview` では**、`deploy.images` は Miniflare の Images バインディングを使います。同じ幅と形式で Miniflare がエンコードします。
 - **`upwind dev` では**、Next.js の開発サーバーが `next dev` と同じように画像を最適化します。
@@ -190,14 +196,16 @@ Next.js は自分のホスト名に対する `fetch()` を使い、アクショ�
 
 ## ヘッダー、リダイレクト、リライト
 
-`headers`、`redirects`、`rewrites` は `next.config` の設定を Next.js がコンパイルした形で `routing` に含まれます。ランタイムは Next.js の `@next/routing` でルーティングするため、`next start` と同じ動作になります。
+`next.config` の `headers`、`redirects`、`rewrites` を Next.js がコンパイルし、ランタイムが `@next/routing` で処理します。以下の点で `next start` との違いに注意してください。
 
 - **リダイレクト**では、ミドルウェアを実行する前に、Next.js が指定したステータスと `Location` を返します。
 - **リライト**先がアプリ内ならそのままたどり、別のオリジンならそのオリジンから内容を取得します。別のオリジンにはリクエストのクエリーも渡します。同じキーでは宛先に書いた値が優先されます。[外部リライトのヘッダー](#headers-on-an-external-rewrite)をご覧ください。
+- **内部リライトでクエリーを変更する場合。** :badge[次のリリース]{tone="next"} `/find?from=real` を `/search?from=rule` にリライトすると、RSC 応答の `x-nextjs-rewritten-query` に `from=rule` が入ります。リライト先のクエリーで同じキーを繰り返した場合は、その順序も維持します。0.10.0 までは、このヘッダーが付かず、サーバーが `rule` でレンダリングしてもクライアントが `real` と読み取る場合があります。
 - **条件。** `has` と `missing` のパターンは、`next start` と同じく値の全体と照合します。`pro` は `pro` に一致し、`trial-pro` には一致しません。空の Cookie は、Cookie がないものとして扱います。0.9.0 までは、値の一部にだけ一致するパターンも成立します。同じクエリーキーが複数あるリクエストでは最初の値を、同名の Cookie が複数ある場合は最後の値を読みます。`next start` が読むのは、クエリーキーの最後の値と Cookie の最初の値です。
+- **エンコードされた Cookie。** :badge[次のリリース]{tone="next"} `has` と `missing` は Cookie の値を一度デコードしてから照合します。`city=New%20York` は `value: "New York"` に一致します。`+` はそのまま扱い、不正なエスケープがある場合は値全体を元のまま照合します。0.10.0 までは送信時の値をそのまま照合します。
 - **宛先に入る値。** ルールがリクエストから取り出す値（パスの一部や、`has` 条件が示すもの）は、1 つの値のまま宛先に入ります。値に含まれる `&` が別のパラメーターになることはなく、`..` や `//` によってルールの指定と違うパスやホストに移ることもありません。`next start` では、リダイレクトや別のオリジンへのリライトのクエリーで、パス、ヘッダー、Cookie の値に含まれる `&` が別のパラメーターになります。
 - **ヘッダールール**は Next.js と同じく、ミドルウェアの実行前にクライアントから届いたままのリクエストに 1 回だけ適用します。エッジがミドルウェアを実行してから渡すリクエストはエッジ自身が判定し（`x-arkor-header-rules-judged`）、Function はどのルールをエッジに任せたかを伝えます。
-- **ヘッダールールが設定する内容。** エッジが返すドキュメントには、一致した各ルールのヘッダーがすべて付きます。`Set-Cookie` も例外ではありません。エッジが自分で決めるのは、`Cache-Control`、`CDN-Cache-Control`、`ETag` と、`Content-Length` のような転送のためのヘッダーだけです。`:authorized` のように `has` 条件がリクエストから取り出す値は、エッジが返すどの応答でも実際の値に置き換わります。0.9.0 までは、エッジが返すドキュメントに付くのは `Content-Security-Policy` や `X-Frame-Options` など決まったヘッダーだけです。また、エッジは値の代わりに `$authorized` という文字列を送ります。
+- **ヘッダールールが設定する内容。** エッジはドキュメントに一致するヘッダールールを適用します。複数のルールが同じヘッダーを設定すると、最後の値だけが残ります。:badge[次のリリース]{tone="next"} リクエスト時に評価する複数のルールで `Set-Cookie` を設定すると、ルール順に別々のヘッダーで返します。0.10.0 までのビルドや、ビルド時にファイルのヘッダーを保存した古い形式では、最後の値だけが残ります。エッジが自分で決めるのは、`Cache-Control`、`CDN-Cache-Control`、`ETag` と、`Content-Length` のような転送のためのヘッダーだけです。`:authorized` のように `has` 条件がリクエストから取り出す値は、エッジが返すどの応答でも実際の値に置き換わります。0.9.0 までは、エッジが返すドキュメントに付くのは `Content-Security-Policy` や `X-Frame-Options` など決まったヘッダーだけです。また、エッジは値の代わりに `$authorized` という文字列を送ります。
 - **`Link` ヘッダー**は、ミドルウェアのものがヘッダールールのものを置き換え、ページ自身のプリロードより前に付きます。
 - **静的エクスポート**では Next.js と同様にリライトをたどりません。
 
@@ -268,7 +276,7 @@ Next.js の `i18n` は Pages Router 向けの機能で、ロケールを持つ�
 
 ## 複数の Function への分割
 
-ホストが許可し、アプリがホストのサイズ上限を超える場合、ビルド時にアプリのルートを複数の app Function（`app`、`app-2`、…）に分割します。各 Function がルートテーブル全体を持ちます。担当外のルートへのリクエストを受けた Function は、リクエスト本文を読まずに `421 Misdirected Request` を返し、`x-arkor-function` に担当する Function を、`x-arkor-routed` に処理済みのルーティング情報を指定します。エッジは 1 回だけ転送し、2 回目の `421` はたどりません。[大規模なアプリ](/docs/develop/large-apps)をご覧ください。
+アプリが 1 つの Function に収まらない場合や、プロジェクトまたはホストが決めたサイズを超える場合は、ビルド時にアプリのルートを複数の app Function（`app`、`app-2`、…）に分割します。各 Function がルートテーブル全体を持ちます。担当外のルートへのリクエストを受けた Function は、リクエスト本文を読まずに `421 Misdirected Request` を返し、`x-arkor-function` に担当する Function を、`x-arkor-routed` に処理済みのルーティング情報を指定します。エッジは 1 回だけ転送し、2 回目の `421` はたどりません。[大規模なアプリ](/docs/develop/large-apps)をご覧ください。
 
 ## `x-arkor-*` ヘッダー
 

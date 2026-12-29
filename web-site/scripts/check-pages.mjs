@@ -24,10 +24,13 @@ import { wallOf } from '../src/brand/upwind/card.ts';
 import { THEME_CHANGED, THEME_STORAGE_KEY } from '../src/components/docs/theme.ts';
 import { CHECK_COPY } from '../src/content/check.ts';
 import { PEOPLE } from '../src/content/community.ts';
+import { avatarPath } from '../src/lib/community.ts';
 import { docsChrome } from '../src/lib/docs/chrome.ts';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const START_MS = 60_000;
+// The cold local stack stages all page bodies before it listens. On a shared runner this can
+// take over a minute. Bound the HTTP probe itself as well as the time between attempts.
+const START_MS = 180_000;
 const LOCALES = ['ja', 'en'];
 
 async function freePort() {
@@ -1099,6 +1102,17 @@ async function run(origin) {
         }),
     );
 
+    await check('a locale cookie still gets a static community picture', async () => {
+      const url = new URL(avatarPath(PEOPLE[0].login), origin);
+      for (const cookie of ['', 'locale=en', 'locale=ja']) {
+        const response = await fetch(url, { headers: cookie ? { cookie } : {} });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('content-type'), 'image/png');
+        assert.match(response.headers.get('x-arkor-edge') ?? '', /^static;/u);
+        await response.arrayBuffer();
+      }
+    });
+
     // 19: a card stands on no page, so a broken one is first seen by whoever a link was sent to. This
     // one was once left out of the build: a Function drew it instead, without the fonts, and said 500.
     for (const locale of LOCALES) {
@@ -1164,17 +1178,19 @@ const server = spawn(
 );
 const stopped = new Promise((resolve) => server.once('exit', resolve));
 try {
-  const deadline = Date.now() + START_MS;
+  const deadline = AbortSignal.timeout(START_MS);
+  let last = 'no response';
   for (;;) {
     assert.equal(server.exitCode, null, 'the preview stopped: run `pnpm build` first');
     try {
-      if ((await fetch(`${origin}/en`)).ok) {
-        break;
-      }
-    } catch {
-      // Not listening yet.
+      const response = await fetch(`${origin}/en`, { signal: deadline });
+      await response.body?.cancel();
+      if (response.ok) break;
+      last = `HTTP ${response.status}`;
+    } catch (error) {
+      last = error.message;
     }
-    assert.ok(Date.now() < deadline, 'the preview did not start');
+    assert.ok(!deadline.aborted, `GET /en did not become ready in ${START_MS} ms (${last})`);
     await sleep(250);
   }
   await run(origin);

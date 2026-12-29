@@ -13,7 +13,12 @@ import { readDeploySettings } from '../../src/deploy/config.ts';
 import { deployToAccount } from '../../src/deploy/deploy-run.ts';
 import { runDeployments } from '../../src/deploy/deployments.ts';
 import { runDestroy } from '../../src/deploy/destroy.ts';
-import { deploymentLabel, functionScriptName, projectNames } from '../../src/deploy/names.ts';
+import {
+  deploymentLabel,
+  functionScriptName,
+  projectNames,
+  workflowScriptName,
+} from '../../src/deploy/names.ts';
 import { BUNDLE_PATH, preflight } from '../../src/deploy/preflight.ts';
 import { projectLockBucket } from '../../src/deploy/project-lock.ts';
 import { runRollback } from '../../src/deploy/rollback.ts';
@@ -24,6 +29,7 @@ import {
   functionOf,
   moduleOf,
   projectDir,
+  workflowsOf,
   writeBundle,
 } from './bundle.ts';
 import { type FakeCloudflare, fakeCloudflare, type FakeScript } from './fake-cloudflare.ts';
@@ -39,6 +45,7 @@ async function builtProject(
     readonly noted?: boolean;
     readonly functions?: number;
     readonly crons?: DeploymentBundle['crons'];
+    readonly workflows?: boolean;
   } = {},
 ) {
   const dir = projectDir();
@@ -52,10 +59,15 @@ async function builtProject(
     (_, index) => `app-${index + 2}`,
   );
   const crons = input.crons === undefined ? {} : { crons: input.crons };
+  const { function: workflowFunction, workflow } = workflowsOf(dir);
+  const workflows = input.workflows === true && {
+    functions: { app, workflow: workflowFunction },
+    workflow,
+  };
   const bundle = bundleOf(
     app,
     split.length === 0
-      ? crons
+      ? { ...crons, ...workflows }
       : {
           v: 2,
           entrypoints: [
@@ -151,6 +163,19 @@ describe('`upwind deploy --dry-run`', () => {
     expect(errors).toStrictEqual([]);
   });
 
+  it('names each Worker of an application split across several, with its size', async () => {
+    const { dir, deploymentId } = await builtProject({ functions: 3 });
+    const script = `shop-${deploymentLabel(deploymentId)}`;
+
+    await expect(runDeploy(optionsFor(dir), undefined)).resolves.toBe(0);
+    expect(printed.slice(1, 5)).toStrictEqual([
+      '  this deployment: 3 Workers of its own, its routes split across 3',
+      `    app as ${script}-app, 0.0 MiB`,
+      `    app-2 as ${script}-app-2, 0.0 MiB`,
+      `    app-3 as ${script}-app-3, 0.0 MiB`,
+    ]);
+  });
+
   it('says how many cron jobs it would schedule, on how many triggers', async () => {
     const { dir } = await builtProject({
       crons: [
@@ -189,6 +214,64 @@ describe('`upwind deploy --dry-run`', () => {
       "  upwind's own storage: KV upwind:shop:edge-state (to create), upwind:shop:cache-state (to create); R2 shop-artifacts (to create); the R2 bucket upwind--shop--deploy-lock only while a deploy runs",
     );
     expect(fake.requests.every((request) => request.method === 'GET')).toBe(true);
+  });
+
+  it('says what the workflows of a build run on, and that their runs stay', async () => {
+    const { dir, deploymentId } = await builtProject({ workflows: true });
+    const label = deploymentLabel(deploymentId);
+
+    await expect(runDeploy(optionsFor(dir), undefined)).resolves.toBe(0);
+    expect(printed.slice(1, 6)).toStrictEqual([
+      `  this deployment: 2 Workers of its own — app as shop-${label}-app, workflow as shop-${label}-wf`,
+      '  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent, shop-workflow, shop-workflow-dispatch',
+      "  to create (an estimate, the account was not read): 9 Workers on the project's first deploy, 2 Workers on a later one, with shop-workflow and shop-workflow-dispatch on the first that has workflows",
+      '  kept to roll back to: 5 earlier deployments, each with its Functions; with them, this project holds at most 21 Workers (500 is the most a deploy lets an account hold)',
+      '  workflows: the Workflow SDK 5.13.2, its runs kept in shop-workflow, in Durable Objects of its 3 classes (WorkflowRun, WorkflowHookToken, WorkflowProject), across deployments until `upwind destroy`; a run finishes on the deployment it began on, which keeps its workflow Function for it past deploy.keep',
+    ]);
+  });
+
+  it('counts the Workers a project keeps for the runs of its workflows', async () => {
+    // Of an earlier build: the World's two, and the workflow Functions of two deployments, of which
+    // one has its app still. The build being deployed has no workflows.
+    const { dir, deploymentId } = await builtProject();
+    const fake = fakeCloudflare();
+    const names = projectNames('shop');
+    const [kept, left] = [createId('dpl'), createId('dpl')];
+    for (const name of [
+      names.edge,
+      names.cache,
+      names.cacheRead,
+      names.prefetch,
+      names.agent,
+      names.workflow,
+      names.workflowDispatch,
+      functionScriptName('shop', kept, 'app'),
+      workflowScriptName('shop', kept),
+      workflowScriptName('shop', left),
+    ]) {
+      workerOn(fake, name);
+    }
+    const mark = new TextEncoder().encode(JSON.stringify({ v: 1, project: 'shop', made: {} }));
+    fake.buckets.set(
+      names.artifactsBucket,
+      new Map([[OWNER_KEY, { bytes: mark, contentType: 'application/json' }]]),
+    );
+
+    await expect(
+      runDeploy(
+        optionsFor(dir),
+        { apiToken: 'token', accountId: undefined },
+        { fetch: fake.fetch },
+      ),
+    ).resolves.toBe(0);
+    expect(printed).toContain(
+      '  shared by every deployment: shop-edge, shop-cache, shop-cache-read, shop-prefetch, shop-agent, shop-workflow, shop-workflow-dispatch',
+    );
+    expect(printed).toContain(`  to create: 1 Worker — shop-${deploymentLabel(deploymentId)}-app`);
+    // Twelve of a build this size, the World's two, and the Function left for its runs.
+    expect(printed).toContain(
+      "  account account-1: 10 Workers, 10 of them this project's; with this project's at most, 15 of 500",
+    );
   });
 
   it('refuses a deployment the account has no room for, counting its other Workers', async () => {

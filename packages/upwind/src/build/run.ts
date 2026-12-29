@@ -7,24 +7,32 @@ import { fileURLToPath } from 'node:url';
 
 import {
   UPWIND_BUILD_NODE_CONTAINERS_ENV,
+  UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_LOCAL_RESOURCES_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
 } from '@stayingupwind/core/paas';
 import { note } from '@stayingupwind/telemetry';
 
 import { prepareAuth } from '../auth/prepare.ts';
 import { cacheHostModuleFor } from '../deploy/cache-host.ts';
-import { shippedCacheHost } from '../deploy/shipped.ts';
+import { shippedCacheHost, shippedWorkflowWorld } from '../deploy/shipped.ts';
 import { ADAPTER_PACKAGE, ADAPTER_PATH_ENV, resolveAdapterPath } from '../dev/adapter.ts';
+import { explain } from '../explain.ts';
+import { localChecks } from '../local-checks.ts';
 import { moduleVersion, ownVersion } from '../manifest.ts';
-import { jsonOutput } from '../output.ts';
+import { finishJson, jsonOutput, setJson, toJson } from '../output.ts';
 import { resolveFromProject } from '../resolve-from-project.ts';
 import { localResourcesEntry, PROJECT_DIR_ENV } from '../resources/entry-path.ts';
 import { noteBuildOutput } from '../telemetry.ts';
+import { terminal } from '../terminal.ts';
 import type { BuildOptions } from './args.ts';
 import { noteFailedBuild } from './failed.ts';
+import { memoryHere } from './killed.ts';
+import { sentenceOf, tableOf } from './report-text.ts';
 import { isVercelsOwnBuild } from './vercel.ts';
+import { BuildWatch, type EndedBuild } from './watch.ts';
 
 /**
  * `upwind build` — the project's own `next build`, with the adapter named.
@@ -140,12 +148,28 @@ function storageEnv(projectDir: string): Record<string, string> {
   };
 }
 
-/** Bun takes the storage preload on the command line instead of through NODE_OPTIONS. */
-function bunPreload(adapterEnv: Readonly<Record<string, string>>): string[] {
-  if (process.versions['bun'] === undefined || adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] !== '1') {
-    return [];
+function buildPreloads(
+  adapterEnv: Readonly<Record<string, string>>,
+  skipRootHelp: boolean,
+): string[] {
+  const preload: string[] = [];
+  // Bun takes its storage preload on the command line instead of through NODE_OPTIONS.
+  if (process.versions['bun'] !== undefined && adapterEnv[UPWIND_LOCAL_RESOURCES_ENV] === '1') {
+    preload.push('--preload', fileURLToPath(localResourcesEntry()));
   }
-  return ['--preload', fileURLToPath(localResourcesEntry())];
+  if (!skipRootHelp && !jsonOutput()) {
+    // Run only in the build we launch. NODE_OPTIONS would also preload this in unrelated tools.
+    const hints = new URL(
+      import.meta.url.endsWith('.ts') ? './root-hints-entry.ts' : './root-hints-entry.js',
+      import.meta.url,
+    );
+    if (process.versions['bun'] === undefined) {
+      preload.push('--import', hints.href);
+    } else {
+      preload.push('--preload', fileURLToPath(hints));
+    }
+  }
+  return preload;
 }
 
 /**
@@ -181,13 +205,41 @@ export interface BuildRun {
  * `upwind build`: the build, and then this process ends as the build did.
  */
 export async function runBuild(options: BuildOptions): Promise<never> {
+  const target = options.target ?? process.env['UPWIND_BUILD_TARGET'];
+  if (target === 'node') {
+    explain(
+      "We'll run `next build` and package a Node.js server in .arkor/node/. Nothing gets deployed.",
+    );
+  } else if (!isVercelsOwnBuild()) {
+    explain(
+      "We'll run `next build` and package your app in .arkor/. Nothing gets deployed.",
+      'The first build can take a bit.',
+    );
+  }
   const startedAt = Date.now();
-  const code = await spawnBuild(options);
-  if (code === 0) {
+  const { exitCode, report, killed, workersBundle } = await watchedBuild(options, {});
+  if (options.report === true) {
+    console.log(tableOf(report, options.projectDir, memoryHere()));
+  }
+  if (exitCode === 0) {
+    if (workersBundle === true && !jsonOutput()) {
+      const screen = terminal();
+      const { preview } = localChecks(options.projectDir);
+      if (screen.interactive) {
+        console.log('');
+        console.log(screen.heading('Your Workers build is ready.'));
+        console.log('  Try it locally');
+        console.log(`    ${screen.cyan(preview)}`);
+      } else {
+        console.log(`upwind: Your Workers build is ready. Try it locally with \`${preview}\``);
+      }
+    }
     // What the build wrote, counted, for this run's telemetry: nothing where no run is reported.
     await noteBuildOutput(options.projectDir, startedAt);
   }
-  process.exit(code);
+  setJson({ report: toJson(report) });
+  await finishJson(exitCode, killed === undefined ? undefined : new Error(killed));
+  process.exit(exitCode);
 }
 
 /**
@@ -195,6 +247,10 @@ export async function runBuild(options: BuildOptions): Promise<never> {
  * then carries it, as a deployment's does. Where a cache is bound — `upwind preview`, `upwind
  * deploy` — it reads and writes that cache; where none is, it does nothing (`createCacheHost`
  * answers no cache), so the bundle a host without a cache serves is what it was.
+ *
+ * And beside it the World the Workflow SDK runs on in those same two, for the adapter to register in a
+ * project that uses the SDK; it writes nothing of it in any other. A host that names a World of its
+ * own keeps it.
  *
  * Nothing where the adapter is not the project's own — one `NEXT_ADAPTER_PATH` names reads no
  * environment and names its own host — nor where a host is named already, by the environment or by
@@ -226,10 +282,58 @@ export async function cacheHostEnv(
     return {};
   }
   const host = await cacheHostModuleFor(await shippedCacheHost(), projectDir, adapter);
+  const world = (run.env ?? process.env)[UPWIND_WORKFLOW_WORLD_MODULE_ENV] ?? '';
   return {
     [UPWIND_CACHE_HOST_MODULE_ENV]: host,
     // A config-only native selection may remove this auto-host before workers inherit it.
     UPWIND_BUILD_CACHE_HOST_MODULE: host,
+    [UPWIND_WORKFLOW_WORLD_MODULE_ENV]: world === '' ? await shippedWorkflowWorld() : world,
+  };
+}
+
+/**
+ * Whether the adapter a run names is the project's own, by the file each resolves to: a package
+ * manager's store, a workspace or a link gives one file more than one path.
+ */
+function isOwnAdapter(projectDir: string, adapter: string): boolean {
+  const own = resolveFromProject(projectDir, ADAPTER_PACKAGE);
+  return own !== undefined && resolveFromProject(projectDir, adapter) === own;
+}
+
+/**
+ * What the project's own adapter is told of where a build's Functions run, which is where this
+ * command deploys or previews them. Both send a request to the app Function that holds its route
+ * (`UPWIND_BUILD_SPLIT_ROUTING_ENV`), so Go and Rust handlers can have Workers of their own.
+ *
+ * And routes may be split by size (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`) in a build that is this
+ * command's to serve: any of `upwind deploy`, whichever way the adapter was named, and one of
+ * `upwind build` that names no cache host but this command's own (`cacheHost`), which `upwind
+ * preview` runs. A host that runs `upwind build` with an adapter or a cache host of its own serves
+ * the bundle itself, and says in `functions.split` what it takes.
+ *
+ * Neither starts a Node Container (`UPWIND_BUILD_NODE_CONTAINERS_ENV`). Another host's build, which
+ * names its cache, or a person's who says so, may be for one that does.
+ */
+function hostEnv(
+  projectDir: string,
+  adapter: string,
+  run: BuildRun,
+  cacheHost: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const named = run.extraEnv?.[ADAPTER_PATH_ENV];
+  const own =
+    run.forDeploy === true
+      ? isOwnAdapter(projectDir, named ?? adapter)
+      : named === undefined && (process.env[ADAPTER_PATH_ENV] ?? '') === '';
+  if (!own) return {};
+  const serves = run.forDeploy === true || cacheHost[UPWIND_CACHE_HOST_MODULE_ENV] !== undefined;
+  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
+    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
+  );
+  return {
+    [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1',
+    ...(serves && { [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '1' }),
+    ...(!elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
   };
 }
 
@@ -241,38 +345,50 @@ async function buildAdapterEnv(
 ): Promise<Record<string, string>> {
   if (adapter === undefined) return { [ADAPTER_PATH_ENV]: '' };
   if (native) return { [ADAPTER_PATH_ENV]: adapter };
-  // The CLI's Workers deploy and preview both route to the owning app Function.
-  const own =
-    (process.env[ADAPTER_PATH_ENV] ?? '') === '' && run.extraEnv?.[ADAPTER_PATH_ENV] === undefined;
-  // Neither starts a Node Container. Another host's build, which names its cache, or a person's who
-  // says so, may be for one that does.
-  const elsewhere = [UPWIND_CACHE_HOST_MODULE_ENV, UPWIND_BUILD_NODE_CONTAINERS_ENV].some(
-    (name) => ((run.env ?? process.env)[name] ?? '') !== '',
-  );
+  const cacheHost = await cacheHostEnv(projectDir, adapter, run);
   return {
     [ADAPTER_PATH_ENV]: adapter,
-    ...(own && { [UPWIND_BUILD_SPLIT_ROUTING_ENV]: '1' }),
-    ...(own && !elsewhere && { [UPWIND_BUILD_NODE_CONTAINERS_ENV]: '0' }),
+    ...hostEnv(projectDir, adapter, run, cacheHost),
     ...(run.forDeploy !== true && storageEnv(projectDir)),
-    ...(await cacheHostEnv(projectDir, adapter, run)),
+    ...cacheHost,
   };
+}
+
+/**
+ * What `next` is run with: `build`, the bundler where one was asked for, and the directory.
+ *
+ * `--webpack` and nothing else of `next build`'s (`args.ts`). Next.js chooses its bundler from the
+ * command line alone — the variables it also reads are its tests' own (`next/dist/lib/bundler.js`,
+ * 16.5.3) — so a build that is to be webpack's has to be told so here.
+ */
+function nextBuildArgs(options: BuildOptions): string[] {
+  return ['build', ...(options.webpack === true ? ['--webpack'] : []), options.projectDir];
 }
 
 /** The file descriptor of this process's stderr, which a child given it writes to as well. */
 const STDERR_FD = 2;
 
-/**
- * The project's own `next build`, with the adapter named; what it exits with. One that fails, or
- * that never starts, is noted beside the bundle an earlier build left.
- */
+/** The project's own `next build`, with the adapter named; what it exits with. */
 export async function spawnBuild(options: BuildOptions, run: BuildRun = {}): Promise<number> {
+  const { exitCode } = await watchedBuild(options, run);
+  return exitCode;
+}
+
+/**
+ * The same, with what the build took, which it says once it has ended. One that fails, or that never
+ * starts, is noted beside the bundle an earlier build left.
+ */
+async function watchedBuild(options: BuildOptions, run: BuildRun): Promise<EndedBuild> {
   const writes = { bundle: false };
   try {
-    const exitCode = await runNextBuild(options, run, writes);
+    const ended = await runNextBuild(options, run, writes);
+    const { exitCode, report, killed } = ended;
+    if (exitCode === 0) console.log(sentenceOf(report));
+    if (killed !== undefined) console.error(killed);
     if (exitCode !== 0 && writes.bundle) {
       await noteFailedBuild(options.projectDir);
     }
-    return exitCode;
+    return ended;
   } catch (error) {
     if (writes.bundle) {
       await noteFailedBuild(options.projectDir);
@@ -286,7 +402,7 @@ async function runNextBuild(
   options: BuildOptions,
   run: BuildRun,
   writes: { bundle: boolean },
-): Promise<number> {
+): Promise<EndedBuild> {
   const inherited = run.env ?? process.env;
   const target =
     options.target ?? run.extraEnv?.['UPWIND_BUILD_TARGET'] ?? inherited['UPWIND_BUILD_TARGET'];
@@ -304,7 +420,7 @@ async function runNextBuild(
     // no more — a `next.config` that names an adapter of its own is read later, by Next.js, and this
     // process cannot know what it will find there.
     console.log(
-      'upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.',
+      "upwind: VERCEL is set, so we'll run your usual `next build`. Upwind won't add storage or an adapter. Next.js still uses any adapter you set in `next.config`.",
     );
   }
   const adapter = vercel ? undefined : resolveAdapterPath(options.projectDir);
@@ -343,7 +459,7 @@ async function runNextBuild(
   // `AUTH_SECRET` never reads it; one that does not is rendering a development application, and
   // rendering it with a key that survives to the next build is what makes that useful at all.
   const authEnv = await prepareAuth(options.projectDir);
-  const preload = bunPreload(adapterEnv);
+  const preload = buildPreloads(adapterEnv, vercel || options.webpack === true);
   note({
     // What was asked for, and `default` where nothing was: the adapter's own configuration can
     // still choose a target inside the build. What it produced is `build_output`.
@@ -358,13 +474,18 @@ async function runNextBuild(
     has_node_options: (inherited['NODE_OPTIONS'] ?? '').trim() !== '',
   });
   const nextStartedAt = Date.now();
+  const watch = new BuildWatch();
   // Use the same runtime as the CLI, without a shebang, a PATH lookup or a shell.
-  const child = spawn(process.execPath, [...preload, command, 'build', options.projectDir], {
+  const child = spawn(process.execPath, [...preload, command, ...nextBuildArgs(options)], {
     cwd: options.projectDir,
     env: {
       ...inherited,
+      // Said of this build or of none: one started from within another's, of a second application in
+      // the repository say, would otherwise inherit what was said of the first.
+      [UPWIND_BUILD_SPLIT_BY_SIZE_ENV]: '',
       ...adapterEnv,
       ...authEnv,
+      ...watch.env,
       ...run.extraEnv,
       ...(options.target !== undefined && { UPWIND_BUILD_TARGET: options.target }),
     },
@@ -385,19 +506,20 @@ async function runNextBuild(
   };
   process.on('SIGINT', onInterrupt);
   process.on('SIGTERM', onTerminate);
+  let ended: EndedBuild;
   try {
     // `events.once` rejects if the child emits `error` instead: a command that never started is a
     // failure of this one.
     await once(child, 'exit');
-    note({
-      next_build_ms: Date.now() - nextStartedAt,
-      next_build_exit_code: child.exitCode,
-      next_build_signal: child.signalCode,
-    });
-    // A build that ended on a signal chose no code of its own, and produced nothing: a failure.
-    return child.exitCode ?? 1;
   } finally {
     process.off('SIGINT', onInterrupt);
     process.off('SIGTERM', onTerminate);
+    ended = watch.end(child);
   }
+  note({
+    next_build_ms: Date.now() - nextStartedAt,
+    next_build_exit_code: child.exitCode,
+    next_build_signal: child.signalCode,
+  });
+  return ended;
 }

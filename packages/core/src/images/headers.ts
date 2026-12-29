@@ -69,17 +69,24 @@ export function imageResponseHeaders(input: ImageHeadersInput): Headers {
   return headers;
 }
 
-/** The lifetime an upstream grants, as Next.js reads it: `max-age` from `cache-control`, else 0. */
+/** The largest delta-seconds Next.js reads from the source (RFC 9111 §1.2.2). */
+const MAX_DELTA_SECONDS = 2_147_483_648;
+
+/** The shared lifetime takes precedence regardless of directive order (`getMaxAge` in Next.js). */
 export function upstreamMaxAge(cacheControl: string | null): number {
   if (cacheControl === null) {
     return 0;
   }
+  let shared: string | undefined;
+  let ordinary: string | undefined;
   for (const directive of cacheControl.split(',')) {
     const [name, value] = directive.trim().split('=', 2);
-    if (value !== undefined && name?.trim().toLowerCase() === 'max-age') {
-      const seconds = Number.parseInt(value.trim().replaceAll('"', ''), 10);
-      return Number.isNaN(seconds) || seconds < 0 ? 0 : seconds;
-    }
+    const key = name?.trim().toLowerCase();
+    if (key === 's-maxage') shared = value?.trim();
+    else if (key === 'max-age') ordinary = value?.trim();
   }
-  return 0;
+  const age = shared === undefined || shared === '' ? (ordinary ?? '') : shared;
+  const bare = age.startsWith('"') && age.endsWith('"') ? age.slice(1, -1) : age;
+  const seconds = Number.parseInt(bare, 10);
+  return Number.isNaN(seconds) || seconds < 0 ? 0 : Math.min(seconds, MAX_DELTA_SECONDS);
 }

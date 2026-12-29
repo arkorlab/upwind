@@ -59,7 +59,7 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 ### webpack でも使えますか？
 
-はい。`next.config` に `adapterPath` を設定し、`next build --webpack` を実行してください。静的エクスポートに対応しています。サーバーレンダリングするページも、Cloudflare Workers 向けに実験的にビルドできます。`upwind dev` と `upwind build` は、Next.js 16 の標準である Turbopack を使います。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
+はい。`next.config` に `adapterPath` を設定し、`next build --webpack` を実行してください。静的エクスポートに対応しています。サーバーレンダリングするページも、Cloudflare Workers 向けに実験的にビルドできます。`upwind dev` と `upwind build` は、Next.js 16 の標準である Turbopack を使います。:badge[次のリリース]{tone="next"} `upwind build --webpack` と `upwind deploy --webpack` は webpack でビルドします。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
 
 ### Windows で動きますか？
 
@@ -138,7 +138,9 @@ Upwind は Next.js アプリから Worker を作るので、自前の Worker エ
 
 ### アプリが大きすぎて 1 つの Worker に収まらない場合はどうなりますか？
 
-1 つの Worker には 64 MiB まで入るので、ほとんどのアプリは収まります。ビルドが上限を超えそうなときは、プリレンダリングした大きなページから順に必要な分だけ Worker の外に出し、ストレージから配信します。コードだけで上限を超える場合は、ビルドが失敗し、大きいモジュールを 5 つ表示します。アプリのルートを複数の Worker に分けるホストもあります。[大規模アプリケーション](/docs/develop/large-apps)をご覧ください。
+Upwind が複数の Worker に分割します。設定は要りません :badge[次のリリース]{tone="next"}。1 つの Worker には 64 MiB まで入るので、ほとんどのアプリは収まります。ビルドが上限を超えそうなときは、まずプリレンダリングした大きなページから順に必要な分だけ Worker の外に出し、ストレージから配信します。それでも収まらない場合、`upwind deploy` はルートを複数の Worker に分け、各リクエストを担当の Worker に届けます。1 つのルートだけで Worker の上限を超えるなど、分割しても収まらない場合はビルドが失敗し、[何が大きすぎるかを表示します](/docs/develop/large-apps#when-an-app-cannot-be-split)。
+
+0.10.0 までは、それでも収まらないアプリのビルドは失敗し、大きいモジュールを 5 つ表示します。[大規模アプリケーション](/docs/develop/large-apps)をご覧ください。
 
 ### ビルドは成功するのに Workers で動かないのはなぜですか？
 

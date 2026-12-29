@@ -8,7 +8,8 @@ import type { BlobRef, DeploymentBundle } from '@stayingupwind/core/bundle';
 import { createId } from '@stayingupwind/core/util';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { bundleStackScripts, type StackScripts, startStack } from '../src/stack.ts';
+import { bundleStackScripts, type StackScripts } from '../src/stack-scripts.ts';
+import { startStack } from '../src/stack.ts';
 
 /**
  * A stack whose probed port is taken before it binds it. The probe lets the port go, and another

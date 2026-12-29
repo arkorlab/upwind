@@ -15,7 +15,7 @@ import {
   type NamedStore,
 } from '../src/resources/local-bindings.ts';
 import { runtimeOptions } from '../src/resources/local-runtime-options.ts';
-import { localRuntimeOptions, startLocalResources } from '../src/resources/local.ts';
+import { startLocalResources } from '../src/resources/local.ts';
 import {
   bindableStores,
   namedStores,
@@ -401,11 +401,16 @@ describe('reading the stores of a project', () => {
     // (`publish.ts`), and the run below is the one this test reads.
     const { Miniflare } = await import('miniflare');
     const before = new Miniflare(
-      localRuntimeOptions(dir, localEntries([]), [], {
-        entries: [],
-        dispose: async () => {
-          // Nothing was started.
+      runtimeOptions(dir, {
+        entries: localEntries([]),
+        objects: [],
+        ai: {
+          entries: [],
+          dispose: async () => {
+            // Nothing was started.
+          },
         },
+        workflows: [],
       }),
     );
     try {
@@ -477,11 +482,16 @@ describe('reading the stores of a project', () => {
       rememberedStores(path.join(dir, '.upwind')),
     );
     const later = new Miniflare(
-      localRuntimeOptions(dir, listed, [], {
-        entries: [],
-        dispose: async () => {
-          // Nothing was started.
+      runtimeOptions(dir, {
+        entries: listed,
+        objects: [],
+        ai: {
+          entries: [],
+          dispose: async () => {
+            // Nothing was started.
+          },
         },
+        workflows: [],
       }),
     );
     try {

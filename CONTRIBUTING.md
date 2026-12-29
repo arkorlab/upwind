@@ -45,6 +45,8 @@ upwind/
 │   │              #   its scope, the gateways in front of it, and the client a Function reaches it with
 │   ├── edge/      # @stayingupwind/edge — the edge in front of a deployment: shell-first documents,
 │   │              #   the build's files and images, prefetch segments, middleware, the cache's reads
+│   ├── workflow/  # @stayingupwind/workflow — the World a self-hosted project runs the Workflow SDK
+│   │              #   on: its runs, their queue and their streams, in Durable Objects
 │   ├── local/     # @stayingupwind/local — a build served on one machine as it is served deployed:
 │   │              #   the edge, the runtime cache and the build's Functions under Miniflare
 │   ├── upwind/    # upwind — the CLI; `upwind dev` runs a Next.js dev server behind its own door
@@ -129,6 +131,7 @@ pnpm check:deploy-tests    # the deploy-mode hooks, against a host that is not o
 pnpm check:durable-objects # native namespaces, SQLite storage and source isolation, without a build
 pnpm check:cloudflare-workflows
                            # native steps, events and storage, without credentials or a build
+pnpm check:workflow-world  # the Workflow SDK's own suite, on the World a deployment keeps its runs in
 pnpm check:ai              # the inference contract and local AI isolation, without a remote call
 pnpm check:agent-rules     # the agent rules `create-upwind` writes are still Next.js's own
 pnpm check:vocabulary      # the packages that serve and deploy a deployment name no host's own parts
@@ -151,9 +154,10 @@ so that each runs once. With the declarations in place, these checks are indepen
 `typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.
 To check just the core package, run `pnpm --filter @stayingupwind/core typecheck`.
 
-`pnpm lint` is type-aware over the whole workspace and wants more than Node's default heap.
-CI gives it 8 GB
-(`NODE_OPTIONS=--max-old-space-size=8192`), and you may need to as well.
+`pnpm lint` is type-aware, and the whole workspace in one process runs out of an 8 GB heap. It lints
+in three processes, one after another, each with a heap of up to 8 GB, and takes more than ten
+minutes; CI lints the same three parts side by side. To lint what you changed, name it:
+`pnpm lint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
 to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.

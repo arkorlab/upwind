@@ -9,6 +9,8 @@ import type { HeaderRule } from './schema.ts';
 /** What `next.config` sets on one request, and whether the request itself chose any of it. */
 export interface ConfiguredHeaders {
   readonly headers: Record<string, string>;
+  /** All Set-Cookie fields, in rule order, when more than one applies. The map keeps the last. */
+  readonly setCookies?: readonly string[];
   /**
    * A matched rule carried `has` or `missing`, so these headers are this visitor's.
    *
@@ -53,6 +55,7 @@ export function everyRulePhased(rules: readonly HeaderRule[]): boolean {
 /** A form of a request's configured headers as it is gathered, rule by matched rule. */
 export interface Gathered {
   readonly headers: Record<string, string>;
+  setCookies?: string[];
   conditioned: boolean;
 }
 
@@ -64,9 +67,10 @@ export function gathered(): Gathered {
 export function configuredOf(all: Gathered, ahead: Gathered | undefined): ConfiguredHeaders {
   return {
     headers: all.headers,
+    ...(all.setCookies !== undefined && { setCookies: all.setCookies }),
     conditioned: all.conditioned,
     ...(ahead !== undefined && {
-      aheadOfMiddleware: { headers: ahead.headers, conditioned: ahead.conditioned },
+      aheadOfMiddleware: configuredOf(ahead, undefined),
     }),
   };
 }

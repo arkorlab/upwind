@@ -10,14 +10,14 @@ import type { Locale } from '@/i18n/locales.ts';
  * says that it runs the app's code, when to ask first, what to report and where to stop.
  */
 export const TRY_PROMPT: Readonly<Record<Locale, string>> = {
-  en: `Read https://upwind.surf/SKILL.md and try Upwind on my existing Next.js app with \`upwind try\`. It installs the dependencies and runs the app's build in a temporary copy.
+  en: `Read https://upwind.surf/SKILL.md and try Upwind on my existing Next.js app with \`upwind try\`. It installs dependencies, builds the app and tests the build on the local Workers runtime in a temporary copy.
 
 If you cannot tell which app I mean, or this project may not be one I trust, ask me first. Otherwise go ahead.
 
 Read the JSON report and tell me, in my language: whether my app works with Upwind and what it would gain, what failed or was not tested, what I would have to do by hand, and whether my project is unchanged. Then stop.
 
 Do not change my project, deploy, sign in to Cloudflare, add environment files or credentials, or keep the copy.`,
-  ja: `https://upwind.surf/SKILL.md（英語）を読み、\`upwind try\` を使って、今の Next.js アプリで Upwind を試してください。一時的なコピーの中で、依存関係のインストールとアプリのビルドを実行します。
+  ja: `https://upwind.surf/SKILL.md（英語）を読み、\`upwind try\` を使って、今の Next.js アプリで Upwind を試してください。一時的なコピーに依存関係をインストールし、ビルドしたアプリを手元の Workers ランタイムで検証します。
 
 対象のアプリが分からない場合や、信頼できるプロジェクトか判断できない場合は、先に私に確認してください。そうでなければ、そのまま進めてください。
 

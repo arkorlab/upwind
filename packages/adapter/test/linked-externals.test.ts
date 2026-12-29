@@ -11,6 +11,7 @@ import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
 import {
   bundleLinkedExternals,
+  linkedImportsIn,
   linkedImportsPlugin,
   linkedModuleBanner,
   linkedModuleName,
@@ -529,6 +530,14 @@ describe('the names a chunk imports linked packages by', () => {
     );
 
     expect(names).toStrictEqual([ID, '@scope/pkg-0123456789abcdef']);
+  });
+
+  it('are read in a moment off a chunk that holds a long word, an image written as text', () => {
+    // Every character of the word began another search of the rest of it: 19 seconds for this one,
+    // of a plan that reads every chunk of an application too large for one Function.
+    const image = 'ab01'.repeat(50_000);
+
+    expect(linkedImportsIn(`var i="${image}";a.y("${ID}");`)).toStrictEqual([ID]);
   });
 
   it('name a linked package imported whole by the module it is carried as', async () => {

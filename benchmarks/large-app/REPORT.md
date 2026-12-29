@@ -1,10 +1,11 @@
 # What a very large application takes to build
 
-Measured on 2026-12-26 with this directory's generator, all of it on one machine in one day, to look
-into a report: a very large application, whose `next build` succeeded and prerendered 842 pages, and
-whose build then stopped in the bundling after it. That step had written one server file of some 419
-MiB, or 219 MiB with webpack, and had held about 23 GiB. Nobody here has that application, or knows
-which versions built it. **Nothing below says that it builds now.**
+Measured on 2026-12-26 with this directory's generator, all of it on one machine in one day but for
+[Split by default](#split-by-default), to look into a report: a very large application, whose
+`next build` succeeded and prerendered 842 pages, and whose build then stopped in the bundling after
+it. That step had written one server file of some 419 MiB, or 219 MiB with webpack, and had held
+about 23 GiB. Nobody here has that application, or knows which versions built it. **Nothing below
+says that it builds now.**
 
 ## Summary
 
@@ -22,8 +23,10 @@ which versions built it. **Nothing below says that it builds now.**
   memory in those builds is then Next.js's own compiler. The application of 34 MiB builds.
 - **The number of pages is not the cause.** 842 prerendered pages with little code take the same on
   every version, and little.
-- **Built is not deployed.** One Worker takes 64 MiB, uncompressed. 219 or 419 MiB of server code is
-  refused, as it was meant to be, now with the names of its largest files.
+- **Built is not deployed.** One Worker takes 64 MiB, uncompressed. In these builds 219 or 419 MiB of
+  server code was refused for it, with the names of its largest files. Since then `upwind build` and
+  `upwind deploy` split such an application into several Workers: see
+  [Split by default](#split-by-default).
 
 ## How it was measured
 
@@ -66,8 +69,8 @@ Numbers are medians, with the least and the most of the runs beside them.
 | `main`      | Turbopack | 100    | 20    | 126            | 11093 (10697–12102) | 11093 (10697–12102) | 35.5 (30.5–38.0) | 116.5 (114.2–121.4) | refused for its size (3)       |
 | this change | Turbopack | 100    | 20    | 126            | 6257 (6187–6287)    | 1766 (1732–2482)    | 13.4 (12.8–14.1) | 96.2 (91.0–100.3)   | refused for its size (3)       |
 
-Those builds end in a refusal past 64 MiB because `upwind build` gives an application one Function,
-and one Worker takes no more. 0.7.0 stopped at 126 MiB because it reached the harness's limit, as
+Those builds end in a refusal past 64 MiB because `upwind build` gave an application one Function
+then, and one Worker takes no more. 0.7.0 stopped at 126 MiB because it reached the harness's limit, as
 `main` did below: how much more either would have taken is not known.
 
 ### Larger applications
@@ -192,7 +195,7 @@ A build that ends is not an application that is deployed. For the sizes of the r
 | Does `next build` finish?               | Yes, up to the 226 MiB this machine has the memory for                                                                                                                                                                                                                                                                                                                                                              |
 | Does the adapter?                       | On `main`, no, past some 150 MiB on this machine. With this change it reaches a verdict at 563 MiB                                                                                                                                                                                                                                                                                                                  |
 | Does the Function fit in a Worker?      | No. [A Worker is at most 64 MiB, uncompressed](https://developers.cloudflare.com/workers/platform/limits/), on every plan. Nothing here changes that                                                                                                                                                                                                                                                                |
-| Is it split into Functions that do?     | Not by `upwind build` or `upwind deploy`, which give an application one Function. A host that takes several can ask for it (`functions.split`), and gets what is below                                                                                                                                                                                                                                              |
+| Is it split into Functions that do?     | Not then by `upwind build` or `upwind deploy`, which gave an application one Function. A host that takes several can ask for it (`functions.split`), and gets what is below. Both commands split such an application [since](#split-by-default)                                                                                                                                                                     |
 | Does what is built answer as it should? | Yes, where it fits: every route, in the local `workerd`, of applications of 13 MiB (180 answers of 180), 7 with every trigger (74 of 74), 6 with webpack (73 of 73) and 34 with a native addon and `worker_threads` (421 of 421), and 30 of 30 of the one of real packages. The first of them answers all 180 as a Node.js server as well (`--target node`). Not looked at on Cloudflare: nothing here was deployed |
 
 What a host that splits gets, asking for Functions of at most 40 MiB or 20 MiB:
@@ -218,6 +221,37 @@ A Worker also has [one second of CPU time to start in](https://developers.cloudf
 Node.js took 605 ms (518–626) to read and run a Function of 33 MiB with this change, and 608
 (541–695) without it, in 15 starts of each. At some 18 ms for each MiB, one near 64 MiB may be too
 slow to start though it fits.
+
+### Split by default
+
+`upwind build` and `upwind deploy` now split an application that one Worker cannot hold
+([#576](https://github.com/arkorlab/upwind/pull/576)). It is bundled as one Function first, for what
+each route weighs, and then as several, one after another, that aim for 40 MiB each, 20 of it code.
+Two of the applications above, on 2026-12-27, and the same two with `"functions": { "split": false }`
+in their `upwind.json`, which keeps the refusal:
+
+| Application, and what ran              | `split`   | Runs | Of the adapter, MiB | Adapter, s       | Result                                |
+| -------------------------------------- | --------- | ---- | ------------------- | ---------------- | ------------------------------------- |
+| 126 MiB, 100 routes: the adapter alone | not named | 3    | 1468 (1438–1760)    | 40.3 (39.9–41.9) | built: 8 Functions of 4.4 to 19.9 MiB |
+| 126 MiB, 100 routes: the adapter alone | `false`   | 3    | 1450 (1427–1461)    | 14.9 (14.8–15.1) | refused for its size, 128.5 MiB       |
+| 126 MiB, 100 routes: the whole build   | not named | 1    | 1834                | 40.1             | built: the same 8                     |
+| 424 MiB, 335 routes: the adapter alone | not named | 1    | 2151                | 125.0            | built: 26 of 17.0 to 19.5 MiB         |
+| 424 MiB, 335 routes: the adapter alone | `false`   | 1    | 2284                | 48.5             | refused for its size, 424.4 MiB       |
+
+- **It takes time, and no more memory.** The adapter took between two and three times as long as it
+  took to refuse the application. Its peak stayed where it was, because one Function is bundled at a
+  time.
+- **The whole build is still Next.js's to decide.** It held 6,248 MiB at most, in Next.js's compiler,
+  and took 134.2 seconds.
+- **It answers as it should.** `src/check.ts` asked `upwind preview` for every route of the eight, in
+  the local `workerd`: 420 answers of 420. The application of 424 MiB is not one to run (`saved.ts`).
+- **The Functions weigh more together**: 141 MiB for 128, and 471 for 424. Each has its own copy of
+  Next.js's server, and the routes of these two share little else.
+
+This was another machine of the same size: 4 vCPUs (Intel Xeon, 2.30 GHz, a virtual machine) and
+16,087 MiB of memory, with Linux 6.18.44, Node.js 26.15.1 and Next.js 16.5.3, and the packages of the
+checkout packed and installed. Its times are not to be compared with those of the other tables.
+Nothing was deployed.
 
 ## What was suspected
 

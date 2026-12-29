@@ -59,7 +59,7 @@ Yes, beside the App Router or on its own: `getStaticProps`, `getServerSideProps`
 
 ### Does it work with webpack?
 
-Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` build with webpack. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 
 ### Does it work on Windows?
 
@@ -138,7 +138,9 @@ Set `deploy.images` to `true`, and `next/image` transforms images through Cloudf
 
 ### What happens if my app is too large for one Worker?
 
-Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the code alone is over the limit, the build fails and names its five largest modules. A host can also split an app's routes across several Workers. See [Large applications](/docs/develop/large-apps).
+Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. Where a split does not help, such as when one route needs more than a Worker holds, the build fails and [says what is too large](/docs/develop/large-apps#when-an-app-cannot-be-split).
+
+Up to 0.10.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
 
 ### Why does my build pass, but the app fail on Workers?
 

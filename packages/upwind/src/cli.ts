@@ -9,18 +9,27 @@ import {
 } from '@stayingupwind/telemetry';
 
 import type { DevRequest } from './args.ts';
-import { asksForHelp, asksForJson, asksForVersion, HELP_FLAGS, VERSION_FLAGS } from './asked.ts';
+import {
+  asksForHelp,
+  asksForJson,
+  asksForVersion,
+  directoryAsked,
+  HELP_FLAGS,
+  VERSION_FLAGS,
+} from './asked.ts';
 import type { BuildRequest } from './build/args.ts';
 import type { Answer } from './command-args.ts';
 import type { CloudflareCredentials, EnvironmentCredentials } from './deploy/credentials.ts';
 import { WORKER_ENV, WORKER_PORT_ENV } from './dev/worker-env.ts';
 import { describeDiagnostics, diagnosticsOf, recordStage } from './diagnostics.ts';
+import * as guide from './explain.ts';
 import { helpText, unknownCommandMessage, usageErrorMessage } from './help.ts';
 import { ownVersion } from './manifest.ts';
 import { unsupportedNode } from './node-version.ts';
 import { finishJson, setJson, startJsonOutput, toJson } from './output.ts';
+import { inItsDirectory, type ProjectRequest, wouldMake } from './project-dir.ts';
 import { stopWithRunner } from './runner.ts';
-import { argumentProperties, noteProject, runTelemetryCommand } from './telemetry.ts';
+import { argumentProperties, hostnameKind, noteProject, runTelemetryCommand } from './telemetry.ts';
 
 /**
  * `upwind` — the command in front of a Next.js application.
@@ -61,10 +70,17 @@ async function answer(what: Answer, command?: string): Promise<void> {
   console.log((await ownVersion()) ?? 'unknown');
 }
 
-/** What a command understood of its own arguments, or what was wrong and an end if it did not. */
-async function orFail<T>(command: string, parse: () => T, args: readonly string[]): Promise<T> {
+/**
+ * What a command understood of its own arguments, or what was wrong and an end if it did not. A
+ * directory that is not there is one of the things wrong (`project-dir.ts`).
+ */
+async function orFail<T extends ProjectRequest>(
+  command: string,
+  parse: () => T,
+  args: readonly string[],
+): Promise<T> {
   try {
-    return parse();
+    return await inItsDirectory(parse());
   } catch (error) {
     const message = error instanceof Error ? usageErrorMessage(command, error) : String(error);
     if (asksForJson(command, args)) {
@@ -116,6 +132,9 @@ async function build(rest: readonly string[]): Promise<void> {
     await answer(request.answer, 'build');
     return;
   }
+  if (request.options.json === true) {
+    startJsonOutput('build');
+  }
   noteProject(request.options.projectDir);
   const { runBuild } = await import('./build/run.ts');
   await runBuild(request.options);
@@ -140,6 +159,7 @@ async function start(rest: readonly string[]): Promise<void> {
   });
   // A server, which runs until it is stopped: counted as started now, not only once it stops.
   flush();
+  guide.explain("We're starting the server in .arkor/node/. Press Ctrl-C to stop it.");
   const { runStart } = await import('./start/command.ts');
   process.exitCode = await runStart(request.options);
 }
@@ -172,6 +192,7 @@ async function preview(rest: readonly string[]): Promise<void> {
   if (!options.check) {
     flush();
   }
+  guide.explainPreview(options);
   const { runPreview } = await import('./preview/command.ts');
   const exitCode = await runPreview(request.options);
   await concluded('preview', exitCode);
@@ -251,6 +272,7 @@ async function inspect(rest: readonly string[]): Promise<void> {
   }
   noteProject(options.projectDir);
   note({ env_file_count: options.envFiles.length });
+  guide.explainInspect();
   const { runInspect } = await import('./inspect/command.ts');
   const exitCode = await runInspect(options);
   await concluded('inspect', exitCode);
@@ -318,6 +340,7 @@ async function deploy(rest: readonly string[]): Promise<void> {
   if (options.json === true) {
     startJsonOutput('deploy');
   }
+  guide.explainDeploy(options);
   const credentials = options.buildOnly
     ? environmentOnly(taken)
     : await credentialsFor(taken, options.projectDir);
@@ -390,6 +413,7 @@ async function deployments(rest: readonly string[]): Promise<void> {
   if (request.options.json === true) {
     startJsonOutput('deployments');
   }
+  guide.explain("We're checking what's live on Cloudflare. This only lists deployments.");
   const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({ has_credentials: credentials !== undefined });
@@ -407,6 +431,7 @@ async function rollback(rest: readonly string[]): Promise<void> {
     await answer(request.answer, 'rollback');
     return;
   }
+  guide.explainRollback(request.options);
   const credentials = await credentialsFor(taken, request.options.projectDir);
   noteProject(request.options.projectDir);
   note({
@@ -432,6 +457,7 @@ async function destroy(rest: readonly string[]): Promise<void> {
     await answer(request.answer, 'destroy');
     return;
   }
+  guide.explainDestroy(request.options);
   const credentials = request.options.yes
     ? await credentialsFor(taken, request.options.projectDir)
     : environmentOnly(taken);
@@ -457,10 +483,11 @@ async function dev(rest: readonly string[], argv: readonly string[]): Promise<vo
     // either of them spawns — inherits this environment, and an `upwind dev` started from inside it
     // would take itself for a worker of a supervisor that is not watching, on a port it was not asked
     // for.
+    const restarted = process.env[WORKER_PORT_ENV] !== undefined;
     Reflect.deleteProperty(process.env, WORKER_ENV);
     Reflect.deleteProperty(process.env, WORKER_PORT_ENV);
     const { serveDev } = await import('./dev/serve.ts');
-    await serveDev(request.options);
+    await serveDev(request.options, restarted);
     return;
   }
   noteProject(request.options.projectDir);
@@ -473,20 +500,6 @@ async function dev(rest: readonly string[], argv: readonly string[]): Promise<vo
   // The child is this same file, with the same arguments: one place says what a run is.
   const { supervise } = await import('./dev/supervise.ts');
   await supervise(import.meta.filename, argv);
-}
-
-const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
-const ANY_ADDRESS: ReadonlySet<string> = new Set(['0.0.0.0', '::']);
-
-/** What a hostname a server was asked to bind is, without saying which. */
-function hostnameKind(hostname: string | undefined): string {
-  if (hostname === undefined) {
-    return 'default';
-  }
-  if (ANY_ADDRESS.has(hostname)) {
-    return 'any';
-  }
-  return LOOPBACK.has(hostname) ? 'loopback' : 'other';
 }
 
 /** Each command that runs once and ends, by its name; `dev` runs itself again, and is not among them. */
@@ -525,12 +538,16 @@ function reportedCommand(command: string | undefined): string {
  * most worth hearing about. Not for `upwind telemetry`, which is about telemetry and records none,
  * not for the development server's worker, whose supervisor reports the run it is part of, and not
  * for help, which reads no project, writes nothing and sends nothing — not even its first notice.
+ * Nor where its state is kept in a directory the command was given that is not there: making the
+ * one would make the other, and the command would go on in it (`project-dir.ts`).
  */
 async function startRun(command: string | undefined, rest: readonly string[]): Promise<void> {
   if (
     command === 'telemetry' ||
     (command === 'dev' && process.env[WORKER_ENV] === '1') ||
-    asksForHelp(command === undefined ? [] : [command, ...rest])
+    asksForHelp(command === undefined ? [] : [command, ...rest]) ||
+    (command !== undefined &&
+      (await wouldMake(stateDirectory(process.env), directoryAsked(command, rest))))
   ) {
     return;
   }

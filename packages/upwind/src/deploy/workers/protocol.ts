@@ -17,6 +17,10 @@ export const AGENT_PATHS = {
   seedScope: '/v1/cache/seed-scope',
   seedEntries: '/v1/cache/seed-entries',
   retireScope: '/v1/cache/retire-scope',
+  /** What the World of the project's workflows is told of a deployment, where the project has one. */
+  registerDeployment: '/v1/workflows/register',
+  makeDeploymentLive: '/v1/workflows/make-live',
+  retireDeployment: '/v1/workflows/retire',
   /** A batch of the bucket's objects deleted, for a project being destroyed and for nothing else. */
   purge: '/v1/purge',
 } as const;
@@ -58,6 +62,11 @@ export const DESTROY_MODE = 'destroy';
  */
 export const AGENT_SEEDS = 'AGENT_SEEDS';
 export const AGENT_RETIRES = 'AGENT_RETIRES';
+/**
+ * The one the edge serves already, where a run only confirms it: the World of the project's
+ * workflows may be told so again, and nothing of the deployment is staged.
+ */
+export const AGENT_LIVE = 'AGENT_LIVE';
 
 /** How many ids one of them holds: 25 bytes and a comma each, and a Worker's variable holds 5 KiB. */
 export const IDS_PER_BINDING = 190;

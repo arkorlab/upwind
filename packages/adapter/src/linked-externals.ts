@@ -45,13 +45,22 @@ import { pathPlugin } from './working-directory.ts';
  * left as it was.
  */
 
-/** `a.y("esm-package1-1bee965fe4e3c79d/entry")`: the name a chunk imports a linked package by. */
+/**
+ * `a.y("esm-package1-1bee965fe4e3c79d/entry")`: the name a chunk imports a linked package by.
+ *
+ * Of the context it is read off, only the last character is asked for. A repetition there is tried
+ * from every character of whatever word a chunk holds, and a build stood still over an image
+ * written into it as text: 5 seconds for 100,000 characters, and four times that for twice as many.
+ */
 const LINKED_IMPORT =
-  // eslint-disable-next-line sonarjs/super-linear-regex -- run once per build over a chunk `next build` wrote, never over anything a request carries
-  /[\w$]+\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
+  /(?<=[\w$])\.y\("(?<id>(?:@[\w.-]+\/)?[\w.-]+-[0-9a-f]{16}(?:\/[^"\\]*)?)"\)/gu;
+
+/** What every such import has in it. Looked for first: the pattern reads each name of a chunk to its end. */
+const RUNTIME_IMPORT = '.y("';
 
 /** The names a chunk's code imports linked packages by, each once, in the order they appear. */
 export function linkedImportsIn(code: string): string[] {
+  if (!code.includes(RUNTIME_IMPORT)) return [];
   const ids = new Set<string>();
   for (const match of code.matchAll(LINKED_IMPORT)) {
     const id = match.groups?.['id'];
@@ -116,7 +125,10 @@ export function linkedModuleName(id: string): string {
  * each import of a linked package whole renamed to the module it is carried as
  * (`linkedModuleName`). A name with no link is not carried, and is left as it was written.
  */
-export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => void): Plugin {
+export function linkedImportsPlugin(
+  distDir: string,
+  onLinked: (id: string, file: string) => void,
+): Plugin {
   const links = new Map<string, Promise<boolean>>();
   function linked(id: string): Promise<boolean> {
     const link = linkOf(id);
@@ -131,7 +143,7 @@ export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => v
     name: 'arkor-linked-imports',
     transform: {
       filter: { id: /\/server\/chunks\/.*\.js$/u, code: /\.y\("/u },
-      async handler(code) {
+      async handler(code, file) {
         const seen = new Set<string>();
         let rewritten: RolldownMagicString | undefined;
         for (const match of code.matchAll(LINKED_IMPORT)) {
@@ -139,7 +151,7 @@ export function linkedImportsPlugin(distDir: string, onLinked: (id: string) => v
           if (id === undefined) continue;
           if (!seen.has(id)) {
             seen.add(id);
-            onLinked(id);
+            onLinked(id, file);
           }
           const name = linkedModuleName(id);
           if (name === id || !(await linked(id))) continue;
@@ -162,7 +174,8 @@ function linkOf(id: string): string {
   return segments.slice(0, id.startsWith('@') ? 2 : 1).join('/');
 }
 
-async function isLinked(distDir: string, id: string): Promise<boolean> {
+/** Whether the build linked the package `id` names under `.next/node_modules`. */
+export async function isLinked(distDir: string, id: string): Promise<boolean> {
   try {
     await stat(path.join(distDir, 'node_modules', linkOf(id)));
     return true;

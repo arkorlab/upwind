@@ -213,13 +213,13 @@ Arkor にデプロイする手順は、サンプルの [README](https://github.c
 
 [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures) では、各機能を使う最小限のアプリを確認できます。リポジトリーのテストが、対応範囲で最も古い Next.js と最新の Next.js、最新の canary を使って、毎日ビルドしています。たとえば次のものがあります。
 
-| フィクスチャー                                                                                               | 使っている機能                                                                                             |
-| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| [`next-websocket`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-websocket)                     | WebSocket の Route Handler                                                                                 |
-| [`next-workflow`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow)                       | Workflow SDK。ステップとスリープを含むワークフローを Route Handler から開始                                |
-| [`next-prerender-on-demand`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-prerender-on-demand) | Cache Components を使うページと Route Handler を、新しいパラメーターへの最初のリクエストでプリレンダリング |
-| [`next-native`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-native)                           | `upwind build --target=node` の出力を、Node.js と `upwind start` で起動                                    |
-| [`durable-objects`](https://github.com/arkorlab/upwind/tree/main/fixtures/durable-objects)                   | SQLite ストレージと RPC を備えた Durable Object クラス                                                     |
+| フィクスチャー                                                                                               | 使っている機能                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| [`next-websocket`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-websocket)                     | WebSocket の Route Handler                                                                                            |
+| [`next-workflow`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow)                       | Workflow SDK。ステップ、再試行、スリープ、フック、Webhook、ストリームと、実行を開始、取得、再開、キャンセルするルート |
+| [`next-prerender-on-demand`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-prerender-on-demand) | Cache Components を使うページと Route Handler を、新しいパラメーターへの最初のリクエストでプリレンダリング            |
+| [`next-native`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-native)                           | `upwind build --target=node` の出力を、Node.js と `upwind start` で起動                                               |
+| [`durable-objects`](https://github.com/arkorlab/upwind/tree/main/fixtures/durable-objects)                   | SQLite ストレージと RPC を備えた Durable Object クラス                                                                |
 
 `dev` スクリプトはなく、リポジトリーのルートで `pnpm check:matrix` を実行すると動きます。[コントリビューション](/docs/resources/contributing)をご覧ください。
 

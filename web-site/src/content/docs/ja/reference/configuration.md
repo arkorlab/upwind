@@ -78,14 +78,14 @@ export default async () => ({
 
 ## トップレベルのキー
 
-| キー                   | 型                                                    | デフォルト   | 制限                                                                                              |
-| ---------------------- | ----------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
-| `crons`                | `{ path: string; schedule: string }[]`                | `[]`         | 最大 100 ジョブ。[`crons`](#crons) を参照                                                         |
-| `deploy`               | object                                                | なし         | [`deploy`](#deploy) を参照                                                                        |
-| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | ホストが決定 | [`functions.split`](#functionssplit) を参照                                                       |
-| `rootRewriteHint`      | `string`                                              | なし         | [`rootRewriteHint`](#rootrewritehint) を参照                                                      |
-| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | なし         | [`documentRewriteHint`](#documentrewritehint) を参照                                              |
-| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | なし         | `documentRewriteHint` の代わりに 1〜16 組。[`documentRewriteHints`](#documentrewritehints) を参照 |
+| キー                   | 型                                                    | デフォルト | 制限                                                                                              |
+| ---------------------- | ----------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
+| `crons`                | `{ path: string; schedule: string }[]`                | `[]`       | 最大 100 ジョブ。[`crons`](#crons) を参照                                                         |
+| `deploy`               | object                                                | なし       | [`deploy`](#deploy) を参照                                                                        |
+| `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | 自動       | [`functions.split`](#functionssplit) を参照                                                       |
+| `rootRewriteHint`      | `string`                                              | なし       | [`rootRewriteHint`](#rootrewritehint) を参照                                                      |
+| `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | なし       | [`documentRewriteHint`](#documentrewritehint) を参照                                              |
+| `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | なし       | `documentRewriteHint` の代わりに 1〜16 組。[`documentRewriteHints`](#documentrewritehints) を参照 |
 
 `vercel.json` から読み取るのは `crons` だけです。
 
@@ -250,21 +250,23 @@ export default {
 
 ## functions.split
 
-大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかを制御します。**分割はホストが `createAdapter({ functions: { split } })` で要求した場合に限ります。** プロジェクト側では、分割の無効化やホストの上限を引き下げることはできますが、引き上げることはできません。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
+大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかと、そのサイズを制御します。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
 
-| 値                         | 効果                                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| 省略                       | ホストが決定。ホストが `projects: 'opted-in'` を指定している場合、このプロジェクトは分割しない |
-| `false`                    | 分割しない。Rust と Go のルートもメインのアプリ用 Function に残す                              |
-| `true`                     | ホストの上限で分割。ホストが `projects: 'opted-in'` を使う場合に必要                           |
-| `{ maxMiB?, maxCodeMiB? }` | プロジェクトとホストのうち小さい方の上限で分割                                                 |
+| 値                         | `upwind deploy` と `upwind build` の場合 :badge[次のリリース]{tone="next"}                                                                           | 独自の `createAdapter({ functions: { split } })` を使うホストの場合                            |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 省略                       | 大きなプリレンダリング済みページを除外しても上限に収まらないアプリだけを分割。上限は 64 MiB で、`UPWIND_FUNCTION_LIMIT_BYTES` でそれより小さくできる | ホストが決定。ホストが `projects: 'opted-in'` を指定している場合、このプロジェクトは分割しない |
+| `false`                    | 分割しない。Rust と Go のルートもメインのアプリ用 Function に残す                                                                                    | 同じ                                                                                           |
+| `true`                     | 合計 40 MiB またはコード 20 MiB を超えたら分割                                                                                                       | ホストの上限で分割。ホストが `projects: 'opted-in'` を使う場合に必要                           |
+| `{ maxMiB?, maxCodeMiB? }` | 独自のサイズを超えたら分割。省略した項目は 40 または 20 で、`maxMiB` が上限を超えることはない                                                        | プロジェクトとホストのうち小さい方の上限で分割                                                 |
 
 | 項目         | 型     | 制限           | 説明                                                                     |
 | ------------ | ------ | -------------- | ------------------------------------------------------------------------ |
 | `maxMiB`     | number | 0 より大きい値 | Function の最大サイズ（MiB）                                             |
 | `maxCodeMiB` | number | 0 より大きい値 | Function に含めるコード（起動時にコンパイルする部分）の最大サイズ（MiB） |
 
-このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。Upwind CLI は分割の上限を設定しません。
+このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。0.10.0 までの `upwind build` と `upwind deploy` はこれに当たります。
+
+ホストが `projects: 'over-limit'` を指定している場合は、どの値も表の `upwind deploy` と同じ動作になります。ただし、40 と 20 の代わりにホストのサイズを使います :badge[次のリリース]{tone="next"}。
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }

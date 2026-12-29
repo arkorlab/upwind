@@ -19,7 +19,7 @@ Upwind の開発は公開の `main` ブランチで進み、そこから npm に
 | `@stayingupwind/sdk`     | `0.10.0`       | 2026-12-27 |
 | `@stayingupwind/auth`    | `0.10.0`       | 2026-12-27 |
 
-このほか、リポジトリーには**未公開**のパッケージが 6 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
+このほか、リポジトリーには**未公開**のパッケージが 7 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry`、`@stayingupwind/workflow` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
 
 リポジトリーの各 `package.json` に書かれたバージョンは `0.10.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
 
@@ -72,6 +72,8 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
 - [WebAssembly を内蔵するパッケージ](/docs/develop/runtimes#packages-with-their-own-webassembly)がそのまま動きます。Prisma 7 もスキーマのジェネレーター設定を変更せずに使えます。
 - [大規模なアプリのビルド](/docs/develop/large-apps#how-much-memory-does-a-build-take)に必要なメモリーが減りました。`upwind deploy` は途中で切れたアップロードを再試行し、時間がかかるときは 30 秒ごとに進捗を表示します。
 - [Vercel](/docs/deploy/vercel) では、`upwind build` がプロジェクトの Node.js で `next build` を実行します。Node.js 22 でも動きます。
+
+:badge[次のリリース]{tone="next"} [プレビューの検査](/docs/deploy/preview#check-a-build)で、未接続のバインディングがあっても `OPTIONS` の 5xx が失敗になります。[試行結果](/docs/reference/cli#upwind-try)の `notVerified` に残るルートが増える場合があります。
 
 ## 0.8.0 からの変更点
 
@@ -148,7 +150,7 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
   upwind: @stayingupwind/adapter 0.9.0 is installed, and this is upwind 0.10.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
-`create-upwind` は `upwind` と `@stayingupwind/adapter` に自身のバージョンを基準としたキャレット範囲 `^0.10.0` を書き出します。1.0 より前の `^0.10.0` は npm では `>=0.10.0 <0.11.0` と解釈されるため、通常のインストールで次のマイナーバージョンに上がることはありません。アップグレードするときは、プロジェクト内の `upwind` と全 `@stayingupwind/*` パッケージをまとめて更新します。
+`create-upwind` 0.10.0 は `upwind` と `@stayingupwind/adapter` を `^0.10.0`（`>=0.10.0 <0.11.0`）で指定します。:badge[次のリリース]{tone="next"} 新規プロジェクトでは移行時と同じく両方を作成ツールと同じバージョンに固定します。更新時はすべての Upwind パッケージをまとめて更新してください。
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 

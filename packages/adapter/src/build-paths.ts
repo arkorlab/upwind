@@ -37,7 +37,7 @@ function refuseAncestor(projectDir: string, distDir: string): void {
 export const PUBLIC_DIR = 'public';
 
 /** The path `file` really has, its case included; what of it does not exist yet is kept as given. */
-function realPath(file: string): string {
+export function realPath(file: string): string {
   try {
     return realpathSync.native(file);
   } catch {

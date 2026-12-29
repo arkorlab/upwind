@@ -308,7 +308,7 @@ The modules of an app Function:
 
 The `middleware` Function has the same entry and runtime, carries your middleware, and carries no manifests and only the head of the runtime manifest. Each `durableObjects` Function is your class, built from your source, with `durable-object.mjs` as its `mainModule`.
 
-A Function may weigh at most **64 MiB uncompressed**; past that, the build fails and names the five largest modules:
+A Function may weigh at most **64 MiB uncompressed**. An app past that is [split across several](/docs/develop/large-apps) :badge[Next release]{tone="next"}. Where no split helps, the build fails and [says which routes do not fit](/docs/develop/large-apps#when-an-app-cannot-be-split). A Function that is built and comes out past the limit fails it too, with its five largest modules:
 
 ```txt
 @stayingupwind/adapter: the <function> server bundle is <size> MiB, over the 64.0 MiB limit; its largest modules are <module> (<size> MiB), …
@@ -331,7 +331,7 @@ A bundle with native Functions cannot also carry Durable Objects, Cloudflare Wor
 
 ## `dependencies.json`
 
-What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and what each was expected to weigh.
+What each Function is made of, for review. It is keyed by Function: `app`, `app-2`…, `middleware`, and the other Functions the build made. A split build adds `plan`: the routes in each Function and, for a split by size, what each was expected to weigh and the sizes to aim for (`budget`), as they were before Upwind [raised them](/docs/develop/large-apps#what-each-function-aims-for) for routes that share a lot of code. `asOne` is what the one Function weighed that the split was planned from: without the Go and Rust routes, which have Functions of their own, and without any page bodies left out before that :badge[Next release]{tone="next"}.
 
 | Field                                | What it is                                                                                                                                                                                                                                                           |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -351,7 +351,7 @@ What each Function is made of, for review. It is keyed by Function: `app`, `app-
 | `edge`                               | The same record for the Function's edge bundle                                                                                                                                                                                                                       |
 | `linked`                             | The same record for the packages linked as ES modules                                                                                                                                                                                                                |
 
-When a build grows, `dependencies.json` is where you find out what is heavy. A build that fails the size audit stops before it writes `dependencies.json`, which is why the error names the largest modules itself.
+When a build grows, `dependencies.json` is where you find out what is heavy. A build that is too large stops before it writes `dependencies.json`, which is why the error names what is large itself.
 
 ## Limits
 

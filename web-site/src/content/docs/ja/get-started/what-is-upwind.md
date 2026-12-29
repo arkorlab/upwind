@@ -4,7 +4,23 @@ sidebar: Upwind とは
 description: Next.js の開発チームが Upwind を選ぶ理由、開発時、ビルド時、リクエスト時に Upwind が担う役割、必要なもの、ドキュメントで使う用語を紹介します。
 ---
 
-Upwind を使うと、今ある Next.js アプリを Cloudflare Workers や自分の Node.js サーバーで動かせます。いつもの `next build` の出力を Next.js 公式の Adapter API から受け取るので、アプリの移植は要らず、フォークの更新を待つこともありません。まず動かしてみたい方は[クイックスタート](/docs/get-started/quick-start)へどうぞ。
+ページを描画するのは Next.js です。Upwind はそのビルド結果を Cloudflare Workers や自分の Node.js サーバーで動かせる形にまとめます。アプリの書き方はこれまでどおりです。
+
+## 日々の開発で変わること
+
+**ページを編集するなら** [`upwind dev`](/docs/develop/dev-server) を使います。起動するのは `next dev` と同じ開発サーバーなので、保存した変更がすぐに反映されます。Upwind は手元で使える D1、KV、R2 も用意します。同じポートの `/__upwind` を開くと、どのアプリが動いているか分かります。
+
+**Workers での動きを確かめるなら** [`upwind build`](/docs/concepts/build-output) でいつもの `next build` を実行し、結果を `.arkor/` にまとめます。続けて [`upwind preview`](/docs/deploy/preview) を実行すると、手元の Workers ランタイムでそのビルドを試せます。`next start` で動くのは Node.js 上の Next.js です。ここまでアプリは公開されません。
+
+**公開するなら** [`upwind deploy`](/docs/deploy/cloudflare) を使います。アプリをビルドして Cloudflare アカウントに公開します。初回はチェックが終わる前からアクセスできます。2 回目以降は新しいバージョンを確認してから切り替えます。先に計画を見るには `upwind deploy --dry-run` を使います。手元でビルドし、アカウント情報を読み取ることはありますが、アカウントには変更を加えません。
+
+導入するか迷っているなら、次の方法で試せます。
+
+- [`upwind migrate --dry-run`](/docs/get-started/existing-app#let-upwind-migrate-do-it) では、アプリのコードを実行せずに変更案を確認できます。`upwind migrate --apply` を実行すると、確認なしでプロジェクトに書き込みます。
+- [`upwind try`](/docs/get-started/existing-app#try-it-on-a-copy-first) は一時コピーに依存関係をインストールし、ビルドして検証します。プロジェクトのスクリプトを実行するので、信頼できるコードで試してください。
+- [新しいアプリを作成する](/docs/get-started/quick-start)と、Tailwind CSS と Upwind を設定済みの Next.js 16 プロジェクトができます。
+
+ミドルウェアやキャッシュ、ルーティングについては、[Next.js 単体と Upwind 利用時の違い](#nextjs-on-its-own-and-with-upwind)で比較できます。
 
 ## Upwind を選ぶ理由
 
@@ -12,7 +28,7 @@ Upwind を使うと、今ある Next.js アプリを Cloudflare Workers や自�
 - **ビルドするのは、いつもの `next build` です。** フォークもラッパー API も再実装もありません。Next.js が、そのために用意したインターフェースを通じてビルド結果をアダプターに渡します。`upwind dev` で動くのも、プロジェクトの Next.js の開発サーバーです。
 - **Cache Components と Partial Prerendering が Workers で動きます。** エッジがプリレンダリング済みのシェルをストレージからすぐに送り、残りを Function がストリーミングします。`"use cache"` の内容は保持され、`revalidateTag` で新しくなります。[サンプルを試す](/docs/deploy/cache-components)
 - **Vercel Pro より安く始められ、ネットワークも大きくなります。** Cloudflare の Workers Paid はアカウント全体で月 5 ドルから使え、データ転送に料金がかかりません。Vercel Pro は月 20 ドルからで、有料メンバーを 1 人増やすごとに 20 ドルが加わります。Cloudflare のネットワークは 330 を超える都市に、Vercel の CDN は 94 の都市にあります。[Vercel から Cloudflare へ](/docs/resources/comparison#from-vercel-to-cloudflare)
-- **公開する前に、ビルドが動くと確かめられます。** `upwind preview --check` は、デプロイ先と同じ形でビルドを手元で配信し、ルート、ファイル、Function にリクエストを送ります。`upwind deploy` は新しいデプロイが応答してから切り替え、`upwind rollback` で前に戻せます。
+- **公開前に手元で検証できます。** `upwind preview --check` は、手元でビルドを配信し、ルート、ファイル、Function にリクエストを送ります。公開後に更新した場合は、`upwind rollback` で前のバージョンに戻せます。
 - **ストレージに設定は要りません。** D1 データベース、KV 名前空間、R2 バケットが、デプロイ先と同じランタイムで手元でも動きます。コードからは `import db from '@stayingupwind/sdk/db'` で使えます。[ストレージ](/docs/storage/overview)
 - **コーディングエージェントに任せられます。** プロンプトを 1 つ渡せば、エージェントがアプリのコピーで Upwind を試し、結果を報告します。このドキュメントの全ページに Markdown 版があります。[コーディングエージェント](/docs/get-started/agents)
 - **やめるときの変更もわずかです。** 開発依存関係 2 つ、スクリプト 2 つ、`next.config` の 1 行を元に戻します。[変更の内容](#leaving-takes-one-diff)
@@ -22,18 +38,6 @@ Upwind を使うと、今ある Next.js アプリを Cloudflare Workers や自�
 ```sh
 npx upwind@latest try
 ```
-
-## 日々の開発で変わること
-
-変わるのはほぼ実行するコマンドだけです。Next.js アプリの書き方はこれまでどおりです。
-
-| 実行するコマンドなど       | 置き換えるもの    | 得られるもの                                                                                                                |
-| -------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm create upwind`       | `create-next-app` | Tailwind CSS 4 を含む Next.js 16 アプリ。Upwind の設定、依存関係のインストール、コミットまで完了                            |
-| `upwind dev`               | `next dev`        | **プロジェクトの `next dev`**（Turbopack、Fast Refresh、エラーオーバーレイも同じ）にローカルストレージと `/__upwind` を追加 |
-| `upwind build`             | `next build`      | **プロジェクトの `next build`** に加えて、デプロイ全体が 1 つのディレクトリー `.arkor/` にまとまる                          |
-| `.arkor/` を受け取るホスト | `vercel deploy`   | バンドルから配信されるアプリ                                                                                                |
-| `upwind deploy`            | `vercel deploy`   | 自分の Cloudflare アカウントで動くアプリ                                                                                    |
 
 ## Upwind が解決する課題
 
@@ -85,22 +89,22 @@ Upwind が関わるのは次の 3 か所だけです。その間にあるペー�
 
 ## Next.js 単体と Upwind 利用時の違い
 
-**Upwind はプロジェクトの Next.js をそのまま実行します。** フレームワークのコピーは同梱していません。`upwind dev` と `upwind build` はプロジェクトの依存関係にある Next.js を使い、見つからなければ起動しません。変わるのはアプリの周りの仕組みです。
+**Upwind はプロジェクトにインストールした Next.js を使います。** `upwind dev` と `upwind build` のどちらにも必要です。Workers 向けにビルドした場合の違いを見てみましょう。
 
-|                                               | Next.js 単体                                    | Next.js と Upwind                                                                                                                                                                                                      |
-| --------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **アプリのコード**                            | App Router、Pages Router、`next.config`         | **同じ。** 移植は不要。Upwind からのインポートも不要                                                                                                                                                                   |
-| **開発**                                      | `next dev`                                      | `upwind dev`。同じプロセスで同じ開発サーバーが動き、手前のフロントドアが `/__upwind` に応答                                                                                                                            |
-| **ビルド**                                    | `next build` → `.next/`                         | `upwind build`。同じ `next build` でアダプターが `.arkor/` も生成                                                                                                                                                      |
-| **本番**                                      | `next start` で Node.js サーバーを 1 つ常時稼働 | ホストのエッジの後ろで `app` Function と、プロキシーがあれば `middleware` Function が動くため、自前のサーバーは不要。分割対応ホストでは大きなアプリを複数の Function に分割。`--target=node` の場合は Node.js サーバー |
-| **静的ファイルとプリレンダリング結果**        | サーバーが配信                                  | 内容に基づいて命名した Blob をエッジがストレージから配信                                                                                                                                                               |
-| **Partial Prerendering**                      | サーバーがシェルを送り、残りをストリーミング    | エッジがストレージからシェルを送り、Function は動的部分だけを送信                                                                                                                                                      |
-| **ミドルウェア / `proxy.ts`**                 | サーバー内で実行                                | 単独の Function としても生成され、エッジがアプリの起動前に実行可能                                                                                                                                                     |
-| **`/_next/image`**                            | サーバーが最適化                                | エッジが最適化                                                                                                                                                                                                         |
-| **キャッシュ**（ISR、`"use cache"`、`fetch`） | メモリーとディスク、または自作の `cacheHandler` | バンドルのビルド時に指定したキャッシュモジュールを通じてホストが管理                                                                                                                                                   |
-| **cron ジョブ**                               | —                                               | `upwind.config.ts` または `vercel.json` の `crons` をビルド時に検証し、ホストがスケジュール                                                                                                                            |
-| **ローカルストレージ**                        | —                                               | `.upwind/` 以下の D1、KV、R2 を `@stayingupwind/sdk` 経由で読み取り                                                                                                                                                    |
-| **バンドラー**                                | Turbopack または webpack                        | Turbopack。webpack は静的エクスポートに対応。Workers での webpack による SSR と PPR は実験的                                                                                                                           |
+|                                               | Next.js 単体                                    | Next.js と Upwind                                                                                                                                                                                                                                                                  |
+| --------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **アプリのコード**                            | App Router、Pages Router、`next.config`         | **同じ。** 移植は不要。Upwind からのインポートも不要                                                                                                                                                                                                                               |
+| **開発**                                      | `next dev`                                      | `upwind dev`。同じプロセスで同じ開発サーバーが動き、手前のフロントドアが `/__upwind` に応答                                                                                                                                                                                        |
+| **ビルド**                                    | `next build` → `.next/`                         | `upwind build`。同じ `next build` でアダプターが `.arkor/` も生成                                                                                                                                                                                                                  |
+| **本番**                                      | `next start` で Node.js サーバーを 1 つ常時稼働 | ホストのエッジの後ろで `app` Function と、プロキシーがあれば `middleware` Function が動くため、自前のサーバーは不要。1 つに収まらない大きなアプリは[複数の Function に分割](/docs/develop/large-apps) :badge[次のリリース]{tone="next"}。`--target=node` の場合は Node.js サーバー |
+| **静的ファイルとプリレンダリング結果**        | サーバーが配信                                  | 内容に基づいて命名した Blob をエッジがストレージから配信                                                                                                                                                                                                                           |
+| **Partial Prerendering**                      | サーバーがシェルを送り、残りをストリーミング    | エッジがストレージからシェルを送り、Function は動的部分だけを送信                                                                                                                                                                                                                  |
+| **ミドルウェア / `proxy.ts`**                 | サーバー内で実行                                | 単独の Function としても生成され、エッジがアプリの起動前に実行可能                                                                                                                                                                                                                 |
+| **`/_next/image`**                            | サーバーが最適化                                | エッジが最適化                                                                                                                                                                                                                                                                     |
+| **キャッシュ**（ISR、`"use cache"`、`fetch`） | メモリーとディスク、または自作の `cacheHandler` | バンドルのビルド時に指定したキャッシュモジュールを通じてホストが管理                                                                                                                                                                                                               |
+| **cron ジョブ**                               | —                                               | `upwind.config.ts` または `vercel.json` の `crons` をビルド時に検証し、ホストがスケジュール                                                                                                                                                                                        |
+| **ローカルストレージ**                        | —                                               | `.upwind/` 以下の D1、KV、R2 を `@stayingupwind/sdk` 経由で読み取り                                                                                                                                                                                                                |
+| **バンドラー**                                | Turbopack または webpack                        | Turbopack。webpack は静的エクスポートに対応。Workers での webpack による SSR と PPR は実験的                                                                                                                                                                                       |
 
 ## どんな人に向いているか
 
@@ -165,7 +169,7 @@ Upwind の導入で追加・変更するのは開発依存関係 2 つ、スク�
 - **`.upwind/`** — プロジェクトのローカルストレージ（`upwind dev` と `upwind build` がバインドする D1、KV、R2 のデータ）と、開発用の認証シークレットなどのファイルを手元に保存する場所です。デプロイ先からは参照されません。削除すれば空の状態から始められます。`.gitignore` に追加してください。
 - **Blob** — バンドル内の 1 ファイルです。静的ファイル、プリレンダリング済みのページやシェル、Function のコードを、内容の SHA-256 を名前として `.arkor/blobs/` 以下に保存します。内容が変わらなければビルド間で名前が変わらず、ホストは再アップロードを省けます。
 - **プリレンダリング結果、シェル** — `next build` があらかじめレンダリングしたページ、またはその一部です。Partial Prerendering では、ページの静的部分を**シェル**と呼びます。エッジがストレージからシェルをすぐに送り、Function は動的部分だけをストリーミングします。
-- **Function** — リクエストごとに動くサーバーコードの実行単位です。アダプターが `@stayingupwind/runtime` とアプリのサーバーバンドルからビルドします。必ず `app` Function があり、`proxy.ts` または `middleware.ts` があるプロジェクトでは `middleware` Function も生成されます。ホストはアダプターに大きなアプリの分割も指示できます。Cloudflare では各 Function が 1 つの Worker です。
+- **Function** — リクエストごとに動くサーバーコードの実行単位です。アダプターが `@stayingupwind/runtime` とアプリのサーバーバンドルからビルドします。必ず `app` Function があり、`proxy.ts` または `middleware.ts` があるプロジェクトでは `middleware` Function も生成されます。[1 つに収まらない](/docs/develop/large-apps)大きなアプリは、複数の `app` Function に分割します。Cloudflare では各 Function が 1 つの Worker です。
 - **エッジ** — Function の手前で最初にリクエストを受ける仕組みです。静的ファイルとプリレンダリング済みのシェルのストレージからの配信、middleware Function の実行、`/_next/image` の最適化を担い、レンダリングが必要な処理を app Function に渡します。エッジはホストが提供します。`upwind preview` と `upwind deploy` は Upwind のエッジを使います。
 - **フロントドア** — 開発時にエッジの役割を担う軽量な HTTP サーバーです。`upwind dev` が開発サーバーと同じポートに配置します。`/__upwind` に自ら応答し、それ以外のリクエストをすべて Next.js に渡します。[フロントドア](/docs/concepts/front-door)
 - **`/__upwind`** — アプリに渡さずフロントドアが応答するパスの接頭辞です。`/__upwind` は実行状況を JSON で返し、`/__upwind/health` は Next.js の準備が整うと `200` を、それまでは `503` を返します。応答するのは `GET` と `HEAD` だけで、常に `cache-control: no-store` が付きます。リクエストのホスト名が IP アドレス、`localhost`、`*.localhost` に一致する名前、または `--hostname` で指定した名前の場合だけ応答します。

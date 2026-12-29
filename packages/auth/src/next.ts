@@ -9,9 +9,8 @@ import { missingProductionSecret } from './secret.ts';
  *
  * `upwind dev` and `upwind build` put a four-line route handler under `app` that imports the
  * project's auth config and hands the whole module to this. Everything that could be decided from
- * the config is decided here, at request time, rather than by whatever wrote the file — which is
- * what lets the generated route be identical in every project and never need rewriting when the
- * config changes.
+ * the config is decided here, at request time. A hand-written route can opt into the same checks
+ * and local table creation by specifying its own mount path.
  *
  * Three decisions, in order:
  *
@@ -91,7 +90,11 @@ function authOf(config: Record<string, unknown>): MountableAuth | undefined {
   return undefined;
 }
 
-async function answer(config: Record<string, unknown>, request: Request): Promise<Response> {
+async function answer(
+  config: Record<string, unknown>,
+  basePath: string,
+  request: Request,
+): Promise<Response> {
   const mounted = authOf(config);
   if (mounted === undefined) {
     return refuse(
@@ -103,7 +106,7 @@ async function answer(config: Record<string, unknown>, request: Request): Promis
   // mounted, and serving it here would hand Better Auth a request under a prefix it would strip
   // the wrong number of segments from. `defineAuth` always writes one, so the only configs this
   // turns away are the ones that really are mounted somewhere else.
-  if (mounted.options.basePath !== UPWIND_AUTH_BASE_PATH) {
+  if (mounted.options.basePath !== basePath) {
     return notFound();
   }
   const missing = missingProductionSecret(mounted.options);
@@ -121,10 +124,14 @@ async function answer(config: Record<string, unknown>, request: Request): Promis
  * it serves is one or the other, and a `PUT` arriving here is answered by Next.js with the `405` it
  * would give any route that does not export one.
  */
-export function toNextHandler(config: Record<string, unknown>): {
+export function toNextHandler(
+  config: Record<string, unknown>,
+  options?: { readonly basePath: string },
+): {
   readonly GET: RouteHandler;
   readonly POST: RouteHandler;
 } {
-  const handler: RouteHandler = async (request) => answer(config, request);
+  const basePath = options?.basePath ?? UPWIND_AUTH_BASE_PATH;
+  const handler: RouteHandler = async (request) => answer(config, basePath, request);
   return { GET: handler, POST: handler };
 }

@@ -10,7 +10,7 @@ All three run a Next.js app on Cloudflare Workers. **Upwind stays closest to Nex
 | ---------------------------------------------------------------- | ---------- | --------------- | ------------ |
 | [Next.js's own deployment tests](#nextjss-own-tests), failed     | **0**      | 1,109           | 1,147        |
 | [Cache Components](#cache-components), checks passed             | **4 of 4** | 3 of 4          | 3 of 4       |
-| [Clean build](#build-time-and-upload-size) of the same small app | **2.9 s**  | 9.1 s           | 4.4 s        |
+| [Clean build](#build-time-and-upload-size) of the same small app | **2.9 s**  | 9.0 s           | 4.4 s        |
 
 The difference comes from what does the building:
 
@@ -105,7 +105,7 @@ We run the suite against Upwind every night, and fix what it finds. Many failure
 | `next build`, with no adapter | 2.0 s       | 0.7 s                  | 574 MiB     | none                        |
 | Upwind 0.9.0                  | 2.9 s       | 1.7 s                  | 861 MiB     | 5.66 MiB                    |
 | vinext 1.4.9                  | 4.4 s       | 3.1 s                  | 1,069 MiB   | 3.28 MiB                    |
-| OpenNext 1.21.2 ⁴             | 9.1 s       | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
+| OpenNext 1.21.2 ⁴             | 9.0 s       | 7.7 s                  | 1,253 MiB   | 6.28 MiB, 4.30 MiB minified |
 
 - ⁴ Including the Wrangler step that makes its Worker, 1.2 s.
 

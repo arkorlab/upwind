@@ -59,6 +59,31 @@ export async function readProjectFile(file: string): Promise<string> {
   return await handle.readFile('utf8');
 }
 
+/**
+ * A script can name a subdirectory, potentially through several components. Opening the final
+ * config without following links is not enough if a parent of it is a link. Check again at write
+ * time in case the checkout changed while the user was deciding.
+ */
+export async function directoryIssue(root: string, relative: string): Promise<string | undefined> {
+  const parts = relative.split('/');
+  if (path.isAbsolute(relative) || parts.includes('..')) {
+    return 'outside the project or workspace';
+  }
+  let current = root;
+  for (const part of parts) {
+    if (part === '.' || part === '') continue;
+    current = path.join(current, part);
+    try {
+      const found = await lstat(current);
+      if (found.isSymbolicLink()) return LINK;
+      if (!found.isDirectory()) return 'it is not a directory';
+    } catch {
+      return 'it is missing or cannot be read';
+    }
+  }
+  return undefined;
+}
+
 /** A file's text; nothing where it is not there, is a link, or cannot be read. */
 export async function readText(file: string): Promise<string | undefined> {
   try {

@@ -40,13 +40,16 @@ function recordedBuildDir(): string | undefined {
  * 16.2 tells the hook its phase and its version, and no directory. Its `next build` has recorded
  * the directory by then (`recordedBuildDir`), and that is the project however the build was
  * pointed at it: `next build apps/site` from the root of a repository, for a project with a config
- * of its own or for one that takes the root's. Outside such a build it is the working directory,
- * which is what `next build` resolves when it is given none.
+ * of its own or for one that takes the root's. In development there is no build context. Upwind
+ * supplies its absolute directory during startup, since `upwind dev apps/site` keeps the caller's
+ * working directory.
  */
 export function projectDirOf(context: ModifyContext): string {
-  return (
-    orDefault<string | undefined>(context.projectDir, undefined) ??
-    recordedBuildDir() ??
-    process.cwd()
-  );
+  const dir = orDefault<string | undefined>(context.projectDir, undefined);
+  if (dir !== undefined) return dir;
+  if (context.phase === 'phase-development-server') {
+    const project = process.env['UPWIND_PROJECT_DIR'];
+    return project !== undefined && path.isAbsolute(project) ? project : process.cwd();
+  }
+  return recordedBuildDir() ?? process.cwd();
 }
