@@ -1,0 +1,35 @@
+{
+  "id": "2026-12-25-upwind-0.9.0-withdrawn",
+  "status": "withdrawn",
+  "measuredAt": "2026-12-25 to 2026-12-26",
+  "versions": {
+    "next": "16.5.3",
+    "cloudflare": "0.9.0",
+    "opennext": "1.21.2",
+    "vinext": "1.4.9"
+  },
+  "runs": ["51968340983", "51734164043", "51748103096"],
+  "notes": [
+    "Withdrawn on 2026-12-29. tools/deploy-tests/CORRECTIONS.md has the counts in full and what was wrong with them.",
+    "Three runs of three commits of the harness: fd7aef26 for Upwind, 2e6d63a5 for OpenNext and 96e79f1c for vinext.",
+    "Cases were left out by failures of Upwind that had been looked into, and not by what next start does with them.",
+    "OpenNext and vinext were not set up as their guides say in several suites, and deployment-skew was served by vinext without the deployment's id."
+  ],
+  "published": {
+    "cloudflare": {
+      "passed": 4786,
+      "failed": 0,
+      "notCounted": 119
+    },
+    "opennext": {
+      "passed": 3715,
+      "failed": 1109,
+      "notCounted": 81
+    },
+    "vinext": {
+      "passed": 3674,
+      "failed": 1147,
+      "notCounted": 84
+    }
+  }
+}

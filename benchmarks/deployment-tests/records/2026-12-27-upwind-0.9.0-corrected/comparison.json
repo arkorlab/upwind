@@ -1,0 +1,72 @@
+{
+  "next": "16.5.3 (975316f40fa35190800c810527eeeeba42f09310)",
+  "harness": "80756ca8cc9d6b21b8ec648092fc6e36563c2d75",
+  "upwind": "v0.9.0",
+  "opennext": {
+    "@opennextjs/cloudflare": "1.21.2",
+    "wrangler": "4.177.0"
+  },
+  "vinext": {
+    "vinext": "1.4.9",
+    "@vinext/cloudflare": "1.5.1"
+  },
+  "vinextCache": "kv",
+  "version": 1,
+  "references": 2,
+  "cases": {
+    "registered": 11066,
+    "skipped": 6161,
+    "ran": 4905,
+    "standings": {
+      "comparable": 4778,
+      "gated": 0,
+      "beyond-nextjs": 126,
+      "unsteady": 1
+    }
+  },
+  "targets": {
+    "cloudflare": {
+      "comparable": {
+        "passed": 4758,
+        "failed": 20
+      },
+      "gated": {
+        "passed": 0,
+        "failed": 0
+      },
+      "raw": {
+        "passed": 4777,
+        "failed": 128
+      }
+    },
+    "opennext": {
+      "comparable": {
+        "passed": 3830,
+        "failed": 948
+      },
+      "gated": {
+        "passed": 0,
+        "failed": 0
+      },
+      "raw": {
+        "passed": 3835,
+        "failed": 1070
+      }
+    },
+    "vinext": {
+      "comparable": {
+        "passed": 3669,
+        "failed": 1109
+      },
+      "gated": {
+        "passed": 0,
+        "failed": 0
+      },
+      "raw": {
+        "passed": 3682,
+        "failed": 1223
+      }
+    }
+  },
+  "listingSha256": "4b2d9220bfc25faa092f5bdf78fd2cabbb4fc2ece67a7f29478ae38f03675b4a"
+}

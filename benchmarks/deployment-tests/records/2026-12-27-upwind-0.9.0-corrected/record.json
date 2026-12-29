@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-27-upwind-0.9.0-corrected",
+  "status": "corrected",
+  "measuredAt": "2026-12-27",
+  "versions": {
+    "next": "16.5.3",
+    "cloudflare": "0.9.0",
+    "opennext": "1.21.2",
+    "vinext": "1.4.9"
+  },
+  "runs": ["52083649287", "52083657030"],
+  "notes": [
+    "The releases of the withdrawn record, measured again with the setup of each adapter put right, by an audit on a branch that was not merged (e65c85dd, benchmarks/compatibility-audit).",
+    "Converted from the audit's table of cases, results/case-matrix.csv, and not made from a log of the run.",
+    "The 11 cases upstream expects to fail once an adapter has deployed them are among those beyond next start here, and not read by their body: /_error, which Upwind answers with 200, is one of them.",
+    "The first run ended at 2026-12-27T10:25:01Z and the second, of next start alone, at 2026-12-27T10:57:34Z. One case, bb81f8cea210, passed under next start in one of them only.",
+    "vinext fails one case of next/form here for a change of ours to the suite, which waited for a request vinext names otherwise. It is corrected since."
+  ]
+}
