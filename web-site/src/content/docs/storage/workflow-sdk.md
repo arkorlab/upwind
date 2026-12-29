@@ -67,7 +67,7 @@ Get this Next.js app, which uses Vercel's Workflow SDK, ready to deploy to my Cl
 1. Read the installed version of `workflow` from `node_modules/workflow/package.json`. If it is older than 5.0.0, stop and tell me: it has to be upgraded first, and going from 4 to 5 is a change of its own.
 2. Check that `next.config` wraps its config with `withWorkflow` from `workflow/next`, and that its `adapterPath` resolves `@stayingupwind/adapter`. If the adapter is missing, add it as https://upwind.surf/docs/get-started/existing-app describes.
 3. Search the project and its env files for `WORKFLOW_TARGET_WORLD` and `setWorld(`, and print names only, never values that are secrets. If either names a World of the project's own, such as `@workflow/world-postgres`, stop and tell me: runs kept there do not move, and what happens to them is my decision.
-4. List every use of `experimental_lock`, `experimental_rateLimit`, `experimental_force` and `experimental_dynamic`. Upwind’s World does not support them yet. Flag any hook whose `minRetention` exceeds 30 days.
+4. List every use of `experimental_lock`, `experimental_rateLimit`, `experimental_force` and `experimental_dynamic`. Upwind's World does not support them yet. Flag any hook whose `minRetention` exceeds 30 days.
 5. Run `upwind build`, then `upwind preview` on a free port. Start one workflow through a route of the app, read its status until it ends, and report the run's id, status and result. If every route that starts a workflow sends, charges or changes something real, call none of them and tell me instead.
 6. Stop the preview. Run `upwind deploy --dry-run`, and show me the lines of the plan that begin with `this deployment:`, `shared by every deployment:` and `workflows:`.
 
@@ -182,7 +182,7 @@ Each of these ran in an app built by Next.js 16.5.3, once with each of `workflow
 Three newer APIs work too, in the versions that have them:
 
 - **`start(workflow, args, { hook })`**, since 5.9.0, creates the run and its hook together. If another run already holds the token, no new run starts: `start()` throws a `HookConflictError` that names the run that has it.
-- **`createHook({ minRetention })`**, since 5.9.0, reserves a token for up to 30 days, even if the run ends sooner. Once the run has ended, the hook can still be read, but takes no more payloads.
+- **`createHook({ minRetention })`**, since 5.9.0, reserves a token for up to 30 days, even if the run ends sooner. Until then, an ended run's hook can still be read, but takes no more payloads.
 - **`run.delete()` and `deleteRuns()`**, since 5.7.0, erase the payloads and streams of finished runs. They skip active runs. Reading an erased result throws `RunExpiredError`.
 
 Before 5.9.0, the first option is `experimental_hook`, from 5.4.0 on, and the second is `experimental_minRetention`.
