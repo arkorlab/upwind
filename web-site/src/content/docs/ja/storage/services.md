@@ -6,7 +6,7 @@ description: ホストがアプリに提供するプライベートサービス�
 
 プライベートサービスは、社内 API、別の言語で書いたバックエンド、チーム専用サービスなど、ホストが自分のアプリに直接接続する別のアプリケーションです。アプリから `fetch` で呼び出すと、リクエストはサービスバインディングを通り、プラットフォームの外に出ません。サービス側に公開ホスト名や専用のトークンは不要です。`@stayingupwind/sdk/service` を使えば名前でバインディングを取得できます。
 
-**自分の Cloudflare アカウントでは、** 呼び出す Worker を `deploy.bindings` に [`type: 'service'`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定し、`service()` の代わりに [`env` から読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。:badge[次のリリース]{tone="next"} `service()` でも、付けた名前で取得できます。以下は、サービスを提供するホストを使う場合の説明です。
+**自分の Cloudflare アカウントでは、** 呼び出す Worker を `deploy.bindings` に [`type: 'service'`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定します。Upwind 0.10.0 からは、その名前を `service()` に渡すと Worker を取得できます。0.9.0 を含め、[`env` から読み取る](/docs/deploy/cloudflare#read-a-binding-in-your-code)こともできます。
 
 ```ts title="app/api/orders/route.ts"
 import { service } from '@stayingupwind/sdk/service';
@@ -138,13 +138,13 @@ const services = Object.entries(published()?.resources ?? {})
 
 ## サービスが利用できる環境
 
-| 環境                                      | サービス                                                                                                                                                                                                                                                                              |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `upwind dev`、`upwind build`              | なし。`service()` は `undefined` を返す                                                                                                                                                                                                                                               |
-| `upwind preview`                          | なし                                                                                                                                                                                                                                                                                  |
-| `upwind deploy`                           | [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定した Worker。コードでは [`env` から読む](/docs/deploy/cloudflare#read-a-binding-in-your-code)。:badge[次のリリース]{tone="next"} `service()` でも名前で取得できる。0.9.0 では `undefined` を返す |
-| サービスを提供するホスト                  | ホストが指定した名前で各サービスを利用可能                                                                                                                                                                                                                                            |
-| そのホスト上の Node.js Container Function | 同じ名前で `fetch` だけを持つオブジェクトとして提供。`http:` と `https:` の URL のみ受け付け（それ以外は `invalid Node service URL`）、リダイレクトはたどらない                                                                                                                       |
+| 環境                                      | サービス                                                                                                                                                                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upwind dev`、`upwind build`              | なし。`service()` は `undefined` を返す                                                                                                                                                                                                             |
+| `upwind preview`                          | なし                                                                                                                                                                                                                                                |
+| `upwind deploy`                           | [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定した Worker。コードでは [`env` から読む](/docs/deploy/cloudflare#read-a-binding-in-your-code)。`service()` でも名前で取得できる。0.9.0 では `undefined` を返す |
+| サービスを提供するホスト                  | ホストが指定した名前で各サービスを利用可能                                                                                                                                                                                                          |
+| そのホスト上の Node.js Container Function | 同じ名前で `fetch` だけを持つオブジェクトとして提供。`http:` と `https:` の URL のみ受け付け（それ以外は `invalid Node service URL`）、リダイレクトはたどらない                                                                                     |
 
 ## ホストの役割
 

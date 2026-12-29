@@ -206,7 +206,7 @@ Return a `Response` built on a `ReadableStream`, and its chunks go out as they a
 
 Rust does not unwind on this target: a panic stops the Wasm instance where it stands, with every lock it held still taken. It ends the request it happens in. Next.js answers 500, or the body is cut off where the answer had begun.
 
-- **The next request gets a new instance.** :badge[Next release]{tone="next"} Rust globals start over in it. Requests and response bodies the old instance was serving finish there, unless they need a lock the panic held. In 0.9.0 the instance stays in use: requests that need such a lock fail for as long as the isolate lives, and an `async` handler that panics does not answer until the platform cancels the request.
+- **The next request gets a new instance.** Rust globals start over in it. Requests and response bodies the old instance was serving finish there, unless they need a lock the panic held. In 0.9.0 the instance stays in use: requests that need such a lock fail for as long as the isolate lives, and an `async` handler that panics does not answer until the platform cancels the request.
 - **A JavaScript exception that passes through Rust does the same**: one from `throw_str`, or from an imported function declared without `catch`. An `Err` does not. By then the handler has returned, so its instance stays.
 - **Log Rust's message with a hook.** Without one, the log says only `RuntimeError: unreachable`. A `start` function runs for each instance:
 
