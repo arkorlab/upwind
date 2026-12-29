@@ -58,13 +58,13 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, every command but `telemetry` stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`. :badge[Next release]{tone="next"} `upwind build` [on Vercel](#on-vercel) runs on the older one too. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
+On Node.js older than 24.10, most commands stop before reading the project. They show the required version and how to run the same command with a compatible Node.js through npx. The exit code is `1` and the stage is `unsupported-node`, also reported with `--json`. Help, version queries and `telemetry` still work. Starting in Upwind 0.10.0, `upwind build` [on Vercel](#on-vercel) can use the project's Node.js version if Next.js supports it. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
 
 **The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.10.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -186,7 +186,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -252,7 +252,7 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… UPWIND_AI_BINDINGS='["AI"]' u
 Runs the project's own `next build` with the deployment adapter named. The adapter writes the deployment bundle under `.arkor/`. See [Build output](/docs/concepts/build-output) for what is in it.
 
 ```console nocopy
-upwind build [directory] [--target <cloudflare|node>] [--webpack] [--report] [--json]
+upwind build [directory] [--target <cloudflare|node>]
 ```
 
 ### Options
@@ -313,7 +313,7 @@ CPU time and memory are those of all the build's processes together. They are re
 
 ### On Vercel
 
-When `VERCEL` is set and not empty and `NEXT_ADAPTER_PATH` is not set (and the target is not `node`), `upwind build` names no adapter and publishes no storage. It runs `next build` with `NEXT_ADAPTER_PATH=''` and prints:
+When `VERCEL` is nonempty, `NEXT_ADAPTER_PATH` is unset or empty and the target is not `node`, `upwind build` runs the project's `next build` with `NEXT_ADAPTER_PATH=''`. It names no adapter, publishes no storage and prints the following message.
 
 ```console nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
@@ -399,7 +399,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - files of the project are newer than the build (`the build is older than N files of the project (…)`);
 - a Function was built without the runtime cache's host, so every cache read is a miss;
 - `deploy.storage` names storage: the preview binds stores of its own, empty as it starts and gone when it stops;
-- `deploy.bindings` names resources. For KV, R2 and D1 the preview binds empty local stores. Other bindings are unavailable locally.
+- `deploy.bindings` names resources. The preview starts with an empty local store for each KV namespace, R2 bucket or D1 database and discards it when it stops. Other resources are bound only after deployment.
 - the build declares cron jobs and `--crons` was not given;
 - `--crons` was given and there are no jobs;
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;
@@ -407,7 +407,7 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 
 **`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`. :badge[Next release]{tone="next"} An `OPTIONS` response with a 5xx status fails the check even when a binding is unavailable.
 
-**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC. :badge[Next release]{tone="next"} A `CRON_SECRET` that a header does not carry as it is written stops the preview before it serves ([Scheduled work](/docs/storage/scheduled-work#cron_secret)).
+**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC. If a scheduled job's `CRON_SECRET` cannot be sent unchanged in a header, the preview stops before serving requests ([Scheduled work](/docs/storage/scheduled-work#cron_secret)).
 
 **Exit codes.** `0` for a stop you asked for or a check that passed. `1` for a check that failed, a check that could not finish, a missing bundle, a busy port or another error. A signal received while the preview is starting exits at once with `128 + n`. Once it serves, the first Ctrl-C stops it cleanly, and a second exits at once.
 
@@ -457,7 +457,7 @@ browser navigation GET: 200
 Builds the project and deploys it to a Cloudflare account of your own. It deploys the edge in front, the runtime cache behind it, and each deployment's Functions as separate Workers. It switches the edge to the new deployment once that deployment answers. Only one deploy or rollback of a project runs at a time. See [Deploy to Cloudflare](/docs/deploy/cloudflare).
 
 ```console nocopy
-upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--webpack] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
+upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <file>]... [--keep <n>] [--message <text>] [--reset-cache-key] [--json]
 ```
 
 | Option              | Type                       | Default                      | Description                                                                                                                                                                                              |
@@ -479,7 +479,7 @@ Argument errors:
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
 - :badge[Next release]{tone="next"} ``--prebuilt deploys a build as it was made and --webpack is for making one; give --webpack to the run that builds, `upwind deploy --build-only --webpack` ``
 
-**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. :badge[Next release]{tone="next"} It also deletes `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
+**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. It also deletes `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
 
 **Secrets.** Each name in `deploy.secrets` is read from this process's environment and wins over the env files. A name listed there but set nowhere stops the deploy. These secrets are refused:
 
@@ -537,7 +537,7 @@ upwind: 2 things stop this deployment:
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
-**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. `plan.functions` lists the deployment's Functions as `{ name, worker, bytes }`, `bytes` being the uncompressed size :badge[Next release]{tone="next"}. Arguments it cannot use also end with one JSON object. :badge[Next release]{tone="next"} Where the account was read, `plan.live` lists what the edge serves (`deploymentId`, `versionId` and `percentage`; `[]` before a first deploy), and `plan.lastDeployedBy` is the package that deployed the project last, or `null` where the account does not say; `plan.package` is this one. `plan.workflows` is there for an app that uses the Workflow SDK, with `sdk`, `workers` and `durableObjects`.
+**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object. `plan.package` names the current package. When the command reads the account, `plan.live` lists the versions the edge serves, each with `deploymentId`, `versionId` and `percentage`. It is `[]` before the first deploy. `plan.lastDeployedBy` names the package that last deployed the project, or is `null` if the account has no record. `plan.functions` lists each Function's `name` and `worker`. :badge[Next release]{tone="next"} Each entry also includes `bytes`, the uncompressed size. For apps using the Workflow SDK, `plan.workflows` includes `sdk`, `workers` and `durableObjects`.
 
 **What a deploy creates**, for a project named `shop`:
 
@@ -550,7 +550,7 @@ upwind: 2 things stop this deployment:
 
 The resources `deploy.bindings` names are on the account already: a deploy binds them, and never creates, changes or deletes them. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).
 
-The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. :badge[Next release]{tone="next"} Where `deploy.name` is not set and another package deployed the project last, as `@acme/web` and `@other/web` would both be `web`, `deploy`, `rollback` and `destroy` stop before they change anything, and name both packages. See [Configuration reference](/docs/reference/configuration#the-project-name).
+The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. If `deploy.name` is unset and the account records a different package for the same project name, `deploy`, `rollback` and `destroy` name both packages and stop before making changes. For example, `@acme/web` and `@other/web` both map to `web`. See [Configuration reference](/docs/reference/configuration#the-project-name).
 
 **After a successful deploy: one question about a GitHub star.** After a deploy that makes a new deployment live, `upwind deploy` may ask once:
 

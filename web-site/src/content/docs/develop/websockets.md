@@ -9,7 +9,7 @@ A WebSocket Route Handler is an ordinary App Router `GET` that answers an upgrad
 
 - **`upwind`, `@stayingupwind/adapter` and `@stayingupwind/sdk` at the same version.**
 - **An App Router project.** WebSocket handlers are App Router Route Handlers (`app/**/route.ts`). The Pages Router's API routes are not covered.
-- **For a `ws` or Socket.IO server**: `ws` 8.23.4 or later 8.x, and for Socket.IO also `socket.io` and `engine.io`. Your copy of `ws` reads what each client sends, and a client can keep an [older one](https://github.com/websockets/ws/releases/tag/8.23.4) busy at little cost to itself. 0.9.0 accepts `ws` from 8.22.0; the next release does not.
+- **For a `ws` or Socket.IO server**: `ws` 8.23.4 or later 8.x, and for Socket.IO also `socket.io` and `engine.io`. Your copy of `ws` reads what each client sends, and a client can keep an [older one](https://github.com/websockets/ws/releases/tag/8.23.4) busy at little cost to itself. Upwind 0.10.0 raises the minimum version of `ws` from 8.22.0 to 8.23.4.
 
 :::prompt{title="Add a WebSocket echo route" description="Paste into a coding agent in your Upwind project. It adds a native WebSocket Route Handler and checks it under `upwind dev`."}
 Add a WebSocket echo endpoint to this Next.js app using Upwind's WebSocket Route Handlers, and check it works locally.

@@ -16,13 +16,13 @@ sidebar: Auth
 | `@stayingupwind/auth/next`   | `toNextHandler`                                                                                     |
 | `@stayingupwind/auth/client` | `createAuthClient`, `UPWIND_AUTH_BASE_PATH`, `DEV_PROVIDER_ID`                                      |
 
-| Requirement                   | Value                                                                                           |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| Peer dependency `better-auth` | `>=1.7.16 <2` since 0.10.0 (`>=1.7.0 <2` in 0.9.0). Install it yourself; Upwind uses your copy. |
-| Peer dependency `next`        | `>=16.2.0 <17`                                                                                  |
-| Router                        | App Router. A Pages Router-only project mounts the handler itself.                              |
-| Node.js                       | `>=24`                                                                                          |
-| Dependency                    | `@stayingupwind/sdk`, for the default database                                                  |
+| Requirement                   | Value                                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| Peer dependency `better-auth` | `>=1.7.16 <2` since 0.10.0 (`>=1.7.0 <2` in 0.9.0). Install it in your app. Upwind uses that copy. |
+| Peer dependency `next`        | `>=16.2.0 <17`                                                                                     |
+| Router                        | App Router. A Pages Router-only project mounts the handler itself.                                 |
+| Node.js                       | `>=24`                                                                                             |
+| Dependency                    | `@stayingupwind/sdk`, for the default database                                                     |
 
 Better Auth 1.7.32 and its dependencies add 1.1 MB to the app Function of a new app, and 0.85 MB more when a page imports the auth config too. The route is an ordinary Route Handler, so Better Auth is evaluated only by the first request that reaches it.
 
@@ -77,7 +77,7 @@ A run is production when `NODE_ENV` is exactly `production`. The adapter replace
 - A production run with no configured signing key gets no default secret. The route answers `500` (see [toNextHandler](#tonexthandlerconfig)).
 - Tables are never created in production.
 - The stand-in provider is never added outside local development.
-- Better Auth's own production rules hold on Cloudflare too: its rate limit, `Secure` cookies, and no default key at any `basePath`. Better Auth reads the variable and not the expression, and each Function sets it before your code is evaluated. See [What production turns on](/docs/storage/auth#what-production-turns-on).
+- On Cloudflare, each Function sets `NODE_ENV` to `production` before running your code. Better Auth reads that variable to enable rate limiting and `Secure` cookies and to reject the default key at any `basePath`. See [What production turns on](/docs/storage/auth#what-production-turns-on).
 
 ## Local development and the stand-in provider
 
@@ -94,7 +94,7 @@ With no OAuth credentials and no signing key, `defineAuth` adds a plugin, `upwin
 
 `upwind dev` sets `UPWIND_AUTH_LOCAL_DEV` from the address its listening socket reports: `1` for a loopback address (`127.0.0.0/8` or `::1`), `0` for anything else, including a wildcard. `upwind dev` binds `127.0.0.1` by default, so the stand-in works out of the box. A `--hostname` that is not loopback turns it off even for visitors on the same machine, and a server started outside `upwind dev` never turns it on.
 
-The page also asks what each request is for. It answers when every name in `Host` and `X-Forwarded-Host` is `localhost`, a name under `.localhost`, a loopback address or the `--hostname` of `upwind dev`. Any other request, such as one that came through a tunnel, gets a `404`, and the reason is logged at `warn` level.
+The sign-in page also checks the host on each request. It answers when every name in `Host` and `X-Forwarded-Host` is `localhost`, a name under `.localhost`, a loopback address or the `--hostname` of `upwind dev`. Any other request, such as one that came through a tunnel, gets a `404`, and the reason is logged at `warn` level.
 
 ### What the stand-in does
 
@@ -153,7 +153,7 @@ export const { GET, POST } = toNextHandler(config);
 
 :badge[Next release]{tone="next"} For `auth.mts` only, Upwind imports `../../../../auth.mts` explicitly. A single `@ts-ignore` on that import lets it build with or without `allowImportingTsExtensions`. Renaming the config to or from `auth.mts` updates an unedited generated route on the next run. If you edited it, update the import yourself.
 
-Since 0.10.0 the generated route omits `export const dynamic = 'force-dynamic';` and updates unedited routes from 0.9.0. Delete that line yourself if it remains and you use `cacheComponents: true`.
+Upwind 0.10.0 removes `export const dynamic = 'force-dynamic'` from the route generated by 0.9.0 and earlier if you left it unchanged. Next.js rejects `dynamic` when `cacheComponents: true`. If you edited the route and use Cache Components, remove that line yourself.
 
 Warnings the CLI prints, and keeps going:
 
@@ -322,7 +322,7 @@ Only `toNextHandler` migrates: `auth.api` called from a page or an action does n
 | `BETTER_AUTH_URL`                                          | Better Auth                        | The base URL, when `baseURL` is not set. Better Auth asks for one of them in production, rather than taking the address from each request.                  |
 | `UPWIND_AUTH_SECRET`                                       | `@stayingupwind/auth`              | Internal. The development secret `upwind dev` and `upwind build` pass in.                                                                                   |
 | `UPWIND_AUTH_LOCAL_DEV`                                    | `@stayingupwind/auth`              | Internal. `1` when `upwind dev` is bound to loopback; required for the stand-in.                                                                            |
-| `UPWIND_AUTH_LOCAL_HOST`                                   | `@stayingupwind/auth`              | Internal. The `--hostname` of `upwind dev`, when it is bound to loopback: a name the stand-in's page answers under.                                         |
+| `UPWIND_AUTH_LOCAL_HOST`                                   | `@stayingupwind/auth`              | Internal. When `upwind dev` binds to loopback, its `--hostname` is one of the names the stand-in provider's page accepts.                                   |
 
 Empty values count as unset. See [Environment variables reference](/docs/reference/environment-variables) for every variable Upwind reads.
 

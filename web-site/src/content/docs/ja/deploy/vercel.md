@@ -18,7 +18,7 @@ Vercel はビルド時に環境変数 `VERCEL` を設定します。`VERCEL` の
 - **アダプターを指定しません**。`NEXT_ADAPTER_PATH` を空にしてプロジェクトの `next build` を実行するので、`.env` ファイルでもアダプターを指定できません。
 - **ストレージを公開しません**。ビルド時のプリレンダリングで読み取れるバインディングはありません。
 - **認証の準備は行います**。`@stayingupwind/auth` でユーザーがサインインするプロジェクトでは、どこでビルドしても同じアプリになるよう、Next.js が `app` を読み込む前にルートを書き出します。
-- :badge[次のリリース]{tone="next"} **Vercel プロジェクトの Node.js で動きます**。22 でもかまいません。0.9.0 は、24.10 より古い Node.js では停止します。[`package.json` で 24.x を指定してください](/docs/resources/troubleshooting#nodejs-is-too-old)。
+- **Vercel プロジェクトで指定した Node.js で動きます**。Upwind 0.10.0 からは Node.js 22 も使えます。Upwind 0.9.0 を使い続ける場合は、[`package.json` で Node.js 24.x を指定してください](/docs/resources/troubleshooting#nodejs-is-too-old)。
 - **次の 1 行を出力**して、この動作を知らせます。
 
 ```text nocopy

@@ -1,6 +1,6 @@
 ---
 title: リリース状況
-description: npm で公開中の Upwind 0.10.0 の内容、0.8.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
+description: npm で公開中の Upwind 0.10.0 の内容、0.9.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
 ---
 
 Upwind の開発は公開の `main` ブランチで進み、そこから npm にリリースされます。このページでは、現在 `npm install` で手に入るもの、前回のリリースからの変更点、プロジェクトで使用中のバージョンの確認方法を説明します。ドキュメントや README の記述、エージェントの提案が自分のプロジェクトに当てはまるかを判断するのに役立ちます。
@@ -47,7 +47,7 @@ $ curl -s localhost:3000/__upwind
 
 1. `upwind`、`@stayingupwind/adapter`、あれば `@stayingupwind/sdk` と `@stayingupwind/auth` について、`node_modules` 以下の各 `package.json` から実際にインストールされたバージョンを読み取ってください。プロジェクトの package.json にあるバージョン範囲は使わないでください。プロジェクトのパッケージマネージャーで `upwind --version`（例は `pnpm exec upwind --version` や `npx upwind --version`）も実行してください。
 2. すべて同じバージョンかどうかを報告し、異なる場合はどれが違うのかを示してください。
-3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.9.0 からの変更点」「0.8.0 からの変更点」と「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
+3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.9.0 からの変更点」「0.8.0 からの変更点」「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
 4. それらのリリースで追加または変更されたものを、プロジェクト内で検索してください。対象は、`upwind` を実行する `package.json` のスクリプトと CI のステップ、プロジェクトが指定する Node.js のバージョン、`@stayingupwind/*` からのインポート、`next.config`、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` です。
 5. 見つかった項目ごとに、内容、場所、必要な Upwind のバージョン、または変更が必要になるバージョンを報告してください。
 
@@ -56,11 +56,22 @@ $ curl -s localhost:3000/__upwind
 
 ## 0.9.0 からの変更点
 
-[0.10.0 のリリースノート](https://github.com/arkorlab/upwind/releases/tag/v0.10.0)を確認し、Upwind 関連のパッケージをまとめて更新してから、再ビルドしてください。
+Upwind の全パッケージをまとめてアップグレードし、再ビルドしてください。インストールコマンドは[バージョン管理](#versioning)に、変更の一覧は [0.10.0 のリリースノート](https://github.com/arkorlab/upwind/releases/tag/v0.10.0)（英語）にあります。
 
-- `has` と `missing` のパターンは値全体と照合します。ヘッダーや Cookie の一部だけにマッチしていたルールを確認してください。
-- `@stayingupwind/auth` には `better-auth >=1.7.16 <2`、SDK の WebSocket には `ws >=8.23.4 <9` が必要です。Cloudflare で本番設定が有効になり、セッション Cookie の名前に `__Secure-` が付く場合は再ログインが必要です。
-- `deploy.bindings` に既存の KV、R2、D1 を指定できます。開発とプレビューには別のローカルストアを使います。パッケージ名を変えた場合は `deploy.name` に既存のプロジェクト名を指定してください。
+### 0.10.0 にアップグレードする前にお読みください
+
+- **依存パッケージのバージョンを確認してください。** `@stayingupwind/auth` には `better-auth >=1.7.16 <2` が必要です。SDK の WebSocket 機能を使う場合は `ws >=8.23.4 <9` が必要です。
+- **Cloudflare で Better Auth の本番用の設定が有効になります。** セッション Cookie の名前の先頭に `__Secure-` が付くと、最初のデプロイ時に一度だけ再ログインが必要になります。すでに `baseURL` または `BETTER_AUTH_URL` に HTTPS の URL を指定していれば、名前は変わりません。[セッションを維持する方法](/docs/storage/auth#what-production-turns-on)をご覧ください。
+- **ルーティングの条件を確認してください。** `has` と `missing` のパターンは値全体と照合します。ヘッダーや Cookie の値の一部だけに一致していた条件は、成立しなくなることがあります。
+- **パッケージ名を変更した場合は**、[`deploy.name`](/docs/reference/configuration#the-project-name) に既存のプロジェクト名を指定してください。Upwind はデプロイ、ロールバック、削除の前に、どのパッケージが最後にそのプロジェクトをデプロイしたかを確認します。
+
+### 0.10.0 のその他の変更点
+
+- `deploy.bindings` で[既存の KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)をバインドできます。開発とプレビューには、手元の別のストアを使います。
+- Workers で [MySQL、MongoDB、Redis のクライアント](/docs/storage/external-databases)をモジュールスコープに置けます。接続はリクエストごとに分かれます。postgres.js などの PostgreSQL クライアントでは、暗号化した接続も使えます。
+- [WebAssembly を内蔵するパッケージ](/docs/develop/runtimes#packages-with-their-own-webassembly)がそのまま動きます。Prisma 7 もスキーマのジェネレーター設定を変更せずに使えます。
+- [大規模なアプリのビルド](/docs/develop/large-apps#how-much-memory-does-a-build-take)に必要なメモリーが減りました。`upwind deploy` は途中で切れたアップロードを再試行し、時間がかかるときは 30 秒ごとに進捗を表示します。
+- [Vercel](/docs/deploy/vercel) では、`upwind build` がプロジェクトの Node.js で `next build` を実行します。Node.js 22 でも動きます。
 
 :badge[次のリリース]{tone="next"} [プレビューの検査](/docs/deploy/preview#check-a-build)で、未接続のバインディングがあっても `OPTIONS` の 5xx が失敗になります。[試行結果](/docs/reference/cli#upwind-try)の `notVerified` に残るルートが増える場合があります。
 
@@ -91,7 +102,7 @@ $ curl -s localhost:3000/__upwind
 | キャッシュ               | 0.8.1 からは、`revalidateTag(tag, { expire: -1 })` を知ったエッジが、古い応答をもう 1 回返すことはありません                                                                                                                                                                                                                                                                                                                   |
 | Cookie                   | 0.9.0 からは、ルート自身の Cookie を、Next.js と同じくミドルウェアの Cookie より後に送ります。両方が同じ名前の Cookie を設定した場合、ブラウザーにはルートのものが残ります                                                                                                                                                                                                                                                     |
 | 静的ファイル             | 0.8.1 からは、ブラウザーが `@` をエスケープせずに送る `/icon@2x.png` へのリクエストでも `public/icon@2x.png` が見つかります                                                                                                                                                                                                                                                                                                    |
-| データベース             | 0.9.0 からは、postgres.js 4.2 以降を使うアプリをビルドできます。:badge[次のリリース]{tone="next"} 暗号化した接続も使えるようになり、MySQL、MongoDB、Redis のクライアントもモジュールスコープに置けます。[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください                                                                                                                                    |
+| データベース             | 0.9.0 からは、postgres.js 4.2 以降を使うアプリをビルドできます。                                                                                                                                                                                                                                                                                                                                                               |
 | 認証                     | 0.9.0 からは、Auth.js など、ほかのライブラリーの `auth.ts` には触れません。[Auth](/docs/reference/auth)をご覧ください                                                                                                                                                                                                                                                                                                          |
 | 設定                     | 0.9.0 からは、`upwind.json` に `crons` キーがなく `vercel.json` に cron ジョブがある場合、ビルドが警告します。[設定](/docs/reference/configuration)をご覧ください                                                                                                                                                                                                                                                              |
 | テレメトリー             | 0.8.1 からは `upwind migrate` と `upwind inspect` が、行ったことを件数と決まった語だけで報告します。`upwind try` も同様です。すべての値は [`docs/telemetry.md`](https://github.com/arkorlab/upwind/blob/main/docs/telemetry.md)（英語）にあります                                                                                                                                                                              |
@@ -136,7 +147,7 @@ $ curl -s localhost:3000/__upwind
 - `upwind build` が指定するランタイムキャッシュは自身のバージョン向けに作られているため、アダプターとバージョンが異なる場合に警告します。
 
   ```text nocopy
-  upwind: @stayingupwind/adapter 0.8.1 is installed, and this is upwind 0.9.0, so the Functions are built without the runtime cache's host — install the same version of both
+  upwind: @stayingupwind/adapter 0.9.0 is installed, and this is upwind 0.10.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
 `create-upwind` 0.10.0 は `upwind` と `@stayingupwind/adapter` を `^0.10.0`（`>=0.10.0 <0.11.0`）で指定します。:badge[次のリリース]{tone="next"} 新規プロジェクトでは移行時と同じく両方を作成ツールと同じバージョンに固定します。更新時はすべての Upwind パッケージをまとめて更新してください。
@@ -160,11 +171,12 @@ $ curl -s localhost:3000/__upwind
 :::steps
 1. **プルリクエストでバージョンを上げます。** 全パッケージを同時に新しいバージョンに更新し、通常の変更と同じようにレビューを経て `main` にマージします。タグで変更を加えることはありません。
 
-2. **メンテナーが署名付きタグをプッシュします。** `main` から `v` とバージョン番号を組み合わせたタグを作成します。
+2. **メンテナーが署名付きタグをプッシュします。** バージョンを更新した PR が `main` にマージされたら、その PR の公開対象コミットにタグを付けます。
 
    ```sh
-   git -c gpg.format=openpgp tag -s v0.9.0 -m v0.9.0
-   git push origin v0.9.0
+   RELEASE_COMMIT=b0279de7aafc9b3ccfb571f6fbda67712474a47b
+   git -c gpg.format=openpgp tag -s v0.10.0 -m v0.10.0 "$RELEASE_COMMIT"
+   git push origin v0.10.0
    ```
 
 3. **ワークフローがタグを検証します。** `main` で承認された [OpenPGP 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc)でタグの署名を検証します。タグは `main` 上のコミットを指し、すべてのパッケージと同じバージョンを示す必要があります。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
