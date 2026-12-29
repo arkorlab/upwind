@@ -113,7 +113,7 @@ With more than one store of a kind, name the one you want: `import { kv } from '
 Bind [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), and both deployments use the same data. Nothing is copied, and what is written after the switch is there if you go back. A store's ID, or a bucket's name, is in `cloudflare.config.ts` or in the Cloudflare dashboard.
 
 :::caution
-What you write while you test on the `workers.dev` address goes into your live data.
+What you write while you test on the `workers.dev` address goes into your live data. That address is also open to anyone: Cloudflare Access and firewall rules on your domain do not cover it. If they are all that protects your app, give it a sign-in of its own before you deploy.
 :::
 
 A store in `deploy.storage` is new and starts empty: [copy the data](/docs/get-started/from-opennext#copy-your-data) you want in it.

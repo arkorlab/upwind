@@ -100,7 +100,7 @@ export default {
 D1 のマイグレーションは、これまでどおり `wrangler d1 migrations apply` で行います。そのために、データベースの設定を `wrangler.jsonc` に残してください。`NEXT_INC_CACHE_KV`、`NEXT_INC_CACHE_R2_BUCKET`、`NEXT_TAG_CACHE_D1` など、OpenNext が自身のキャッシュに使うストアは書きません。Upwind には独自のキャッシュがあります。
 
 :::caution
-`workers.dev` のアドレスで試している間の書き込みは、公開中のサイトのデータに入ります。
+`workers.dev` のアドレスで試している間の書き込みは、公開中のサイトのデータに入ります。このアドレスは誰でも開けます。ドメインに設定した Cloudflare Access やファイアウォールのルールは効きません。アプリをそれだけで守っている場合は、デプロイする前に、アプリ自身にもサインインを付けてください。
 :::
 
 ## `getCloudflareContext()` を置き換える

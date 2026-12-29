@@ -100,7 +100,7 @@ Your OpenNext deployment and the Upwind one then use the same stores:
 D1 migrations stay with Wrangler. Go on running `wrangler d1 migrations apply`, and keep the database's entry in `wrangler.jsonc` for it. Leave out the stores OpenNext keeps for its own cache, such as `NEXT_INC_CACHE_KV`, `NEXT_INC_CACHE_R2_BUCKET` and `NEXT_TAG_CACHE_D1`: Upwind has a cache of its own.
 
 :::caution
-What you write while you test on the `workers.dev` address goes into your live data.
+What you write while you test on the `workers.dev` address goes into your live data. That address is also open to anyone: Cloudflare Access and firewall rules on your domain do not cover it. If they are all that protects your app, give it a sign-in of its own before you deploy.
 :::
 
 ## Replace `getCloudflareContext()`

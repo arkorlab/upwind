@@ -113,7 +113,7 @@ npx upwind@latest try
 [今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)をバインドすれば、両方のデプロイが同じデータを使います。コピーは要らず、元に戻しても、切り替え後に書き込まれたデータが残っています。ストアの ID やバケット名は、`cloudflare.config.ts` か Cloudflare のダッシュボードで確認できます。
 
 :::caution
-`workers.dev` のアドレスで試している間の書き込みは、公開中のサイトのデータに入ります。
+`workers.dev` のアドレスで試している間の書き込みは、公開中のサイトのデータに入ります。このアドレスは誰でも開けます。ドメインに設定した Cloudflare Access やファイアウォールのルールは効きません。アプリをそれだけで守っている場合は、デプロイする前に、アプリ自身にもサインインを付けてください。
 :::
 
 `deploy.storage` に書いたストアは、新しく空の状態で作られます。必要なデータを[コピーしてください](/docs/get-started/from-opennext#copy-your-data)。

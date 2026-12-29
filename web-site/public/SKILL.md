@@ -123,7 +123,7 @@ Then offer one next step: a look at a page or a sign-in in `upwind preview`, ado
 
 In the app's directory, on a branch if the user works with branches, run `npx --yes upwind@latest migrate --apply --json`. Do the `manual` steps that the install or the build needs, then run the commands in `next`, in order: the install, the build and the check. If a script of the project writes outside it, such as a database migration, ask before you run it.
 
-Keep the app's stores. For each KV namespace, R2 bucket and D1 database in its Wrangler configuration, `manual` has the entry for `deploy.bindings` in `upwind.config.ts`, and says where its ID is. `migrate` does not read `cloudflare.config.ts`: look there yourself if the app comes from vinext. A deployment then reads and writes the live data, on its `workers.dev` address too: ask before you test a write there. `upwind dev` and `upwind preview` use local stores instead. `deploy.storage` is for new stores, which start empty.
+Keep the app's stores. For the KV namespaces, R2 buckets and D1 databases of its Wrangler configuration, `manual` has the entries for `deploy.bindings` in `upwind.config.ts`, and says where each ID is. A store that needs more than an entry, such as one of a named environment, has a line of its own there. Leave out the stores of OpenNext's cache: Upwind has its own. `migrate` does not read `cloudflare.config.ts`: look there yourself if the app comes from vinext. A deployment uses the live data, and `upwind dev` and `upwind preview` use local stores instead. `deploy.storage` is for new stores, which start empty.
 
 The Upwind `dev` and `build` scripts need Node.js 24.10 or later locally and in CI. Tell the user before you change anything if their Node.js is older. Keep the Vercel setup. From 0.10.0, with `VERCEL` set and `NEXT_ADAPTER_PATH` unset, `upwind build` runs the project's own `next build` on its configured Node.js version, including 22. Upwind 0.9.0 and installs with Yarn 1 still need Node.js 24.10 or later there.
 
@@ -131,7 +131,7 @@ Report the build and the local Workers check separately. Name the bundle (`.arko
 
 Do not touch `AGENTS.md`, `CLAUDE.md` or the hosting configuration, and do not commit or push unless asked.
 
-Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://upwind.surf/docs/deploy/node.md).
+Deploy only when the user asks for a deployment. It needs a Cloudflare account on Workers Paid and the user's credentials, an API token or a login that `cf` or Wrangler has on this machine, and it creates resources there. Read [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare.md) first, show the plan from `upwind deploy --dry-run`, and wait for a yes. The `workers.dev` address it gets is open to anyone, and Cloudflare Access and firewall rules on the app's domain do not cover it: if the app relies on them, say so with the plan. Ask before you test a write there: it goes into the app's live data. For a Node.js server, which needs no Cloudflare account, read [Deploy to Node.js](https://upwind.surf/docs/deploy/node.md).
 
 ## Everyday use
 
