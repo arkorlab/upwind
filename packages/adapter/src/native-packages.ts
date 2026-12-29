@@ -379,6 +379,10 @@ export interface NativeUse {
 /** What a bundle has that needs none. */
 export const NO_ADDONS: NativeUse = { packages: [], sites: new Map() };
 
+export function needsNone({ packages, sites }: NativeUse): boolean {
+  return packages.length === 0 && [...sites].every(([, loads]) => loads.length === 0);
+}
+
 /** What two bundles of one Function have between them. */
 export function bothUses(one: NativeUse, other: NativeUse | undefined): NativeUse {
   if (other === undefined) return one;

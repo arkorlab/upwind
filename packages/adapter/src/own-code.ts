@@ -24,15 +24,12 @@ import type { WasmCollector } from './wasm.ts';
 type FilesBy = readonly (readonly [what: string, files: readonly string[]])[];
 
 /**
- * The bundle of a Function's code without the files compiled apart from it (`compiled-files.ts`): its
- * text, and all that was reported of the modules in it, or read out of what they were bundled as.
+ * All that was reported of the modules of a bundle, or read out of what they were bundled as.
  *
- * In what JSON can carry, since it is kept for later builds (`app-code.ts`); there with every module
+ * In what JSON can carry, since it is kept for later builds (`kept-bundle.ts`); there with every module
  * by its place, and here by its id (`renamed`).
  */
-export interface OwnCode {
-  readonly code: string;
-  readonly map?: string | undefined;
+export interface BundleReport {
   /** Every module in it, those that stand in for a file among them. */
   readonly inputs: readonly DependencyInput[];
   readonly atStart: readonly string[];
@@ -52,9 +49,41 @@ export interface OwnCode {
   readonly pageRuntime: readonly PageRuntimeRequire[];
 }
 
+/** The bundle of a Function's code without the files compiled apart from it (`compiled-files.ts`). */
+export interface OwnCode extends BundleReport {
+  readonly code: string;
+  readonly map?: string | undefined;
+}
+
+function filesBy(asked: Importers): FilesBy {
+  return [...asked].map(([what, files]) => [what, [...files]]);
+}
+
+/** What `chunks` came to, as the plugins that they were bundled with reported it into `sinks`. */
+export function reportOf(chunks: readonly OutputChunk[], sinks: AppBundleSinks): BundleReport {
+  return {
+    inputs: chunks.flatMap(({ modules }) =>
+      Object.entries(modules).map(([file, module]) => bundled(file, module)),
+    ),
+    atStart: [],
+    externals: filesBy(sinks.externals),
+    unresolved: filesBy(sinks.unresolved),
+    patches: sinks.patches,
+    stubs: sinks.stubs,
+    wasm: sinks.wasm,
+    embedded: sinks.embedded.map((each) => ({ file: each.file, ...asKeptWasm(each) })),
+    linked: [...sinks.linked],
+    dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
+    forbidden: [...forbiddenInChunks(chunks)],
+    named: [...new Set(chunks.flatMap(({ code }) => [...packagesNamed(code)]))],
+    namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
+    pageRuntime: [],
+  };
+}
+
 /**
- * What `chunk` came to, as its plugins reported it into `sinks`. The bundle is asked for each module a
- * file compiled apart wants (`KeptFiles`), so they report those the file leaves to the runtime as
+ * The code that `chunk` is, with what was reported of it. The bundle is asked for each module a file
+ * compiled apart wants (`KeptFiles`), so its plugins report those the file leaves to the runtime as
  * well. They are the file's to say, in whichever build has it: `isApart` tells them from the rest.
  */
 export function ownCodeOf(
@@ -63,33 +92,24 @@ export function ownCodeOf(
   pageRuntime: readonly PageRuntimeRequire[],
   isApart: (file: string) => boolean,
 ): OwnCode {
-  const externals = [...sinks.externals].flatMap(([specifier, importers]) => {
-    const files = [...importers].filter((file) => !isBuiltin(specifier) || !isApart(file));
-    return files.length === 0 && importers.size > 0 ? [] : [[specifier, files] as const];
+  const report = reportOf([chunk], sinks);
+  const externals = report.externals.flatMap(([specifier, importers]) => {
+    const files = importers.filter((file) => !isBuiltin(specifier) || !isApart(file));
+    return files.length === 0 && importers.length > 0 ? [] : [[specifier, files] as const];
   });
   return {
+    ...report,
     code: chunk.code,
     map: chunk.map?.toString(),
-    inputs: Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
     atStart: chunk.imports,
     externals,
-    unresolved: [...sinks.unresolved].map(([specifier, files]) => [specifier, [...files]]),
-    patches: sinks.patches,
-    stubs: sinks.stubs,
-    wasm: sinks.wasm,
-    embedded: sinks.embedded.map((each) => ({ file: each.file, ...asKeptWasm(each) })),
-    linked: [...sinks.linked],
-    dynamicLoads: dynamicLoadsInChunk(chunk),
-    forbidden: [...forbiddenInChunks([chunk])],
-    named: [...packagesNamed(chunk.code)],
-    namesDeclarations: namesDeclaration(chunk.code),
     pageRuntime,
   };
 }
 
-/** The same code, with each module called what `named` calls it. */
-export function renamed(own: OwnCode, named: (id: string) => string): OwnCode {
-  const each = <T extends { readonly file: string }>(all: readonly T[]): T[] =>
+/** The same, with each module called what `named` calls it. */
+export function renamed<T extends BundleReport>(own: T, named: (id: string) => string): T {
+  const each = <E extends { readonly file: string }>(all: readonly E[]): E[] =>
     all.map((one) => ({ ...one, file: named(one.file) }));
   const by = (all: FilesBy): FilesBy =>
     all.map(([what, files]) => [what, files.map((file) => named(file))]);
@@ -121,7 +141,7 @@ function importersOf(asked: FilesBy): Importers {
  * WebAssembly that it names is carried from here on.
  */
 export function traceOf(
-  own: OwnCode,
+  own: BundleReport,
   apart: readonly CompiledFile[],
   wasm: WasmCollector,
 ): RecordedTrace {

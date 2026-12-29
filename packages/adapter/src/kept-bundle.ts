@@ -54,7 +54,8 @@ import { askerOf } from './server-files.ts';
 interface Request {
   readonly kind: PluginContextResolveOptions['kind'];
   readonly specifier: string;
-  readonly importer: string;
+  /** The file that did; none for a module that the bundle begins with. */
+  readonly importer?: string | undefined;
 }
 
 /** With the file it led to, what the runtime is left to load by that name, or nothing. */
@@ -137,11 +138,16 @@ function entriesOf(directory: string): Dirent[] | undefined {
 }
 
 /** What a request names by where it is, which is a file but for its extension, or a directory. */
-function namedBy({ specifier, importer }: Request): string | undefined {
+function namedBy({ specifier, importer = '' }: Request): string | undefined {
   if (path.isAbsolute(specifier)) return path.normalize(specifier);
   return RELATIVE.test(specifier) && path.isAbsolute(importer)
     ? path.join(path.dirname(importer), specifier)
     : undefined;
+}
+
+/** The same, of a file that is called what `named` calls it. */
+function askedBy({ kind, specifier, importer }: Request, named: (id: string) => string): Request {
+  return { kind, specifier, importer: importer === undefined ? undefined : named(importer) };
 }
 
 /** The directories that files of packages are in, each with those above it in the package. */
@@ -291,7 +297,7 @@ export class KeptBundle<T> {
    * is one more that the bundler answers as it did.
    */
   async #note(request: Request): Promise<void> {
-    const { kind, specifier, importer } = request;
+    const { importer = '' } = request;
     const file = namedBy(request);
     if (file !== undefined && INSTALLED.test(importer)) {
       this.#looked.add(file);
@@ -303,13 +309,13 @@ export class KeptBundle<T> {
       this.#named.add(file);
       return;
     }
-    const question = JSON.stringify([kind, specifier, this.#askerOf(importer)]);
+    const question = JSON.stringify(askedBy(request, (asker) => this.#askerOf(asker)));
     if (this.#requests.has(question)) return;
-    const asked = { kind, specifier, importer: this.places.of(importer) };
+    const asked = askedBy(request, (asker) => this.places.of(asker));
     this.#requests.set(question, { ...asked, became: null });
     try {
-      const resolved = await this.#bundler?.resolve(specifier, importer, {
-        kind,
+      const resolved = await this.#bundler?.resolve(request.specifier, request.importer, {
+        kind: request.kind,
         custom: { [ASKED_HERE]: true },
       });
       this.#requests.set(question, { ...asked, became: this.#whatBecame(resolved ?? null) });
@@ -350,9 +356,9 @@ export class KeptBundle<T> {
     standIns: StandIns | undefined,
   ): Promise<boolean> {
     const answers = await Promise.all(
-      requests.map(async ({ kind, specifier, importer, became }) => {
-        const resolved = await context.resolve(specifier, this.places.at(importer), { kind });
-        return this.#whatBecame(resolved) === became;
+      requests.map(async ({ became, ...asked }) => {
+        const { kind, specifier, importer } = askedBy(asked, (place) => this.places.at(place));
+        return this.#whatBecame(await context.resolve(specifier, importer, { kind })) === became;
       }),
     );
     if (answers.includes(false)) return false;
@@ -419,7 +425,9 @@ export class KeptBundle<T> {
         begin(this);
       },
       async resolveId(specifier, importer, { kind, custom }) {
-        if (importer !== undefined && custom?.[ASKED_HERE] !== true) {
+        // A file that the bundle begins with is its caller's to say (`madeWith`), and a name is not.
+        const isAsked = importer !== undefined || !path.isAbsolute(specifier);
+        if (isAsked && custom?.[ASKED_HERE] !== true) {
           // The bundler resolves it as it would have: what is handed on from here says less of it.
           await note({ kind, specifier, importer });
         }

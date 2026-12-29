@@ -32,6 +32,7 @@ import {
   nativeAddons,
   nativeStandIns,
   type NativeUse,
+  needsNone,
   NO_ADDONS,
   speaksOfAddons,
 } from './native-packages.ts';
@@ -288,8 +289,7 @@ async function bundledNow(
   const apart = apartIn(chunk);
   const native = addons.use();
   const isKnown =
-    native.packages.length === 0 &&
-    [...native.sites].every(([, sites]) => sites.length === 0) &&
+    needsNone(native) &&
     // Nor one that has a file in it that was looked beside, or one of the build's.
     sinks.byFile.inspected.size === 0 &&
     own.inputs.every(({ file }) => files.has(file) || !addons.analysed.has(file)) &&
