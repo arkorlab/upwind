@@ -42,10 +42,11 @@ const EXTERNAL = [
 ];
 
 /**
- * The published `index.js`: the adapter, once `src/node-gate.ts` has let this Node.js through. It is
- * loaded with `require()`, since a module named in an `import` is parsed before anything runs, and an
- * `await import()` would keep a CommonJS `next.config.js` from loading this entry: Node.js refuses to
- * `require()` a module with a top-level `await` (`ERR_REQUIRE_ASYNC_MODULE`).
+ * The published `index.js`: the adapter, once `src/node-gate.ts` has let this Node.js through, and as
+ * `src/bundler-memory.ts` has it loaded. It is loaded with `require()`, since a module named in an
+ * `import` is parsed before anything runs, and an `await import()` would keep a CommonJS
+ * `next.config.js` from loading this entry: Node.js refuses to `require()` a module with a top-level
+ * `await` (`ERR_REQUIRE_ASYNC_MODULE`).
  */
 function gatedEntry(output: readonly (OutputChunk | OutputAsset)[]): string {
   const adapter = output.find((file) => file.fileName === 'adapter.js');
@@ -55,10 +56,12 @@ function gatedEntry(output: readonly (OutputChunk | OutputAsset)[]): string {
   const names = adapter.exports.filter((name) => name !== 'default');
   return `import { createRequire } from 'node:module';
 
+import { givingMemoryBack } from './bundler-memory.js';
 import { refuseOldNode } from './node-gate.js';
 
 refuseOldNode();
-const adapter = createRequire(import.meta.url)('./adapter.js');
+const require = createRequire(import.meta.url);
+const adapter = givingMemoryBack(() => require('./adapter.js'));
 
 export default adapter.default;
 export const { ${names.join(', ')} } = adapter;
@@ -70,6 +73,7 @@ async function main(): Promise<void> {
   const build = await rolldown({
     input: {
       adapter: path.join(ROOT, 'src/index.ts'),
+      'bundler-memory': path.join(ROOT, 'src/bundler-memory.ts'),
       'node-gate': path.join(ROOT, 'src/node-gate.ts'),
       'project-config': path.join(ROOT, 'src/project-config.ts'),
     },
