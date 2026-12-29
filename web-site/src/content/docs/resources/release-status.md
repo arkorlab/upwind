@@ -66,7 +66,7 @@ What else is new has the same badge on its own page: [large apps](/docs/develop/
 - **With `i18n`, name `/` in your matcher** if your middleware has to run for the home page. `/((?!api).*)` alone no longer covers it. You can do so before you upgrade: `/` covers `/fr` too, which `/((?!api).*)` leaves out in 0.10.0 as well.
 - **On Node.js, use Next.js 16.3.4 or later** if you serve AVIF sources. It installs `sharp` 0.35.4 or later. An older `sharp` is no longer handed them: they are served as they are, and the build warns you. See [what the build writes](/docs/deploy/node#what-the-build-writes).
 - **A `--target=node` build refuses the classes** that `UPWIND_DURABLE_OBJECTS` and `UPWIND_CLOUDFLARE_WORKFLOWS` name. 0.10.0 takes them, and nothing runs them.
-- **If you run your own host, update it before the apps.** It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
+- **If you run your own host, update it before the apps.** One built from 0.10.0's packages refuses a new build, whose compatibility flags it does not know. It needs `workerd` 1.20261201.1 or later, and for an app with `i18n`, an edge that reads [version 11 of the manifest](/docs/reference/protocol#the-manifest). See [Serve it](/docs/deploy/other-hosts#serve-it).
 
 ### Also after 0.10.0
 
