@@ -1,9 +1,11 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {
+  link as hardLink,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   symlink,
@@ -266,6 +268,14 @@ const INSTALLED: Place = {
     'node_modules/units/package.json':
       '{ "exports": { ".": "./label.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
   },
+};
+
+/** An alias of an installed package that `tsconfig.json` extends. */
+const INSTALLED_CONFIGURATION = {
+  ...BESIDE,
+  'tsconfig.json': tsconfig({}, { extends: '@shop/config/next.json' }),
+  'node_modules/@shop/config/next.json':
+    '{ "compilerOptions": { "paths": { "#unit": ["../../../count.ts"] } } }',
 };
 
 const INNER_LINK: Place = {
@@ -868,6 +878,63 @@ describe('the type check of a build', () => {
       end();
 
       expect(build(main).looked).toStrictEqual(new Set());
+    });
+
+    it.each([
+      { what: 'package', files: INSTALLED.before, file: 'node_modules/units/package.json' },
+      {
+        what: 'configuration',
+        files: INSTALLED_CONFIGURATION,
+        file: 'node_modules/@shop/config/next.json',
+      },
+    ])(
+      'starts from the first record where another project was given the same $what meanwhile',
+      async ({ files, file }) => {
+        await put(main, files);
+        begin(main);
+
+        expect(check(main).errors).toStrictEqual([]);
+
+        // As pnpm does it: every project has the file by a name of its own for one copy in the store.
+        await hardLink(path.join(main, file), path.join(root, 'in-another-project'));
+        end();
+
+        expect(build(main).looked).toStrictEqual(new Set());
+      },
+    );
+
+    it('finds the type error by a file that was written meanwhile and has its old time', async () => {
+      const file = path.join(main, 'node_modules/units/package.json');
+      await put(main, INSTALLED.before);
+      const { atime, mtime } = await stat(file);
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, INSTALLED.after);
+      await utimes(file, atime, mtime);
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('finds the type error by a package that was put in the place of another meanwhile', async () => {
+      const [packages, spare] = [path.join(main, 'packages'), path.join(main, 'spare')];
+      // Known to the build as it begins, where the package in it is not.
+      await put(main, { 'packages/first.ts': COUNT, 'units.ts': "import './packages/first';\n" });
+      build(main);
+      await put(main, { ...UNLINKED.before, ...UNLINKED.after });
+      await rename(path.join(packages, 'units'), spare);
+      await put(main, UNLINKED.before);
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await rm(path.join(packages, 'units'), { recursive: true });
+      await rename(spare, path.join(packages, 'units'));
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
     });
 
     it('includes a new, unlinked package in the record as soon as it is checked', async () => {

@@ -173,10 +173,11 @@ export class FilesApart implements StandIns {
     options: CompileOptions,
   ): Promise<FilesApart> {
     const real = await realDirectory(distDir);
-    // A runtime of Next.js's is elsewhere, and named as the bundler names it already.
+    // A runtime of Next.js's is elsewhere, and named as the bundler names it already: by its whole
+    // path where it is on another drive of Windows, to which none leads from here.
     const names = files.map((file) => path.relative(isUnder(distDir, file) ? distDir : real, file));
     return new FilesApart(
-      new Map(names.map((name, place) => [path.join(real, name), { place, name }])),
+      new Map(names.map((name, place) => [path.resolve(real, name), { place, name }])),
       options,
     );
   }

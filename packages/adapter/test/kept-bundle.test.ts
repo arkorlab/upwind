@@ -8,7 +8,9 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -613,6 +615,25 @@ describe('a bundle that an earlier build made', () => {
 
       expect(first.code).toContain('hello');
       expect(second.code).toContain('good day');
+    });
+
+    it('is made again where a manifest was written as it was made, and has its old time', async () => {
+      const manifest = 'node_modules/words/package.json';
+      await written({
+        'entry.js': "import 'words';\nexport const word = globalThis.word;\n",
+        'node_modules/words/index.js': "globalThis.word = 'hello';\n",
+      });
+      const { atime, mtime } = await stat(path.join(project, manifest));
+      const patched = meanwhile(async () => {
+        const text = '{"name":"words","type":"module","main":"./index.js","sideEffects":false}';
+        await written({ [manifest]: text });
+        await utimes(path.join(project, manifest), atime, mtime);
+      });
+      const first = await bundled({ plugins: [patched] });
+      const second = await bundled();
+
+      expect(first.code).toContain('hello');
+      expect(second.code).not.toContain('hello');
     });
 
     it('is not made again where another project was given the same files as it was made', async () => {

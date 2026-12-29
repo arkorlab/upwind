@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -32,4 +33,17 @@ export function isUnder(dir: string, file: string): boolean {
     !relative.startsWith(`..${path.sep}`) &&
     !path.isAbsolute(relative)
   );
+}
+
+/**
+ * When a file was last written, or something was put into a directory or taken out.
+ *
+ * By the change time as well, which also tells of a directory put in the place of another, and of a
+ * file whose own time was put back, as `cp -p` does. Of a file with several names it tells nothing:
+ * pnpm hard-links every project's files to one copy in its store, so installing or deleting another
+ * project changes that time of them, and nothing else about them.
+ */
+export function lastChangedMs(stats: Stats): number {
+  const isShared = stats.isFile() && stats.nlink > 1;
+  return isShared ? stats.mtimeMs : Math.max(stats.mtimeMs, stats.ctimeMs);
 }

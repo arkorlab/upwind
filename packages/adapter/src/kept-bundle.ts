@@ -14,7 +14,7 @@ import {
 
 import type { BuildCache, Recalled } from './build-cache.ts';
 import { packageRootOf } from './dependencies.ts';
-import { isUnder } from './fs.ts';
+import { isUnder, lastChangedMs } from './fs.ts';
 import { type Places, placesIn } from './places.ts';
 import { askerOf } from './server-files.ts';
 
@@ -350,16 +350,10 @@ export class KeptBundle<T> {
     return !held.includes(false);
   }
 
-  /**
-   * Whether a file was written, or something was put into a directory, since the bundle was begun.
-   * Not by the change time of a file: where pnpm hard-links every project's files to one copy in its
-   * store, installing another project changes that time alone.
-   */
+  /** Whether a file was written, or something was put into a directory, since the bundle was begun. */
   #hasChanged(file: string): boolean {
     const there = found(file);
-    if (there === undefined) return false;
-    const changedMs = there.isDirectory() ? Math.max(there.mtimeMs, there.ctimeMs) : there.mtimeMs;
-    return changedMs > this.#begunMs;
+    return there !== undefined && lastChangedMs(there) > this.#begunMs;
   }
 
   /**
