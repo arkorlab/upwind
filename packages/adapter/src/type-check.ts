@@ -7,7 +7,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -49,6 +51,9 @@ const NODE_MODULES = 'node_modules';
 /** Under the build's directory. Next.js names the file, and TypeScript writes it. */
 const RECORD = path.join('cache', '.tsbuildinfo');
 
+/** Under it as well: what Next.js has a build take, for there to be one at a time. */
+const LOCK = 'lock';
+
 /** Beside a record: what is noted of it, as `whereImportsLead` has that. */
 function noteOf(record: string): string {
   return path.join(path.dirname(record), 'upwind', 'type-check');
@@ -67,13 +72,19 @@ function writtenMs(file: string): number | undefined {
 }
 
 /**
- * When a file was written or put where it is, or something was put in or taken out of a directory. Of
- * a link it is the time that this was made too, by which it may have come to lead to another file.
+ * When a file was written or put where it is, or something was put in or taken out of a directory;
+ * nothing where there is none. Of a link that is when it was made as well: it may have led elsewhere
+ * until then. Throws where no time tells: of a link to what is gone, or to what another link leads to.
  */
 function changedMs(file: string): number | undefined {
   const own = lstatSync(file, { throwIfNoEntry: false });
-  const found = statSync(file, { throwIfNoEntry: false }) ?? own;
-  return own && found && Math.max(own.ctimeMs, own.mtimeMs, found.ctimeMs, found.mtimeMs);
+  if (own === undefined) return undefined;
+  const last = Math.max(own.ctimeMs, own.mtimeMs);
+  if (!own.isSymbolicLink()) return last;
+  const target = path.resolve(realpathSync.native(path.dirname(file)), readlinkSync(file));
+  if (realpathSync.native(file) !== target) throw new Error(`${file} leads by another link`);
+  const found = statSync(target);
+  return Math.max(last, found.ctimeMs, found.mtimeMs);
 }
 
 /** Removes a file that may not be there, or be under something that is no directory. */
@@ -86,6 +97,15 @@ function discard(file: string): void {
     remove(file);
   } catch {
     // In a cache that cannot be written to, which TypeScript writes no record to either.
+  }
+}
+
+/** Puts a record in the place of its note, by which TypeScript does not start from it, or removes it. */
+function setAside(record: string, note: string): void {
+  try {
+    renameSync(record, note);
+  } catch {
+    discard(record);
   }
 }
 
@@ -174,8 +194,11 @@ function usedLinks(links: readonly Link[], directories: ReadonlySet<string>): Li
     .toSorted(([first], [second]) => (first < second ? -1 : 1));
 }
 
-/** What a `package.json` says of which file an import leads to. */
-function exportsOf(directory: string): unknown {
+/**
+ * What a `package.json` says of which file an import leads to. As text, for the first of the
+ * conditions there that holds is the one that counts.
+ */
+function exportsOf(directory: string): string | undefined {
   const file = path.join(directory, 'package.json');
   if (!existsSync(file)) return undefined;
   const said = packageJson(file);
@@ -189,7 +212,7 @@ function exportsOf(directory: string): unknown {
     'typings',
     'typesVersions',
   ];
-  return fields.map((field) => said[field]);
+  return JSON.stringify(fields.map((field) => said[field]));
 }
 
 /** The names a record has for the files it is about; none where it was cut off, and is none. */
@@ -227,7 +250,7 @@ function addUpwards(directory: string, root: string, known: Set<string>): void {
 
 /** What one directory says of where imports lead. */
 interface Scope {
-  readonly exports: unknown;
+  readonly exports: string | undefined;
   readonly links: readonly Link[];
   readonly workspaces: readonly string[];
 }
@@ -315,8 +338,10 @@ function whereImportsLead(
 }
 
 /**
- * Whether a directory has said what it says since before `ms`: nothing of it has been written since,
- * nor in the directory itself where it has no `package.json`, or no `node_modules`, and may have had.
+ * Whether a directory has said what it says since before `ms`: nothing of that has been written since,
+ * and nothing put in the directory or taken out, which a `package.json` or `node_modules` that is not
+ * there may have been. Nor was the directory itself put in the place of another. One that is gone has
+ * nothing to say, as none of the files that it was asked for are left.
  */
 function hasSaidSince(ms: number, directory: string): boolean {
   const modules = path.join(directory, NODE_MODULES);
@@ -324,8 +349,8 @@ function hasSaidSince(ms: number, directory: string): boolean {
   const scoped = names
     .filter((name) => name.startsWith('@'))
     .map((name) => path.join(modules, name));
-  return [path.join(directory, 'package.json'), modules, ...scoped].every(
-    (file) => (changedMs(file) ?? changedMs(directory) ?? ms) < ms,
+  return [directory, path.join(directory, 'package.json'), modules, ...scoped].every(
+    (file) => (changedMs(file) ?? 0) < ms,
   );
 }
 
@@ -333,10 +358,15 @@ function hasSaidSince(ms: number, directory: string): boolean {
  * Whether what is said now was said all the while since a build began, at `beganMs`: it is what was
  * read `before` that. A package that files came to be in with this check was not read then, as few
  * are in the first build of a checkout. It counts where nothing of it has been written since.
+ *
+ * Nor is the configuration to have been written since, by which it may have said something else for a
+ * while. That is not asked of a `package.json` that was read before: Contentlayer, for one, writes
+ * its own anew in every build.
  */
 function isAsItWas(before: Reading, now: Reading, beganMs: number): boolean {
   return (
     isDeepStrictEqual(before.configuration, now.configuration) &&
+    [...now.configuration].every(([file]) => (changedMs(file) ?? beganMs) < beganMs) &&
     [...now.scopes].every(([directory, scope]) => {
       const then = before.scopes.get(directory);
       return then === undefined ? hasSaidSince(beganMs, directory) : isDeepStrictEqual(then, scope);
@@ -390,10 +420,14 @@ export function beginTypeCheck(
   if (ignoreBuildErrors === true) return;
   const record = path.join(distDir, RECORD);
   const note = noteOf(record);
+  const lock = path.join(distDir, LOCK);
   try {
     const before = whereImportsLead(projectDir, distDir, tsconfigPath);
     let noted = before.noteFor(record);
     if (noted === undefined || textOf(note) !== noted) {
+      // Where this is no note but a record that could not be noted, the directories it is about are
+      // read now, before the next check. What was made anew in one of them does not matter then.
+      before.noteFor(note);
       // The note before the record: another checkout may be reading the two.
       remove(note);
       remove(record);
@@ -408,6 +442,9 @@ export function beginTypeCheck(
     // before that, and is run again as soon as the error is mended.
     process.once('exit', () => {
       try {
+        // Next.js refuses a build while another is at work, which took the lock before this one began.
+        // The record that came since is of that one's check, and for that one to note.
+        if ((writtenMs(lock) ?? beganMs) < beganMs) return;
         if (writtenMs(record) === recordedMs) return;
         const now = whereImportsLead(projectDir, distDir, tsconfigPath);
         const made = now.noteFor(record);
@@ -418,9 +455,9 @@ export function beginTypeCheck(
       } catch {
         // What cannot be read cannot be noted either.
       }
-      // Not left for the next build to throw away: one that waits for this one to end has begun already,
-      // and starts from what is there.
-      discard(record);
+      // Not left where it is for the next build to throw away: one that waits for this one to end has
+      // begun already, and starts from what is there.
+      setAside(record, note);
     });
   } catch {
     // TypeScript would still trust its local record even without our note. Check from scratch.

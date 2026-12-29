@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -28,6 +28,8 @@ vi.mock(import('node:fs'), { spy: true });
  */
 
 const RECORD = '.next/cache/.tsbuildinfo';
+/** What a build of Next.js takes once it has begun, and has until it ends: another is refused then. */
+const LOCK = '.next/lock';
 const HOUR_MS = 3_600_000;
 /** The directories of a small application's packages, and more than a build could look through. */
 const MANY = 5000;
@@ -228,6 +230,9 @@ const UNLINKED: Place = {
   after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
 };
 
+/** What leads its imports where it has no `package.json` of its own. */
+const AROUND = { 'package.json': '{ "imports": { "#unit": "./packages/units/src/label.ts" } }' };
+
 /** One whose `package.json` is a link, in a directory that has all it is asked for. */
 const MANIFEST_LINK = {
   ...UNLINKED.before,
@@ -235,6 +240,17 @@ const MANIFEST_LINK = {
   'lib/label.json': '{ "imports": { "#unit": "./src/label.ts" } }',
   'packages/units/package.json': '->../../lib/count.json',
   'packages/units/node_modules/.keep': '',
+};
+
+/** One of two packages with the same files, each in a directory that has all it is asked for. */
+const twin = (name: string): Readonly<Record<string, string>> => {
+  return {
+    [`lib/${name}/src/count.ts`]: COUNT,
+    [`lib/${name}/src/label.ts`]: LABEL,
+    [`lib/${name}/src/units.ts`]: importing('#unit', './count', './label'),
+    [`lib/${name}/package.json`]: `{ "imports": { "#unit": "./src/${name}.ts" } }`,
+    [`lib/${name}/node_modules/.keep`]: '',
+  };
 };
 
 const INSTALLED: Place = {
@@ -267,10 +283,7 @@ const INNER_LINK: Place = {
 /** One that is a package no more, and has its imports led by the package around it. */
 const NO_PACKAGE: Place = {
   place: 'the `package.json` that a package has no more',
-  before: {
-    ...UNLINKED.before,
-    'package.json': '{ "imports": { "#unit": "./packages/units/src/label.ts" } }',
-  },
+  before: { ...UNLINKED.before, ...AROUND },
   after: { 'packages/units/package.json': GONE },
 };
 
@@ -298,6 +311,17 @@ const PLACES: readonly Place[] = [
     after: {
       'config/paths.json': '{ "compilerOptions": { "paths": { "#unit": ["../label.ts"] } } }',
     },
+  },
+  {
+    place: 'an alias of what it extends in a directory that is a link',
+    before: {
+      ...BESIDE,
+      'tsconfig.json': tsconfig({}, { extends: './config/paths.json' }),
+      'of/count/paths.json': '{ "compilerOptions": { "paths": { "#unit": ["../count.ts"] } } }',
+      'of/label/paths.json': '{ "compilerOptions": { "paths": { "#unit": ["../label.ts"] } } }',
+      config: '->of/count',
+    },
+    after: { config: '->of/label' },
   },
   {
     place: 'an alias of a package that `tsconfig.json` extends',
@@ -336,6 +360,18 @@ const PLACES: readonly Place[] = [
     },
     after: { 'packages/units/package.json': '{ "types": "../../lib/label.ts" }' },
   },
+  {
+    place: 'the order of the conditions in `exports`',
+    before: {
+      ...LINKED.before,
+      'packages/units/package.json':
+        '{ "exports": { ".": { "default": "./count.ts", "types": "./label.ts" }, "./*": "./*.ts" } }',
+    },
+    after: {
+      'packages/units/package.json':
+        '{ "exports": { ".": { "types": "./label.ts", "default": "./count.ts" }, "./*": "./*.ts" } }',
+    },
+  },
   UNLINKED,
   {
     place: 'where a `package.json` that is a link leads',
@@ -346,6 +382,21 @@ const PLACES: readonly Place[] = [
     place: 'the file that a `package.json` is a link to',
     before: MANIFEST_LINK,
     after: { 'lib/count.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
+  },
+  {
+    place: 'one that a `package.json` is a link to, and that is gone',
+    before: { ...MANIFEST_LINK, ...AROUND },
+    after: { 'lib/count.json': GONE },
+  },
+  {
+    place: 'where a link to the directory of a package leads',
+    before: {
+      'units.ts': "import './units/src/units';\n",
+      ...twin('count'),
+      ...twin('label'),
+      units: '->lib/count',
+    },
+    after: { units: '->lib/label' },
   },
   NO_PACKAGE,
   INSTALLED,
@@ -607,6 +658,32 @@ describe('the type check of a build', () => {
       },
     );
 
+    it('finds the type error where an alias was moved for a while as the types were checked', async () => {
+      await put(main, ALIAS.after);
+      begin(main);
+      await put(main, ALIAS.before);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, ALIAS.after);
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('finds the type error where the link that another leads to was changed as well', async () => {
+      const manifest = { 'packages/units/package.json': '->../../lib/unit.json' };
+      await put(main, { ...MANIFEST_LINK, 'lib/unit.json': '->count.json', ...manifest });
+      begin(main);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, { 'lib/unit.json': '->label.json' });
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
     it('finds the type error after a build that was killed once it had checked the types', async () => {
       const { 'package.json': own = '', ...files } = NO_PACKAGE.before;
       await put(main, { 'package.json': own });
@@ -668,6 +745,36 @@ describe('the type check of a build', () => {
       end();
 
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('finds the type error where this one was killed after a second was refused', async () => {
+      await put(main, ALIAS.before);
+      begin(main);
+      await put(main, { [LOCK]: '' });
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      const record = await recordOf(main);
+      await put(main, ALIAS.after);
+      begin(main);
+      await put(main, { [RECORD]: record });
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
+    it('starts from the record of a build that a second was refused for', async () => {
+      begin(main);
+      await put(main, { [LOCK]: '' });
+      begin(main);
+
+      expect(check(main).looked).toStrictEqual(new Set(SOURCES));
+
+      end();
+      end();
+      await put(main, { [LOCK]: GONE });
+
+      expect(build(main).looked).toStrictEqual(new Set());
     });
 
     it('finds the type error in a second build that waited for this one to end', async () => {
@@ -741,6 +848,16 @@ describe('the type check of a build', () => {
     });
   });
 
+  it('reads nothing as a build ends in which no type was checked', () => {
+    build(main);
+    begin(main);
+    check(main);
+    vi.mocked(readFileSync).mockClear();
+    end();
+
+    expect(readFileSync).not.toHaveBeenCalled();
+  });
+
   it('starts from the first record of a repository with thousands of directories', async () => {
     const other = path.join(main, 'node_modules/.pnpm');
     for (let count = 0; count < MANY; count += 1) {
@@ -750,6 +867,21 @@ describe('the type check of a build', () => {
 
     expect(build(main).errors).toStrictEqual([]);
     expect(build(main).looked).toStrictEqual(new Set());
+  });
+
+  it('starts from the second record where every build makes a directory anew', async () => {
+    const content = { 'content/index.ts': COUNT };
+    await put(main, { ...content, 'units.ts': "import './content/index';\n" });
+    const looked: number[] = [];
+    for (let count = 0; count < 3; count += 1) {
+      begin(main);
+      await put(main, { content: GONE });
+      await put(main, content);
+      looked.push(check(main).looked.size);
+      end();
+    }
+
+    expect(looked).toStrictEqual([SOURCES.length + 2, SOURCES.length + 2, 0]);
   });
 
   it('looks at what is new where a directory comes in that is no package', async () => {
