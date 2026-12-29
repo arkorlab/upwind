@@ -6,6 +6,7 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { jsLiteral } from './codegen.ts';
 import { VENDORED_OTEL_API } from './patches/vendored-otel.ts';
+import { SERVER_CHUNK } from './server-files.ts';
 
 /**
  * The OpenTelemetry API, once in a Function rather than once for every layer Turbopack compiled
@@ -33,9 +34,6 @@ import { VENDORED_OTEL_API } from './patches/vendored-otel.ts';
  * table under that id alone, and carries the key the API keeps its state under — a copy of the API,
  * whole. A build whose tracer reads otherwise, or that Turbopack did not minify, keeps its copies.
  */
-
-/** A module Turbopack wrote for the server, by the path the bundler read it at. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
 
 /**
  * The tracer's requires as Turbopack writes them into a chunk, minified:

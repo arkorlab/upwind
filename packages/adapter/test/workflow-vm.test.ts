@@ -151,7 +151,7 @@ const code = (name) => new vm.Script("globalThis.__private_workflows?.get(" + na
           (specifier) => {
             stubbed.push(specifier);
           },
-          { serverFiles: written },
+          { isVmTheSdks: async () => isVmTheSdks(written) },
         ),
       ],
     });

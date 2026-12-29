@@ -2,10 +2,10 @@ import { writeFile } from 'node:fs/promises';
 
 import { type OutputOptions, rolldown } from 'rolldown';
 
-import type { BuildCache } from './build-cache.ts';
+import { type BuildCache, buildCache, COMPILED_FILES } from './build-cache.ts';
 import { jsLiteral } from './codegen.ts';
 import { generatedModulesPlugin } from './generated-modules.ts';
-import { KeptBundle } from './kept-bundle.ts';
+import { type BundleOptions, KeptBundle } from './kept-bundle.ts';
 import { manglerGetsWrong } from './mangle-packages.ts';
 import { wasmRouteDefines, type RustStatusFiles } from './rust-routes/status-files.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
@@ -67,10 +67,13 @@ function ofFunction(code: string, { name, modules }: RuntimeBundleInput): string
  */
 export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<void> {
   const kept = input.distDir === undefined ? undefined : keptBundle(input, input.distDir);
-  const unresolved: string[] = [];
-  // Whether the mangler may rename the runtime wrongly, by the first text there is of it.
-  let doubtful: boolean | undefined;
-  await using bundle = await rolldown({
+  const code = (await kept?.recall(bundleOptions(input))) ?? (await bundledRuntime(input, kept));
+  await writeFile(input.outFile, ofFunction(code, input));
+}
+
+/** How the runtime is bundled, but for what the bundle at hand is to be told of. */
+function bundleOptions(input: RuntimeBundleInput): BundleOptions {
+  return {
     input: input.entry,
     platform: 'node',
     // esbuild's conditions for the platform, with `workerd` and `worker` added. Rolldown adds `import`
@@ -81,26 +84,13 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
     resolve: { conditionNames: ['workerd', 'worker', 'node', 'default'] },
     external: [/^node:/u, /^cloudflare:/u],
     plugins: [
-      kept?.plugin,
       globalObjectPlugin(),
       generatedModulesPlugin({
         modules: ANY_MODULES,
         edge: input.edge,
         cacheHostModule: input.cacheHostModule,
         requireBundleBlobReader: input.requireBundleBlobReader,
-        isKept: () => kept?.code !== undefined,
       }),
-      {
-        name: 'arkor-runtime-mangling',
-        renderChunk(code) {
-          if (doubtful !== undefined || kept?.code !== undefined) {
-            return null;
-          }
-          doubtful = manglerGetsWrong(input.outFile, code, input.cache);
-          // Of a bundle that will be made again there is nothing to minify.
-          return doubtful ? { code: '' } : null;
-        },
-      },
     ],
     transform: {
       target: 'es2024',
@@ -118,6 +108,35 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
         __filename: jsLiteral(`/bundle/${input.moduleName}`),
       },
     },
+  };
+}
+
+/** The module bundled by this build, and kept for the next, with what every Function's says alike. */
+async function bundledRuntime(
+  input: RuntimeBundleInput,
+  kept: KeptBundle<string> | undefined,
+): Promise<string> {
+  const { plugins, ...options } = bundleOptions(input);
+  const unresolved: string[] = [];
+  // Whether the mangler may rename the runtime wrongly, by the first text there is of it.
+  let doubtful: boolean | undefined;
+  await using bundle = await rolldown({
+    ...options,
+    plugins: [
+      kept?.plugin,
+      ...plugins,
+      {
+        name: 'arkor-runtime-mangling',
+        renderChunk(code) {
+          if (doubtful !== undefined) {
+            return null;
+          }
+          doubtful = manglerGetsWrong(input.outFile, code, input.cache);
+          // Of a bundle that will be made again there is nothing to minify.
+          return doubtful ? { code: '' } : null;
+        },
+      },
+    ],
     onLog(_level, log) {
       // A module the bundler cannot find is one the Function would not have either; anything else
       // it says (the stub cache host's missing blob reader among it) stays with the build. Of a
@@ -136,10 +155,6 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
   // `generate` reads, links and prints every module of the runtime anew, which was a third of the
   // time this took.
   let { output } = await bundle.generate(minified(true));
-  if (kept?.code !== undefined) {
-    await writeFile(input.outFile, ofFunction(kept.code, input));
-    return;
-  }
   // Read once the bundle is generated: Rolldown reads the modules then, and not before, so what it
   // could not resolve is said then too. Nothing has been written yet.
   if (unresolved.length > 0) {
@@ -155,17 +170,17 @@ export async function bundleRuntimeModule(input: RuntimeBundleInput): Promise<vo
     ({ output } = await bundle.generate(minified(!wrong)));
   }
   const [{ code }] = output;
-  await writeFile(input.outFile, ofFunction(code, input));
-  kept?.keep(code, await bundle.watchFiles);
+  kept?.keep(code);
+  return code;
 }
 
 /** The module as an earlier build made it, by everything it is bundled with but the files. */
-function keptBundle(input: RuntimeBundleInput, distDir: string): KeptBundle {
-  return new KeptBundle(distDir, (placeOf) => {
+function keptBundle(input: RuntimeBundleInput, distDir: string): KeptBundle<string> {
+  return new KeptBundle(buildCache(distDir, COMPILED_FILES), distDir, (places) => {
     // It comes out the same without these: where it goes, and what is put in after (`ofFunction`).
     type NotBundled = 'outFile' | 'cache' | 'distDir' | 'name' | 'modules';
     return {
-      entry: placeOf(input.entry),
+      entry: places.of(input.entry),
       moduleName: input.moduleName,
       kind: input.kind,
       workflowSdk: input.workflowSdk,
@@ -174,7 +189,7 @@ function keptBundle(input: RuntimeBundleInput, distDir: string): KeptBundle {
       rustStatusFiles: input.rustStatusFiles,
       goProxy: input.goProxy,
       edge: input.edge,
-      cacheHostModule: input.cacheHostModule === undefined ? '' : placeOf(input.cacheHostModule),
+      cacheHostModule: input.cacheHostModule === undefined ? '' : places.of(input.cacheHostModule),
       requireBundleBlobReader: input.requireBundleBlobReader,
     } satisfies Record<Exclude<keyof RuntimeBundleInput, NotBundled>, unknown>;
   });

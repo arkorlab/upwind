@@ -3,14 +3,15 @@
  * own: coding agents that work side by side, or pull requests that come one after another.
  *
  *   node src/agents.ts <app> --out <dir> [--changes 4] [--at-once 4] [--builds 1] [--runs 1]
- *                      [--seeded] [--label name] [--wrap 'systemd-run …'] [--stop-above-mib 12000]
- *                      [--timeout-minutes 30]
+ *                      [--seeded] [--without-upwind] [--label name] [--wrap 'systemd-run …']
+ *                      [--stop-above-mib 12000] [--timeout-minutes 30]
  *
  * The application is one `generate.ts` wrote, with what builds it installed. It becomes a repository,
  * and is built once, which is not counted: the checkout the changes start from. Each change is then
  * given a new worktree beside it and an install from the lockfile, edits a route of its own, and is
  * built, `--builds` times over. With `--seeded`, the application has Next.js start a new worktree
- * from another checkout's cache (`experimental.turbopackSeedCacheFromWorktree`).
+ * from another checkout's cache (`experimental.turbopackSeedCacheFromWorktree`). With
+ * `--without-upwind`, all of them are its own `next build`, as of an application without Upwind.
  *
  * A line of `<out>/agents.jsonl` is one run: how long all of the builds took together, their
  * processor time, and the most memory they held between them. A run in which a build failed, or came
@@ -36,7 +37,7 @@ import type { AppOptions } from './app.ts';
 import { type Ended, outputOf, type Work } from './at-once.ts';
 import { routePage } from './before.ts';
 import { readOptions } from './generate.ts';
-import { environment, installed, mib, seconds } from './measure.ts';
+import { buildCommand, environment, labelOf, mib, packagesOf, seconds } from './measure.ts';
 import { runWatched, type WatchedRun } from './watched.ts';
 
 const AT_ONCE = path.join(import.meta.dirname, 'at-once.ts');
@@ -129,7 +130,7 @@ export function faultsOf(work: Work, builds: readonly Ended[]): string[] {
     );
     if (last !== undefined) written.delete(last.edited);
     written.add(edited);
-    const built = editsIn(path.join(outputOf(work, checkout, build), 'blobs'));
+    const built = editsIn(outputOf(work, checkout, build));
     const wrong = [
       ...[...written].filter((at) => !built.has(at)),
       ...[...built].filter((at) => !written.has(at)),
@@ -162,6 +163,8 @@ export interface MeasuredChanges extends Omit<WatchedRun, 'bundledBytes' | 'comm
   readonly name: string;
   readonly label: string;
   readonly startedAt: string;
+  /** Left out by a harness that had no such option yet. */
+  readonly withoutUpwind?: boolean | undefined;
   readonly seeded: boolean;
   readonly changes: number;
   readonly atOnce: number;
@@ -186,6 +189,7 @@ const OPTIONS = {
   builds: { type: 'string', default: '1' },
   runs: { type: 'string', default: '1' },
   seeded: { type: 'boolean', default: false },
+  'without-upwind': { type: 'boolean', default: false },
   label: { type: 'string', default: '' },
   wrap: { type: 'string', default: '' },
   'stop-above-mib': { type: 'string' },
@@ -204,13 +208,9 @@ async function main(): Promise<void> {
   const wrap = values.wrap.split(' ').filter((word) => word !== '');
   const asked = await readOptions(appDir);
   const out = path.resolve(values.out);
-  const { seeded } = values;
-  const packages = {
-    next: installed(appDir, 'next'),
-    upwind: installed(appDir, 'upwind'),
-    '@stayingupwind/adapter': installed(appDir, '@stayingupwind/adapter'),
-  };
-  const label = values.label === '' ? packages.upwind.version : values.label;
+  const { seeded, 'without-upwind': withoutUpwind } = values;
+  const packages = packagesOf(appDir);
+  const label = labelOf(packages, values.label, withoutUpwind);
   const env: Record<string, string | undefined> = {
     ...commandEnv(appDir),
     NODE_OPTIONS: undefined,
@@ -221,10 +221,12 @@ async function main(): Promise<void> {
   // Before anything is built, and again before each run.
   checkoutsFor(appDir, Number(values.changes));
   asRepository(appDir, seeded);
-  execFileSync(path.join(appDir, 'node_modules', '.bin', 'upwind'), ['build'], {
+  const first = buildCommand(appDir, 'turbopack', withoutUpwind);
+  const [program = '', ...args] = first.command;
+  execFileSync(program, args, {
     cwd: appDir,
     stdio: 'ignore',
-    env: env as NodeJS.ProcessEnv,
+    env: { ...env, ...first.env } as NodeJS.ProcessEnv,
   });
   for (let at = 1; at <= Number(values.runs); at += 1) {
     const startedAt = new Date().toISOString();
@@ -238,6 +240,7 @@ async function main(): Promise<void> {
       checkouts,
       atOnce: Number(values['at-once']),
       builds: Number(values.builds),
+      withoutUpwind,
       logs,
     };
     const setUpMs = Math.round(performance.now() - setUp);
@@ -263,6 +266,7 @@ async function main(): Promise<void> {
       name,
       label,
       startedAt,
+      withoutUpwind,
       seeded,
       changes: work.checkouts.length,
       atOnce: work.atOnce,
@@ -281,7 +285,7 @@ async function main(): Promise<void> {
     process.stdout.write(
       `${label}${seeded ? ' seeded' : ''} run ${at}: ${work.checkouts.length} changes, ${work.atOnce} at once, ` +
         `${work.builds} builds each: ${faults.length === 0 ? 'all built' : faults.join('; ')}; ` +
-        `${seconds(watched.wallMs)} s, CPU ${seconds(watched.cpuMs)} s, peak RSS ${mib(watched.peak.rssBytes)} MiB, ` +
+        `${seconds(watched.wallMs)} s, CPU ${seconds(watched.cpuMs)} s, peak memory ${mib(watched.peak.heldBytes)} MiB, ` +
         `disk ${mib(disk)} MiB\n`,
     );
     for (const checkout of work.checkouts) removeWorktree(appDir, checkout);
