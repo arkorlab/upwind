@@ -1,5 +1,6 @@
 import { type ResolveRoutesResult } from '@next/routing';
 import { CACHE_OUTCOME_HEADER, MIDDLEWARE_SET_COOKIE_HEADER } from '@stayingupwind/core/paas';
+import { NEXT_ACTION_HEADER } from '@stayingupwind/core/request';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { afterBody } from './after-body.ts';
@@ -65,19 +66,41 @@ export function untraced(): MiddlewareTrace {
   };
 }
 
+/** What Next.js marks a Server Action with that it sends on to the route the action is of. */
+const FORWARDED_ACTION_HEADER = 'x-action-forwarded';
+
+/**
+ * Whether Next.js sent a Server Action on, from a page that does not have it: one a visitor still
+ * holds of the page they came from (`createForwardedActionResponse`,
+ * `server/app-render/action-handler.ts`). It is run where it is sent, and no page is rendered.
+ */
+function isForwardedAction({ method, headers }: Request): boolean {
+  const isForwarded = (headers.get(FORWARDED_ACTION_HEADER) ?? '') !== '';
+  return isForwarded && method === 'POST' && headers.has(NEXT_ACTION_HEADER);
+}
+
 /**
  * What routing came to, unless that is a dynamic route found by its own name (`namesClass`), with no
  * pattern of a route matching the request, which then came to nothing. The router is handed the name
  * of each template and class for a pattern to land on, and finds a path that spells one by it, as it
  * finds a page: `/closed/[slug]`, of a route with `dynamicParams = false`, whose pattern takes
  * nothing but a draft's request, rendered the page of the value `[slug]` where Next.js answers 404.
+ *
+ * But Next.js asks for a route by that name itself, to have an action of the route's run
+ * (`isForwardedAction`): answered 404, the action failed on every page but its own
+ * (`dynamic-params-request-modes`).
  */
-function butForOwnName(store: Store, routed: ResolveRoutesResult): ResolveRoutesResult {
+function butForOwnName(
+  store: Store,
+  request: Request,
+  routed: ResolveRoutesResult,
+): ResolveRoutesResult {
   const { resolvedHeaders, resolvedPathname, routeMatches, status } = routed;
   if (
     resolvedPathname === undefined ||
     routeMatches !== undefined ||
-    !namesClass(store, resolvedPathname)
+    !namesClass(store, resolvedPathname) ||
+    isForwardedAction(request)
   ) {
     return routed;
   }
@@ -132,7 +155,7 @@ export async function routingOf(
   const kept = keptToTheirHosts(routed, handed.routes, url);
   const sent = withRequestQuerySent(withRequestQueryPassed(kept, url, located), url, rewrite);
   settleRewrittenPath(sent.resolvedHeaders, headers, url, rewrite);
-  return butForOwnName(store, handed.settled(sent));
+  return butForOwnName(store, input.request, handed.settled(sent));
 }
 
 /**

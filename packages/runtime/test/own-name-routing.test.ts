@@ -130,8 +130,12 @@ function deployed(application: Application): Store {
 }
 
 /** The route a request for `path` is sent to, by its name; `undefined` where it is sent to none. */
-async function routed(store: Store, path: string, cookie = ''): Promise<string | undefined> {
-  const request = new Request(new URL(path, 'https://app.test'), { headers: { cookie } });
+async function routed(
+  store: Store,
+  path: string,
+  init: RequestInit = {},
+): Promise<string | undefined> {
+  const request = new Request(new URL(path, 'https://app.test'), init);
   const { resolvedHeaders, resolvedPathname, invocationTarget } = await routingOf(
     { request } as never,
     store,
@@ -200,11 +204,36 @@ describe('a path that spells the name of a dynamic route', () => {
 
   it('sends a draft of any page of a closed route to the route, by its pattern', async () => {
     const store = deployed(APP);
-    const draft = `__prerender_bypass=${BYPASS}`;
+    const draft = { headers: { cookie: `__prerender_bypass=${BYPASS}` } };
 
     await expect(routed(store, '/closed/other', draft)).resolves.toBe(CLOSED);
     await expect(routed(store, '/closed/[slug]', draft)).resolves.toBe(CLOSED);
   });
+
+  it.each([
+    ['alone', undefined],
+    ['beside locales of the Pages Router', ['en', 'fr']],
+  ])(
+    'runs an action of a closed route there, which Next.js sends on to it by its name, %s',
+    async (_, locales) => {
+      const store = deployed({ ...APP, ...(locales !== undefined && { locales }) });
+      const action = { 'next-action': '00ab' };
+      const forwarded = { ...action, 'x-action-forwarded': '1' };
+
+      await expect(routed(store, CLOSED, { method: 'POST', headers: forwarded })).resolves.toBe(
+        CLOSED,
+      );
+
+      // What renders the page is answered as any request for the name is.
+      for (const init of [
+        { headers: forwarded },
+        { method: 'POST', headers: action },
+        { method: 'POST', headers: { 'x-action-forwarded': '1' } },
+      ]) {
+        await expect(routed(store, CLOSED, init)).resolves.toBeUndefined();
+      }
+    },
+  );
 
   it('finds the page of an open route whose value is spelled so', async () => {
     const store = deployed({ pages: [{ pathname: '/blog/[slug]' }] });

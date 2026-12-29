@@ -28,31 +28,32 @@ description: npm パッケージは、インストールしたまま Upwind で�
 
 次のパッケージは、2026 年 12 月時点の最新リリースを Workers ランタイムの Route Handler で実行し、`next start` と同じ結果になることを確認したものです。
 
-| 用途                    | Upwind 0.10.0                                                                                                                                                                                                                                                                                                | :badge[次のリリース]{tone="next"} でも確認         |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| PDF の読み取り          | `unpdf`                                                                                                                                                                                                                                                                                                      | `pdf-parse`、`pdfjs-dist`、`pdf2json`、`pdfreader` |
-| PDF の作成              | `pdf-lib`、`jspdf`                                                                                                                                                                                                                                                                                           | `@react-pdf/renderer`、`pdfkit`                    |
-| Office のファイル       | `docx`、`mammoth`、`docxtemplater`、`exceljs`、`xlsx`、`pptxgenjs`、`csv-parse`、`papaparse`                                                                                                                                                                                                                 |                                                    |
-| メール                  | `resend`、`@sendgrid/mail`、`@react-email/render`、`mjml`、`juice`、`nodemailer` 9 以降                                                                                                                                                                                                                      |                                                    |
-| AI                      | `ai`、`openai`、`@anthropic-ai/sdk`、`@langchain/openai`、`gpt-tokenizer`、`js-tiktoken`                                                                                                                                                                                                                     | `tiktoken`                                         |
-| 外部サービス            | `stripe`、`@aws-sdk/client-s3`、`@supabase/supabase-js`、`firebase-admin/auth`、`octokit`、`@slack/web-api`、`@notionhq/client`、`algoliasearch`、`inngest`、`twilio`、`google-auth-library`、`@google-cloud/storage`、`@elastic/elasticsearch`、`@vercel/blob`、`@qdrant/js-client-rest`、`@discordjs/rest` | `grammy`、`telegraf`、`pusher`                     |
-| HTTP                    | `got`、`ky`、`form-data`、`axios`、`node-fetch`、`superagent`、`undici`、`eventsource`、`ws`（クライアントとして）                                                                                                                                                                                           |                                                    |
-| SSH と SFTP             |                                                                                                                                                                                                                                                                                                              | `ssh2`、`ssh2-sftp-client`、`node-ssh`             |
-| サインインとパスワード  | `better-auth`、`jose`、`jsonwebtoken`、`iron-session`、`bcryptjs`、`otplib`、`@simplewebauthn/server`、`crypto-js`、`hash-wasm`                                                                                                                                                                              |                                                    |
-| HTML                    | `cheerio`、`linkedom`、`sanitize-html`、`turndown`、`@mozilla/readability`                                                                                                                                                                                                                                   | `jsdom`、`isomorphic-dompurify`                    |
-| Markdown とコード       | `marked`、`markdown-it`、`unified`（`remark-parse`、`remark-gfm`、`remark-rehype`、`rehype-stringify`）、`gray-matter`、`highlight.js`、`prismjs`、`katex`、`shiki`                                                                                                                                          | `prettier`、`@babel/core`                          |
-| XML、YAML、テンプレート | `fast-xml-parser`、`xml2js`、`js-yaml`、`mustache`、`liquidjs`                                                                                                                                                                                                                                               |                                                    |
-| データの検証            | `zod`、`yup`、`joi`、`@cfworker/json-schema`                                                                                                                                                                                                                                                                 |                                                    |
-| API                     | `hono`、`@trpc/server`、`graphql-yoga`、`@apollo/server`                                                                                                                                                                                                                                                     |                                                    |
-| 画像                    | `jimp`、`qrcode`、`svgo`、`image-size`、`file-type`、`blurhash`、`echarts`（SVG 出力）                                                                                                                                                                                                                       |                                                    |
-| 圧縮とアップロード      | `archiver`、`jszip`、`adm-zip`、`fflate`、`busboy`、`formidable`                                                                                                                                                                                                                                             | `unzipper`                                         |
-| 言語                    | `compromise`、`franc`、`i18next`、`libphonenumber-js`                                                                                                                                                                                                                                                        | `natural`、`kuromoji`                              |
-| 日付                    | `dayjs`、`luxon`、`date-fns-tz`、`moment-timezone`、`rrule`、`ical-generator`                                                                                                                                                                                                                                |                                                    |
-| SQL                     | `kysely`、`drizzle-orm`                                                                                                                                                                                                                                                                                      | `knex`                                             |
-| ログ                    | `pino`、`pino-pretty`、`winston`、`consola`                                                                                                                                                                                                                                                                  |                                                    |
-| ブロックチェーン        | `ethers`、`viem`、`@solana/web3.js`                                                                                                                                                                                                                                                                          |                                                    |
+| 用途                     | Upwind 0.10.0                                                                                                                                                                                                                                                                                                | :badge[次のリリース]{tone="next"} でも確認 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| PDF の読み取り           | `unpdf`、`pdf2json`、`pdfreader`                                                                                                                                                                                                                                                                             | `pdf-parse`、`pdfjs-dist`                  |
+| PDF の作成               | `pdf-lib`、`jspdf`                                                                                                                                                                                                                                                                                           | `@react-pdf/renderer`、`pdfkit`            |
+| Office のファイル        | `docx`、`mammoth`、`docxtemplater`、`exceljs`、`xlsx`、`pptxgenjs`、`csv-parse`、`papaparse`                                                                                                                                                                                                                 |                                            |
+| メール                   | `resend`、`@sendgrid/mail`、`@react-email/render`、`mjml`、`juice`、`nodemailer` 9 以降                                                                                                                                                                                                                      |                                            |
+| AI                       | `ai`、`openai`、`@anthropic-ai/sdk`、`@langchain/openai`、`gpt-tokenizer`、`js-tiktoken`                                                                                                                                                                                                                     | `tiktoken`                                 |
+| 外部サービス             | `stripe`、`@aws-sdk/client-s3`、`@supabase/supabase-js`、`firebase-admin/auth`、`octokit`、`@slack/web-api`、`@notionhq/client`、`algoliasearch`、`inngest`、`twilio`、`google-auth-library`、`@google-cloud/storage`、`@elastic/elasticsearch`、`@vercel/blob`、`@qdrant/js-client-rest`、`@discordjs/rest` |                                            |
+| ボットとリアルタイム通知 | `grammy`、`telegraf`、`pusher`                                                                                                                                                                                                                                                                               |                                            |
+| HTTP                     | `got`、`ky`、`form-data`、`axios`、`node-fetch`、`superagent`、`undici`、`eventsource`、`ws`（クライアントとして）                                                                                                                                                                                           |                                            |
+| サインインとパスワード   | `better-auth`、`jose`、`jsonwebtoken`、`iron-session`、`bcryptjs`、`otplib`、`@simplewebauthn/server`、`crypto-js`、`hash-wasm`                                                                                                                                                                              |                                            |
+| HTML                     | `cheerio`、`linkedom`、`sanitize-html`、`turndown`、`@mozilla/readability`                                                                                                                                                                                                                                   | `jsdom`、`isomorphic-dompurify`            |
+| Markdown とコード        | `marked`、`markdown-it`、`unified`（`remark-parse`、`remark-gfm`、`remark-rehype`、`rehype-stringify`）、`gray-matter`、`highlight.js`、`prismjs`、`katex`、`shiki`                                                                                                                                          | `prettier`、`@babel/core`                  |
+| XML、YAML、テンプレート  | `fast-xml-parser`、`xml2js`、`js-yaml`、`mustache`、`liquidjs`                                                                                                                                                                                                                                               |                                            |
+| データの検証             | `zod`、`yup`、`joi`、`@cfworker/json-schema`                                                                                                                                                                                                                                                                 |                                            |
+| API                      | `hono`、`@trpc/server`、`graphql-yoga`、`@apollo/server`                                                                                                                                                                                                                                                     |                                            |
+| 画像                     | `jimp`、`qrcode`、`svgo`、`image-size`、`file-type`、`blurhash`、`echarts`（SVG 出力）                                                                                                                                                                                                                       |                                            |
+| 圧縮とアップロード       | `archiver`、`jszip`、`adm-zip`、`fflate`、`busboy`、`formidable`                                                                                                                                                                                                                                             | `unzipper`                                 |
+| 言語                     | `compromise`、`franc`、`i18next`、`libphonenumber-js`、`natural`                                                                                                                                                                                                                                             | `kuromoji`                                 |
+| 日付                     | `dayjs`、`luxon`、`date-fns-tz`、`moment-timezone`、`rrule`、`ical-generator`                                                                                                                                                                                                                                |                                            |
+| SQL                      | `kysely`、`drizzle-orm`                                                                                                                                                                                                                                                                                      | `knex`                                     |
+| ジョブの同時実行数       | `p-limit`                                                                                                                                                                                                                                                                                                    | `p-queue`、`bottleneck`                    |
+| ログ                     | `pino`、`pino-pretty`、`winston`、`consola`                                                                                                                                                                                                                                                                  |                                            |
+| ブロックチェーン         | `ethers`、`viem`、`@solana/web3.js`                                                                                                                                                                                                                                                                          |                                            |
 
-データベースのドライバーと ORM は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases) のページにまとめています。`ssh2` を使うときの注意点は、[SSH 接続](/docs/develop/runtimes#ssh-connections-with-ssh2)をご覧ください。
+データベースのドライバーと ORM は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases) のページにまとめています。
 
 ### `next.config` に名前を書くパッケージ
 
@@ -68,7 +69,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-:badge[次のリリース]{tone="next"} この設定があれば、Workers でも動きます。`ssh2` は、Workers 向けのビルドが自動で追加します。`next dev` と Node.js 向けのビルドで使う場合は、`ssh2` も書いてください。
+:badge[次のリリース]{tone="next"} この設定があれば、Workers でも動きます。
 
 ## パッケージが読むファイル :badge[次のリリース]{tone="next"}
 
@@ -106,6 +107,31 @@ const config: NextConfig = {
 ```
 
 1 つの Function に入るのは、コードとファイルを合わせて 64 MiB までです。パッケージのファイルが入りきらない場合、ビルドは[アプリを分割](/docs/develop/large-apps)して場所を空けます。それでも入らないファイルは入れずに、どのパッケージのものかを知らせます。
+
+## ジョブのキュー :badge[次のリリース]{tone="next"}
+
+`p-queue` と Bottleneck は、ジョブを数件ずつ実行するライブラリーです。同時に受け付ける数が決まっている API の呼び出しなどに使います。キューは Node.js と同じように、モジュールスコープに置いたままで動きます。Upwind がリクエストごとに専用のキューを用意するため、ほかの訪問者のジョブを待つことはなく、コードがキューに残したジョブも、応答のあとに実行されます。Workers が応答後の処理に認める時間は 30 秒です。`octokit`、`@hubspot/api-client`、`@slack/web-api`、LangChain も、こうしたキューを通してリクエストを送ります。
+
+設定した上限は、1 つのリクエストの中で守られます。Workers はアプリを多数のインスタンスで動かすため、すべての訪問者で 1 つの上限を共有するには、その外で数える必要があります。Bottleneck なら Redis で数えられます。
+
+```ts title="lib/reports.ts"
+import Bottleneck from 'bottleneck';
+import Redis from 'ioredis';
+
+const limiter = new Bottleneck({
+  id: 'reports',
+  maxConcurrent: 2,
+  datastore: 'ioredis',
+  Redis,
+  clientOptions: process.env.REDIS_URL,
+});
+
+export function fetchReport(url: string) {
+  return limiter.schedule({ expiration: 10_000 }, () => fetch(url));
+}
+```
+
+`expiration` は、途中で打ち切られたジョブの枠を空けるための制限時間です。
 
 ## ネイティブアドオン
 

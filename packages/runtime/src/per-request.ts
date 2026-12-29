@@ -116,6 +116,21 @@ export function perRequest<T>(template: T, create: () => T, isInUse?: InUse<T>):
   return current;
 }
 
+/**
+ * What `read` has of what an application made, as the application set it up: for what each request
+ * is given in its place. Next.js evaluates the modules of a route in the first request that needs
+ * them, and that request, which the same instance serves, may change it later for itself. Until a
+ * timer fires, though, it has waited for nothing but its modules.
+ */
+export function asMade<T>(read: () => T): () => T {
+  if (servedRequest() === undefined) return read;
+  let made: T | undefined;
+  setTimeout(() => {
+    made = read();
+  }, 0);
+  return () => made ?? read();
+}
+
 /** What a request has begun and not ended, where no client of its own can be asked. */
 interface Begun {
   count: number;

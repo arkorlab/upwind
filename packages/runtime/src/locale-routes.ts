@@ -12,13 +12,20 @@ import { keepsSpelledLocales } from '@stayingupwind/core/next';
 import { defaultLocaleAt, localizedDataUrl, type RoutingI18n } from './data-locale.ts';
 import {
   type AppReading,
+  documentsOf,
   kindsOf,
   LOCALE_GROUP,
   type LocaleReading,
   localizedRoutes,
 } from './locale-tables.ts';
 import type { RoutedAt } from './middleware-invoke.ts';
-import { escapedNameOf, isPublicFile, namesOf, namesWithSpellings } from './name-spellings.ts';
+import {
+  escapedNameOf,
+  isPublicFile,
+  namesClass,
+  namesOf,
+  namesWithSpellings,
+} from './name-spellings.ts';
 import { capturesOf } from './route-captures.ts';
 import { EXTERNAL, redirects } from './routing-routes.ts';
 import { landedRoute, pathnamesFor, routingI18n, type RoutingTables } from './routing.ts';
@@ -120,6 +127,11 @@ interface Localized {
   readonly defaultLocale: string;
   /** Whether the client named a locale itself. */
   readonly asksLocale: boolean;
+  /**
+   * The locale a page is answered in whose own path names none: the one the client asked in, or else
+   * the default one (`handleRequestImpl`, `server/base-server.ts`).
+   */
+  readonly answersIn: string;
   /**
    * Whether the build's version of Next.js keeps a locale the client named in front of the path of
    * an App Router route (`keepsSpelledLocales`).
@@ -280,6 +292,16 @@ interface Found {
   readonly unlocalized: boolean;
 }
 
+/** The document a path that names no locale is of (`documentsOf`), in the locale it is answered in. */
+function documentAt({ store, answersIn }: Localized, read: ReadPath): string | undefined {
+  const { base, rest } = read;
+  const name = nameOf(store, `${base}/${answersIn}${rest}`);
+  return name !== undefined &&
+    documentsOf(store).has(withoutLocale(name, { ...read, locale: answersIn }))
+    ? name
+    : undefined;
+}
+
 /** What the build has at a path by its name; `undefined` where only a dynamic route may match it. */
 function foundAt(app: Localized, { pathname, reading }: Position): Found | undefined {
   const { store } = app;
@@ -290,7 +312,8 @@ function foundAt(app: Localized, { pathname, reading }: Position): Found | undef
       return { name: bare, unlocalized: true };
     }
   }
-  const name = nameOf(store, pathname);
+  const name =
+    nameOf(store, pathname) ?? (read.locale === undefined ? documentAt(app, read) : undefined);
   return name !== undefined && foundAsSpelled(app, namedBy(store, name), read.locale, reading)
     ? { name, unlocalized: false }
     : undefined;
@@ -303,10 +326,30 @@ interface LookedUp {
   readonly names: string[];
 }
 
+/** Each store's names as the router is handed them (`namesFor`). */
+const handedNames = new WeakMap<Store, string[]>();
+
+/**
+ * The names the router is handed: the build's, and of a page written as a document for each locale,
+ * the one its dynamic route names (`unlocalized`, in `locale-tables.ts`), which the build has only
+ * behind a locale. The router looks for what a route names among them, and answered every path of
+ * such a page 404 (`i18n-beforefiles-rewrite`).
+ */
+function namesFor(store: Store): string[] {
+  const known = handedNames.get(store);
+  if (known !== undefined) {
+    return known;
+  }
+  const classes = [...documentsOf(store)].filter((name) => namesClass(store, name));
+  const all = [...namesWithSpellings(store), ...classes];
+  handedNames.set(store, all);
+  return all;
+}
+
 function lookedUp(app: Localized, at: Position): LookedUp {
   const { pathname } = at;
   const found = foundAt(app, at);
-  const names = namesWithSpellings(app.store);
+  const names = namesFor(app.store);
   const offered = names.includes(pathname);
   if (offered === (found !== undefined)) {
     return { found, names };
@@ -538,14 +581,19 @@ function landedOnName(
 /**
  * What routing came to by a dynamic route, or by nothing. A route matched with the locale taken off
  * the path (`LOCALE_GROUP`) is the Pages Router's own for that locale, where it is one of its pages;
- * and one of anything else's has no locale, nor does the path it is answered at.
+ * and one of anything else's has no locale, nor does the path it is answered at. A document is one
+ * locale's whatever the path names (`documentAt`).
  */
 function landedOnRoute(app: Localized, routed: ResolveRoutesResult): ResolveRoutesResult {
   const { resolvedPathname: route, invocationTarget: target, routeMatches } = routed;
-  if (route === undefined || target === undefined || routeMatches?.[LOCALE_GROUP] === undefined) {
+  if (
+    route === undefined ||
+    target === undefined ||
+    (routeMatches?.[LOCALE_GROUP] === undefined && !documentsOf(app.store).has(route))
+  ) {
     return routed;
   }
-  const { base, locale = '' } = readPath(app, target.pathname);
+  const { base, locale = app.answersIn } = readPath(app, target.pathname);
   const localized = `${base}/${locale}${route.slice(base.length)}`;
   return nameOf(app.store, localized) === localized
     ? landingOn(routed, localized, target)
@@ -619,11 +667,14 @@ export function handedToRouter(store: Store, ask: RoutedAsk): Handed {
     return handedAsItIs(store, { url: routed, i18n, localized, routes });
   }
   const { pathname: asked } = ask.rewrittenFrom ?? url;
+  const { locale } = readPath({ store, i18n }, asked);
+  const defaultLocale = defaultLocaleAt(i18n, url);
   const app: Localized = {
     store,
     i18n,
-    defaultLocale: defaultLocaleAt(i18n, url),
-    asksLocale: readPath({ store, i18n }, asked).locale !== undefined,
+    defaultLocale,
+    asksLocale: locale !== undefined,
+    answersIn: locale ?? defaultLocale,
     keepsSpelled: keepsSpelledLocales(nextVersion),
   };
   return handedToItsLocale(app, ask) ?? handedFollowed(app, ask);

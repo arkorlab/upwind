@@ -10,9 +10,10 @@ const STATUS =
 const STATUS_TEXT_READ =
   /(?<![\w$.])(?<node>[\w$]+)\.statusCode\s*=\s*(?<response>[\w$]+)\.status\s*;\s*(?:const|let)\s+[\w$]+\s*=\s*\k<response>\.statusText\s*;/gu;
 
-/** The declaration alone, or the first of several a minifier joined into one. */
-const ORIGINAL =
-  /(?:const|let)\s*\{\s*originalResponse(?:\s*:\s*[\w$]+)?\s*\}\s*=\s*(?<node>[\w$]+)\s*[,;]/gu;
+/** `originalResponse` as it is declared: alone, or among others a minifier joined into one. */
+const ORIGINAL = /\{\s*originalResponse(?:\s*:\s*[\w$]+)?\s*\}\s*=\s*(?<node>[\w$]+)\s*[,;]/gu;
+/** What it stands behind where it is the first of them, so that a statement can go ahead of it. */
+const DECLARES = /(?:const|let)\s*$/u;
 /** What the body is read into or tested by, right after that: a variable of its own, or an `if`. */
 const BODY_READ = /^(?:if\s*\(\s*|(?:(?:const|let)\s+)?[\w$]+\s*=\s*)/u;
 /** The same, further on: from canary 35, 16.6 takes `originalResponse` ahead of the status. */
@@ -91,8 +92,9 @@ function serializerOf(source: string, status: RegExpExecArray): Serializer | und
   const rest = restOfBlock(source, from);
   const declarations = [...rest.matchAll(ORIGINAL)];
   const taken = declarations.find(({ groups }) => groups?.['node'] === node);
-  if (taken !== undefined && sendsBodyAfter(rest, taken, response)) {
-    return { index: from + taken.index, node, response };
+  const start = rest.slice(0, taken?.index ?? 0).search(DECLARES);
+  if (taken !== undefined && start !== -1 && sendsBodyAfter(rest, taken, response)) {
+    return { index: from + start, node, response };
   }
   const isAhead = isTakenAhead(source, node, status.index);
   if (taken === undefined && !isAhead) return undefined;
