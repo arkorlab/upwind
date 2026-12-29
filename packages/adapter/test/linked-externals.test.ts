@@ -1,11 +1,12 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
-import { afterEach, assert, describe, expect, it } from 'vitest';
+import type { InputOptions } from 'rolldown';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { auditModuleNames } from '../src/dependencies.ts';
 import { FUNCTION_COMPATIBILITY_DATE, FUNCTION_COMPATIBILITY_FLAGS } from '../src/function.ts';
@@ -17,6 +18,26 @@ import {
   linkedModuleName,
 } from '../src/linked-externals.ts';
 import { WasmCollector } from '../src/wasm.ts';
+
+/** The files that packages were bundled from, since this was last emptied. */
+const read = vi.hoisted((): string[] => []);
+
+vi.mock(import('rolldown'), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    rolldown: (options: InputOptions) => {
+      const watch = {
+        name: 'watch',
+        transform(_code: string, id: string) {
+          if (path.isAbsolute(id)) read.push(path.basename(id));
+          return null;
+        },
+      };
+      return original.rolldown({ ...options, plugins: [options.plugins, watch] });
+    },
+  };
+});
 
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
@@ -485,6 +506,215 @@ export function load(file, name) {
       'require.resolve(name)',
       'require(name)',
     ]);
+  });
+
+  describe('that an earlier build bundled', () => {
+    const PACKAGE = 'node_modules/esm-package2';
+    const TYPESCRIPT = 'node_modules/typescript/lib';
+    let dir: string;
+
+    beforeEach(async () => {
+      const temporary = await project();
+      dir = await realpath(temporary);
+      read.length = 0;
+    });
+
+    type Given = Partial<Parameters<typeof bundleLinkedExternals>[0]>;
+
+    /** What a build of the project carries of it, and the files it read to bundle that. */
+    async function build(given?: Given) {
+      read.length = 0;
+      const wasm = new WasmCollector();
+      const linked = await bundleLinkedExternals({
+        projectDir: dir,
+        files: [],
+        distDir: path.join(dir, '.next'),
+        workDir: path.join(dir, 'work'),
+        kind: 'app',
+        ids: [ID],
+        wasm,
+        ...given,
+      });
+      assert.ok(linked !== undefined);
+      const { native, ...rest } = linked;
+      const code: string[] = [];
+      for (const { file } of rest.modules) code.push(await readFile(file, 'utf8'));
+      return { ...rest, native: native.packages, code, wasm: wasm.modules, read: [...read] };
+    }
+
+    async function buildFromNothing(given?: Given) {
+      await rm(path.join(dir, '.next/cache'), { recursive: true });
+      return build(given);
+    }
+
+    async function written(files: Readonly<Record<string, string>>): Promise<void> {
+      for (const [name, text] of Object.entries(files)) {
+        const file = path.join(dir, name);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, text);
+      }
+    }
+
+    /** What a build is given where an entry traces a native addon, which is all that is said of it. */
+    function tracing(): Given {
+      return {
+        traces: [{ id: '/open', assets: { addon: path.join(dir, PACKAGE, 'addon.node') } }],
+      };
+    }
+
+    it('is not bundled again', async () => {
+      const first = await build();
+      const second = await build();
+
+      expect(first.read).toStrictEqual(['correct.js']);
+      expect(second).toStrictEqual({ ...first, read: [] });
+    });
+
+    it('has the WebAssembly that is in its code carried again', async () => {
+      const module = "Buffer.from('AGFzbQEAAAAFAwEAAQcFAQFtAgA=', 'base64')";
+      await written({
+        [`${PACKAGE}/correct.js`]: `export default new WebAssembly.Module(${module});`,
+      });
+      const first = await build();
+      const second = await build();
+
+      expect(first.wasm).toHaveLength(1);
+      expect(second).toStrictEqual({ ...first, read: [] });
+    });
+
+    it('is that of another checkout of the project, which has another path', async () => {
+      await build();
+      const before = dir;
+      dir = path.join(before, 'elsewhere/checkout');
+      for (const name of ['.next', 'node_modules']) {
+        const to = path.join(dir, name);
+        await cp(path.join(before, name), to, { recursive: true, verbatimSymlinks: true });
+      }
+      const moved = await build();
+      const fromNothing = await buildFromNothing();
+
+      expect(moved.read).toStrictEqual([]);
+      expect(moved).toStrictEqual({ ...fromNothing, read: [] });
+    });
+
+    it.each<{ what: string; change: () => Promise<unknown>; says: string }>([
+      {
+        what: 'a file of it has changed',
+        change: async () => written({ [`${PACKAGE}/correct.js`]: "export default 'Moon';" }),
+        says: 'Moon',
+      },
+      {
+        what: 'it says that another file is the one to import',
+        change: async () => {
+          const exports = { './entry': './wrong.cjs' };
+          await written({ [`${PACKAGE}/package.json`]: JSON.stringify({ exports }) });
+        },
+        says: 'Wrong',
+      },
+      {
+        what: 'its link leads to another version of it',
+        change: async () => {
+          const other = 'node_modules/esm-package3';
+          await cp(path.join(dir, PACKAGE), path.join(dir, other), { recursive: true });
+          await written({ [`${other}/correct.js`]: "export default 'Moon';" });
+          const link = path.join(dir, '.next/node_modules', LINKED);
+          await rm(link);
+          await symlink(`../../${other}`, link);
+        },
+        says: 'Moon',
+      },
+      {
+        what: 'a package that it asks for in vain has been installed',
+        change: async () => written({ 'node_modules/fail/index.js': "globalThis.word = 'found';" }),
+        says: 'found',
+      },
+    ])('is bundled again where $what', async ({ change, says }) => {
+      await build();
+      await change();
+      const built = await build();
+      const again = await build();
+      const fromNothing = await buildFromNothing();
+
+      expect(built.code.join('\n')).toContain(says);
+      expect(built).toStrictEqual(fromNothing);
+      expect(again).toStrictEqual({ ...built, read: [] });
+    });
+
+    it.each<{ what: string; given: () => Given }>([
+      {
+        what: 'another module of it is imported as well',
+        given: () => ({ ids: [ID, `${LINKED}/other`] }),
+      },
+      {
+        what: 'the project that has it is another directory',
+        given: () => ({ projectDir: path.join(dir, 'app') }),
+      },
+      {
+        what: 'the Function holds the library of a TypeScript that is in it',
+        given: () => {
+          const name = 'packages/app/node_modules/typescript/lib/lib.d.ts';
+          return { files: [{ filePath: path.join(dir, TYPESCRIPT, 'lib.d.ts'), name }] };
+        },
+      },
+      { what: 'a native addon is traced, for its modules to be looked at for one', given: tracing },
+    ])('is bundled again where $what', async ({ given }) => {
+      const manifest = { type: 'module', exports: { './*': './*.js' } };
+      await written({
+        [`${PACKAGE}/package.json`]: JSON.stringify(manifest),
+        [`${PACKAGE}/entry.js`]: [
+          "export { place } from 'typescript/lib/place.js';",
+          'export const own = import.meta.dirname;',
+          'export const open = (file) => process.dlopen({ exports: {} }, file);',
+        ].join('\n'),
+        [`${PACKAGE}/other.js`]: "export default 'other';",
+        [`${TYPESCRIPT}/place.js`]: 'exports.place = __dirname;',
+        [`${TYPESCRIPT}/lib.d.ts`]: '',
+      });
+      const first = await build();
+      const built = await build(given());
+      const fromNothing = await buildFromNothing(given());
+
+      expect(built).toStrictEqual(fromNothing);
+      expect(built).not.toStrictEqual(first);
+    });
+
+    it('is bundled in every build where it needs a native addon', async () => {
+      // As napi-rs writes the loader of a package, which needs one whatever is traced.
+      const loader =
+        "export const load = () => { throw new Error('Failed to load native binding'); };";
+      await written({ [`${PACKAGE}/correct.js`]: loader });
+      const first = await build();
+      const second = await build();
+
+      expect(first.native).toHaveLength(1);
+      expect(second).toStrictEqual(first);
+    });
+
+    it('is bundled in every build where it was looked at for a native addon that it never loads', async () => {
+      const module = 'if (false) process.dlopen({ exports: {} }, "addon.node"); export default 1;';
+      await written({ [`${PACKAGE}/correct.js`]: module });
+      const first = await build(tracing());
+      const second = await build(tracing());
+
+      expect(first.native).toStrictEqual([]);
+      expect(second).toStrictEqual(first);
+    });
+
+    it('is bundled in every build where it looks for its modules on disk', async () => {
+      await written({
+        [`${PACKAGE}/words/hello.js`]: "module.exports = 'hello';",
+        [`${PACKAGE}/correct.js`]:
+          "export const word = (name) => require('./words/' + name + '.js');",
+      });
+      const first = await build();
+      const second = await build();
+      await written({ [`${PACKAGE}/words/bye.js`]: "module.exports = 'bye';" });
+      const third = await build();
+
+      expect(second).toStrictEqual(first);
+      expect(second.read).toContain('hello.js');
+      expect(third.read).toContain('bye.js');
+    });
   });
 
   it('is nothing to carry when no name is linked', async () => {
