@@ -39,6 +39,8 @@ vi.mock(import('rolldown'), async (importOriginal) => {
   };
 });
 
+const byName = (names: readonly string[]) => names.toSorted((a, b) => a.localeCompare(b));
+
 const IDS = ['@scope/linked-one-1111111111111111', '@scope/linked-two-2222222222222222'];
 const roots: string[] = [];
 const runtimes: Miniflare[] = [];
@@ -522,8 +524,8 @@ export function load(file, name) {
     type Given = Partial<Parameters<typeof bundleLinkedExternals>[0]>;
 
     /**
-     * What a build of the project carries of it, and the files it read to bundle that: by name, since
-     * the bundler reads those that one module imports in no set order.
+     * What a build of the project carries of it, and the files it read to bundle that. What the bundler
+     * comes by as it reads modules side by side is in no set order, and here in that of its names.
      */
     async function build(given?: Given) {
       read.length = 0;
@@ -539,11 +541,21 @@ export function load(file, name) {
         ...given,
       });
       assert.ok(linked !== undefined);
-      const { native, ...rest } = linked;
+      const { native, trace, ...rest } = linked;
       const code: string[] = [];
       for (const { file } of rest.modules) code.push(await readFile(file, 'utf8'));
-      const files = read.toSorted((a, b) => a.localeCompare(b));
-      return { ...rest, native: native.packages, code, wasm: wasm.modules, read: files };
+      return {
+        ...rest,
+        trace: {
+          ...trace,
+          externals: byName(trace.externals),
+          unresolved: byName(trace.unresolved),
+        },
+        native: native.packages,
+        code,
+        wasm: wasm.modules,
+        read: byName(read),
+      };
     }
 
     async function buildFromNothing(given?: Given) {
