@@ -240,7 +240,7 @@ export function csvOf(cases: readonly ComparedCase[]): string {
 /** Of a target's comparable failures, those in a suite with an application that was never served. */
 export interface StoppedCount {
   /** Suites with at least one application that stopped there and a comparable failure. */
-  readonly suites: number;
+  readonly suites: readonly string[];
   readonly cases: number;
 }
 
@@ -259,10 +259,13 @@ export function stoppedCounts(
       ({ outcomes, standing, suite }) =>
         standing === 'comparable' && outcomes[target] === 'failed' && stopped[suite] === stage,
     );
-    return { suites: new Set(failed.map(({ suite }) => suite)).size, cases: failed.length };
+    return { suites: [...new Set(failed.map(({ suite }) => suite))], cases: failed.length };
   };
   return { build: at('build'), deploy: at('deploy') };
 }
+
+/** What the line of a job's log with the counts of a comparison begins with. */
+export const LOGGED_COMPARISON = 'comparison.json ';
 
 /** What a line of `listingOf` begins with. */
 export const LISTED_CASE = 'case ';
@@ -275,7 +278,7 @@ export function listingOf(cases: readonly ComparedCase[]): string {
   const lines: string[] = [];
   for (const { fullName, id, outcomes, referencePassed, standing, suite } of cases) {
     const failed = Object.keys(outcomes).filter((name) => outcomes[name] === 'failed');
-    if (failed.length > 0 || standing !== 'comparable') {
+    if (standing !== 'comparable' || failed.length > 0) {
       const by = failed.length === 0 ? '-' : failed.join(',');
       const name = `${suite} › ${fullName}`.replaceAll(/\s+/gu, ' ');
       lines.push(`${LISTED_CASE}${id} ${standing} ${String(referencePassed)} ${by} ${name}`);

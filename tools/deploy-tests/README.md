@@ -239,7 +239,9 @@ that ran. It counts the cases `next` passes, for every adapter, and no other cas
 case counts is known without a look at an adapter's result, this one's included, and a limit of
 Cloudflare's runtime or of its local simulation is a failure of whoever meets it. It refuses runs of
 different commits, releases or cases. The report job's log has every case that some target failed as
-well, and the SHA-256 of `comparison.csv`: anyone can read a log, and it says the same as the artifact.
+well, with the SHA-256 of those lines: a log can be read by anyone, and long after an artifact is gone.
+`src/record-comparison.ts` makes the files of a record from it, and refuses a log that does not agree
+with its own counts and digest.
 
 Compare by that alone, and not by the verdicts of the shards. Those read each run against
 [`REVIEWED.md`](REVIEWED.md), which holds failures of this adapter that were looked into: it says

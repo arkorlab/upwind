@@ -113,11 +113,11 @@ describe('a comparison of adapters', () => {
         ['vinext', results({ works: 'passed', vercel: 'failed', skipped: 'pending' })],
       ]),
     );
-    const none = { suites: 0, cases: 0 };
+    const none = { suites: [], cases: 0 };
 
     // `vercel` failed there too, and is counted for nobody.
     expect(stoppedCounts(cases, 'opennext', { [SUITE]: 'build' })).toStrictEqual({
-      build: { suites: 1, cases: 1 },
+      build: { suites: [SUITE], cases: 1 },
       deploy: none,
     });
     expect(stoppedCounts(cases, 'opennext', {})).toStrictEqual({ build: none, deploy: none });

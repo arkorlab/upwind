@@ -121,6 +121,8 @@ const config: KnipConfig = {
         'src/install-npm.ts',
         'src/serve-cloudflare.ts',
         'src/runner-watchdog.ts',
+        // Makes a record of a comparison from its job's log, by hand.
+        'src/record-comparison.ts',
         // A job's on an account, started by a script, by a hook or by the workflow.
         'src/account/{install-upwind,job,keep,probe,record,summarize,through-relay,write-plan}.ts',
         'src/account/check-hooks.ts',

@@ -17,6 +17,7 @@ import {
   csvOf,
   describeComparison,
   listingOf,
+  LOGGED_COMPARISON,
   type Results,
   stoppedCounts,
 } from './comparison.ts';
@@ -34,9 +35,9 @@ import type { KeptSuite } from './results.ts';
  * no measure of an adapter. All of them have to be of one release of Next.js, and what is compared of
  * one commit of this harness, and of one release of Upwind where the run named one.
  *
- * The job's log gets every case some target failed, by its id, and the SHA-256 of `comparison.csv`. A
- * run's artifacts are gone in three months; a record made from the log (`src/record-comparison.ts`) is
- * held to that digest.
+ * The job's log gets every case some target failed, by its id, with the SHA-256 of those lines and of
+ * `comparison.csv`. A run's artifacts are gone in three months, and a log can be read where they cannot
+ * be downloaded: a record is made from it (`src/record-comparison.ts`), held to the first digest.
  */
 const { values } = parseArgs({
   options: {
@@ -161,7 +162,12 @@ function stoppedOf(target: string): Readonly<Record<string, Stopped>> {
   return Object.fromEntries(own.flatMap(({ stopped }) => Object.entries(stopped)));
 }
 
+function sha256(content: string): string {
+  return createHash('sha256').update(content).digest('hex');
+}
+
 const csv = csvOf(cases);
+const listing = listingOf(cases);
 const measured = {
   run: {
     ...compared[0]?.run,
@@ -180,14 +186,15 @@ const measured = {
   stopped: Object.fromEntries(
     targets.map((target) => [target, stoppedCounts(cases, target, stoppedOf(target))]),
   ),
-  csvSha256: createHash('sha256').update(csv).digest('hex'),
+  csvSha256: sha256(csv),
+  listingSha256: sha256(listing),
 };
 writeFileSync(path.join(output, 'comparison.json'), `${JSON.stringify(measured, undefined, 2)}\n`);
 writeFileSync(path.join(output, 'comparison.csv'), csv);
 const text = describeComparison(comparison);
 console.log(text);
-console.log(`comparison.json ${JSON.stringify(measured)}`);
-console.log(listingOf(cases));
+console.log(`${LOGGED_COMPARISON}${JSON.stringify(measured)}`);
+console.log(listing);
 const summary = process.env['GITHUB_STEP_SUMMARY'];
 if (summary !== undefined && summary !== '') {
   appendFileSync(summary, text);
