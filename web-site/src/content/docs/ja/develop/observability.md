@@ -79,7 +79,7 @@ cron ジョブへの応答はエッジのログにあります。デプロイで
 { "level": "warn", "msg": "next-runtime: …" }
 ```
 
-### パッケージのデバッグ用の出力 :badge[次のリリース]{tone="next"}
+### パッケージのデバッグ用の出力
 
 多くのパッケージは、Node.js の `util.debuglog` でデバッグ用の行を書きます。リクエストのヘッダーや、書き込み中のファイルの一部などです。Node.js と同じく、`NODE_DEBUG=needle,stream` のように環境変数 `NODE_DEBUG` でパッケージを指定するまで、ログには出ません。
 
