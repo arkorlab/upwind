@@ -88,7 +88,8 @@ describe('an EXIF whose directories point back at themselves', () => {
       const source = jpegWith(JPEG, ahead, segments.source);
       const rebuilt = jpegWith(JPEG, ahead, segments.rebuilt);
 
-      await expect(sanitized(source)).resolves.toStrictEqual(rebuilt);
+      // Compare the full quarter MiB natively instead of walking every index in the matcher.
+      expect((await sanitized(source)).equals(rebuilt)).toBe(true);
     }
   });
 

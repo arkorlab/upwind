@@ -1,6 +1,11 @@
 import { appendFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
+import {
+  appFunctions,
+  type DeploymentBundle,
+  isNodeContainerFunction,
+} from '@stayingupwind/core/bundle';
 import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
 
 import type { BuildConfig } from './build-config.ts';
@@ -12,6 +17,18 @@ import type { BuildConfig } from './build-config.ts';
  * `next build` there is none, and nobody to tell. One JSON object to a line, written as it comes to
  * be known, so that a build that is killed has said what it could.
  */
+
+/** Only this build can say it wrote the bundle. An earlier one may still be on disk. */
+export function noteWorkersBundle(functions: DeploymentBundle['functions']): void {
+  // Match the CLI's assertWorkerCliBundle. Preview can't run a container, even for one split route.
+  if (
+    functions.python !== undefined ||
+    appFunctions({ functions }).some(([, spec]) => isNodeContainerFunction(spec))
+  ) {
+    return;
+  }
+  note({ workersBundle: true });
+}
 
 /** Where Turbopack keeps its caches in the build's directory, one to a version of Next.js. */
 const CACHES = path.join('cache', 'turbopack');
@@ -41,7 +58,11 @@ function cachesIn(distDir: string): string[] {
  */
 export function noteStart(config: BuildConfig, distDir: string): void {
   const { turbopackFileSystemCacheForBuild: cached } = config.experimental;
-  note({ distDir, ...(cached === true && { caches: cachesIn(distDir) }) });
+  // Next.js sets the cache option by default even under --webpack. Only Turbopack
+  // reads the directory, which can still be there from a build with another bundler.
+  const turbopack =
+    (process.env['TURBOPACK'] ?? '') !== '' && (process.env['NEXT_RSPACK'] ?? '') === '';
+  note({ distDir, ...(turbopack && cached === true && { caches: cachesIn(distDir) }) });
 }
 
 /** The server files of this build, by whether it compiled them or took them of an earlier one. */

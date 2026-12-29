@@ -4,7 +4,7 @@ import {
   type PassthroughResponseContext,
 } from '@stayingupwind/core/request';
 
-import { configuredFields, setConfigured } from './configured-headers.ts';
+import { appendConfigured, configuredFields, setConfigured } from './configured-headers.ts';
 
 const CONTENT_TYPE_HEADER = 'content-type';
 /**
@@ -26,7 +26,7 @@ const NOT_A_DOCUMENTS: ReadonlySet<string> = new Set([
  * takes from them (`configuredFields`) and what is not a document's.
  */
 export function documentFields(rules: ConfiguredHeaders): [name: string, value: string][] {
-  return configuredFields(rules.headers, NOT_A_DOCUMENTS);
+  return configuredFields(rules, NOT_A_DOCUMENTS);
 }
 
 /** Whether a header can have this name: one a rule makes of the request's path may be none. */
@@ -62,7 +62,8 @@ export function replayedDocumentHeaders(
   const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
   headers.delete(CONTENT_TYPE_HEADER);
   for (const [name, value] of documentFields(rules)) {
-    if (!setConfigured(headers, name, value, scope) && isHeaderName(name)) {
+    const write = name === 'set-cookie' ? appendConfigured : setConfigured;
+    if (!write(headers, name, value, scope) && isHeaderName(name)) {
       throw new TypeError(`a rule sets ${name} to a value no header can have`);
     }
   }

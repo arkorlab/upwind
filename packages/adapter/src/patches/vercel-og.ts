@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
 import { jsLiteral } from '../codegen.ts';
-import { occurrencesOf, type Patch, Rewrite } from './types.ts';
+import { isUnder } from '../fs.ts';
+import { occurrencesOf, type Patch, type PatchContext, Rewrite } from './types.ts';
 
 /**
  * `next/og` — the `ImageResponse` behind an `opengraph-image` or `twitter-image` route.
@@ -35,6 +39,41 @@ export const OG_FONT_FILE = 'Geist-Regular.ttf';
 export const OG_FONT_MODULE = `assets/vercel-og/${OG_FONT_FILE}`;
 const OG_FONT_PATH = `/bundle/${OG_FONT_MODULE}`;
 
+/** The WebAssembly the edge build imports, next to the library too. */
+const WASM_FILES: readonly string[] = ['resvg.wasm', 'yoga.wasm'];
+/** The Node.js build by the path a trace gives it, whatever the platform's separators. */
+const TRACED_NODE_BUILD =
+  /[/\\]next[/\\]dist[/\\]compiled[/\\]@vercel[/\\]og[/\\]index\.node\.js$/u;
+/** Its file name: what a traced file is asked for before the pattern is. */
+const NODE_BUILD_FILE = 'index.node.js';
+
+/** Whether a file that an output's trace names is the library's Node.js build. */
+export function isOgNodeBuild(file: string): boolean {
+  return file.endsWith(NODE_BUILD_FILE) && TRACED_NODE_BUILD.test(file);
+}
+
+/**
+ * The edge build's WebAssembly that a trace of the Node.js build left out, given the builds a trace
+ * named and the WebAssembly it named.
+ *
+ * The edge build imports two modules beside it. Turbopack's trace names both. Webpack's names what
+ * the Node.js build reads, which is `resvg.wasm` alone, and a webpack build of an image route stopped
+ * on `yoga.wasm is imported as WebAssembly but no output's trace named it`.
+ *
+ * Only a file that is there: a collector reads what it is offered, and a Next.js that ships the
+ * library without one of the two would otherwise fail every build that traces it, on `ENOENT`.
+ */
+export function ogWasmLeftOut(
+  nodeBuilds: readonly string[],
+  traced: ReadonlySet<string>,
+): string[] {
+  const beside = nodeBuilds.flatMap((nodeBuild) => {
+    const dir = path.dirname(nodeBuild);
+    return WASM_FILES.map((name) => path.join(dir, name));
+  });
+  return [...new Set(beside)].filter((file) => !traced.has(file) && existsSync(file));
+}
+
 const IMPORT_PATCH = 'vercel-og';
 /**
  * Turbopack's chunks for the external: the one with `externalImport(<the node build>)` and
@@ -66,6 +105,63 @@ export const vercelOgPatch: Patch = {
       .replace(EXTERNAL_IMPORT, `import(${jsLiteral(EDGE_BUILD)})`, 1, 'the external import')
       .forbid([NODE_BUILD], "the library's Node.js build")
       .forbid([GLUED_IMPORT], 'a call glued to the import');
+    return {
+      contents: result.contents,
+      edits: result.edits,
+      notes: [`${NODE_BUILD} -> ${EDGE_BUILD}`],
+    };
+  },
+};
+
+const WEBPACK_IMPORT_PATCH = 'vercel-og-webpack';
+/**
+ * Webpack's server files. It writes no chunk of its own for the external: the module that stands
+ * for it, `module.exports = import("next/dist/compiled/@vercel/og/index.node.js")`, goes into each
+ * file that asks for the library: a route's own, a chunk routes share, or the proxy's, which is
+ * `server/middleware.js` whatever the application calls its file. So no name says which file it is
+ * in, and the marker does.
+ *
+ * Left as it was, the Function's bundler follows that import into the library's Node.js build. That
+ * build reads its font with `readFileSync` from a file beside it, and a Function has no such file:
+ * an image drawn for a request was a 500, `no such file or directory, readAll '/Geist-Regular.ttf'`,
+ * and one drawn in the proxy ended the Worker with that error uncaught. It brings `sharp` as well,
+ * whose loads no bundler can follow: up to 0.10.0 that stopped the build of any application with an
+ * image route, on `a load the bundler could not follow: sharp/dist/libvips.mjs`, a message that
+ * names neither `next/og` nor webpack.
+ */
+const WEBPACK_TARGET = /\/server\/(?:(?:app|pages|chunks)\/.+|middleware)\.js$/u;
+/**
+ * The import as webpack writes it, minified or not: the request is printed as a JSON string.
+ * Either quote, and space around it, because those are a minifier's to choose.
+ */
+const WEBPACK_EXTERNAL =
+  /\bimport\(\s*(["'])next\/dist\/compiled\/@vercel\/og\/index\.node\.js\1\s*\)/gu;
+/**
+ * A `require` of the same file would be a load of the Node.js build the rewrite left in place.
+ *
+ * The path by itself is not one, and is not forbidden: under `optimization.moduleIds: 'named'` it is
+ * also the id webpack gives the module, written as a key and in each `__webpack_require__("…")`
+ * that asks its own table for it.
+ */
+const WEBPACK_REQUIRE =
+  /\brequire\(\s*(["'])next\/dist\/compiled\/@vercel\/og\/index\.node\.js\1\s*\)/u;
+
+/** A dependency may have a `server/app` of its own: only what this build wrote is its output. */
+function isWebpackOutput(file: string, ctx: PatchContext): boolean {
+  return ctx.bundler === 'webpack' && isUnder(path.join(ctx.distDir, 'server'), file);
+}
+
+export const vercelOgWebpackPatch: Patch = {
+  name: WEBPACK_IMPORT_PATCH,
+  target: WEBPACK_TARGET,
+  matchesFile: isWebpackOutput,
+  marker: (source) => source.includes(NODE_BUILD) && occurrencesOf(source, WEBPACK_EXTERNAL) > 0,
+  reaches: ['build-output'],
+  apply(source, file) {
+    // The import is replaced by an import, so nothing is glued to it that was not before.
+    const result = new Rewrite(WEBPACK_IMPORT_PATCH, file, source)
+      .replace(WEBPACK_EXTERNAL, `import(${jsLiteral(EDGE_BUILD)})`, 1, 'the external import')
+      .forbid([WEBPACK_REQUIRE], "a require of the library's Node.js build");
     return {
       contents: result.contents,
       edits: result.edits,

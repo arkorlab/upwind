@@ -361,11 +361,8 @@ function bundledPlace(node: Node | undefined, bindings: NativeBindings): string 
   return strings.find((each) => each.includes('node_modules/'));
 }
 
-/**
- * The loads through a loader a bundled package made, of the modules beside it, as the bundler's.
- * `onSought` is told of each time the disk is asked for one: the edit is of what is there.
- */
-function bundledLoadEdits(module: ParsedModule, root: string, onSought: () => void): Edit[] {
+/** The loads through a loader a bundled package made, of the modules beside it, as the bundler's. */
+function bundledLoadEdits(module: ParsedModule, root: string): Edit[] {
   const { tree, bindings } = module;
   return tree.flatMap((node) => {
     const name = node.type === 'CallExpression' ? stringOf(node.arguments[0]) : undefined;
@@ -377,19 +374,14 @@ function bundledLoadEdits(module: ParsedModule, root: string, onSought: () => vo
         : undefined;
     if (place === undefined) return [];
     const file = path.resolve(root, path.dirname(place), name);
-    onSought();
     return existsSync(file)
       ? [{ start: node.start, end: node.end, text: `require(${jsLiteral(file)})` }]
       : [];
   });
 }
 
-/**
- * Has the bundler follow the loaders Turbopack left in the chunks of the packages it bundled.
- * `onSought` is told of each chunk that a module was looked for on the disk for: what became of it
- * is not a matter of its text alone (`kept-files.ts`).
- */
-export function bundledLoadsPlugin(root: string, onSought?: (chunk: string) => void): Plugin {
+/** Has the bundler follow the loaders Turbopack left in the chunks of the packages it bundled. */
+export function bundledLoadsPlugin(root: string, inspected?: Set<string>): Plugin {
   return {
     name: 'upwind-bundled-loads',
     transform: {
@@ -401,7 +393,9 @@ export function bundledLoadsPlugin(root: string, onSought?: (chunk: string) => v
       handler(code, id) {
         const program = parseChunk(code);
         const module = { id, code, tree: walk(program), bindings: nativeBindings(program) };
-        const edits = bundledLoadEdits(module, root, () => onSought?.(id));
+        // Even a missing file may appear by the next build. An edit embeds its absolute path.
+        inspected?.add(id);
+        const edits = bundledLoadEdits(module, root);
         return edits.length === 0 ? null : { code: edited(code, edits) };
       },
     },

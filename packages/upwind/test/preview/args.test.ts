@@ -49,7 +49,7 @@ describe('what `upwind preview` understands', () => {
     expect(parsePreviewRequest(['--check', '--json'])).toMatchObject({
       options: { check: true, json: true },
     });
-    expect(() => parsePreviewRequest(['--json'])).toThrow(/give --check with it/u);
+    expect(() => parsePreviewRequest(['--json'])).toThrow(/upwind preview --check --json/u);
     expect(parsePreviewRequest(['--check', '-p', '5000'])).toMatchObject({
       options: { check: true, port: 5000 },
     });
@@ -58,7 +58,7 @@ describe('what `upwind preview` understands', () => {
   it('fires the cron jobs only where --crons asks, and never in a check', () => {
     expect(parsePreviewRequest(['--crons'])).toMatchObject({ options: { crons: true } });
     expect(() => parsePreviewRequest(['--crons', '--check'])).toThrow(
-      /--crons fires the cron jobs of a preview that serves, and --check serves nothing/u,
+      /--check exits after testing your build/u,
     );
   });
 
@@ -79,13 +79,15 @@ describe('what `upwind preview` understands', () => {
   });
 
   it.each([['1e3'], ['0x10'], [' 80'], ['65536']])('refuses %j for a port', (port) => {
-    expect(() => parsePreviewRequest(['--port', port])).toThrow(/a port has to be a whole number/u);
+    expect(() => parsePreviewRequest(['--port', port])).toThrow(
+      /Use a whole number from 0 to 65535 for --port/u,
+    );
   });
 
   it('refuses a PORT that is no port', () => {
     vi.stubEnv('PORT', 'eighty');
 
-    expect(() => parsePreviewRequest([])).toThrow(/`eighty` is not/u);
+    expect(() => parsePreviewRequest([])).toThrow(/Use a whole number from 0 to 65535 for PORT/u);
   });
 
   it('refuses two directories, and a flag it does not implement', () => {

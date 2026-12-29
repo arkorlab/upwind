@@ -9,6 +9,7 @@ import path from 'node:path';
  */
 export interface AdapterNotes {
   readonly distDir?: string;
+  readonly workersBundle?: boolean;
   /**
    * The caches of Turbopack's that were there as the build began, each by its path in `distDir`;
    * missing where the build reads and keeps none.

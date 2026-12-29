@@ -41,6 +41,9 @@ type LocalService =
       readonly props?: Readonly<Record<string, unknown>>;
     };
 
+/** A Durable Object class: one the Worker exports itself, by its name, or another Worker's. */
+type LocalObjectClass = string | { readonly exported: string; readonly worker: string };
+
 /**
  * A service the stack answers in Node rather than in a Worker of its own: handed each request a
  * Worker sends it as Node's own `Request` — cancelled where the Worker lets go of it
@@ -67,8 +70,8 @@ export interface LocalWorker {
   readonly d1Databases?: Readonly<Record<string, string>> | undefined;
   /** Native local Workflow capabilities, targeting a class in a dedicated Worker. */
   readonly workflows?: Readonly<NonNullable<V4WorkerOptions['workflows']>> | undefined;
-  /** Each namespace by the class the Worker exports, kept in SQLite. */
-  readonly durableObjects?: Readonly<Record<string, string>> | undefined;
+  /** Each namespace by its class, kept in SQLite. */
+  readonly durableObjects?: Readonly<Record<string, LocalObjectClass>> | undefined;
   /**
    * The name of an Images binding, transforming on this machine — Miniflare's own, which resizes
    * and encodes with `sharp` — rather than by Cloudflare Images.
@@ -195,20 +198,6 @@ class QuietLog extends Log {
   constructor() {
     super(LogLevel.NONE);
   }
-}
-
-type DurableObjectOptions = NonNullable<V4WorkerOptions['durableObjects']>;
-
-/** The namespaces as Miniflare takes them: each by the class the Worker exports, kept in SQLite. */
-function durableObjectOptions(
-  declared: Readonly<Record<string, string>> = {},
-): DurableObjectOptions {
-  const options: DurableObjectOptions = {};
-  for (const [binding, exported] of Object.entries(declared)) {
-    // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's option name.
-    options[binding] = { className: exported, useSQLite: true };
-  }
-  return options;
 }
 
 type ServiceDesignator = NonNullable<V4WorkerOptions['serviceBindings']>[string];
@@ -350,6 +339,28 @@ function runServices(
   return named;
 }
 
+type DurableObjectOptions = NonNullable<V4WorkerOptions['durableObjects']>;
+
+/**
+ * The namespaces as Miniflare takes them, kept in SQLite: each by its class, and by the name in
+ * Miniflare of the Worker that has it, where that is another.
+ */
+function runObjects(
+  runName: RunName,
+  objects: Readonly<Record<string, LocalObjectClass>> = {},
+): DurableObjectOptions {
+  const options: DurableObjectOptions = {};
+  for (const [binding, object] of Object.entries(objects)) {
+    options[binding] =
+      typeof object === 'string'
+        ? // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's option name.
+          { className: object, useSQLite: true }
+        : // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's option name.
+          { className: object.exported, scriptName: runName(object.worker), useSQLite: true };
+  }
+  return options;
+}
+
 /** The buckets a Worker is bound to, each by its name in Miniflare. */
 function runBuckets(
   runName: RunName,
@@ -421,7 +432,7 @@ function v4Options(worker: LocalWorker, runName: RunName): V4WorkerOptions {
     r2Buckets: runBuckets(runName, worker.r2Buckets),
     d1Databases: { ...worker.d1Databases },
     ...(worker.workflows !== undefined && { workflows: runWorkflows(runName, worker.workflows) }),
-    durableObjects: durableObjectOptions(worker.durableObjects),
+    durableObjects: runObjects(runName, worker.durableObjects),
     ...(worker.images !== undefined && { images: { binding: worker.images } }),
     ...(sockets.length > 0 && { unsafeDirectSockets: sockets }),
   };

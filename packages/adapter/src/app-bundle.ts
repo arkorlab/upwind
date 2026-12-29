@@ -49,11 +49,10 @@ export interface AppBundleContext {
   readonly sourceMaps?: boolean | undefined;
   /** Where to find a chunk's map that a hook took away (`kept-maps.ts`). */
   readonly keptMaps?: KeptMaps | undefined;
-  /**
-   * Whether this is the workflow Function: the one Function the Workflow SDK's engine is in, and the
-   * one whose `node:vm` import is stubbed (`workflow.ts`).
-   */
+  /** Whether this is the workflow Function, which the Workflow SDK's flow route is in (`workflow.ts`). */
   readonly workflowFunction?: boolean | undefined;
+  /** The files of the build that hold this Function's code (`StubOptions.serverFiles`). */
+  readonly serverFiles?: readonly string[] | undefined;
   /** Whether a request may carry preview data this build signed (`StubOptions.previewData`). */
   readonly previewData?: boolean | undefined;
   /**
@@ -89,11 +88,13 @@ interface ReportedOf<T extends string> {
 }
 
 export interface ReportedByFile {
+  /** Chunks whose package loads depend on files beside them in this checkout. */
+  readonly inspected: Set<string>;
   readonly linked: ReportedOf<string>[];
   /** What of the build's context the patches applied to it read. */
   readonly read: ReportedOf<keyof PatchContext>[];
-  /** Where it was looked for whether a module is on the disk (`bundledLoadsPlugin`). */
-  readonly soughtBeside: Set<string>;
+  /** Of the externals, those nobody installed. */
+  readonly unresolved: ReportedOf<string>[];
 }
 
 /**
@@ -145,9 +146,7 @@ export function appBundlePlugins(
       sinks.embedded.push(embedded);
     }),
     packagePathsPlugin(packagePlaces(paths, context.files ?? [])),
-    bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir, (file) => {
-      sinks.byFile?.soughtBeside.add(file);
-    }),
+    bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir, sinks.byFile?.inspected),
     constExportSettersPlugin(),
     stubPlugin(
       (specifier) => {
@@ -155,6 +154,7 @@ export function appBundlePlugins(
       },
       {
         workflowFunction: context.workflowFunction === true,
+        serverFiles: context.serverFiles,
         previewData: context.previewData !== false,
       },
     ),
@@ -213,6 +213,9 @@ export function appBundleOptions(
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
         noteImporter(sinks.unresolved, log.exporter, log.id);
+        if (log.id !== undefined) {
+          sinks.byFile?.unresolved.push({ id: log.exporter, file: log.id });
+        }
       }
     },
   };

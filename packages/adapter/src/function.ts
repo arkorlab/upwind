@@ -318,11 +318,16 @@ async function addFunctionData(
       blob: await input.blobStore.putText(manifest.contents, contentTypeFor(manifest.name)),
     });
   }
+  // Prerenders and static files are already in this build's store. A split or a layout with fewer
+  // bodies must not hash every byte again. Standalone Function builds may supply new blobs instead.
+  const contentType = 'application/octet-stream';
   for (const blob of input.blobs) {
     modules.push({
       name: blobModuleName(blob.sha256),
       type: 'data',
-      blob: await input.blobStore.put(blob.bytes, 'application/octet-stream'),
+      blob:
+        input.blobStore.reference(blob.sha256, contentType) ??
+        (await input.blobStore.put(blob.bytes, contentType)),
     });
   }
   modules.push(

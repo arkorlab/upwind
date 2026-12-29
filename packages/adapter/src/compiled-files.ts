@@ -21,7 +21,6 @@ import { type DynamicLoad, dynamicLoadsInChunk } from './dynamic-loads.ts';
 import { forbiddenInChunks } from './forbidden-code.ts';
 import { isUnder } from './fs.ts';
 import type { Ask, Asked, KeptFile, KeptFiles, Reported, Resolution } from './kept-files.ts';
-import { packagesNamed } from './package-files.ts';
 import type { PatchContext } from './patches/index.ts';
 import { ROUTE_RUNTIME } from './route-runtimes.ts';
 import { namesDeclaration } from './stray-declarations.ts';
@@ -95,8 +94,6 @@ export interface CompiledFile {
   readonly forbidden: readonly string[];
   /** Whether it names a declaration file (`namesDeclaration`). */
   readonly namesDeclarations: boolean;
-  /** The packages it has a path into (`packagesNamed`). */
-  readonly named: readonly string[];
   /** Every module it asked for, what the bundle provides and what is left to the runtime. */
   readonly asked: readonly Asked[];
 }
@@ -126,7 +123,8 @@ export interface Reports {
   forget(file: string): void;
   /**
    * Whether what a file is kept under is all that it was compiled from: not where a patch read more
-   * of the build, or a plugin more of the disk, which the next build could not tell is as it was.
+   * of the build, or the analysis for native addons more of the disk, which the next build could not
+   * tell is as it was.
    */
   readonly isWhole: (file: string) => boolean;
   /** What was reported of a file. */
@@ -328,8 +326,8 @@ export class FilesApart {
 
 /** A file as it is kept, which is without what this build says of it: where it is. */
 function asKept(compiled: CompiledFile, reported: Reported): KeptFile {
-  const { code, map, requests, input, dynamicLoads, asked } = compiled;
-  const { forbidden, namesDeclarations, named } = compiled;
+  const { code, map, requests, input, dynamicLoads, forbidden, namesDeclarations, asked } =
+    compiled;
   return {
     code,
     map,
@@ -338,15 +336,13 @@ function asKept(compiled: CompiledFile, reported: Reported): KeptFile {
     dynamicLoads: dynamicLoads.map(({ line, text, guarded }) => ({ line, text, guarded })),
     forbidden,
     namesDeclarations,
-    named,
     asked,
     reported,
   };
 }
 
 function asCompiled(file: string, kept: KeptFile): CompiledFile {
-  const { bytes, dynamicLoads, code, map, requests, asked } = kept;
-  const { forbidden, namesDeclarations, named } = kept;
+  const { bytes, dynamicLoads, code, map, requests, forbidden, namesDeclarations, asked } = kept;
   return {
     file,
     code,
@@ -356,7 +352,6 @@ function asCompiled(file: string, kept: KeptFile): CompiledFile {
     dynamicLoads: dynamicLoads.map((load) => ({ ...load, file })),
     forbidden,
     namesDeclarations,
-    named,
     asked,
   };
 }
@@ -535,7 +530,6 @@ async function compileFiles(
       dynamicLoads: dynamicLoadsInChunk(chunk),
       forbidden: [...forbiddenInChunks([chunk]).keys()],
       namesDeclarations: namesDeclaration(chunk.code),
-      named: [...packagesNamed(chunk.code)],
       asked: requests.askedBy(file),
     });
   }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheHostFor } from '../../../cache/src/function/cache-host.ts';
 import type { CacheHost, FetchLike } from '../../src/cache/host.ts';
@@ -7,7 +7,7 @@ import { createCacheHost as beaconlessHost } from '../function-cache-host.ts';
 
 /**
  * Where a deployment's scope stands, as its Function's data center keeps it where the host asks for
- * that (`upwind/packages/cache/src/function/scope-beacon.ts`): asked of the authority behind a
+ * that (`packages/cache/src/function/scope-beacon.ts`): asked of the authority behind a
  * request, by one isolate of the data center at a time, kept in the Cache API for the others, and
  * asked again once it is a moment old — the old answer standing meanwhile. A host whose edge says
  * it on every request keeps none.
@@ -15,6 +15,10 @@ import { createCacheHost as beaconlessHost } from '../function-cache-host.ts';
  * Run inside workerd, since the Cache API is what is under test. The authority is a stand-in for the
  * one route the beacon takes. Each test works under a scope of its own, so no copy one test keeps is
  * found by another. A host made afresh stands for another isolate in the same data center.
+ *
+ * Time stands still but where a test moves it. A read waits 50 ms for the Cache API: on a busy
+ * machine they went by before it had answered, and the isolate knew of no copy ("expected undefined
+ * to strictly equal { revision: 4, … }").
  */
 
 const GATEWAY_URL = 'https://authority.test';
@@ -103,22 +107,48 @@ async function readIn(host: CacheHost): Promise<unknown> {
   return answer;
 }
 
-/**
- * An authority that answers where the scope stands as `revision`, once `answered` resolves, and
- * says how many times it was asked.
- */
+/** How many times where the scope stands was asked. */
+interface Questions {
+  readonly asked: () => number;
+  readonly ask: () => void;
+  /**
+   * Settles once it was asked so many times. `vi.waitFor` would move the time that stands still, by
+   * 50 ms for each time it looks.
+   */
+  readonly areAsked: (times: number) => Promise<void>;
+}
+
+function questionsOf(): Questions {
+  let asked = 0;
+  const waiting: { readonly times: number; readonly resolve: () => void }[] = [];
+  return {
+    asked: () => asked,
+    ask: () => {
+      asked += 1;
+      for (const { times, resolve } of waiting) if (asked >= times) resolve();
+    },
+    areAsked: (times) => {
+      return new Promise((resolve) => {
+        if (asked >= times) resolve();
+        else waiting.push({ times, resolve });
+      });
+    },
+  };
+}
+
+/** An authority that answers where the scope stands as `revision`, once `answered` resolves. */
 function slowAuthority(
   revision: number,
   answered: Promise<unknown>,
-): { readonly fetchImpl: FetchLike; readonly asked: () => number } {
-  let asked = 0;
+): { readonly fetchImpl: FetchLike; readonly questions: Questions } {
+  const questions = questionsOf();
   return {
-    asked: () => asked,
+    questions,
     fetchImpl: async (request) => {
       if (!new URL(request.url).pathname.endsWith('/tags/revision')) {
         return new Response('not the revision route', { status: 500 });
       }
-      asked += 1;
+      questions.ask();
       await answered;
       return Response.json({ ok: true, result: { revision, invalidatedAt: NOW } });
     },
@@ -126,6 +156,10 @@ function slowAuthority(
 }
 
 describe('where a scope stands, as a data center keeps it', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -144,8 +178,6 @@ describe('where a scope stands, as a data center keeps it', () => {
   });
 
   it('is asked again once it is a moment old, the old answer standing meanwhile', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(NOW);
     const scopeId = scopeOfItsOwn();
     const asked = authority();
     asked.invalidate(4, NOW);
@@ -162,8 +194,6 @@ describe('where a scope stands, as a data center keeps it', () => {
   });
 
   it('is not taken back by an answer that comes back after a later one was kept', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(NOW);
     const scopeId = scopeOfItsOwn();
     const late = Promise.withResolvers<true>();
     const slow = slowAuthority(5, late.promise);
@@ -173,9 +203,7 @@ describe('where a scope stands, as a data center keeps it', () => {
 
     // One isolate's question is out past its claim; another's is answered, and kept, meanwhile.
     await readLeaving(hostOf(scopeId, slow.fetchImpl), lateBehind);
-    await vi.waitFor(() => {
-      expect(slow.asked()).toBe(1);
-    });
+    await slow.questions.areAsked(1);
     vi.setSystemTime(NOW + 2 * SECOND);
     await readIn(hostOf(scopeId, asked.fetchImpl));
     late.resolve(true);
@@ -188,17 +216,15 @@ describe('where a scope stands, as a data center keeps it', () => {
   });
 
   it('is asked one question at a time, though one taken for lost answers after another went', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(NOW);
     const scopeId = scopeOfItsOwn();
     const lost = Promise.withResolvers<true>();
-    const questions = { asked: 0 };
+    const questions = questionsOf();
     const answering: FetchLike = async (request) => {
       if (!new URL(request.url).pathname.endsWith('/tags/revision')) {
         return new Response('not the revision route', { status: 500 });
       }
-      questions.asked += 1;
-      if (questions.asked === 1) {
+      questions.ask();
+      if (questions.asked() === 1) {
         await lost.promise;
         return new Response('the authority is out', { status: 503 });
       }
@@ -210,16 +236,18 @@ describe('where a scope stands, as a data center keeps it', () => {
     const lostBehind: Promise<unknown>[] = [];
 
     await readLeaving(host, lostBehind);
+    await questions.areAsked(1);
     // Past the first question's lifetime: it is taken for lost, and another goes.
     vi.setSystemTime(NOW + 11 * SECOND);
     await readLeaving(host, []);
+    await questions.areAsked(2);
     lost.resolve(true);
     await Promise.all(lostBehind);
     // Past the hold, the copy still missing: the question out is the second's.
     vi.setSystemTime(NOW + 12 * SECOND);
     await readLeaving(host, []);
 
-    expect(questions.asked).toBe(2);
+    expect(questions.asked()).toBe(2);
   });
 
   it('is asked by one isolate of a data center at a time, the others leaving the question to it', async () => {
@@ -228,9 +256,7 @@ describe('where a scope stands, as a data center keeps it', () => {
     const slow = slowAuthority(4, gate.promise);
     const firstBehind: Promise<unknown>[] = [];
     await readLeaving(hostOf(scopeId, slow.fetchImpl), firstBehind);
-    await vi.waitFor(() => {
-      expect(slow.asked()).toBe(1);
-    });
+    await slow.questions.areAsked(1);
 
     // The question is out: the data center's other isolates find no copy, and the claim.
     const othersBehind: Promise<unknown>[] = [];
@@ -245,20 +271,16 @@ describe('where a scope stands, as a data center keeps it', () => {
       revision: 4,
       invalidatedAt: NOW,
     });
-    expect(slow.asked()).toBe(1);
+    expect(slow.questions.asked()).toBe(1);
   });
 
   it('is not kept from an answer that came back past its question’s claim', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(NOW);
     const scopeId = scopeOfItsOwn();
     const late = Promise.withResolvers<true>();
     const slow = slowAuthority(5, late.promise);
     const lateBehind: Promise<unknown>[] = [];
     await readLeaving(hostOf(scopeId, slow.fetchImpl), lateBehind);
-    await vi.waitFor(() => {
-      expect(slow.asked()).toBe(1);
-    });
+    await slow.questions.areAsked(1);
 
     // Another isolate may have asked since the claim lapsed, and kept a later answer.
     vi.setSystemTime(NOW + 2 * SECOND);
@@ -271,22 +293,18 @@ describe('where a scope stands, as a data center keeps it', () => {
   });
 
   it('is asked again once a question claimed has gone unanswered past its claim', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(NOW);
     const scopeId = scopeOfItsOwn();
     const never = Promise.withResolvers<true>();
     const slow = slowAuthority(4, never.promise);
     await readLeaving(hostOf(scopeId, slow.fetchImpl), []);
-    await vi.waitFor(() => {
-      expect(slow.asked()).toBe(1);
-    });
+    await slow.questions.areAsked(1);
 
     vi.setSystemTime(NOW + 2 * SECOND);
     await readLeaving(hostOf(scopeId, slow.fetchImpl), []);
 
-    await vi.waitFor(() => {
-      expect(slow.asked()).toBe(2);
-    });
+    await slow.questions.areAsked(2);
+
+    expect(slow.questions.asked()).toBe(2);
   });
 
   it('is found by no host that opens the scope with another token', async () => {

@@ -30,6 +30,7 @@
     "@stayingupwind/deploy": "workspace:*",
     "@stayingupwind/edge": "workspace:*",
     "@stayingupwind/host": "workspace:*",
+    "@stayingupwind/workflow": "workspace:*",
     "miniflare": "catalog:",
     "rolldown": "catalog:",
     "tldts": "catalog:"

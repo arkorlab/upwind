@@ -464,9 +464,8 @@ export function nativeRefusal(kind: string, packages: readonly NativePackage[]):
 
 /** What finds the addons in a Worker's bundle. */
 export interface NativeAddons {
-  /** Whether any is traced, for the files that load one to be looked for (`nativeLoadsPlugin`). */
+  /** A server file that was analysed against the current traces cannot be reused as-is. */
   readonly analyses: boolean;
-  /** The files that were analysed for it, whose text alone does not say what became of them. */
   readonly analysed: ReadonlySet<string>;
   /**
    * What goes first into the bundle, to find the loads in each module and stand in for them, and as

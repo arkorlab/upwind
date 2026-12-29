@@ -1,27 +1,27 @@
 ---
 title: Release status
-description: What is in the npm release, Upwind 0.9.0, what changed from 0.8.0, what to check when you upgrade from an older one, how versions work, how a release is made and verified, and how to try `main` before the next one.
+description: What is in the npm release, Upwind 0.10.0, what changed from 0.8.0, what to check when you upgrade from an older one, how versions work, how a release is made and verified, and how to try `main` before the next one.
 ---
 
 Upwind is developed in the open on `main`, and released to npm from it. This page tells you what `npm install` gives you today, what changed from the release before it, and how to tell which version a project has, so you can tell whether a page, a README section or an agent's suggestion applies to it.
 
-Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.9.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.9.0.
+Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.10.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.10.0.
 
 ## The current release
 
 | Package                  | npm version | Published  |
 | ------------------------ | ----------- | ---------- |
-| `upwind`                 | `0.9.0`     | 2026-12-25 |
-| `create-upwind`          | `0.9.0`     | 2026-12-25 |
-| `@stayingupwind/adapter` | `0.9.0`     | 2026-12-25 |
-| `@stayingupwind/runtime` | `0.9.0`     | 2026-12-25 |
-| `@stayingupwind/core`    | `0.9.0`     | 2026-12-25 |
-| `@stayingupwind/sdk`     | `0.9.0`     | 2026-12-25 |
-| `@stayingupwind/auth`    | `0.9.0`     | 2026-12-25 |
+| `upwind`                 | `0.10.0`    | 2026-12-27 |
+| `create-upwind`          | `0.10.0`    | 2026-12-27 |
+| `@stayingupwind/adapter` | `0.10.0`    | 2026-12-27 |
+| `@stayingupwind/runtime` | `0.10.0`    | 2026-12-27 |
+| `@stayingupwind/core`    | `0.10.0`    | 2026-12-27 |
+| `@stayingupwind/sdk`     | `0.10.0`    | 2026-12-27 |
+| `@stayingupwind/auth`    | `0.10.0`    | 2026-12-27 |
 
-Six more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host`, `@stayingupwind/local` and `@stayingupwind/telemetry`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
+Seven more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host`, `@stayingupwind/local`, `@stayingupwind/telemetry` and `@stayingupwind/workflow`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
 
-The version in the repository's `package.json` files reads `0.9.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
+The version in the repository's `package.json` files reads `0.10.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
 
 ## Check what you have
 
@@ -29,12 +29,12 @@ Ask the CLI:
 
 ::pm{type="exec" cmd="upwind --version"}
 
-It prints the bare version, `0.9.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
+It prints the bare version, `0.10.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   ...
 }
@@ -47,12 +47,22 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 
 1. Read the installed versions of `upwind`, `@stayingupwind/adapter`, and, if present, `@stayingupwind/sdk` and `@stayingupwind/auth`, from their `package.json` under `node_modules` (not the ranges in the project's package.json). Also run `upwind --version` with this project's package manager (for example `pnpm exec upwind --version` or `npx upwind --version`).
 2. Report whether these packages are all on the same version. If they are not, say which differ.
-3. Compare the installed version with `npm view upwind version`. If it is older, read "What changed from 0.8.0" and "Upgrading from an earlier release" in https://upwind.surf/docs/resources/release-status.md, for every release after the installed one.
+3. Compare the installed version with `npm view upwind version`. If it is older, read "What changed from 0.9.0", "What changed from 0.8.0" and "Upgrading from an earlier release" in https://upwind.surf/docs/resources/release-status.md, for every release after the installed one.
 4. Search the project for what those releases added or changed: `package.json` scripts and CI steps that run `upwind`, the Node.js version the project asks for, imports from `@stayingupwind/*`, `next.config`, and `upwind.config.ts`, `upwind.jsonc` or `upwind.json`.
 5. For each finding, say what it is, where it is, and which version of Upwind it needs, or has to change for.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
+
+## What changed from 0.9.0
+
+Read the [0.10.0 release notes](https://github.com/arkorlab/upwind/releases/tag/v0.10.0), update your Upwind packages together and rebuild.
+
+- Patterns in `has` and `missing` now match the entire value. Review rules that relied on a partial header or cookie match.
+- Use `better-auth >=1.7.16 <2` with `@stayingupwind/auth`, and `ws >=8.23.4 <9` for SDK WebSockets. Better Auth now uses production settings on Cloudflare. Users may need to sign in again if their cookie gains a `__Secure-` prefix.
+- `deploy.bindings` supports existing KV namespaces, R2 buckets and D1 databases. Development and preview use separate local stores. If you renamed your package, set `deploy.name` to the existing project name.
+
+:badge[Next release]{tone="next"} [Preview checks](/docs/deploy/preview#check-a-build) fail on a 5xx from `OPTIONS` even with unavailable bindings. [Trial reports](/docs/reference/cli#upwind-try) may keep more routes in `notVerified`.
 
 ## What changed from 0.8.0
 
@@ -129,7 +139,7 @@ Upgrade every Upwind package together, as [Versioning](#versioning) says, and bu
   upwind: @stayingupwind/adapter 0.8.1 is installed, and this is upwind 0.9.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
-`create-upwind` writes `upwind` and `@stayingupwind/adapter` with caret ranges of its own version, `^0.9.0`. Before 1.0, npm reads `^0.9.0` as `>=0.9.0 <0.10.0`, so an install never moves a project to the next minor version on its own; you upgrade on purpose. When you do, upgrade every `upwind` and `@stayingupwind/*` package in the project together:
+`create-upwind` 0.10.0 writes `^0.10.0` (`>=0.10.0 <0.11.0`) for `upwind` and `@stayingupwind/adapter`. :badge[Next release]{tone="next"} New projects pin both to the exact version of the generator, as a migration does. Update all Upwind packages together.
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 

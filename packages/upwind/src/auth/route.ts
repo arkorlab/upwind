@@ -60,10 +60,8 @@ const UP_TO_ROOT = '../'.repeat(ROUTE_SEGMENTS.length + 1);
  * What the file says.
  *
  * Plain JavaScript that is also valid TypeScript, so the same text serves a project of either kind
- * and the only difference between them is the extension it is saved under. It says nothing about the
- * config file it imports beyond the extensionless specifier, which is what makes the exact-contents
- * test below decidable: a project that renames `auth.ts` to `auth.tsx` does not thereby own a file it
- * has never opened.
+ * and the only difference between them is the extension it is saved under. The import is extensionless
+ * wherever possible so that most config renames leave an existing route alone.
  *
  * It sets no `dynamic`. Next.js refuses the option in a project with `cacheComponents`, so the build
  * stopped there, on a file nobody had written. Nothing is lost with it: Next.js prerenders no route
@@ -80,6 +78,20 @@ import * as config from '${UP_TO_ROOT}auth';
 export const { GET, POST } = toNextHandler(config);
 `;
 
+/**
+ * Neither an extensionless import nor `.mjs` resolves `.mts` with Next.js's default bundler.
+ * Scope the suppression to this import. `@ts-expect-error` itself fails in projects that already
+ * enable `allowImportingTsExtensions` and therefore get no TS5097.
+ */
+const MTS_SOURCE = SOURCE.replace(`import * as config from '${UP_TO_ROOT}auth';`, () => {
+  return `// @ts-ignore TS5097: Next.js needs the .mts extension even without allowImportingTsExtensions.
+import * as config from '${UP_TO_ROOT}auth.mts';`;
+});
+
+function sourceFor(configFile: string): string {
+  return configFile.endsWith('.mts') ? MTS_SOURCE : SOURCE;
+}
+
 /** What it said up to 0.9.0. */
 const EARLIER_SOURCE = SOURCE.replace(
   'export const {',
@@ -88,7 +100,7 @@ const EARLIER_SOURCE = SOURCE.replace(
 
 /** Whether a route is one upwind wrote, in this release or an earlier one, and nobody has changed. */
 function isGenerated(contents: string | undefined): boolean {
-  return contents === SOURCE || contents === EARLIER_SOURCE;
+  return contents === SOURCE || contents === MTS_SOURCE || contents === EARLIER_SOURCE;
 }
 
 /** Where the route goes for a project whose `app` is this one. */
@@ -170,16 +182,16 @@ async function removeGenerated(appDir: string): Promise<void> {
 }
 
 /**
- * Make way for the route where an earlier release's is, and say whether there is room.
+ * Make way for a changed generated route, and say whether there is room.
  *
  * It is looked at again once it is out of the way, so that what goes is what was looked at: an edit
  * saved since the first look is a file somebody took over, and is put back. Neither move takes the
  * place of a file that is there: one beside the route is somebody's, whatever it is called.
  */
-async function makeWay(file: string): Promise<boolean> {
+async function makeWay(file: string, expected: string): Promise<boolean> {
   const aside = `${file}.${randomUUID()}`;
   await rename(file, aside);
-  if ((await contentsOf(aside)) === EARLIER_SOURCE) {
+  if ((await contentsOf(aside)) === expected) {
     await rm(aside);
     return true;
   }
@@ -234,8 +246,9 @@ export async function ensureAuthRoute(
     }
     return;
   }
+  const source = sourceFor(layout.configFile);
   const existing = await contentsOf(file);
-  if (existing !== undefined && existing !== EARLIER_SOURCE) {
+  if (existing !== undefined && (existing === source || !isGenerated(existing))) {
     // Already ours and unchanged, or theirs now. Neither is written to, and neither is spoken about:
     // a developer who edited this file did so on purpose, and a warning every time a dev server
     // starts is not a conversation.
@@ -243,12 +256,12 @@ export async function ensureAuthRoute(
   }
   try {
     await mkdir(path.dirname(file), { recursive: true });
-    // An earlier release's is replaced, because the build it stops is the reason for the upgrade.
-    if (existing !== undefined && !(await makeWay(file))) return;
+    // Upgrade older generated routes and keep the import in step with renames to and from .mts.
+    if (existing !== undefined && !(await makeWay(file, existing))) return;
     // Exclusively: between the read above and this line, an editor or a second `upwind` run may
     // have put a file here, and the whole rule is that a file this did not write is not this one's
     // to replace. `wx` is what makes the check and the write one decision instead of two.
-    await writeFile(file, SOURCE, { flag: 'wx' });
+    await writeFile(file, source, { flag: 'wx' });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
       // Somebody got there in the interval, and whatever they put there is theirs.

@@ -91,12 +91,12 @@ export const ANSWERS = {
       en: {
         question: 'Can I keep the data I\u00a0have in KV, R2 or D1?',
         answer:
-          'Yes, in one of two ways. Copy it into the stores that `upwind deploy` makes for your project, which every later deployment goes on using. Or leave it where it is, behind a small Worker that your app reaches over a service binding.',
+          'Yes, and there is nothing to copy. Name your KV namespaces, R2 buckets and D1 databases in `upwind.config.ts`, and your app reads and writes them from its first deployment. The site you run today can go on using them until you switch, and Upwind never deletes them.',
       },
       ja: {
         question: 'KV、R2、D1 にある|今のデータを|使えますか？',
         answer:
-          '使えます。方法は 2 つあります。1 つは、`upwind deploy` がプロジェクト用に作る保存先へコピーする方法です。保存先は、次のデプロイからもそのまま使われます。もう 1 つは、今の場所に置いたまま、そこにつながる Worker をサービスバインディングで呼び出す方法です。',
+          '使えます。コピーは要りません。今ある KV 名前空間、R2 バケット、D1 データベースを `upwind.config.ts` に書くと、最初のデプロイからアプリが読み書きします。今のサイトも、切り替えるまで同じデータを使い続けられます。Upwind がこれらを削除することはありません。',
       },
     },
   },

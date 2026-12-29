@@ -2,10 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UPWIND_BUILD_NOTES_ENV } from '@stayingupwind/core/paas';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sentenceOf, tableOf } from '../../src/build/report-text.ts';
 import { type BuildReport, reportOf } from '../../src/build/report.ts';
+import { BuildWatch } from '../../src/build/watch.ts';
 
 const MIB = 1_048_576;
 const FROM = 1_800_000_000_000;
@@ -65,6 +67,23 @@ describe('the report of a build', () => {
     vi.unstubAllEnvs();
     rmSync(work.dir, { recursive: true, force: true });
   });
+
+  it.each([
+    { workersBundle: true, exitCode: 0, preview: true },
+    { workersBundle: true, exitCode: 1, preview: false },
+    { workersBundle: undefined, exitCode: 0, preview: false },
+  ])(
+    'only suggests preview for a successful Workers build ($workersBundle, exit $exitCode)',
+    ({ workersBundle, exitCode, preview }) => {
+      const watch = new BuildWatch();
+      const file = watch.env[UPWIND_BUILD_NOTES_ENV];
+      assert.isDefined(file, 'BuildWatch did not create a notes file');
+      writeFileSync(file, JSON.stringify({ workersBundle }));
+      const ended = watch.end({ exitCode, signalCode: null });
+
+      expect(ended.workersBundle === true).toBe(preview);
+    },
+  );
 
   it('says what the whole took, and what it did not have to do again', () => {
     expect(sentenceOf(build())).toBe(

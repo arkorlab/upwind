@@ -701,8 +701,6 @@ function headerValue(value: string | readonly string[]): string {
   return typeof value === 'string' ? value : value.join(', ');
 }
 
-export { headerPhases } from './rule-headers.ts';
-
 /**
  * The response headers the page answers with whatever the request: what the build recorded, and
  * what an unconditional rule of `next.config` that names it adds. Nothing is taken out; what a

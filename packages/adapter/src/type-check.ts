@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { parse as parseJsonc } from 'jsonc-parser';
 
@@ -32,14 +33,14 @@ import { startsFromAnother, takeLatest } from './worktree-files.ts';
  * that said of imports is noted beside it: once it says something else, or a record has no note of
  * its own, the types are checked from nothing.
  *
- * What it says is in few places: `tsconfig.json`, with what that extends, and how the packages that
- * are the repository's own name their files and are named to each other. A package is any directory
+ * What it says is in few places: `tsconfig.json`, with what that extends, and how workspace and
+ * installed packages name their files and are named to each other. A package is any directory
  * with a `package.json` that a file of the record is in, or that is linked from one. Which files
  * there are is not among them. A file that is new or gone is one that nothing referred to before, or
  * does now.
  *
- * A package that nothing links is known by the record alone, which the check writes. So the note of
- * it is written once the check is over, as the process of the build ends.
+ * Which packages those are is said by the record alone, and the check writes that. So the note of a
+ * record is written once the check is over, as the process of the build ends.
  */
 
 const NODE_MODULES = 'node_modules';
@@ -99,9 +100,15 @@ function required(from: string, name: string): string[] {
   }
 }
 
+/** TypeScript accepts a leading UTF-8 BOM in package manifests. */
+function packageJson(file: string): Record<string, unknown> {
+  const text = readFileSync(file, 'utf8');
+  return JSON.parse(text.startsWith('\u{FEFF}') ? text.slice(1) : text) as Record<string, unknown>;
+}
+
 /** The configuration that a package has under its own name, by the `tsconfig` of its `package.json`. */
 function namedIn(manifest: string): string[] {
-  const { tsconfig } = JSON.parse(readFileSync(manifest, 'utf8')) as { readonly tsconfig?: string };
+  const { tsconfig } = packageJson(manifest) as { readonly tsconfig?: string };
   return tsconfig === undefined ? [] : [path.join(path.dirname(manifest), tsconfig)];
 }
 
@@ -149,39 +156,24 @@ function linksIn(directory: string, scope = ''): Link[] {
 }
 
 /**
- * Those that lead to another name: an alias (`"a": "npm:b@1"`), and the packages of the repository,
- * each a directory of its own. Any other name can lead to no file that a second one leads to.
+ * Keep aliases and workspace links, plus ordinary pnpm links into packages the record names.
+ * Two versions of the same package may both be imported through aliases, and its ordinary
+ * name can switch from one to the other without changing any file of the record.
  */
-function renamedIn(modules: string): Link[] {
-  return linksIn(modules)
-    .filter(([name, target]) => !target.endsWith(path.join(path.sep, NODE_MODULES, name)))
+function usedLinks(links: readonly Link[], directories: ReadonlySet<string>): Link[] {
+  return links
+    .filter(
+      ([name, target]) =>
+        directories.has(target) || !target.endsWith(path.join(path.sep, NODE_MODULES, name)),
+    )
     .toSorted(([first], [second]) => (first < second ? -1 : 1));
-}
-
-/**
- * These directories, and those of the packages of the repository that any of them has a link to, each
- * with the links of its `node_modules` that `renamedIn` names.
- */
-function linkedFrom(
-  directories: readonly string[],
-  known = new Map<string, readonly Link[]>(),
-): Map<string, readonly Link[]> {
-  for (const directory of directories) {
-    if (known.has(directory)) continue;
-    const links = renamedIn(path.join(directory, NODE_MODULES));
-    known.set(directory, links);
-    for (const [, target] of links) {
-      if (!target.split(path.sep).includes(NODE_MODULES)) linkedFrom(upwards(target), known);
-    }
-  }
-  return known;
 }
 
 /** What a `package.json` says of which file an import leads to. */
 function exportsOf(directory: string): unknown {
-  const text = textOf(path.join(directory, 'package.json'));
-  if (text === undefined) return undefined;
-  const said = JSON.parse(text) as Record<string, unknown>;
+  const file = path.join(directory, 'package.json');
+  if (!existsSync(file)) return undefined;
+  const said = packageJson(file);
   const fields = [
     'name',
     'type',
@@ -210,14 +202,13 @@ function namesIn(text: string): readonly string[] {
 }
 
 /**
- * The files a record is about that are the repository's own, as this checkout has them: `built` is
- * where it keeps the record, by which that names them. The types that Next.js writes with a build
- * are there too, under a `package.json` of the build's, and a new worktree has neither.
+ * Files named by the record in this checkout, including installed declarations. A package can
+ * redirect an export between two unchanged declarations. Leave out Next.js's generated types:
+ * they live under a manifest that does not exist yet in a new worktree.
  */
 function sourcesIn(text: string, built: string): string[] {
   const from = path.dirname(path.join(built, RECORD));
   return namesIn(text)
-    .filter((name) => !name.includes(`${NODE_MODULES}/`))
     .map((name) => path.resolve(from, name))
     .filter((file) => !isUnder(built, file));
 }
@@ -229,25 +220,36 @@ function addUpwards(directory: string, root: string, known: Set<string>): void {
   if (directory !== root) addUpwards(path.dirname(directory), root, known);
 }
 
-/** Where the imports of the files of a record lead, as a checkout says it now. */
-interface Leading {
-  /**
-   * What says it: each file of the project's configuration, and each directory that may be a
-   * package's, with a text that is the same in every checkout that says the same.
-   */
-  readonly said: ReadonlyMap<string, string>;
-  /** What is noted of the record it is so for: a hash of the two. Empty where there is no record. */
-  readonly noted: string;
+/** What one directory says of where imports lead. */
+interface Scope {
+  readonly exports: unknown;
+  readonly links: readonly Link[];
+  readonly workspaces: readonly string[];
 }
 
-type Reading = (record: string) => Leading;
+function scopeOf(directory: string): Scope {
+  const links = linksIn(path.join(directory, NODE_MODULES));
+  const workspaces = links.flatMap(([, target]) =>
+    target.split(path.sep).includes(NODE_MODULES) ? [] : upwards(target),
+  );
+  return { links, workspaces, exports: exportsOf(directory) };
+}
 
-function compare(first: string, second: string): number {
-  return first < second ? -1 : 1;
+/** What says where the imports of a project lead, each file and directory as it was when first read. */
+interface Reading {
+  /** Its `tsconfig.json` and all that extends, each with its text. */
+  readonly configuration: ReadonlyMap<string, string>;
+  /** Each directory that the files of a record it was asked about are in, or are led to by a link. */
+  readonly scopes: ReadonlyMap<string, Scope>;
+  /**
+   * What is noted of a record: a hash of the record, and of what is said of the files it is about,
+   * which is the same in every checkout that says the same. Nothing where there is no record.
+   */
+  readonly noteFor: (record: string) => string | undefined;
 }
 
 /**
- * Reads it of the project in `projectDir`, for the records of its builds in `distDir`. Throws where
+ * Reads that of the project in `projectDir`, for the records of its builds in `distDir`. Throws where
  * it cannot be told, as where there is no `tsconfig.json`, or one that extends what is not there.
  */
 function whereImportsLead(
@@ -261,54 +263,50 @@ function whereImportsLead(
   const root = above.at(-1) ?? project;
   const placeOf = (file: string): string =>
     file === root || isUnder(root, file) ? path.relative(root, file) : file;
-  const configuration = [...configurationOf(path.resolve(project, tsconfig))].map(
-    ([file, text]): [string, string] => [file, JSON.stringify([placeOf(file), text])],
-  );
-  const packages = linkedFrom(above);
-  const saidIn = (directory: string, links: readonly Link[]): string => {
-    const leading = links.map(([name, target]) => [name, placeOf(target)]);
-    return JSON.stringify([placeOf(directory), exportsOf(directory), leading]);
+  const configuration = configurationOf(path.resolve(project, tsconfig));
+  const scopes = new Map<string, Scope>();
+  const read = (directory: string): Scope => {
+    const known = scopes.get(directory);
+    if (known !== undefined) return known;
+    const scope = scopeOf(directory);
+    scopes.set(directory, scope);
+    return scope;
   };
 
-  return (record) => {
+  const noteFor = (record: string): string | undefined => {
     const text = textOf(record);
+    const directories = new Set(above);
     const sources = sourcesIn(text ?? '', built);
-    const directories = new Set<string>();
     for (const file of sources) addUpwards(path.dirname(file), root, directories);
-    const linked = linkedFrom([...directories], new Map(packages));
-    const said = new Map(configuration);
-    for (const [directory, links] of linked) said.set(directory, saidIn(directory, links));
-    if (text === undefined) return { said, noted: '' };
-    const saying = JSON.stringify([...said.values()].toSorted(compare));
-    return { said, noted: createHash('sha256').update(saying).update(text).digest('hex') };
+    const include = (directory: string): void => {
+      for (const linked of read(directory).workspaces) {
+        if (directories.has(linked)) continue;
+        directories.add(linked);
+        include(linked);
+      }
+    };
+    const direct = [...directories];
+    for (const directory of direct) include(directory);
+    if (text === undefined) return undefined;
+    const said = [...directories]
+      .map((directory) => {
+        const scope = read(directory);
+        const links = usedLinks(scope.links, directories);
+        return {
+          at: placeOf(directory),
+          exports: scope.exports,
+          links: links.map(([name, target]) => [name, placeOf(target)]),
+        };
+      })
+      .filter(({ exports, links }) => exports !== undefined || links.length > 0)
+      .toSorted(({ at: first }, { at: second }) => (first < second ? -1 : 1));
+    const configured = [...configuration].map(([file, its]) => [placeOf(file), its]);
+    return createHash('sha256')
+      .update(JSON.stringify([configured, said]))
+      .update(text)
+      .digest('hex');
   };
-}
-
-/** The note beside a record; an empty one where there is none, which is of no record. */
-function noteBeside(record: string): string {
-  return textOf(noteOf(record)) ?? '';
-}
-
-/**
- * Has a worktree without a record take the last one of a checkout that says the same as this one of
- * it, where there is one.
- */
-function takeRecord(distDir: string, record: string, read: Reading): void {
-  takeLatest(distDir, {
-    own: record,
-    writtenMs(at) {
-      const noted = noteBeside(at);
-      return noted !== '' && noted === read(at).noted ? writtenMs(at) : undefined;
-    },
-    // Not linked: TypeScript writes its next record over this one, which would be over theirs.
-    take(from, to) {
-      copyFileSync(from, to, constants.COPYFILE_FICLONE);
-      const taken = read(to);
-      if (noteBeside(from) !== taken.noted) throw new Error('it is being made anew over there');
-    },
-    starts: 'starts from the type check kept in',
-    without: 'checks the types of every file, as the check of another checkout could not be taken',
-  });
+  return { configuration, scopes, noteFor };
 }
 
 /**
@@ -318,27 +316,52 @@ function takeRecord(distDir: string, record: string, read: Reading): void {
 function hasSaidSince(ms: number, directory: string): boolean {
   const modules = path.join(directory, NODE_MODULES);
   const names = existsSync(modules) ? readdirSync(modules) : [];
-  const scopes = names
+  const scoped = names
     .filter((name) => name.startsWith('@'))
     .map((name) => path.join(modules, name));
-  return [path.join(directory, 'package.json'), modules, ...scopes].every(
+  return [path.join(directory, 'package.json'), modules, ...scoped].every(
     (file) => (changedMs(file) ?? changedMs(directory) ?? ms) < ms,
   );
 }
 
 /**
- * Notes of the record that a check has written what was so all the while: what was read as it began,
- * and is so now. A package that files have come to be in with it was not read then, as none that
- * nothing links is in the first build of a checkout. It counts where nothing of it has been written
- * since the check began, which was at `ms`. Where one thing is another, the record is left with a
- * note that is not of it, and the next build checks everything.
+ * Whether what is said now was said all the while since a build began, at `beganMs`: it is what was
+ * read `before` that. A package that files came to be in with this check was not read then, as few
+ * are in the first build of a checkout. It counts where nothing of it has been written since.
  */
-function noteCheck(record: string, ms: number, before: Leading, now: Leading): void {
-  const isAsItWas = [...now.said].every(([at, text]) => {
-    const then = before.said.get(at);
-    return then === undefined ? hasSaidSince(ms, at) : then === text;
+function isAsItWas(before: Reading, now: Reading, beganMs: number): boolean {
+  return (
+    isDeepStrictEqual(before.configuration, now.configuration) &&
+    [...now.scopes].every(([directory, scope]) => {
+      const then = before.scopes.get(directory);
+      return then === undefined ? hasSaidSince(beganMs, directory) : isDeepStrictEqual(then, scope);
+    })
+  );
+}
+
+/**
+ * Has a worktree without a record take the last one of a checkout that says the same as this one of
+ * it, and returns what is noted of that; nothing where there is none.
+ */
+function takeRecord(distDir: string, record: string, reading: Reading): string | undefined {
+  let taken: string | undefined;
+  takeLatest(distDir, {
+    own: record,
+    writtenMs(at) {
+      const noted = textOf(noteOf(at));
+      return noted !== undefined && noted === reading.noteFor(at) ? writtenMs(at) : undefined;
+    },
+    // Not linked: TypeScript writes its next record over this one, which would be over theirs.
+    take(from, to) {
+      copyFileSync(from, to, constants.COPYFILE_FICLONE);
+      const noted = reading.noteFor(to);
+      if (textOf(noteOf(from)) !== noted) throw new Error('it is being made anew over there');
+      taken = noted;
+    },
+    starts: 'starts from the type check kept in',
+    without: 'checks the types of every file, as the check of another checkout could not be taken',
   });
-  if (isAsItWas) writeFileSync(noteOf(record), now.noted);
+  return taken;
 }
 
 /**
@@ -363,31 +386,34 @@ export function beginTypeCheck(
   const record = path.join(distDir, RECORD);
   const note = noteOf(record);
   try {
-    const read = whereImportsLead(projectDir, distDir, tsconfigPath);
-    const own = read(record);
-    const noted = noteBeside(record) === own.noted ? own.noted : '';
-    if (noted === '') {
+    const before = whereImportsLead(projectDir, distDir, tsconfigPath);
+    let noted = before.noteFor(record);
+    if (noted === undefined || textOf(note) !== noted) {
       // The note before the record: another checkout may be reading the two.
       remove(note);
       remove(record);
+      noted = startsFromAnother(config) ? takeRecord(distDir, record, before) : undefined;
     }
-    if (startsFromAnother(config)) takeRecord(distDir, record, read);
     mkdirSync(path.dirname(note), { recursive: true });
     // In every build, for what is written later to have a later time than this, by the disk's clock.
-    writeFileSync(note, noted);
+    writeFileSync(note, noted ?? '');
     const beganMs = writtenMs(note) ?? 0;
+    const recordedMs = writtenMs(record);
     // And not where the adapter hears that a build is done: one that finds a type error is over
     // before that, and is run again as soon as the error is mended.
     process.once('exit', () => {
       try {
-        const now = whereImportsLead(projectDir, distDir, tsconfigPath)(record);
-        noteCheck(record, beganMs, own, now);
+        if (writtenMs(record) === recordedMs) return;
+        const now = whereImportsLead(projectDir, distDir, tsconfigPath);
+        const made = now.noteFor(record);
+        if (made !== undefined && isAsItWas(before, now, beganMs)) writeFileSync(note, made);
       } catch {
-        // The next build checks everything.
+        // The record is left with a note that is not of it, and the next build checks everything.
       }
     });
   } catch {
-    // Where imports lead cannot be told, or not be noted: the check is TypeScript's own affair.
+    // TypeScript would still trust its local record even without our note. Check from scratch.
     discard(note);
+    discard(record);
   }
 }

@@ -20,6 +20,8 @@ export interface AccountShard {
   /** How many applications the shard's suites had. */
   readonly deployments: number;
   readonly stopped: Readonly<Record<string, Stopped>>;
+  /** Across how many Functions the application of a suite was split, where one was. */
+  readonly split: Readonly<Record<string, number>>;
   /** Nothing where the relay left no report: it was cut off, and what it did is unknown. */
   readonly relay: RelayReport | undefined;
 }
@@ -195,6 +197,36 @@ function comparison(
   ];
 }
 
+/**
+ * The suites whose application was split across Functions, and how each did: a suite says nothing
+ * of it itself, and passes the same where every route is in one.
+ */
+function splits(
+  shards: readonly ShardResults[],
+  outcomes: ReadonlyMap<AdapterName, ReadonlyMap<string, Outcome>>,
+): string[] {
+  const rows: (readonly [string, number, Outcome])[] = [];
+  for (const { adapter, split } of shards) {
+    for (const [path, functions] of Object.entries(split)) {
+      rows.push([`\`${path}\``, functions, outcomes.get(adapter)?.get(path) ?? 'no result']);
+    }
+  }
+  if (rows.length === 0) {
+    return [];
+  }
+  return [
+    '',
+    `<details><summary>Suites whose application was split across Functions: ${String(rows.length)}</summary>`,
+    '',
+    ...table(
+      ['Suite', 'Functions', 'Outcome'],
+      rows.toSorted(([a], [b]) => a.localeCompare(b)).slice(0, MAX_ROWS),
+    ),
+    '',
+    '</details>',
+  ];
+}
+
 export interface Summary {
   readonly text: string;
   readonly problems: readonly string[];
@@ -218,6 +250,7 @@ export function summarize(
     '',
     ...adapters.map((adapter) => `- **${LABELS[adapter]}**: ${versions[adapter]}`),
     ...comparison(adapters, outcomes),
+    ...splits(shards, outcomes),
     '',
     ...(problems.length === 0
       ? ['Every suite listed left a result, and nothing was refused or left on the account.']

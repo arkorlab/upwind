@@ -1,8 +1,17 @@
 import {
+  WORKFLOW_COMPATIBILITY_FLAGS,
+  WORKFLOW_DISPATCH_BINDING,
+  WORKFLOW_NAMESPACE_CLASSES,
+  WORKFLOW_PROJECT_BINDING,
+  WORKFLOW_PROJECT_CLASS,
+  WORKFLOW_PROJECT_NAME_BINDING,
+} from '@stayingupwind/workflow/protocol';
+import {
   convertV4MiniflareOptions,
   Log,
   LogLevel,
   Miniflare,
+  Response as MiniflareResponse,
   type V4WorkerOptions,
   type V4WorkerOptionsShape,
 } from 'miniflare';
@@ -70,7 +79,7 @@ function worker(
       };
     }),
     compatibilityDate: COMPATIBILITY_DATE,
-    compatibilityFlags: ['nodejs_compat'],
+    compatibilityFlags: ['nodejs_compat', ...(rest.compatibilityFlags ?? [])],
     unsafeDirectSockets: [{ host: '127.0.0.1', proxy: false }],
   };
 }
@@ -97,9 +106,38 @@ export async function agentOf(
   });
 }
 
+/** What a stack's World hands a delivery to: the headers it carries, which name its deployment. */
+export type Dispatch = (headers: Headers) => Promise<Response> | Response;
+
+/** The World's objects, as Miniflare binds them. */
+const WORLD_OBJECTS: NonNullable<V4WorkerOptionsShape['durableObjects']> = {};
+for (const [name, objectClass] of Object.entries(WORKFLOW_NAMESPACE_CLASSES)) {
+  // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's name for the option
+  WORLD_OBJECTS[name] = { className: objectClass, useSQLite: true };
+}
+
+/** The World of a project's workflows, dispatching to `dispatch` rather than to a Worker's bindings. */
+function worldOn(script: string, dispatch: Dispatch): V4WorkerOptions {
+  return worker('workflow', script, {
+    compatibilityFlags: [...WORKFLOW_COMPATIBILITY_FLAGS],
+    bindings: { [WORKFLOW_PROJECT_NAME_BINDING]: 'shop' },
+    durableObjects: WORLD_OBJECTS,
+    serviceBindings: {
+      [WORKFLOW_DISPATCH_BINDING]: async (request) => {
+        const answer = await dispatch(new Headers([...request.headers]));
+        return new MiniflareResponse(answer.body === null ? null : await answer.arrayBuffer(), {
+          status: answer.status,
+          headers: [...answer.headers],
+        });
+      },
+    },
+  });
+}
+
 /**
  * The agent (twice: one in the mode it deploys in, one destroying), the cache authority it seeds
- * through, and the edge, over one namespace and one bucket, as an account holds them.
+ * through, and the edge, over one namespace and one bucket, as an account holds them; and, given
+ * something to dispatch to, the World of a project's workflows and an agent bound to that as well.
  */
 export async function runStack(
   options: {
@@ -110,6 +148,7 @@ export async function runStack(
     readonly edgeText?: Readonly<Record<string, string>>;
     /** `false` for an edge bound to no store: a request that reads one of them is answered `500`. */
     readonly edgeStores?: false;
+    readonly dispatch?: Dispatch;
   } = {},
 ): Promise<RunningStack> {
   const scripts = await workers();
@@ -117,9 +156,14 @@ export async function runStack(
     kvNamespaces: { EDGE_STATE: 'edge-state' },
     r2Buckets: { ARTIFACTS: 'artifacts' },
   };
-  const agent = (name: string, mode: string): V4WorkerOptions => {
+  const agent = (
+    name: string,
+    mode: string,
+    more: Pick<V4WorkerOptionsShape, 'durableObjects'> = {},
+  ): V4WorkerOptions => {
     const bound = {
       ...stores,
+      ...more,
       bindings: {
         ...(options.agentKey !== '' && { AGENT_KEY: options.agentKey ?? AGENT_KEY }),
         AGENT_MODE: mode,
@@ -149,8 +193,24 @@ export async function runStack(
   });
   const deploying = agent('agent', 'deploy');
   const destroying = agent('agent-destroying', 'destroy');
+  const ofWorkflows =
+    options.dispatch === undefined
+      ? []
+      : [
+          worldOn(scripts.workflow.script, options.dispatch),
+          agent('agent-with-workflows', 'deploy', {
+            durableObjects: {
+              [WORKFLOW_PROJECT_BINDING]: {
+                // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's name for the option
+                className: WORKFLOW_PROJECT_CLASS,
+                scriptName: 'workflow',
+                useSQLite: true,
+              },
+            },
+          }),
+        ];
   const mf = new Miniflare({
-    ...convertV4MiniflareOptions({ workers: [deploying, destroying, cache, edge] }),
+    ...convertV4MiniflareOptions({ workers: [deploying, destroying, cache, edge, ...ofWorkflows] }),
     log: new QuietLog(),
   });
   await mf.ready;

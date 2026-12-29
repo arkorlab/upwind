@@ -35,6 +35,12 @@ overrides remain refused. Applications that change native-loader selector enviro
 before loading an addon are unsupported; startup checks do not prove that application code leaves
 those variables unchanged.
 
+`ssh2`, of 1.x and 2.x, moves no Function. It loads its two addons each in a `try`, and goes on with
+`node:crypto` without them, so a Worker's build and the analysis of a Container's leave the two loads
+out (`packages/adapter/src/driver-changes.ts`). A Function that goes to a Container for another
+package's addon takes `ssh2` along as it is published: the Container does not have to have either of
+the two, and `ssh2` loads there each one that the install compiled.
+
 Routes sharing one built module remain together. Pages Router pages and API routes remain together
 because `res.revalidate()` can render another page. Shared middleware, error pages and instrumentation
 remain part of their owning Functions. A shared native dependency cannot silently move an explicitly

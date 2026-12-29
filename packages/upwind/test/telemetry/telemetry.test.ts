@@ -216,9 +216,12 @@ describe('what the CLI reports of a run', () => {
 
     await expect(runTelemetryCommand(['disable'])).resolves.toBe(0);
     expect(JSON.parse(await readFile(file, 'utf8'))).toStrictEqual({ enabled: false });
+
+    printed.length = 0;
+
     await expect(runTelemetryCommand(['status'])).resolves.toBe(0);
-    expect(printed.join('\n')).toContain(
-      'disabled: it was turned off with `upwind telemetry disable`',
+    expect(printed).toContain(
+      'upwind: Telemetry is off because it was turned off with `upwind telemetry disable`.',
     );
 
     await expect(runTelemetryCommand(['enable'])).resolves.toBe(0);

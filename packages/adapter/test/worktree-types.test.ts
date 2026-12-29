@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -29,6 +29,8 @@ vi.mock(import('node:fs'), { spy: true });
 
 const RECORD = '.next/cache/.tsbuildinfo';
 const HOUR_MS = 3_600_000;
+/** The directories of a small application's packages, and more than a build could look through. */
+const MANY = 5000;
 const SEEDED = { experimental: { turbopackSeedCacheFromWorktree: true }, typescript: {} };
 const ALONE = { experimental: {}, typescript: {} };
 
@@ -226,6 +228,33 @@ const UNLINKED: Place = {
   after: { 'packages/units/package.json': '{ "imports": { "#unit": "./src/label.ts" } }' },
 };
 
+const INSTALLED: Place = {
+  place: 'the `exports` of an installed package',
+  before: {
+    'units.ts': importing('units', 'units/count', 'units/label'),
+    'node_modules/units/count.d.ts': 'export declare const unit: number;',
+    'node_modules/units/label.d.ts': 'export declare const unit: string;',
+    'node_modules/units/package.json':
+      '{ "exports": { ".": "./count.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
+  },
+  after: {
+    'node_modules/units/package.json':
+      '{ "exports": { ".": "./label.d.ts", "./count": "./count.d.ts", "./label": "./label.d.ts" } }',
+  },
+};
+
+const INNER_LINK: Place = {
+  place: 'a nested dependency link in an unlinked package',
+  before: {
+    'units.ts': "import './packages/units/index';\n",
+    'packages/units/index.ts': importing('unit', 'count', 'label'),
+    'packages/units/node_modules/count/index.d.ts': 'export declare const unit: number;',
+    'packages/units/node_modules/label/index.d.ts': 'export declare const unit: string;',
+    'packages/units/node_modules/unit': '->count',
+  },
+  after: { 'packages/units/node_modules/unit': '->label' },
+};
+
 /** One that is a package no more, and has its imports led by the package around it. */
 const NO_PACKAGE: Place = {
   place: 'the `package.json` that a package has no more',
@@ -266,7 +295,7 @@ const PLACES: readonly Place[] = [
     before: {
       ...BESIDE,
       'tsconfig.json': tsconfig({}, { extends: '@shop/config' }),
-      'packages/config/package.json': '{ "tsconfig": "./next.json" }',
+      'packages/config/package.json': '\u{FEFF}{ "tsconfig": "./next.json" }',
       'packages/config/next.json':
         '{ "compilerOptions": { "paths": { "#unit": ["../../count.ts"] } } }',
       'node_modules/@shop/config': '->../../packages/config',
@@ -287,10 +316,23 @@ const PLACES: readonly Place[] = [
     before: { ...LINKED.before, 'tsconfig.json': tsconfig({ preserveSymlinks: true }) },
     after: LINKED.after,
   },
+  {
+    place: 'the `types` of a package that are outside of it',
+    before: {
+      'units.ts': importing('units', './lib/count', './lib/label'),
+      'lib/count.ts': COUNT,
+      'lib/label.ts': LABEL,
+      'packages/units/package.json': '{ "types": "../../lib/count.ts" }',
+      'node_modules/units': '->../packages/units',
+    },
+    after: { 'packages/units/package.json': '{ "types": "../../lib/label.ts" }' },
+  },
   UNLINKED,
   NO_PACKAGE,
+  INSTALLED,
+  INNER_LINK,
   {
-    place: 'a link of a package that nothing links',
+    place: 'a link to a package of the repository in one that nothing links',
     before: linking('unit', '->../../../lib/count'),
     after: { 'packages/units/node_modules/unit': '->../../../lib/label' },
   },
@@ -303,6 +345,20 @@ const PLACES: readonly Place[] = [
     place: 'the links that a package has no more',
     before: { ...linking('unit', '->../../../lib/count'), 'node_modules/unit': '->../lib/label' },
     after: { 'packages/units/node_modules': GONE },
+  },
+  {
+    place: 'a pnpm link to one of two versions of a package',
+    before: {
+      'units.ts': importing('unit', 'count', 'label'),
+      'node_modules/.pnpm/unit@1/node_modules/unit/index.d.ts':
+        'export declare const unit: number;',
+      'node_modules/.pnpm/unit@2/node_modules/unit/index.d.ts':
+        'export declare const unit: string;',
+      'node_modules/count': '->.pnpm/unit@1/node_modules/unit',
+      'node_modules/label': '->.pnpm/unit@2/node_modules/unit',
+      'node_modules/unit': '->.pnpm/unit@1/node_modules/unit',
+    },
+    after: { 'node_modules/unit': '->.pnpm/unit@2/node_modules/unit' },
   },
   {
     place: 'the name a package is installed by',
@@ -458,6 +514,15 @@ describe('the type check of a build', () => {
     ]);
   });
 
+  it('has a worktree keep the record it took where the build that took it was killed', () => {
+    build(main);
+    const agent = worktree('agent');
+    begin(agent);
+
+    expect(build(agent).looked).toStrictEqual(new Set());
+    expect(said).toStrictEqual([startsFrom(main)]);
+  });
+
   it('does not fail the build where the record cannot be taken', async () => {
     await recordIn(main, 'of main', 1);
     const agent = worktree('agent');
@@ -537,6 +602,22 @@ describe('the type check of a build', () => {
       expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
     });
 
+    it('finds the type error after a build that did not say what its configuration was', async () => {
+      await put(main, { ...ALIAS.before, ...ALIAS.after });
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+
+      // As `next build` alone leaves a record: of the file as it is now, and an alias as it is not.
+      const edited = `${BESIDE['units.ts']}// Edited.\n`;
+      await put(main, { ...ALIAS.before, 'units.ts': edited });
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, ALIAS.after);
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+    });
+
     it('finds the type error after a second build that was refused for this one', async () => {
       await put(main, ALIAS.before);
       begin(main);
@@ -564,6 +645,34 @@ describe('the type check of a build', () => {
       expect(build(main)).toStrictEqual({ looked: new Set(['cart.ts', 'price.ts']), errors: [] });
     });
 
+    it('rechecks when a package only came into existence during the build', async () => {
+      begin(main);
+      await put(main, UNLINKED.before);
+
+      expect(check(main).errors).toStrictEqual([]);
+
+      await put(main, UNLINKED.after);
+      end();
+
+      expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+      expect(build(main).looked).toStrictEqual(new Set());
+    });
+
+    it('includes a new, unlinked package in the record as soon as it is checked', async () => {
+      const files = {
+        'units.ts': "import './packages/units/src/count';\n",
+        'packages/units/src/count.ts': COUNT,
+        'packages/units/package.json': '{ "name": "units" }',
+      };
+      build(main);
+      const agent = worktree('agent');
+      await Promise.all([main, agent].map(async (checkout) => put(checkout, files)));
+
+      expect(build(main).looked).toStrictEqual(new Set(['count.ts', 'units.ts']));
+      expect(build(agent)).toStrictEqual({ looked: new Set(), errors: [] });
+      expect(said).toStrictEqual([startsFrom(main)]);
+    });
+
     it('takes the record of a checkout that says the same, and is not the last', async () => {
       const { before, after } = ALIAS;
       const [first, second] = [worktree('first'), worktree('second')];
@@ -576,6 +685,17 @@ describe('the type check of a build', () => {
       expect(build(second)).toStrictEqual({ looked: new Set(), errors: [] });
       expect(said).toStrictEqual([startsFrom(main)]);
     });
+  });
+
+  it('starts from the first record of a repository with thousands of directories', async () => {
+    const other = path.join(main, 'node_modules/.pnpm');
+    for (let count = 0; count < MANY; count += 1) {
+      mkdirSync(path.join(other, String(count)), { recursive: true });
+    }
+    await put(main, UNLINKED.before);
+
+    expect(build(main).errors).toStrictEqual([]);
+    expect(build(main).looked).toStrictEqual(new Set());
   });
 
   it('looks at what is new where a directory comes in that is no package', async () => {
@@ -628,13 +748,31 @@ describe('the type check of a build', () => {
     expect(said).toStrictEqual([startsFrom(main)]);
   });
 
-  it('leaves the check to TypeScript where the configuration cannot be read whole', async () => {
+  it('keeps a verified record when an installed manifest gains only a UTF-8 BOM', async () => {
+    const file = path.join(main, 'node_modules/units/package.json');
+    await put(main, INSTALLED.before);
+
+    expect(build(main).errors).toStrictEqual([]);
+
+    const original = await readFile(file, 'utf8');
+    await writeFile(file, `\u{FEFF}${original}`);
+
+    expect(build(main).looked).toStrictEqual(new Set());
+
+    await put(main, INSTALLED.after);
+    const changed = await readFile(file, 'utf8');
+    await writeFile(file, `\u{FEFF}${changed}`);
+
+    expect(build(main).errors).toStrictEqual([NOT_A_NUMBER]);
+  });
+
+  it('checks from scratch where the configuration cannot be read whole', async () => {
     build(main);
     await put(main, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
     const agent = worktree('agent');
     await put(agent, { 'tsconfig.json': tsconfig({}, { extends: '@shop/tsconfig' }) });
 
-    expect(build(main).looked).toStrictEqual(new Set());
+    expect(build(main).looked).toStrictEqual(new Set(SOURCES));
     expect(build(agent).looked).toStrictEqual(new Set(SOURCES));
     expect(said).toStrictEqual([]);
   });
@@ -658,14 +796,15 @@ describe('the type check of a build', () => {
     expect(existsSync(path.join(second, RECORD))).toBe(false);
   });
 
-  it('leaves a record to TypeScript that does not say which files it is about', async () => {
-    const text = '{ "version": "99.0.0" }';
-    await put(main, { [RECORD]: text });
+  it('discards a record that does not say which files it is about', async () => {
+    begin(main);
+    await put(main, { [RECORD]: '{ "version": "99.0.0" }' });
+    end();
     begin(main);
     const agent = worktree('agent');
     begin(agent);
 
-    await expect(recordOf(main)).resolves.toBe(text);
+    expect(existsSync(path.join(main, RECORD))).toBe(false);
     expect(existsSync(path.join(agent, RECORD))).toBe(false);
     expect(said).toStrictEqual([]);
   });

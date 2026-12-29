@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -11,13 +12,12 @@ import {
   isNodeContainerFunction,
   GO_PROXY_BUNDLE_VERSION,
   ONE_PASS_BUNDLE_VERSION,
-  travelsWithFunction,
 } from '@stayingupwind/core/bundle';
 import { STATIC_PAGES_FALLBACK_PRIVACY } from '@stayingupwind/core/cache';
 import { matcherLocalesOfConfig } from '@stayingupwind/core/paas';
 import type { AdapterOutput, NextAdapter } from 'next';
 
-import { appFunctionsOf, type FunctionsContext, reportSplit } from './app-functions.ts';
+import { appFunctionsOf, type FunctionsContext } from './app-functions.ts';
 import { BlobStore } from './blobs.ts';
 import { aliasBrowserPolyfills } from './browser-polyfills.ts';
 import {
@@ -27,7 +27,7 @@ import {
   configureBunWorkers,
   renderInOneProcessForStorage,
 } from './build-config.ts';
-import { noteServerFiles } from './build-notes.ts';
+import { noteServerFiles, noteWorkersBundle } from './build-notes.ts';
 import { assertBuildPaths } from './build-paths.ts';
 import { reportWarnings } from './build-warnings.ts';
 import { bundleConfig } from './bundle-config.ts';
@@ -60,8 +60,10 @@ import {
   checkSplitOptions,
   type FunctionRoutingOptions,
   functionsHost,
+  hostLimit,
+  unsplitBy,
 } from './function-options.ts';
-import { dependencyRecord } from './function-report.ts';
+import { dependencyRecord, reportSplit } from './function-report.ts';
 import { middlewareManifest } from './function.ts';
 import { declaredGates } from './gates.ts';
 import {
@@ -79,6 +81,7 @@ import { posixOutputNames } from './output-names.ts';
 import { emptied, leaveOwnDirectoriesOut } from './own-directories.ts';
 import { checkPageBodyHost, type UnshippedPrerenderBodies } from './page-bodies.ts';
 import { collectPageBodies } from './page-body-layout.ts';
+import { applyConfigPlugins, checkedPlugins, type UpwindPlugin } from './plugins.ts';
 import { prerenderedEntries } from './prerendered-entries.ts';
 import { readProjectConfig } from './project-config.ts';
 import { projectDirOf } from './project-dir.ts';
@@ -90,7 +93,7 @@ import { securityNotice } from './security-notice.ts';
 import { serverBundler } from './server-bundler.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import { staticBlobsOf } from './static-blobs.ts';
-import { collectStaticFiles, rewriteTargetFiles } from './static-files.ts';
+import { collectStaticFiles, partitionStaticFiles, rewriteTargetFiles } from './static-files.ts';
 import { staticPagesRuntimeFields } from './static-pages.ts';
 import { type FilesRead, filesReadBy } from './stray-declarations.ts';
 import { checkCustomWebpackChunks } from './webpack-chunk-layout.ts';
@@ -255,8 +258,10 @@ async function onBuildComplete(
   // the error documents, and small files outside `_next/static` (robots.txt, `public/`) a
   // middleware may rewrite to. Anything larger stays with the edge alone: a Function has a size
   // limit, and a public asset need not count against it.
-  const shippedStatic = staticFiles.filter((file) =>
-    travelsWithFunction(file, ctx.config.basePath, exported),
+  const { shippedStatic, edgeOnly } = partitionStaticFiles(
+    staticFiles,
+    ctx.config.basePath,
+    exported,
   );
 
   const routing = bundleRouting(ctx.routing, middleware);
@@ -278,14 +283,7 @@ async function onBuildComplete(
     ...middlewareFields(middleware, matchers, placement),
     prerenders,
     // What it carries, and what a rewrite may land on that it reads from the host instead.
-    staticFiles: [
-      ...shippedStatic,
-      ...rewriteTargetFiles(
-        staticFiles.filter((file) => !shippedStatic.includes(file)),
-        routing,
-        config,
-      ),
-    ],
+    staticFiles: [...shippedStatic, ...rewriteTargetFiles(edgeOnly, routing, config)],
   };
   const runtimeManifest = {
     ...baseRuntimeManifest,
@@ -318,6 +316,8 @@ async function onBuildComplete(
     // What the app Functions carry of the prerendered bodies, and whether a body may be missing
     // from them, as the host's `unshippedPrerenderBodies` says (`collectPageBodies`).
     ...pageBodies,
+    limitBytes: hostLimit(options),
+    unsplit: unsplitBy(options, projectConfig),
     rustStatusFiles,
     staticBlobs: await staticBlobsOf([...shippedStatic, ...fallbackFiles], outDir),
     files,
@@ -425,6 +425,7 @@ async function onBuildComplete(
   console.log(
     `@stayingupwind/adapter: wrote ${OUT_DIR_NAME}/${BUNDLE_FILE} (${bundle.prerenders.length} prerenders, ${bundle.staticFiles.length} static files, ${blobs.count} blobs)`,
   );
+  noteWorkersBundle(bundle.functions);
   reportWhatTravels(bundle, edgeEntries, ctx.nextVersion, exported);
   reportSplit(functions.built);
   reportWarnings(dependencies, `${OUT_DIR_NAME}/${DEPENDENCIES_FILE}`);
@@ -479,6 +480,8 @@ function reportWhatTravels(
 export interface AdapterOptions {
   /** The runtime built into this deployment; Cloudflare remains the default. */
   readonly target?: RuntimeTarget | undefined;
+  /** Run in order before Upwind applies its own settings and checks. */
+  readonly plugins?: readonly UpwindPlugin[] | undefined;
   /** Host registrations whose class code is built separately from every Next.js Function. */
   readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
   /** Host-owned Cloudflare Workflow registrations, built independently of application routes. */
@@ -660,18 +663,21 @@ export interface AdapterOptions {
    *
    * A host with split routing places a mixed application's Rust and Go routes in separate Workers.
    * `split` additionally lets a large application run as several Workers by size: the build makes
-   * the one Function and weighs it, and when it is past `maxMiB` — or its code is past
-   * `maxCodeMiB`, which is what a Function's start is spent compiling — it plans the routes into as
-   * few Functions as fit those budgets, putting routes that share their code together, and builds
-   * each with its own routes (`split.ts`, `plan.ts`). A bundle split this way is version 2, places
-   * each entrypoint in its Function, and carries the Functions after the first in
-   * `functions.split`.
+   * the one Function and weighs it, and where it is to be split it plans the routes into as few
+   * Functions as fit the budgets — `maxMiB`, and `maxCodeMiB` of code, which is what a Function's
+   * start is spent compiling — putting routes that share their code together, and builds each with
+   * its own routes (`split.ts`, `plan.ts`). A bundle split this way places each entrypoint in its
+   * Function, and carries the Functions after the first in `functions.split`.
+   *
+   * Which applications those are is `projects`: `all` that are past the budgets, those of them that
+   * ask (`opted-in`), or every one that asks and, of the others, those no Worker would take whole
+   * (`over-limit`), which is what `upwind deploy` does.
    *
    * **Only for a host that can route between them**: it has to send each request to the Function
    * its route is in — the manifest's tables say which (`functionFor`) — and follow a Function that
    * answers `421` with another's name (`MISDIRECTED_STATUS`), sending the request on with the
    * `x-arkor-routed` it was answered with and the body it got back. A project can turn the split
-   * off, or tighten the budgets, in its own configuration file (`functions.split`).
+   * off, or name budgets of its own, in its own configuration file (`functions.split`).
    */
   readonly functions?: FunctionRoutingOptions | undefined;
 }
@@ -728,7 +734,8 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     );
   }
   checkPageBodyHost(options.unshippedPrerenderBodies, options.cacheHostModule);
-  checkSplitOptions(options.functions?.split, options.unshippedPrerenderBodies?.limitBytes);
+  checkSplitOptions(options.functions?.split, hostLimit(options));
+  const plugins = checkedPlugins(options.plugins);
   const edgeHosts = checkedEdgeInstrumentationModules(options.edgeInstrumentationModules);
   // Refused here, before any build runs, rather than once the class Workers are bundled.
   checkedHostModules(options.classInstrumentationModules, 'classInstrumentationModules');
@@ -745,19 +752,23 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
     // the edge and the runtime can judge the list themselves (`servesBotsFromPrerenders`).
     getCapabilities: ({ config }) => capabilities.declare(config),
     async modifyConfig(config, context) {
-      const { phase } = context;
+      const { phase, nextVersion } = context;
       const projectDir = projectDirOf(context);
+      // A plugin's rewrites must still leave /__upwind to the dev server, and its build
+      // settings must go through the same checks as the project's.
+      if (plugins.length > 0) {
+        await applyConfigPlugins(plugins, config, { phase, nextVersion, projectDir, target });
+      }
       await configureRustRoutes(config, phase, projectDir);
       if (phase === 'phase-development-server') {
+        // A custom adapter can choose Node.js without setting UPWIND_BUILD_TARGET.
+        // Tell this dev server only. Publishing a build variable would affect child processes.
+        channel('upwind:dev-target').publish(target);
         // `/__upwind` belongs to `upwind dev`, which is in front of this server. See `dev-prefix.ts`
         // for why a front door that already holds the path still wants the reservation, and why
         // this does nothing when no such server is there. Assigned only when there is something to
         // assign: a project that declares no rewrites must keep declaring none.
-        const reserved = reserveUpwindPrefix({
-          rewrites: config.rewrites,
-          basePath: config.basePath,
-          i18n: config.i18n,
-        });
+        const reserved = reserveUpwindPrefix(config);
         if (reserved !== undefined) {
           config.rewrites = reserved;
         }
@@ -776,7 +787,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
         await aliasBrowserPolyfills(config, projectDir, OUT_DIR_NAME);
         if (target === 'cloudflare') {
           checkCustomWebpackChunks(config);
-          renderInOneProcessForStorage(config, context.nextVersion);
+          renderInOneProcessForStorage(config, nextVersion);
         }
         // The Workflow SDK's own Worlds stay out of the Functions: neither can run there.
         if (target === 'cloudflare') await aliasBuiltinWorlds(config, projectDir, OUT_DIR_NAME);
@@ -832,6 +843,7 @@ export { bundleDurableObjects, type BundledDurableObject } from './durable-objec
 // What `upwind deploy` reads the project's configuration with: the reader its build uses.
 export { type DeployConfig, readProjectConfig, type UpwindConfig } from './project-config.ts';
 export type { RuntimeTarget } from './native/target.ts';
+export type { UpwindPlugin, UpwindPluginContext } from './plugins.ts';
 
 export {
   bundleCloudflareWorkflows,

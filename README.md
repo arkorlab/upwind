@@ -18,7 +18,7 @@ Built on the official Next.js Adapter API, Upwind keeps your `next build`, Cache
 
 ## Why Upwind
 
-**It behaves as Next.js does.** Next.js ships its own test suite for deployments. Upwind passes 4,786 of the tests and fails none.
+**Tested with Next.js’s deployment suite.** In a local run on Node.js 24 and workerd, Upwind passed 4,786 of 4,905 cases and failed none. The remaining 119 were [excluded from both counts](tools/deploy-tests/REVIEWED.md).
 
 <a href="https://upwind.surf/docs/resources/comparison#nextjss-own-tests"><img src=".github/assets/tests.png" width="100%" alt="Failed Next.js deployment tests: Upwind 0, OpenNext 1,109, vinext 1,147."></a>
 
@@ -28,8 +28,9 @@ One grain of sand for each failed test. The runs are public: [Upwind](https://gi
 
 - **It is your usual `next build`.** Next.js hands Upwind the output through its official Adapter API. Upwind is not a fork or a reimplementation, so your app needs no rewrite.
 - **Cache Components and PPR work on Workers.** The prerendered shell comes from storage at once, and the rest streams in. Of the three, only Upwind passes [all four checks](https://upwind.surf/docs/resources/comparison#cache-components).
-- **It has the shortest build.** The same small app takes 2.9 s, against 4.4 s with vinext and 9.1 s with OpenNext. [The report](benchmarks/build-comparison/REPORT.md)
-- **It costs less than Vercel Pro.** Upwind is free. Cloudflare's [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) starts at $5 a month, [Vercel Pro](https://vercel.com/docs/plans/pro-plan) at $20. Cloudflare does not charge for data transfer, and [its network](https://www.cloudflare.com/network/) is in more than 330 cities.
+- **Upwind handles the Worker size limit.** From the release after 0.10.0, an app too large for one Cloudflare Worker is split across several as you deploy it, with nothing to configure and no change to your code. [Large applications](https://upwind.surf/docs/develop/large-apps)
+- **It had the shortest clean build of the three on a small app.** The median of five runs was 2.9 s with Upwind, 4.4 s with vinext and 9.0 s with OpenNext. [The report](benchmarks/build-comparison/REPORT.md)
+- **The starting price is lower than Vercel Pro’s.** Upwind is free. Cloudflare's [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) starts at $5 a month, [Vercel Pro](https://vercel.com/docs/plans/pro-plan) at $20. Cloudflare does not charge for data transfer, and [its network](https://www.cloudflare.com/network/) is in more than 330 cities.
 - **There is no lock-in.** Removing Upwind is one small diff. The same app builds for a Node.js server, and can go on deploying to Vercel.
 
 ## Try it on your app
@@ -40,7 +41,7 @@ In your app's directory, with Node.js 24.10 or later:
 npx upwind@latest try
 ```
 
-It installs, builds and checks a temporary copy of your last commit, and tells you what worked. Your project stays as it is. Nothing is deployed, and no Cloudflare account is needed.
+It installs, builds and checks a temporary copy, running your app’s code. It uses the current commit when available, so commit any changes you want tested first. For an app with no commit yet, it [copies files from disk](https://upwind.surf/docs/reference/cli#upwind-try). Your project stays as it is. Nothing is deployed, and no Cloudflare account is needed.
 
 Part of what it says of a new Next.js app:
 
@@ -103,7 +104,7 @@ npm create upwind@latest <name>
 | **Caching**          | `"use cache"`, ISR, `revalidateTag`, `updateTag`, cached `fetch`                                                                                                                                                    |
 | **Requests**         | `proxy.ts`, `middleware.ts`, the edge runtime, i18n, Draft Mode, WebSockets                                                                                                                                         |
 | **Images**           | `next/image` and `next/og`. Set `deploy.images: true` to have Cloudflare resize them                                                                                                                                |
-| **Storage**          | D1, KV and R2. On your laptop there is [nothing to configure](https://upwind.surf/docs/storage/overview)                                                                                                            |
+| **Storage**          | D1, KV and R2, with [the data you already have](https://upwind.surf/docs/deploy/cloudflare#stores-you-already-have). On your laptop there is [nothing to configure](https://upwind.surf/docs/storage/overview)      |
 | **Databases**        | PostgreSQL (`pg`, `postgres`, Drizzle, Prisma), MySQL (`mysql2`, Drizzle), MongoDB (`mongodb`, Mongoose) and Redis (`redis`, `ioredis`). [How to connect each](https://upwind.surf/docs/storage/external-databases) |
 | **Services**         | Cron jobs, and sign-in with Better Auth                                                                                                                                                                             |
 | **Languages**        | Route Handlers in [Rust](https://upwind.surf/docs/develop/rust), and experimentally in [Go](https://upwind.surf/docs/develop/go). WebAssembly                                                                       |
@@ -136,7 +137,7 @@ cd my-app
 npm run dev
 ```
 
-You get a Next.js 16 app with TypeScript and Tailwind CSS. `npm run dev` is the usual `next dev`, with a database, a key-value store and a bucket already running. [Quick start](https://upwind.surf/docs/get-started/quick-start)
+You get a Next.js 16 app with TypeScript and Tailwind CSS. Next.js serves the pages as usual. Open `/__upwind` at the address printed by `npm run dev` to check Upwind's status. To try the build on Workers locally, stop the dev server and run `npm run build` followed by `npm run preview`. [Quick start](https://upwind.surf/docs/get-started/quick-start)
 
 ## Deploy
 
@@ -148,7 +149,7 @@ npx upwind deploy --dry-run    # says what a deploy would make
 npx upwind deploy
 ```
 
-A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also makes the D1, KV and R2 stores you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
+A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also binds the D1, KV and R2 stores you have, makes the new ones you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
 
 **To a Node.js server,** with no Cloudflare account:
 

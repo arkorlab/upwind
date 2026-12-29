@@ -223,11 +223,11 @@ export function answerProperties(answers: readonly (InspectedAnswer | string)[])
 const WORDS: Readonly<Record<Outcome, string>> = {
   answered: '',
   redirect: ', a redirect',
-  refused: ', refused: what is behind the sign-in was not seen',
-  'not-found': ', not found: the build serves no page here',
-  'client-error': ', refused as a bad request',
-  'server-error': ', an error of the server',
-  incomplete: ', and the page is not whole',
+  refused: ", access denied. We couldn't see the page without signing in.",
+  'not-found': ', page not found in this build',
+  'client-error': ', request rejected',
+  'server-error': ', server error',
+  incomplete: ', incomplete page',
 };
 
 /** An answer, as the lines `upwind inspect` prints for it. */
@@ -254,7 +254,7 @@ export function describeAnswer(answer: InspectedAnswer): string[] {
     lines.push(`  server-timing: ${answer.serverTiming}`);
   }
   lines.push(
-    `  time: ${String(Math.round(answer.headersMs))} ms to the headers, ${String(Math.round(answer.totalMs))} ms to the last byte (${String(answer.bytes)} bytes), asked on this machine`,
+    `  time: ${String(Math.round(answer.headersMs))} ms to the headers, ${String(Math.round(answer.totalMs))} ms to the last byte (${String(answer.bytes)} bytes)`,
   );
   return lines;
 }
@@ -266,7 +266,7 @@ export function describeAnswer(answer: InspectedAnswer): string[] {
  */
 export function refusalOfPath(path: string): string | undefined {
   if (!/^\/[\u{21}-\u{7E}]*$/u.test(path) || path.startsWith('//') || path.includes('\\')) {
-    return `\`upwind inspect\` asks a path of the build served here, from "/" — not ${path.startsWith('http') ? 'a URL' : 'that'}`;
+    return 'Use a local path starting with a single slash. Try `upwind inspect /blog`.';
   }
   return undefined;
 }

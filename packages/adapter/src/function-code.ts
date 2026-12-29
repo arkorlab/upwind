@@ -176,7 +176,7 @@ async function bundleApp(
     },
     namesDeclarations: namesDeclaration(chunk.code) || apart.some((file) => file.namesDeclarations),
     linked: sinks.linked,
-    named: new Set([[...packagesNamed(chunk.code)], ...apart.map((file) => file.named)].flat()),
+    named: new Set([chunk, ...apart].flatMap(({ code }) => [...packagesNamed(code)])),
     native,
   };
 }
@@ -210,9 +210,11 @@ async function writeAppBundle(
   const maps = carriesMaps(input.sourceMaps);
   const otelModules = tracerApiModulesOnce(patch.chunks);
   const pageRuntime: PageRuntimeRequire[] = [];
+  const entries = input.entries.map(({ filePath }) => filePath);
+  const serverFiles = apartFrom(patch, entries);
   /** The options of a bundle of this code, with what its plugins report kept to itself. */
   const compiling = () => {
-    const byFile: ReportedByFile = { linked: [], read: [], soughtBeside: new Set() };
+    const byFile: ReportedByFile = { inspected: new Set(), linked: [], read: [], unresolved: [] };
     const sinks: AppBundleSinks = {
       patches: [],
       stubs: [],
@@ -232,6 +234,9 @@ async function writeAppBundle(
       wasm: input.wasm,
       ...(maps && { sourceMaps: true, keptMaps: input.keptMaps }),
       ...(input.kind === 'workflow' && { workflowFunction: true }),
+      // With webpack, the project's own hook is a file with code in it as well.
+      serverFiles:
+        patch.instrumentation === undefined ? serverFiles : [...serverFiles, patch.instrumentation],
       ...(input.previewData === false && { previewData: false }),
       ...(reactOnly && { pageRuntime }),
     };
@@ -252,7 +257,6 @@ async function writeAppBundle(
     comments: { legal: false },
     ...sourcemapOutput(maps),
   } as const satisfies OutputOptions;
-  const entries = input.entries.map(({ filePath }) => filePath);
   // Where a map's sources are is written from where the map is.
   const mapped = maps && path.relative(path.dirname(outFile), patch.distDir);
   const kept = new KeptFiles(buildCache(patch.distDir, COMPILED_FILES), {
@@ -269,7 +273,7 @@ async function writeAppBundle(
   });
   const runtimes = tracedRuntimes(input.entryTraces ?? []);
   const files = await FilesApart.of(
-    input.kind === 'middleware' ? [] : [...apartFrom(patch, entries), ...runtimes],
+    input.kind === 'middleware' ? [] : [...serverFiles, ...runtimes],
     patch.distDir,
     {
       input: bundleOptions,
@@ -338,8 +342,8 @@ function reportsIn(
   byFile: ReportedByFile,
   analysed: ReadonlySet<string>,
 ): Reports {
-  const inTheKey: ReadonlySet<string> = new Set(READ_BY_PATCHES);
-  const idsOf = (file: string, kind: 'linked' | 'read'): string[] => {
+  const inTheKey: ReadonlySet<string> = new Set([...READ_BY_PATCHES, 'bundler']);
+  const idsOf = (file: string, kind: Exclude<keyof ReportedByFile, 'inspected'>): string[] => {
     const own = byFile[kind].filter((each) => each.file === file);
     return [...new Set(own.map(({ id }) => id))];
   };
@@ -354,8 +358,8 @@ function reportsIn(
       forgetIn(sinks.embedded, file);
     },
     isWhole(file) {
-      const isOfTheDisk = analysed.has(file) || byFile.soughtBeside.has(file);
-      return !isOfTheDisk && idsOf(file, 'read').every((field) => inTheKey.has(field));
+      if (analysed.has(file) || byFile.inspected.has(file)) return false;
+      return idsOf(file, 'read').every((field) => inTheKey.has(field));
     },
     of(file) {
       const patches = sinks.patches.filter((applied) => applied.file === file);
@@ -363,7 +367,7 @@ function reportsIn(
         patches: patches.map(({ patch, result: { edits, notes } }) => ({ patch, edits, notes })),
         embedded: embeddedIn(file),
         linked: idsOf(file, 'linked'),
-        unresolved: [...sinks.unresolved].flatMap(([id, by]) => (by.has(file) ? [id] : [])),
+        unresolved: idsOf(file, 'unresolved'),
       };
     },
     again(file, { patches, embedded, linked, unresolved }) {

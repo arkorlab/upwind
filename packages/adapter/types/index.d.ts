@@ -14,6 +14,25 @@ import type { NextAdapter } from 'next';
 /** The execution environment selected while the deployment is built. */
 export type RuntimeTarget = 'cloudflare' | 'node';
 
+type ModifyConfig = NonNullable<NextAdapter['modifyConfig']>;
+type Config = Parameters<ModifyConfig>[0];
+type FixedPath = 'distDir' | 'distDirRoot' | 'basePath' | 'adapterPath';
+type NextConfig = Omit<Config, FixedPath> & Readonly<Pick<Config, FixedPath>>;
+
+export interface UpwindPluginContext {
+  readonly phase: Parameters<ModifyConfig>[1]['phase'];
+  readonly nextVersion: string;
+  /** Next.js 16.2 dev uses an absolute UPWIND_PROJECT_DIR from the launcher or falls back to cwd. */
+  readonly projectDir: string;
+  readonly target: RuntimeTarget;
+}
+
+/** Runs when Next.js loads the config. Each hook edits the same object in registration order. */
+export interface UpwindPlugin {
+  name: string;
+  modifyConfig?: (config: NextConfig, context: UpwindPluginContext) => void | Promise<void>;
+}
+
 /** The directory under the project that a build writes its bundle into. */
 export declare const OUT_DIR_NAME: '.arkor';
 /** The name of the bundle's manifest inside `OUT_DIR_NAME`. */
@@ -120,12 +139,17 @@ type SourceMapsOption = boolean | 'project' | undefined;
 interface SplitOptions {
   readonly maxMiB: number;
   readonly maxCodeMiB: number;
-  readonly projects?: 'all' | 'opted-in' | undefined;
+  /** Who is split past the budgets: all, those that ask, or beside those only what fits no Worker. */
+  readonly projects?: 'all' | 'opted-in' | 'over-limit' | undefined;
+  /** The most the host takes a Function at, in bytes, where that is less than the platform does. */
+  readonly limitBytes?: number | undefined;
 }
 
 /** What a host configures the adapter with; a build given none produces a bundle with no cache. */
 export interface AdapterOptions {
   readonly target?: RuntimeTarget | undefined;
+  /** Run in order before Upwind applies its own settings and checks. */
+  readonly plugins?: readonly UpwindPlugin[] | undefined;
   readonly durableObjects?: readonly DurableObjectDeclaration[] | undefined;
   readonly cloudflareWorkflows?: readonly CloudflareWorkflowDeclaration[] | undefined;
   /** The module the runtime's cache reads and writes through, as an absolute path. */

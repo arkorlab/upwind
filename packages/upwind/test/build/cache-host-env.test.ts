@@ -1,17 +1,20 @@
 import path from 'node:path';
 
-import { UPWIND_CACHE_HOST_MODULE_ENV } from '@stayingupwind/core/paas';
+import {
+  UPWIND_CACHE_HOST_MODULE_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
+} from '@stayingupwind/core/paas';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheHostEnv } from '../../src/build/run.ts';
-import { cacheHostEntry } from '../../src/deploy/shipped.ts';
+import { cacheHostEntry, workflowWorldEntry } from '../../src/deploy/shipped.ts';
 import { ADAPTER_PATH_ENV } from '../../src/dev/adapter.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import { projectWith } from '../deploy/project.ts';
 
 /**
- * The runtime cache's host a build names to the project's own adapter: from this repository's
- * sources, the cache package's own module, named as it is.
+ * The runtime cache's host a build names to the project's own adapter, and the Workflow SDK's World
+ * beside it: from this repository's sources, each package's own module, named as it is.
  */
 
 /** The adapter a project has installed, by the module its package resolves to. */
@@ -31,16 +34,26 @@ describe('the cache host `upwind build` names', () => {
   beforeEach(() => {
     vi.stubEnv(ADAPTER_PATH_ENV, '');
     vi.stubEnv(UPWIND_CACHE_HOST_MODULE_ENV, '');
+    vi.stubEnv(UPWIND_WORKFLOW_WORLD_MODULE_ENV, '');
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("is the runtime cache's, for the project's own adapter", async () => {
+  it("is the runtime cache's, for the project's own adapter, with the World the Workflow SDK runs on", async () => {
     await expect(cacheHostEnv(project, adapter, {})).resolves.toStrictEqual({
       [UPWIND_CACHE_HOST_MODULE_ENV]: cacheHostEntry(),
       UPWIND_BUILD_CACHE_HOST_MODULE: cacheHostEntry(),
+      [UPWIND_WORKFLOW_WORLD_MODULE_ENV]: workflowWorldEntry(),
+    });
+  });
+
+  it('leaves the build the World its environment names', async () => {
+    vi.stubEnv(UPWIND_WORKFLOW_WORLD_MODULE_ENV, '/own/world.js');
+
+    await expect(cacheHostEnv(project, adapter, {})).resolves.toMatchObject({
+      [UPWIND_WORKFLOW_WORLD_MODULE_ENV]: '/own/world.js',
     });
   });
 

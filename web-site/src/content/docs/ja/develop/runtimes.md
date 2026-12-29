@@ -39,7 +39,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **Web API**。`fetch`、`Request`、`Response`、`Headers`、`URL`、ストリーム、`crypto.subtle`、`TextEncoder`、`structuredClone`、`WebSocketPair`。
 - **Node.js 組み込みモジュール**。`nodejs_compat` を有効にすると、すべての組み込みモジュールのインポートを解決できます。ただし `workerd` に未実装のものは使うと例外を投げるスタブです。そこで、ビルド時に動作確認済みの一覧と照合します（[提供が確認できないインポート](#unknown-imports)を参照）。
 - **ほかのサーバーへのリクエスト**。`fetch` のほか、多くのパッケージが使う `node:http` と `node:https` でも送れます。:badge[次のリリース]{tone="next"} リダイレクト、タイムアウト、アップロード、圧縮されたレスポンス、Cookie の扱いは Node.js と同じです。Stripe、OpenAI、Google、AWS のクライアントや、`axios`、`node-fetch`、`undici`、`got`（14 以降）は、そのまま動きます。`ws` で、ほかのサーバーの WebSocket に接続することもできます。
-- **TCP 接続**。`node:net` と `node:tls` で開けます。:badge[次のリリース]{tone="next"} [PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
+- **TCP 接続**。`node:net` と `node:tls` で開けます。:badge[次のリリース]{tone="next"} [PostgreSQL、MySQL、MongoDB、Redis のドライバー](/docs/storage/external-databases)が Node.js と同じように動き、`nodemailer` はポート 465 と 587 でメールを送れます。[`ssh2`](#ssh-connections-with-ssh2) を使った SSH 接続もできます。Cloudflare はポート 25 への接続を遮断しています。0.9.0 では、メールは `nodemailer@9` を使ってポート 465 で送ってください。
 - **`process.env`**。Function のテキストとシークレットのバインディングから設定します。[環境変数](/docs/develop/environment-variables#at-request-time-on-cloudflare)をご覧ください。
 - **`globalThis.AsyncLocalStorage`**。Next.js の各モジュールの実行前に `node:async_hooks` から設定します。Next.js はグローバルからこの値を読みますが、`workerd` ではモジュール内にしかないためです。
 - **`/bundle` のファイルシステム**。ここは `process.cwd()` でもあります。サーバーコードが `node:fs` で読み込むファイルのうち、`next build` がトレースしたものだけを保持します（後述）。読み取り専用のデータで、書き込めるディスクはありません。:badge[次のリリース]{tone="next"} `path.resolve` に渡した相対パスも、`node:fs` と同じくここを起点に解決します。
@@ -51,7 +51,7 @@ Cloudflare にデプロイすると、アプリのサーバーコードは Node.
 - **文字列からのコード生成。** Workers は `eval()` と `new Function()` を拒否し、`node:vm` も動きません。`firebase-admin/firestore` のように、読み込み時に `eval()` か `new Function()` を使うパッケージでは、ビルドは成功し、ルートが 500 を返します。`ajv` や `handlebars` などの代わりは[npm パッケージ](/docs/develop/npm-packages#code-made-from-strings)に、`vm` については[ビルド時の検査](#the-build-time-audits)にまとめています。`@next/mcp` で作った MCP サーバーは動きます。`upwind build` が Function に MCP SDK の Workers 用バリデーターを組み込み、`new Function()` なしでツールのスキーマを検証するためです。
 - **リクエスト時のバイト列からの WebAssembly コンパイル。** `.wasm` をインポートして同梱してください。[WebAssembly](#webassembly) をご覧ください。Prisma 7 には、[そのための設定](/docs/storage/database#prisma)があります。:badge[次のリリース]{tone="next"} [WebAssembly を内蔵するパッケージ](#packages-with-their-own-webassembly)がそのまま動きます。
 - **常駐プロセス。** 1 つの isolate が同時に多数のリクエストを処理し、リクエストの合間に破棄されることもあります。モジュール内のメモリーは isolate ごとに独立しており、共有されません。接続は、それを開いたリクエストだけのものです。[モジュールスコープで作った PostgreSQL クライアント](/docs/storage/external-databases)はリクエストごとに用意されるため、そのまま動きます。:badge[次のリリース]{tone="next"} [MySQL、MongoDB、Redis のクライアント](/docs/storage/external-databases#what-works)も同じです。
-- **待ち受けソケット。** Function 内から `listen()` を呼び出すことはできません。
+- **待ち受けソケット。** Function 内で `listen()` を呼び出してもエラーにはなりませんが、サーバーに接続は届きません。
 
 ### ライブラリーが参照するグローバル値
 
@@ -101,7 +101,7 @@ const config: NextConfig = {
 - **pnpm のリンクをたどります。** pnpm がストアに保存し `node_modules` にリンクするパッケージは `node_modules/<name>` に置きます。その依存関係は TypeScript が親ディレクトリーをたどって見つけられる位置に置きます。
 - **トレースに記載されたものだけを保持します。** トレースにないファイルは追加されません。
 - **パッケージの `.d.mts` と `.d.cts` は、読まれる可能性があるものだけを保持します。** :badge[次のリリース]{tone="next"} Next.js はこれらを、開くことのないルートのトレースにも記載します。`.wasm` をインポートする Node.js ルートや Rust で書いたルートでは、インストール済みの全パッケージの分が記載されます。保持するのは、指定したパターンが対象とするものと、サーバーコードが `index.d.cts` のような型宣言のファイル名を含む場合です。0.9.0 ではすべて保持し、その中に npm のエイリアス（`"zod-v3": "npm:zod@^3"`）があるとビルドが失敗します。
-- **仕様上の対象外。** npm でインストールしたパッケージは元のパスに残るため、入れ子のアプリ独自の `node_modules` には `/bundle` から到達できません。pnpm でインストールした npm のエイリアス、リポジトリー外へのリンク、`typescript` 自体をインポートする同梱パッケージ、プロジェクトの型ルートから解決する `/// <reference types>`、再配置したパッケージの外へ向かう相対参照（`../shared/types.d.ts`）も対象外です。[アダプターの README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) に全 15 ケースを記載しています。
+- **仕様上の対象外。** npm でインストールしたパッケージは元のパスに残るため、入れ子のアプリ独自の `node_modules` には `/bundle` から到達できません。pnpm でインストールした npm のエイリアス、リポジトリー外へのリンク、`typescript` 自体をインポートする同梱パッケージ、プロジェクトの型ルートから解決する `/// <reference types>`、再配置したパッケージの外へ向かう相対参照（`../shared/types.d.ts`）も対象外です。[アダプターの README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) に全 16 ケースを記載しています。
 
 ## エッジランタイム
 
@@ -166,7 +166,7 @@ Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers �
 - **代わりに、Workers で動くものを使う。** `bcrypt`、`argon2`、`better-sqlite3`、`sharp` などの代わりは、[npm パッケージ](/docs/develop/npm-packages#native-addons)にまとめています。
 - **Node.js 向けにビルドする。** `upwind build --target=node` は通常の Node.js サーバーを `.arkor/node/` に書き出し、`upwind start` が配信します。アドオンは、サーバーの OS、アーキテクチャー、Node.js ABI に合わせるだけで使えます。[Node.js にデプロイする](/docs/deploy/node)をご覧ください。
 
-:badge[次のリリース]{tone="next"} アドオンがないと動かないルートがあると、`upwind build` は止まり、パッケージ、ルート、代わりに使うものを示します。`ws` や `msgpackr` のように、アドオンの代わりになる JavaScript を持つパッケージは、そのまま動きます。
+:badge[次のリリース]{tone="next"} アドオンがないと動かないルートがあると、`upwind build` は止まり、パッケージ、ルート、代わりに使うものを示します。`ws`、`msgpackr`、[`ssh2`](#ssh-connections-with-ssh2) のように、アドオンの代わりになる JavaScript を持つパッケージは、そのまま動きます。
 
 0.9.0 では、このようなアプリのビルドは失敗するか、できあがったものを `upwind deploy` と `upwind preview` が拒否します。`upwind deploy` のメッセージは `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`、`upwind preview` のメッセージは `app requires a native Node Container, which this local stack does not run` です。`sharp` は検出されず、`sharp` をインポートするルートは 500 を返し、ログに `Could not load the "sharp" module using the linuxnull-x64 runtime` と表示されます。[`upwind preview --check`](/docs/deploy/preview#check-a-build) は、このような Route Handler を失敗として報告します。
 
@@ -175,6 +175,19 @@ Prisma 7、shiki、hash-wasm、xxhash-wasm、yoga-layout、libsodium-wrappers �
 Containers を実行できるホスト向けに、アダプターはアドオンを含む app Function を **Node Container** 用の成果物としてビルドできます。独立したルートは Workers に残り、静的ファイルとプリレンダリング結果は引き続きエッジが配信します。`proxy.ts` と `middleware.ts` で使うアドオンは対象外です。
 
 成果物の対象は glibc を使う Linux x64 です。Next.js は 16.4.3〜16.4.6 と 16.5.0〜16.5.3、ビルドマシンの Node.js は 24.22.1、24.22.3、24.24.0、26.13.0、26.13.1、26.15.0、26.15.1 に限られます。詳細なルールは [native-functions.md](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md) をご覧ください。
+
+### `ssh2` による SSH 接続 :badge[次のリリース]{tone="next"}
+
+[`ssh2`](https://github.com/mscdex/ssh2) と、`ssh2` を使って接続する `ssh2-sftp-client` や `node-ssh` などのパッケージは、Workers でそのまま動きます。`ssh2` の 2 つのネイティブアドオンは処理を速くするためのもので、なくても動作します。パッケージマネージャーがコンパイルしたかどうかにかかわらず、ビルドはアドオンを含めません。
+
+- **接続は、使うリクエストの処理中に開いてください。** リクエストが終わると接続も閉じます。モジュールスコープに置いたクライアントは、次のリクエストでは `No response from server`、それ以降は `Not connected` で失敗します。
+- **接続先には公開アドレスが必要です。** Cloudflare は[プライベートアドレスと Cloudflare 自身のアドレスへの接続を拒否します](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/#troubleshooting)。プライベートネットワークのサーバーに接続する場合は、[Node.js 向けにビルド](/docs/deploy/node)し、そのネットワークに届く場所でアプリを動かしてください。
+- **使えないもの：** 接続を待ち受ける ssh2 の `Server`（`listen()` はエラーになりませんが、接続は届きません）、起動中の SSH エージェント（`agent`）、ChaCha20-Poly1305 と ML-KEM。最後の 2 つは Workers で使えないため、ssh2 は別の暗号と鍵交換で接続します。サーバーがほかの方式を許可していなければ、接続は `Handshake failed: no matching C->S cipher` または `no matching key exchange algorithm` で失敗します。
+- **対応するリリース：** `ssh2` 1.x と 2.x。
+- **`ssh2` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。`next dev` と Node.js ターゲットでは、`serverExternalPackages` に自分で指定してください。Next.js は、コンパイル済みのアドオンを出力に含められないためです。
+- **`next build --webpack` では、プロジェクトの `ssh2` を、`node-ssh` など `ssh2` を使うパッケージと同じバージョンにしてください。** 別のコピーがあると Next.js がそれをバンドルし、ビルドが `cpufeatures.node` か `cpu-features` のところで止まります。`npm ls ssh2` か `pnpm why ssh2` でバージョンを調べ、同じものをプロジェクト自身の依存関係に追加してください。pnpm では必ず必要です。npm では、プロジェクトが別のバージョンの `ssh2` を使っている場合だけ必要です。Turbopack では不要です。
+
+0.10.0 では、ビルドが `ssh2` のアドオンのところで止まります。[Node.js 向けにビルド](/docs/deploy/node)してください。
 
 ## Python Functions
 
@@ -253,12 +266,12 @@ class handler(BaseHTTPRequestHandler):
 
 ### サイズ上限
 
-| 対象                      | 上限                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| 1 つの Function（非圧縮） | **64 MiB**。Cloudflare の全プラン共通                                                  |
-| 圧縮後のサイズ            | 参考値のみ。Cloudflare は 2026-09-04 に圧縮後 3 MB（Free）と 10 MB（Paid）の上限を撤廃 |
+| 対象                      | 上限                                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 つの Function（非圧縮） | **64 MiB**。Cloudflare の全プラン共通。超えるアプリは[複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"} |
+| 圧縮後のサイズ            | 参考値のみ。Cloudflare は 2026-09-04 に圧縮後 3 MB（Free）と 10 MB（Paid）の上限を撤廃                                                          |
 
-上限を超えるとビルドは失敗し、サイズの大きい順に 5 つのモジュールが表示されます。
+分割しても上限に収まらない場合、ビルドは失敗し、[収まらないルートが表示されます](/docs/develop/large-apps#when-an-app-cannot-be-split) :badge[次のリリース]{tone="next"}。0.10.0 までのように分割しない場合は、サイズの大きい順に 5 つのモジュールが表示されます。
 
 ```text nocopy
 @stayingupwind/adapter: the app server bundle is 71.3 MiB, over the 64.0 MiB limit; its largest modules are app.cjs (52.0 MiB), …
@@ -314,7 +327,7 @@ try {
 | `upwind build`         | Turbopack                                                                             |
 | `next build --webpack` | Webpack。静的エクスポートと、Workers 上の Node.js ランタイムでの SSR と PPR（実験的） |
 
-`upwind build` は `--webpack` を受け付けません。webpack でビルドするには `adapterPath` を `next.config` に残し、`next build --webpack` を直接実行してください。
+`upwind build` は `--webpack` を受け付けません。webpack でビルドするには `adapterPath` を `next.config` に残し、`next build --webpack` を直接実行してください。:badge[次のリリース]{tone="next"} `upwind build --webpack` と `upwind deploy --webpack` はこのフラグを転送します。[webpack](/docs/get-started/existing-app#webpack) をご覧ください。
 
 ## Next.js と Node.js のバージョン
 

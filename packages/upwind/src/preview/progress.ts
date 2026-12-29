@@ -1,3 +1,5 @@
+import { ciOf } from '@stayingupwind/telemetry';
+
 /**
  * What `upwind preview --check` is doing while it does it, on stderr: the phase it is in — reading
  * the build, starting the stack, asking `deploy.checks`, asking the build's routes, files and
@@ -28,6 +30,7 @@ function elapsed(ms: number): string {
 
 export interface ProgressSink {
   readonly isTTY: boolean;
+  readonly columns?: number | undefined;
   write(text: string): void;
 }
 
@@ -50,8 +53,35 @@ export interface Progress {
 }
 
 /** Whether progress may be drawn in place: a terminal, not a CI service's log that looks like one. */
-export function drawsInPlace(stream: { readonly isTTY?: boolean }, ci: boolean): boolean {
-  return stream.isTTY === true && !ci;
+export function drawsInPlace(
+  stream: { readonly isTTY?: boolean },
+  ci: boolean,
+  term?: string,
+): boolean {
+  return stream.isTTY === true && !ci && term !== 'dumb';
+}
+
+export function stderrProgress(): Progress {
+  return startProgress({
+    isTTY: drawsInPlace(process.stderr, ciOf(process.env).isCi, process.env['TERM']),
+    get columns() {
+      return process.stderr.columns;
+    },
+    write: (text) => {
+      process.stderr.write(text);
+    },
+  });
+}
+
+/** A wrapped line can't be erased with a single clear-line sequence. Prefer the phase
+ * and clock over the live counters. The final report still prints every count. */
+function fit(phase: string, detail: string, time: string, columns?: number): string {
+  const full = `upwind: ${phase}${detail} (${time})`;
+  if (columns === undefined || full.length < columns) return full;
+  const clock = ` (${time})`;
+  if (phase.length + clock.length < columns) return `${phase}${clock}`;
+  const room = columns - clock.length - 2;
+  return room > 0 ? `${phase.slice(0, room)}…${clock}` : time.slice(0, Math.max(0, columns - 1));
 }
 
 /** Follow a run's phases on `sink`, from `now()` on. */
@@ -60,7 +90,12 @@ export function startProgress(sink: ProgressSink, now: () => number = Date.now):
   const state = { name: '', detail: '', drawn: false, stopped: false, lastLine: startedAt };
   const text = (): string => {
     const detail = state.detail === '' ? '' : ` — ${state.detail}`;
-    return `upwind: ${state.name}${detail} (${elapsed(now() - startedAt)})`;
+    return fit(
+      state.name,
+      detail,
+      elapsed(now() - startedAt),
+      sink.isTTY ? sink.columns : undefined,
+    );
   };
   const draw = (): void => {
     if (state.stopped || state.name === '') {

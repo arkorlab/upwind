@@ -1,12 +1,22 @@
 ---
 title: 開発サーバー
 sidebar: 開発サーバー
-description: '`upwind dev` でアプリを実行します。`/__upwind` に応答するフロントドアの後ろでプロジェクト自身の `next dev` が動き、`.upwind/` 配下にローカルストレージが用意されます。'
+description: いつもの `next dev` と同じ開発サーバーを起動し、`.upwind/` に D1、KV、R2 を用意します。`/__upwind` で起動状況を確認できます。
 ---
 
-`upwind dev` は、プロジェクト自身の Next.js 開発サーバーを、同じポートで待ち受ける小さなフロントドアの後ろで実行します。Turbopack、Fast Refresh、エラーオーバーレイ、リクエストログは `next dev` と同じです。フロントドアは Upwind 独自の `/__upwind` 配下のパスに応答し、プロジェクトのローカルストレージを起動します。ほかのリクエストはすべて Next.js に渡ります。ここではコマンドの全オプション、出力、ディスクに保存されるデータ、スクリプトから起動を待つ方法を説明します。
+`upwind dev` で起動するのは、いつもの `next dev` と同じ開発サーバーです。ページを編集して保存すると、Fast Refresh で変更がすぐに反映されます。Turbopack もエラー表示もこれまでどおりです。
+
+Upwind は `/__upwind` で起動状況を返し、`.upwind/` に D1、KV、R2 を用意します。どれも Cloudflare アカウントなしで手元で試せます。開発サーバーを起動しても、アプリは公開されません。
 
 ::diagram{name="development" alt="upwind dev がポートを確保し、/__upwind と /__upwind/health に自ら応答します。ほかのリクエストと WebSocket へのアップグレードは、同じプロセス内で動くプロジェクトの Next.js 開発サーバーに渡します。"}
+
+## Upwind が動いているか確かめる
+
+`upwind dev` でも、ページを描画するのはいつもの Next.js です。開発者ツールで JavaScript や CSS の URL が `/_next/static/…` のままでも正常です。
+
+1. **開発サーバーを確認します。** 起動時に表示された `/__upwind`（アンダースコアは 2 つ）の URL を開きます。Upwind が返す JSON で `"ready": true` になったら、`Local` の URL でアプリも開いてください。
+2. **アダプターを確認します。** `Applying modifyConfig from upwind` は、Next.js が Upwind の設定を読み込んだというログです。`next.config` に `adapterPath` があれば、通常の `next dev` でも表示されます。[`turbopack.root` の警告](/docs/resources/troubleshooting#the-turbopackroot-warning)も出た場合は、Next.js がどの範囲でファイルを探すかを確認してください。
+3. **手元で Workers を試します。** Ctrl-C で停止し、`upwind build` を実行します。今回のビルドが成功し、`wrote .arkor/bundle.json` と表示されたか確認してください。Node.js 向けにビルドすると、以前の Workers 用バンドルが残ることがあります。新しいバンドルを [`upwind preview`](/docs/deploy/preview) で試せます。Cloudflare アカウントは不要です。
 
 ## 始める前に
 
@@ -21,11 +31,11 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 1. `package.json` に `upwind dev` を実行する `dev` スクリプトがあり、`upwind` が開発依存関係としてインストールされていることを確認してください。満たしていなければ作業を止めて報告してください。
 2. 次の処理を行う `scripts/with-dev-server.sh` を作成し、実行権限を付けてください。
    - プロジェクトで使っているパッケージマネージャーで `dev` スクリプトをバックグラウンドで起動し、PID を記録します。`--port "${PORT:-3000}"` を渡し、パッケージマネージャーが必要とする場合はその前に `--` を入れます。
-   - `curl -sf "http://localhost:${PORT:-3000}/__upwind/health"` が成功するまで 1 秒ごとにポーリングし、120 秒経過したらエラーで終了します。
+   - 今回の起動時に表示された `Local` の URL 全体を、ホスト名とポートを含めて環境変数 `APP_URL` に設定します。`curl --fail` で `$APP_URL/__upwind/health` に 1 秒ごとにアクセスし、HTTP 200 を待ちます。サーバーが終了するか 120 秒経過したらエラーで終了します。`$APP_URL/__upwind` の `projectDir` が対象のアプリを指すことも確認します。
    - 引数として渡されたコマンド（`"$@"`）を実行して終了コードを保存し、`kill -INT <pid>` で開発サーバーを止め、終了するまで待ちます。
    - コマンドの終了コードで終了します。
 3. `package.json` に `scripts/with-dev-server.sh` を実行する `with-dev` スクリプトを追加してください。
-4. `with-dev curl -sf http://localhost:3000/` を実行し、ホームページの HTML が表示されて終了コード 0 で終わることと、その後ポート 3000 で待ち受けているプロセスがないことを確認してください。
+4. `with-dev sh -c 'curl -sf "$APP_URL/"'` を実行し、ホームページの HTML が表示されて終了コード 0 で終わることと、その後、使用したポートでサーバーが待ち受けていないことを確認してください。
 
 `next.config.*`、ページ、ルート、コンポーネント、既存の `dev` と `build` スクリプトは変更しないでください。`.upwind/` は削除しないでください。作成したファイルと検証時の出力を報告してください。
 :::
@@ -35,7 +45,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -44,7 +54,7 @@ description: '`upwind dev` でアプリを実行します。`/__upwind` に応�
   ✓ Next.js 16.5.3 ready in 971ms
 ```
 
-最初の 3 行はポートを確保した直後、Next.js が何かをコンパイルする前に表示されます。続く 2 行は Next.js 自身が `next.config` を読み込むときの出力です。Next.js の準備が整うと `✓ Next.js … ready` の行が続きます。それまでの間もサーバーはすでに待ち受けており、`/__upwind` にはすぐに応答します。ほかのリクエストは Next.js の準備が整うまで待ってから処理されます。Next.js の起動に失敗すると、待機中のリクエストには `500 Internal Server Error` を返します。
+2 つの URL はポートを確保した直後、Next.js が何かをコンパイルする前に表示されます。次に、Next.js が `next.config` を読み込むときのログが表示されます。Next.js の準備が整うと `✓ Next.js … ready` の行が続きます。それまでの間もサーバーはすでに待ち受けており、`/__upwind` にはすぐに応答します。ほかのリクエストは Next.js の準備が整うまで待ってから処理されます。Next.js の起動に失敗すると、待機中のリクエストには `500 Internal Server Error` を返します。
 
 Ctrl-C でサーバーを止めると、終了コード `0` で終了します。
 
@@ -136,7 +146,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -147,7 +157,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 
 - **バージョンの行**は Upwind 自身のバージョンです。
 - **Local** は開くアドレスです。ワイルドカードにバインドすると `localhost` と表示されます。
-- **Internal** は同じアドレスの `/__upwind` エンドポイントです。
+- **Internal** は同じアドレスの `/__upwind` エンドポイントです。 :badge[次のリリース]{tone="next"} 表示名が **Status** に変わります。ターミナルでは **Local** と **Status** が先に表示され、設定変更による再起動時は案内を省いて **Local** を再表示します。
 - **途中の行**は Next.js 自身が `next.config` を読み込むときの出力です（最初の行はアダプターの `modifyConfig`）。
 - **Ready** はプロジェクトの Next.js のバージョンと、起動から準備完了までの時間です。
 
@@ -162,10 +172,12 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 | `/__upwind`        | `200` と今回の実行情報（バージョン、アドレス、プロジェクトディレクトリー、指定したアダプター）。                        |
 | `/__upwind/health` | Next.js の準備が整うと `200` `{"status":"ready","uptimeMs":…}`、それまでは `503` `{"status":"starting","uptimeMs":…}`。 |
 
+以下の例の `http://127.0.0.1:3000` は、今回表示された `Local` の URL 全体に置き換えてください。ホスト名とポートの両方を使います。
+
 ```console
-$ curl -s localhost:3000/__upwind
+$ curl -s http://127.0.0.1:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -194,16 +206,18 @@ $ curl -s localhost:3000/__upwind
 
 ### スクリプトからサーバーの起動を待つ
 
-ポーリングには `/__upwind/health` を使います。ポートを確保した時点から応答するので、スクリプトが「コンパイル中」を「起動していない」と誤認せずに済みます。
+先に開発サーバーを起動し、今回表示された `Local` の URL 全体を `APP_URL` に設定します。独自のホスト名やポートを指定した場合もそのまま使います。次の例ではサーバーが HTTP 200 を返すまで待ってからテストを実行します。
 
 ```sh
-pnpm dev &
-until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
-pnpm exec playwright test
-kill %1
+APP_URL=${APP_URL:-http://127.0.0.1:3000}
+http_code=$(curl --fail --silent --show-error --max-time 3 --retry 60 \
+  --retry-delay 1 --retry-connrefused --retry-max-time 60 \
+  --output /dev/null --write-out '%{http_code}' "$APP_URL/__upwind/health") &&
+  test "$http_code" = 200 &&
+  pnpm exec playwright test
 ```
 
-`curl -f` は起動中を表す `503` で失敗するため、Next.js の準備が整うまでループが続きます。
+起動中の `503` は `--fail` で失敗と判定し、`--retry` でもう一度試します。再試行できるのは 60 秒間で、各リクエストは最長 3 秒です。テストに失敗した場合も、ジョブの終了時に自分で起動したサーバーを停止してください。
 
 ### プレフィックスを二重に予約する仕組み
 

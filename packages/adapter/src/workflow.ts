@@ -2,8 +2,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { UPWIND_WORKFLOW_WORLD_MODULE_ENV } from '@stayingupwind/core/paas';
 import type { AdapterOutput } from 'next';
 
+import type { BuildConfig } from './build-config.ts';
 import { jsLiteral } from './codegen.ts';
 import { exists } from './fs.ts';
 import type { GoRouteOutput } from './go-route-output.ts';
@@ -336,9 +338,9 @@ export async function writeWorldRegistration(outDir: string, worldModule: string
  * falls back on when nothing registered a World, so both are compiled into every route that touches
  * the SDK: a megabyte of the app Function, an HTTP client with a WebAssembly parser of its own and
  * Vercel's credential helpers among it — for Worlds that keep their state on a file system or reach
- * Vercel's own queue, neither of which a Function has. Each is replaced, at the Turbopack build, by a
- * module whose `createWorld()` says so; the SDK asks for nothing else of them. A subpath is a request
- * of its own and is left alone: the SDK still reads `@workflow/world-vercel/run-id`.
+ * Vercel's own queue, neither of which a Function has. Each is replaced, as `next build` bundles the
+ * project, by a module whose `createWorld()` says so; the SDK asks for nothing else of them. A subpath
+ * is a request of its own and is left alone: the SDK still reads `@workflow/world-vercel/run-id`.
  */
 const BUILTIN_WORLDS: Readonly<Record<string, { readonly file: string; readonly why: string }>> = {
   '@workflow/world-local': {
@@ -350,6 +352,38 @@ const BUILTIN_WORLDS: Readonly<Record<string, { readonly file: string; readonly 
     why: "it reaches Vercel's own queue and storage, with Vercel's credentials",
   },
 };
+
+/** The variable a project names the SDK's World in, and what it says where it names one of the SDK's. */
+const TARGET_WORLD_ENV = 'WORKFLOW_TARGET_WORLD';
+const SDK_WORLD_NAMES: ReadonlySet<string> = new Set([
+  '',
+  'local',
+  'vercel',
+  ...Object.keys(BUILTIN_WORLDS),
+]);
+
+/**
+ * Refuses a build whose project names a World of its own, where the World it would be built with is
+ * the one `upwind build` and `upwind deploy` name (`UPWIND_WORKFLOW_WORLD_MODULE_ENV`).
+ *
+ * The World registered is the one the SDK runs on, whatever `WORKFLOW_TARGET_WORLD` says. The project's
+ * would be passed over with nothing said: its runs would be kept on Cloudflare from then on and not
+ * where the project keeps them, and the ones it has there would never go on. So whoever builds says
+ * first that it is meant.
+ */
+export function refuseOtherWorld(worldModule: string | undefined): void {
+  const named = process.env[TARGET_WORLD_ENV] ?? '';
+  if (
+    worldModule === undefined ||
+    worldModule !== process.env[UPWIND_WORKFLOW_WORLD_MODULE_ENV] ||
+    SDK_WORLD_NAMES.has(named)
+  ) {
+    return;
+  }
+  throw new Error(
+    `@stayingupwind/adapter: ${TARGET_WORLD_ENV} names ${named}, which a Worker cannot load. On Cloudflare, upwind runs the Workflow SDK on a World of its own, in Durable Objects, and runs already in ${named} are not carried over. To build with upwind's, run this command with ${TARGET_WORLD_ENV}=local.`,
+  );
+}
 
 function builtinWorldSource(name: string, why: string): string {
   const message = `${name} cannot run in a Function: ${why}. The host registers the World this deployment uses.`;
@@ -363,16 +397,23 @@ function builtinWorldSource(name: string, why: string): string {
 }
 
 /**
- * Whether the project installed the SDK, which is what puts its Worlds in the build: found where
- * Node looks from the project — its own `node_modules` and each one above it — and not through
- * `NODE_PATH`, which a package manager running the build may point at a store holding every package
- * of a workspace, the SDK among them, whether this project depends on it or not.
+ * Whether the project installed an SDK this module's Worlds stand in for, which is what puts the
+ * SDK's own in the build: found where Node looks from the project — its own `node_modules` and each
+ * one above it — and not through `NODE_PATH`, which a package manager running the build may point at
+ * a store holding every package of a workspace, the SDK among them, whether this project depends on
+ * it or not.
+ *
+ * A release before 5 is left with its own. It asks more of them than `createWorld()`, so the build
+ * would stop at an import that is not there, ahead of the message that says which release to install
+ * (`workflowSdkVersion`).
  */
 async function installsSdk(projectDir: string): Promise<boolean> {
   let dir = path.resolve(projectDir);
   for (;;) {
-    if (await exists(path.join(dir, 'node_modules', SDK_PACKAGE, PACKAGE_MANIFEST))) {
-      return true;
+    const manifest = path.join(dir, 'node_modules', SDK_PACKAGE, PACKAGE_MANIFEST);
+    if (await exists(manifest)) {
+      const { version = '' } = JSON.parse(await readFile(manifest, 'utf8')) as { version?: string };
+      return Number.parseInt(version, 10) >= MINIMUM_SDK_MAJOR;
     }
     const parent = path.dirname(dir);
     if (parent === dir) {
@@ -383,8 +424,45 @@ async function installsSdk(projectDir: string): Promise<boolean> {
 }
 
 /** The part of the config this module touches, as Next.js declares it. */
-interface TurbopackConfig {
+type AliasedConfig = Partial<Pick<BuildConfig, 'webpack'>> & {
   turbopack?: { resolveAlias?: Record<string, unknown> | undefined } | undefined;
+};
+
+/** What Next.js hands a project's Webpack hook, and gets back from it, as far as an alias goes. */
+interface WebpackConfig {
+  resolve?: { alias?: Record<string, unknown> };
+  cache?: boolean | { version?: string };
+}
+
+/**
+ * The same for a build with Webpack, whose aliases are its own: `$` ends a name that is matched
+ * whole. Added to the hook `withWorkflow` sets, and not to a config without one, since Next.js runs
+ * Webpack in one process where a config has a hook.
+ *
+ * Webpack keeps between builds where each request led, and asks no alias again: the cache of a build
+ * from before these has the SDK's own Worlds in it, so it is given a version of its own.
+ */
+function aliasForWebpack(config: AliasedConfig, modules: Readonly<Record<string, string>>): void {
+  const previous = config.webpack;
+  if (!previous) {
+    return;
+  }
+  config.webpack = function webpack(...given) {
+    // Next invokes a project's hook with the resolved config as its receiver.
+    // eslint-disable-next-line unicorn/no-this-outside-of-class -- preserve the project's hook receiver.
+    const result = previous.apply(this, given) as WebpackConfig;
+    const alias = { ...result.resolve?.alias };
+    for (const [name, file] of Object.entries(modules)) {
+      if (alias[name] === undefined) {
+        alias[`${name}$`] ??= file;
+      }
+    }
+    result.resolve = { ...result.resolve, alias };
+    if (typeof result.cache === 'object') {
+      result.cache.version = [result.cache.version, ...Object.keys(modules)].join('|');
+    }
+    return result;
+  };
 }
 
 /**
@@ -394,7 +472,7 @@ interface TurbopackConfig {
  * either name is the project's, and is left as it is.
  */
 export async function aliasBuiltinWorlds(
-  config: TurbopackConfig,
+  config: AliasedConfig,
   projectDir: string,
   outDirName: string,
 ): Promise<void> {
@@ -403,16 +481,16 @@ export async function aliasBuiltinWorlds(
   }
   const own = config.turbopack?.resolveAlias ?? {};
   const aliases: Record<string, string> = {};
+  const modules: Record<string, string> = {};
   await mkdir(path.join(projectDir, outDirName), { recursive: true });
   for (const [name, world] of Object.entries(BUILTIN_WORLDS)) {
-    if (own[name] !== undefined) {
-      continue;
+    const file = path.join(projectDir, outDirName, world.file);
+    await writeFile(file, builtinWorldSource(name, world.why));
+    modules[name] = file;
+    if (own[name] === undefined) {
+      aliases[name] = `./${outDirName}/${world.file}`;
     }
-    await writeFile(
-      path.join(projectDir, outDirName, world.file),
-      builtinWorldSource(name, world.why),
-    );
-    aliases[name] = `./${outDirName}/${world.file}`;
   }
   config.turbopack = { ...config.turbopack, resolveAlias: { ...own, ...aliases } };
+  aliasForWebpack(config, modules);
 }

@@ -20,7 +20,15 @@ import { type FunctionsInput, uploadFunctions } from '../../src/deploy/functions
 import { functionScripts, projectNames } from '../../src/deploy/names.ts';
 import { BUNDLE_PATH, workerCliFunction } from '../../src/deploy/preflight.ts';
 import { projectLockBucket, withProjectLock } from '../../src/deploy/project-lock.ts';
-import { bundleOf, deployableFunction, functionOf, moduleOf, projectDir } from './bundle.ts';
+import { errorIdentifier } from '../../src/diagnostics.ts';
+import {
+  bundleOf,
+  deployableFunction,
+  functionOf,
+  moduleOf,
+  projectDir,
+  workflowsOf,
+} from './bundle.ts';
 import { type FakeCloudflare, type FakeVersion, fakeCloudflare } from './fake-cloudflare.ts';
 
 const NAMES = projectNames('shop');
@@ -78,6 +86,7 @@ function build(): { readonly dir: string; readonly input: Omit<FunctionsInput, '
       secrets: new Map([['AUTH_SECRET', 'a secret']]),
       logs: true,
       existing: new Set(),
+      originHost: 'shop.example.com',
     },
   };
 }
@@ -125,6 +134,23 @@ async function uploadedApp(): Promise<{
   await uploadFunctions({ ...input, scope: scopeOf(fake) });
   const [app] = functionScripts(NAMES.project, input.bundle);
   return { input, version: newest(fake, app?.scriptName ?? '') };
+}
+
+/** What an upload of the build is thrown where Cloudflare refuses the Function of that name. */
+async function refusedFor(
+  name: string,
+  error: { readonly code: number; readonly message: string },
+): Promise<unknown> {
+  const fake = fakeCloudflare();
+  const { input } = build();
+  const script = functionScripts(NAMES.project, input.bundle).find((each) => each.name === name);
+  const put = { method: 'PUT', path: `/workers/scripts/${script?.scriptName ?? ''}` };
+  fake.fail(put, 400, { error });
+  try {
+    return await uploadFunctions({ ...input, scope: scopeOf(fake) });
+  } catch (error_) {
+    return error_;
+  }
 }
 
 describe("a deployment's Functions", () => {
@@ -297,6 +323,59 @@ describe("a deployment's Functions", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  it('all reach the World of a build with workflows, whose own Function is told the host', async () => {
+    const { dir, input } = build();
+    const { function: workflowFunction, workflow } = workflowsOf(dir);
+    const functions = { ...input.bundle.functions, workflow: workflowFunction };
+    const bundle = { ...input.bundle, functions, workflow };
+    const uploaded = async (
+      overrides: Partial<FunctionsInput> = {},
+    ): Promise<Record<string, FakeVersion>> => {
+      const fake = fakeCloudflare();
+      await uploadFunctions({ ...input, bundle, ...overrides, scope: scopeOf(fake) });
+      const versions: Record<string, FakeVersion> = {};
+      for (const { name, scriptName } of functionScripts(NAMES.project, bundle)) {
+        versions[name] = newest(fake, scriptName);
+      }
+      return versions;
+    };
+    const versions = await uploaded();
+
+    expect(Object.keys(versions)).toStrictEqual(['app', 'app-2', 'middleware', 'workflow']);
+
+    for (const version of Object.values(versions)) {
+      expect(named(version, 'UPWIND_WORKFLOW_RUN')).toStrictEqual({
+        type: 'durable_object_namespace',
+        name: 'UPWIND_WORKFLOW_RUN',
+        class_name: 'WorkflowRun',
+        script_name: NAMES.workflow,
+      });
+    }
+
+    const { workflow: own, ...others } = versions;
+
+    expect(own === undefined ? undefined : named(own, 'VERCEL_URL')).toStrictEqual({
+      type: 'plain_text',
+      name: 'VERCEL_URL',
+      text: 'shop.example.com',
+    });
+
+    for (const version of Object.values(others)) {
+      expect(named(version, 'VERCEL_URL')).toBeUndefined();
+    }
+
+    // A project that says it itself is not told otherwise, nor bound to the name twice.
+    const { workflow: told } = await uploaded({
+      secrets: new Map([['VERCEL_URL', 'shop.example.org']]),
+    });
+
+    expect(
+      told === undefined
+        ? undefined
+        : bindingsOf(told).filter((binding) => binding.name === 'VERCEL_URL'),
+    ).toStrictEqual([{ type: 'secret_text', name: 'VERCEL_URL', text: 'shop.example.org' }]);
+  });
+
   it('are given no way to a cache without a token, and keep no logs unless asked', async () => {
     const fake = fakeCloudflare();
     const { input } = build();
@@ -315,6 +394,8 @@ describe("a deployment's Functions", () => {
     expect(named(version, CACHE_TOKEN_BINDING)).toBeUndefined();
     expect(named(version, RESOURCES_MANIFEST_BINDING)).toBeUndefined();
     expect(named(version, PREFETCH_SERVICE_BINDING)).toBeDefined();
+    // Nor to a World, in a build that uses none.
+    expect(named(version, 'UPWIND_WORKFLOW_RUN')).toBeUndefined();
     expect(version.metadata['observability']).toBeUndefined();
   });
 
@@ -343,6 +424,30 @@ describe("a deployment's Functions", () => {
     // As many as were being uploaded beside it, at most; none after it failed, nor after it said so.
     expect(when).toBeLessThanOrEqual(4);
     expect(made()).toBe(when);
+  });
+
+  it('say what to do where Cloudflare finds that one takes too long to start', async () => {
+    const error = { code: 10_021, message: 'Script startup exceeded CPU time limit' };
+    const refused = await refusedFor('app-2', error);
+
+    expect(refused).toMatchObject({
+      message: expect.stringContaining(
+        "time limit (10021). A Worker has 1 second to start in, and most of a start is spent compiling its code. For Workers with less code each, set functions.split in the project's configuration to true",
+      ) as string,
+    });
+    expect(errorIdentifier(refused)).toBe('cloudflare-api-10021');
+  });
+
+  it('say only what Cloudflare said where a split would not help', async () => {
+    const tooLong = { code: 10_021, message: 'Script startup exceeded CPU time limit' };
+    const broken = { code: 10_021, message: 'Uncaught ReferenceError: window is not defined' };
+
+    await expect(refusedFor('middleware', tooLong)).resolves.toMatchObject({
+      message: expect.stringMatching(/time limit \(10021\)$/u) as string,
+    });
+    await expect(refusedFor('app', broken)).resolves.toMatchObject({
+      message: expect.stringMatching(/is not defined \(10021\)$/u) as string,
+    });
   });
 
   it.each([

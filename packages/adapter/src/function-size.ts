@@ -14,6 +14,7 @@ import type { AppFunctions } from './app-functions.ts';
 import { buildCache, type BuildCache, COMPILED_FILES } from './build-cache.ts';
 import type { BuildContext } from './collect.ts';
 import type { FunctionSize } from './dependencies.ts';
+import type { BuiltFunction } from './function.ts';
 
 const compressed = promisify(gzip);
 
@@ -51,6 +52,14 @@ export function moduleSizes(
       .filter((module) => types.includes(module.type))
       .map((module) => [module.name, module.blob.byteLength]),
   );
+}
+
+/** What a Function weighs without the files of its packages: the least it can be made as (`withRoom`). */
+export function leastBytes({
+  spec,
+  packageModules,
+}: Pick<BuiltFunction, 'packageModules' | 'spec'>): number {
+  return uncompressedBytes(spec.modules.filter(({ name }) => !packageModules.has(name)));
 }
 
 /**
@@ -103,8 +112,8 @@ export function* slicesOf(contents: Iterable<Buffer>): Generator<Buffer> {
  * Slices are compressed several at a time, and one that the last build had as well (`cache`) not at
  * all: a Function in which one route changed has one or two new ones.
  *
- * A slice cannot borrow from the one before it, which leaves the sum within a percent of what one
- * stream gives. A Function within one slice is weighed to the byte.
+ * Each slice has its own gzip header and dictionary. The sum is an estimate for multiple slices,
+ * and exact for a Function that fits in one slice.
  */
 export async function functionSize(
   outDir: string,

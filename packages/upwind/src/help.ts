@@ -26,6 +26,7 @@ import {
   type Style,
   styleFor,
 } from './help/render.ts';
+import { terminal } from './terminal.ts';
 
 /** How short a word may be and still be matched to one meant: shorter ones match too much. */
 const SHORTEST_MATCHED = 3;
@@ -124,8 +125,9 @@ export function topPage(all = false): HelpPage {
     description: 'upwind runs, builds and deploys your Next.js app.',
     usage: ['upwind <command> [options]'],
     examples: [
-      { term: 'upwind dev', description: 'Start the development server' },
-      { term: 'upwind deploy', description: 'Build and deploy to your Cloudflare account' },
+      { term: 'upwind dev', description: 'Work on your app with Next.js and Fast Refresh' },
+      { term: 'upwind build', description: 'Package your app without deploying' },
+      { term: 'upwind preview', description: 'Try that build on Workers on your machine' },
     ],
     sections,
     footer: [
@@ -149,7 +151,12 @@ export function renderHelp(command: string | undefined, style: Style, all = fals
 
 /** The help, styled for this process's stdout and environment. */
 export function helpText(command?: string, all = false): string {
-  return renderHelp(command, styleFor(process.stdout, process.env), all);
+  const style = styleFor(process.stdout, process.env);
+  if (command === undefined) {
+    const page = topPage(all);
+    return renderPage({ ...page, description: terminal().mark + page.description }, style);
+  }
+  return renderHelp(command, style, all);
 }
 
 /** Every command `upwind` takes, aliases among them, in the order the help lists them. */
