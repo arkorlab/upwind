@@ -4,6 +4,20 @@ import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
 
 /**
+ * The size the adapter brings the app Function within, unless the host names one.
+ *
+ * With every page body in it, the app Function is past 64 MiB, so the adapter leaves the largest
+ * bodies to bundle storage only until the Function is just inside its limit — and the docs are
+ * compiled into the Function, so every page added eats into what is left. Arkor took the Function
+ * while it was 270–330 KB inside 64 MiB, and has failed the step after the build (`step_failed`)
+ * since the docs grew it to about 130 KB inside. 60 MiB leaves room for the docs to grow, at the
+ * cost of a few more pages read from bundle storage. Set here, before the adapter is loaded and
+ * reads it, so a plain `next build` — which is what Arkor runs — takes it too; a value the host
+ * sets wins (`UPWIND_FUNCTION_LIMIT_BYTES`).
+ */
+process.env['UPWIND_FUNCTION_LIMIT_BYTES'] ||= String(60 * 1024 * 1024);
+
+/**
  * The deployment adapter, resolved from this project.
  *
  * `next build` loads the adapter by path, and resolves that path from Next.js's own module rather
