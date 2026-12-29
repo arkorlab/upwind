@@ -94,6 +94,14 @@ const MINIFIED_35 = {
   ].join(''),
   body: 'let c=r.body;if(!c||"HEAD"===e.method)return void a.end();await p(c,a,n)}',
 };
+/** That of canary 38, where the minifier has another name go ahead of `originalResponse`. */
+const MINIFIED_38 = {
+  ...MINIFIED_35,
+  headers: MINIFIED_35.headers.replace(
+    'let{originalResponse:a}=t,o=r[k]?.call(r);',
+    'let o,{originalResponse:a}=t;try{o=r[k]?.call(r)}catch(e){throw v(t),e}',
+  ),
+};
 
 function serializer(root = nextRoot, reshape = (source: string): string => source): Send {
   const file = join(root, 'dist/server/send-response.js');
@@ -176,21 +184,34 @@ describe('next WebSocket response transport', () => {
     expect(webSocketResponseBridge(MINIFIED).edits).toBe(1);
   });
 
-  it('takes the one after the fast path of canary 35 minified, and leaves the fast path alone', () => {
-    // The same names in the next function of the file, whose body is no answer of Next.js's.
-    const next = 'function g(o){let c=o.body;return c}';
-    const { headers, body } = MINIFIED_35;
+  it.each([
+    { label: 'canary 35', ...MINIFIED_35 },
+    { label: 'canary 38', ...MINIFIED_38 },
+  ])(
+    'takes the one after the fast path of $label minified, and leaves the fast path alone',
+    ({ headers, body }) => {
+      // The same names in the next function of the file, whose body is no answer of Next.js's.
+      const next = 'function g(o){let c=o.body;return c}';
 
-    const { contents, edits } = webSocketResponseBridge(`${headers}${body}${next}`);
+      const { contents, edits } = webSocketResponseBridge(`${headers}${body}${next}`);
 
-    expect(edits).toBe(1);
-    expect(contents.startsWith(`${headers}if(r.status===101&&r.webSocket!=null){`)).toBe(true);
-    expect(contents.endsWith(`return send(r);}${body}${next}`)).toBe(true);
+      expect(edits).toBe(1);
+      expect(contents.startsWith(`${headers}if(r.status===101&&r.webSocket!=null){`)).toBe(true);
+      expect(contents.endsWith(`return send(r);}${body}${next}`)).toBe(true);
+    },
+  );
+
+  it('refuses one it could hand off only in the middle of a declaration', () => {
+    const joined = MINIFIED.replace('let{originalResponse:i}=t,', 'let o,{originalResponse:i}=t,');
+
+    expect(joined).not.toBe(MINIFIED);
+    expect(() => webSocketResponseBridge(joined)).toThrow(/serializer/u);
   });
 
   it.each([
     { label: 'the canaries', next: MINIFIED },
     { label: 'canary 35', next: `${MINIFIED_35.headers}${MINIFIED_35.body}` },
+    { label: 'canary 38', next: `${MINIFIED_38.headers}${MINIFIED_38.body}` },
   ])('leaves a status the application copies in one chunk with $label', ({ next }) => {
     // Under the names the minifier gave Next.js's own, on either side of it.
     const proxy =
