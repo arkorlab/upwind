@@ -11,11 +11,13 @@ import {
  * The `has` / `missing` conditions Next.js attaches to a route or a middleware matcher, evaluated
  * the way its own server evaluates them (`matchHas`): a condition names a header, cookie, query key
  * or host, and optionally a pattern, which the whole of its value must match. An empty value is an
- * absent one, and a cookie's is read decoded, as its parser reads the header. Not the way `@next/routing` evaluates the same condition, which takes a part of a
- * value where the whole does not match: `example.com` held for `www.example.com` too, so the
- * redirect from the one to the other never ended. The Function hands its router each pattern
- * written so that both read it alike (`routingRoutes`). One an earlier adapter built hands it each as
- * it is written, and is read as it reads them (`ConditionReading`).
+ * absent one, and a cookie's is read decoded, as its parser reads the header.
+ *
+ * Not the way `@next/routing` evaluates the same condition, which takes a part of a value where the
+ * whole does not match: `example.com` held for `www.example.com` too, so the redirect from the one to
+ * the other never ended. The Function hands its router each pattern written so that both read it
+ * alike (`routingRoutes`). One an earlier adapter built hands it each as it is written, and is read
+ * as it reads them (`ConditionReading`).
  *
  * A request may repeat a cookie or a query key, and here the router is followed: the last value of a
  * cookie, and the first of a query key for a rule (`conditionsHold`), where a middleware's matcher

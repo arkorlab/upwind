@@ -112,10 +112,11 @@ export function matchedAlike(
  *
  * A deployment an earlier adapter built is read as the Functions of 0.9.0 read a path, which find a
  * page wherever those of 0.10.0 do. Where no delimiter is escaped, the path is read as spelled and
- * then decoded. Where one is, the readings differ, and the order is Next.js's: its filesystem check finds a page of its
- * own (`isOwnPage`) as spelled and then decoded whole, ahead of any dynamic route (`getItem`,
- * `server/lib/router-utils/filesystem.ts`); a dynamic route then finds a member as spelled, or by
- * its built name (`builtNameOf`), reading an escaped slash as part of the value it is in.
+ * then decoded. Where one is, the readings differ, and the order is Next.js's: its filesystem check
+ * finds a page of its own (`isOwnPage`) as spelled and then decoded whole, ahead of any dynamic route
+ * (`getItem`, `server/lib/router-utils/filesystem.ts`); a dynamic route then finds a member as
+ * spelled, or by its built name (`builtNameOf`), reading an escaped slash as part of the value it is
+ * in.
  * `/docs/a%2fb` is the member `/docs/a%2Fb` (the value `a/b`), `/docs/c%2Fd` no member of a route
  * at `/docs/c/d`, and `/docs/a%2Fb` the page `/docs/a/b` where that is a page of its own. Decoded
  * whole for a member, an escaped slash was a separator, and the request was answered as another

@@ -355,10 +355,12 @@ function decodedPathname(pathname: string): string | undefined {
 /**
  * Whether the application's middleware would run for this request: any matcher whose pattern the
  * pathname matches, and whose `has` conditions all hold and `missing` conditions all fail, a query
- * key or a cookie the request repeats read by every value of it (`matcherConditionsHold`). The patterns are the
- * ones Next.js compiled for its own router, without the unicode flag, matched under the flags the
- * deployment's Functions match them under (`routeFlagsOf`): with case, as Next.js does, so that
- * `/((?!api).*)` covers `/API/report`, which is a member of `/[...path]` and none of `/api`.
+ * key or a cookie the request repeats read by every value of it (`matcherConditionsHold`).
+ *
+ * The patterns are the ones Next.js compiled for its own router, without the unicode flag, matched
+ * under the flags the deployment's Functions match them under (`routeFlagsOf`): with case, as Next.js
+ * does, so that `/((?!api).*)` covers `/API/report`, which is a member of `/[...path]` and none of
+ * `/api`.
  *
  * A matcher is written as a path reads (`/vercel copy.svg`), and a request carries it escaped
  * (`/vercel%20copy.svg`), so a pathname that matches none as it came is tried again decoded, as

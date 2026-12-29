@@ -121,11 +121,11 @@ function rewritesIn(table: string): CustomRoutes['rewrites']['beforeFiles'] {
 }
 
 /**
- * The paths a rule, or a middleware handed the URL as it came, rewrites to a page the build wrote out
- * and names no locale of. The page has a file for each locale and no other name: Next.js answers with
- * the one of the request's locale, and here none is found.
+ * The paths a rule with `locale: false` rewrites to a page the build wrote out, and names no locale
+ * of. The page has a file for each locale and no other name: Next.js answers with the one of the
+ * request's locale, and here none is found, as in every release so far.
  */
-const WRITTEN_OUT_UNNAMED = /\/(?:both\/\w+|clone|absolute)\/(?:plain|written\/7)\/?(?:\?|$)/u;
+const WRITTEN_OUT_UNNAMED = /\/both\/\w+\/(?:plain|written\/7)\/?(?:\?|$)/u;
 
 const EVERY_REWRITE = Object.fromEntries(TABLES.map((table) => [table, rewritesIn(table)]));
 const REWRITTEN = TABLES.flatMap((table) => {
@@ -343,9 +343,7 @@ describe('a request of an application with i18n, as Next.js answers it', () => {
     ])('rewrites a request to where Next.js does, %s', async (_name, shape) => {
       const { byFunction, byNext } = await bothFind(
         { ...shape, i18n: I18N, middleware: rewriting },
-        shape.skipProxyUrlNormalize === true
-          ? asked.filter((path) => !WRITTEN_OUT_UNNAMED.test(path))
-          : asked,
+        asked,
         { runBy },
       );
 

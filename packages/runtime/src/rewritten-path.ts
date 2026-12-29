@@ -108,7 +108,7 @@ export function withEveryValue(routed: ResolveRoutesResult): ResolveRoutesResult
   ) {
     return routed;
   }
-  const given = new Map<string, string | string[]>();
+  const given = new Map<string, string[]>();
   for (const { table, rule, to } of appliedRewrites(headers)) {
     const parameters = parametersOf(headers.get(`${REPEATED_MARK}${table}-${rule}`) ?? to);
     for (const key of parameters.keys()) {
