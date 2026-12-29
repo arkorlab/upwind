@@ -1,9 +1,19 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assertCurrentNodeManifestHandlerDirectory,
@@ -42,6 +52,40 @@ describe('bounded handler provenance source files', () => {
     const original = await checkedNodeManifestHandlerFile(file, sha256);
     await rename(file, path.join(directory, 'old.js'));
     await writeFile(file, code);
+
+    await expect(assertCurrentNodeManifestHandlerFiles([original])).rejects.toThrow(
+      'source file replaced',
+    );
+  });
+
+  it('keeps a source that another installation links and lets go of meanwhile', async () => {
+    const file = path.join(directory, 'source.js');
+    const linked = path.join(directory, 'linked.js');
+    await writeFile(file, code);
+    const original = await checkedNodeManifestHandlerFile(file, sha256);
+    const sealed = await stat(file);
+    await vi.waitFor(async () => {
+      await link(file, linked);
+      await rm(linked);
+      const { ctimeMs } = await stat(file);
+
+      expect(ctimeMs).toBeGreaterThan(sealed.ctimeMs);
+    });
+
+    await expect(assertCurrentNodeManifestHandlerFiles([original])).resolves.toBeUndefined();
+  });
+
+  it('rejects an equal-byte rewrite in place after the original source was sealed', async () => {
+    const file = path.join(directory, 'source.js');
+    await writeFile(file, code);
+    const original = await checkedNodeManifestHandlerFile(file, sha256);
+    const sealed = await stat(file);
+    await vi.waitFor(async () => {
+      await writeFile(file, code);
+      const { mtimeMs } = await stat(file);
+
+      expect(mtimeMs).toBeGreaterThan(sealed.mtimeMs);
+    });
 
     await expect(assertCurrentNodeManifestHandlerFiles([original])).rejects.toThrow(
       'source file replaced',
