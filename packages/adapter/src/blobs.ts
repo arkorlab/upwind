@@ -103,7 +103,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.geojson': 'application/geo+json',
   '.txt': 'text/plain; charset=utf-8',
   '.csv': 'text/csv',
-  '.tsv': 'text/tab-separated-values',
+  '.tsv': 'text/tab-separated-values; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.ics': 'text/calendar',
   '.vcf': 'text/vcard',

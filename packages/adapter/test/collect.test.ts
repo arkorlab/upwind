@@ -1080,7 +1080,7 @@ describe('collectStaticFiles', () => {
       '/report.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       '/sheet.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       '/slides.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      '/table.tsv': 'text/tab-separated-values',
+      '/table.tsv': 'text/tab-separated-values; charset=utf-8',
       '/voice.weba': 'audio/webm',
     };
     await Promise.all(
