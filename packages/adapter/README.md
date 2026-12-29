@@ -1288,8 +1288,8 @@ jobs of every request, and whichever job ends starts the next. On workerd that o
 request that was not its own, and cut off as that request ended: its own was never answered, and the
 queue, which went on counting it as running, started none after it. Every client of `octokit` sends what
 it writes through the same limiters of Bottleneck's, so two visitors who wrote to GitHub at the same
-moment were enough. HubSpot's client goes through Bottleneck too; Slack's and LangChain go through
-`p-queue`.
+moment were enough. HubSpot's client goes through Bottleneck too where it is given `limiterOptions`;
+Slack's and LangChain go through `p-queue`.
 
 So they are served one per request, by the mechanism of the clients above, and a request lasts until its
 jobs are done:
