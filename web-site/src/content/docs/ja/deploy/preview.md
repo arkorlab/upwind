@@ -39,7 +39,7 @@ sidebar: プレビュー
    upwind: serving dpl_4fJq8ZrT2mKx9WbN3cYhV at http://localhost:3000/ (Ctrl-C to stop)
    ```
 
-   :badge[次のリリース]{tone="next"} ターミナルでは **Local** に開く URL、**Build** にビルド ID が表示されます。出力をパイプに渡すと、上の 1 行形式のままです。
+   ターミナルでは **Local** に開く URL、**Build** にビルド ID が表示されます。出力をパイプに渡すと、上の 1 行形式のままです。
 
 3. サイトを開く
 
@@ -56,16 +56,16 @@ sidebar: プレビュー
 
 プレビューはデプロイと同じ `.arkor/` から、同じ構成要素を起動します。
 
-| 構成要素                                                                                    | デプロイ時                                    | プレビュー時                                 |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------- |
-| エッジ                                                                                      | `<name>-edge` Worker                          | Miniflare 上の Worker                        |
-| ランタイムキャッシュ                                                                        | `<name>-cache`、`<name>-cache-read`           | Miniflare 上の管理元と読み取りゲートウェイ   |
-| プリフェッチ用 Worker                                                                       | `<name>-prefetch`                             | Miniflare 上で実行                           |
-| Function                                                                                    | 各 1 個の Worker                              | Miniflare 上で各 1 個の Worker               |
-| :badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk) の実行の保存先 | `<name>-workflow`、`<name>-workflow-dispatch` | Miniflare 上で**空**の状態から開始           |
-| 設定ファイルに書いたストア                                                                  | アカウント上の D1、KV、R2                     | プレビュー専用の**空**のストア               |
-| Cloudflare Images（`deploy.images`）                                                        | `IMAGES` バインディング                       | Miniflare の Images バインディング           |
-| ネイティブの Cloudflare Workflows                                                           | `upwind deploy` の対象外                      | 専用の実行 Worker を使い、ビルド結果から起動 |
+| 構成要素                                                  | デプロイ時                                    | プレビュー時                                 |
+| --------------------------------------------------------- | --------------------------------------------- | -------------------------------------------- |
+| エッジ                                                    | `<name>-edge` Worker                          | Miniflare 上の Worker                        |
+| ランタイムキャッシュ                                      | `<name>-cache`、`<name>-cache-read`           | Miniflare 上の管理元と読み取りゲートウェイ   |
+| プリフェッチ用 Worker                                     | `<name>-prefetch`                             | Miniflare 上で実行                           |
+| Function                                                  | 各 1 個の Worker                              | Miniflare 上で各 1 個の Worker               |
+| [Workflow SDK](/docs/storage/workflow-sdk) の実行の保存先 | `<name>-workflow`、`<name>-workflow-dispatch` | Miniflare 上で**空**の状態から開始           |
+| 設定ファイルに書いたストア                                | アカウント上の D1、KV、R2                     | プレビュー専用の**空**のストア               |
+| Cloudflare Images（`deploy.images`）                      | `IMAGES` バインディング                       | Miniflare の Images バインディング           |
+| ネイティブの Cloudflare Workflows                         | `upwind deploy` の対象外                      | 専用の実行 Worker を使い、ビルド結果から起動 |
 
 エッジ、キャッシュ、Function は、デプロイ先と同じコードを `workerd` 上で実行します。ヒットするはずのキャッシュがミスになる、エッジでヘッダーが落ちる、Worker 内で Function が失敗するといった問題に、訪問者より先に気づけます。
 
@@ -162,7 +162,7 @@ upwind: dpl_4fJq8ZrT2mKx9WbN3cYhV: 24 of 24 answered as deployed; 1 of 1 deploy.
 
 `--check` と併用した **`--json`** は、標準出力に JSON オブジェクトを 1 つ出力します。内容は `command`、`ok`、`exitCode`、`deploymentId`、`elapsedMs`、`build`（`judged`、`passed`、`failed`、`notJudged`）、`failures`、`notJudged`、`deployChecks`（`path`、`expect`、`status`、`ok`、失敗した項目では `reason` も）です。チェックに失敗した場合は `diagnostics` も含まれます。`warnings` には[警告](#warnings)が、`notAsked` にはリクエストごとに実行されるページと Route Handler が、それぞれ配列で入ります。`notAsked` の各要素は `path` と `reason` を持ちます。進行状況とその他の行はすべて標準エラー出力に送ります。
 
-**CI では**、終了コードが `0` でも `notJudged` と `notAsked` を確認してください。0.10.0 までは、未接続のバインディングがあると、無関係な `OPTIONS` の失敗も `notJudged` に入る場合があります。:badge[次のリリース]{tone="next"} バインディングの警告と失敗を別に扱います。`OPTIONS` が 5xx を返すと必ず `failures` に入り、終了コードは `1` です。ハンドラーの処理と必要な変数やバインディングを確認してください。
+**CI では**、終了コードが `0` でも `notJudged` と `notAsked` を確認してください。0.10.0 までは、未接続のバインディングがあると、無関係な `OPTIONS` の失敗も `notJudged` に入る場合があります。0.11.0 ではバインディングの警告と失敗を別に扱います。`OPTIONS` が 5xx を返すと必ず `failures` に入り、終了コードは `1` です。ハンドラーの処理と必要な変数やバインディングを確認してください。
 
 200 が必須の GET エンドポイントは、実際の URL と `expect: [200]` を `deploy.checks` に指定します。ほかのメソッドは別途テストしてください。`build.judged` は判定の件数です。ファイル 1 件の判定で複数の HTTP リクエストを送ることがあります。
 
@@ -239,24 +239,25 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 - **`deploy.bindings` のアカウント上のリソース**は使いません。KV、R2、D1 にはプレビュー専用の空のストアを用意します。それ以外のリソースは利用できません。
 - **1 台のマシンのループバックだけで動きます**。ドメインはなく、手前に Cloudflare のネットワークもありません。
 - **cron ジョブは `--crons` 指定時のみ実行**し、手元のマシンの時計を使います。
-- **[Workflow SDK](/docs/storage/workflow-sdk) の実行は、デプロイ先と同じように進みます**。プレビューを停止するまで保持されます。:badge[次のリリース]{tone="next"}
+- **[Workflow SDK](/docs/storage/workflow-sdk) の実行は、デプロイ先と同じように進みます**。プレビューを停止するまで保持されます。
 - **ネイティブの Cloudflare Workflows を実行できます**。専用の実行 Worker と、プロジェクトの KV、R2、D1 ストアを使います。状態はプレビューを停止するまで保持されます。
 - **アカウントと Cloudflare の上限は、`upwind deploy --dry-run` で確認します**。Function のサイズ、Function あたりの変数の数、アカウント上の Worker 数、プロジェクト名が対象です。
 
 ## トラブルシューティング
 
-| メッセージ                                                                                                           | 対処法                                                                                                                                                   |
-| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | 先にビルドしてください。                                                                                                                                 |
-| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | 別バージョンのアダプターで生成したビルドです。再ビルドしてください。                                                                                     |
-| `something answers on port N already; serve on another with --port`                                                  | ポートを使用しているプロセスを止めるか、`--port` を指定してください。                                                                                    |
-| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | `X` を設定するか、その値を設定した env ファイルを渡してください。                                                                                        |
-| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | 0.10.0 までのメッセージです。`upwind dev` でアプリを動かしてください。ワークフローも動きます。:badge[次のリリース]{tone="next"} プレビューでも動きます。 |
-| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | `upwind dev` でアプリを動かしてください。Durable Objects も動きます。                                                                                    |
-| `Native-dependent Functions require a Container-capable host…`                                                       | ビルドに Container が必要な Function が含まれており、プレビューでは配信できません。                                                                      |
-| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | 同じリリースまたはチェックアウトの `upwind` と `@stayingupwind/adapter` を使ってください。                                                               |
-| ページの内容が古い                                                                                                   | プレビューは最後のビルドを配信します。古いビルドについての警告に変更したファイル名が表示されます。再ビルドしてください。                                 |
-| ストレージ SDK がストレージを見つけられずページがエラーになる                                                        | プレビューは、設定ファイルに書いたストアだけをバインドします。新しいストアは `deploy.storage` に、既存のストアは `deploy.bindings` に指定してください。  |
+| メッセージ                                                                                                            | 対処法                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                                | 先にビルドしてください。                                                                                                                                |
+| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``              | 別バージョンのアダプターで生成したビルドです。再ビルドしてください。                                                                                    |
+| `something answers on port N already; serve on another with --port`                                                   | ポートを使用しているプロセスを止めるか、`--port` を指定してください。                                                                                   |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                       | `X` を設定するか、その値を設定した env ファイルを渡してください。                                                                                       |
+| `the build uses the Workflow SDK, and was built without the World a preview runs it on, so no workflow will start; …` | `upwind build` でビルドし直し、`upwind preview` を実行してください。                                                                                    |
+| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`             | 0.10.0 までのメッセージです。`upwind dev` でアプリを動かしてください。ワークフローも動きます。0.11.0 からはプレビューでも動きます。                     |
+| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`      | `upwind dev` でアプリを動かしてください。Durable Objects も動きます。                                                                                   |
+| `Native-dependent Functions require a Container-capable host…`                                                        | ビルドに Container が必要な Function が含まれており、プレビューでは配信できません。                                                                     |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages`  | 同じリリースまたはチェックアウトの `upwind` と `@stayingupwind/adapter` を使ってください。                                                              |
+| ページの内容が古い                                                                                                    | プレビューは最後のビルドを配信します。古いビルドについての警告に変更したファイル名が表示されます。再ビルドしてください。                                |
+| ストレージ SDK がストレージを見つけられずページがエラーになる                                                         | プレビューは、設定ファイルに書いたストアだけをバインドします。新しいストアは `deploy.storage` に、既存のストアは `deploy.bindings` に指定してください。 |
 
 ## 関連ページ
 

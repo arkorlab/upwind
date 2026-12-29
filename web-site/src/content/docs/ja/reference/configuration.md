@@ -252,7 +252,7 @@ export default {
 
 大規模なアプリのルートを複数のアプリ用 Function に分けるかどうかと、そのサイズを制御します。[大規模なアプリ](/docs/develop/large-apps)を参照してください。
 
-| 値                         | `upwind deploy` と `upwind build` の場合 :badge[次のリリース]{tone="next"}                                                                           | 独自の `createAdapter({ functions: { split } })` を使うホストの場合                            |
+| 値                         | `upwind deploy` と `upwind build` の場合                                                                                                             | 独自の `createAdapter({ functions: { split } })` を使うホストの場合                            |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | 省略                       | 大きなプリレンダリング済みページを除外しても上限に収まらないアプリだけを分割。上限は 64 MiB で、`UPWIND_FUNCTION_LIMIT_BYTES` でそれより小さくできる | ホストが決定。ホストが `projects: 'opted-in'` を指定している場合、このプロジェクトは分割しない |
 | `false`                    | 分割しない。Rust と Go のルートもメインのアプリ用 Function に残す                                                                                    | 同じ                                                                                           |
@@ -266,7 +266,7 @@ export default {
 
 このオブジェクトでは他のキーはエラーになります。`vercel.json` から `functions.split` を読み取ることはありません。ホストが分割の上限を設定していないのに分割を指定すると、`@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets` という警告が出ます。0.10.0 までの `upwind build` と `upwind deploy` はこれに当たります。
 
-ホストが `projects: 'over-limit'` を指定している場合は、どの値も表の `upwind deploy` と同じ動作になります。ただし、40 と 20 の代わりにホストのサイズを使います :badge[次のリリース]{tone="next"}。
+ホストが `projects: 'over-limit'` を指定している場合は、どの値も表の `upwind deploy` と同じ動作になります。ただし、40 と 20 の代わりにホストのサイズを使います。
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }

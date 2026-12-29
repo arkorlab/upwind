@@ -156,7 +156,7 @@ Separately from Durable Objects, a host that supports Containers can run a whole
 Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.
 ```
 
-:badge[Next release]{tone="next"} `upwind build` makes no such Function, as neither `upwind deploy` nor a preview can start one: it stops, and names [what to use in place of the addon](/docs/develop/npm-packages#native-addons). A host that runs them sets `UPWIND_BUILD_NODE_CONTAINERS=1` for the build, or names the adapter itself.
+`upwind build` makes no such Function, as neither `upwind deploy` nor a preview can start one: it stops, and names [what to use in place of the addon](/docs/develop/npm-packages#native-addons). A host that runs them sets `UPWIND_BUILD_NODE_CONTAINERS=1` for the build, or names the adapter itself.
 
 What is recognised as a native load, how the artifact is packaged, and what a Node Function cannot use (storage bindings, Durable Objects and Cloudflare Workflows among them) is set out in [native Function classification, artifacts and limits](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md). To run an app with native addons yourself, the [native Node.js target](/docs/deploy/node) is the other way.
 

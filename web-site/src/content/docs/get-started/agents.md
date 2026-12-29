@@ -168,7 +168,7 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -212,7 +212,7 @@ Install the packages there, as in any new checkout. Then:
 - **Local storage is the agent's own, and starts empty.** `.upwind/` is in the worktree, so no agent reads or breaks another's data. [Create your tables](/docs/storage/database#create-your-tables) in each.
 - **The second dev server takes the next port**, as [above](#know-where-the-port-is). Have each agent read the address, and not assume `3000`.
 - **The first build can start from yours.** With one line of `next.config`, a new worktree [takes what another checkout compiled](/docs/develop/build-performance#start-a-new-worktree-from-another-checkout), instead of compiling the whole application again.
-- **Builds at the same time each take their memory.** [What four at once were measured to hold](/docs/develop/build-performance#several-changes) says how much to plan for. What yours takes is in [the last line of every build](/docs/develop/build-performance#see-what-a-build-took) :badge[Next release]{tone="next"}.
+- **Builds at the same time each take their memory.** [What four at once were measured to hold](/docs/develop/build-performance#several-changes) says how much to plan for. What yours takes is in [the last line of every build](/docs/develop/build-performance#see-what-a-build-took).
 
 When the branch is pushed, `git worktree remove ../my-app-login` deletes the directory, with its builds and its local data.
 

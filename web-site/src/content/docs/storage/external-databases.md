@@ -48,7 +48,7 @@ These clients can be made once, at module scope:
 
 Drizzle, Kysely and TypeORM work wherever the underlying driver does. Upwind 0.10.0 adds Sequelize support. For most of the last column, 0.9.0 has [another way](#with-090).
 
-:badge[Next release]{tone="next"} You can also connect to Turso with `@libsql/client` and Drizzle's `drizzle-orm/libsql`. To use `knex`, add it to [`serverExternalPackages` in `next.config`](/docs/develop/npm-packages#packages-to-name-in-nextconfig). The update also fixes a problem that could leave concurrent requests to Sequelize 5 waiting indefinitely.
+With Upwind 0.11.0, you can also connect to Turso with `@libsql/client` and Drizzle's `drizzle-orm/libsql`. To use `knex`, add it to [`serverExternalPackages` in `next.config`](/docs/develop/npm-packages#packages-to-name-in-nextconfig). The update also fixes a problem that could leave concurrent requests to Sequelize 5 waiting indefinitely.
 
 ## One client for every request
 
@@ -72,7 +72,7 @@ import postgres from 'postgres';
 export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
-- **Upwind 0.10.0 supports `postgres` 3 and 4.** If you're still on 0.9.0, install `postgres@3`.
+- **Upwind 0.10.0 and later support `postgres` 3 and 4.** If you're still on 0.9.0, install `postgres@3`.
 - **Neon's driver** sends the queries of `neon()` over HTTP, so there is no connection to keep. Its `Pool`, which interactive transactions need, can stay at module scope too.
 
 ## MySQL
@@ -144,7 +144,7 @@ export const prisma = new PrismaClient({
 ```
 
 - **With MySQL,** the adapter is `new PrismaMariaDb(process.env.DATABASE_URL!)`, from `@prisma/adapter-mariadb`. With Neon's driver, it is `new PrismaNeon({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-neon`.
-- :badge[Next release]{tone="next"} **For Prisma 6 (6.16 or later)**, set `engineType = "client"` in the generator block of your schema and use a driver adapter as for Prisma 7.
+- **For Prisma 6 (6.16 or later)**, set `engineType = "client"` in the generator block of your schema and use a driver adapter as for Prisma 7.
 - **Prisma 7 with 0.9.0:** give the schema's generator [`runtime = "workerd"`](/docs/storage/database#prisma), and make a client in each request: one they share leaves their transactions waiting without end.
 
   ```ts title="db/index.ts"
@@ -239,16 +239,16 @@ An encrypted connection to MySQL goes through [Hyperdrive](#hyperdrive) with 0.9
 
 ## Troubleshooting
 
-| You see                                                                                                                                                                    | Why                                                                                | Fix                                                                                                                                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cannot perform I/O on behalf of a different request`                                                                                                                      | A request used a connection that another one had opened.                           | With 0.9.0, [make the client in each request](#with-090). Open a single connection inside the request in any release.                          |
-| `EvalError: Code generation from strings disallowed for this context`, from `mysql2`                                                                                       | `mysql2` read a row with code it made from a string.                               | With 0.9.0, give it `disableEval: true`, and make the client in each request. Use `mysql2` 3.13 or later.                                      |
-| `The options.checkServerIdentity option is not implemented`                                                                                                                | `mysql2` asked for an encrypted connection, with 0.9.0.                            | Connect through [Hyperdrive](#hyperdrive).                                                                                                     |
-| `The expectedServerHostname option is not currently supported in startTls.`, or `Cannot call releaseLock() on a reader with outstanding read promises`                     | `postgres` 4 asked for an encrypted connection, with 0.9.0.                        | Install `postgres@3`.                                                                                                                          |
-| `internal error; reference = …` as an encrypted connection opens (`HANDSHAKE_SSL_ERROR` from `mysql2`), or `proxy request failed, cannot connect to the specified address` | Workers did not accept the server's certificate.                                   | See [Encrypted connections](#encrypted-connections).                                                                                           |
-| Requests that use a Prisma transaction never answer                                                                                                                        | With 0.9.0, a client at module scope sent the queries of one request from another. | [Make the client in each request](#prisma).                                                                                                    |
-| `The "path" argument must be of type string. Received undefined`, from `typeorm` 0.3                                                                                       | In 0.9.0 and 0.10.0, it cannot find the project directory in a Function.           | Set `APP_ROOT_PATH=/bundle` on the deployment or use TypeORM 1. :badge[Next release]{tone="next"} TypeORM 0.3 also runs without this variable. |
-| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                          | `redis` 5.9 or later, with 0.9.0.                                                  | Install `redis@5.8`, or use `ioredis`.                                                                                                         |
+| You see                                                                                                                                                                    | Why                                                                                | Fix                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `Cannot perform I/O on behalf of a different request`                                                                                                                      | A request used a connection that another one had opened.                           | With 0.9.0, [make the client in each request](#with-090). Open a single connection inside the request in any release.       |
+| `EvalError: Code generation from strings disallowed for this context`, from `mysql2`                                                                                       | `mysql2` read a row with code it made from a string.                               | With 0.9.0, give it `disableEval: true`, and make the client in each request. Use `mysql2` 3.13 or later.                   |
+| `The options.checkServerIdentity option is not implemented`                                                                                                                | `mysql2` asked for an encrypted connection, with 0.9.0.                            | Connect through [Hyperdrive](#hyperdrive).                                                                                  |
+| `The expectedServerHostname option is not currently supported in startTls.`, or `Cannot call releaseLock() on a reader with outstanding read promises`                     | `postgres` 4 asked for an encrypted connection, with 0.9.0.                        | Install `postgres@3`.                                                                                                       |
+| `internal error; reference = …` as an encrypted connection opens (`HANDSHAKE_SSL_ERROR` from `mysql2`), or `proxy request failed, cannot connect to the specified address` | Workers did not accept the server's certificate.                                   | See [Encrypted connections](#encrypted-connections).                                                                        |
+| Requests that use a Prisma transaction never answer                                                                                                                        | With 0.9.0, a client at module scope sent the queries of one request from another. | [Make the client in each request](#prisma).                                                                                 |
+| `The "path" argument must be of type string. Received undefined`, from `typeorm` 0.3                                                                                       | In 0.9.0 and 0.10.0, it cannot find the project directory in a Function.           | Set `APP_ROOT_PATH=/bundle` on the deployment or use TypeORM 1. With Upwind 0.11.0, TypeORM 0.3 runs without this variable. |
+| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                          | `redis` 5.9 or later, with 0.9.0.                                                  | Install `redis@5.8`, or use `ioredis`.                                                                                      |
 
 ## Related
 

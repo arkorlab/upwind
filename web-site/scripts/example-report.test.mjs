@@ -16,6 +16,17 @@ const [success, failure, stopped] = ['success', 'failure', 'stopped'].map((name)
   views.find((view) => view.name === name),
 );
 
+test('the example results come from the CLI that builds the site', async () => {
+  const { version } = JSON.parse(
+    await readFile(new URL('../node_modules/upwind/package.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(
+    written.upwind,
+    version,
+    'Regenerate the results with node scripts/example-report.mjs',
+  );
+});
+
 test('the page counts, names and quotes what a report holds, and nothing else', () => {
   for (const view of views) {
     const { report } = written.runs[view.name];
@@ -35,6 +46,16 @@ test('the page counts, names and quotes what a report holds, and nothing else', 
   assert.deepEqual([check.judged, check.passed, check.ok], [judged, passed, true]);
   assert.ok(success.findings.every(({ ok }) => ok));
   assert.ok(failure.findings.some(({ ok }) => !ok));
+});
+
+test('the OpenNext app builds and the visits request fails separately', () => {
+  assert.equal(failure.reason, 'checks-failed');
+  assert.equal(failure.findings.find((step) => step.kind === 'build')?.ok, true);
+  assert.deepEqual(
+    failure.findings.filter((step) => !step.ok),
+    [{ kind: 'page', ok: false, path: '/api/visits', status: 500 }],
+  );
+  assert.ok(failure.unverified.includes('visits'));
 });
 
 test('an app is said to be unchanged only where the run looked and found it so', () => {

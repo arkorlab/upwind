@@ -1,16 +1,16 @@
 ---
 title: Large applications
 sidebar: Large apps
-description: How to check the 64 MiB Cloudflare Worker limit, reduce the size of a Function, estimate build memory and prepare for automatic splitting in the next release.
+description: How to check the 64 MiB Cloudflare Worker limit, reduce the size of a Function, estimate build memory and configure automatic splitting.
 ---
 
-By default, all of your app's server code is one Function, `app`: one Cloudflare Worker that can answer every route. A Worker may hold 64 MiB, and most apps are far inside that. :badge[Next release]{tone="next"} Where yours is not, `upwind deploy` builds it as several Workers instead, each holding the routes that share their code, and sends every request to the one its route is in. **You normally configure nothing**: your code, your `next.config` and your URLs stay as they are.
+By default, all of your app's server code is one Function, `app`: one Cloudflare Worker that can answer every route. A Worker may hold 64 MiB, and most apps are far inside that. Where yours is not, `upwind deploy` builds it as several Workers instead, each holding the routes that share their code, and sends every request to the one its route is in. **You normally configure nothing**: your code, your `next.config` and your URLs stay as they are.
 
 This page explains when an app is split, what a split costs, what cannot be split, and how to choose the sizes yourself.
 
 ## Before you begin
 
-- **Know which version you have.** What is marked :badge[Next release]{tone="next"} is not in 0.10.0. Up to 0.10.0, `upwind deploy` always makes one `app` Function of your JavaScript routes, and a build over the limit fails.
+- **Automatic splitting requires Upwind 0.11.0 or later.** Through 0.10.0, `upwind deploy` puts all JavaScript routes in one `app` Function and the build fails if it exceeds the limit.
 - **Know how big your Function is.** Run your build and read `.arkor/dependencies.json` (below). Most apps never need this page.
 - **Know who serves your build.** Upwind decides for the builds it serves itself, with `upwind deploy` and `upwind preview`. A host that builds with its own adapter configuration [decides for itself](#splitting-on-another-host).
 
@@ -26,7 +26,7 @@ Find out how large this app's Upwind Functions are and what makes them large.
 Do not change any code, dependency or configuration: report only.
 :::
 
-## Automatic splitting :badge[Next release]{tone="next"}
+## Automatic splitting
 
 The app is always built as one Function first, exactly as it would be otherwise, and weighed. What it weighs decides the rest:
 
@@ -87,7 +87,7 @@ A build writes `.arkor/dependencies.json`, which records each Function's size un
 
 Each number is the median of five starts, with builds made on 2026-12-27. Cloudflare's machines give other numbers, in the same direction.
 
-An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile :badge[Next release]{tone="next"}. Up to 0.10.0, [make the Function smaller](#making-a-function-smaller) instead.
+An app within 64 MiB can still need more than the second Cloudflare gives a start. Cloudflare then refuses the deploy with `Script startup exceeded CPU time limit`, and [`functions.split: true`](#choosing-the-sizes-yourself) gives each Worker less to compile. Up to 0.10.0, [make the Function smaller](#making-a-function-smaller) instead.
 
 ## How much memory does a build take?
 
@@ -103,11 +103,11 @@ In 0.9.0, a large app can run out of memory in Upwind's part, before the build k
 
 We measured these builds on 2026-12-26 using generated apps with Next.js 16.5 and Turbopack. The last column shows the results for the adapter change that shipped in 0.10.0. The apps consist almost entirely of functions and expressions. Code with many long strings takes less. [The report](https://github.com/arkorlab/upwind/blob/main/benchmarks/large-app/REPORT.md) has the machine, how far apart the runs were, and how to repeat them.
 
-:badge[Next release]{tone="next"} Splitting the app takes time, but no more memory, because its Functions are bundled one at a time. For the app of 126 MiB, Upwind's part of the build took 40 seconds, where it took 15 to find that the app was too large for one.
+Splitting the app takes time, but no more memory, because its Functions are bundled one at a time. For the app of 126 MiB, Upwind's part of the build took 40 seconds, where it took 15 to find that the app was too large for one.
 
 ## Choosing the sizes yourself
 
-`functions.split` in your project's configuration file (`upwind.jsonc`, `upwind.config.ts` or `upwind.json`, never `vercel.json`) says when the app is split, and into Functions of what size. For the builds Upwind serves itself :badge[Next release]{tone="next"}:
+`functions.split` in your project's configuration file (`upwind.jsonc`, `upwind.config.ts` or `upwind.json`, never `vercel.json`) says when the app is split, and into Functions of what size. For the builds Upwind serves itself:
 
 | Value                              | Effect                                                                                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -133,7 +133,7 @@ Three things are never divided:
 - **The Pages Router.** `res.revalidate()` can render any of its pages, so they all stay in one Function.
 - **What every Function carries**: Next.js's own server, `proxy.ts` or `middleware.ts`, `instrumentation.ts`, the error pages with the root layout around them, and the files of `public/` that are 256 KiB or smaller.
 
-Where one of them is over the limit by itself, no split helps, and the build fails. After 0.10.0, it builds only the smallest Function that shows it, to be sure, and fails before it builds the rest. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries :badge[Next release]{tone="next"}:
+Where one of them is over the limit by itself, no split helps, and the build fails. Starting in 0.11.0, it builds only the smallest Function that shows it, to be sure, and fails before it builds the rest. The error counts the routes that do not fit and names the 20 largest, with the largest files they need and what every Worker carries:
 
 ```text nocopy
 @stayingupwind/adapter: /api/report does not fit in a Worker. With what every Worker of this application carries, it comes to about 73.8 MiB, over the 64.0 MiB limit, and a route is not divided between Workers.
@@ -164,15 +164,15 @@ Prerendered pages travel inside the Function that answers them, so a site with l
 - Only when an app Function would be over the limit does it lay them out again, without its largest **completed** page bodies (HTML and whole RSC payloads of App Router pages on the Node.js runtime). It leaves out **the largest first, and only as many as it takes** for every Function to fit. The build log says how many bodies and bytes were left out.
 - When a Function has to answer with a body that was left out, it reads the body from the bundle's storage, one read per answer. A `HEAD` request reads nothing.
 - Only bodies from **16 KiB to 32 MiB** can be left out. Smaller bodies, Partial Prerendering shells, error pages, Pages Router and edge-runtime outputs always stay in the Function.
-- Where leaving all of those out is not enough, the app is [split](#automatic-splitting) instead, and the bodies stay in its Functions :badge[Next release]{tone="next"}. If one of those is over the limit with them, the largest are left out there in the same way. Up to 0.10.0, the build fails.
+- Where leaving all of those out is not enough, the app is [split](#automatic-splitting) instead, and the bodies stay in its Functions. If one of those is over the limit with them, the largest are left out there in the same way. Up to 0.10.0, the build fails.
 
 `UPWIND_UNSHIPPED_PRERENDER_BODIES` changes this for one build:
 
-| Value            | Effect                                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `auto` (default) | Leave the largest bodies out, as many as it takes, only of a build that would otherwise be over the limit.  |
-| `large`          | Leave every body from 1 MiB to 32 MiB out of every build.                                                   |
-| `none`           | Ship every body. A build over the limit is split :badge[Next release]{tone="next"}; up to 0.10.0, it fails. |
+| Value            | Effect                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `auto` (default) | Leave the largest bodies out, as many as it takes, only of a build that would otherwise be over the limit. |
+| `large`          | Leave every body from 1 MiB to 32 MiB out of every build.                                                  |
+| `none`           | Ship every body. A build over the limit is split; up to 0.10.0, it fails.                                  |
 
 ```sh
 UPWIND_UNSHIPPED_PRERENDER_BODIES=large pnpm build
@@ -192,7 +192,7 @@ A project whose `next.config` names an adapter module of its own configures this
 
 Three rules keep a plan from being worse than not splitting:
 
-1. **A size no Function could meet gives way.** If the base and the smallest unit are already over `maxMiB`, routes share a Function up to the limit instead :badge[Next release]{tone="next"}; if they are over `maxCodeMiB`, code is not counted. Otherwise every route would be alone in its own Function.
+1. **A size no Function could meet gives way.** If the base and the smallest unit are already over `maxMiB`, routes share a Function up to the limit instead; if they are over `maxCodeMiB`, code is not counted. Otherwise every route would be alone in its own Function.
 2. **An oversized unit stands alone**, as small as it can be, but takes in a unit whose code it mostly shares, since splitting them would carry that code twice.
 3. **At most 32 app Functions.** Past that, the cheapest merges go on whatever the two sizes say, within the limit as long as that is enough.
 
@@ -202,7 +202,7 @@ Three rules keep a plan from being worse than not splitting:
 
 - The Function holding the most documents is `app`, as always. The others are `app-2`, `app-3` and on.
 - Each Function's code modules are named after it (`app-2.cjs`, `edge-2.cjs`), and so are its source maps (`app-2/app-2.cjs`), so a stack frame says which Function it came from.
-- `dependencies.json` records each Function and the `plan`: its routes and what it was expected to weigh, and what the app weighed in one Function :badge[Next release]{tone="next"}.
+- `dependencies.json` records each Function and the `plan`: its routes and what it was expected to weigh, and what the app weighed in one Function.
 
 ### How requests reach the right Function
 
@@ -225,12 +225,12 @@ Look at what makes the Function heavy first. `.arkor/dependencies.json` lists ev
 
 A host that runs the build with its own adapter configuration, rather than with `upwind deploy`, offers the split itself and sets the sizes. It has to be able to send each request to the right Function. It configures the adapter with `createAdapter({ functions: { split } })`:
 
-| Option       | Type                                              | What it does                                                                                                                                                                                               |
-| ------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxMiB`     | number, more than 0, at most 64                   | What one Function may weigh in all.                                                                                                                                                                        |
-| `maxCodeMiB` | number, more than 0                               | How much of that may be code: what an isolate's start is spent compiling.                                                                                                                                  |
-| `projects`   | `'all'` (default), `'opted-in'` or `'over-limit'` | Split every app past those sizes, or only apps whose own configuration asks with `functions.split`. :badge[Next release]{tone="next"} `'over-limit'` is what `upwind deploy` does, as this page describes. |
-| `limitBytes` | integer, at most 67108864                         | :badge[Next release]{tone="next"} The most the host takes a Function at, where that is less than 64 MiB.                                                                                                   |
+| Option       | Type                                              | What it does                                                                                                                                                             |
+| ------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maxMiB`     | number, more than 0, at most 64                   | What one Function may weigh in all.                                                                                                                                      |
+| `maxCodeMiB` | number, more than 0                               | How much of that may be code: what an isolate's start is spent compiling.                                                                                                |
+| `projects`   | `'all'` (default), `'opted-in'` or `'over-limit'` | Split every app past those sizes, or only apps whose own configuration asks with `functions.split`. `'over-limit'` is what `upwind deploy` does, as this page describes. |
+| `limitBytes` | integer, at most 67108864                         | The most the host takes a Function at, where that is less than 64 MiB.                                                                                                   |
 
 A bad value fails when the adapter is created, before any build output is written: for example `@stayingupwind/adapter: functions.split.maxMiB must be more than 0 and at most 64, got 80`.
 
