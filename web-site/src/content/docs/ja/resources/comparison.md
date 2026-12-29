@@ -37,7 +37,7 @@ Upwind は私たちが開発しています。ほかのプロジェクトにつ�
 | Next.js 15 を使っていて、まだアップグレードできない                                           | [OpenNext](https://opennext.js.org/cloudflare)                                                              |
 | `next build` ではなく Vite でビルドしたい                                                     | Cloudflare が推奨する [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/) |
 
-Upwind は Next.js 16.2 以降の 16 系に対応しています。[今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)は、データごとバインドできます。0.9.0 では、そのデータを[デプロイが作るストアにコピーするか、Service Binding を通して使います](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)。
+Upwind は Next.js 16.2 以降の 16 系に対応しています。[今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)は、データごとバインドできます。
 
 ## Vercel から Cloudflare へ
 
