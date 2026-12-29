@@ -242,27 +242,28 @@ the public key for review and check its fingerprint with the maintainer. The com
 OpenPGP whatever Git is configured with; where `user.signingkey` is an SSH key, add
 `-u <OpenPGP key id>` to it.
 
-Once the bump and signer are on `main`, read what the tag leaves out:
+Once the bump and signer are on `main`, the commit to tag is the last one of the bump's pull request,
+and not its merge: that also carries whatever landed on `main` while the bump was in review. Read what
+the commit leaves out:
 
 ```bash
 git switch main && git pull
-git log --first-parent --oneline <the bump's commit>..main
+git log --first-parent --oneline <commit>..main
 ```
 
-Apart from the bump's own merge, nothing in that list is in the release. Where a fix in it has to ship
-now, make a pull request from `main` that brings `.github/release-notes/<tag>.md` up to date with the
-whole list, and tag that pull request's own commit instead: the packages there say the same version,
-and all of the list ships with it. The workflow takes the notes from the tagged commit, so a line
-added to them later is not published. 0.11.0 was tagged without the fixes for three things 0.10.0 had
-broken ([#964](https://github.com/arkorlab/upwind/pull/964)), though these had been on `main`, and in
-the notes there, for almost six hours.
+Apart from the merge of that pull request, nothing in the list is in the release. Where a fix in it has
+to ship now, make a pull request from `main` that brings `.github/release-notes/<tag>.md` up to date
+with the whole list, merge it, and take the last commit of that one instead: the packages there say the
+same version, and all of the list ships with it. The workflow takes the notes from the tagged commit,
+so a line added to them later is not published. 0.11.0 was tagged without the fixes for three things
+0.10.0 had broken ([#964](https://github.com/arkorlab/upwind/pull/964)), though these had been on
+`main`, and in the notes there, for almost six hours.
 
-Then tag, and push the tag:
+Then tag the commit, and push the tag:
 
 ```bash
-# The name is `v` and the version every package now says — nothing else is accepted. Tag the bump's
-# own commit: its merge also carries whatever landed on `main` while the bump was in review.
-git -c gpg.format=openpgp tag -s v0.11.1 -m v0.11.1 <the bump's commit>
+# The name is `v` and the version every package now says — nothing else is accepted.
+git -c gpg.format=openpgp tag -s v0.11.1 -m v0.11.1 <commit>
 git push origin v0.11.1
 ```
 
