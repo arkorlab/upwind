@@ -23,12 +23,15 @@ function serving(exported: string, scoped: string): Change {
   };
 }
 
-/** The same of an ES module, which exports the class as its default. */
+/** The same of an ES module, which exports the class as its default, once declared or as it is. */
 function servingDefault(name: string, scoped: string): Change {
+  const declared = `export default class ${name} `;
+  const exported = `export default ${scoped}(${name});`;
   return (code, scope) => {
-    return code
-      .replace(`export default ${name};`, `export default ${scoped}(${name});`)
-      .prepend(`import{${scoped}}from ${scope};`);
+    const change = code.original.includes(declared)
+      ? code.replace(declared, `class ${name} `).append(`\n${exported}`)
+      : code.replace(`export default ${name};`, exported);
+    return change.prepend(`import{${scoped}}from ${scope};`);
   };
 }
 
@@ -37,6 +40,21 @@ const servedMariadb: Change = (code, scope) => {
   const change = code.original.includes('export default Pool;')
     ? servingDefault('Pool', 'scopedMariadbPool')
     : serving(MODULE_EXPORTS, 'scopedMariadbPool');
+  return change(code, scope);
+};
+
+const servedBottleneck = serving(MODULE_EXPORTS, 'scopedBottleneck');
+const servedBottleneckConnection = serving(MODULE_EXPORTS, 'scopedBottleneckConnection');
+
+/** Has Bottleneck's modules, which are served, for what is all of them in one, for older engines. */
+const bottleneckModules: Change = (code) =>
+  code.overwrite(0, code.original.length, `${MODULE_EXPORTS}=require('./lib/index.js');`);
+
+/** `p-queue`: a CommonJS module until release 6, an ES module since. */
+const servedPQueue: Change = (code, scope) => {
+  const change = code.original.includes('exports.default = PQueue;')
+    ? serving('exports.default', 'scopedPQueue')
+    : servingDefault('PQueue', 'scopedPQueue');
   return change(code, scope);
 };
 
@@ -115,6 +133,12 @@ const nodeZlibHandle: Change = (code) => {
 
 const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['bluebird/js/release/async.js', serving(MODULE_EXPORTS, 'scopedBluebirdQueue')],
+  ['bottleneck/es5.js', bottleneckModules],
+  ['bottleneck/lib/index.js', servedBottleneck],
+  ['bottleneck/lib/IORedisConnection.js', servedBottleneckConnection],
+  ['bottleneck/lib/RedisConnection.js', servedBottleneckConnection],
+  // All of it in one as well, but Redis.
+  ['bottleneck/light.js', servedBottleneck],
   ['es6-promise/dist/es6-promise.js', nodePromises],
   ['ioredis/built/index.js', serving(MODULE_EXPORTS, 'scopedIoredis')],
   ['mariadb/lib/pool.js', servedMariadb],
@@ -147,6 +171,7 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['nodemailer/dist/esm/smtp-pool/index.js', servingDefault('SMTPPool', 'scopedMailPool')],
   ['nodemailer/lib/mailer/index.js', lastingMailer],
   ['nodemailer/lib/smtp-pool/index.js', servedMailPool],
+  ['p-queue/dist/index.js', servedPQueue],
   ['pg-cloudflare/dist/index.js', serving('exports.CloudflareSocket', 'scopedCloudflareSocket')],
   ['rsvp/dist/rsvp.js', nodePromises],
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
@@ -183,7 +208,9 @@ export const SSH2_ADDON_LOADS = /[\\/]lib[\\/]protocol[\\/](?:constants|crypto)\
 
 /** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
-  /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:built|mailer|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:p-queue|pg-cloudflare)[\\/]dist[\\/]index\.js$/u,
+  /[\\/]bottleneck[\\/](?:es5|lib[\\/](?:index|(?:IO)?RedisConnection)|light)\.js$/u,
   /[\\/]dist[\\/](?:es6-promise|Pool|rsvp)\.js$/u,
   /[\\/]release[\\/]async\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
