@@ -7,9 +7,8 @@ Upwind is the open-source Next.js adapter by [Arkor](https://www.arkor.dev/), an
 command line. Your app keeps its own Next.js and its own `next build`; the build also writes one
 deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
 
-- **It behaves as Next.js does.** Next.js ships its own test suite for deployments. On Next.js 16.5.3,
-  Upwind passes 4,786 of the tests and fails none. OpenNext fails 1,109, and vinext 1,147.
-  [The results, and how they were measured](https://upwind.surf/docs/resources/comparison)
+- **Tested every night.** We run Next.js’s deployment suite on workerd and Node.js.
+  [Results, exclusions and reproduction steps](https://upwind.surf/docs/concepts/nextjs-support#held-to-nextjss-own-tests)
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends the prerendered shell
   from storage at once, and a Function streams the rest.
   [Run the example](https://upwind.surf/docs/deploy/cache-components)
@@ -18,7 +17,7 @@ deployment, `.arkor/`, which runs on Cloudflare Workers or on Node.js.
   [Large applications](https://upwind.surf/docs/develop/large-apps)
 - **It costs less than Vercel Pro, on a larger network.** Workers Paid starts at $5 a month for the whole
   account, with no charge for data transfer. Vercel Pro starts at $20.
-- **Your code stays as it is.** Nothing in your pages imports Upwind, and leaving takes one diff.
+- **You can switch back.** Undo the adapter and CLI changes and replace any Upwind services you use.
 
 ## Start
 

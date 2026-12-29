@@ -15,7 +15,7 @@ Upwind turns the `next build` you already run into one self-contained deployment
 
 Upwind runs your own `next build` and gets its output directly from Next.js, through the Adapter API. OpenNext runs your `next build` too, then converts its standalone output into a Worker. vinext does not run `next build`: it reimplements the Next.js API on Vite.
 
-The results show the difference. In Next.js's own deployment tests, Upwind had no failures, OpenNext 1,109 and vinext 1,147. [Upwind vs OpenNext vs vinext](/docs/resources/comparison) has those results, the build times, and how to choose.
+[Compare Upwind, OpenNext and vinext](/docs/resources/comparison) by supported Next.js versions, build workflow and deployment options.
 
 ### What do I gain over Vercel?
 
@@ -25,7 +25,7 @@ A lower price to start from, and a larger network. Cloudflare's Workers Paid sta
 
 Yes: this site is built with Upwind and runs on it. Three things stand behind a release:
 
-- **Next.js's own tests, every night.** We run the suite Next.js tests deployments with on both of Upwind's targets, the Workers runtime and Node.js. On 0.9.0, nothing failed on [Workers](https://github.com/arkorlab/upwind/actions/runs/51968340983) or on [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688).
+- **Next.js's deployment tests run every night.** We test Upwind on both the Workers runtime and Node.js. [See the results and exclusions for each target](/docs/concepts/nextjs-support#held-to-nextjss-own-tests).
 - **A new version proves itself before it takes the traffic.** `upwind deploy` puts it beside the live one, asks it for the pages you name in [`deploy.checks`](/docs/reference/configuration#checks), and switches only once they answer. `upwind rollback` goes back, to any of the last five by default.
 - **Packages you can verify.** Every release on npm is built and published by the public repository's CI, with [provenance](https://docs.npmjs.com/generating-provenance-statements).
 
@@ -81,7 +81,7 @@ Yes, from the same commit, as this site does. On Vercel, `upwind build` lets Ver
 
 ### Do my pages have to import anything from Upwind?
 
-No. Your pages, layouts and Route Handlers import nothing from Upwind. The adapter is named once in `next.config`, and the scripts run `upwind`. The only Upwind code in your app is what you choose to use: `@stayingupwind/sdk` to reach storage, and `@stayingupwind/auth` for sign-in. That is also why [removing Upwind](/docs/get-started/existing-app#remove-upwind) is one diff.
+No. The adapter is named once in `next.config`, and the scripts run `upwind`. You can [remove the adapter](/docs/get-started/existing-app#remove-upwind) by reversing those changes and uninstalling the packages. If you also use `@stayingupwind/sdk` for storage or `@stayingupwind/auth` for sign-in, replace those integrations too.
 
 ### How do I check that my app still works after moving?
 
@@ -282,7 +282,7 @@ Why people choose it, what it does, and who it is for.
 :::
 
 :::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
-Test results, build times and prices, with their sources.
+Build workflows, measured build times and hosting costs, with their sources.
 :::
 
 :::card{title="Troubleshooting" href="/docs/resources/troubleshooting"}

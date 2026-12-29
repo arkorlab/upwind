@@ -1,6 +1,6 @@
 ---
 title: Next.js support
-description: Upwind serves App Router, Pages Router, Cache Components and the rest of Next.js `>=16.2.0 <17`, and fails none of Next.js's own deployment tests. Every feature, the few it does not serve, the bundlers, the security floor, and how each Next.js release is checked.
+description: Upwind’s supported features and limitations on Next.js `>=16.2.0 <17`, bundlers, security floor, deployment test results and how to reproduce them.
 sidebar: Next.js support
 ---
 
@@ -55,14 +55,29 @@ You do not import anything from Upwind for any of these. Your code stays Next.js
 
 ## Held to Next.js's own tests
 
-Next.js has a test suite for deployments, which checks in detail that an app behaves as it does on Vercel. We run all of it against Upwind every night, on both of its targets. **Upwind fails none of it:**
+We run Next.js’s deployment suite against Upwind on workerd and Node.js [every night](https://github.com/arkorlab/upwind/actions/workflows/deploy-tests.yaml).
 
-| Served by                                                              | Passed | Failed | Not counted |
-| ---------------------------------------------------------------------- | ------ | ------ | ----------- |
-| workerd, Cloudflare's runtime, with the build `upwind deploy` makes    | 4,786  | 0      | 119         |
-| Node.js, as [`upwind build --target=node`](/docs/deploy/node) makes it | 4,803  | 0      | 102         |
+**CI results from 2026-12-26.** We built the test apps with [Upwind 0.9.0](https://github.com/arkorlab/upwind/tree/fd7aef262fa5370133a86a15c667fbd394aa3853), Next.js 16.5.3 and Node.js 24 and served them locally on GitHub Actions runners. Next.js’s deployment manifest selected 1,288 files. Each run covered 4,905 registered cases after omitting the 6,161 cases Jest marked `pending`.
 
-These are the results of Upwind 0.9.0 with Next.js 16.5.3, on 2026-12-26: the runs for [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983) and for [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688). "Not counted" are mostly tests that need Vercel's own infrastructure: [the list, with reasons](https://github.com/arkorlab/upwind/blob/main/tools/deploy-tests/REVIEWED.md). OpenNext fails 1,109 cases of the suite and vinext 1,147: [the comparison](/docs/resources/comparison#nextjss-own-tests).
+| CI verdict   | [workerd](https://github.com/arkorlab/upwind/actions/runs/51968340983/job/160686772187) | [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688/job/160699983716) |
+| ------------ | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Passed       | 4,776                                                                                   | 4,793                                                                                   |
+| Deploy gates | 10                                                                                      | 10                                                                                      |
+| Failed       | 0                                                                                       | 0                                                                                       |
+| Excluded     | 119                                                                                     | 102                                                                                     |
+
+**How to read the counts.** The original totals of 4,786 on workerd and 4,803 on Node.js included the 10 “Deploy gates” in each run. Those tests passed their assertions even though Next.js marked them as expected failures. We set aside cases tied to Vercel infrastructure, the test itself or the environment [for the reasons recorded here](https://github.com/arkorlab/upwind/blob/v0.9.0/tools/deploy-tests/REVIEWED.md).
+
+A test marked as an expected failure can also appear under “Passed” when its assertion fails. In a separate check on workerd, [`GET /_error` returned 200 instead of the expected 404](https://github.com/arkorlab/upwind/blob/f798aa7880a7456ef70021d900e75bd8032bfe07/benchmarks/compatibility-audit/reproductions/upwind/README.md). Jest counted that case as a pass in the original run.
+
+**To reproduce the runs**, run [Deploy tests](https://github.com/arkorlab/upwind/blob/v0.9.0/.github/workflows/deploy-tests.yaml) in a fork at tag `v0.9.0`. Choose `target=cloudflare` (local workerd) or `target=node`, with `nextjsRef=v16.5.3`, `tests=all`, `population=upstream`, `node=24`, `shards=64` and `concurrency=2`. See [test preparation and scoring](https://github.com/arkorlab/upwind/tree/v0.9.0/tools/deploy-tests#how-a-run-on-this-machine-is-judged).
+
+While GitHub retains the artifacts, you can recount the workerd run from a checkout of `v0.9.0`. For Node.js use run ID `51972299688` and a separate empty directory.
+
+```sh
+gh run download 51968340983 -R arkorlab/upwind -D results
+node tools/deploy-tests/src/report-results.ts --dir results
+```
 
 ## Which Next.js
 

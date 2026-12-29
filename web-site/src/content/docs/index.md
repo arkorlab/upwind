@@ -16,8 +16,8 @@ Already know `next dev`? That's the dev server `upwind dev` starts. Upwind adds 
 ## Why Upwind
 
 ::::cards
-:::card{title="Fails none of Next.js’s own tests" href="/docs/resources/comparison#nextjss-own-tests"}
-All 4,786 deployment test cases it is judged on pass. In the same suite, OpenNext fails 1,109 and vinext 1,147.
+:::card{title="Tested against Next.js every night" href="/docs/concepts/nextjs-support#held-to-nextjss-own-tests"}
+We run Next.js's deployment tests on the Workers runtime and on Node.js. See the results for each target and which cases we leave out.
 :::
 
 :::card{title="Your own Next.js, unchanged" href="/docs/get-started/what-is-upwind"}

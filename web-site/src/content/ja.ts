@@ -45,7 +45,7 @@ export const ja = {
       '既存の Next.js アプリを、Cloudflare\u00a0Workers や Node.js にデプロイできます。',
       'Next.js 公式の Adapter API で動き、`next build`、Cache\u00a0Components、ストリーミングをそのまま使えます。',
     ],
-    badge: 'Next.js 公式の|デプロイテスト |{passed} 件合格|（失敗 0 件）',
+    badge: 'Next.js の|デプロイテストを|毎晩実行しています',
   },
   why: {
     title: 'Upwind を選ぶ理由',
@@ -68,26 +68,21 @@ export const ja = {
       leave: {
         term: 'ロックインがなく、|いつでも戻せる',
         description:
-          'Upwind は数行の差分で外せます。`upwind build --target=node` を使えば、同じアプリを Node.js サーバー向けにもビルドできます。',
+          'アダプターと CLI は数行の差分で外せます。Upwind 独自のサービスを使っていれば置き換えます。`upwind build --target=node` を使えば、同じアプリを Node.js サーバー向けにもビルドできます。',
       },
     },
     compare: 'OpenNext・vinext との比較を見る',
     fromOpennext: 'OpenNext から移行する',
   },
   proof: {
-    title: 'Next.js のテスト |{passed} 件に合格し、|失敗は 0 件です。',
-    body: 'Next.js には、デプロイ先で正しく動くかを確かめる公式のテストがあります。同じテストを、OpenNext と vinext でも実行しました。',
-    measure: '測ったもの',
-    rows: {
-      tests: 'Next.js 公式テスト|（失敗数）',
-      cache: 'Cache Components |検証（合格数）',
-      build: 'クリーンビルド|時間|（同じアプリ）',
-    },
-    seconds: '{n} 秒',
-    report: '測り方と結果を見る',
+    title: 'Next.js の|デプロイテスト |{cases} 件の内訳です。',
+    body: 'Node.js 24 でビルドし、手元の workerd で配信したときの集計です。Next.js がスキップしたケースは含みません。',
+    counted: '判定対象',
+    excluded: '判定対象外',
+    report: '結果と判定方法、再現手順を見る',
     daily: {
       title: '毎晩、自動で|テストしています。',
-      body: 'Next.js 公式のデプロイテストを、Cloudflare のランタイムと Node.js の両方で実行しています。対応範囲の Next.js は、すべてのリリースを確認しています。',
+      body: 'Next.js のデプロイテストを、Cloudflare のランタイムと Node.js の両方で実行しています。対応範囲の Next.js は、すべてのリリースを確認しています。',
       runs: '実行結果を見る',
     },
   },

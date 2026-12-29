@@ -155,7 +155,7 @@ async function run(origin) {
     // 02: the first field's check grows with what it shows; the step under it once did not move.
     for (const locale of LOCALES) {
       for (const width of [1024, 1100, 1199, 1200, 1250, 1280, 1440]) {
-        await check(`${locale} ${width}px: the check never runs into the comparison`, () =>
+        await check(`${locale} ${width}px: the check stays clear of the results`, () =>
           on(`/${locale}`, width, async (page) => {
             const over = () =>
               page.evaluate(() => {
@@ -834,38 +834,21 @@ async function run(origin) {
       }
     }
 
-    // 16: three columns beside the row's name did not fit 320px in English, and the page clips.
+    // A result that runs past the edge of the field is clipped even if the page itself fits.
     for (const locale of LOCALES) {
-      await check(`${locale} 320px: the comparison fits, with no tool's name on two lines`, () =>
+      await check(`${locale} 320px: deployment test counts and versions fit`, () =>
         on(`/${locale}`, 320, async (page) => {
-          const seen = await page.evaluate(() => {
-            const table = document.querySelector('#proof table');
-            const last = table.querySelector('thead th:last-child').getBoundingClientRect();
-            const box = table.parentElement;
-            return {
-              last: Math.round(last.right),
-              box: Math.round(box.getBoundingClientRect().right),
-              scrolls: box.scrollWidth > box.clientWidth,
-              // Japanese may break anywhere on this page: a name in its column stood as "OpenNe/xt".
-              broken: [...table.querySelectorAll('thead th:not(:first-child)')]
-                .filter((name) => {
-                  const text = document.createRange();
-                  text.selectNodeContents(name);
-                  return text.getClientRects().length > 1;
-                })
-                .map((name) => name.textContent),
-              note: Math.round(
-                Math.max(
-                  ...[...document.querySelectorAll('#proof li')].map(
-                    (item) => item.getBoundingClientRect().right,
-                  ),
-                ),
-              ),
-            };
-          });
-          assert.ok(seen.box <= 320 && seen.note <= 320, JSON.stringify(seen));
-          assert.ok(seen.last <= seen.box || seen.scrolls, JSON.stringify(seen));
-          assert.deepEqual(seen.broken, [], JSON.stringify(seen));
+          const results = page.locator('#proof :is(dt, dd, li)');
+          assert.equal(await results.count(), 6);
+          const clipped = await results.evaluateAll((items) =>
+            items
+              .filter((item) => {
+                const { left, right } = item.getBoundingClientRect();
+                return left < 0 || right > innerWidth || item.scrollWidth > item.clientWidth;
+              })
+              .map((item) => item.textContent),
+          );
+          assert.deepEqual(clipped, []);
 
           // A clipped header can hide the entire theme switch without widening the document.
           const session = await page.context().newCDPSession(page);

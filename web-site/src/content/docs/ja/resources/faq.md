@@ -15,7 +15,7 @@ description: Upwind についてよくある質問に短くお答えします。
 
 Upwind はアプリ自身の `next build` を実行し、その出力を Adapter API を通じて Next.js から直接受け取ります。OpenNext も `next build` を実行しますが、その standalone 出力を後から Worker に変換します。vinext は `next build` を実行せず、Next.js の API を Vite 上で再実装しています。
 
-この違いは結果に表れています。Next.js 自身のデプロイ用テストで、Upwind の失敗は 0 件、OpenNext は 1,109 件、vinext は 1,147 件でした。テスト結果とビルド時間、選び方は [Upwind・OpenNext・vinext の比較](/docs/resources/comparison)にまとめています。
+[Upwind・OpenNext・vinext の比較](/docs/resources/comparison)では、対応する Next.js のバージョンやビルド方法、デプロイ先を比べられます。
 
 ### Vercel と比べて何が良くなりますか？
 
@@ -25,7 +25,7 @@ Upwind はアプリ自身の `next build` を実行し、その出力を Adapter
 
 使えます。このサイトも Upwind でビルドし、Upwind で動かしています。リリースを支えているのは次の 3 つです。
 
-- **Next.js 自身のテストを、毎晩実行しています。** Next.js がデプロイの確認に使うテストスイートを、Upwind の 2 つのターゲットである Workers ランタイムと Node.js の両方で実行します。0.9.0 での失敗は、[Workers](https://github.com/arkorlab/upwind/actions/runs/51968340983) でも [Node.js](https://github.com/arkorlab/upwind/actions/runs/51972299688) でも 0 件でした。
+- **Next.js のデプロイテストを毎晩実行しています。** Workers ランタイムと Node.js の両方で Upwind をテストしています。[環境ごとの結果と集計から除いたケースを見る](/docs/concepts/nextjs-support#held-to-nextjss-own-tests)
 - **新しいバージョンには、動くことを確かめてから切り替わります。** `upwind deploy` は、公開中のバージョンの隣に新しいバージョンを置き、[`deploy.checks`](/docs/reference/configuration#checks) に書いたページをリクエストして、応答を確かめてから切り替えます。`upwind rollback` を使えば、標準で直近 5 つのどれにでも戻せます。
 - **パッケージの出どころを確認できます。** npm のリリースはすべて、公開リポジトリーの CI がビルドし、[プロビナンス](https://docs.npmjs.com/generating-provenance-statements)付きで公開しています。
 
@@ -81,7 +81,7 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 ### ページで Upwind から何かをインポートする必要はありますか？
 
-いいえ。ページ、レイアウト、Route Handler で Upwind からインポートするものはありません。`next.config` で一度だけアダプターを指定し、スクリプトで `upwind` を実行します。アプリに入る Upwind のコードは、ストレージ用の `@stayingupwind/sdk` やログイン用の `@stayingupwind/auth` など、自分で選んだものだけです。そのため [Upwind の削除](/docs/get-started/existing-app#remove-upwind)も一度の変更で済みます。
+いいえ。`next.config` で一度だけアダプターを指定し、スクリプトで `upwind` を実行します。[アダプターを削除する](/docs/get-started/existing-app#remove-upwind)には、これらの変更を元に戻し、パッケージをアンインストールします。ストレージ用の `@stayingupwind/sdk` やログイン用の `@stayingupwind/auth` も使っている場合は、その部分も置き換えてください。
 
 ### 移行後もアプリが動くことはどう確認しますか？
 
@@ -282,7 +282,7 @@ Upwind と Next.js のバージョン、出力の全文を添えて GitHub で [
 :::
 
 :::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
-テスト結果、ビルド時間、料金を、出典とあわせて紹介します。
+ビルド方法、ビルド時間の実測値、ホスティングの料金を、出典とあわせて紹介します。
 :::
 
 :::card{title="トラブルシューティング" href="/docs/resources/troubleshooting"}

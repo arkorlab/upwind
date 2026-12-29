@@ -129,6 +129,6 @@ Workers と同じランタイムを使い、手元でビルドを配信して確
 :::
 
 :::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
-それぞれのツールで Cache Components を同じように確認した結果です。
+各ツールのビルド方法と、Cache Components への対応状況を紹介します。
 :::
 ::::

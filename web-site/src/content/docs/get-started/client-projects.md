@@ -24,9 +24,9 @@ Return three items.
 
 - **A smaller bill.** Cloudflare's Workers Paid starts at $5 a month for the whole account, and does not charge for data transfer. Vercel Pro starts at $20 a month, plus $20 for each further paid seat. [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare)
 - **Their own account.** The app, its domain and its data are on the client's Cloudflare account, or on a server of theirs.
-- **Plain Next.js.** Any Next.js developer can take it over. It behaves as Next.js documents, with [0 failures in Next.js's own deployment tests](/docs/resources/comparison#nextjss-own-tests).
+- **Plain Next.js.** The project keeps its own `next build`. Check the [deployment test results and coverage](/docs/concepts/nextjs-support#held-to-nextjss-own-tests) for the client's target.
 - **Releases they can undo.** A deploy switches over once the new version answers, and `upwind rollback` goes back to the one before.
-- **A way out.** Removing Upwind is one small diff.
+- **A way out.** You can reverse the basic adapter setup in one diff. Plan to replace any Upwind storage, authentication or scheduling integrations you add.
 
 ## What decides it
 
@@ -36,7 +36,7 @@ Return three items.
 | **Data already in KV, R2 or D1** | The app binds the stores the client has, and nothing is copied.                                                                       | [Stores you already have](/docs/deploy/cloudflare#stores-you-already-have)                        |
 | **More than one server**         | On Cloudflare, an invalidation reaches every location. Node.js servers each keep a cache of their own, so invalidate on each of them. | [Caching](/docs/concepts/caching), [Node.js](/docs/deploy/node#what-this-target-does-not-provide) |
 | **Updates they can plan**        | Next.js's own deployment tests run on Upwind every night, and each release lists what changed. Pin the version you tested.            | [Release status](/docs/resources/release-status)                                                  |
-| **The client takes over**        | The app stays plain Next.js. Without Upwind it builds with `next build` alone.                                                        | [Remove Upwind](/docs/get-started/existing-app#remove-upwind)                                     |
+| **The client takes over**        | Have the client remove Upwind from a copy and run `next build` as part of the trial.                                                  | [Remove Upwind](/docs/get-started/existing-app#remove-upwind)                                     |
 | **Going back after a release**   | `upwind rollback` switches to the deployment before. The data in storage stays as it is.                                              | [Deployments and rollback](/docs/deploy/deployments)                                              |
 | **Cost**                         | Upwind is free and open source. The client pays for where it runs: Workers Paid, from $5 a month, or a server.                        | [What does it cost?](/docs/resources/faq#what-does-it-cost)                                       |
 
@@ -107,6 +107,6 @@ The diagnosis, the four changes it makes, and how to remove them.
 :::
 
 :::card{title="Upwind vs OpenNext vs vinext" href="/docs/resources/comparison"}
-The same tests and the same apps on all three, and how each was measured.
+How each tool builds the app and what it uploads, with measurements from a small example.
 :::
 ::::

@@ -24,9 +24,9 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 
 - **費用が下がります。** Cloudflare の Workers Paid は、アカウント全体で月額 5 ドルからです。データ転送には課金されません。Vercel Pro は月額 20 ドルからで、有料の席を 1 つ増やすごとに 20 ドルかかります。[Vercel から Cloudflare へ](/docs/resources/comparison#from-vercel-to-cloudflare)
 - **発注元のアカウントで動きます。** アプリもドメインもデータも、発注元の Cloudflare アカウントか、発注元のサーバーにあります。
-- **素の Next.js のままです。** Next.js の開発者なら誰でも引き継げます。[Next.js 自身のデプロイテストに 1 件も失敗せず](/docs/resources/comparison#nextjss-own-tests)、Next.js のドキュメントどおりに動きます。
+- **素の Next.js のままです。** いつもの `next build` を使います。発注元の実行環境に合わせて、[デプロイテストの結果と対象範囲](/docs/concepts/nextjs-support#held-to-nextjss-own-tests)を確認できます。
 - **リリースを取り消せます。** 新しいバージョンは、応答を確認してから切り替わります。`upwind rollback` で 1 つ前に戻せます。
-- **いつでもやめられます。** Upwind を外す作業は、小さな差分 1 つです。
+- **アダプターの基本設定は小さな差分で元に戻せます。** Upwind のストレージや認証、定期実行の機能も使う場合は、置き換えを計画に含めてください。
 
 ## 採用を左右する条件
 
@@ -36,7 +36,7 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 | **KV、R2、D1 に既存のデータがある** | 発注元のストアをアプリにそのままバインドするので、コピーは要りません。                                                                    | [すでにあるストアを使う](/docs/deploy/cloudflare#stores-you-already-have)                            |
 | **サーバーが複数ある**              | Cloudflare では、無効化がすべての拠点に届きます。Node.js サーバーは 1 台ごとにキャッシュを持つので、それぞれで無効化します。              | [キャッシュ](/docs/concepts/caching)、[Node.js](/docs/deploy/node#what-this-target-does-not-provide) |
 | **計画的に更新したい**              | Next.js 自身のデプロイテストを、Upwind で毎晩実行しています。リリースごとに変更点を公開しています。検証したバージョンに固定してください。 | [リリース状況](/docs/resources/release-status)                                                       |
-| **発注元が引き継ぐ**                | アプリは素の Next.js のままです。Upwind を外せば、`next build` だけでビルドできます。                                                     | [Upwind を削除する](/docs/get-started/existing-app#remove-upwind)                                    |
+| **発注元が引き継ぐ**                | 試用時に、発注元がアプリのコピーから Upwind を外して `next build` を実行できるかを確認します。                                            | [Upwind を削除する](/docs/get-started/existing-app#remove-upwind)                                    |
 | **リリース後に戻したい**            | `upwind rollback` で 1 つ前のデプロイに切り替えます。ストレージのデータはそのまま残ります。                                               | [デプロイとロールバック](/docs/deploy/deployments)                                                   |
 | **費用**                            | Upwind は無料のオープンソースです。費用は実行環境にかかります。月額 5 ドルからの Workers Paid か、サーバーの費用です。                    | [費用はかかりますか？](/docs/resources/faq#what-does-it-cost)                                        |
 
@@ -107,6 +107,6 @@ Next.js、Node.js、Upwind のバージョンとビルド方法を記録して�
 :::
 
 :::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
-同じテストと同じアプリで 3 つを実測した結果と、測定方法をまとめています。
+ビルドの仕組みとアップロードする内容を、小さなアプリでの測定結果とあわせて紹介します。
 :::
 ::::

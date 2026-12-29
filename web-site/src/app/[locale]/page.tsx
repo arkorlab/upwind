@@ -29,17 +29,7 @@ import type { Locale } from '@/i18n/locales.ts';
 import { frameLocale, resolveLocale } from '@/i18n/resolve-locale.ts';
 import { AGENT_GOALS, type AgentGoal, type LandingSection } from '@/lib/analytics/events.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
-import {
-  COMMANDS,
-  GOAL_GUIDES,
-  PROOF_PASSED,
-  PROOF_REPORT,
-  PROOF_ROWS,
-  PROOF_SUBJECT,
-  PROOF_TOOLS,
-  REASONS,
-  SERVED_GROUPS,
-} from '@/lib/landing.ts';
+import { COMMANDS, DEPLOY_TESTS, GOAL_GUIDES, REASONS, SERVED_GROUPS } from '@/lib/landing.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import {
   CONTRIBUTING_URL,
@@ -115,10 +105,10 @@ function Hero({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }
         {/* What stands behind the page's claims, away from the controls. It is Upwind that is tested. */}
         <div className={cx(styles['evidence'], 'on-field text-ui-body')}>
           <Link
-            href={`${docsHref(locale, PROOF_REPORT)}#nextjss-own-tests`}
+            href={`${docsHref(locale, DEPLOY_TESTS.slug)}#${DEPLOY_TESTS.hash}`}
             className="inline-block font-medium text-balance underline-offset-4 hover:underline"
           >
-            <Phrases>{copy.hero.badge.replace('{passed}', PROOF_PASSED)}</Phrases>{' '}
+            <Phrases>{copy.hero.badge}</Phrases>{' '}
             <Icon name="arrow-right" className="inline size-4 align-[-0.15em]" />
           </Link>
         </div>
@@ -174,58 +164,32 @@ function Why({ locale, copy }: { readonly locale: Locale; readonly copy: Copy })
 
 function Proof({ locale, copy }: { readonly locale: Locale; readonly copy: Copy }): ReactNode {
   const { proof } = copy;
-  const report = docsHref(locale, PROOF_REPORT);
   return (
     <>
       <p className={cx(styles['body'], 'mb-6 wide:mb-[1.8cqw]')}>
         <Prose>{proof.body}</Prose>
       </p>
-      <div className={styles['resultsBox']}>
-        <table className={styles['results']}>
-          <thead>
-            <tr>
-              <th scope="col">
-                <span className="sr-only">{proof.measure}</span>
-              </th>
-              {PROOF_TOOLS.map((tool) => (
-                <th key={tool} scope="col" translate="no">
-                  {tool}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {PROOF_ROWS.map((row) => (
-              <tr key={row.id}>
-                <th scope="row">
-                  <Link
-                    href={`${report}#${row.hash}`}
-                    className="underline-offset-4 hover:underline"
-                  >
-                    <Phrases>{proof.rows[row.id]}</Phrases>
-                  </Link>
-                </th>
-                {row.figures.map((figure, index) => (
-                  <td key={PROOF_TOOLS[index]}>
-                    {row.id === 'build' ? proof.seconds.replace('{n}', figure) : figure}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <dl className={styles['results']}>
+        <div>
+          <dt>{proof.counted}</dt>
+          <dd>{DEPLOY_TESTS.counted}</dd>
+        </div>
+        <div>
+          <dt>{proof.excluded}</dt>
+          <dd>{DEPLOY_TESTS.excluded}</dd>
+        </div>
+      </dl>
       <ul translate="no" className={styles['note']}>
-        <li>{PROOF_SUBJECT.versions}</li>
-        <li>{PROOF_SUBJECT.dates}</li>
+        <li>{DEPLOY_TESTS.versions}</li>
+        <li>{DEPLOY_TESTS.date}</li>
       </ul>
       <p className="mt-5 text-ui-title">
-        <Link href={`${report}#what-we-measured`} className={LINK}>
+        <Link href={`${docsHref(locale, DEPLOY_TESTS.slug)}#${DEPLOY_TESTS.hash}`} className={LINK}>
           {proof.report}
           <Arrow />
         </Link>
       </p>
-      {/* What is run every day, beside what was measured once: the dated table alone would age. */}
+      {/* What is run every day, beside what was measured once: the dated figures alone would age. */}
       <h3 className={cx(styles['term'], 'mt-10 wide:mt-[3cqw]')}>
         <Phrases>{proof.daily.title}</Phrases>
       </h3>
@@ -270,7 +234,7 @@ function Agents({ locale, copy }: { readonly locale: Locale; readonly copy: Copy
 function stepTitle(name: StepName, copy: Copy): string {
   return {
     why: copy.why.title,
-    proof: copy.proof.title.replace('{passed}', PROOF_PASSED),
+    proof: copy.proof.title.replace('{cases}', DEPLOY_TESTS.cases),
     agents: copy.agent.title,
   }[name];
 }

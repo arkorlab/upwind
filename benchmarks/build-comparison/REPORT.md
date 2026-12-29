@@ -5,8 +5,10 @@
 The same two Next.js apps, built for Cloudflare Workers with Upwind 0.9.0, OpenNext 1.21.2 and vinext
 1.4.9, beside a plain `next build`. Measured on 2026-12-26.
 
-- **Upwind is the one that passes every check.** On an app with Cache Components, OpenNext failed to
-  revalidate the prerendered shell by tag, and vinext does not prerender the shell.
+> **Reading the 2026-12-26 results.** The Cache Components table below preserves the original verdicts.
+> “Static shell arrives first” also required build-time prerendering. With vinext the shell arrived first and was generated on request.
+> The tag check covered both shell and runtime entries. With OpenNext it was the shell that stayed stale.
+
 - **Upwind has the shortest build of the three.** A clean build took 2.9 s, against 4.4 s with
   vinext and 9.0 s with OpenNext. After one file changed: 1.7 s, 3.1 s and 7.7 s, in that order.
 - **Upwind's build needs the least memory of the three:** 861 MiB at its peak, against 1,069 MiB with

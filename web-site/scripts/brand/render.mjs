@@ -30,7 +30,7 @@ import { MARK_PATH, MARK_VIEW_BOX } from '../../src/brand/upwind/mark.ts';
 import { TALLY, tally } from '../../src/brand/upwind/tally.ts';
 import { en } from '../../src/content/en.ts';
 import { ja } from '../../src/content/ja.ts';
-import { PROOF_ROWS, PROOF_TOOLS } from '../../src/lib/landing.ts';
+import { DEPLOY_TESTS } from '../../src/lib/landing.ts';
 import { slicesFor } from './fonts.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -71,13 +71,8 @@ async function png(words, { width, height }, picture) {
 const draw = (input) =>
   png(input.title.join(''), input, (japaneseSlices) => card({ ...input, japaneseSlices }));
 
-/** Next.js's own deployment tests that failed with each tool, from the figures the site shows. */
-function drawTests({ proof }) {
-  const { figures } = PROOF_ROWS.find(({ id }) => id === 'tests');
-  // On one line here: a `|` is where the page may end one.
-  const title = proof.rows.tests.replaceAll('|', '');
-  const counts = PROOF_TOOLS.map((name, index) => ({ name, figure: figures[index] }));
-  return png(title, TALLY, (japaneseSlices) => tally({ title, counts, japaneseSlices }));
+function drawTests(title) {
+  return png(title, TALLY, (japaneseSlices) => tally({ title, run: DEPLOY_TESTS, japaneseSlices }));
 }
 
 /** The mark on a tab, in the colour that shows on the reader's own browser. */
@@ -140,8 +135,8 @@ async function committed() {
   );
   return [
     ...banners,
-    [path.join(ASSETS, 'tests.png'), await drawTests(en)],
-    [path.join(ASSETS, 'tests-ja.png'), await drawTests(ja)],
+    [path.join(ASSETS, 'tests.png'), await drawTests('Next.js deployment test cases')],
+    [path.join(ASSETS, 'tests-ja.png'), await drawTests('Next.js のデプロイテスト対象件数')],
     [path.join(ROOT, 'src/app/icon.svg'), Buffer.from(iconSvg())],
     [path.join(ROOT, 'src/app/apple-icon.png'), await touchIcon()],
   ];
