@@ -29,7 +29,7 @@ import {
   defaultWorkDir,
   readyTemporaryDir,
 } from '../src/lib/workspace.ts';
-import { packageOf } from '../src/prepare.ts';
+import { packageOf, readVersions } from '../src/prepare.ts';
 import { drawPng, pngOf } from './fake-app.ts';
 
 async function withServer(
@@ -427,4 +427,17 @@ await runMeasured({
   const pid = await readFile(pidFile, 'utf8');
   const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => 'gone) Z');
   assert.equal(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0], 'Z');
+});
+
+test('--versions takes exact versions of scoped and unscoped packages, and nothing looser', () => {
+  assert.deepEqual(
+    [...readVersions('upwind@0.10.0, @stayingupwind/adapter@0.10.0')],
+    [
+      ['upwind', '0.10.0'],
+      ['@stayingupwind/adapter', '0.10.0'],
+    ],
+  );
+  for (const loose of ['upwind', 'upwind@latest', 'upwind@^0.10.0', '']) {
+    assert.throws(() => readVersions(loose), /name@1\.2\.3/u);
+  }
 });

@@ -2,7 +2,7 @@
  * Writes each application under test and installs its dependencies.
  *
  *   node src/prepare.ts [--work-dir <dir>] [--fixtures core,cache-components] [--targets next,upwind,opennext,vinext]
- *                       [--upwind-tarballs <dir>]
+ *                       [--upwind-tarballs <dir>] [--versions upwind@0.10.0,vite@8.4.6]
  *
  * For every fixture and target: an empty `<work>/<fixture>/<target>`, the fixture copied into it,
  * the target's overlay copied over that, and `pnpm install --frozen-lockfile` against the lockfile
@@ -13,6 +13,9 @@
  * `--upwind-tarballs` installs the `upwind` target from tarballs `pack-workspace.ts` made of this
  * checkout instead of from npm. The lockfile then changes for those packages and for nothing else
  * it pins, so the install is not a frozen one, and the report says which commit was packed.
+ *
+ * `--versions` puts other published versions in place of the pinned ones, wherever an application
+ * names those packages itself: to check a release without moving what the last report was made with.
  */
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -113,9 +116,51 @@ async function useTarballs(appDir: string, tarballs: Tarballs): Promise<void> {
   await appendFile(path.join(appDir, 'pnpm-workspace.yaml'), `overrides:\n${overrides.join('')}`);
 }
 
+/** `name@version` pairs, with an exact version each. */
+export function readVersions(value: string): ReadonlyMap<string, string> {
+  const versions = new Map<string, string>();
+  for (const item of value.split(',').map((part) => part.trim())) {
+    const match = /^(@?[^@\s]+)@(\d+\.\d+\.\d+\S*)$/u.exec(item);
+    if (match?.[1] === undefined || match[2] === undefined) {
+      throw new Error(`--versions takes name@1.2.3 pairs, and not ${JSON.stringify(item)}`);
+    }
+    versions.set(match[1], match[2]);
+  }
+  return versions;
+}
+
+/** Writes them into the application's manifest, and says whether it names any of them. */
+async function useVersions(
+  appDir: string,
+  versions: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  const file = path.join(appDir, 'package.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8')) as Record<
+    'dependencies' | 'devDependencies',
+    Record<string, string> | undefined
+  >;
+  let changed = false;
+  for (const dependencies of [manifest.dependencies, manifest.devDependencies]) {
+    for (const [name, version] of versions) {
+      if (dependencies !== undefined && name in dependencies) {
+        dependencies[name] = version;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    await writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+  return changed;
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { ...COMMON_OPTIONS, 'upwind-tarballs': { type: 'string' } },
+    options: {
+      ...COMMON_OPTIONS,
+      'upwind-tarballs': { type: 'string' },
+      versions: { type: 'string' },
+    },
   });
   const options = commonOptions(values);
   stopOnSignals();
@@ -123,6 +168,7 @@ async function main(): Promise<void> {
     values['upwind-tarballs'] === undefined
       ? undefined
       : await readTarballs(path.resolve(values['upwind-tarballs']));
+  const versionsAsked = values.versions === undefined ? undefined : readVersions(values.versions);
   await mkdir(options.workDir, { recursive: true });
   const logDir = path.join(options.workDir, 'logs');
   await mkdir(logDir, { recursive: true });
@@ -155,7 +201,9 @@ async function main(): Promise<void> {
       if (packed !== undefined) {
         await useTarballs(appDir, packed);
       }
-      const lockfile = packed === undefined ? '--frozen-lockfile' : '--no-frozen-lockfile';
+      const moved = versionsAsked !== undefined && (await useVersions(appDir, versionsAsked));
+      const lockfile =
+        packed === undefined && !moved ? '--frozen-lockfile' : '--no-frozen-lockfile';
       const install = `pnpm install ${lockfile}`;
       process.stdout.write(`${fixture}/${target.name}: ${install} in ${appDir}\n`);
       const result = await runMeasured({
