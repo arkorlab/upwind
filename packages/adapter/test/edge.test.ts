@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -118,20 +118,29 @@ describe('edgeEntrySource', () => {
     });
   });
 
-  async function withServerFiles(suffix: string): Promise<string> {
+  async function withServerFiles(
+    assignment: string,
+    suffix: string,
+    linked = false,
+  ): Promise<string> {
     const distDir = path.join(dir, '.next');
     await mkdir(distDir);
+    const alias = path.join(dir, 'build');
+    if (linked) await symlink(distDir, alias, 'dir');
     const file = path.join(distDir, 'required-server-files.js');
     const config = {
       deploymentId: 'dpl_example',
       transpilePackages: ['bufferutil'],
       turbopack: { rules: { '*.js': { loaders: ['phinbel-loader'] } } },
     };
-    await writeFile(file, `self.__SERVER_FILES_MANIFEST=${JSON.stringify({ config })}${suffix}`);
+    await writeFile(
+      file,
+      `self.__SERVER_FILES_MANIFEST${assignment}${JSON.stringify({ config })}${suffix}`,
+    );
     const { outFile } = await bundleEdge({
       kind: 'app',
       projectDir: dir,
-      distDir,
+      distDir: linked ? alias : distDir,
       workDir: dir,
       wasm: new WasmCollector(),
       entries: [
@@ -150,16 +159,29 @@ describe('edgeEntrySource', () => {
     return fs.promises.readFile(outFile, 'utf8');
   }
 
-  it('keeps the loader options out of the script an edge route runs in a Worker', async () => {
-    const code = await withServerFiles('');
+  it.each([
+    ['as emitted', '=', ''],
+    ['with whitespace and a semicolon', ' = ', ';\n'],
+  ])(
+    'keeps loader options out of the edge server manifest %s',
+    async (_name, assignment, suffix) => {
+      const code = await withServerFiles(assignment, suffix);
+
+      expect(code).toContain('dpl_example');
+      expect(code).not.toContain('phinbel-loader');
+      expect(code).not.toContain('bufferutil');
+    },
+  );
+
+  it('recognizes a manifest listed by its real path under a symlinked distDir', async () => {
+    const code = await withServerFiles('=', '', true);
 
     expect(code).toContain('dpl_example');
     expect(code).not.toContain('phinbel-loader');
-    expect(code).not.toContain('bufferutil');
   });
 
   it('leaves a server manifest script with further statements intact', async () => {
-    const code = await withServerFiles(';self.another = "further";');
+    const code = await withServerFiles('=', ';self.another = "further";');
 
     expect(code).toContain('phinbel-loader');
     expect(code).toContain('further');

@@ -31,12 +31,13 @@ const config: KnipConfig = {
         'test/published-types.ts',
       ],
       ignoreDependencies: [
-        // Phinbel's codec inputs, resolver-selected fallback and Webpack plugin factory.
+        // Phinbel bundles the codec inputs and uses webpack's types at build time.
         '@agntn/compressions',
         'readable-stream',
+        'webpack',
+        // The resolver selects the fallback and the plugin factory loads unplugin.
         'crc-universal',
         'unplugin',
-        'webpack',
         '@neondatabase/serverless',
         '@shikijs/engine-oniguruma',
         'arkor',

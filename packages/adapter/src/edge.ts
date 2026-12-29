@@ -219,17 +219,22 @@ function instrumentationLoader(input: EdgeInstrumentation): string[] {
 
 /** Edge routes read the same manifest from a script Next.js writes beside the JSON file. */
 function edgeServerFiles(file: string): Plugin {
-  const prefix = 'self.__SERVER_FILES_MANIFEST=';
   return {
     name: 'upwind-edge-server-files',
     transform: {
       filter: { id: /[\\/]required-server-files\.js$/u },
-      handler(code, id) {
-        if (id !== file || !code.startsWith(prefix)) return null;
+      async handler(code, id) {
+        const prefix = /^\s*self\.__SERVER_FILES_MANIFEST\s*=\s*/u.exec(code)?.[0];
+        if (prefix === undefined) return null;
         try {
-          return prefix + workerServerFiles(code.slice(prefix.length));
+          // Rolldown resolves symlinks even when Next.js names distDir through a link.
+          if (id !== file && id !== (await realpath(file))) return null;
+          const body = code.slice(prefix.length).trimEnd();
+          const json = body.endsWith(';') ? body.slice(0, -1).trimEnd() : body;
+          const suffix = code.slice(prefix.length + json.length);
+          return prefix + workerServerFiles(json) + suffix;
         } catch {
-          // A script that does more than assign the JSON must still run as it was written.
+          // Leave unrelated files and scripts that do more than assign the JSON intact.
           return null;
         }
       },
@@ -367,7 +372,6 @@ export async function bundleEdge(
   );
   const externals: Importers = new Map();
   const embedded: EmbeddedWasm[] = [];
-  const manifest = path.join(input.distDir, 'required-server-files.js');
   await using bundle = await rolldown(
     edgeBundleOptions(
       input.projectDir,
@@ -377,9 +381,7 @@ export async function bundleEdge(
       },
       {
         ...(input.wasm !== undefined && {
-          ...(input.entries.some(({ files }) => files.includes(manifest)) && {
-            workerManifest: await realpath(manifest),
-          }),
+          workerManifest: path.join(input.distDir, 'required-server-files.js'),
           embeddedWasm: embeddedWasmPlugin((module) => {
             embedded.push(module);
           }),

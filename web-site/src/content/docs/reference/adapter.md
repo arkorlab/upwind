@@ -46,11 +46,11 @@ export default createAdapter({
 | `@stayingupwind/adapter`                | The adapter and its helpers (`./dist/index.js`)                                                                                                     | standalone `.d.ts` |
 | `@stayingupwind/adapter/project-config` | `findProjectConfigFile`, `readProjectConfigFile`; see [Configuration reference](/docs/reference/configuration#reading-the-file-from-your-own-tools) | standalone `.d.ts` |
 
-| Field           | Value                                                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Peer dependency | `next >=16.2.0 <17`                                                                                                                                                |
-| Node.js         | `>=24`                                                                                                                                                             |
-| Dependencies    | `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@stayingupwind/core`, `@stayingupwind/runtime`, `jsonc-parser`, `oxc-parser`, `rolldown`, `smol-toml` |
+| Field           | Value                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Peer dependency | `next >=16.2.0 <17`                                                                                                                |
+| Node.js         | `>=24`                                                                                                                             |
+| Dependencies    | See [the adapter’s package.json](https://github.com/arkorlab/upwind/blob/main/packages/adapter/package.json) for the current list. |
 
 The main entry ships standalone declarations beside `dist/index.js`, as `./project-config` does: `createAdapter`, `AdapterOptions`, `UpwindConfig`, `DeployConfig` and the rest of what it exports. Both entries are found through the `types` condition of `exports`, so `moduleResolution` `bundler`, `node16` and `nodenext` see the declarations and `node10` does not.
 
@@ -151,6 +151,8 @@ These are thrown by `createAdapter` itself, before any build output is written.
 For Cloudflare production builds, Upwind runs [Phinbel](https://github.com/arkorlab/phinbel#built-in-rules) after your plugins and before applying its own settings. Phinbel selects Workers-compatible implementations of supported dependencies at build time. It leaves development, browser bundles and the Node.js target alone.
 
 By default, Upwind keeps native Workers compression for `ssh2`. List `ssh2` in `transpilePackages` to let Phinbel handle it too.
+
+If a host sets `NEXT_ADAPTER_PATH`, use a copy of `@stayingupwind/adapter` installed inside the [Turbopack root](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory). Turbopack cannot resolve replacements bundled with an adapter outside that root.
 
 If you already register a plugin named `phinbel`, Upwind keeps its position and options and skips the default. To disable the built-in rules, put `{ "registry": false }` in `phinbel.config.json` in the app directory.
 

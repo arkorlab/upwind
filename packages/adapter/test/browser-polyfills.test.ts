@@ -75,9 +75,10 @@ describe('the browser polyfill used by a Turbopack build', () => {
         target,
       );
 
-      expect(config.turbopack).toStrictEqual({
-        root,
-        resolveAlias: { other: './other.js', [alias]: { browser: shim } },
+      expect(config.turbopack.root).toBe(root);
+      expect(config.turbopack.resolveAlias).toStrictEqual({
+        other: './other.js',
+        [alias]: { browser: shim },
       });
       expect(existsSync(path.join(project, shim))).toBe(true);
     },
