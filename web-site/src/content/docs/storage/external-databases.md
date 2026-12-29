@@ -26,7 +26,7 @@ Below are the drivers that work this way in each release, how to connect with ea
 Make this Next.js app's access to its database work on Upwind, which runs it on Cloudflare Workers, and prove it.
 
 1. Find every place that connects to PostgreSQL, MySQL, MongoDB or Redis. For each, note the package, its installed version, and whether the client is made once at module scope or inside a function. Note the installed version of `upwind` too.
-2. If `upwind` is 0.9.0, change what it does not serve from module scope, as https://upwind.surf/docs/storage/external-databases#with-090 shows. `mysql2` (with `disableEval: true`), `mongodb`, `mongoose`, `ioredis`, `redis`, the queues of BullMQ, the `Pool` of `@neondatabase/serverless` and the client of Prisma 7 have to be made in each request and closed there. Keep `postgres` at release 3 and `redis` at 5.8. Leave everything else as it is; with a later release, leave these as they are too.
+2. If `upwind` is 0.9.0, change what it does not serve from module scope, as https://upwind.surf/docs/storage/external-databases#with-090 shows. `mysql2` (with `disableEval: true`), `mongodb`, `mongoose`, `ioredis`, `redis`, the queues of BullMQ, the `Pool` of `@neondatabase/serverless` and the client of Prisma 7 have to be made in each request and closed there. Keep `postgres` at release 3 and `redis` at 5.8. Leave everything else as it is. With Upwind 0.10.0 or later, keep these clients at module scope if they are already there.
 3. If a connection is encrypted and the server's certificate comes from the provider's own authority, as Amazon RDS's does, do not turn the encryption off. Stop, and tell me to connect through Hyperdrive.
 4. Read each address from an environment variable. If one is written in the code, move it to `.env.local`, check that Git ignores that file, and add the variable's name to `deploy.secrets` in the Upwind config. Never print the value.
 5. Run the build script, then `upwind preview --env-file .env.local` in the background with this project's package manager. Fetch a page or a route that reads the database five times in turn, then five times at once. Every answer must be 200 and hold data. Stop the preview.
@@ -38,22 +38,24 @@ Do not run migrations, write to the database or change its schema. Report each c
 
 These clients can be made once, at module scope:
 
-| Database        | With 0.9.0                                                                                                 | :badge[Next release]{tone="next"} adds                                                 |
+| Database        | With 0.9.0                                                                                                 | Added in 0.10.0                                                                        |
 | --------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | PostgreSQL      | `pg`'s `Pool`, `postgres` 3, `neon()` of `@neondatabase/serverless`, `sql` of `@vercel/postgres`, Prisma 8 | `postgres` 4, the pools of `@neondatabase/serverless` and `@vercel/postgres`, Prisma 7 |
 | MySQL           | `@planetscale/database`                                                                                    | `mysql2`, `mariadb`, Prisma 7                                                          |
 | MongoDB         |                                                                                                            | `mongodb`, Mongoose                                                                    |
 | Redis           | `@upstash/redis`                                                                                           | `redis`, `ioredis`, the queues of BullMQ                                               |
-| SQLite at Turso | `@libsql/client/web`, and Drizzle's `drizzle-orm/libsql/web`                                               | `@libsql/client`, and Drizzle's `drizzle-orm/libsql`                                   |
+| SQLite at Turso | `@libsql/client/web`, and Drizzle's `drizzle-orm/libsql/web`                                               |                                                                                        |
 
-Drizzle, Kysely and TypeORM work wherever the driver beneath them does. :badge[Next release]{tone="next"} So do Sequelize and knex. For most of the last column, 0.9.0 has [another way](#with-090).
+Drizzle, Kysely and TypeORM work wherever the underlying driver does. Upwind 0.10.0 adds Sequelize support. For most of the last column, 0.9.0 has [another way](#with-090).
+
+:badge[Next release]{tone="next"} You can also connect to Turso with `@libsql/client` and Drizzle's `drizzle-orm/libsql`. To use `knex`, add it to [`serverExternalPackages` in `next.config`](/docs/develop/npm-packages#packages-to-name-in-nextconfig). The update also fixes a problem that could leave concurrent requests to Sequelize 5 waiting indefinitely.
 
 ## One client for every request
 
 On Workers a connection belongs to the request that opened it. So in a Function built for Cloudflare, a client made at module scope serves each request over connections of that request's own, opened with the options your code gave. To your code it stays one client.
 
 - **Everything a request does shares its connections:** its queries, its transactions and the work `after()` runs. They close when the request is done.
-- **What a request has begun, it finishes.** :badge[Next release]{tone="next"} A row still being written as your code answers is written, and a client still connecting is connected for the requests after it, as on Node.js. Workers allow 30 seconds for that.
+- **What a request has begun, it finishes.** A row still being written as your code answers is written, and a client still connecting is connected for the requests after it, as on Node.js. Workers allow 30 seconds for that.
 - **A pool's size is for one request.** Five connections are plenty. Where the database limits how many it takes in all, go through its connection pooler or [Hyperdrive](#hyperdrive).
 - **Open the rest inside the request**, and close it there: a single connection, such as a `Client` of `pg` or `mysql.createConnection()`, and what `createCluster()` and `createSentinel()` of `redis` make.
 - **Leave the drivers out of `transpilePackages`.** The build adds them to `serverExternalPackages`, which is how it finds them.
@@ -70,10 +72,10 @@ import postgres from 'postgres';
 export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
-- **Install `postgres@3` with 0.9.0.** `npm install postgres` gives release 4. :badge[Next release]{tone="next"} Both work.
-- **Neon's driver** sends the queries of `neon()` over HTTP, so there is no connection to keep. :badge[Next release]{tone="next"} Its `Pool`, which interactive transactions need, can stay at module scope too.
+- **Upwind 0.10.0 supports `postgres` 3 and 4.** If you're still on 0.9.0, install `postgres@3`.
+- **Neon's driver** sends the queries of `neon()` over HTTP, so there is no connection to keep. Its `Pool`, which interactive transactions need, can stay at module scope too.
 
-## MySQL :badge[Next release]{tone="next"}
+## MySQL
 
 With `mysql2` 3.13 or later, or `mariadb` 3, make a pool:
 
@@ -88,7 +90,7 @@ export const db = drizzle(pool);
 
 `mysql2` reads rows with code it makes from strings, which Workers refuse, unless its `disableEval` option is on. The build turns it on for you.
 
-## MongoDB :badge[Next release]{tone="next"}
+## MongoDB
 
 With `mongodb` 4 or later, make the `MongoClient` once. With Mongoose 6 or later, connect once:
 
@@ -102,7 +104,7 @@ export const db = client.db('shop');
 
 `mongodb://` and `mongodb+srv://` addresses work, and so do transactions and bulk operations.
 
-## Redis :badge[Next release]{tone="next"}
+## Redis
 
 With `redis` (node-redis), make the client at module scope and connect it once:
 
@@ -129,7 +131,7 @@ export async function redis() {
 
 Prisma 8 connects to PostgreSQL with the client that `prisma orm init` writes, as it is. It stays at module scope, and its transactions work.
 
-Prisma 7 connects through the driver adapter of its database. :badge[Next release]{tone="next"} Its client can stay at module scope too, interactive transactions included:
+Prisma 7 connects through the driver adapter of its database. Its client can stay at module scope too, interactive transactions included:
 
 ```ts title="db/index.ts"
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -141,8 +143,8 @@ export const prisma = new PrismaClient({
 });
 ```
 
-- **With MySQL,** :badge[Next release]{tone="next"} the adapter is `new PrismaMariaDb(process.env.DATABASE_URL!)`, from `@prisma/adapter-mariadb`. With Neon's driver, it is `new PrismaNeon({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-neon`.
-- **Prisma 6,** from 6.16: :badge[Next release]{tone="next"} give the schema's generator `engineType = "client"`, and the rest is as with Prisma 7.
+- **With MySQL,** the adapter is `new PrismaMariaDb(process.env.DATABASE_URL!)`, from `@prisma/adapter-mariadb`. With Neon's driver, it is `new PrismaNeon({ connectionString: process.env.DATABASE_URL })`, from `@prisma/adapter-neon`.
+- :badge[Next release]{tone="next"} **For Prisma 6 (6.16 or later)**, set `engineType = "client"` in the generator block of your schema and use a driver adapter as for Prisma 7.
 - **Prisma 7 with 0.9.0:** give the schema's generator [`runtime = "workerd"`](/docs/storage/database#prisma), and make a client in each request: one they share leaves their transactions waiting without end.
 
   ```ts title="db/index.ts"
@@ -237,16 +239,16 @@ An encrypted connection to MySQL goes through [Hyperdrive](#hyperdrive) with 0.9
 
 ## Troubleshooting
 
-| You see                                                                                                                                                                    | Why                                                                                | Fix                                                                                                                   |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `Cannot perform I/O on behalf of a different request`                                                                                                                      | A request used a connection that another one had opened.                           | With 0.9.0, [make the client in each request](#with-090). Open a single connection inside the request in any release. |
-| `EvalError: Code generation from strings disallowed for this context`, from `mysql2`                                                                                       | `mysql2` read a row with code it made from a string.                               | With 0.9.0, give it `disableEval: true`, and make the client in each request. Use `mysql2` 3.13 or later.             |
-| `The options.checkServerIdentity option is not implemented`                                                                                                                | `mysql2` asked for an encrypted connection, with 0.9.0.                            | Connect through [Hyperdrive](#hyperdrive).                                                                            |
-| `The expectedServerHostname option is not currently supported in startTls.`, or `Cannot call releaseLock() on a reader with outstanding read promises`                     | `postgres` 4 asked for an encrypted connection, with 0.9.0.                        | Install `postgres@3`.                                                                                                 |
-| `internal error; reference = …` as an encrypted connection opens (`HANDSHAKE_SSL_ERROR` from `mysql2`), or `proxy request failed, cannot connect to the specified address` | Workers did not accept the server's certificate.                                   | See [Encrypted connections](#encrypted-connections).                                                                  |
-| Requests that use a Prisma transaction never answer                                                                                                                        | With 0.9.0, a client at module scope sent the queries of one request from another. | [Make the client in each request](#prisma).                                                                           |
-| `The "path" argument must be of type string. Received undefined`, from `typeorm` 0.3                                                                                       | With 0.9.0, it does not find your project's directory in a Function.               | Give the deployment the variable `APP_ROOT_PATH=/bundle`, or use TypeORM 1.                                           |
-| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                          | `redis` 5.9 or later, with 0.9.0.                                                  | Install `redis@5.8`, or use `ioredis`.                                                                                |
+| You see                                                                                                                                                                    | Why                                                                                | Fix                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Cannot perform I/O on behalf of a different request`                                                                                                                      | A request used a connection that another one had opened.                           | With 0.9.0, [make the client in each request](#with-090). Open a single connection inside the request in any release.                          |
+| `EvalError: Code generation from strings disallowed for this context`, from `mysql2`                                                                                       | `mysql2` read a row with code it made from a string.                               | With 0.9.0, give it `disableEval: true`, and make the client in each request. Use `mysql2` 3.13 or later.                                      |
+| `The options.checkServerIdentity option is not implemented`                                                                                                                | `mysql2` asked for an encrypted connection, with 0.9.0.                            | Connect through [Hyperdrive](#hyperdrive).                                                                                                     |
+| `The expectedServerHostname option is not currently supported in startTls.`, or `Cannot call releaseLock() on a reader with outstanding read promises`                     | `postgres` 4 asked for an encrypted connection, with 0.9.0.                        | Install `postgres@3`.                                                                                                                          |
+| `internal error; reference = …` as an encrypted connection opens (`HANDSHAKE_SSL_ERROR` from `mysql2`), or `proxy request failed, cannot connect to the specified address` | Workers did not accept the server's certificate.                                   | See [Encrypted connections](#encrypted-connections).                                                                                           |
+| Requests that use a Prisma transaction never answer                                                                                                                        | With 0.9.0, a client at module scope sent the queries of one request from another. | [Make the client in each request](#prisma).                                                                                                    |
+| `The "path" argument must be of type string. Received undefined`, from `typeorm` 0.3                                                                                       | In 0.9.0 and 0.10.0, it cannot find the project directory in a Function.           | Set `APP_ROOT_PATH=/bundle` on the deployment or use TypeORM 1. :badge[Next release]{tone="next"} TypeORM 0.3 also runs without this variable. |
+| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                          | `redis` 5.9 or later, with 0.9.0.                                                  | Install `redis@5.8`, or use `ioredis`.                                                                                                         |
 
 ## Related
 

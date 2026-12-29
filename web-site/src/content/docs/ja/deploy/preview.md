@@ -100,7 +100,7 @@ Cloudflare の認証情報（`CLOUDFLARE_API_TOKEN` など）はデプロイ時�
 
 ### ストレージ
 
-新しいデプロイと同じく、プレビューのストレージは**専用の空のストア**です。`upwind dev` が開発データを保持する `.upwind/` は読み書きしません。`deploy.storage` に指定があると、プレビューは起動時に次のように表示します。
+プレビューでは、`deploy.storage` と `deploy.bindings` に指定した KV 名前空間、R2 バケット、D1 データベースごとに、**専用の空のストア**を使います。`upwind dev` が開発データを保持する `.upwind/` は読み書きしません。`deploy.storage` に指定があると、プレビューは起動時に次のように表示します。
 
 ```text nocopy
 upwind: the storage deploy.storage names — DB (d1) — is bound to stores of the preview's own, empty as it starts and gone when it stops
@@ -229,9 +229,9 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 | `the project signs users in, and none of AUTH_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_SECRETS is among the secrets with a value…`                             | 認証設定でシークレットを指定しない限り、サインインを受け付けません。環境変数か env ファイルでいずれかを設定してください。                                                                                                                                        |
 | `PORT is among the secrets, and a preview gives its Functions the port it serves on instead`                                                                  | シークレットから `PORT` を外してください。                                                                                                                                                                                                                       |
 
-**プロジェクト内のログファイル。** :badge[次のリリース]{tone="next"} `.log` で終わるファイルは、`public` の中を除いて数えません。`public` がシンボリックリンクの場合や、中にシンボリックリンクがある場合は、リンクの先で何が配信されるかを調べないため、すべてのログを数えます。0.9.0 以前ではどのログも数えるため、`upwind build > build.log` のようにプロジェクト内へ保存すると、ビルドの直後でも最初の警告が表示され、ビルドし直しても消えません。これらの版では、ビルドの出力をプロジェクトの外に保存してください。
+**プロジェクト内のログファイル。** `.log` で終わるファイルは、`public` の中を除いて数えません。`public` がシンボリックリンクの場合や、中にシンボリックリンクがある場合は、リンクの先で何が配信されるかを調べないため、すべてのログを数えます。0.9.0 以前ではどのログも数えるため、`upwind build > build.log` のようにプロジェクト内へ保存すると、ビルドの直後でも最初の警告が表示され、ビルドし直しても消えません。これらの版では、ビルドの出力をプロジェクトの外に保存してください。
 
-**プロジェクト直下の `AGENTS.md`。** :badge[次のリリース]{tone="next"} このファイルも数えません。Next.js は開発サーバーの起動時にエージェント向けのルールをここへ書き込み、ビルドはこのファイルを読みません。0.9.0 以前では、初めて `upwind dev` を実行する前にビルドしたプロジェクトで、`AGENTS.md` を挙げた最初の警告が1回表示されます。次のビルドで消えます。
+**プロジェクト直下の `AGENTS.md`。** このファイルも数えません。Next.js は開発サーバーの起動時にエージェント向けのルールをここへ書き込み、ビルドはこのファイルを読みません。0.9.0 以前では、初めて `upwind dev` を実行する前にビルドしたプロジェクトで、`AGENTS.md` を挙げた最初の警告が 1 回表示されます。次のビルドで消えます。
 
 ## プレビューとデプロイの違い
 
@@ -245,18 +245,18 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 
 ## トラブルシューティング
 
-| メッセージ                                                                                                           | 対処法                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | 先にビルドしてください。                                                                                                                            |
-| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | 別バージョンのアダプターで生成したビルドです。再ビルドしてください。                                                                                |
-| `something answers on port N already; serve on another with --port`                                                  | ポートを使用しているプロセスを止めるか、`--port` を指定してください。                                                                               |
-| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | `X` を設定するか、その値を設定した env ファイルを渡してください。                                                                                   |
-| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | 0.9.0 のメッセージです。`upwind dev` でアプリを動かしてください。ワークフローも動きます。:badge[次のリリース]{tone="next"} プレビューでも動きます。 |
-| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | `upwind dev` でアプリを動かしてください。Durable Objects も動きます。                                                                               |
-| `Native-dependent Functions require a Container-capable host…`                                                       | ビルドに Container が必要な Function が含まれており、プレビューでは配信できません。                                                                 |
-| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | 同じリリースまたはチェックアウトの `upwind` と `@stayingupwind/adapter` を使ってください。                                                          |
-| ページの内容が古い                                                                                                   | プレビューは最後のビルドを配信します。古いビルドについての警告に変更したファイル名が表示されます。再ビルドしてください。                            |
-| ストレージ SDK がストレージを見つけられずページがエラーになる                                                        | プレビューは、設定ファイルに書いたストアだけをバインドします。`deploy.storage` にストアを追加してください。                                         |
+| メッセージ                                                                                                           | 対処法                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `` .arkor/bundle.json is not in <dir>; build the project first, with `upwind build` ``                               | 先にビルドしてください。                                                                                                                                 |
+| `` .arkor/bundle.json in <dir> is no bundle this upwind reads (…); build it again with `upwind build` ``             | 別バージョンのアダプターで生成したビルドです。再ビルドしてください。                                                                                     |
+| `something answers on port N already; serve on another with --port`                                                  | ポートを使用しているプロセスを止めるか、`--port` を指定してください。                                                                                    |
+| `deploy.secrets names X, which neither the environment nor an --env-file sets…`                                      | `X` を設定するか、その値を設定した env ファイルを渡してください。                                                                                        |
+| `the preview did not start: <deployment> runs workflows, and a local stack runs no workflow World for it`            | 0.10.0 までのメッセージです。`upwind dev` でアプリを動かしてください。ワークフローも動きます。:badge[次のリリース]{tone="next"} プレビューでも動きます。 |
+| `the preview did not start: <deployment> has Durable Objects of its own (…), and a local stack runs none for it`     | `upwind dev` でアプリを動かしてください。Durable Objects も動きます。                                                                                    |
+| `Native-dependent Functions require a Container-capable host…`                                                       | ビルドに Container が必要な Function が含まれており、プレビューでは配信できません。                                                                      |
+| `the @stayingupwind/adapter installed in <dir> cannot read a deploy configuration; install matching upwind packages` | 同じリリースまたはチェックアウトの `upwind` と `@stayingupwind/adapter` を使ってください。                                                               |
+| ページの内容が古い                                                                                                   | プレビューは最後のビルドを配信します。古いビルドについての警告に変更したファイル名が表示されます。再ビルドしてください。                                 |
+| ストレージ SDK がストレージを見つけられずページがエラーになる                                                        | プレビューは、設定ファイルに書いたストアだけをバインドします。新しいストアは `deploy.storage` に、既存のストアは `deploy.bindings` に指定してください。  |
 
 ## 関連ページ
 

@@ -59,7 +59,7 @@ export default async function Page() {
 
 ## 設定なしで使えるストレージ
 
-ローカルでは、`upwind dev` と `upwind build` がすべてのプロジェクトに次の 3 種類のストレージを固定の名前でバインドします。
+ストア名を設定していない場合、`upwind dev` と `upwind build` は、次の 3 種類のストレージをローカルでバインドします。
 
 | バインディング名 | 種類            | 読み取り方法                                                            |
 | ---------------- | --------------- | ----------------------------------------------------------------------- |
@@ -69,7 +69,7 @@ export default async function Page() {
 
 通常、名前を意識する必要はありません。各デフォルトエクスポートは名前にかかわらず、その種類のストレージが _1 つだけ_ あればそれを参照します（次の節を参照）。そのため、開発中のローカルストレージとデプロイ先のホストが割り当てたストレージで名前が違っても、同じコードで読み取れます。
 
-:badge[次のリリース]{tone="next"} 設定ファイルに自分のストアを書くと、手元でもこの 3 つの代わりに、その名前のストアを使えます。[1 つのプロジェクトで 2 つのデータベースを使う](#two-databases-in-one-project)を参照してください。
+Upwind 0.10.0 では、設定ファイルにストアを書くと、指定した種類ごとにデフォルトのストアが置き換わります。[1 つのプロジェクトで 2 つのデータベースを使う](#two-databases-in-one-project)を参照してください。
 
 デプロイ先で使えるのはホストが割り当てたストレージだけです。
 
@@ -116,7 +116,7 @@ if (orders === undefined) {
 
 同じ種類のストレージを複数使うには、`d1('ORDERS')` や `kv('SESSIONS')` のように、それぞれを名前で検索します。
 
-:badge[次のリリース]{tone="next"} **名前は、手元でもデプロイ先でも同じように使えます。** `upwind dev` と `upwind build` は、設定ファイルにある名前ごとにローカルのストアをバインドします。対象は `deploy.storage` のすべてと、`deploy.bindings` の KV 名前空間、R2 バケット、D1 データベースです。データは `.upwind/` に保存され、アカウントからは何も読みません。
+**名前は、手元でもデプロイ先でも同じように使えます。** `upwind dev` と `upwind build` は、設定ファイルにある名前ごとにローカルのストアをバインドします。対象は `deploy.storage` のすべてと、`deploy.bindings` の KV 名前空間、R2 バケット、D1 データベースです。データは `.upwind/` に保存され、アカウントからは何も読みません。
 
 - **名前を書いた種類には、デフォルトのストアは付きません。** `deploy.storage: { ORDERS: 'd1' }` なら、ローカルのデータベースは `ORDERS` で、`UPWIND_D1` はバインドされません。その種類のストアは 1 つなので、デフォルトエクスポートからも使えます。名前を書いていない種類は、デフォルトのままです。
 - **手元にあるデータはそのまま残ります。** 種類ごとに 1 つのストアが引き継ぎます。`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` という名前のストアがあればそれが、なければ `deploy.storage`、`deploy.bindings` の順で最初のストアが引き継ぎます。ほかのストアは空の状態で始まります。どのストアが引き継いだかは `.upwind/kept-stores.json` に記録するので、ストアを追加したり順番を変えたりしてもデータは移りません。名前を変えたストアも空の状態で始まり、元の名前に戻せばデータも戻ります。
@@ -214,7 +214,7 @@ export async function latestPosts(database: D1Database = db) {
 | `.upwind/d1/`、`.upwind/kv/`、`.upwind/r2/` | ローカルランタイムが管理する D1 データベース、KV 名前空間、R2 バケットのデータ。                                                                                                                                    |
 | その他のサブディレクトリー                  | ローカルランタイムのキャッシュ（`cache/`）。利用している場合は[ローカルの Durable Objects](/docs/storage/durable-objects)（`do/`）や[ローカルの Cloudflare Workflows](/docs/storage/workflows) のデータも入ります。 |
 | `.upwind/owners/`                           | ストレージを使用中のプロセスごとに、プロセス ID を名前とする空のファイルが 1 つ。                                                                                                                                   |
-| `.upwind/kept-stores.json`                  | :badge[次のリリース]{tone="next"} 名前を付ける前からあるローカルデータを、[設定ファイルに書いたストア](#two-databases-in-one-project)のどれが持っているか。                                                         |
+| `.upwind/kept-stores.json`                  | 名前を付ける前からあるローカルデータを、[設定ファイルに書いたストア](#two-databases-in-one-project)のどれが持っているか。                                                                                           |
 | `.upwind/auth/secret`                       | 認証設定があるプロジェクトで使う [`@stayingupwind/auth`](/docs/storage/auth) の開発用署名鍵。                                                                                                                       |
 
 - **再起動してもデータは残ります。** `upwind dev` を停止してから再び起動しても、行、キー、オブジェクトはそのままです。
@@ -294,7 +294,7 @@ export async function Orders() {
 
 ## デプロイ時のストレージ
 
-`upwind deploy` は設定で指定されたストレージだけをアプリに割り当てます。各ストレージの名前を `deploy.storage` に指定してください。設定ファイルは `upwind.config.ts`（または `upwind.jsonc`、`upwind.json`）で、`next.config` と同じ階層に置きます。
+`upwind deploy` は設定ファイルに指定したストアをバインドします。`next.config` と同じ階層にある `upwind.config.ts`（または `upwind.jsonc`、`upwind.json`）で、既存のストアは `deploy.bindings` に指定します。新しいストアは次の例のように `deploy.storage` に指定してください。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -309,19 +309,19 @@ export default {
 };
 ```
 
-| フィールド       | 型                                     | 動作                                                                                                                                                                                                                                             |
-| ---------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `deploy.storage` | `Record<string, 'd1' \| 'kv' \| 'r2'>` | キーはコードから参照するバインディング名、値はその種類です。指定したストレージはすべてアカウント内にプロジェクト名を使って作成され、各デプロイのすべての Function にバインドされます。コードで参照しても、指定していないストレージは使えません。 |
+| フィールド       | 型                                     | 動作                                                                                                                                                                                   |
+| ---------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.storage` | `Record<string, 'd1' \| 'kv' \| 'r2'>` | キーはコードから参照するバインディング名、値はその種類です。指定したストレージはすべてアカウント内にプロジェクト名を使って作成され、各デプロイのすべての Function にバインドされます。 |
 
 - **バインディング名** は `^[A-Za-z_$][\w$]{0,63}$` に一致する必要があります。英数字、`_`、`$` からなる 64 文字以内の名前で、数字から始めることはできません。`ARKOR_RESOURCES` など、ホスト自身がすべての Function にバインドする名前は使用できません。
-- **どんな名前でも、手元とデプロイ先の両方で使えます。** :badge[次のリリース]{tone="next"} `upwind dev` と `upwind build` が、ここに書いたストアを[同じ名前で](#two-databases-in-one-project)バインドします。0.9.0 では、名前で検索するストアにはローカルと同じ名前（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）を使ってください。デフォルトエクスポートは任意の名前で動作します。
+- **どんな名前でも、手元とデプロイ先の両方で使えます。** `upwind dev` と `upwind build` が、ここに書いたストアを[同じ名前で](#two-databases-in-one-project)バインドします。0.9.0 では、名前で検索するストアにはローカルと同じ名前（`UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2`）を使ってください。デフォルトエクスポートは任意の名前で動作します。
 - **アカウントに作成されるもの。** プロジェクト名が `shop` なら、`UPWIND_D1` は D1 データベース `shop-d1-upwind-d1`、`UPWIND_R2` は R2 バケット `shop-r2-upwind-r2`、`UPWIND_KV` は KV 名前空間 `upwind:shop:kv:UPWIND_KV` になります。データベース名かバケット名が 63 文字を超える場合は短縮され、バインディング名のハッシュが付きます。アカウント上で同名になる 2 つのバインディングは拒否されるので、どちらかの名前を変更してください。
-- **すでにあるストアは `deploy.bindings` に書きます。** :badge[次のリリース]{tone="next"} データごとバインドされ、この SDK からほかのストアと同じように使えます。[すでにあるストアを使う](/docs/deploy/cloudflare#stores-you-already-have)を参照してください。0.9.0 では、このプロジェクトの外で作った D1 データベース、KV 名前空間、R2 バケットは直接バインドできません。データを使い続ける 2 つの方法を[よくある質問](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)にまとめています。
+- **すでにあるストアは `deploy.bindings` に書きます。** データごとバインドされ、この SDK からほかのストアと同じように使えます。[すでにあるストアを使う](/docs/deploy/cloudflare#stores-you-already-have)を参照してください。0.9.0 では、このプロジェクトの外で作った D1 データベース、KV 名前空間、R2 バケットは直接バインドできません。データを使い続ける 2 つの方法を[よくある質問](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)にまとめています。
 - **`deploy.bindings` では、ほかのリソースもバインドできます。** Hyperdrive の設定や別の Worker などです。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
-- **ストレージは空の状態で作成されます。** `.upwind/` の中身は一切アップロードされません。デプロイ先のデータベースに自分でテーブルを作成してください。[データベース（D1）](/docs/storage/database)を参照してください。
+- **`deploy.storage` で新しく作るストアは空の状態で始まります。** `.upwind/` の中身は一切アップロードされません。デプロイ先のデータベースに自分でテーブルを作成してください。[データベース（D1）](/docs/storage/database)を参照してください。
 - **トークンには** **D1: Edit** 権限も必要です。 `deploy.storage` にデータベースを指定する場合、すべてのデプロイに共通の権限に加えて必要になります。[Cloudflare にデプロイする](/docs/deploy/cloudflare)を参照してください。
-- **ストレージはデプロイを削除しても残ります。** `upwind destroy --yes` は、デプロイ時に作成したもののうち `deploy.storage` に指定したストレージ以外をすべて削除します。ストレージがデータごと削除されるのは `--include-storage` を付けた場合だけです。
-- **`upwind preview`** は、`deploy.storage` に指定した各種類のストレージを同じ名前で新規に空の状態でバインドし、停止時に破棄します。:badge[次のリリース]{tone="next"} `deploy.bindings` のストアも同じです。`.upwind/` は一切読み取りません。[ビルド結果をプレビューする](/docs/deploy/preview)を参照してください。
+- **ストレージはデプロイを削除しても残ります。** `upwind destroy --yes` が `deploy.storage` で作成したストアをデータごと削除するのは、`--include-storage` を指定した場合だけです。`deploy.bindings` に指定したリソースはその場合も残ります。
+- **`upwind preview`** は、`deploy.storage` と `deploy.bindings` に指定したストアごとに、同じ名前で空のストアをローカルにバインドします。`.upwind/` は読み書きせず、プレビューを停止すると専用のストアを破棄します。[ビルド結果をプレビューする](/docs/deploy/preview)を参照してください。
 - **ネイティブ Node.js ターゲット** では、設定に `deploy.storage` があるプロジェクトは次のエラーで拒否されます。`native Node deployments do not provide host cron jobs, route gates, Cloudflare storage bindings, or edge CSP nonces`
 
 ## サブパス一覧
@@ -346,18 +346,18 @@ export default {
 
 以下は実際に表示されるメッセージです。山かっこ内には具体的な値が入ります。
 
-| 表示される内容                                                                                                                                            | 原因                                                                                                                                                              | 対処方法                                                                                                                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `` `db` found no storage published in this run, so there is no D1 database to reach: … ``                                                                 | このプロセスではストレージが公開されていません。`next dev` や `next build` の直接実行、テストランナー、デプロイ時のビルドによるプリレンダリングなどが該当します。 | `upwind dev` でアプリを起動し、`upwind build` でビルドしてください。テストでは自分でデータベースを渡してください。デプロイ先ではリクエスト時にストレージを読み取ります（`await connection()`）。 |
-| `` `db` found no D1 database among the storage published in this run, which is <names> ``                                                                 | 公開されたストレージに D1 データベースがありません。`upwind deploy` でデプロイした場合は、`deploy.storage` に `d1` が指定されていません。                         | `d1` のエントリーを `deploy.storage` に追加するか、ホストにデータベースを依頼してください。                                                                                                      |
-| `` `db` found 2 D1 databases published — A, B — and will not choose between them: name the one you mean, `d1('A')` from '@stayingupwind/sdk/db' ``        | 同じ種類のものが複数公開されています。                                                                                                                            | それぞれ `d1(name)` で指定してください。                                                                                                                                                         |
-| `@stayingupwind/sdk reads version 1 of a project's published storage, and this run published <what> — …`                                                  | `upwind` と `@stayingupwind/sdk` のリリースが異なります。                                                                                                         | 両方を同じバージョンでインストールしてください。                                                                                                                                                 |
-| `upwind: another process (<pid>) is already using this project's local storage (.upwind/), so nothing is published in this run — …`                       | 開発サーバーかビルドがすでにストレージを使用しています。                                                                                                          | ほかのプロセスを停止してください。誰も使用していない場合は `.upwind/owners/` を削除してください。                                                                                                |
-| `upwind: this project's local storage did not come up within 20s, so nothing is published in this run`                                                    | ローカルランタイムが起動しなかったか、動作確認の読み取りに応答がありませんでした。                                                                                | 再起動してください。解決しなければ `.upwind/` を別の場所に移して再度起動してください。                                                                                                           |
-| ``upwind: could not start this project's local storage (<reason>) — nothing is published, so `db`, `kv()` and `blob()` will find nothing in this run``    | 表示された理由でローカルランタイムの起動に失敗しました。                                                                                                          | 表示された原因を解消してください。その間も開発サーバーはストレージなしでアプリの配信を続けます。                                                                                                 |
-| 開発中に `d1('ORDERS')` が `undefined` になる                                                                                                             | :badge[次のリリース]{tone="next"} 設定ファイルに `ORDERS` がありません。0.9.0 では、ローカルには `UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` しかありません。           | `deploy.storage` か `deploy.bindings` に書いてください。0.9.0 では、デフォルトエクスポートを使うか、デプロイ先のストレージにローカルと同じ名前を付けてください。                                 |
-| `upwind: <file> could not be read, so this run binds the default stores and none under a name the file gives: <reason>` :badge[次のリリース]{tone="next"} | 設定ファイルに誤りがあるか、`@stayingupwind/adapter` がないか、`upwind` とバージョンが異なります。                                                                | 表示された原因を解消してください。`upwind deploy --dry-run` は同じファイルを読み、すべての問題を報告します。                                                                                     |
-| `upwind: the store <name> is not bound in this run, because the name is taken: …` :badge[次のリリース]{tone="next"}                                       | 設定に同じ名前が 2 つあるか、プロジェクトの Durable Object、Workflow、AI バインディングがその名前を使っています。                                                 | どちらかの名前を変更してください。                                                                                                                                                               |
+| 表示される内容                                                                                                                                         | 原因                                                                                                                                                              | 対処方法                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `` `db` found no storage published in this run, so there is no D1 database to reach: … ``                                                              | このプロセスではストレージが公開されていません。`next dev` や `next build` の直接実行、テストランナー、デプロイ時のビルドによるプリレンダリングなどが該当します。 | `upwind dev` でアプリを起動し、`upwind build` でビルドしてください。テストでは自分でデータベースを渡してください。デプロイ先ではリクエスト時にストレージを読み取ります（`await connection()`）。 |
+| `` `db` found no D1 database among the storage published in this run, which is <names> ``                                                              | 公開されたストレージに D1 データベースがありません。                                                                                                              | `deploy.storage` にデータベースを追加するか、`deploy.bindings` で既存のものをバインドしてください。ほかのホストの場合は、ホストにデータベースを依頼してください。                                |
+| `` `db` found 2 D1 databases published — A, B — and will not choose between them: name the one you mean, `d1('A')` from '@stayingupwind/sdk/db' ``     | 同じ種類のものが複数公開されています。                                                                                                                            | それぞれ `d1(name)` で指定してください。                                                                                                                                                         |
+| `@stayingupwind/sdk reads version 1 of a project's published storage, and this run published <what> — …`                                               | `upwind` と `@stayingupwind/sdk` のリリースが異なります。                                                                                                         | 両方を同じバージョンでインストールしてください。                                                                                                                                                 |
+| `upwind: another process (<pid>) is already using this project's local storage (.upwind/), so nothing is published in this run — …`                    | 開発サーバーかビルドがすでにストレージを使用しています。                                                                                                          | ほかのプロセスを停止してください。誰も使用していない場合は `.upwind/owners/` を削除してください。                                                                                                |
+| `upwind: this project's local storage did not come up within 20s, so nothing is published in this run`                                                 | ローカルランタイムが起動しなかったか、動作確認の読み取りに応答がありませんでした。                                                                                | 再起動してください。解決しなければ `.upwind/` を別の場所に移して再度起動してください。                                                                                                           |
+| ``upwind: could not start this project's local storage (<reason>) — nothing is published, so `db`, `kv()` and `blob()` will find nothing in this run`` | 表示された理由でローカルランタイムの起動に失敗しました。                                                                                                          | 表示された原因を解消してください。その間も開発サーバーはストレージなしでアプリの配信を続けます。                                                                                                 |
+| 開発中に `d1('ORDERS')` が `undefined` になる                                                                                                          | 設定ファイルに `ORDERS` がありません。0.9.0 では、ローカルには `UPWIND_D1`、`UPWIND_KV`、`UPWIND_R2` しかありません。                                             | `deploy.storage` か `deploy.bindings` に書いてください。0.9.0 では、デフォルトエクスポートを使うか、デプロイ先のストレージにローカルと同じ名前を付けてください。                                 |
+| `upwind: <file> could not be read, so this run binds the default stores and none under a name the file gives: <reason>`                                | 設定ファイルに誤りがあるか、`@stayingupwind/adapter` がないか、`upwind` とバージョンが異なります。                                                                | 表示された原因を解消してください。`upwind deploy --dry-run` は同じファイルを読み、すべての問題を報告します。                                                                                     |
+| `upwind: the store <name> is not bound in this run, because the name is taken: …`                                                                      | 設定に同じ名前が 2 つあるか、プロジェクトの Durable Object、Workflow、AI バインディングがその名前を使っています。                                                 | どちらかの名前を変更してください。                                                                                                                                                               |
 
 ## 関連ページ
 

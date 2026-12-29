@@ -26,7 +26,7 @@ export const db = drizzle(pool);
 この Next.js アプリのデータベース接続が、アプリを Cloudflare Workers で動かす Upwind で動作するようにし、それを確かめてください。
 
 1. PostgreSQL、MySQL、MongoDB、Redis に接続している箇所をすべて探してください。それぞれについて、パッケージ、インストール済みのバージョン、クライアントをモジュールスコープで 1 回だけ作っているか関数の中で作っているかを控えてください。インストール済みの `upwind` のバージョンも控えてください。
-2. `upwind` が 0.9.0 なら、モジュールスコープに置けないものを https://upwind.surf/ja/docs/storage/external-databases#with-090 のとおりに変更してください。`mysql2`（`disableEval: true` を指定）、`mongodb`、`mongoose`、`ioredis`、`redis`、BullMQ のキュー、`@neondatabase/serverless` の `Pool`、Prisma 7 のクライアントは、リクエストごとに作り、そこで閉じる必要があります。`postgres` はリリース 3、`redis` は 5.8 を使ってください。それ以外は変更しないでください。0.9.0 より後のリリースなら、これらも変更しないでください。
+2. `upwind` が 0.9.0 なら、モジュールスコープに置けないものを https://upwind.surf/ja/docs/storage/external-databases#with-090 のとおりに変更してください。`mysql2`（`disableEval: true` を指定）、`mongodb`、`mongoose`、`ioredis`、`redis`、BullMQ のキュー、`@neondatabase/serverless` の `Pool`、Prisma 7 のクライアントは、リクエストごとに作り、そこで閉じる必要があります。`postgres` はリリース 3、`redis` は 5.8 を使ってください。それ以外は変更しないでください。Upwind 0.10.0 以降で、これらのクライアントがモジュールスコープにあれば、そのままにしてください。
 3. 接続を暗号化していて、サーバーの証明書が Amazon RDS のように提供元の独自の認証局のものである場合は、暗号化を無効にしないでください。作業を止め、Hyperdrive を通して接続するよう私に伝えてください。
 4. 接続先は環境変数から読んでください。コードに書かれていれば `.env.local` に移し、そのファイルが Git の管理対象外であることを確認し、変数名を Upwind の設定の `deploy.secrets` に追加してください。値は決して表示しないでください。
 5. このプロジェクトのパッケージマネージャーでビルドスクリプトを実行し、続けて `upwind preview --env-file .env.local` をバックグラウンドで起動してください。データベースを読むページかルートに、順番に 5 回、次に同時に 5 回アクセスしてください。どの応答も 200 で、データが入っている必要があります。最後にプレビューを止めてください。
@@ -38,22 +38,24 @@ export const db = drizzle(pool);
 
 次のクライアントは、モジュールスコープで 1 回だけ作れば使えます。
 
-| データベース    | 0.9.0                                                                                                       | :badge[次のリリース]{tone="next"} で追加                                          |
+| データベース    | 0.9.0                                                                                                       | 0.10.0 で追加                                                                     |
 | --------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | PostgreSQL      | `pg` の `Pool`、`postgres` 3、`@neondatabase/serverless` の `neon()`、`@vercel/postgres` の `sql`、Prisma 8 | `postgres` 4、`@neondatabase/serverless` と `@vercel/postgres` のプール、Prisma 7 |
 | MySQL           | `@planetscale/database`                                                                                     | `mysql2`、`mariadb`、Prisma 7                                                     |
 | MongoDB         |                                                                                                             | `mongodb`、Mongoose                                                               |
 | Redis           | `@upstash/redis`                                                                                            | `redis`、`ioredis`、BullMQ のキュー                                               |
-| Turso の SQLite | `@libsql/client/web`、Drizzle の `drizzle-orm/libsql/web`                                                   | `@libsql/client`、Drizzle の `drizzle-orm/libsql`                                 |
+| Turso の SQLite | `@libsql/client/web`、Drizzle の `drizzle-orm/libsql/web`                                                   |                                                                                   |
 
-Drizzle、Kysely、TypeORM は、使うドライバーが動く環境ならどこでも動きます。:badge[次のリリース]{tone="next"} Sequelize と knex も同じです。右の列のほとんどは、0.9.0 でも[別の書き方](#with-090)で使えます。
+Drizzle、Kysely、TypeORM は、使うドライバーが動く環境ならどこでも動きます。Upwind 0.10.0 からは Sequelize も使えます。右の列のほとんどは、0.9.0 でも[別の書き方](#with-090)で使えます。
+
+:badge[次のリリース]{tone="next"} Turso には `@libsql/client` と Drizzle の `drizzle-orm/libsql` でも接続できます。`knex` を使う場合は、[`next.config` の `serverExternalPackages`](/docs/develop/npm-packages#packages-to-name-in-nextconfig) に追加してください。Sequelize 5 で複数のリクエストを同時に処理すると、応答が戻らないことがある問題も修正されます。
 
 ## 1 つのクライアントをすべてのリクエストで使う
 
 Workers の接続は、それを開いたリクエストだけのものです。そこで Cloudflare 向けにビルドした Function では、モジュールスコープで作ったクライアントが、渡されたオプションを使ってリクエストごとに専用の接続を開きます。コードからは、これまでどおり 1 つのクライアントに見えます。
 
 - **1 つのリクエストの処理は、同じ接続を共有します。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストが終わると閉じます。
-- **リクエストが始めた処理は、最後まで続きます。** :badge[次のリリース]{tone="next"} レスポンスを返した時点で書き込み中の行は書き込まれ、接続中のクライアントは接続を終えて、あとのリクエストでも使えます。Node.js と同じ動きです。Workers では、レスポンスのあと 30 秒まで続けられます。
+- **リクエストが始めた処理は、最後まで続きます。** レスポンスを返した時点で書き込み中の行は書き込まれ、接続中のクライアントは接続を終えて、あとのリクエストでも使えます。Node.js と同じ動きです。Workers では、レスポンスのあと 30 秒まで続けられます。
 - **プールの大きさは、リクエスト 1 件分で決めます。** 5 接続あれば十分です。データベース全体の接続数に上限があるときは、提供元のコネクションプーラーか [Hyperdrive](#hyperdrive) を通してください。
 - **それ以外はリクエストの処理中に開き、そこで閉じてください。** `pg` の `Client` や `mysql.createConnection()` のような 1 本だけの接続と、`redis` の `createCluster()` と `createSentinel()` で作るクライアントです。
 - **ドライバーを `transpilePackages` に入れないでください。** ビルドはドライバーを `serverExternalPackages` に追加し、そこから見つけます。
@@ -70,10 +72,10 @@ import postgres from 'postgres';
 export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
-- **0.9.0 では `postgres@3` をインストールしてください。** `npm install postgres` で入るのはリリース 4 です。:badge[次のリリース]{tone="next"} どちらも動きます。
-- **Neon のドライバー**の `neon()` は、クエリーを HTTP で送るので、保持する接続がありません。:badge[次のリリース]{tone="next"} 対話型トランザクションに使う `Pool` も、モジュールスコープに置けます。
+- **Upwind 0.10.0 では `postgres` 3 と 4 を使えます。** 0.9.0 を使い続ける場合は、`postgres@3` をインストールしてください。
+- **Neon のドライバー**の `neon()` は、クエリーを HTTP で送るので、保持する接続がありません。対話型トランザクションに使う `Pool` も、モジュールスコープに置けます。
 
-## MySQL :badge[次のリリース]{tone="next"}
+## MySQL
 
 `mysql2` 3.13 以降か `mariadb` 3 で、プールを作ります。
 
@@ -88,7 +90,7 @@ export const db = drizzle(pool);
 
 `mysql2` は、`disableEval` オプションを有効にしない限り、文字列から作ったコードで行を読みます。Workers はそのようなコードを拒否するので、ビルドがこのオプションを有効にします。
 
-## MongoDB :badge[次のリリース]{tone="next"}
+## MongoDB
 
 `mongodb` 4 以降なら、`MongoClient` を 1 回だけ作ります。Mongoose 6 以降なら、1 回だけ接続します。
 
@@ -102,7 +104,7 @@ export const db = client.db('shop');
 
 `mongodb://` と `mongodb+srv://` のどちらのアドレスでも接続でき、トランザクションと一括操作も使えます。
 
-## Redis :badge[次のリリース]{tone="next"}
+## Redis
 
 `redis`（node-redis）では、モジュールスコープでクライアントを作り、1 回だけ接続します。
 
@@ -129,7 +131,7 @@ export async function redis() {
 
 Prisma 8 は、`prisma orm init` が作るクライアントのまま PostgreSQL に接続できます。モジュールスコープに置いたままで、トランザクションも使えます。
 
-Prisma 7 は、データベースごとのドライバーアダプターを通して接続します。:badge[次のリリース]{tone="next"} こちらのクライアントもモジュールスコープに置けて、対話型トランザクションも使えます。
+Prisma 7 は、データベースごとのドライバーアダプターを通して接続します。こちらのクライアントもモジュールスコープに置けて、対話型トランザクションも使えます。
 
 ```ts title="db/index.ts"
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -141,8 +143,8 @@ export const prisma = new PrismaClient({
 });
 ```
 
-- **MySQL で使う場合、** :badge[次のリリース]{tone="next"} アダプターには `@prisma/adapter-mariadb` の `new PrismaMariaDb(process.env.DATABASE_URL!)` を渡します。Neon のドライバーなら、`@prisma/adapter-neon` の `new PrismaNeon({ connectionString: process.env.DATABASE_URL })` です。
-- **Prisma 6**（6.16 以降）: :badge[次のリリース]{tone="next"} スキーマの generator に `engineType = "client"` を指定すれば、ほかは Prisma 7 と同じです。
+- **MySQL で使う場合、** アダプターには `@prisma/adapter-mariadb` の `new PrismaMariaDb(process.env.DATABASE_URL!)` を渡します。Neon のドライバーなら、`@prisma/adapter-neon` の `new PrismaNeon({ connectionString: process.env.DATABASE_URL })` です。
+- :badge[次のリリース]{tone="next"} **Prisma 6**（6.16 以降）では、スキーマのジェネレーターに `engineType = "client"` を指定し、Prisma 7 と同じようにドライバーアダプターを使います。
 - **0.9.0 で Prisma 7 を使う場合は、** スキーマのジェネレーターに [`runtime = "workerd"`](/docs/storage/database#prisma) を加え、クライアントをリクエストごとに作ってください。複数のリクエストで共有すると、トランザクションが待ち続けたまま終わりません。
 
   ```ts title="db/index.ts"
@@ -237,16 +239,16 @@ export async function withDatabase<T>(work: (db: MySql2Database) => Promise<T>):
 
 ## トラブルシューティング
 
-| 表示や症状                                                                                                                                                                | 原因                                                                                                   | 対処方法                                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cannot perform I/O on behalf of a different request`                                                                                                                     | 別のリクエストが開いた接続を使いました。                                                               | 0.9.0 では、[クライアントをリクエストごとに作ってください](#with-090)。1 本だけの接続は、どのリリースでもリクエストの処理中に開いてください。 |
-| `mysql2` の `EvalError: Code generation from strings disallowed for this context`                                                                                         | `mysql2` が、文字列から作ったコードで行を読みました。                                                  | 0.9.0 では、`disableEval: true` を指定し、クライアントをリクエストごとに作ってください。`mysql2` は 3.13 以降を使ってください。               |
-| `The options.checkServerIdentity option is not implemented`                                                                                                               | 0.9.0 で、`mysql2` が暗号化した接続を開こうとしました。                                                | [Hyperdrive](#hyperdrive) を通して接続してください。                                                                                          |
-| `The expectedServerHostname option is not currently supported in startTls.` または `Cannot call releaseLock() on a reader with outstanding read promises`                 | 0.9.0 で、`postgres` 4 が暗号化した接続を開こうとしました。                                            | `postgres@3` をインストールしてください。                                                                                                     |
-| 暗号化した接続を開くときの `internal error; reference = …`（`mysql2` では `HANDSHAKE_SSL_ERROR`）、または `proxy request failed, cannot connect to the specified address` | Workers がサーバーの証明書を受け入れませんでした。                                                     | [暗号化した接続](#encrypted-connections)を参照してください。                                                                                  |
-| Prisma のトランザクションを使うリクエストが応答しない                                                                                                                     | 0.9.0 で、モジュールスコープのクライアントが、あるリクエストのクエリーを別のリクエストから送りました。 | [クライアントをリクエストごとに作ってください](#prisma)。                                                                                     |
-| `typeorm` 0.3 の `The "path" argument must be of type string. Received undefined`                                                                                         | 0.9.0 では、Function の中でプロジェクトのディレクトリーを見つけられません。                            | デプロイの環境変数に `APP_ROOT_PATH=/bundle` を設定するか、TypeORM 1 を使ってください。                                                       |
-| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                         | 0.9.0 で、`redis` 5.9 以降を使っています。                                                             | `redis@5.8` をインストールするか、`ioredis` を使ってください。                                                                                |
+| 表示や症状                                                                                                                                                                | 原因                                                                                                   | 対処方法                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Cannot perform I/O on behalf of a different request`                                                                                                                     | 別のリクエストが開いた接続を使いました。                                                               | 0.9.0 では、[クライアントをリクエストごとに作ってください](#with-090)。1 本だけの接続は、どのリリースでもリクエストの処理中に開いてください。                       |
+| `mysql2` の `EvalError: Code generation from strings disallowed for this context`                                                                                         | `mysql2` が、文字列から作ったコードで行を読みました。                                                  | 0.9.0 では、`disableEval: true` を指定し、クライアントをリクエストごとに作ってください。`mysql2` は 3.13 以降を使ってください。                                     |
+| `The options.checkServerIdentity option is not implemented`                                                                                                               | 0.9.0 で、`mysql2` が暗号化した接続を開こうとしました。                                                | [Hyperdrive](#hyperdrive) を通して接続してください。                                                                                                                |
+| `The expectedServerHostname option is not currently supported in startTls.` または `Cannot call releaseLock() on a reader with outstanding read promises`                 | 0.9.0 で、`postgres` 4 が暗号化した接続を開こうとしました。                                            | `postgres@3` をインストールしてください。                                                                                                                           |
+| 暗号化した接続を開くときの `internal error; reference = …`（`mysql2` では `HANDSHAKE_SSL_ERROR`）、または `proxy request failed, cannot connect to the specified address` | Workers がサーバーの証明書を受け入れませんでした。                                                     | [暗号化した接続](#encrypted-connections)を参照してください。                                                                                                        |
+| Prisma のトランザクションを使うリクエストが応答しない                                                                                                                     | 0.9.0 で、モジュールスコープのクライアントが、あるリクエストのクエリーを別のリクエストから送りました。 | [クライアントをリクエストごとに作ってください](#prisma)。                                                                                                           |
+| `typeorm` 0.3 の `The "path" argument must be of type string. Received undefined`                                                                                         | 0.9.0 と 0.10.0 では、Function の中でプロジェクトのディレクトリーを見つけられません。                  | デプロイの環境変数に `APP_ROOT_PATH=/bundle` を設定するか、TypeORM 1 を使ってください。:badge[次のリリース]{tone="next"} TypeORM 0.3 でもこの変数が不要になります。 |
+| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                         | 0.9.0 で、`redis` 5.9 以降を使っています。                                                             | `redis@5.8` をインストールするか、`ioredis` を使ってください。                                                                                                      |
 
 ## 関連ページ
 
