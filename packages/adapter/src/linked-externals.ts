@@ -4,22 +4,29 @@ import { pathToFileURL } from 'node:url';
 
 import { type OutputChunk, type Plugin, rolldown, RolldownMagicString } from 'rolldown';
 
+import type { AppBundleSinks } from './app-bundle.ts';
+import { buildCache, COMPILED_FILES } from './build-cache.ts';
 import { buildPaths } from './build-paths.ts';
 import { jsLiteral } from './codegen.ts';
 import { databasePoolsPlugin } from './database-pools.ts';
-import { bundled, type BundleTrace, type Importers, noteImporter } from './dependencies.ts';
-import { dynamicLoadsInChunk } from './dynamic-loads.ts';
-import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
-import { forbiddenInChunks } from './forbidden-code.ts';
+import { noteImporter, type RecordedTrace } from './dependencies.ts';
+import { embeddedWasmPlugin } from './embedded-wasm.ts';
 import { http2WrapperPlugin } from './http2-wrapper.ts';
+import { type BundleOptions, KeptBundle } from './kept-bundle.ts';
 import { mcpServerPlugin } from './mcp-server.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
-import { nativeAddons, nativeStandIns, type NativeUse } from './native-packages.ts';
-import { packagesNamed } from './package-files.ts';
-import { packagePathsPlugin, packagePlaces } from './package-paths.ts';
+import {
+  type NativeAddons,
+  nativeAddons,
+  nativeStandIns,
+  type NativeUse,
+  needsNone,
+  NO_ADDONS,
+} from './native-packages.ts';
+import { type BundleReport, renamed, reportOf, traceOf } from './own-code.ts';
+import { librariesIn, packagePathsPlugin, packagePlaces } from './package-paths.ts';
 import { externalsPlugin } from './patches/index.ts';
 import { pdfjsPlugin } from './pdfjs.ts';
-import { namesDeclaration } from './stray-declarations.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';
 import type { TracedFile } from './traced-files.ts';
 import type { WasmCollector } from './wasm.ts';
@@ -229,7 +236,7 @@ function entriesOf(ids: readonly string[]): Map<string, string> {
 export interface LinkedExternals {
   /** Each module the Function carries: the name it is imported by, and the file it was written to. */
   readonly modules: readonly { readonly name: string; readonly file: string }[];
-  readonly trace: BundleTrace;
+  readonly trace: RecordedTrace;
   /** The packages its code has a path into (`package-files.ts`). */
   readonly named: ReadonlySet<string>;
   /** Whether one of them names a declaration file (`namesDeclaration`). */
@@ -238,11 +245,8 @@ export interface LinkedExternals {
   readonly native: NativeUse;
 }
 
-/**
- * The linked packages `ids` names, bundled as ES modules named by what the chunks import them by;
- * `undefined` when none of them is linked.
- */
-export async function bundleLinkedExternals(input: {
+/** What the linked packages of a Function are bundled from. */
+interface LinkedInput {
   readonly projectDir: string;
   readonly files: readonly TracedFile[];
   readonly distDir: string;
@@ -253,32 +257,37 @@ export async function bundleLinkedExternals(input: {
   readonly wasm: WasmCollector;
   /** What the entries trace, for the native addons among it. */
   readonly traces?: readonly NativeAddonEntryTrace[] | undefined;
-}): Promise<LinkedExternals | undefined> {
-  const named = new Set(input.ids);
-  const linked: string[] = [];
-  for (const id of named) {
-    if (await isLinked(input.distDir, id)) {
-      linked.push(id);
-    }
-  }
-  if (linked.length === 0) {
-    return undefined;
-  }
-  const externals: Importers = new Map();
-  const unresolved: Importers = new Map();
-  const paths = buildPaths(input.projectDir, input.distDir);
-  const embedded: EmbeddedWasm[] = [];
-  const addons = nativeAddons(input.traces ?? [], input.projectDir);
-  const outDir = path.join(input.workDir, `${input.kind}-linked`);
-  await using bundle = await rolldown({
+}
+
+/** The packages as they are kept for later builds, each module by the name it is carried under. */
+interface LinkedCode extends BundleReport {
+  readonly modules: readonly { readonly name: string; readonly code: string }[];
+}
+
+/** How `entries` are bundled, each time with what the plugins report kept to itself. */
+function bundlingOf(
+  { projectDir, distDir, files }: LinkedInput,
+  entries: Readonly<Record<string, string>>,
+  addons: NativeAddons,
+) {
+  const sinks: AppBundleSinks = {
+    patches: [],
+    stubs: [],
+    externals: new Map(),
+    unresolved: new Map(),
+    wasm: [],
+    embedded: [],
+    linked: new Set(),
+  };
+  const inspected = new Set<string>();
+  const options = {
     // Where the runtime that imports them lives: Node.js resolves the name from there, up to the
     // link in `.next/node_modules`.
-    cwd: path.join(input.distDir, 'server', 'chunks'),
-    input: Object.fromEntries(entriesOf(linked)),
+    cwd: path.join(distDir, 'server', 'chunks'),
+    input: entries,
     platform: 'node',
     plugins: [
       ...addons.plugins,
-      addons.reading(),
       globalObjectPlugin(),
       // The database drivers a chunk imports, as the app bundle resolves them (`database-pools.ts`).
       databasePoolsPlugin(),
@@ -287,13 +296,13 @@ export async function bundleLinkedExternals(input: {
       // What `got` 12 to 15 loads (`http2-wrapper.ts`).
       http2WrapperPlugin(),
       embeddedWasmPlugin((module) => {
-        embedded.push(module);
+        sinks.embedded.push(module);
       }),
-      packagePathsPlugin(packagePlaces(paths, input.files)),
+      packagePathsPlugin(packagePlaces(buildPaths(projectDir, distDir), files), inspected),
       pdfjsPlugin(),
       pathPlugin(),
       externalsPlugin((specifier, importer) => {
-        noteImporter(externals, specifier, importer);
+        noteImporter(sinks.externals, specifier, importer);
       }),
       linkedModuleURLsPlugin(),
     ],
@@ -313,9 +322,80 @@ export async function bundleLinkedExternals(input: {
     // no request ever reaches. It is recorded all the same.
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
-        noteImporter(unresolved, log.exporter, log.id);
+        noteImporter(sinks.unresolved, log.exporter, log.id);
       }
     },
+  } satisfies BundleOptions;
+  return { options, sinks, inspected };
+}
+
+/**
+ * The linked packages `ids` names, bundled as ES modules named by what the chunks import them by;
+ * `undefined` when none of them is linked. An earlier build's bundle of them, where this one would
+ * make the same (`kept-bundle.ts`).
+ */
+export async function bundleLinkedExternals(
+  input: LinkedInput,
+): Promise<LinkedExternals | undefined> {
+  const { projectDir, distDir } = input;
+  const named = new Set(input.ids);
+  const linked: string[] = [];
+  for (const id of named) {
+    if (await isLinked(distDir, id)) {
+      linked.push(id);
+    }
+  }
+  if (linked.length === 0) {
+    return undefined;
+  }
+  const entries = Object.fromEntries(entriesOf(linked));
+  const addons = nativeAddons(input.traces ?? [], projectDir);
+  const { options } = bundlingOf(input, entries, addons);
+  const kept = new KeptBundle<LinkedCode>(
+    buildCache(distDir, COMPILED_FILES),
+    distDir,
+    (places) => {
+      // The rest is what is written here, and the adapter's own code is in every key (`build-cache.ts`).
+      return [
+        entries,
+        places.of(projectDir),
+        [...librariesIn(input.files)].map(([directory, name]) => [places.of(directory), name]),
+        addons.traced.map((file) => places.of(file)),
+      ];
+    },
+  );
+  const made = await kept.recall(options);
+  const { code, native } =
+    made === undefined
+      ? await bundledNow(bundlingOf(input, entries, addons), addons, kept)
+      : { code: renamed(made, (place) => kept.places.at(place)), native: NO_ADDONS };
+  const outDir = path.join(input.workDir, `${input.kind}-linked`);
+  return {
+    named: new Set(code.named),
+    native,
+    modules: await modulesOf(
+      outDir,
+      code.modules.map(({ name, code: text }) => {
+        return {
+          name,
+          code: `${text}${nativeStandIns(native, name)}`,
+        };
+      }),
+    ),
+    trace: traceOf(code, [], input.wasm),
+    namesDeclarations: code.namesDeclarations,
+  };
+}
+
+/** The packages bundled by this build, and kept for the next where it is known what all of it came of. */
+async function bundledNow(
+  { options: { plugins, ...options }, sinks, inspected }: ReturnType<typeof bundlingOf>,
+  addons: NativeAddons,
+  kept: KeptBundle<LinkedCode>,
+): Promise<{ readonly code: LinkedCode; readonly native: NativeUse }> {
+  await using bundle = await rolldown({
+    ...options,
+    plugins: [kept.plugin, addons.reading(), ...plugins],
   });
   const { output } = await bundle.generate({
     format: 'esm',
@@ -331,32 +411,14 @@ export async function bundleLinkedExternals(input: {
   });
   const chunks = output.filter((item): item is OutputChunk => item.type === 'chunk');
   const native = addons.use();
-  return {
-    named: packagesNamed(chunks.map((chunk) => chunk.code).join('\n')),
-    native,
-    modules: await modulesOf(
-      outDir,
-      chunks.map(({ fileName, code }) => {
-        return {
-          name: fileName,
-          code: `${code}${nativeStandIns(native, fileName)}`,
-        };
-      }),
-    ),
-    trace: {
-      inputs: chunks.flatMap((chunk) =>
-        Object.entries(chunk.modules).map(([file, module]) => bundled(file, module)),
-      ),
-      externals: [...externals.keys()],
-      unresolved: [...unresolved.keys()],
-      importers: new Map([externals, unresolved].flatMap((asked) => [...asked])),
-      patches: [],
-      stubs: [],
-      wasmModules: [],
-      ...carried(input.wasm, embedded),
-      dynamicLoads: chunks.flatMap((chunk) => dynamicLoadsInChunk(chunk)),
-      forbidden: forbiddenInChunks(chunks),
-    },
-    namesDeclarations: chunks.some(({ code }) => namesDeclaration(code)),
+  const code = {
+    ...reportOf(chunks, sinks),
+    modules: chunks.map((chunk) => ({ name: chunk.fileName, code: chunk.code })),
   };
+  const isKnown =
+    needsNone(native) &&
+    inspected.size === 0 &&
+    code.inputs.every(({ file }) => !addons.analysed.has(file));
+  if (isKnown) kept.keep(renamed(code, (id) => kept.places.of(id)));
+  return { code, native };
 }

@@ -442,7 +442,7 @@ describe('a bundle that an earlier build made', () => {
   });
 
   describe('that is made of the files of a project', () => {
-    type Given = Pick<BundleOptions, 'moduleTypes'> & { readonly plugins?: Plugin[] };
+    type Given = Pick<BundleOptions, 'input' | 'moduleTypes'> & { readonly plugins?: Plugin[] };
 
     /** What a bundle of `entry.js` comes to, and the files it was made of where it was made. */
     async function bundled(given: Given = {}, keeps = true) {
@@ -527,6 +527,33 @@ describe('a bundle that an earlier build made', () => {
       expect(built.code).toContain(has);
       expect(built.code).not.toBe(first.code);
       expect(built.code).toBe(fromNothing.code);
+    });
+
+    it('is that of another checkout, whose path has a link in it as well', async () => {
+      await written({ 'entry.js': "export { word } from 'words';\n" });
+      const [here, elsewhere] = [project, path.join(root, 'elsewhere')];
+      project = path.join(root, 'link');
+      await symlink(here, project, 'junction');
+      const first = await bundled();
+      await cp(here, elsewhere, { recursive: true });
+      project = path.join(root, 'another-link');
+      await symlink(elsewhere, project, 'junction');
+      const moved = await bundled();
+
+      expect(first.read).toContain('entry.js');
+      expect(moved).toStrictEqual({ ...first, read: [] });
+    });
+
+    it('is made again where the name of what it begins with is that of another file', async () => {
+      const given = { input: 'entry' };
+      await written({ 'entry.js': "export default 'this one';\n" });
+      const first = await bundled(given);
+      const second = await bundled(given);
+      await written({ 'entry.ts': "export default 'another one';\n" });
+      const built = await bundled(given);
+
+      expect(second).toStrictEqual({ ...first, read: [] });
+      expect(built.code).toContain('another one');
     });
 
     it('is made again where one of its files is now a link to the same elsewhere', async () => {
