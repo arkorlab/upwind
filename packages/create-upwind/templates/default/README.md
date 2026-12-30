@@ -61,6 +61,9 @@ this project's own, and `pnpm preview` is that bundle, run here.
 Add `crons` alongside `plugins` in `upwind.config.ts`.
 
 ```ts
+import type { UpwindConfig } from '@stayingupwind/adapter';
+import { phinbel } from 'phinbel/upwind';
+
 export default {
   plugins: [phinbel()],
   crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],

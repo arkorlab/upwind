@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { NextAdapter } from 'next';
+import { cloneObject } from 'next/dist/server/lib/clone-object.js';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { buildPlugins } from '../src/build-config.ts';
 import { createAdapter, type UpwindPlugin } from '../src/index.ts';
 
 const BUILD = {
@@ -95,6 +97,28 @@ describe('adapter plugins', () => {
       ).resolves.toBe(config);
     },
   );
+
+  it('keeps overlapping builds of the same directory separate through the Next.js config copy', async () => {
+    const projectDir = await projectWith(`
+      let reads = 0;
+      export default () => ({ deploy: { name: 'app-' + ++reads } });`);
+    const plugins = buildPlugins({});
+    const first = {} as Config;
+    const second = {} as Config;
+    const context = { ...BUILD, projectDir, target: 'cloudflare' } as const;
+    await plugins.modifyConfig(first, context);
+    await plugins.modifyConfig(second, context);
+
+    expect(JSON.stringify(first)).toBe('{}');
+    await expect(plugins.takeProject(projectDir, cloneObject(first))).resolves.toHaveProperty(
+      'deploy.name',
+      'app-1',
+    );
+    await expect(plugins.takeProject(projectDir, cloneObject(second))).resolves.toHaveProperty(
+      'deploy.name',
+      'app-2',
+    );
+  });
 
   it('uses the selected file once through build completion and forgets it even if the build fails', async () => {
     vi.stubEnv('UPWIND_BUILD_TARGET', 'node');

@@ -103,7 +103,7 @@ export default {
 } satisfies UpwindConfig;
 ```
 
-ここで登録した [`modifyConfig` フック](/docs/reference/adapter#plugins)は、本番ビルド時にのみ実行されます。Next.js がコンパイルを始める前に Upwind が配列の順に呼び出します。フックはデプロイ先の Function には含まれません。
+ここで登録した [`modifyConfig` フック](/docs/reference/adapter#plugins)は、Next.js の `phase-production-build` で、コンパイル前に配列の順に呼び出されます。Next.js は複数のビルドプロセスで設定を読み込むことがあり、`next typegen` でもこのフェーズを使います。読み込みのたびに実行できるようにフックを書いてください。フックはデプロイ先の Function には含まれません。
 
 Phinbel は npm パッケージの実装のうち Cloudflare Workers で動作するものを選びます。無効にするには、`plugins` から `phinbel()` を取り除き、インポート文も削除します。
 

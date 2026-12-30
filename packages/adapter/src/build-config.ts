@@ -18,37 +18,49 @@ import { beginTypeCheck } from './type-check.ts';
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
 
+const BUILD = Symbol('upwind.build');
+type TaggedConfig = BuildConfig & { [BUILD]?: symbol };
+
 interface BuildPlugins {
-  modifyConfig(config: BuildConfig, context: UpwindPluginContext): Promise<void>;
-  takeProject(projectDir: string): Promise<ProjectConfig>;
+  modifyConfig(config: TaggedConfig, context: UpwindPluginContext): Promise<void>;
+  takeProject(projectDir: string, config: TaggedConfig): Promise<ProjectConfig>;
 }
 
 /**
- * Next.js copies its config between hooks. Keep each production build's project settings on the
- * adapter so a config factory isn't called again at completion and plugins stay out of Next.js's
- * serialized config. Other phases keep the adapter's own hooks without loading a deployment file.
+ * Next.js can copy its config between hooks. Its cloneObject preserves symbol keys, which never
+ * reach JSON. Pass only an identity through the copy so overlapping builds of the same project
+ * keep their own settings and an abandoned build can be collected without onBuildComplete.
  */
 export function buildPlugins(options: AdapterOptions): BuildPlugins {
   const adapterPlugins = checkedPlugins(options.plugins);
-  const projects = new Map<string, ProjectConfig>();
+  const projects = new WeakMap<symbol, { projectDir: string; project: ProjectConfig }>();
   return {
     async modifyConfig(config, context) {
       const { phase, projectDir } = context;
-      let project: ProjectConfig | undefined;
-      if (phase === 'phase-production-build') {
-        projects.delete(projectDir);
-        project = await readProjectConfig(projectDir, options.hostConfigFiles);
-      }
+      const project =
+        phase === 'phase-production-build'
+          ? await readProjectConfig(projectDir, options.hostConfigFiles)
+          : undefined;
       const plugins =
         project?.plugins === undefined ? adapterPlugins : [...adapterPlugins, ...project.plugins];
       if (plugins.length > 0) await applyConfigPlugins(plugins, config, context);
-      if (project !== undefined) projects.set(projectDir, project);
+      if (project !== undefined) {
+        const id = Symbol('project config');
+        config[BUILD] = id;
+        projects.set(id, { projectDir, project });
+      }
     },
-    async takeProject(projectDir) {
-      const project = projects.get(projectDir);
-      projects.delete(projectDir);
+    async takeProject(projectDir, config) {
+      const id = config[BUILD];
+      if (id !== undefined) {
+        const saved = projects.get(id);
+        if (saved?.projectDir === projectDir) {
+          projects.delete(id);
+          return saved.project;
+        }
+      }
       // A caller can also hand a completed build straight to the adapter.
-      return project ?? readProjectConfig(projectDir, options.hostConfigFiles);
+      return readProjectConfig(projectDir, options.hostConfigFiles);
     },
   };
 }

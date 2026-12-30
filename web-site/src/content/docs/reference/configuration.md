@@ -103,7 +103,7 @@ export default {
 } satisfies UpwindConfig;
 ```
 
-Upwind runs these [`modifyConfig` hooks](/docs/reference/adapter#plugins) only for production builds, in array order before Next.js compiles. They stay out of the deployed Functions.
+Upwind runs these [`modifyConfig` hooks](/docs/reference/adapter#plugins) in array order before Next.js compiles, during `phase-production-build`. Next.js can load the config in several build processes and uses this phase for `next typegen` too. Write hooks that can run on each load. They stay out of the deployed Functions.
 
 Phinbel selects compatible implementations of npm dependencies for Cloudflare Workers. To disable it, remove `phinbel()` from `plugins` and delete its import.
 

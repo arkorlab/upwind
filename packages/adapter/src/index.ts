@@ -809,7 +809,7 @@ export function createAdapter(options: AdapterOptions = {}): NextAdapter {
       // First, before anything that can throw: what was declared is this build's alone, and is
       // forgotten here whatever becomes of the build. It reads no output name but in a warning.
       const botPrerenders = capabilities.botPrerendersOf(handed);
-      const projectConfig = await plugins.takeProject(handed.projectDir);
+      const projectConfig = await plugins.takeProject(handed.projectDir, handed.config);
       // A Windows build hands some output names over `\`-separated; everything below reads `/`.
       const ctx = {
         ...handed,
