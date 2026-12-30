@@ -144,6 +144,8 @@ const config: NextConfig = {
 export default config;
 ```
 
+This sets `adapterPath` for every build. To deploy the same project to Vercel, [set it only outside Vercel](/docs/deploy/vercel).
+
 The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`, `/.arkor/` (the deployment bundle), `/.upwind/` (local storage and the development auth key), `.env*`, `*.pem`, debug logs, `*.tsbuildinfo` and `next-env.d.ts`. It also ignores `route.upwind-rust.js`, the Next.js route entries Upwind's adapter generates from `route.rs` files.
 
 ### `package.json`
@@ -164,19 +166,21 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.9.0",
+    "@stayingupwind/adapter": "^0.10.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.9.0"
+    "upwind": "^0.10.0"
   }
 }
 ```
 
-`upwind` and `@stayingupwind/adapter` get `^` followed by `create-upwind`'s own version, so all three always come from one release. If `create-upwind` cannot read its own version, both are `latest`.
+Through 0.10.0, both packages use the same version range. For example, `create-upwind` 0.9.0 writes `^0.9.0` for `upwind` and `@stayingupwind/adapter`, which allows later 0.9.x releases. Check that they resolve to the same version and commit the lockfile. If the generator cannot read its own version, it writes `latest` for both.
+
+:badge[Next release]{tone="next"} As with `upwind migrate`, the generator pins both packages to its exact version. Update them together.
 
 There is no `start` script. See [the FAQ](/docs/resources/faq#why-is-there-no-start-script).
 

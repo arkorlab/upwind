@@ -58,13 +58,13 @@ upwind telemetry [status | enable | disable]
 | 不正なオプション                | 標準エラー出力に `upwind: <message>` と、そのコマンドのヘルプの参照方法を表示                                                                                                                                                                                                          | `1`        |
 | その他の未捕捉エラー            | 標準エラー出力に `upwind: <message>` と、次に説明する要約を表示                                                                                                                                                                                                                        | `1`        |
 
-24.10 より古い Node.js では、`telemetry` 以外のどのコマンドも、プロジェクトを読む前に停止し、必要な Node.js と、npx がその実行用に用意する Node.js で同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` のオブジェクトにも同じ内容が入ります。:badge[次のリリース]{tone="next"} [Vercel での](#on-vercel) `upwind build` は、古い Node.js でもそのまま動きます。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
+24.10 より古い Node.js では、ほとんどのコマンドがプロジェクトを読む前に停止します。必要なバージョンと、npx で対応する Node.js を用意して同じコマンドを実行する方法を表示します。終了コードは `1`、stage は `unsupported-node` で、`--json` でも同じ情報を出力します。ヘルプとバージョンの表示、`telemetry` はそのまま使えます。Upwind 0.10.0 以降、[Vercel での](#on-vercel) `upwind build` は Next.js が対応していればプロジェクトの Node.js で実行できます。[Node.js が古い](/docs/resources/troubleshooting#nodejs-is-too-old)をご覧ください。
 
 **失敗時の要約。** `preview`、`inspect`、`try`、`migrate`、`deploy`、`deployments`、`rollback`、`destroy` は、失敗した実行の最後に、Issue にそのまま貼り付けられる要約を表示します。ほかのコマンドも、未捕捉のエラーの後に表示します。内容は、upwind と Node.js のバージョン、OS、コマンド、どの段階まで進んだか、エラーの識別子、次に実行するコマンドです。エラーメッセージ自体は含みません。未知のコマンドや、使えない引数のエラーでは表示しません。
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.10.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -87,11 +87,13 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **含めないもの。** `.env` ファイルは、コミット済みかどうかにかかわらずコピーせず、除外したファイル名をレポートに表示します。Git サブモジュールと、プロジェクトの外を指すシンボリックリンクも同じ扱いです。実行するプログラムに渡すのは、`PATH`、`HOME`、プロキシの設定など、動作に必要な変数だけです。シェルのほかの変数や Cloudflare の認証情報は渡しません。ただし、サンドボックスではありません。インストールとビルドは、元のプロジェクトで実行する場合と同じく、あなたのユーザー権限でプロジェクトのコードを実行します。Windows では、終了した処理がバックグラウンドに残したプロセスは止めません。
 
-**インストールの方法。** プロジェクトのパッケージマネージャーを、プロジェクトが固定しているバージョンで使います。pnpm には `--config.strictDepBuilds=false` を付け、実行するかどうかが未設定のビルドスクリプトは実行せずに進めます。該当するスクリプトがあった場合は、pnpm 11 以降では通常の `pnpm install` がそこで停止することをレポートに示し、設定する内容を自分で行う手順に含めます。pnpm の `minimumReleaseAgeExclude` のように、インストール自体がパッケージマネージャーの設定に書き込んだ内容も、変更として表示します。
+**インストールの方法。** プロジェクトのパッケージマネージャーを、プロジェクトが固定しているバージョンで使います。pnpm には `--config.strictDepBuilds=false` を付け、実行するかどうかが未設定のビルドスクリプトは実行せずに進めます。該当するスクリプトがあった場合は、pnpm 11 以降では通常の `pnpm install` がそこで停止することをレポートに示し、設定する内容を自分で行う手順に含めます。pnpm の `minimumReleaseAgeExclude` のように、インストール自体がパッケージマネージャーの設定に書き込んだ内容も、変更として表示します。 Yarn ではアプリかワークスペースのルートに `node_modules` が必要です。Plug’n’Play でこのディレクトリーがない場合は `no-node-modules` で停止します。リンカーを変更できる場合は `.yarnrc.yml` に `nodeLinker: node-modules` を設定し、試すコミットに含めてください。
 
-**行わないこと。** デプロイは行わず、アカウントも必要ありません。バージョンのアップグレードや、失敗後に別の設定で試すこともしません。ビルドで実行するのは `upwind build` だけです。`prebuild` スクリプトや、`next build` 以外の処理も行う `build` スクリプトは実行せず、レポートに表示します。
+**別途確認すること。** Workers 向けの `upwind build` を直接実行するため、`prebuild`、`postbuild`、追加コマンドや `--target=node` などのオプションは実行に含まれません。[Node.js 向けのビルドとテスト](/docs/deploy/node)は別に行ってください。:badge[次のリリース]{tone="next"} 再現できなかったスクリプトは `manual` で確認できます。
 
-`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。リクエストごとに実行されるページと Route Handler には、`--path` で指定したものにだけリクエストし、それ以外はレポートに名前を表示します。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+`0` で終了するのは、インストールとビルドが成功し、ビルドへのリクエストすべてに正しい応答があり、アプリの動作を示す応答が 1 つ以上あった場合だけです。Ctrl+C を押すと、起動したプログラムを止めてコピーを削除し、`130` で終了します。
+
+**動的ルートを試す場合**は `--path /shop/blue` のように実際の商品ページを指定してください。0.10.0 までは、静的ページ `/shop/about` が成功すると `/shop/[slug]` まで `notVerified` から消える場合があります。:badge[次のリリース]{tone="next"} 2 回のリクエストがともに成功し、`inspect` が同じルートに到達したと判断できた場合にだけ一覧から外れます。JSON の `pages[].matchedRoute` で確認できます。`check.notAsked` には先に実行したプレビューの未確認項目が残ります。
 
 **`--json`。** `command`、`ok`、`exitCode` のほかに、次の項目が含まれます。
 
@@ -123,7 +125,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--apply`   | 表示した変更を確認なしで書き込む                                                                               |
 | `--json`    | 標準出力に JSON のレポートを 1 つ出力。書き込むのは `--apply` を指定した場合のみ                               |
 
-`--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクになっているものを含む）がある場合、書き込む前にファイルが変更された場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
+`--dry-run` も `--apply` も指定しない場合、ターミナルでは `[y/N]` で確認し、それ以外の環境では何も書き込みません。Next.js や Node.js が対応していないバージョンの場合、Next.js を持たないワークスペースのルートで実行した場合、読み取れない Wrangler ファイル（シンボリックリンクを含む）がある場合、書き込み開始前の一括確認で変更を検出した場合は、何も変更せずに `1` で終了します。読み取るのはプロジェクト内の通常のファイルだけで、シンボリックリンクはたどりません。そのため、チェックアウトに含まれるリンクを通じて、マシン上の別の場所にあるファイルが表示内容に入り込むことはありません。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#let-upwind-migrate-do-it)を参照してください。
 
 `upwind deploy --dry-run` は、その後で使う別のチェックです。実行するものと触れるものが異なります。
 
@@ -139,16 +141,18 @@ JSON のレポートには次に何をするかも含まれるので、スクリ
 
 - `next` は、次に実行するコマンドを順番に並べた配列です。同じシェルで順に実行してください。診断が終わった場合は、インストール、`upwind build`、`upwind preview --check` が入り、アプリが別のディレクトリーにあればその前に `cd` が入ります。どれもアカウントを必要としません。停止した場合でも、下の階層にアプリが 1 つだけあれば `npx upwind@<version> migrate <app>` が入ります。次の手順を人が選ぶ必要がある場合は空です。
 - `deployPlan` には、最初のデプロイの前にアプリのディレクトリーで実行する `command` と、そのコマンドが何を読み取るかを示す `note` が入ります。`next` には含まれません。
-- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。`applied` は書き込みを行ったかどうかを示します。
+- `manual` は自分で行う手順、`changes` は各ファイルとその差分です。
+- 全変更の書き込みが完了した場合だけ `applied` は `true` です。0.10.0 までは途中で失敗すると書き込み済みの変更が残ります。:badge[次のリリース]{tone="next"} 書き込みに失敗すると、それまでの変更を元に戻します。途中で別の変更が加わったファイルには触れません。復元できなかったファイルは `written` で確認し、差分を見直してから `migrate --dry-run` を再実行してください。
 - `blockers` は停止した場合だけ含まれ、すべての理由をまとめて示します。それぞれに `code`、`message`、`needsDecision` があり、アプリの所有者が決める必要がある場合、`needsDecision` は `true` です。`found`、`supported`、`apps`、`next` は該当する場合だけ付きます。
 
-| `code`                 | 停止した理由                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------- |
-| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る   |
-| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない        |
-| `next-unknown`         | インストールするまで Next.js のバージョンを判断できない                       |
-| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している |
-| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                               |
+| `code`                 | 停止した理由                                                                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-an-app`           | ディレクトリーに Next.js の宣言がない。下の階層にあるアプリは `apps` に入る                                                                                                |
+| `next-unsupported`     | Upwind がビルドできない Next.js のバージョン。アップグレードは行わない                                                                                                     |
+| `next-unknown`         | 依存関係をインストールして再実行してください。:badge[次のリリース]{tone="next"} 宣言に対応バージョンが含まれていても、インストール済みの版が宣言と食い違う場合を含みます。 |
+| `build-directory`      | :badge[次のリリース]{tone="next"} ビルド先が存在しない、リンクを経由する、ワークスペース外を指すなどの場合です。スクリプトを確認してください。                             |
+| `node-pin-unsupported` | `.nvmrc` や `engines.node` などで、Upwind には古すぎる Node.js を指定している                                                                                              |
+| `wrangler-unreadable`  | Wrangler ファイルを読み取れない                                                                                                                                            |
 
 ## `upwind dev`
 
@@ -182,7 +186,7 @@ upwind dev [directory] [-p <port>] [-H <host>] [--remote-ai]
 ### 表示内容
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -253,18 +257,21 @@ upwind build [directory] [--target <cloudflare|node>]
 
 ### オプション
 
-| オプション          | 型                     | デフォルト   | 説明                                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| オプション                                   | 型                     | デフォルト   | 説明                                                                                                                                     |
+| -------------------------------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>`                          | `cloudflare` \| `node` | `cloudflare` | `node` では移動可能な Node.js サーバーを `.arkor/node/` 配下に書き出し、`upwind start` で配信できる。[Node.js](/docs/deploy/node) を参照 |
+| `--webpack`                                  | boolean                | オフ         | :badge[次のリリース]{tone="next"} `next build --webpack` を実行。[バンドラー](/docs/concepts/nextjs-support#bundlers)を参照              |
+| `--report` :badge[次のリリース]{tone="next"} | boolean                | オフ         | ビルドの段階ごとに、時間、CPU 時間、メモリを表示する                                                                                     |
+| `--json` :badge[次のリリース]{tone="next"}   | boolean                | オフ         | 結果を 1 つの JSON で標準出力に表示し、ほかはすべて標準エラー出力に表示する                                                              |
 
-ほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
+`--target` にほかの値を指定すると `` `--target` must be `cloudflare` or `node` `` というエラーになります。`--target` を指定しない場合も、環境から `UPWIND_BUILD_TARGET=node` を継承すれば Node.js 向けビルドになります。
 
 ### 処理内容
 
 1. プロジェクト内で `@stayingupwind/adapter` を探します。見つからず、Vercel でのビルドでもなければ、``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant`` と表示して停止します。
 2. プロジェクトの `next` パッケージを探します。なければ ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first`` と表示して停止します。
 3. プロジェクトに[認証設定](/docs/reference/auth)があれば、認証ルートと開発用署名キーを書き出します。
-4. プロジェクトを作業ディレクトリーにして標準入出力を継承し、プロジェクト自身の `next build` を実行します。ランタイムは `upwind` を動かしているものと同じです（Node.js、`bun --bun` なら Bun）。`SIGINT` と `SIGTERM` はビルドに転送します。
+4. プロジェクトを作業ディレクトリーにして標準入出力を継承し、プロジェクト自身の `next build` を実行します。ランタイムは `upwind` を動かしているものと同じです（Node.js、`bun --bun` なら Bun）。`SIGINT` と `SIGTERM` はビルドに転送します。:badge[次のリリース]{tone="next"} `--webpack` を指定すると `next build --webpack` を実行します。
 
 ビルド用の子プロセスには、現在の環境に次の変数を追加して渡します。
 
@@ -277,15 +284,36 @@ upwind build [directory] [--target <cloudflare|node>]
 | `UPWIND_BUILD_SPLIT_BY_SIZE=1`                                                                                                                               | :badge[次のリリース]{tone="next"} Upwind のランタイムキャッシュホストも指定する場合。[1 つの Function に収まらないアプリを分割する](/docs/develop/large-apps)。それ以外のビルドでは空                          |
 | `UPWIND_BUILD_NODE_CONTAINERS=0`                                                                                                                             | :badge[次のリリース]{tone="next"} プロジェクト自身のアダプターを使う場合。この変数か `UPWIND_CACHE_HOST_MODULE` が設定済みなら除く。Workers だけで動かすビルドになり、ルートに欠かせないアドオンがあると止まる |
 | `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                 | `NEXT_ADAPTER_PATH` またはホストがすでに指定されている場合を除き、Upwind のランタイムキャッシュホスト                                                                                                          |
+| `UPWIND_WORKFLOW_WORLD_MODULE`                                                                                                                               | :badge[次のリリース]{tone="next"} キャッシュホストを指定するときに、[Workflow SDK](/docs/storage/workflow-sdk) を動かす Upwind の World も指定。自分で指定した場合はそちらを使用                               |
 | `UPWIND_BUILD_TARGET`                                                                                                                                        | `--target` を指定した場合はその値                                                                                                                                                                              |
 
 `--target=node` のビルドに渡すのは、この表のうち `NEXT_ADAPTER_PATH`、`UPWIND_AUTH_SECRET`、`UPWIND_BUILD_TARGET` だけです。ストレージ、複数の Function への分割、キャッシュホストは使いません。
 
 アダプターと CLI のバージョンが異なる場合はキャッシュホストを除外し、CLI が `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both` という警告を出します。この場合、1 つの Function に収まらないアプリの分割も行いません :badge[次のリリース]{tone="next"}。
 
+### 最後に表示する内容 :badge[次のリリース]{tone="next"}
+
+成功したビルドは、かかった時間と資源、以前のビルドから使い回したものを最後に表示します。
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+CPU 時間とメモリは、ビルドのすべてのプロセスの合計です。`/proc` から読むため、表示するのは Linux でのビルドだけです。`--report` を付けると段階ごとの行が加わります。読み方は[ビルドのパフォーマンス](/docs/develop/build-performance#see-what-a-build-took)を参照してください。`upwind deploy` のビルドも同じ文で終わります。
+
+**`--json`。** `command`、`ok`、`exitCode` に加えて、次の項目があります。
+
+| 項目                                                          | 内容                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`、`report.cpuMs`、`report.peakMemoryBytes` | ビルド全体の値。後の 2 つは、システムから調べられない場合は省略                                                                                                                                                                     |
+| `report.phases`                                               | 段階ごとの同じ 3 つの値と、その名前 `name`（`compile`、`types`、`page-data`、`prerender`、`adapter`）                                                                                                                               |
+| `report.reused`                                               | `nextCache` は、Next.js のバンドラーがキャッシュから始められたかどうか（キャッシュを残さない設定では、この項目がない）。`serverFiles` は、`allServerFiles` 個のうち、以前のビルドがコンパイルしたものをアダプターがそのまま使った数 |
+| `report.before`                                               | 直前のビルドの値                                                                                                                                                                                                                    |
+| `error.message`                                               | システムがビルドを強制終了させた場合に、そのことと、使えるメモリの量                                                                                                                                                                |
+
 ### Vercel での動作
 
-`VERCEL` に空でない値があり、`NEXT_ADAPTER_PATH` が未設定で、ターゲットが `node` 以外の場合、`upwind build` はアダプターを指定せず、ストレージも公開しません。`NEXT_ADAPTER_PATH=''` を指定して `next build` を実行し、次のように表示します。
+`VERCEL` に空でない値があり、`NEXT_ADAPTER_PATH` が未設定または空で、ターゲットが `node` 以外の場合、`upwind build` はアダプターを指定せず、ストレージも公開しません。`NEXT_ADAPTER_PATH=''` を指定して `next build` を実行し、次のように表示します。
 
 ```console nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
@@ -295,7 +323,7 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 
 ### 終了コード
 
-`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` です。`next` またはアダプターがない場合も `1` で終了します。
+`upwind build` はビルド自身の終了コードで終了します。シグナルでビルドが終了した場合は `1` で、[メモリが足りなくなった](/docs/resources/troubleshooting#the-build-was-killed)場合はそのことを表示します :badge[次のリリース]{tone="next"}。`next` またはアダプターがない場合も `1` で終了します。
 
 ### 使用例
 
@@ -304,6 +332,12 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 ```sh
 # Workers の代わりにネイティブの Node.js サーバーを使う
 upwind build --target=node
+```
+
+:badge[次のリリース]{tone="next"} webpack でビルドする場合:
+
+```sh
+upwind build --webpack
 ```
 
 ## `upwind start`
@@ -365,15 +399,15 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - プロジェクトのファイルがビルドより新しい（`the build is older than N files of the project (…)`）
 - ランタイムキャッシュホストなしでビルドされた Function があり、キャッシュの読み取りが常にミスになる
 - `deploy.storage` にストレージの指定がある（プレビューは起動時に空で停止時に消える独自のストレージをバインド）
-- `deploy.bindings` にリソースの指定がある（バインドされるのはデプロイ後だけで、プレビューは代わりのものを用意しない。:badge[次のリリース]{tone="next"} KV 名前空間、R2 バケット、D1 データベースの代わりには空のものをバインドし、そのことを警告する）
+- `deploy.bindings` にリソースの指定がある（KV 名前空間、R2 バケット、D1 データベースには、プレビューの起動時に空のローカルストレージをそれぞれ用意し、停止時に破棄する。ほかのリソースはデプロイ後にのみバインドする）
 - ビルドで cron ジョブを宣言しているのに `--crons` が未指定
 - `--crons` を指定したのにジョブがない
 - ログイン機能があるのに `AUTH_SECRET`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_SECRETS` のいずれにも値がない
 - シークレットに `PORT` が含まれる（Function にはプレビューのポートを渡す）
 
-**`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。チェックの対象、出力、`--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。
+**`--check`。** 実行中は、現在の段階と経過時間を標準エラー出力に表示します。最後に、判定した数、合格した数、失敗した数、判定しなかった数と、`deploy.checks` の各項目のステータスを表示します。チェックの対象、出力、`--json` のフィールドは[ビルドをチェックする](/docs/deploy/preview#check-a-build)を参照してください。 :badge[次のリリース]{tone="next"} 未接続のバインディングがある場合も、Route Handler の `OPTIONS` が 5xx を返すと終了コードは `1` です。
 
-**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。:badge[次のリリース]{tone="next"} `CRON_SECRET` の値がヘッダーでそのまま送れない場合は、配信を始めずに停止します（[スケジュール実行](/docs/storage/scheduled-work#cron_secret)）。
+**cron ジョブ。** `--crons` を指定すると、ジョブごとに対象パスへ `GET` リクエストを送ります。`user-agent: upwind-cron/1.0` と `x-vercel-cron-schedule` ヘッダーを付け、`CRON_SECRET` が設定されていれば `Authorization: Bearer <CRON_SECRET>` も付けます。スケジュールは UTC です。実行するジョブの `CRON_SECRET` の値をヘッダーでそのまま送れない場合は、配信を始めずに停止します（[スケジュール実行](/docs/storage/scheduled-work#cron_secret)）。
 
 **終了コード。** 手動停止またはチェック成功時は `0` です。チェックの失敗や未完了、バンドルの欠落、ポートの使用中、その他のエラーでは `1` です。起動中にシグナルを受けると `128 + n` で即座に終了します。配信開始後は最初の Ctrl-C で正常に停止し、2 回目で即座に終了します。
 
@@ -396,6 +430,8 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 各応答について、次の内容を表示します。ステータス、エッジの背後にある Next.js 自身のキャッシュを示す `x-nextjs-cache`、エッジの判断（`shell`、`static-page`、`static`、`passthrough` など）とその理由、読み取り元のキャッシュ（いずれもエッジの `x-arkor-edge` ヘッダーから取得）、存在する場合は `cache-control`、`age`、`server-timing`、リダイレクトの `location`、ヘッダーと最後のバイトが届くまでの時間です。どのヘッダーからも得られない項目は `unknown` になります。`x-nextjs-cache: HIT` を、エッジがストレージから配信したという意味には解釈しません。ページに静的シェルがあるか、どの部分が動的か、Cache Components が何をしたかを推測することもありません。
 
 `path` は `/` で始まり、`//` で始まらない必要があります。URL や別のホストのパスは、何かを起動する前に拒否します。リダイレクトはたどらず、Cookie や認証情報も送りません。デプロイは行わず、アカウントも読み取りません。`--json` を指定すると、`path`、`deploymentId`、`answers` 配列を含む JSON オブジェクトを 1 つ標準出力に出力します。
+
+:badge[次のリリース]{tone="next"} 2 回とも正常に応答し、同じオンデマンドルートに届いたと特定できるときだけ、JSON に `matchedRoute` が付きます。静的ファイル、リダイレクト、ミドルウェアなどで経路が不明な場合は付きません。
 
 応答が得られなかった場合、応答が 5xx の場合、ページが最後まで完成しなかった場合は、`1` で終了します。Next.js は最初のバイトと一緒にステータスを送るため、その後で失敗したページも `200` になるからです。`--json` の各応答には `outcome` が付きます。値は `answered`、`redirect`、`refused`（401 または 403）、`not-found`（404 または 410）、`client-error`、`server-error`、`incomplete` のいずれかで、`incomplete` の場合は `why` に理由が入ります。`bytes` は送信された本文の長さです。応答が得られなかったリクエストには `error` だけが入り、その理由を示します。4xx だけなら `0` で終了するため、ページが動作していると判断する前に `outcome` を確認してください。`warnings` には、ビルドがプロジェクトより古いことを示す内容が入ります。
 
@@ -429,20 +465,22 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 | `--dry-run`         | boolean                              | オフ                         | ビルドし（`--prebuilt` の場合は省略）、計画を表示。アカウントは変更しない。`CLOUDFLARE_API_TOKEN` も `cf` または Wrangler のログインもなくても動作し、その場合アカウントを読み取らない。:badge[次のリリース]{tone="next"} `--static-assets` ではトークンがあっても読み取らない |
 | `--build-only`      | boolean                              | オフ                         | デプロイ用にビルドして停止。トークンは不要で、アカウントも `deploy.secrets` の値も読み取らない。`upwind: built <id> for a deploy; the account was not read, and nothing on it was checked` と表示                                                                              |
 | `--prebuilt`        | boolean                              | オフ                         | `--build-only` または `--dry-run` でビルドしたものを再ビルドせずデプロイ                                                                                                                                                                                                       |
+| `--webpack`         | boolean                              | オフ                         | :badge[次のリリース]{tone="next"} [`upwind build --webpack`](#upwind-build) と同じく webpack でビルド。ビルドを行わない `--prebuilt` とは併用不可                                                                                                                              |
 | `--env-file <file>` | パス、複数指定可                     | なし                         | ファイル内の全変数を全 Function のシークレットに設定。後のファイルが優先                                                                                                                                                                                                       |
 | `--keep <n>`        | 整数 `0`〜`50`                       | `deploy.keep`、なければ `5`  | ロールバック用に保持する過去のデプロイ数                                                                                                                                                                                                                                       |
 | `--message <text>`  | 文字列、UTF-16 で 200 コード単位以内 | `upwind deploy <deployment>` | デプロイと一緒に記録し、`upwind deployments` で表示するメモ                                                                                                                                                                                                                    |
 | `--reset-cache-key` | boolean                              | オフ                         | ランタイムキャッシュに新しいキーを付与                                                                                                                                                                                                                                         |
-| `--static-assets`   | boolean                              | オフ                         | :badge[次のリリース]{tone="next"} 全ページがプリレンダリングされるアプリを、ファイルだけの独立したサイト `<name>-static` としてデプロイ。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` とは併用不可                                   |
 | `--json`            | boolean                              | オフ                         | 結果の JSON を 1 つ標準出力に出力し、それ以外はすべて標準エラー出力に出力                                                                                                                                                                                                      |
+| `--static-assets`   | boolean                              | オフ                         | :badge[次のリリース]{tone="next"} 全ページがプリレンダリングされるアプリを、ファイルだけの独立したサイト `<name>-static` としてデプロイ。`--build-only`、`--prebuilt`、`--env-file`、`--keep`、`--message`、`--reset-cache-key` とは併用不可                                   |
 
 引数に関するエラーは次のとおりです。
 
 - `--keep takes a whole number from 0 to 50, and was given X`
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
+- :badge[次のリリース]{tone="next"} ``--prebuilt deploys a build as it was made and --webpack is for making one; give --webpack to the run that builds, `upwind deploy --build-only --webpack` ``
 
-**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。:badge[次のリリース]{tone="next"} `CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` も削除します。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
+**認証情報。** `deploy` は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の前後の空白を取り除いて読み込み、プロジェクトのコードを実行する前に Cloudflare の認証情報を含む環境変数をすべて削除します。対象は `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_KEY`、`CLOUDFLARE_API_USER_SERVICE_KEY`、`CLOUDFLARE_EMAIL`、`CF_ACCOUNT_ID`、`CF_API_KEY`、`CF_API_TOKEN`、`CF_EMAIL` です。`CF_PAGES_UPLOAD_JWT`、`CLOUDFLARE_ACCESS_CLIENT_ID`、`CLOUDFLARE_ACCESS_CLIENT_SECRET`、`CLOUDFLARE_API_HEADERS`、`CLOUDFLARE_CUSTOM_HEADERS`、`TUNNEL_MANAGEMENT_TOKEN`、`TUNNEL_TOKEN`、`WRANGLER_BASIN_SQL_AUTH_TOKEN`、`WRANGLER_CF_AUTHORIZATION_TOKEN` も削除します。アカウント ID を指定しない場合、トークンでアクセスできるアカウントは 1 つに限られている必要があります。それ以外では `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID` または `the API token reaches no account; give it access to the one to deploy to` と表示してデプロイを停止します。トークンには **Workers Scripts Edit**、**Workers KV Storage Edit**、**Workers R2 Storage Edit** が必要で、`deploy.storage` にデータベースを指定した場合は **D1 Edit** も必要です。`CLOUDFLARE_API_TOKEN` がない場合、`deploy`（`--build-only` を除く）、`deployments`、`rollback`、`destroy` は、その CLI がプロジェクトのディレクトリーで使うプロファイルについて、`cf auth login` のログイン、なければ `wrangler login` のログインを使い、`upwind: reaching the account with the cf login` と表示します。このときアカウントに関するメッセージではログインを名指しします（`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`）。[cf または Wrangler のログインを使う](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login) を参照してください。
 
 **シークレット。** `deploy.secrets` の各名前に対応する値をこのプロセスの環境から読み取ります。環境変数は env ファイルに優先します。記載した名前の値がどこにもなければデプロイを停止します。次のシークレットは拒否されます。
 
@@ -468,6 +506,8 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   account 0123456789abcdef0123456789abcdef: 3 Workers, 0 of them this project's; with this project's at most, 15 of 500
   live: nothing yet; this would be the first deployment
 ```
+
+:badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk) を使うアプリの計画には `workflows:` の行があり、SDK のバージョン、実行の保存先、保持される期間を示します。
 
 [アプリを複数の Function に分割した](/docs/develop/large-apps)場合は、このデプロイの Worker を 1 行に 1 つずつ、非圧縮サイズとともに表示します :badge[次のリリース]{tone="next"}。
 
@@ -498,23 +538,23 @@ upwind: 2 things stop this deployment:
 
 **結果。** 成功した実行では、最初に URL を、続けてかかった時間、各チェックのステータス、整理の内容を表示します。失敗した実行は[失敗時の要約](#global-behaviour)で終わります。[デプロイ時の表示](/docs/deploy/cloudflare#what-a-deploy-prints)を参照してください。
 
-**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。`plan.functions` は、このデプロイの Function を `{ name, worker, bytes }` の形で列挙します。`bytes` は非圧縮サイズです :badge[次のリリース]{tone="next"}。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。:badge[次のリリース]{tone="next"} アカウントを読み取った場合、`plan.live` にはエッジが配信しているもの（`deploymentId`、`versionId`、`percentage`。初回デプロイの前は `[]`）、`plan.lastDeployedBy` にはプロジェクトを最後にデプロイしたパッケージ（アカウントに記録がなければ `null`）、`plan.package` にはこのパッケージが入ります。
+**`--json`。** 成否にかかわらず標準出力に JSON オブジェクトを 1 つ出力し、ビルドの出力を含め、それ以外はすべて標準エラー出力に出力します。このオブジェクトには常に `command`、`ok`、`exitCode` が含まれます。`mode`（`dry-run`、`build-only`、`deploy` のいずれか）、`prebuilt`、`project`、`deploymentId`、`stage`、`plan`、`outcome`、`warnings`、`problems`、`durationMs`、`took`、`diagnostics`、`error` は、実行がその段階まで進んだ場合や、その形で失敗した場合にだけ含まれます。たとえば、ビルドの前に拒否された実行には `plan` も `outcome` もなく、成功した実行には `problems` がありません。使えない引数で停止したときも JSON オブジェクトを 1 つ出力します。`plan.package` は現在のパッケージ名です。アカウントを読み取った場合、`plan.live` にはエッジが配信しているバージョンごとに `deploymentId`、`versionId`、`percentage` が入ります。初回のデプロイ前は `[]` です。`plan.lastDeployedBy` はプロジェクトを最後にデプロイしたパッケージ名で、アカウントに記録がなければ `null` です。`plan.functions` は各 Function の `name` と `worker` を列挙します。:badge[次のリリース]{tone="next"} 各項目に非圧縮サイズを示す `bytes` が加わります。Workflow SDK を使うアプリでは、`plan.workflows` に `sdk`、`workers`、`durableObjects` も含まれます。
 
 **静的サイト。** :badge[次のリリース]{tone="next"} `--static-assets` は、プリレンダリングされたページだけのアプリを、Function、KV、R2 なしでデプロイします。計画を 1 行（`upwind: Static Assets plan: 8 pages, as 51 files and one routing Worker, shop-static; no KV or R2`）で表示し、続けて `upwind: the site is published at https://shop-static.<subdomain>.workers.dev` と表示します。静的デプロイはプロジェクトをロックしません。古いビルドが後から完了して新しい版を上書きしないよう、同じサイトへのデプロイは 1 件ずつ実行してください。チェックは実行しません。成功時は `0`、デプロイのエラー時は `1` を返します。ビルドに失敗すると、その終了コードをそのまま返します。静的デプロイでの `3` は、切り替えの確認が取れなかったことではなく、公開前のビルド失敗を示します。`--json` では、その段階まで進んだ実行に `url` と、`workerName`、`pages`、`files`、`resources`（`workers`、`kv`、`r2`）、`accountRead` を持つ `plan` が含まれ、`outcome` は含まれません。`stage` は `refused-before-build`、`adapter-mismatch`、`no-credentials`、`build-failed`、`refused-locally`、`dry-run`、`refused-by-account`、`deploying`、`unconfirmed`（アップロードは送信済みで、届いている可能性がある）、`activation-failed`、`deployed` のいずれかです。`upwind deployments` と `upwind rollback` は静的サイトを扱いません。[静的サイトをデプロイする](/docs/deploy/cloudflare#deploy-a-static-site)を参照してください。
 
 **デプロイで作成するもの。** プロジェクト名が `shop` の場合を示します。
 
-| リソース                                            | 名前                                                                                                                                                                                                                    |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers                                             | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの |
-| KV 名前空間                                         | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                     |
-| R2 バケット                                         | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                         |
-| `deploy.storage` で指定したストレージ               | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                      |
-| `--static-assets` :badge[次のリリース]{tone="next"} | Worker `shop-static` だけ                                                                                                                                                                                               |
+| リソース                                            | 名前                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers                                             | `shop-edge`、`shop-cache`、`shop-cache-read`、`shop-prefetch`、`shop-agent` に加え、デプロイごとに `shop-<label>-app`、`-app-2`…、`-mw`、`-go-proxy`。`<label>` はデプロイ ID を小文字 25 文字の DNS ラベルで表したもの。:badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk#what-a-deploy-makes) を使う場合は `shop-workflow`、`shop-workflow-dispatch` と、デプロイごとの `-wf` も作成 |
+| KV 名前空間                                         | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                                                                                                                                                                                              |
+| R2 バケット                                         | `shop-artifacts` とロック用バケット `upwind--shop--deploy-lock`                                                                                                                                                                                                                                                                                                                                                  |
+| `deploy.storage` で指定したストレージ               | 宣言した D1 データベース、KV 名前空間、R2 バケット                                                                                                                                                                                                                                                                                                                                                               |
+| `--static-assets` :badge[次のリリース]{tone="next"} | Worker `shop-static` だけ                                                                                                                                                                                                                                                                                                                                                                                        |
 
 `deploy.bindings` で指定するリソースは、すでにアカウントにあるものです。デプロイはバインドするだけで、作成、変更、削除はしません。[アカウントにある既存のリソース](/docs/deploy/cloudflare#resources-already-on-your-account)を参照してください。
 
-プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。:badge[次のリリース]{tone="next"} `deploy.name` がなく、最後にデプロイしたのが別のパッケージである場合（たとえば `@acme/web` と `@other/web` はどちらも `web` になります）、`deploy`、`rollback`、`destroy` は両方のパッケージ名を表示し、何も変更せずに停止します。[設定リファレンス](/docs/reference/configuration#the-project-name)を参照してください。
+プロジェクト名には `deploy.name` または規則に合わせたパッケージ名（スコープを外して小文字にし、連続する英数字以外の文字をハイフン 1 つに置換して 24 文字に制限）を使います。どちらも使えない場合は ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` と表示してデプロイを停止します。`deploy.name` がなく、最後にデプロイしたパッケージとして別の名前がアカウントに記録されている場合（たとえば `@acme/web` と `@other/web` はどちらも `web` になります）、`deploy`、`rollback`、`destroy` は両方のパッケージ名を表示し、何も変更せずに停止します。[設定リファレンス](/docs/reference/configuration#the-project-name)を参照してください。
 
 **デプロイの成功後に、GitHub のスターについて 1 回だけ尋ねます。** 新しいデプロイを公開した後、`upwind deploy` が次のように 1 回だけ尋ねることがあります。
 
@@ -587,16 +627,16 @@ upwind rollback --to dpl_… --env-file .env.production
 
 ## `upwind destroy`
 
-サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。:badge[次のリリース]{tone="next"} `--static-assets` で作成したサイト `<name>-static` も含みます。
+サイト、すべてのデプロイ、配信する全ファイルなど、プロジェクト用に `upwind deploy` が作成したものをすべて削除します。:badge[次のリリース]{tone="next"} 終わっていないものも含めて、[ワークフロー](/docs/storage/workflow-sdk)の実行もすべて削除します。 `--static-assets` で作成したサイト `<name>-static` も含みます。
 
 ```console nocopy
 upwind destroy [directory] --yes [--include-storage]
 ```
 
-| オプション          | 型      | デフォルト | 説明                                                                                                                                                     |
-| ------------------- | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了 |
-| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除                                                                                                |
+| オプション          | 型      | デフォルト | 説明                                                                                                                                                                                                                                       |
+| ------------------- | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--yes`             | boolean | オフ       | 必須。省略すると `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes` と表示して `1` で終了。:badge[次のリリース]{tone="next"} ワークフローがあれば、その実行も表示に含まれる |
+| `--include-storage` | boolean | オフ       | `deploy.storage` に指定したストレージも**データごと**削除                                                                                                                                                                                  |
 
 :::danger
 `upwind destroy --yes --include-storage` は D1 データベース、KV 名前空間、R2 バケットをデータごと削除します。元に戻せません。

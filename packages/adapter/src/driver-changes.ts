@@ -23,12 +23,15 @@ function serving(exported: string, scoped: string): Change {
   };
 }
 
-/** The same of an ES module, which exports the class as its default. */
+/** The same of an ES module, which exports the class as its default, once declared or as it is. */
 function servingDefault(name: string, scoped: string): Change {
+  const declared = `export default class ${name} `;
+  const exported = `export default ${scoped}(${name});`;
   return (code, scope) => {
-    return code
-      .replace(`export default ${name};`, `export default ${scoped}(${name});`)
-      .prepend(`import{${scoped}}from ${scope};`);
+    const change = code.original.includes(declared)
+      ? code.replace(declared, `class ${name} `).append(`\n${exported}`)
+      : code.replace(`export default ${name};`, exported);
+    return change.prepend(`import{${scoped}}from ${scope};`);
   };
 }
 
@@ -37,6 +40,21 @@ const servedMariadb: Change = (code, scope) => {
   const change = code.original.includes('export default Pool;')
     ? servingDefault('Pool', 'scopedMariadbPool')
     : serving(MODULE_EXPORTS, 'scopedMariadbPool');
+  return change(code, scope);
+};
+
+const servedBottleneck = serving(MODULE_EXPORTS, 'scopedBottleneck');
+const servedBottleneckConnection = serving(MODULE_EXPORTS, 'scopedBottleneckConnection');
+
+/** Has Bottleneck's modules, which are served, for what is all of them in one, for older engines. */
+const bottleneckModules: Change = (code) =>
+  code.overwrite(0, code.original.length, `${MODULE_EXPORTS}=require('./lib/index.js');`);
+
+/** `p-queue`: a CommonJS module until release 6, an ES module since. */
+const servedPQueue: Change = (code, scope) => {
+  const change = code.original.includes('exports.default = PQueue;')
+    ? serving('exports.default', 'scopedPQueue')
+    : servingDefault('PQueue', 'scopedPQueue');
   return change(code, scope);
 };
 
@@ -75,8 +93,52 @@ const servedUndiciFetch: Change = (code, scope) =>
  */
 const nodePromises: Change = (code) => code.replace("typeof self === 'undefined' && ", '');
 
+/**
+ * ssh2 has two native addons, and does without either: `sshcrypto.node`, whose ciphers and MACs are
+ * then `node:crypto`'s, and that of `cpu-features`, by which it decides where ChaCha20-Poly1305 goes
+ * among the ciphers it offers. It loads each in a `try` with nothing in its `catch`, written the same
+ * in every release from 1.0. Without that statement ssh2 is as it is where neither was compiled.
+ *
+ * On Workers alone the load would fail, and be caught (`native-stubs.ts`). But on a host that runs
+ * Containers, the addon of `cpu-features` would take a route to one, which ssh2 has no need of. And
+ * where a route does go to one, for another package's addon, the analysis of it (`node-proof.ts`)
+ * refuses a load that is caught, and one of an addon that was never compiled.
+ */
+function withoutAddon(load: RegExp): Change {
+  return (code) => {
+    const [statement] = load.exec(code.original) ?? [];
+    return statement === undefined ? code : code.replace(statement, '');
+  };
+}
+
+/**
+ * ssh2 deflates and inflates a connection packet by packet, in turn, which no public call of
+ * `node:zlib` does: it takes the class behind Node.js's streams, and drives that. The one behind
+ * workerd's does the same, but `init` is `initialize` there, and what is assigned to `onerror` in
+ * Node.js is handed to `setErrorHandler`, which tells it the message last. Only a connection the
+ * application asks to compress (`algorithms.compress`) ever makes one.
+ */
+const nodeZlibHandle: Change = (code) => {
+  const handle = 'createInflate()._handle.constructor';
+  return code.replace(
+    handle,
+    `((Handle) => 'init' in Handle.prototype ? Handle : class extends Handle {
+  init(...settings) { this.initialize(...settings); }
+  set onerror(handler) {
+    this.setErrorHandler((errno, code, message) => handler.call(this, message, errno, code));
+  }
+})(${handle})`,
+  );
+};
+
 const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['bluebird/js/release/async.js', serving(MODULE_EXPORTS, 'scopedBluebirdQueue')],
+  ['bottleneck/es5.js', bottleneckModules],
+  ['bottleneck/lib/index.js', servedBottleneck],
+  ['bottleneck/lib/IORedisConnection.js', servedBottleneckConnection],
+  ['bottleneck/lib/RedisConnection.js', servedBottleneckConnection],
+  // All of it in one as well, but Redis.
+  ['bottleneck/light.js', servedBottleneck],
   ['es6-promise/dist/es6-promise.js', nodePromises],
   ['ioredis/built/index.js', serving(MODULE_EXPORTS, 'scopedIoredis')],
   ['mariadb/lib/pool.js', servedMariadb],
@@ -109,6 +171,7 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
   ['nodemailer/dist/esm/smtp-pool/index.js', servingDefault('SMTPPool', 'scopedMailPool')],
   ['nodemailer/lib/mailer/index.js', lastingMailer],
   ['nodemailer/lib/smtp-pool/index.js', servedMailPool],
+  ['p-queue/dist/index.js', servedPQueue],
   ['pg-cloudflare/dist/index.js', serving('exports.CloudflareSocket', 'scopedCloudflareSocket')],
   ['rsvp/dist/rsvp.js', nodePromises],
   ['sequelize-pool/lib/Pool.js', serving('exports.Pool', 'scopedSequelizePool')],
@@ -116,6 +179,17 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
     'sequelize/lib/dialects/abstract/connection-manager.js',
     serving(MODULE_EXPORTS, 'lastingConnections'),
   ],
+  [
+    'ssh2/lib/protocol/constants.js',
+    withoutAddon(/try \{\s+cpuInfo = require\('cpu-features'\)\(\);\s+\} catch \{\}/u),
+  ],
+  [
+    'ssh2/lib/protocol/crypto.js',
+    withoutAddon(
+      /try \{\s+binding = require\('\.\/crypto\/build\/Release\/sshcrypto\.node'\);[^}]+\} = binding\);\s+\} catch \{\}/u,
+    ),
+  ],
+  ['ssh2/lib/protocol/zlib.js', nodeZlibHandle],
   ['tarn/dist/Pool.js', serving('exports.Pool', 'scopedTarnPool')],
   // undici's client and its `fetch` have been elsewhere since release 6.
   ['undici/lib/client.js', servedUndiciClient('./core')],
@@ -129,20 +203,34 @@ const CHANGES: ReadonlyMap<string, Change> = new Map([
 const PRISMA_CLIENT =
   /[\\/]runtime[\\/](?:edge(?:-esm)?|wasm(?:-(?:compiler|engine)-edge)?)\.m?js$/u;
 
+/** The files of ssh2 that load its addons. */
+export const SSH2_ADDON_LOADS = /[\\/]lib[\\/]protocol[\\/](?:constants|crypto)\.js$/u;
+
 /** What the files of `CHANGES` end in, and Prisma's: every other file is left out by its name. */
 export const CHANGED_FILES = [
-  /[\\/](?:built|mailer|pg-cloudflare[\\/]dist|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:built|mailer|smtp-pool)[\\/]index\.js$/u,
+  /[\\/](?:p-queue|pg-cloudflare)[\\/]dist[\\/]index\.js$/u,
+  /[\\/]bottleneck[\\/](?:es5|lib[\\/](?:index|(?:IO)?RedisConnection)|light)\.js$/u,
   /[\\/]dist[\\/](?:es6-promise|Pool|rsvp)\.js$/u,
   /[\\/]release[\\/]async\.js$/u,
   /[\\/]lib[\\/](?:bulk[\\/]common|connection_config|mongo_client|[Pp]ool)\.js$/u,
   /[\\/]operations[\\/]execute_operation\.js$/u,
   /[\\/]abstract[\\/]connection-manager\.js$/u,
   /[\\/]lib[\\/](?:core[\\/]connect|(?:dispatcher[\\/])?client|(?:web[\\/])?fetch[\\/]index)\.js$/u,
+  /[\\/]lib[\\/]protocol[\\/]zlib\.js$/u,
+  SSH2_ADDON_LOADS,
   PRISMA_CLIENT,
 ] as const;
 
-/** What is changed in `file` of the package `name`, if anything is. */
-export function changeOf(name: string, file: string): Change | undefined {
+/** The releases of ssh2 that connect from workerd: a later one may not go on without its addons. */
+const SSH2_RELEASES = /^[12]\./u;
+
+/** What is changed in `file` of a package, if anything is. */
+export function changeOf(
+  { name, version = '' }: { readonly name: string; readonly version: string | undefined },
+  file: string,
+): Change | undefined {
   if (name === '@prisma/client' && PRISMA_CLIENT.test(`/${file}`)) return promptPrisma;
+  if (name === 'ssh2' && !SSH2_RELEASES.test(version)) return undefined;
   return CHANGES.get(`${name}/${file}`);
 }

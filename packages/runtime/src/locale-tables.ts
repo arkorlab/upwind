@@ -1,5 +1,6 @@
 import type { Route as RoutingRoute } from '@next/routing';
 import type { EntrypointKind, Route } from '@stayingupwind/core/bundle';
+import { isPageFile } from '@stayingupwind/core/manifest';
 
 import { keepingParameters } from './destination-values.ts';
 import { routingRoutes } from './routing-routes.ts';
@@ -61,6 +62,32 @@ export function kindsOf(store: Store): ReadonlyMap<string, EntrypointKind> {
   );
   kinds.set(store, byRoute);
   return byRoute;
+}
+
+/** Each store's documents, by their paths without a locale (`documentsOf`). */
+const documents = new WeakMap<Store, ReadonlySet<string>>();
+
+/**
+ * The pages of the Pages Router the build wrote as a document for each locale (`/en/blog/[slug]`),
+ * each by its path without one. No code answers such a page, and so nothing of the build has that
+ * path for its name, where a page that is rendered has an entrypoint of it beside each locale's.
+ */
+export function documentsOf(store: Store): ReadonlySet<string> {
+  const known = documents.get(store);
+  if (known !== undefined) {
+    return known;
+  }
+  const { config } = store.manifest;
+  const named = `${config.basePath}/${config.i18n?.defaultLocale ?? ''}`;
+  const bare = new Set(
+    [...store.staticFiles.values()]
+      .filter(({ pathname, blob }) => isPageFile(pathname, blob.contentType))
+      .filter(({ pathname }) => pathname === named || pathname.startsWith(`${named}/`))
+      .map(({ pathname }) => `${config.basePath}${pathname.slice(named.length)}` || '/')
+      .filter((name) => !kindsOf(store).has(name)),
+  );
+  documents.set(store, bare);
+  return bare;
 }
 
 /** A dynamic route `next build` wrote to match behind a locale, taken apart at the locale. */

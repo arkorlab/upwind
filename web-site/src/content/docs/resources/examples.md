@@ -68,8 +68,8 @@ It depends on the packages on npm, as your app would:
     "build": "upwind build"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.9.0",
-    "upwind": "^0.9.0"
+    "@stayingupwind/adapter": "^0.10.0",
+    "upwind": "^0.10.0"
   }
 }
 ```
@@ -213,13 +213,13 @@ Its [README](https://github.com/arkorlab/upwind/tree/main/examples/next-go#deplo
 
 [`fixtures/`](https://github.com/arkorlab/upwind/tree/main/fixtures) is where to see the smallest app that uses a feature. Every day, the repository's tests build them with the oldest and the newest Next.js in the supported range, and with the newest canary. Among them:
 
-| Fixture                                                                                                      | What it uses                                                                                          |
-| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| [`next-websocket`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-websocket)                     | WebSocket Route Handlers                                                                              |
-| [`next-workflow`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow)                       | The Workflow SDK: a workflow with steps and a sleep, started from a Route Handler                     |
-| [`next-prerender-on-demand`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-prerender-on-demand) | A page and Route Handlers with Cache Components, prerendered by the first request for a new parameter |
-| [`next-native`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-native)                           | `upwind build --target=node`, started with plain Node.js and with `upwind start`                      |
-| [`durable-objects`](https://github.com/arkorlab/upwind/tree/main/fixtures/durable-objects)                   | A Durable Object class with SQLite storage and RPC                                                    |
+| Fixture                                                                                                      | What it uses                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| [`next-websocket`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-websocket)                     | WebSocket Route Handlers                                                                                                      |
+| [`next-workflow`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-workflow)                       | The Workflow SDK: steps, retries, sleeps, hooks, a webhook and a stream, and routes that start, read, resume and cancel a run |
+| [`next-prerender-on-demand`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-prerender-on-demand) | A page and Route Handlers with Cache Components, prerendered by the first request for a new parameter                         |
+| [`next-native`](https://github.com/arkorlab/upwind/tree/main/fixtures/next-native)                           | `upwind build --target=node`, started with plain Node.js and with `upwind start`                                              |
+| [`durable-objects`](https://github.com/arkorlab/upwind/tree/main/fixtures/durable-objects)                   | A Durable Object class with SQLite storage and RPC                                                                            |
 
 They have no `dev` script: `pnpm check:matrix`, from the repository root, runs them. See [Contributing](/docs/resources/contributing).
 

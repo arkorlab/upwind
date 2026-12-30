@@ -1,6 +1,6 @@
 {
   "name": "upwind",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "A Next.js deployment adapter and runtime with support for PPR and Cache Components.",
   "license": "MIT OR Apache-2.0",
@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "check:cloudflare-workflows": "node packages/upwind/scripts/check-cloudflare-workflows.ts",
     "check:durable-objects": "node packages/upwind/scripts/check-durable-objects.ts",
+    "check:workflow-world": "node packages/upwind/scripts/check-workflow-world.ts",
     "check:agent-rules": "node packages/create-upwind/scripts/check-agent-rules.ts",
     "check:vocabulary": "node tools/vocabulary/src/main.ts",
     "check:patches": "node packages/adapter/scripts/check-patches.ts",
@@ -31,8 +32,8 @@
     "knip": "knip",
     "local:check": "node packages/local/src/main.ts check",
     "local:serve": "node packages/local/src/main.ts serve",
-    "lint": "eslint . --max-warnings 0",
-    "lint:fix": "eslint . --max-warnings 0 --fix",
+    "lint": "node tools/lint.mts",
+    "lint:fix": "eslint --max-warnings 0 --fix",
     "test": "vitest run",
     "typecheck": "pnpm -r --no-sort typecheck && tsc --noEmit -p tsconfig.json",
     "check:ai": "node packages/upwind/scripts/check-ai.ts"

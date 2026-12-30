@@ -72,6 +72,10 @@ const RUNTIME_NEUTRAL_FILES = [
   'packages/local/src/workers/**/*.ts',
   // The Workers `upwind deploy` puts on an account; the command around them runs under Node.
   'packages/upwind/src/deploy/workers/**/*.ts',
+  // A Worker's, and a Function's: the World's objects, and the client a Function reaches them with.
+  // What the client keeps for as long as one delivery takes it keeps in the one built-in for that,
+  // which a Function has, and says so.
+  'packages/workflow/**/*.ts',
   'packages/sdk/src/**/*.ts',
 ];
 /** The suites, and what they share, wherever a package or a tool keeps them. */
@@ -335,7 +339,7 @@ export default defineConfig([
       'security/detect-unsafe-regex': 'off', // star height is not a cost; `redos/no-vulnerable` decides the worst case
       'unicorn/comment-content': 'off', // prose casing in comments is not a code-quality signal
       'unicorn/no-break-in-nested-loop': 'off', // `switch` inside parser loops is idiomatic
-      'unicorn/no-non-function-verb-prefix': 'off', // zod schema names such as `createSiteRequestSchema` are nouns
+      'unicorn/no-non-function-verb-prefix': 'off', // `setCookie` is the `Set-Cookie` header, a noun
       'unicorn/prefer-iterator-to-array': 'off', // `Iterator#toArray` is not in the ES2024 lib the tsconfigs name
       // Small request-path predicates keep direct comparisons without allocating an array per call.
       'unicorn/prefer-includes-over-repeated-comparisons': 'off',
@@ -582,7 +586,7 @@ export default defineConfig([
   // as by the specifiers above, as they are wherever they are developed beside a host.
   {
     files: [
-      'packages/{cache,deploy,edge,host}/**/*.ts',
+      'packages/{cache,deploy,edge,host,workflow}/**/*.ts',
       'packages/local/src/workers/**/*.ts',
       'packages/upwind/src/deploy/workers/**/*.ts',
     ],
@@ -627,13 +631,17 @@ export default defineConfig([
       'packages/edge/src/{blob,standalone}/worker.ts',
       'packages/local/src/workers/{agent,edge,outbound}.ts',
       'packages/upwind/src/deploy/workers/{agent,edge,static}.ts',
+      'packages/workflow/src/{dispatcher,worker}.ts',
     ],
     rules: { 'import-x/no-default-export': 'off' },
   },
 
   // A Worker's logger writes each line to the console, which is where a Worker's logs are read.
   {
-    files: ['packages/cache/src/logger.ts', 'packages/edge/src/{blob,observability}/logger.ts'],
+    files: [
+      'packages/{cache,workflow}/src/logger.ts',
+      'packages/edge/src/{blob,observability}/logger.ts',
+    ],
     rules: { 'no-console': 'off' },
   },
 

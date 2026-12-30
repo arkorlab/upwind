@@ -42,6 +42,8 @@ export interface DeployMode {
   readonly staticAssets?: true | undefined;
   readonly projectDir?: string | undefined;
   readonly envFiles?: readonly string[] | undefined;
+  /** The build is webpack's: a run without the flag builds with Turbopack, which is another build. */
+  readonly webpack?: boolean | undefined;
 }
 
 /** A single quote inside single quotes, as a POSIX shell is given one. */
@@ -68,8 +70,9 @@ function pathWord(file: string, cwd: string): string {
 }
 
 /**
- * The command that runs the same deploy again: in the mode it was asked for, of the same project and
- * with the same env files, and nothing else that was typed — no message, no value of another option.
+ * The command that runs the same deploy again: in the mode it was asked for, of the same project,
+ * with the same bundler and the same env files, and nothing else that was typed — no message, no
+ * value of another option.
  */
 export function rerunCommand(mode: DeployMode, cwd = process.cwd()): string {
   return deployCommand(mode, cwd, [
@@ -85,8 +88,11 @@ function deployCommand(mode: DeployMode, cwd: string, flags: readonly string[]):
       ? []
       : [pathWord(mode.projectDir, cwd)];
   const site = mode.staticAssets === true ? ['--static-assets'] : [];
+  // Kept in every command this names: without it the run builds with Turbopack, which fails a
+  // project whose `next.config` has a `webpack` function and no `turbopack` settings.
+  const bundler = mode.webpack === true ? ['--webpack'] : [];
   const files = (mode.envFiles ?? []).flatMap((file) => ['--env-file', pathWord(file, cwd)]);
-  return ['upwind deploy', ...directory, ...site, ...flags, ...files].join(' ');
+  return ['upwind deploy', ...directory, ...site, ...flags, ...bundler, ...files].join(' ');
 }
 
 /** No token and no login, where the deploy has to reach the account. */

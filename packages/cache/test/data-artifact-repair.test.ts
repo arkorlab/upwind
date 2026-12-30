@@ -36,8 +36,8 @@ import { withRepairAlarms } from './support/repair-alarm.ts';
 
 const NOW = 1_800_000_000_000;
 const ABOVE_CARRIED_BYTES = 65 * 1024;
-/** The complete multi-write R2/DO repair pipeline has its own bounded integration-test budget. */
-const REPAIR_TEST_TIMEOUT_MS = 10_000;
+// Keep the worker project's integration budget. These cases perform multiple SQLite and R2
+// writes, each of which may have to wait for Miniflare to flush its storage.
 const KIND = 'data:fetch';
 
 /** Real gateway upload/adoption and real DO tables; only its dispatch transport is in process. */
@@ -409,7 +409,6 @@ describe('a data upload replacing a known broken canonical artifact', () => {
       await expect(valueOf(test, 'first')).resolves.toStrictEqual(test.bytes);
       await expect(valueOf(test, 'second')).resolves.toStrictEqual(test.bytes);
     },
-    REPAIR_TEST_TIMEOUT_MS,
   );
 
   it.each(['digest', 'length'] as const)(
@@ -434,7 +433,6 @@ describe('a data upload replacing a known broken canonical artifact', () => {
       expect(repaired.failed).toBe(false);
       await expect(valueOf(test, 'value')).resolves.toStrictEqual(test.bytes);
     },
-    REPAIR_TEST_TIMEOUT_MS,
   );
 
   it.each([
@@ -477,7 +475,6 @@ describe('a data upload replacing a known broken canonical artifact', () => {
       await expect(stateFor(test)).resolves.toMatchObject({ failed: false });
       await expect(valueOf(test, 'value')).resolves.toStrictEqual(test.bytes);
     },
-    REPAIR_TEST_TIMEOUT_MS,
   );
 
   it('keeps healthy deduplication and unchanged-generation replies', async () => {

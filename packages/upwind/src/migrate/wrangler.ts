@@ -483,8 +483,10 @@ export async function readWrangler(
   projectDir: string,
   /** Whether the project is built with OpenNext, some of whose bindings are its own. */
   openNext = false,
+  directory = '.',
 ): Promise<{ readonly report: WranglerReport } | { readonly why: string } | undefined> {
-  for (const file of WRANGLER_FILES) {
+  for (const name of WRANGLER_FILES) {
+    const file = path.posix.join(directory, name);
     let source: string;
     try {
       source = await readProjectFile(path.join(projectDir, file));
@@ -496,7 +498,7 @@ export async function readWrangler(
       // be said, so nothing is planned.
       return { why: `${file}: ${unreadable(error)}` };
     }
-    const read = parsed(file, source);
+    const read = parsed(name, source);
     if ('why' in read) {
       return { why: `${file}: ${read.why}` };
     }

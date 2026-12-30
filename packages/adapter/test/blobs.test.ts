@@ -47,5 +47,14 @@ describe('blob store file inputs', () => {
     await expect(readFile(path.join(dir, 'blobs', sha256))).resolves.toStrictEqual(bytes);
     await expect(readdir(path.join(dir, 'blobs'))).resolves.toStrictEqual([sha256]);
     expect(store.count).toBe(1);
+    expect(store.reference(sha256, 'text/plain')).toStrictEqual({
+      ...a,
+      contentType: 'text/plain',
+    });
+
+    await store.prune(new Set());
+
+    expect(store.reference(sha256, 'text/plain')).toBeUndefined();
+    expect(store.count).toBe(0);
   });
 });

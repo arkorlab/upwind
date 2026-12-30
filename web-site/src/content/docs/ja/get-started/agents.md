@@ -168,7 +168,7 @@ until curl -sf http://localhost:3000/__upwind/health > /dev/null; do sleep 1; do
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -197,6 +197,35 @@ $ curl -s localhost:3000/__upwind
 - **使用中なら次のポートを試します。** `next dev` と同じく、`upwind dev` は最大 10 回までポート番号を繰り上げ、`upwind: port 3000 is in use, trying 3001 instead` と表示します。固定アドレスで待機するエージェントには、バナーの `Local:` 行か `/__upwind` の `address` を読ませるか、先にポートを空けてください。
 - **開発サーバーはプロジェクトごとに 1 つです。** ローカルストレージ `.upwind/` を使えるのは一度に 1 プロセスです。同じプロジェクトで 2 つ目の `upwind dev` を実行した場合や開発サーバーの起動中に `upwind build` を実行した場合、コマンドは動きますが、ストレージは公開されずその旨が表示されます。[トラブルシューティング](/docs/resources/troubleshooting)をご覧ください。別のサーバーの起動前やビルド前に、最初のサーバーを停止してください。
 - **停止方法。** `upwind dev` は監視プロセスと子プロセスで動きます。Ctrl-C を押すか、エージェントが起動したプロセスに `SIGINT` または `SIGTERM` を送れば両方停止します。
+
+## 複数のエージェントを同時に動かす
+
+2 つのエージェントが同じディレクトリーで作業すると、互いのファイルを書き換え、`.next` とローカルのデータベースも共有してしまいます。エージェントごとに Git worktree を用意してください。同じリポジトリーの、もう 1 つの作業ディレクトリーです。
+
+```sh
+git worktree add ../my-app-login -b fix-login
+```
+
+新しいチェックアウトと同じように、そこでパッケージをインストールします。知っておくことは次のとおりです。
+
+- **Git が追跡しないファイルはありません。** とくに `.env.local` です。開発に必要な値だけをコピーし、本番環境の値は入れないでください。
+- **ローカルストレージはエージェントごとに別で、空から始まります。** `.upwind/` は worktree の中にあるため、ほかのエージェントのデータを読んだり壊したりしません。それぞれで[テーブルを作成](/docs/storage/database#create-your-tables)してください。
+- **2 つ目の開発サーバーは、次のポートを使います。** [上で説明したとおりです](#know-where-the-port-is)。エージェントには、`3000` と決めつけず、アドレスを読み取らせてください。
+- **最初のビルドは、既存の結果から始められます。** `next.config` に 1 行加えると、新しい worktree は[別のチェックアウトがコンパイルした結果](/docs/develop/build-performance#start-a-new-worktree-from-another-checkout)を使います。アプリ全体をコンパイルし直しません。
+- **同時に動くビルドは、それぞれがメモリを使います。** 必要な量の目安は、[4 つ同時に動かした実測値](/docs/develop/build-performance#several-changes)をご覧ください。自分のアプリが使う量は、[ビルドの最後の行](/docs/develop/build-performance#see-what-a-build-took)に表示されます :badge[次のリリース]{tone="next"}。
+
+ブランチをプッシュしたら、`git worktree remove ../my-app-login` で、ビルドの結果やローカルのデータごとディレクトリーを削除できます。
+
+:::prompt{title="複数のエージェントが同時に作業できるようにする" description="Upwind プロジェクトのコーディングエージェントに貼り付けてください。新しい worktree が別のチェックアウトの結果から始まるように設定し、後から来るエージェント向けのルールを書き、1 つ試します。"}
+この Upwind プロジェクトで、複数のコーディングエージェントがそれぞれの Git worktree で同時に作業できるようにしてください。https://upwind.surf/docs/get-started/agents.ja.md の「複数のエージェントを同時に動かす」に従ってください。
+
+1. `.gitignore` に `.next`、`.arkor`、`.upwind`、`.env*.local` があるか確認し、なければ追加してください。
+2. このマシンにあるこのリポジトリーのチェックアウトに、知らない人からのプルリクエストなど、信頼できないコードを含むものがあるか、私に確認してください。なければ、プロジェクトの Next.js が 16.3 以降の場合に限り、`next.config` の `experimental` に `turbopackSeedCacheFromWorktree: true` を追加してください。既存の設定は残し、このファイルのほかの部分は変更しないでください。
+3. `AGENTS.md` に「Worktrees」という見出しのセクションを追加してください。`<!-- BEGIN:… -->` と `<!-- END:… -->` で囲まれたブロックの外側に書いてください。内容は次のとおりです。自分専用の worktree で作業する（`git worktree add ../<project>-<branch> -b <branch>`）。パッケージは、このプロジェクトで使っているパッケージマネージャーでそこにインストールする。`.env.local` は開発用の値だけをコピーし、本番環境の秘密の値は入れない。開発サーバーのアドレスは、出力か `/__upwind` から読み取る。1 つの worktree で同時に動かすビルドは 1 つにする。ブランチをプッシュしたら worktree を削除する。
+4. 実際に試してください。ここで `build` スクリプトを実行し、worktree を作り、そこでパッケージをインストールして `build` スクリプトを実行し、かかった時間を比べてください。終わったら、その worktree とブランチを削除してください。
+
+コミットはしないでください。アプリのコードは変更しないでください。変更したファイルと、2 回のビルドにかかった時間を報告してください。
+:::
 
 ## プロジェクトの `AGENTS.md`
 
@@ -235,6 +264,10 @@ export default config;
 
 :::card{title="フロントドア" href="/docs/concepts/front-door"}
 `/__upwind` が誰に何を返すのか、なぜ 2 か所で予約するのかを説明します。
+:::
+
+:::card{title="ビルドにかかる時間とメモリ" href="/docs/develop/build-performance"}
+エージェントが繰り返すビルドが何を再利用するか、CI でどう引き継ぐかを説明します。
 :::
 
 :::card{title="リリース状況" href="/docs/resources/release-status"}

@@ -7,35 +7,44 @@ import { fileURLToPath } from 'node:url';
 import type { StackScripts } from '@stayingupwind/local';
 
 /**
- * The code a deploy carries with it: five Workers it puts on an account beside the build's
- * Functions, the runtime cache's host, which a build bundles into every Function, and the one Worker
- * of a site deployed with `--static-assets`.
+ * The code a deploy carries with it: the Workers it puts on an account beside the build's
+ * Functions — five for every project, and two more for one that uses the Workflow SDK — and the two
+ * modules a build bundles into every Function: the runtime cache's host, and the client of the World
+ * the SDK runs on. A static site ships its own Worker instead.
  *
- * Shipped built. The packages they are made of — the edge, the cache, the deploy assembly — are
- * TypeScript sources that a registry does not carry, so the published command carries them bundled,
- * in `dist/shipped/`, each with its digest in a manifest beside it: what a version of this command
- * deploys and builds with is exactly that, whatever is installed where it runs. A run from this
- * repository's own sources, which has no `dist/`, bundles the Workers from the sources instead, as
- * the build of the published command does, and names the sources' host.
+ * Shipped built. The packages they are made of — the edge, the cache, the World, the deploy
+ * assembly — are TypeScript sources that a registry does not carry, so the published command carries
+ * them bundled, in `dist/shipped/`, each with its digest in a manifest beside it: what a version of
+ * this command deploys and builds with is exactly that, whatever is installed where it runs. A run
+ * from this repository's own sources, which has no `dist/`, bundles the Workers from the sources
+ * instead, as the build of the published command does, and names the sources' host and client.
  *
- * The Workers are minified, and the host is not. A Worker is uploaded as it is shipped, to every
- * account a project is deployed on, so it is shipped with its whitespace and comments taken out and
- * its syntax compressed — and with every name as it was written, since a Worker that fails on an
- * account is read there from a stack trace and the module that was uploaded, with nothing to read
- * either back through (`bundleWorker`, in `@stayingupwind/local`, says what that keeps and what it
- * costs). The host is never uploaded as it is shipped: a project's build bundles it into each
- * Function and minifies it there, so minifying it here would take nothing off an account. Shipped
- * as it was written, what that build says of it names a line a person can read, and the imports it
- * leaves out are rewritten in a text that quotes each as its source does (`cache-host.ts`), where
- * a minifier prints a string however is shortest.
+ * The Workers are minified, and the two modules are not. A Worker is uploaded as it is shipped, to
+ * every account a project is deployed on, so it is shipped with its whitespace and comments taken
+ * out and its syntax compressed — and with every name as it was written, since a Worker that fails
+ * on an account is read there from a stack trace and the module that was uploaded, with nothing to
+ * read either back through (`bundleWorker`, in `@stayingupwind/local`, says what that keeps and what
+ * it costs). The host and the client are never uploaded as they are shipped: a project's build
+ * bundles them into each Function and minifies them there, so minifying them here would take nothing
+ * off an account. Shipped as it was written, what that build says of the host names a line a person
+ * can read, and the imports it leaves out are rewritten in a text that quotes each as its source does
+ * (`cache-host.ts`), where a minifier prints a string however is shortest.
  *
  * A Worker's digest is what tells a deploy whether the one on the account is already this code:
  * uploaded with it as a tag, a Worker whose tag is the same is not uploaded again. It is the digest
  * of the module as shipped, so of the minified one.
  */
 
-/** The Workers of a project's own, by their role. */
-export const WORKER_ROLES = ['edge', 'agent', 'cache', 'cache-read', 'prefetch'] as const;
+/** The Workers of a project's own, by their role: the last two for one that uses the Workflow SDK. */
+export const WORKER_ROLES = [
+  'edge',
+  'agent',
+  'cache',
+  'cache-read',
+  'prefetch',
+  'workflow',
+  'workflow-dispatch',
+] as const;
 export type WorkerRole = (typeof WORKER_ROLES)[number];
 
 export interface WorkerScript {
@@ -63,8 +72,9 @@ export interface ShippedFile {
 /**
  * The Workers of the stack `upwind preview` serves a build on, of its own: its edge, its agent and
  * the router of what its Functions fetch, each as it was written — none is uploaded anywhere. The
- * cache's three it runs are the deploy's (`workers`), which the stack bundles the same way from the
- * same sources, minified as they are (`scripts/shipped.ts` holds the two to the same bytes).
+ * cache's three it runs, and the World's two, are the deploy's (`workers`), which the stack bundles
+ * the same way from the same sources, minified as they are (`scripts/shipped.ts` holds the two to the
+ * same bytes).
  */
 export const PREVIEW_ROLES = ['edge', 'agent', 'outbound'] as const;
 export type PreviewRole = (typeof PREVIEW_ROLES)[number];
@@ -73,6 +83,8 @@ export type PreviewRole = (typeof PREVIEW_ROLES)[number];
 export interface ShippedManifest {
   readonly workers: Readonly<Record<WorkerRole, ShippedFile>>;
   readonly cacheHost: ShippedFile;
+  /** The client of the World the Workflow SDK runs on: one whole module, which leaves nothing out. */
+  readonly workflowWorld: ShippedFile;
   /** Read as possibly absent: a manifest without it is of an install that is not whole. */
   readonly preview?: Readonly<Record<PreviewRole, ShippedFile>> | undefined;
   /** The Worker of a site `--static-assets` makes; read as `preview` is. */
@@ -98,15 +110,13 @@ async function shippedManifest(dir: string): Promise<ShippedManifest> {
   ) as ShippedManifest;
 }
 
-/** A shipped Worker's script, refused where it is not the one the manifest names. */
-async function scriptShipped(dir: string, shipped: ShippedFile, what: string): Promise<string> {
-  const script = await readFile(path.join(dir, shipped.file), 'utf8');
-  if (sha256Of(script) !== shipped.sha256) {
-    throw new Error(
-      `the shipped ${what} Worker is not the one its manifest names; reinstall upwind`,
-    );
+/** What a shipped file holds, refused where it is not what the manifest names. */
+async function textShipped(dir: string, shipped: ShippedFile, what: string): Promise<string> {
+  const text = await readFile(path.join(dir, shipped.file), 'utf8');
+  if (sha256Of(text) !== shipped.sha256) {
+    throw new Error(`the shipped ${what} is not the one its manifest names; reinstall upwind`);
   }
-  return script;
+  return text;
 }
 
 async function workersShipped(dir: string): Promise<Record<WorkerRole, WorkerScript>> {
@@ -114,7 +124,7 @@ async function workersShipped(dir: string): Promise<Record<WorkerRole, WorkerScr
   const entries = await Promise.all(
     WORKER_ROLES.map(async (role): Promise<readonly [WorkerRole, WorkerScript]> => {
       const shipped = manifest.workers[role];
-      const script = await scriptShipped(dir, shipped, role);
+      const script = await textShipped(dir, shipped, `${role} Worker`);
       return [role, { role, script, sha256: shipped.sha256 }];
     }),
   );
@@ -129,12 +139,19 @@ export function workerEntries(): Readonly<Record<WorkerRole, string>> {
     cache: fileURLToPath(import.meta.resolve('@stayingupwind/cache/standalone/worker')),
     'cache-read': fileURLToPath(import.meta.resolve('@stayingupwind/cache/standalone/read-worker')),
     prefetch: fileURLToPath(import.meta.resolve('@stayingupwind/cache/prefetch-worker')),
+    workflow: fileURLToPath(import.meta.resolve('@stayingupwind/workflow/worker')),
+    'workflow-dispatch': fileURLToPath(import.meta.resolve('@stayingupwind/workflow/dispatcher')),
   };
 }
 
 /** The cache's Function host, in the sources. */
 export function cacheHostEntry(): string {
   return fileURLToPath(import.meta.resolve('@stayingupwind/cache/function/host'));
+}
+
+/** The client of the Workflow SDK's World, in the sources. */
+export function workflowWorldEntry(): string {
+  return fileURLToPath(import.meta.resolve('@stayingupwind/workflow/client'));
 }
 
 /** The scope every package of upwind's own is published under, and this command's own name. */
@@ -182,8 +199,8 @@ export function assertUpwindOnly(entry: string, inputs: readonly string[], root:
 }
 
 /**
- * Bundle the five Workers from the sources, as the published command's build does: each minified
- * with its names kept, as every one of them is put on an account.
+ * Bundle the Workers from the sources, as the published command's build does: each minified with its
+ * names kept, as every one of them is put on an account.
  */
 export async function bundleWorkers(): Promise<Record<WorkerRole, WorkerScript>> {
   // Only here: the bundler is this repository's, and a published command never reaches this line.
@@ -224,7 +241,7 @@ export async function shippedStaticSite(): Promise<string> {
   if (staticSite === undefined) {
     throw new Error('the shipped manifest names no Worker of a static site; reinstall upwind');
   }
-  return scriptShipped(dir, staticSite, 'static site');
+  return textShipped(dir, staticSite, 'static site Worker');
 }
 
 /** The Workers this command deploys: the ones it ships, or the sources' own where it runs from them. */
@@ -244,6 +261,21 @@ export async function shippedCacheHost(): Promise<CacheHostSource> {
 }
 
 /**
+ * The module a build names as the World the Workflow SDK runs on: the one shipped, or the sources'
+ * own. Named where it is, unlike the cache's host: it holds all it imports, and reads what the
+ * Function's runtime publishes for it rather than the runtime itself.
+ */
+export async function shippedWorkflowWorld(): Promise<string> {
+  const dir = shippedDir();
+  if (dir === undefined) {
+    return workflowWorldEntry();
+  }
+  const { workflowWorld } = await shippedManifest(dir);
+  await textShipped(dir, workflowWorld, 'client of the workflow World');
+  return path.join(dir, workflowWorld.file);
+}
+
+/**
  * The Workers the stack of `upwind preview` runs: the ones this command ships, or nothing where it
  * runs from its sources, which the stack then bundles itself. Never the sources where something is
  * shipped: a published command has none to bundle, and a manifest without the preview's Workers is
@@ -258,13 +290,16 @@ export async function shippedStackScripts(): Promise<StackScripts | undefined> {
   if (preview === undefined) {
     throw new Error('the shipped manifest names no Worker of a preview; reinstall upwind');
   }
-  const [edge, agent, outbound, cache, cacheRead, prefetch] = await Promise.all([
-    scriptShipped(dir, preview.edge, 'preview edge'),
-    scriptShipped(dir, preview.agent, 'preview agent'),
-    scriptShipped(dir, preview.outbound, 'preview outbound'),
-    scriptShipped(dir, workers.cache, 'cache'),
-    scriptShipped(dir, workers['cache-read'], 'cache-read'),
-    scriptShipped(dir, workers.prefetch, 'prefetch'),
-  ]);
-  return { edge, agent, outbound, cache, cacheRead, prefetch };
+  const [edge, agent, outbound, cache, cacheRead, prefetch, workflow, workflowDispatch] =
+    await Promise.all([
+      textShipped(dir, preview.edge, 'preview edge Worker'),
+      textShipped(dir, preview.agent, 'preview agent Worker'),
+      textShipped(dir, preview.outbound, 'preview outbound Worker'),
+      textShipped(dir, workers.cache, 'cache Worker'),
+      textShipped(dir, workers['cache-read'], 'cache-read Worker'),
+      textShipped(dir, workers.prefetch, 'prefetch Worker'),
+      textShipped(dir, workers.workflow, 'workflow Worker'),
+      textShipped(dir, workers['workflow-dispatch'], 'workflow-dispatch Worker'),
+    ]);
+  return { edge, agent, outbound, cache, cacheRead, prefetch, workflow, workflowDispatch };
 }

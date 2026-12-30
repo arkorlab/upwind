@@ -2,14 +2,18 @@
  * Builds a generated application and measures the build: how long each of its phases took, how much
  * memory its processes held in each, and how much JavaScript the adapter made of it.
  *
- *   node src/measure.ts <app> --out <dir> [--bundler turbopack|webpack] [--runs 3] [--label name]
+ *   node src/measure.ts <app> --out <dir> [--after nothing|build|edit|…]
+ *                       [--bundler turbopack|webpack] [--runs 3] [--label name]
  *                       [--stop-above-mib 12000] [--timeout-minutes 30] [--wrap 'command before it']
- *                       [--node-options='--max-old-space-size=8192'] [--saved [--split-mib 40]]
+ *                       [--node-options='--max-old-space-size=8192'] [--without-upwind]
+ *                       [--saved [--split-mib 40]]
  *
  * The application is one `generate.ts` wrote, built with what is in its `node_modules`, by the command
- * a project runs. Each run starts from nothing: no `.next`, no `.arkor`. With `--saved`, the adapter
- * alone runs, on the build that `saved.ts` kept. A line of `<out>/results.jsonl` is one run, and
- * beside it are the build's output and every sample, written while the build runs.
+ * a project runs. Each run starts from nothing, with no `.next` and no `.arkor`, or from what
+ * `--after` says (`before.ts`). With `--without-upwind`, it is the `next build` of an application that
+ * has none, which is what the others are to be held against. With `--saved`, the adapter alone runs,
+ * on the build that `saved.ts` kept. A line of `<out>/results.jsonl` is one run, and beside it are the
+ * build's output and every sample, written while the build runs.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -19,7 +23,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   statSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -28,7 +31,8 @@ import { parseArgs } from 'node:util';
 
 import { stopOnSignals } from '../../build-comparison/src/lib/process.ts';
 import { commandEnv } from '../../build-comparison/src/lib/workspace.ts';
-import { HANDED_FILE, readOptions } from './generate.ts';
+import { beforeOf, prepare } from './before.ts';
+import { readOptions } from './generate.ts';
 import { savedBuild } from './saved.ts';
 import { runWatched, type WatchedRun } from './watched.ts';
 
@@ -84,25 +88,46 @@ function installed(appDir: string, name: string): Installed {
   return { version, path: root, dist: hash.digest('hex').slice(0, 16) };
 }
 
+/** The programs of a build, by the package they are of. */
+type Packages = Readonly<Record<'next' | 'upwind' | '@stayingupwind/adapter', Installed>>;
+
+export function packagesOf(appDir: string): Packages {
+  return {
+    next: installed(appDir, 'next'),
+    upwind: installed(appDir, 'upwind'),
+    '@stayingupwind/adapter': installed(appDir, '@stayingupwind/adapter'),
+  };
+}
+
+/** What a run is called in the results: as it was asked to be, or by the version of what ran. */
+export function labelOf(packages: Packages, asked: string, withoutUpwind: boolean): string {
+  if (asked !== '') return asked;
+  return withoutUpwind ? `next ${packages.next.version}` : packages.upwind.version;
+}
+
 interface Build {
   readonly command: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
 
-/** The command a project builds with: webpack has none of the CLI's (`existing-app`, "Webpack"). */
-function buildCommand(appDir: string, bundler: string): Build {
+/**
+ * The command a project builds with. For webpack the CLI has none up to 0.10.0 (`existing-app`,
+ * "Webpack"), and a project without Upwind has only its own.
+ */
+export function buildCommand(appDir: string, bundler: string, withoutUpwind = false): Build {
+  if (bundler !== 'turbopack' && bundler !== 'webpack') {
+    throw new Error(`--bundler is turbopack or webpack, not ${bundler}`);
+  }
   const bin = path.join(appDir, 'node_modules', '.bin');
-  if (bundler === 'turbopack') return { command: [path.join(bin, 'upwind'), 'build'], env: {} };
-  if (bundler !== 'webpack') throw new Error(`--bundler is turbopack or webpack, not ${bundler}`);
+  if (!withoutUpwind && bundler === 'turbopack') {
+    return { command: [path.join(bin, 'upwind'), 'build'], env: {} };
+  }
+  const adapter = (): string =>
+    path.join(installed(appDir, '@stayingupwind/adapter').path, 'dist', 'index.js');
   return {
-    command: [path.join(bin, 'next'), 'build', '--webpack'],
-    env: {
-      NEXT_ADAPTER_PATH: path.join(
-        installed(appDir, '@stayingupwind/adapter').path,
-        'dist',
-        'index.js',
-      ),
-    },
+    command: [path.join(bin, 'next'), 'build', ...(bundler === 'webpack' ? ['--webpack'] : [])],
+    // Next.js takes an empty one for none, and then no `.env` names one either.
+    env: { NEXT_ADAPTER_PATH: withoutUpwind ? '' : adapter() },
   };
 }
 
@@ -145,7 +170,21 @@ function functionSizes(appDir: string): Record<string, unknown> {
   );
 }
 
-function environment(): Record<string, unknown> {
+/**
+ * What a run says of the adapter's work: how large each Function is, and each file it bundled was.
+ * Nothing of a build without Upwind, whatever an earlier one has left in the application's `.arkor`.
+ */
+export function adapterWork(
+  appDir: string,
+  { bundledBytes }: Pick<WatchedRun, 'bundledBytes'>,
+  withoutUpwind: boolean,
+): { functions: Record<string, unknown>; bundledBytes: WatchedRun['bundledBytes'] } {
+  return withoutUpwind
+    ? { functions: {}, bundledBytes: {} }
+    : { functions: functionSizes(appDir), bundledBytes };
+}
+
+export function environment(): Record<string, unknown> {
   return {
     node: process.version,
     platform: `${process.platform} ${process.arch} ${os.release()}`,
@@ -155,16 +194,17 @@ function environment(): Record<string, unknown> {
   };
 }
 
-function mib(bytes: number | undefined): string {
+export function mib(bytes: number | undefined): string {
   return bytes === undefined ? '-' : (bytes / MIB).toFixed(0);
 }
 
-function seconds(ms: number | undefined): string {
+export function seconds(ms: number | undefined): string {
   return ms === undefined ? '-' : (ms / 1000).toFixed(1);
 }
 
 const OPTIONS = {
   out: { type: 'string' },
+  after: { type: 'string', default: 'nothing' },
   bundler: { type: 'string', default: 'turbopack' },
   runs: { type: 'string', default: '1' },
   label: { type: 'string', default: '' },
@@ -172,6 +212,7 @@ const OPTIONS = {
   'timeout-minutes': { type: 'string', default: '30' },
   wrap: { type: 'string', default: '' },
   'node-options': { type: 'string', default: '' },
+  'without-upwind': { type: 'boolean', default: false },
   saved: { type: 'boolean', default: false },
   'split-mib': { type: 'string' },
 } as const;
@@ -188,25 +229,22 @@ async function main(): Promise<void> {
   // Before anything is taken away: a directory without this file is somebody's project, whose
   // `.upwind` holds the data of its local database.
   const asked = await readOptions(appDir);
+  const after = beforeOf(values.after);
+  const withoutUpwind = values['without-upwind'];
+  if (withoutUpwind && values.saved) throw new Error('--saved runs the adapter, and nothing else');
   if (values.saved) savedBuild(appDir);
   const bundler = values.saved ? builtBy(appDir) : values.bundler;
-  const packages = {
-    next: installed(appDir, 'next'),
-    upwind: installed(appDir, 'upwind'),
-    '@stayingupwind/adapter': installed(appDir, '@stayingupwind/adapter'),
-  };
-  const label = values.label === '' ? packages.upwind.version : values.label;
+  const packages = packagesOf(appDir);
+  const label = labelOf(packages, values.label, withoutUpwind);
   const out = path.resolve(values.out);
   mkdirSync(out, { recursive: true });
   const stopAboveMib = Number(values['stop-above-mib'] ?? Math.floor((os.totalmem() / MIB) * 0.85));
   const { command, env } = values.saved
     ? savedCommand(appDir, values['split-mib'])
-    : buildCommand(appDir, bundler);
+    : buildCommand(appDir, bundler, withoutUpwind);
   const wrapped = [...values.wrap.split(' ').filter((word) => word !== ''), ...command];
   for (let run = 1; run <= Number(values.runs); run += 1) {
-    for (const name of ['.arkor', '.upwind', ...(values.saved ? [] : ['.next', HANDED_FILE])]) {
-      rmSync(path.join(appDir, name), { recursive: true, force: true });
-    }
+    prepare(appDir, after, values.saved);
     const startedAt = new Date().toISOString();
     const name = `${startedAt.replaceAll(/[:.]/gu, '-')}-${label}`;
     // The build's own and no others: a shell that raises Node.js's heap limit would raise it for the
@@ -233,26 +271,29 @@ async function main(): Promise<void> {
       label,
       startedAt,
       outcome,
+      after,
       bundler,
+      withoutUpwind,
       saved: values.saved,
       splitMib: values['split-mib'],
       app: asked,
       server: serverJavaScript(appDir),
-      functions: functionSizes(appDir),
       ...watched,
+      ...adapterWork(appDir, watched, withoutUpwind),
       stopAboveMib,
       nodeOptions,
       installed: packages,
       environment: environment(),
     };
     appendFileSync(path.join(out, 'results.jsonl'), `${JSON.stringify(result)}\n`);
-    const bundled = Object.values(watched.bundledBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const bundled = Object.values(result.bundledBytes).reduce((sum, bytes) => sum + bytes, 0);
     process.stdout.write(
       `${label} ${bundler} run ${run}: ${outcome}; ` +
         `server JS ${mib(result.server.bytes)} MiB, bundled ${mib(bundled)} MiB; ` +
-        `peak RSS ${mib(watched.peak.rssBytes)} MiB (compile ${mib(watched.phasePeak.compile?.rssBytes)}, ` +
-        `pages ${mib(watched.phasePeak.pages?.rssBytes)}, adapter ${mib(watched.phasePeak.adapter?.rssBytes)}); ` +
-        `adapter ${seconds(watched.phaseMs.adapter)} s of ${seconds(watched.wallMs)} s\n`,
+        `peak memory ${mib(watched.peak.heldBytes)} MiB (compile ${mib(watched.phasePeak.compile?.heldBytes)}, ` +
+        `pages ${mib(watched.phasePeak.pages?.heldBytes)}, adapter ${mib(watched.phasePeak.adapter?.heldBytes)}); ` +
+        `adapter ${seconds(watched.phaseMs.adapter)} s of ${seconds(watched.wallMs)} s; ` +
+        `CPU ${seconds(watched.phaseCpuMs.adapter)} s of ${seconds(watched.cpuMs)} s\n`,
     );
   }
 }

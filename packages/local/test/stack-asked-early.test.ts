@@ -8,7 +8,8 @@ import type { BlobRef, DeploymentBundle } from '@stayingupwind/core/bundle';
 import { createId } from '@stayingupwind/core/util';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { bundleStackScripts, type StackScripts, startStack } from '../src/stack.ts';
+import { bundleStackScripts, type StackScripts } from '../src/stack-scripts.ts';
+import { startStack } from '../src/stack.ts';
 
 /**
  * A stack asked before its build is deployed to it. Its socket is open from when its Workers start,

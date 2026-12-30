@@ -385,16 +385,19 @@ describe('externalizeDatabaseDrivers', () => {
     const drivers = [
       '@neondatabase/serverless',
       'bluebird',
+      'bottleneck',
       'es6-promise',
       'ioredis',
       'mariadb',
       'mysql2',
       'nodemailer',
+      'p-queue',
       'postgres',
       'redis',
       '@redis/client',
       'rsvp',
       'sequelize',
+      'ssh2',
       'undici',
     ];
     // Nothing installed where the project is: a workspace package's copy is still linked.

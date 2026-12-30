@@ -2,8 +2,15 @@ import { resolveRoutes, type Route } from '@next/routing';
 import type { ImagesConfig } from '@stayingupwind/core/images';
 import { describe, expect, it } from 'vitest';
 
+import { handedToRouter } from '../../src/locale-routes.ts';
 import { escapedNameOf, prerenderedName } from '../../src/name-spellings.ts';
-import { askedOf, landedRoute, pathnamesFor, resolvedOf } from '../../src/routing.ts';
+import {
+  askedOf,
+  landedRoute,
+  pathnamesFor,
+  resolvedOf,
+  type RoutingTables,
+} from '../../src/routing.ts';
 import { routerPathnames, type Store } from '../../src/store.ts';
 
 /**
@@ -54,7 +61,7 @@ function manifestOf(trailingSlash: boolean): Parameters<typeof routerPathnames>[
     // A page with no data is a file of the build, as `public/` files are.
     staticFiles: [
       { pathname: '/docs/hello', blob: NO_BLOB, immutable: false },
-      { pathname: '/docs/robots.txt', blob: NO_BLOB, immutable: false },
+      { pathname: '/docs/robots.txt', blob: FILE_BLOB, immutable: false },
     ],
   };
 }
@@ -270,6 +277,47 @@ function storeOf(
     ...routerPathnames(manifest),
   } as unknown as Store;
 }
+
+describe('the name index used for a direct hit', () => {
+  const store = storeOf(manifestOf(false));
+  const direct: RoutingTables = {
+    beforeMiddleware: [{ sourceRegex: '^/docs/hello$', headers: { 'x-rule': 'yes' } }],
+    beforeFiles: [],
+    afterFiles: [{ sourceRegex: '^/docs/hello$', destination: '/docs/gssp' }],
+    middlewareMatchers: [],
+    dynamicRoutes: [],
+    onMatch: [],
+    fallback: [],
+    shouldNormalizeNextData: true,
+  };
+  function candidates(path: string, routes: RoutingTables = direct): string[] {
+    return handedToRouter(store, {
+      url: new URL(path, 'https://docs.example'),
+      routes,
+      headers: new Headers(),
+      rewrittenFrom: undefined,
+    }).pathnames;
+  }
+
+  it('narrows a known exact hit even when a later rewrite also matches', () => {
+    expect(candidates('/docs/hello')).toStrictEqual(['/docs/hello']);
+  });
+
+  it('keeps every name when a different page could be chosen', () => {
+    const rewrite = { sourceRegex: '^/docs/hello$', destination: '/docs/gssp' };
+    for (const names of [
+      candidates('/docs/other'),
+      candidates('/docs/_next/data/b/gssp.json'),
+      candidates('/docs/hello', { ...direct, dynamicRoutes: [SLUG_ROUTE] }),
+      candidates('/docs/hello', { ...direct, beforeFiles: [rewrite] }),
+      candidates('/docs/hello', { ...direct, beforeMiddleware: [rewrite] }),
+      candidates('/docs/hello', { ...direct, middlewareMatchers: [{ sourceRegex: '.*' }] }),
+    ]) {
+      expect(names).toContain('/docs/gssp');
+      expect(names).toContain('/docs/hello');
+    }
+  });
+});
 
 /** `manifest` with files of `public/` at `pathnames` as well. */
 function withFiles(
@@ -828,7 +876,7 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/foo%20bar.txt', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/foo%20bar.txt', blob: FILE_BLOB, immutable: false },
       ],
     });
 
@@ -843,9 +891,9 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       staticFiles: [
         ...manifest.staticFiles,
-        { pathname: '/docs/icon%402x.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/docs/a%20b%402x.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/docs/a%2520b.txt', blob: NO_BLOB, immutable: false },
+        { pathname: '/docs/icon%402x.png', blob: FILE_BLOB, immutable: false },
+        { pathname: '/docs/a%20b%402x.png', blob: FILE_BLOB, immutable: false },
+        { pathname: '/docs/a%2520b.txt', blob: FILE_BLOB, immutable: false },
       ],
     });
     // Handed to the router whatever the request, for a rewrite whose destination is spelled so.
@@ -867,8 +915,8 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       config: { ...manifest.config, basePath: '' },
       staticFiles: [
-        { pathname: '/%5C%5B1%5D.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/icon%402x.png', blob: NO_BLOB, immutable: false },
+        { pathname: '/%5C%5B1%5D.png', blob: FILE_BLOB, immutable: false },
+        { pathname: '/icon%402x.png', blob: FILE_BLOB, immutable: false },
       ],
     });
     const offered = pathnamesFor(store, new URL('https://docs.example/hello'));
@@ -883,7 +931,7 @@ describe('what a resolved route is looked up as', () => {
     const store = storeOf({
       ...manifest,
       config: { ...manifest.config, basePath: '/@app' },
-      staticFiles: [{ pathname: '/@app/icon%402x.png', blob: NO_BLOB, immutable: false }],
+      staticFiles: [{ pathname: '/@app/icon%402x.png', blob: FILE_BLOB, immutable: false }],
     });
     // A rewrite to the file asks for another path, so the name is offered whatever the request.
     const offered = pathnamesFor(store, new URL('https://docs.example/@app/download'));
@@ -899,8 +947,8 @@ describe('what a resolved route is looked up as', () => {
       ...manifest,
       config: { ...manifest.config, basePath: '/%40app' },
       staticFiles: [
-        { pathname: '/%40app/icon%402x.png', blob: NO_BLOB, immutable: false },
-        { pathname: '/%40app/file.txt', blob: NO_BLOB, immutable: false },
+        { pathname: '/%40app/icon%402x.png', blob: FILE_BLOB, immutable: false },
+        { pathname: '/%40app/file.txt', blob: FILE_BLOB, immutable: false },
       ],
     });
 

@@ -3,7 +3,7 @@ title: npm packages
 description: npm packages run on Upwind as you install them. The ones checked on Cloudflare Workers, from PDF and Office files to AI SDKs, what to use in place of a native addon such as `bcrypt` or `better-sqlite3`, and what the build tells you.
 ---
 
-Install a package, import it in your server code, and deploy. Upwind's build bundles the package for Cloudflare Workers and gives it what it looks for on a server: Node.js built-ins, the WebAssembly in its code, the directory it is installed in, and the files beside its code. You configure nothing for that, and the code you wrote for `next start` stays as it is.
+Install a package, import it in your server code, and deploy. Upwind bundles it for Cloudflare Workers with Node.js built-ins and the WebAssembly embedded in its code. :badge[Next release]{tone="next"} Packages also find their installation directory and the files beside their code. You configure nothing for that, and the code you wrote for `next start` stays as it is.
 
 This page lists packages that were checked on Workers, says what to use in place of the few that cannot run there, and explains what the build tells you about yours.
 
@@ -16,7 +16,7 @@ This page lists packages that were checked on Workers, says what to use in place
 Check that the npm packages this Next.js app uses on the server run on Upwind, and report what to change.
 
 1. Run the project's `build` script with the package manager this project already uses. If it fails, copy every line that names a package, and the route and the replacement beside it.
-2. If it succeeds, copy the list the build printed under `@stayingupwind/adapter: Workers cannot run these parts`, if there is one, and `app.warnings` of `.arkor/dependencies.json`: `package`, `what` and `at` for each entry. For each, say whether this app's own code uses that part of the package.
+2. If it succeeds, copy the list the build printed under `@stayingupwind/adapter: Workers cannot run these parts`, if there is one, and, if `.arkor/dependencies.json` has `app.warnings`, the `package`, `what` and `at` of each entry. For each, say whether this app's own code uses that part of the package.
 3. Search server code (`app/`, `pages/api/`, `proxy.ts`/`middleware.ts`, `instrumentation.ts`, `lib/` and what they import) for the packages in the tables "Native addons" and "Code made from strings" of https://upwind.surf/docs/develop/npm-packages.
 4. Start `upwind preview --port 4320` in the background. Request each Route Handler that imports a package from steps 2 and 3 with a `GET`, where it has one, and note which answer 500 and the error in the preview's output. Stop the preview.
 5. For each package that fails, suggest the replacement that page gives, with the files to change.
@@ -28,28 +28,30 @@ Do not change any code, dependency or configuration: this is a report only.
 
 Each of these was run in a Route Handler on the Workers runtime, in its newest release of December 2026, and gave the answer it gives under `next start`.
 
-| For                   | Packages                                                                                                                                                              | :badge[Next release]{tone="next"} adds                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reading PDF files     | `unpdf`                                                                                                                                                               | `pdf-parse`, `pdfjs-dist`, `pdf2json`, `pdfreader`                                                                                                                    |
-| Making PDF files      | `pdf-lib`, `jspdf`                                                                                                                                                    | `@react-pdf/renderer`, `pdfkit`                                                                                                                                       |
-| Office files          | `docx`, `mammoth`, `docxtemplater`, `exceljs`, `xlsx`, `pptxgenjs`, `csv-parse`, `papaparse`                                                                          |                                                                                                                                                                       |
-| E-mail                | `resend`, `@sendgrid/mail`, `@react-email/render`, `mjml`, `juice`, `nodemailer` 9                                                                                    | `nodemailer` 10 and later                                                                                                                                             |
-| AI                    | `ai`, `openai`, `@anthropic-ai/sdk`, `@langchain/openai`, `gpt-tokenizer`, `js-tiktoken`                                                                              | `tiktoken`                                                                                                                                                            |
-| Services              | `stripe`, `@aws-sdk/client-s3`, `@supabase/supabase-js`, `firebase-admin/auth`, `octokit`, `@slack/web-api`, `@notionhq/client`, `algoliasearch`, `inngest`, `twilio` | `google-auth-library`, `@google-cloud/storage`, `@elastic/elasticsearch`, `@vercel/blob`, `@qdrant/js-client-rest`, `@discordjs/rest`, `grammy`, `telegraf`, `pusher` |
-| HTTP                  | `got`, `ky`, `form-data`                                                                                                                                              | `axios`, `node-fetch`, `superagent`, `undici`, `eventsource`, `ws` as a client                                                                                        |
-| Sign-in and passwords | `better-auth`, `jose`, `jsonwebtoken`, `iron-session`, `bcryptjs`, `otplib`, `@simplewebauthn/server`, `crypto-js`                                                    | `hash-wasm`                                                                                                                                                           |
-| HTML                  | `cheerio`, `linkedom`, `sanitize-html`, `turndown`, `@mozilla/readability`                                                                                            | `jsdom`, `isomorphic-dompurify`                                                                                                                                       |
-| Markdown and code     | `marked`, `markdown-it`, `unified` with `remark-parse`, `remark-gfm`, `remark-rehype` and `rehype-stringify`, `gray-matter`, `highlight.js`, `prismjs`, `katex`       | `shiki`, `prettier`, `@babel/core`                                                                                                                                    |
-| XML, YAML, templates  | `fast-xml-parser`, `xml2js`, `js-yaml`, `mustache`, `liquidjs`                                                                                                        |                                                                                                                                                                       |
-| Checking data         | `zod`, `yup`, `joi`, `@cfworker/json-schema`                                                                                                                          |                                                                                                                                                                       |
-| APIs                  | `hono`, `@trpc/server`, `graphql-yoga`, `@apollo/server`                                                                                                              |                                                                                                                                                                       |
-| Pictures              | `jimp`, `qrcode`, `svgo`, `image-size`, `file-type`, `blurhash`, `echarts` as SVG                                                                                     |                                                                                                                                                                       |
-| Archives and uploads  | `archiver`, `jszip`, `adm-zip`, `fflate`, `busboy`                                                                                                                    | `formidable`, `unzipper`                                                                                                                                              |
-| Language              | `compromise`, `franc`, `i18next`, `libphonenumber-js`                                                                                                                 | `natural`, `kuromoji`                                                                                                                                                 |
-| Dates                 | `dayjs`, `luxon`, `date-fns-tz`, `moment-timezone`, `rrule`, `ical-generator`                                                                                         |                                                                                                                                                                       |
-| SQL                   | `kysely`, `drizzle-orm`                                                                                                                                               | `knex`                                                                                                                                                                |
-| Logs                  | `pino`, `pino-pretty`, `winston`, `consola`                                                                                                                           |                                                                                                                                                                       |
-| Blockchains           | `ethers`, `viem`, `@solana/web3.js`                                                                                                                                   |                                                                                                                                                                       |
+| For                   | Upwind 0.10.0                                                                                                                                                                                                                                                                                                | Also checked with :badge[Next release]{tone="next"} |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Reading PDF files     | `unpdf`, `pdf2json`, `pdfreader`                                                                                                                                                                                                                                                                             | `pdf-parse`, `pdfjs-dist`                           |
+| Making PDF files      | `pdf-lib`, `jspdf`                                                                                                                                                                                                                                                                                           | `@react-pdf/renderer`, `pdfkit`                     |
+| Office files          | `docx`, `mammoth`, `docxtemplater`, `exceljs`, `xlsx`, `pptxgenjs`, `csv-parse`, `papaparse`                                                                                                                                                                                                                 |                                                     |
+| E-mail                | `resend`, `@sendgrid/mail`, `@react-email/render`, `mjml`, `juice`, `nodemailer` 9 and later                                                                                                                                                                                                                 |                                                     |
+| AI                    | `ai`, `openai`, `@anthropic-ai/sdk`, `@langchain/openai`, `gpt-tokenizer`, `js-tiktoken`                                                                                                                                                                                                                     | `tiktoken`                                          |
+| Services              | `stripe`, `@aws-sdk/client-s3`, `@supabase/supabase-js`, `firebase-admin/auth`, `octokit`, `@slack/web-api`, `@notionhq/client`, `algoliasearch`, `inngest`, `twilio`, `google-auth-library`, `@google-cloud/storage`, `@elastic/elasticsearch`, `@vercel/blob`, `@qdrant/js-client-rest`, `@discordjs/rest` |                                                     |
+| Bots and live events  | `grammy`, `telegraf`, `pusher`                                                                                                                                                                                                                                                                               |                                                     |
+| HTTP                  | `got`, `ky`, `form-data`, `axios`, `node-fetch`, `superagent`, `undici`, `eventsource`, `ws` as a client                                                                                                                                                                                                     |                                                     |
+| Sign-in and passwords | `better-auth`, `jose`, `jsonwebtoken`, `iron-session`, `bcryptjs`, `otplib`, `@simplewebauthn/server`, `crypto-js`, `hash-wasm`                                                                                                                                                                              |                                                     |
+| HTML                  | `cheerio`, `linkedom`, `sanitize-html`, `turndown`, `@mozilla/readability`                                                                                                                                                                                                                                   | `jsdom`, `isomorphic-dompurify`                     |
+| Markdown and code     | `marked`, `markdown-it`, `unified` with `remark-parse`, `remark-gfm`, `remark-rehype` and `rehype-stringify`, `gray-matter`, `highlight.js`, `prismjs`, `katex`, `shiki`                                                                                                                                     | `prettier`, `@babel/core`                           |
+| XML, YAML, templates  | `fast-xml-parser`, `xml2js`, `js-yaml`, `mustache`, `liquidjs`                                                                                                                                                                                                                                               |                                                     |
+| Checking data         | `zod`, `yup`, `joi`, `@cfworker/json-schema`                                                                                                                                                                                                                                                                 |                                                     |
+| APIs                  | `hono`, `@trpc/server`, `graphql-yoga`, `@apollo/server`                                                                                                                                                                                                                                                     |                                                     |
+| Pictures              | `jimp`, `qrcode`, `svgo`, `image-size`, `file-type`, `blurhash`, `echarts` as SVG                                                                                                                                                                                                                            |                                                     |
+| Archives and uploads  | `archiver`, `jszip`, `adm-zip`, `fflate`, `busboy`, `formidable`                                                                                                                                                                                                                                             | `unzipper`                                          |
+| Language              | `compromise`, `franc`, `i18next`, `libphonenumber-js`, `natural`                                                                                                                                                                                                                                             | `kuromoji`                                          |
+| Dates                 | `dayjs`, `luxon`, `date-fns-tz`, `moment-timezone`, `rrule`, `ical-generator`                                                                                                                                                                                                                                |                                                     |
+| SQL                   | `kysely`, `drizzle-orm`                                                                                                                                                                                                                                                                                      | `knex`                                              |
+| Jobs, a few at a time | `p-limit`                                                                                                                                                                                                                                                                                                    | `p-queue`, `bottleneck`                             |
+| Logs                  | `pino`, `pino-pretty`, `winston`, `consola`                                                                                                                                                                                                                                                                  |                                                     |
+| Blockchains           | `ethers`, `viem`, `@solana/web3.js`                                                                                                                                                                                                                                                                          |                                                     |
 
 Drivers and ORMs have a page of their own: [PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases).
 
@@ -106,6 +108,31 @@ const config: NextConfig = {
 
 A Function holds 64 MiB, code and files together. Where a package's files do not fit, the build [splits the app](/docs/develop/large-apps) to make room for them. Files that still do not fit are left out, and the build says which package's they are.
 
+## Queues of jobs :badge[Next release]{tone="next"}
+
+`p-queue` and Bottleneck run jobs a few at a time, such as the calls to an API that takes only so many at once. Keep the queue at module scope, as on Node.js. Upwind gives each request a queue of its own behind it, so no visitor waits for another's jobs, and the ones your code leaves in it are done after the answer, within the 30 seconds Workers allow. `octokit`, `@hubspot/api-client`, `@slack/web-api` and LangChain send their requests through such a queue.
+
+The limit you set holds within a request. Workers run your app in many instances, so a limit for all visitors has to be counted outside them, which Bottleneck does in Redis:
+
+```ts title="lib/reports.ts"
+import Bottleneck from 'bottleneck';
+import Redis from 'ioredis';
+
+const limiter = new Bottleneck({
+  id: 'reports',
+  maxConcurrent: 2,
+  datastore: 'ioredis',
+  Redis,
+  clientOptions: process.env.REDIS_URL,
+});
+
+export function fetchReport(url: string) {
+  return limiter.schedule({ expiration: 10_000 }, () => fetch(url));
+}
+```
+
+`expiration` frees the place of a job that was cut off.
+
 ## Native addons
 
 Workers load no `.node` file, so a package that is nothing without its addon needs another in its place on a route that runs there. Each of these replacements was run on Workers:
@@ -114,7 +141,7 @@ Workers load no `.node` file, so a package that is nothing without its addon nee
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bcrypt`                                   | `npm install bcrypt@npm:bcryptjs` installs bcryptjs under the same name. Your code stays as it is, and the hashes in your database still match.    |
 | `@node-rs/bcrypt`                          | `bcryptjs`: `hash()` and `compare()`, with the same hashes.                                                                                        |
-| `argon2`, `@node-rs/argon2`                | :badge[Next release]{tone="next"} `hash-wasm`: `argon2id()` and `argon2Verify()`, with [the same hashes](#argon2-hashes).                          |
+| `argon2`, `@node-rs/argon2`                | `hash-wasm`: `argon2id()` and `argon2Verify()`, with [the same hashes](#argon2-hashes).                                                            |
 | `better-sqlite3`, `sqlite3`                | [D1](/docs/storage/database), Cloudflare's SQLite, which every app on Upwind has.                                                                  |
 | `libsql`                                   | `@libsql/client/web`, for a database at Turso or on a server of your own. :badge[Next release]{tone="next"} `@libsql/client` as well.              |
 | `sharp`                                    | [`next/image`](/docs/concepts/requests#_nextimage), with `deploy.images` set to `true`, resizes pictures on Cloudflare.                            |
@@ -166,7 +193,7 @@ Workers run the code you deploy, and none made from a string while they serve: `
 
 ## What the build tells you :badge[Next release]{tone="next"}
 
-For the messages of 0.9.0, see [The build-time audits](/docs/develop/runtimes#the-build-time-audits).
+For the messages of 0.10.0, see [The build-time audits](/docs/develop/runtimes#the-build-time-audits).
 
 ### A build that stops
 

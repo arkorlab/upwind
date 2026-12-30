@@ -7,10 +7,17 @@ import {
   seedEntriesInputSchema,
   seedScopeInputSchema,
 } from '@stayingupwind/host/cache';
+import {
+  type ObjectNamespace,
+  type ProjectCalls,
+  projectObjectOf,
+  WORKFLOW_PROJECT_BINDING,
+} from '@stayingupwind/workflow/protocol';
 
 import {
   AGENT_HEADER,
   AGENT_KEY_MIN_LENGTH,
+  AGENT_LIVE,
   AGENT_PATHS,
   AGENT_RETIRES,
   AGENT_SEEDS,
@@ -23,8 +30,9 @@ import {
 
 /**
  * What deploys to the account, on the account's side: the edge's namespace and the bucket, read and
- * written as a deploy reads and writes them, and the cache authority's control entrypoint, called as
- * a deploy calls it — all of which only a Worker bound to them can reach, which is why there is one.
+ * written as a deploy reads and writes them, the cache authority's control entrypoint, called as a
+ * deploy calls it, and the World of the project's workflows, told of its deployments — all of which
+ * only a Worker bound to them can reach, which is why there is one.
  *
  * It is reachable on `workers.dev`, so what it will do is held to what the run that uploaded it
  * needs, and nothing it does can change what a deployment other than the run's own serves:
@@ -48,7 +56,9 @@ import {
  *
  * So content is all a leaked key could add, under names nothing serves until a deployment's
  * manifest names them — and naming them is the edge's pointer, which only the API token changes —
- * or in the deployment the run it was taken from is making.
+ * or in the deployment the run it was taken from is making. The World of the project's workflows is
+ * told of the same deployments, and of the one served now that it is: that runs may start on one, or
+ * no longer. No run, and nothing a run holds, is read or changed here.
  */
 
 interface CacheControl extends DeployCache {
@@ -61,6 +71,8 @@ interface AgentEnv {
   readonly EDGE_STATE: KVNamespace;
   readonly ARTIFACTS: R2Bucket;
   readonly CACHE_CONTROL: CacheControl;
+  /** The World's object for the project as a whole, for a project that has one. */
+  readonly [WORKFLOW_PROJECT_BINDING]?: ObjectNamespace<ProjectCalls>;
 }
 
 const HTTP_NO_CONTENT = 204;
@@ -89,6 +101,7 @@ const KV_KEY = /^(?:manifest:[\da-f]{64}|art:[\da-f]{64})$/u;
 /** What the bucket holds of one: blobs, artifacts and manifests by digest, and each build's bundle. */
 const BLOB_KEY =
   /^(?:blobs\/[\da-f]{64}|artifacts\/[\da-f]{64}|manifests\/[\da-f]{64}\.json|deployments\/[a-z][\da-z-]{1,23}\/dpl_[1-9A-HJ-NP-Za-km-z]{21}\/bundle\.json)$/u;
+const DEPLOYMENT_ID = /^dpl_[1-9A-HJ-NP-Za-km-z]{21}$/u;
 /** The digest a content-addressed key names; nothing for a key that names none. */
 const DIGEST = /(?:^manifest:|^art:|^blobs\/|^artifacts\/|^manifests\/)([\da-f]{64})(?:\.json)?$/u;
 /** The deployment whose bundle a key is; nothing for any other key. */
@@ -99,6 +112,13 @@ const CACHE_PATHS: ReadonlySet<string> = new Set([
   AGENT_PATHS.retireScope,
   AGENT_PATHS.seedEntries,
   AGENT_PATHS.seedScope,
+]);
+
+/** What the World of the project's workflows is told. */
+const WORKFLOW_PATHS: ReadonlySet<string> = new Set([
+  AGENT_PATHS.makeDeploymentLive,
+  AGENT_PATHS.registerDeployment,
+  AGENT_PATHS.retireDeployment,
 ]);
 
 /** How much of why it failed the agent says. */
@@ -184,7 +204,7 @@ function digestOf(key: string): string | undefined {
 /** Whether the run that uploaded this agent named the deployment for what the binding is for. */
 function isNamed(
   env: AgentEnv,
-  binding: typeof AGENT_RETIRES | typeof AGENT_SEEDS,
+  binding: typeof AGENT_LIVE | typeof AGENT_RETIRES | typeof AGENT_SEEDS,
   deploymentId: string,
 ): boolean {
   const lists = boundParts((name) => Reflect.get(env, name), binding);
@@ -194,6 +214,11 @@ function isNamed(
 /** What a deployment the run did not name for staging is refused with. */
 function notStaged(deploymentId: string): Response {
   return said(HTTP_FORBIDDEN, `${deploymentId} is not a deployment this run stages`);
+}
+
+/** What a deployment the run did not name for deletion is refused with. */
+function notDeleted(deploymentId: string): Response {
+  return said(HTTP_FORBIDDEN, `${deploymentId} is not a deployment this run may delete`);
 }
 
 function httpMetadataOf(request: Request): Pick<R2PutOptions, 'customMetadata' | 'httpMetadata'> {
@@ -358,7 +383,44 @@ async function cache(request: Request, env: AgentEnv, pathname: string): Promise
   const retired = retireScopeInputSchema.parse(input);
   return isNamed(env, AGENT_RETIRES, retired.scopeId)
     ? Response.json(await env.CACHE_CONTROL.retireScope(retired))
-    : said(HTTP_FORBIDDEN, `${retired.scopeId} is not a deployment this run may delete`);
+    : notDeleted(retired.scopeId);
+}
+
+/** The deployment a request names, where it names one. */
+function namedDeployment(body: unknown): string | undefined {
+  const named: unknown =
+    typeof body === 'object' && body !== null ? Reflect.get(body, 'deploymentId') : undefined;
+  return typeof named === 'string' && DEPLOYMENT_ID.test(named) ? named : undefined;
+}
+
+/**
+ * Tell the World of the project's workflows of a deployment, or ask what one has to finish: of the
+ * deployments the run named, as of their scopes of the cache, and of no other.
+ */
+async function workflows(request: Request, env: AgentEnv, pathname: string): Promise<Response> {
+  const deploymentId = namedDeployment(await request.json());
+  const namespace = env[WORKFLOW_PROJECT_BINDING];
+  if (deploymentId === undefined || namespace === undefined) {
+    return said(
+      HTTP_UNPROCESSABLE,
+      namespace === undefined ? 'the project has no workflows' : 'expected { deploymentId }',
+    );
+  }
+  const project = projectObjectOf(namespace);
+  if (pathname === AGENT_PATHS.retireDeployment) {
+    return isNamed(env, AGENT_RETIRES, deploymentId)
+      ? Response.json(await project.retire(deploymentId))
+      : notDeleted(deploymentId);
+  }
+  const making = pathname === AGENT_PATHS.makeDeploymentLive;
+  if (
+    !isNamed(env, AGENT_SEEDS, deploymentId) &&
+    !(making && isNamed(env, AGENT_LIVE, deploymentId))
+  ) {
+    return notStaged(deploymentId);
+  }
+  await (making ? project.makeLive(deploymentId) : project.register(deploymentId));
+  return empty(HTTP_NO_CONTENT);
 }
 
 /**
@@ -402,6 +464,9 @@ async function answer(request: Request, env: AgentEnv): Promise<Response> {
   }
   if (CACHE_PATHS.has(pathname)) {
     return cache(request, env, pathname);
+  }
+  if (WORKFLOW_PATHS.has(pathname)) {
+    return workflows(request, env, pathname);
   }
   return pathname === AGENT_PATHS.purge ? purge(env) : empty(HTTP_NOT_FOUND);
 }

@@ -235,10 +235,17 @@ export function projectWorkersOf(
   names: ProjectNames,
   scripts: readonly ScriptSummary[],
   own = fixedWorkers(names),
+  world?: ReadonlySet<string>,
 ): readonly string[] {
   return scripts
     .map((script) => script.id)
-    .filter((id) => own.has(id) || deploymentOfScript(names.project, id) !== undefined);
+    .filter((id) => {
+      return (
+        own.has(id) ||
+        world?.has(id) === true ||
+        deploymentOfScript(names.project, id) !== undefined
+      );
+    });
 }
 
 /** Whose command it is: the package, and whether its configuration names the project. */
@@ -292,11 +299,11 @@ async function liveOf(scope: AccountScope, edge: string): Promise<AccountView['l
   return { versions: await Promise.all(versions) };
 }
 
-async function inventoryOf(scope: AccountScope, names: ProjectNames, purpose: 'plan' | 'destroy') {
+async function inventoryOf(scope: AccountScope, names: ProjectNames, destroy: boolean) {
   const [subdomain, scripts, listed, bucket] = await Promise.all([
     accountSubdomain(scope),
     listScripts(scope),
-    purpose === 'destroy' ? undefined : listKvNamespaces(scope),
+    destroy ? undefined : listKvNamespaces(scope),
     getBucket(scope, names.artifactsBucket),
   ]);
   // Without the bucket there is no ownership record authorizing destroy to touch KV.
@@ -310,23 +317,36 @@ export async function readAccount(
   scope: AccountScope,
   names: ProjectNames,
   by: Deployer,
-  purpose: 'plan' | 'destroy' = 'plan',
+  // Whether the deploy it is read for has workflows to run, and so Workers of their names to make.
+  wants: { readonly workflows?: boolean; readonly destroy?: boolean } = {},
 ): Promise<AccountView> {
-  const { subdomain, scripts, namespaces, bucket } = await inventoryOf(scope, names, purpose);
+  const { subdomain, scripts, namespaces, bucket } = await inventoryOf(
+    scope,
+    names,
+    wants.destroy === true,
+  );
   const own = fixedWorkers(names);
-  const projectWorkers = projectWorkersOf(names, scripts, own);
-  const [mark, live, foreign] = await Promise.all([
+  const world = new Set([names.workflow, names.workflowDispatch]);
+  const named = projectWorkersOf(names, scripts, own, world);
+  const [mark, live, untagged] = await Promise.all([
     bucket === undefined ? undefined : getObject(scope, names.artifactsBucket, OWNER_KEY),
-    projectWorkers.includes(names.edge) ? liveOf(scope, names.edge) : undefined,
+    named.includes(names.edge) ? liveOf(scope, names.edge) : undefined,
     // Without the bucket none of them is taken for the project's, whoever made it.
     bucket === undefined
-      ? []
+      ? undefined
       : foreignWorkers(
           scope,
-          projectWorkers.filter((id) => own.has(id)),
+          named.filter((id) => own.has(id) || world.has(id)),
         ),
   ]);
   const owner = ownerOf(mark);
+  // A project is given a World with its first build that uses workflows, and until then a Worker of
+  // either of its names is the application's own business.
+  const passedOver = new Set(
+    wants.workflows === true ? [] : (untagged ?? named).filter((id) => world.has(id)),
+  );
+  const projectWorkers = named.filter((id) => !passedOver.has(id));
+  const foreign = (untagged ?? []).filter((id) => !passedOver.has(id));
   const edgeState = namespaces.filter((namespace) => namespace.title === names.edgeStateTitle);
   const cacheState = namespaces.filter((namespace) => namespace.title === names.cacheStateTitle);
   const { refusals: ofPackage, takenOver } = deployedByAnother(names, owner, by);

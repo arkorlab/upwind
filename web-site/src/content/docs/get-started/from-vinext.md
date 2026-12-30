@@ -65,12 +65,14 @@ An app made with `create-vinext-app` does not have `next` yet. Do the first two 
    export default {
      deploy: {
        name: 'shop',
-       storage: { HITS: 'kv' },
+       bindings: {
+         HITS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+       },
      },
    };
    ```
 
-   Pick a `name` that keeps Upwind's Workers apart from your vinext Worker.
+   Pick a `name` that keeps Upwind's Workers apart from your vinext Worker. `bindings` keeps a store you have, with [its data](#your-data). For a new, empty store, write `storage: { HITS: 'kv' }` instead.
 
 5. Remove what only vinext used
 
@@ -92,7 +94,7 @@ An app made with `create-vinext-app` does not have `next` yet. Do the first two 
  }
 ```
 
-We moved an app made with `create-vinext-app` to Upwind 0.9.0 with the steps on this page, and this route counted up under `upwind preview`.
+We moved an app made with `create-vinext-app` to Upwind 0.10.0 with the steps on this page, and this route counted up under `upwind preview`.
 
 | With vinext                         | With Upwind                                                                                                                    |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -104,11 +106,17 @@ We moved an app made with `create-vinext-app` to Upwind 0.9.0 with the steps on 
 | `VINEXT_KV_CACHE`                   | Nothing. The [runtime cache](/docs/concepts/caching) comes with every deployment                                               |
 | `imagesOptimizer()`                 | [`deploy.images: true`](/docs/deploy/cloudflare)                                                                               |
 
-With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. :badge[Next release]{tone="next"} That works everywhere. With 0.9.0, it works once deployed and in `upwind preview`, and `upwind dev` and `upwind build` give an app one store of each kind: read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
+With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. That works everywhere: `upwind dev` and `upwind build` bind [a local store under each name](/docs/storage/overview#two-databases-in-one-project) your configuration gives.
 
 ## Your data
 
-:badge[Next release]{tone="next"} Bind [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), and both deployments use the same data. With 0.9.0, [copy the data](/docs/get-started/from-opennext#copy-your-data) into the stores the first `upwind deploy` makes.
+Bind [the KV namespaces, R2 buckets and D1 databases you have](/docs/deploy/cloudflare#stores-you-already-have), and both deployments use the same data. Nothing is copied, and what is written after the switch is there if you go back. A store's ID, or a bucket's name, is in `cloudflare.config.ts` or in the Cloudflare dashboard.
+
+:::caution
+What you write while you test on the `workers.dev` address goes into your live data. That address is also open to anyone: Cloudflare Access and firewall rules on your domain do not cover it. If they are all that protects your app, give it a sign-in of its own before you deploy.
+:::
+
+A store in `deploy.storage` is new and starts empty: [copy the data](/docs/get-started/from-opennext#copy-your-data) you want in it.
 
 ## Test before you switch
 

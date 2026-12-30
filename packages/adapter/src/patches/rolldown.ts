@@ -33,13 +33,53 @@ export interface AppliedPatch {
   readonly result: PatchResult;
 }
 
+/** The same, as a Function's record has it: without what the file became, which is all of the file. */
+export interface RecordedPatch extends Omit<AppliedPatch, 'result'> {
+  readonly result: Omit<PatchResult, 'contents'>;
+}
+
+/** `ctx`, and the names of what has been read of it since they were last taken. */
+function watched(ctx: PatchContext): {
+  readonly ctx: PatchContext;
+  taken(): (keyof PatchContext)[];
+} {
+  const read = new Set<keyof PatchContext>();
+  return {
+    ctx: new Proxy(ctx, {
+      get(target, field: keyof PatchContext) {
+        read.add(field);
+        return target[field];
+      },
+    }),
+    taken() {
+      const names = [...read];
+      read.clear();
+      return names;
+    },
+  };
+}
+
+/** All that decided what a file became: its text, and the fields of the context that were read. */
+export interface PatchesRead {
+  readonly text: string;
+  readonly fields: readonly (keyof PatchContext)[];
+}
+
+/**
+ * `onRead` is told what the patches read for a file, as they said whether it is theirs and as they
+ * were applied, for whoever keeps what the file became (`kept-files.ts`, `kept-bundle.ts`).
+ */
 export function patchesPlugin(
   patches: readonly Patch[],
   ctx: PatchContext,
   onApplied?: (applied: AppliedPatch) => void,
+  onRead?: (file: string, read: PatchesRead) => void,
 ): Plugin {
   const external = buildPaths(ctx.projectDir, ctx.distDir).external;
   const enabled = patches.filter((patch) => patch.externalOutputOnly !== true || external);
+  // None of what reads the context below waits for anything, so what was read since it was last asked
+  // was read for this file, however many are loaded at once.
+  const context = watched(ctx);
   return {
     name: 'arkor-patches',
     load: {
@@ -49,23 +89,28 @@ export function patchesPlugin(
         // The handler is given the id as the platform writes it, `\`-separated on Windows, where
         // the filter above read it with `/`: `targets` reads it as the filter did. `matchesFile`
         // and `apply` are handed the id as it is, since they pass it to `node:path` and `node:fs`.
-        const matching = enabled.filter(
-          (candidate) => targets(candidate, id) && (candidate.matchesFile?.(id, ctx) ?? true),
-        );
+        const matching = enabled.filter((candidate) => targets(candidate, id));
         if (matching.length === 0) {
           return null;
         }
-        let source = await readFile(id, 'utf8');
+        const text = await readFile(id, 'utf8');
+        let source = text;
         let patched = false;
         for (const patch of matching) {
+          // A file without the marker cannot depend on the patch's path check. For example,
+          // only webpack files importing next/og need the check against this checkout's distDir.
           if (patch.marker !== undefined && !patch.marker(source)) {
             continue;
           }
-          const result = patch.apply(source, id, ctx);
+          if (patch.matchesFile !== undefined && !patch.matchesFile(id, context.ctx)) {
+            continue;
+          }
+          const result = patch.apply(source, id, context.ctx);
           onApplied?.({ patch: patch.name, file: id, result });
           source = result.contents;
           patched = true;
         }
+        onRead?.(id, { text, fields: context.taken() });
         return patched ? { code: source, moduleType: 'js' } : null;
       },
     },
@@ -77,8 +122,13 @@ const STUB_ID_PREFIX = 'arkor-stub:';
 
 /** What a Function stubs beyond what every Function does (`stubPlugin`). */
 export interface StubOptions {
-  /** The workflow Function, whose server chunks' `node:vm` is stubbed (`isWorkflowVmImport`). */
+  /** The workflow Function, whose server modules' `node:vm` is stubbed whoever imports it. */
   readonly workflowFunction?: boolean | undefined;
+  /**
+   * Whether the Workflow SDK alone imports `node:vm` in the files of the build that hold this
+   * Function's code (`workflow-vm.ts`): it is stubbed there then, in any but the workflow one.
+   */
+  readonly isVmTheSdks?: (() => Promise<boolean>) | undefined;
   /**
    * Whether a request may carry preview data this build signed: true where the build has a Pages
    * Router route, which is what sets it. False, the library that verifies it is not carried
@@ -106,22 +156,24 @@ function publishedName(source: string, importer: string | undefined): string {
  * optional module of a feature the platform does not run resolves to one that says so; a module
  * workerd cannot load resolves to the adapter's own copy, and `node:process`, which its `require`
  * has not always found, to the global it is — and `node:module` to workerd's own, with a
- * `createRequire` whose `require` is handed it too (`loader-hooks.ts`). In the workflow Function alone, `node:vm` as
- * the server chunks import it resolves to a module that throws when called; in a build with no
- * Pages Router route, so does the library that verifies preview data.
+ * `createRequire` whose `require` is handed it too (`loader-hooks.ts`). Where the Workflow SDK's
+ * runtime is, `node:vm` as the server's modules import it resolves to a module that throws when
+ * called (`vmStubs`); in a build with no Pages Router route, so does the library that verifies
+ * preview data.
  */
 export function stubPlugin(
   onStubbed?: (specifier: string) => void,
   options: StubOptions = {},
 ): Plugin {
-  const { workflowFunction = false, previewData = true } = options;
+  const { previewData = true } = options;
+  const stubsVm = vmStubs(options);
   return {
     name: 'arkor-stubs',
     resolveId: {
       filter: {
         id: /^(?:require|import)-in-the-middle|^critters$|compiled\/(?:raw-body|ws|jsonwebtoken|fast-jwt)$|\/fast-response\.external(?:\.js)?$|^(?:node:)?(?:module|process|vm)$/u,
       },
-      handler(imported, importer) {
+      async handler(imported, importer) {
         // What a stub requires is the module it stands in front of: the `node:module` stub's own
         // require of `node:module` is workerd's, not the stub again.
         if (importer?.startsWith(STUB_ID_PREFIX) === true) {
@@ -130,7 +182,7 @@ export function stubPlugin(
         const source = publishedName(imported, importer);
         if (
           !isStubbedModule(source) &&
-          !(workflowFunction && isWorkflowVmImport(source, importer)) &&
+          !(await stubsVm(source, importer)) &&
           (previewData || !PREVIEW_DATA_MODULE.test(source))
         ) {
           return null;
@@ -147,19 +199,32 @@ export function stubPlugin(
   };
 }
 
-/** A module Turbopack wrote for the server: the application's own code and what it bundled. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
+/**
+ * A module the build wrote for the server: the application's own code and what it bundled, in a chunk
+ * or, where webpack has a package that one route or the instrumentation hook alone asks for, in that
+ * one's own file.
+ */
+const SERVER_MODULE = /[/\\]server[/\\](?:(?:app|chunks|pages)[/\\]|instrumentation\.js$)/u;
 
 /**
- * `node:vm`, as the server chunks import it — stubbed (`NODE_VM_SOURCE` in `loader-hooks.ts`) in
- * the workflow Function, whose chunks are the Workflow SDK's flow route: the SDK imports it for an
- * engine it does not run there, and calls nothing of it. Only there, and only for those chunks:
- * the application's and the middleware's Functions — where `start()` and the rest of the SDK's
- * client import no `node:vm` — still leave it to the audit, which says that no Worker runs it, and
- * refuses Next.js's own modules reaching for it anywhere.
+ * Whether `node:vm`, as a module of the server's imports it, is stubbed (`NODE_VM_SOURCE` in
+ * `loader-hooks.ts`): the Workflow SDK's runtime imports it for an engine it does not run here, and
+ * calls nothing of it. In the workflow Function, whose modules are the SDK's flow route, it is.
+ * In the application's and the middleware's it is where the SDK alone imports it, which is what an
+ * application that calls `getWorld()` has. Any other use of it is left to the audit, which reports
+ * it and refuses Next.js's own modules reaching for it anywhere.
  */
-function isWorkflowVmImport(source: string, importer: string | undefined): boolean {
-  return importer !== undefined && NODE_VM_MODULE.test(source) && SERVER_CHUNK.test(importer);
+function vmStubs({
+  workflowFunction = false,
+  isVmTheSdks,
+}: StubOptions): (source: string, importer: string | undefined) => Promise<boolean> {
+  return async (source, importer) => {
+    if (importer === undefined || !NODE_VM_MODULE.test(source) || !SERVER_MODULE.test(importer)) {
+      return false;
+    }
+    // One answer for the Function: one use of it that is not the SDK's is enough to refuse it all.
+    return workflowFunction || (await isVmTheSdks?.()) === true;
+  };
 }
 
 /**
@@ -236,7 +301,9 @@ const MODULE_QUERY = '?module';
  * `WebAssembly.Module` would build cleanly and then fail on the first call of `f`.
  *
  * A `.wasm` no trace offered fails the build: shipping a module the Function does not carry would
- * leave the global undefined, and the route would fail on its first request instead.
+ * leave the global undefined, and the route would fail on its first request instead. One that was
+ * offered is carried for the bundle that comes to hold the import (`traceOf`), and not for being
+ * asked about: a bundle that was kept is asked about, and may be left aside.
  */
 export function wasmModulePlugin(
   wasm: WasmCollector,
@@ -262,7 +329,6 @@ export function wasmModulePlugin(
           );
         }
         const global = arkorWasmGlobal(sha256);
-        wasm.publish(sha256, global);
         onResolved?.(resolved.id, global);
         return `${WASM_ID_PREFIX}${global}`;
       },

@@ -143,6 +143,7 @@ describe("the agent's upload", () => {
       retires: [],
       existing: new Set(),
       withCache: false,
+      withWorld: false,
       fetch: () => Promise.resolve(new Response('', { status: statuses.shift() ?? 500 })),
       now: () => clock.ms,
       sleep: (ms) => {

@@ -132,8 +132,8 @@ async function readyToBuild(
 }
 
 /** The project built, and what of it goes on the account; nothing past this is the project's code. */
-async function buildSite(projectDir: string): Promise<PreparedStaticSite> {
-  const built = await at('build-failed', () => buildForDeploy(projectDir));
+async function buildSite(options: DeployOptions): Promise<PreparedStaticSite> {
+  const built = await at('build-failed', () => buildForDeploy(options.projectDir, {}, options));
   if ('exitCode' in built) {
     const { exitCode } = built;
     const problem = `the build exited with ${String(exitCode)}; nothing on the account was changed`;
@@ -141,7 +141,7 @@ async function buildSite(projectDir: string): Promise<PreparedStaticSite> {
   }
   setJson({ deploymentId: built.deploymentId });
   return at('refused-locally', async () => {
-    const { bundle, bundleDir } = await readBundle(projectDir);
+    const { bundle, bundleDir } = await readBundle(options.projectDir);
     const problems = staticAssetsPlan(bundle, await serverReferences(bundle, bundleDir));
     if (problems.length > 0) {
       throw new StoppedError('refused-locally', problems);
@@ -284,7 +284,7 @@ async function deploySite(
   credentials: CloudflareCredentials | undefined,
   io: DeployIo,
 ): Promise<string | undefined> {
-  const site = await buildSite(options.projectDir);
+  const site = await buildSite(options);
   const workerName = projectNames(settings.project).staticSite;
   const plan = {
     resources: { workers: 1, kv: 0, r2: 0 },

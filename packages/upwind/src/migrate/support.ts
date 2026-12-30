@@ -53,6 +53,33 @@ function chosenBy(range: string): string {
   return range.replace(/^npm:next@/u, '').trim();
 }
 
+function installedMismatch(read: NextFound, range: string): ProjectFacts['next'] | undefined {
+  const { installed } = read;
+  // After a branch switch the installed version may belong to the previous branch. The install
+  // migrate asks for would replace it. Never vouch for the project on the strength of that copy.
+  if (installed !== undefined && namesVersions(range) && !admitsVersion(range, installed)) {
+    const possible = admitsSupportedNext(range);
+    const next = possible
+      ? 'install this branch’s dependencies and run the diagnosis again'
+      : `upwind builds ${SUPPORTED_NEXT}, so choose a compatible version before migrating`;
+    return {
+      ...read,
+      support: possible ? 'unknown' : 'unsupported',
+      note: `installed Next.js ${installed} does not match ${range} in ${read.catalog === undefined ? 'package.json' : 'the catalog'} — ${next}`,
+    };
+  }
+
+  return undefined;
+}
+
+function currentLock(read: NextFound, range: string): NextFound {
+  // A lockfile the range was changed after: an install brings what the range asks for, not that.
+  const current =
+    read.locked === undefined || !namesVersions(range) || admitsVersion(range, read.locked.version);
+  const locked = current ? read.locked : undefined;
+  return { ...read, locked };
+}
+
 /**
  * Whether the project's Next.js is one upwind builds: by the version installed, else the one the
  * lockfile has an install bring, else by the range, its catalog's where it names one. A range is
@@ -62,11 +89,10 @@ function chosenBy(range: string): string {
 export function nextFacts(read: NextFound): ProjectFacts['next'] {
   const { declared = '', installed, catalog = declared } = read;
   const range = chosenBy(catalog);
-  // A lockfile the range was changed after: an install brings what the range asks for, not that.
-  const current =
-    read.locked === undefined || !namesVersions(range) || admitsVersion(range, read.locked.version);
-  const locked = current ? read.locked : undefined;
-  const found = { ...read, locked };
+  const mismatch = installedMismatch(read, range);
+  if (mismatch !== undefined) return mismatch;
+  const found = currentLock(read, range);
+  const { locked } = found;
   const exact = installed ?? locked?.version;
   if (exact === undefined && found.declared === undefined) {
     return {

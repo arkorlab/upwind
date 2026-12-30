@@ -6,6 +6,7 @@ import { parseAst } from 'rolldown/parseAst';
 
 import { jsLiteral } from './codegen.ts';
 import { VENDORED_OTEL_API } from './patches/vendored-otel.ts';
+import { SERVER_CHUNK } from './server-files.ts';
 
 /**
  * The OpenTelemetry API, once in a Function rather than once for every layer Turbopack compiled
@@ -34,9 +35,6 @@ import { VENDORED_OTEL_API } from './patches/vendored-otel.ts';
  * whole. A build whose tracer reads otherwise, or that Turbopack did not minify, keeps its copies.
  */
 
-/** A module Turbopack wrote for the server, by the path the bundler read it at. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
-
 /**
  * The tracer's requires as Turbopack writes them into a chunk, minified:
  * `try{d=a.r(32528)}catch(b){d=a.r(96756)}` — the application's API in the `try`, and Next.js's
@@ -61,6 +59,22 @@ const GLOBAL_KEY = 'opentelemetry.js.api.';
  * stands in for a copy in either.
  */
 const EXTERNAL = `(e,r)=>{r.exports=e.x(${jsLiteral(VENDORED_OTEL_API)},()=>require(${jsLiteral(VENDORED_OTEL_API)}))}`;
+
+/** Whether `code`, a chunk, may hold a copy of the API: its text is what tells, and costs nothing to read. */
+export function holdsOtelApi(code: string): boolean {
+  return code.includes(GLOBAL_KEY);
+}
+
+/** `tracerApiModules` of `chunks`, read once for however many ask, and only if one does. */
+export function tracerApiModulesOnce(
+  chunks: readonly string[],
+): () => Promise<ReadonlySet<number>> {
+  let modules: Promise<ReadonlySet<number>> | undefined;
+  return () => {
+    modules ??= tracerApiModules(chunks);
+    return modules;
+  };
+}
 
 /** The ids of the modules the tracer in `chunks` requires the API by, the one in its `catch` too. */
 export async function tracerApiModules(chunks: readonly string[]): Promise<ReadonlySet<number>> {
@@ -217,15 +231,16 @@ export function apiFactories(
  * loads a Function's chunks, however many bundles they are compiled in (`compiled-files.ts`): read as
  * each of those starts, every chunk of the build would be read again for each.
  */
-export function otelChunksPlugin(chunks: readonly string[]): Plugin {
-  let tracer: Promise<ReadonlySet<number>> | undefined;
+export function otelChunksPlugin(
+  chunks: readonly string[],
+  tracer = tracerApiModulesOnce(chunks),
+): Plugin {
   return {
     name: 'arkor-otel-chunks',
     transform: {
       filter: { id: SERVER_CHUNK, code: GLOBAL_KEY },
       async handler(code) {
-        tracer ??= tracerApiModules(chunks);
-        const modules = await tracer;
+        const modules = await tracer();
         const factories = modules.size === 0 ? [] : apiFactories(code, modules);
         if (factories.length === 0) {
           return null;

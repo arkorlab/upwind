@@ -9,9 +9,10 @@ import { fileURLToPath } from 'node:url';
  * share: the packages an application installs, packed the way a release packs them — by pnpm, which
  * folds each package's `publishConfig` in, so the CLI installed is its built `dist/` (the deploy and
  * host code and the Workers it ships bundled into it, the still-private packages among them) and the
- * adapter its built `exports` — and `fixtures/next-minimal` copied three times, each copy saying its
- * own name on its home page, installed from those packs with npm, as an application outside this
- * workspace installs a release, and built with `upwind deploy --build-only`.
+ * adapter its built `exports` — and `fixtures/next-minimal` and `fixtures/next-workflow` copied three
+ * times each, each copy saying its own name on its home page, installed from those packs with npm, as
+ * an application outside this workspace installs a release, and built with
+ * `upwind deploy --build-only`.
  *
  * The packs are the four `ci.yaml`'s generated application installs, and installed the same way:
  * the CLI and the adapter as the project's own dependencies, and the core and the runtime, which
@@ -19,13 +20,15 @@ import { fileURLToPath } from 'node:url';
  */
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const FIXTURE = 'next-minimal';
 const PACKAGES = ['core', 'runtime', 'adapter', 'upwind'] as const;
-export const VERSIONS = ['v1', 'v2', 'v3'] as const;
+/** The copies of `fixtures/next-minimal`, in the order they are deployed. */
+const PLAIN_VERSIONS = ['v1', 'v2', 'v3'] as const;
+/** And of `fixtures/next-workflow`, which are deployed over them. */
+export const WORKFLOW_VERSIONS = ['w1', 'w2', 'w3'] as const;
+export const VERSIONS = [...PLAIN_VERSIONS, ...WORKFLOW_VERSIONS] as const;
+export type WorkflowVersion = (typeof WORKFLOW_VERSIONS)[number];
 export type Version = (typeof VERSIONS)[number];
 
-/** What a build's home page says, which is how a request tells the deployments apart. */
-const FIXTURE_HOME = '<p>next-minimal</p>';
 export const BLOG_PAGE = '/blog/first';
 /** The paths a deploy checks before it switches (`deploy.checks`): one of each kind it can tell. */
 export const CHECKS = ['/', '/hello', BLOG_PAGE, '/api/ping'];
@@ -35,9 +38,8 @@ export const CONFIG_FILE = 'upwind.json';
  * Each version's cron jobs: one on a weekday, none, then one every hour, so that a deploy and a
  * rollback each have triggers to set and to take away. Monday is `2` on Cloudflare.
  */
-export const CRONS_OF: Readonly<Record<Version, readonly { path: string; schedule: string }[]>> = {
+const CRONS_OF: Readonly<Record<string, readonly { path: string; schedule: string }[]>> = {
   v1: [{ path: '/api/ping', schedule: '0 9 * * 1' }],
-  v2: [],
   v3: [{ path: '/api/ping', schedule: '0 * * * *' }],
 };
 /** A command takes at most this long, twenty minutes; a deploy waits on Cloudflare at several steps. */
@@ -79,6 +81,17 @@ export function command(
 export function succeed(file: string, args: readonly string[], cwd: string): void {
   const { status } = command(file, args, { cwd });
   assert.equal(status, 0, `${path.basename(file)} ${args.join(' ')} exited ${String(status)}`);
+}
+
+function isWorkflowVersion(version: Version): version is WorkflowVersion {
+  return (WORKFLOW_VERSIONS as readonly Version[]).includes(version);
+}
+
+/** A version's settings: what it checks, its cron jobs, and the project's name, where it has one yet. */
+export function settingsOf(version: Version, name?: string): string {
+  const checks = isWorkflowVersion(version) ? ['/'] : CHECKS;
+  const deploy = { ...(name !== undefined && { name }), checks };
+  return `${JSON.stringify({ crons: CRONS_OF[version] ?? [], deploy }, undefined, 2)}\n`;
 }
 
 /** What of the fixture a copy takes: its sources, and nothing a build or an install left. */
@@ -124,18 +137,18 @@ export async function copySources(fixture: string, dir: string): Promise<void> {
 /** The fixture, copied as one version: its home page saying which, installed from the packs. */
 export async function copyFixture(out: string, version: Version): Promise<string> {
   const dir = path.join(out, version);
-  await copySources(FIXTURE, dir);
+  const fixture = isWorkflowVersion(version) ? 'next-workflow' : 'next-minimal';
+  await copySources(fixture, dir);
   const page = path.join(dir, 'app', 'page.js');
   const source = await readFile(page, 'utf8');
-  assert.ok(source.includes(FIXTURE_HOME), `${page} no longer says ${FIXTURE_HOME}`);
+  // What the home page says, which is how a request tells the deployments apart.
+  const home = `<p>${fixture}</p>`;
+  assert.ok(source.includes(home), `${page} no longer says ${home}`);
   await writeFile(
     page,
-    source.replace(FIXTURE_HOME, () => `<p>${homeOf(version)}</p>`),
+    source.replace(home, () => `<p>${homeOf(version)}</p>`),
   );
-  await writeFile(
-    path.join(dir, CONFIG_FILE),
-    `${JSON.stringify({ crons: CRONS_OF[version], deploy: { checks: CHECKS } }, undefined, 2)}\n`,
-  );
+  await writeFile(path.join(dir, CONFIG_FILE), settingsOf(version));
   return dir;
 }
 

@@ -2,10 +2,10 @@
 
 Builds `fixtures/next-minimal`, `fixtures/next-edge`, `fixtures/next-workflow`,
 `fixtures/next-external-output`, `fixtures/next-webpack`, `fixtures/next-websocket`,
-`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and the instrumentation
-fixtures with each Next.js it is given, and holds each build to what the adapter promises: the bundle parses against
-`deploymentBundleSchema`, every patch the fixture was written to reach appears in
-`.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
+`fixtures/next-use-cache-concurrency`, `fixtures/next-prerender-on-demand` and
+the instrumentation fixtures with each Next.js it is given, and holds each build to what the adapter
+promises: the bundle parses against `deploymentBundleSchema`, every patch the fixture was written to
+reach appears in `.arkor/dependencies.json`, and the outputs that fixture exists to produce are there.
 
 Other applications are proofs of one feature, each held to the Next.js releases it was written for
 (`proofVersions` in `src/coverage.ts`). A run builds one only when `--fixture` names it, and refuses

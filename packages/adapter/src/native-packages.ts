@@ -7,10 +7,11 @@ import type { OutputChunk, Plugin, PluginContext } from 'rolldown';
 import { parseModule } from './chunk-ast.ts';
 import { type CompiledFile, syntaxOf } from './compiled-files.ts';
 import { packageOf, packageRootOf } from './dependencies.ts';
-import type { NativeAddonEntryTrace } from './native-addons.ts';
+import { addonsIn, type NativeAddonEntryTrace } from './native-addons.ts';
 import { required, stringOf, walk } from './native-ast.ts';
 import { failsToLoad, nativeOperationGuards, uncaughtLoads } from './native-guards.ts';
 import {
+  holdsMarker,
   type NativeLoad,
   nativeLoadsPlugin,
   nativeMarkersSource,
@@ -69,6 +70,16 @@ function isPlatformBuild(file: string): boolean {
 
 /** What the loader napi-rs writes for a package says once every addon it tried has failed. */
 const NAPI_FAILURE = 'Failed to load native binding';
+
+/** Whether `code` has such a loader in it, which is a need of an addon whoever loads it. */
+function holdsNapiLoader(code: string): boolean {
+  return code.includes(NAPI_FAILURE);
+}
+
+/** Whether there is something to find in `code` where no file of the traces is an addon. */
+export function speaksOfAddons(code: string): boolean {
+  return holdsNapiLoader(code) || holdsMarker(code);
+}
 
 /** The modules of a bundle, and what is asked of them. */
 interface BundledModules {
@@ -186,11 +197,7 @@ type AddonPlace = 'own' | 'platform' | undefined;
 
 /** Says of a package, by where it is installed, whether an addon of its is among the files traced. */
 function tracedAddons(traces: readonly NativeAddonEntryTrace[]): (root: string) => AddonPlace {
-  const owners = new Set(
-    traces
-      .flatMap(({ assets }) => Object.values(assets))
-      .flatMap((file) => (file.endsWith('.node') ? (packageRootOf(file) ?? []) : [])),
-  );
+  const owners = new Set(addonsIn(traces).flatMap((file) => packageRootOf(file) ?? []));
   const builds = new Set([...owners].flatMap((root) => packageOf(`${root}${path.sep}`) ?? []));
   const known = new Map<string, AddonPlace>();
   return (root) => {
@@ -286,7 +293,7 @@ function loadingModules({ modules, sites, traces }: NativePackagesInput): Iterab
     const name = packageOf(file) ?? '';
     if (file.endsWith('.node')) found.push(...loadersOf(modules, file));
     else if (ADDON_LOADERS.has(name)) found.push(...callersOf(modules, file, name));
-    else if (code.includes(NAPI_FAILURE)) found.push({ file, fails: true });
+    else if (holdsNapiLoader(code)) found.push({ file, fails: true });
     found.push(...loadsByName(file, code, addonOf));
   }
   const loading = new Map<string, Loading>();
@@ -367,6 +374,13 @@ export interface NativeUse {
   readonly packages: readonly NativePackage[];
   /** The loads its chunks kept, by the name of the chunk. */
   readonly sites: ReadonlyMap<string, readonly NativeSite[]>;
+}
+
+/** What a bundle has that needs none. */
+export const NO_ADDONS: NativeUse = { packages: [], sites: new Map() };
+
+export function needsNone({ packages, sites }: NativeUse): boolean {
+  return packages.length === 0 && [...sites].every(([, loads]) => loads.length === 0);
 }
 
 /** What two bundles of one Function have between them. */
@@ -464,6 +478,10 @@ export function nativeRefusal(kind: string, packages: readonly NativePackage[]):
 
 /** What finds the addons in a Worker's bundle. */
 export interface NativeAddons {
+  /** The addons among the files of the traces. Without one, no module is analysed. */
+  readonly traced: readonly string[];
+  /** The modules that are what they are for those, and for what is on disk (`nativeLoadsPlugin`). */
+  readonly analysed: ReadonlySet<string>;
   /**
    * What goes first into the bundle, to find the loads in each module and stand in for them, and as
    * much into each that compiles files of it apart (`compiled-files.ts`).
@@ -483,8 +501,10 @@ export function nativeAddons(
   projectDir: string,
 ): NativeAddons {
   const analysis = nativeLoadsPlugin(traces, { projectDir });
-  let found: NativeUse = { packages: [], sites: new Map() };
+  let found = NO_ADDONS;
   return {
+    traced: addonsIn(traces),
+    analysed: analysis.analysed,
     plugins: [analysis.plugin, nativeStubsPlugin()],
     reading: (apart = () => []) => {
       return {

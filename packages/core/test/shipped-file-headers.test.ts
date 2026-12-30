@@ -194,12 +194,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
     ]);
   });
 
-  /**
-   * Next.js sends the cookie of every rule that matches (`resolve-routes.js`); the edge keeps one
-   * value a header, the later rule's, for a rule it judges on the request (`headerRulesFor`) — and
-   * what is stored is what it would lay, so the stored path keeps the later as well.
-   */
-  it("keeps the later rule's cookie, as the rules judged on the request do", () => {
+  it('retains all request-time cookies while the legacy stored map holds the last', () => {
     const cookies = ['first=1; Path=/', 'second=2; Path=/'];
     const { sourceRegex } = unlocalized('/:path*', {});
     const rules = cookies.map((cookie) => ({ sourceRegex, headers: { 'Set-Cookie': cookie } }));
@@ -210,6 +205,7 @@ describe('the headers a shipped file of an i18n build is stored with', () => {
     );
 
     expect(judged.headers['set-cookie']).toBe('second=2; Path=/');
+    expect(judged.setCookies).toStrictEqual(cookies);
     expect(storedOn({ i18n: true, headerRules: rules }, PUBLIC_FILE)).toStrictEqual([
       { 'set-cookie': 'second=2; Path=/' },
     ]);

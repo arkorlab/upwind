@@ -1,3 +1,4 @@
+import { storageNotice } from '../explain.ts';
 import {
   type AccountView,
   type OwnerMark,
@@ -26,11 +27,13 @@ import { type LockedProject, withProjectLock } from './project-lock.ts';
 import { shippedWorkers } from './shipped.ts';
 import { recordedStores } from './stores.ts';
 import { AGENT_PATHS, OWNER_KEY } from './workers/protocol.ts';
+import { worldWorkers } from './workflow-world.ts';
 
 /**
  * `upwind destroy`: everything a deploy made for the project, deleted — its edge first, so the site
  * stops before anything behind it goes, then each deployment's Functions, every file of every
- * deployment, the Workers behind them, and the stores.
+ * deployment, the Workers behind them, and the stores. The runs of the project's workflows go with
+ * the World that keeps them, finished or not: with no deployment left there is no code to finish one.
  *
  * Only what the owner mark says is the project's (`account.ts`), and only with `--yes`: a Worker
  * under one of its names that no deploy made stops the run before anything is deleted
@@ -100,9 +103,20 @@ function functionsOf(names: ProjectNames, account: AccountView): readonly string
   );
 }
 
-/** The project's Workers, the edge first and the agent, which empties the bucket, last. */
+/**
+ * The project's Workers, the edge first and the agent, which empties the bucket, last; the two its
+ * workflows run on only where the project has them, since a Worker of either name may be another's.
+ */
 function workersOf(names: ProjectNames, account: AccountView): readonly string[] {
-  return [names.edge, ...functionsOf(names, account), names.cacheRead, names.prefetch, names.cache];
+  const world = worldWorkers(names).filter((name) => account.projectWorkers.includes(name));
+  return [
+    names.edge,
+    ...functionsOf(names, account),
+    ...world,
+    names.cacheRead,
+    names.prefetch,
+    names.cache,
+  ];
 }
 
 async function emptyBucket(
@@ -124,8 +138,9 @@ async function emptyBucket(
     seeds: [],
     retires: [],
     existing: new Set(account.projectWorkers),
-    // Gone by now (`workersOf`), and nothing a destroy asks of the agent reaches it.
+    // Gone by now (`workersOf`), and nothing a destroy asks of the agent reaches either.
     withCache: false,
+    withWorld: false,
     fetch: io.fetch,
     sleep: io.sleep,
     now: io.now,
@@ -349,7 +364,7 @@ async function destroyProject(
 ): Promise<number> {
   const { options, io } = input;
   const { scope } = held;
-  const account = await readAccount(scope, names, settings, 'destroy');
+  const account = await readAccount(scope, names, settings, { destroy: true });
   const refused = await refusalOf(scope, names, account);
   if (refused !== undefined) {
     console.error(`upwind: ${refused}`);
@@ -382,7 +397,8 @@ export async function runDestroy(
 ): Promise<number> {
   if (!options.yes) {
     console.error(
-      "upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes",
+      'upwind: Nothing was deleted. This would remove the live site, all deployments, their files and every workflow run.\n' +
+        `        ${storageNotice(options.includeStorage)}\n        To confirm, run it with --yes.`,
     );
     return 1;
   }

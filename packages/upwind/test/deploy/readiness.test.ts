@@ -22,6 +22,24 @@ describe('the command to run again', () => {
     );
   });
 
+  it('keeps the bundler the build was asked for', () => {
+    expect(
+      rerunCommand(
+        {
+          ...MODE,
+          dryRun: true,
+          webpack: true,
+          projectDir: path.join(CWD, 'site'),
+          envFiles: [path.join(CWD, 'runtime.env')],
+        },
+        CWD,
+      ),
+    ).toBe('upwind deploy site --dry-run --webpack --env-file runtime.env');
+    expect(rerunCommand({ ...MODE, buildOnly: true, webpack: true, projectDir: CWD }, CWD)).toBe(
+      'upwind deploy --build-only --webpack',
+    );
+  });
+
   it('quotes what a shell would split, and keeps a path from being read as an option', () => {
     expect(
       rerunCommand(

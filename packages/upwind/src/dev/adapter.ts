@@ -61,7 +61,7 @@ export function installAdapterPath(projectDir: string): InstalledAdapter {
   const resolved = resolveFromProject(projectDir, ADAPTER_PACKAGE);
   if (resolved === undefined) {
     console.warn(
-      `upwind: ${ADAPTER_PACKAGE} is not installed in this project, so nothing reserves /__upwind inside Next.js's own routing — this server still answers it first`,
+      `upwind: ${ADAPTER_PACKAGE} is missing. You can still use dev and /__upwind. Install the adapter before running \`upwind build\`.`,
     );
     return { path: undefined, restore: restoreNothing };
   }

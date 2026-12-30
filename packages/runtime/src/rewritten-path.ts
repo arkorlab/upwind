@@ -23,13 +23,14 @@ export const AFTER_FILES = 2;
 export const FALLBACK = 3;
 /** The path a payload was rendered for, when a rewrite changed it (`rewriteHeaders.pathHeader`). */
 const REWRITTEN_PATH_HEADER = 'x-nextjs-rewritten-path';
+const REWRITTEN_QUERY_HEADER = 'x-nextjs-rewritten-query';
 
 /**
  * The rules of one table, each that rewrites carrying the platform's mark of where it rewrote to,
  * named for the table and the rule: `@next/routing` fills a rule's headers in from its match as it
  * fills its destination in, and applies the rules of a table in order. The mark is the destination
  * itself, filled in with each value as a URL holds it (`keepingValues`), which a header can carry —
- * and its query as it goes on to another origin, which is the one thing the query is read for.
+ * and its query as it goes on to another origin or a client router.
  */
 export function markedRewrites(routes: readonly RoutingRoute[], table: number): RoutingRoute[] {
   return routes.map((route, rule) => {
@@ -98,28 +99,39 @@ export function queryRoutedTo(
   return at.search;
 }
 
-/**
- * Where a run of rewrites ends from `from`, and the path the last of them to change it changed it to
- * (`said`, where none did); `undefined` where one of them sends the request to another origin.
- */
+/** Where a run of rewrites ends and the last path and query changes reported to the client. */
+interface Followed {
+  readonly at: URL;
+  readonly path: string | undefined;
+  readonly query: string | undefined;
+}
+
 function followed(
   rewrites: readonly Applied[],
   from: URL,
-  said: string | undefined,
-): { readonly at: URL; readonly said: string | undefined } | undefined {
+  earlier?: Pick<Followed, 'path' | 'query'>,
+): Followed | undefined {
   let at = from;
-  let last = said;
+  let path = earlier?.path;
+  let query = earlier?.query;
   for (const { to } of rewrites) {
     if (EXTERNAL.test(to)) {
       return undefined;
     }
     const target = rewritten(at, to);
     if (target.pathname !== at.pathname) {
-      last = target.pathname;
+      path = target.pathname;
     }
+    // Next compares the destination's search with the search at entry to this phase.
+    // The merged query used to route the request also holds unrelated request parameters
+    // and loses repeated destination keys. The client needs the destination's search alone.
+    const [withoutFragment = ''] = to.split('#', 1);
+    const start = withoutFragment.indexOf('?');
+    const search = start === -1 ? '' : withoutFragment.slice(start);
+    if (search !== from.search) query = search.slice(1);
     at = target;
   }
-  return { at, said: last };
+  return { at, path, query };
 }
 
 /**
@@ -163,7 +175,6 @@ export function settleRewrittenPath(
   const before = followed(
     applied.filter((rewrite) => rewrite.table === BEFORE_MIDDLEWARE),
     routedFrom,
-    undefined,
   );
   if (before === undefined) {
     return;
@@ -172,13 +183,20 @@ export function settleRewrittenPath(
   // one of the query alone says nothing of the path, and leaves what came before it standing.
   const moved =
     middlewareRewrite !== undefined && middlewareRewrite.pathname !== before.at.pathname;
-  const heldOver = moved ? undefined : before.said;
+  const changedQuery =
+    middlewareRewrite !== undefined && middlewareRewrite.search !== before.at.search;
   const after = followed(
     applied.filter((rewrite) => rewrite.table !== BEFORE_MIDDLEWARE),
     middlewareRewrite ?? before.at,
-    heldOver,
+    {
+      path: moved ? undefined : before.path,
+      query: changedQuery ? undefined : before.query,
+    },
   );
-  if (after?.said !== undefined) {
-    headers.set(REWRITTEN_PATH_HEADER, after.said);
+  if (after?.path !== undefined) {
+    headers.set(REWRITTEN_PATH_HEADER, after.path);
+  }
+  if (after?.query !== undefined) {
+    headers.set(REWRITTEN_QUERY_HEADER, after.query);
   }
 }

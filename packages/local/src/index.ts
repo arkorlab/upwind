@@ -26,14 +26,13 @@ export {
 } from './functions.ts';
 export { type LocalGate } from './gates.ts';
 export { checkOnDemand, type OnDemandResult } from './on-demand.ts';
+export { bundleStackScripts, type StackScripts } from './stack-scripts.ts';
 export {
-  bundleStackScripts,
   type CspNonceSetting,
   type LocalStack,
   type LocalStorage,
   type ServedStack,
   type StackOptions,
-  type StackScripts,
   startStack,
 } from './stack.ts';
 export { agentTarget } from './target.ts';

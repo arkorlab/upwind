@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -10,7 +10,7 @@ import { type CacheHostSource, sha256Of } from './shipped.ts';
  * The host speaks to the runtime the Function runs — it hands the runtime its cache, and the
  * runtime holds its own `fetch` from the moment it loads — so it has to be built against the
  * runtime the Function has, one copy of it, not a copy of its own. The shipped host leaves the
- * runtime and the core out (`scripts/workers.ts`), and before a build names it, those imports are
+ * runtime and the core out (`scripts/shipped.ts`), and before a build names it, those imports are
  * pointed at the files the project's own adapter resolves them to: the runtime the build bundles
  * into the Function is then the one the host was bundled against.
  *
@@ -40,11 +40,16 @@ export async function cacheHostModuleFor(
     );
   }
   const require = createRequire(adapterPath);
+  const file = path.join(projectDir, CACHE_HOST_FILE);
+  await mkdir(path.dirname(file), { recursive: true });
+  const directory = await realpath(path.dirname(file));
   const unresolved: string[] = [];
   const text = shipped.replaceAll(SHARED_SPECIFIER, (whole, quote: string, specifier: string) => {
     try {
-      const resolved = require.resolve(specifier).split(path.sep).join('/');
-      return `${quote}${resolved}${quote}`;
+      // From where the host is, so that it reads the same in every checkout of the project: a build
+      // keeps what it bundled the host into, for the one after it, by what the files say.
+      const resolved = path.relative(directory, require.resolve(specifier));
+      return `${quote}${resolved.split(path.sep).join('/')}${quote}`;
     } catch {
       unresolved.push(specifier);
       return whole;
@@ -55,8 +60,6 @@ export async function cacheHostModuleFor(
       `the project's adapter (${adapterPath}) resolves none of ${[...new Set(unresolved)].join(', ')}; install matching upwind packages`,
     );
   }
-  const file = path.join(projectDir, CACHE_HOST_FILE);
-  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, text);
   return file;
 }

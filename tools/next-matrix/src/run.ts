@@ -25,6 +25,7 @@ import { largePrerenderHolds } from './large-prerender.ts';
 import { prerenderOnDemandHolds } from './prerender-on-demand.ts';
 import { rustRoutesHold, singleRustRoutesHold } from './rust-routes.ts';
 import { checkFixtureVersions, selectFixtures } from './selection.ts';
+import { ssh2Holds } from './ssh2.ts';
 import { twoslashHolds } from './twoslash.ts';
 import { useCacheConcurrencyHolds } from './use-cache-concurrency.ts';
 import { webpackHolds } from './webpack.ts';
@@ -249,8 +250,8 @@ async function workflowManifestHolds(out: string, spec: FunctionSpec): Promise<s
   return problems;
 }
 
-/** The Workflow SDK, whose flow route is a Function of its own and the engine's only home. */
-async function workflowHolds(
+/** The Workflow SDK, whose flow route is a Function of its own. */
+async function flowHolds(
   bundle: DeploymentBundle,
   dependencies: Dependencies,
   out: string,
@@ -262,19 +263,10 @@ async function workflowHolds(
   if (bundle.entrypoints.some((one) => one.id.includes(FLOW_ROUTE))) {
     problems.push("the flow route is among the application's entrypoints");
   }
-  // The engine is all the WebAssembly there is in the application, wherever the SDK has it.
-  const app = dependencies['app'];
-  if (
-    app?.compiledWasmModules !== undefined ||
-    app?.patches.some((applied) => applied.patch === ENGINE_PATCH) === true
-  ) {
-    problems.push("the app Function carries the SDK's engine");
-  }
-  // The audit still refuses `node:vm` in every Function but the workflow one.
-  for (const name of ['app', 'middleware']) {
-    if (dependencies[name]?.stubs?.some((one) => NODE_VM.test(one)) === true) {
-      problems.push(`the ${name} Function stubbed \`node:vm\`, which only the workflow one may`);
-    }
+  // `api/runs` asks the SDK's runtime for the runs, and that imports `node:vm`, which the audit
+  // refuses of anything else (`workflow-vm.ts`).
+  if (dependencies['app']?.stubs?.some((one) => NODE_VM.test(one)) !== true) {
+    problems.push("the app Function did not stub the `node:vm` the SDK's runtime imports");
   }
   if (bundle.functions.workflow === undefined) {
     problems.push('no workflow Function: the flow route should have made one');
@@ -287,18 +279,31 @@ async function workflowHolds(
   ];
 }
 
-/** The same of a release of the SDK that has its engine in its own code, as the fixture's own is. */
-async function embeddedWorkflowHolds(
-  bundle: DeploymentBundle,
-  dependencies: Dependencies,
-  out: string,
-): Promise<string[]> {
+/**
+ * The same of a release that reads its engine from files: the workflow Function alone is given them,
+ * though the app Function has the runtime that would read them too.
+ */
+const workflowHolds: Holds = async (bundle, dependencies, out) => {
+  const problems = await flowHolds(bundle, dependencies, out);
+  // The engine is all the WebAssembly there is in the application.
+  const app = dependencies['app'];
+  if (
+    app?.compiledWasmModules !== undefined ||
+    app?.patches.some((applied) => applied.patch === ENGINE_PATCH) === true
+  ) {
+    problems.push("the app Function carries the SDK's engine");
+  }
+  return problems;
+};
+
+/** The same of a release that has its engine in its own code, as the fixture's own does. */
+const embeddedWorkflowHolds: Holds = async (bundle, dependencies, out) => {
   const { workflow } = bundle.functions;
   return [
-    ...(await workflowHolds(bundle, dependencies, out)),
+    ...(await flowHolds(bundle, dependencies, out)),
     ...(workflow === undefined ? [] : await engineHolds(out, workflow)),
   ];
-}
+};
 
 /** What each fixture has to show, by name — every name `coverage.ts` has, and no other. */
 const HOLDS: Readonly<Record<FixtureName, Holds>> = {
@@ -323,6 +328,8 @@ const HOLDS: Readonly<Record<FixtureName, Holds>> = {
   'next-workflow-latest': workflowHolds,
   'next-use-cache-concurrency': useCacheConcurrencyHolds,
   'next-prerender-on-demand': prerenderOnDemandHolds,
+  'next-ssh2': ssh2Holds,
+  'next-ssh2-webpack': ssh2Holds,
 };
 
 /**
@@ -544,7 +551,9 @@ async function build(fixture: Fixture, version: string, keep: boolean): Promise<
         `${JSON.stringify({ private: true, workspaces: [fixture.name] }, null, 2)}\n`,
       );
     }
-    await run(process.execPath, [await npmCli(), 'install', '--no-audit', '--no-fund'], installDir);
+    const installArgs = [await npmCli(), 'install', '--no-audit', '--no-fund'];
+    if (fixture.ignoreScripts === true) installArgs.push('--ignore-scripts');
+    await run(process.execPath, installArgs, installDir);
     // The Go Proxy fixtures import the SDK as 16.5.1 names it, and still build with the releases
     // before it, which name it `next/go`.
     await importInstalledGoSdk(app, installDir);

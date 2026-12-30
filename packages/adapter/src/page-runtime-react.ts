@@ -4,6 +4,10 @@ import type { Node, Program } from '@oxc-project/types';
 import type { Plugin } from 'rolldown';
 import { parseAst } from 'rolldown/parseAst';
 
+import { type BuildCache, NO_CACHE } from './build-cache.ts';
+import type { OwnCode } from './own-code.ts';
+import { SERVER_CHUNK } from './server-files.ts';
+
 /**
  * The middleware's Function, and what of Next.js's page runtime its code reads.
  *
@@ -40,8 +44,6 @@ const PAGE_RUNTIME =
 const PAGE_RUNTIME_PATH = 'next/dist/compiled/next-server/app-page';
 /** The id the runtime is bundled under in its place; what the dependency record lists it as. */
 const ID_PREFIX = 'arkor-page-runtime-react:';
-/** A module Turbopack wrote for the server, by the path the bundler read it at. */
-const SERVER_CHUNK = /[/\\]server[/\\]chunks[/\\]/u;
 /** Turbopack's own names for a require of another module of the build, and for an import of one. */
 const MODULE_REQUIRES: ReadonlySet<string> = new Set(['i', 'r']);
 /** The one path the middleware's code reads off the runtime, member by member. */
@@ -338,6 +340,10 @@ function addReexports(references: readonly Reference[], runtime: Set<number>): S
 
 const NOT_DECLARED = 'no server chunk declares the page runtime';
 
+async function read(chunks: readonly string[]): Promise<Chunk[]> {
+  return Promise.all(chunks.map(async (file) => ({ file, source: await readFile(file, 'utf8') })));
+}
+
 /**
  * Why the page runtime cannot be React alone for the server chunks a Function carries (`chunks`),
  * or nothing where it can: the externals they declare for it, every use of those through modules
@@ -347,9 +353,10 @@ const NOT_DECLARED = 'no server chunk declares the page runtime';
 export async function chunkReadsOfPageRuntime(
   chunks: readonly string[],
 ): Promise<string | undefined> {
-  const sources = await Promise.all(
-    chunks.map(async (file) => ({ file, source: await readFile(file, 'utf8') })),
-  );
+  return readsOfPageRuntime(await read(chunks));
+}
+
+function readsOfPageRuntime(sources: readonly Chunk[]): string | undefined {
   // Asked of their text first. Most middlewares use nothing that brings the runtime, and to parse
   // their chunks, with those of an instrumentation hook beside them, took half a second a megabyte.
   if (sources.every(({ source }) => !source.includes(PAGE_RUNTIME_PATH))) {
@@ -397,35 +404,33 @@ export function foreignRequireOfPageRuntime(
     : `${foreign.importer ?? 'the entry'} requires ${foreign.specifier} other than as a chunk's external`;
 }
 
-/** One bundle of a Function's code: what it required of the page runtime, and what it stubbed. */
+/** One bundle of a Function's code, by what it required of the page runtime. */
 export interface PageRuntimeBundle {
-  readonly pageRuntime: readonly PageRuntimeRequire[];
-  readonly sinks: { readonly stubs: string[] };
+  readonly own: Pick<OwnCode, 'pageRuntime'>;
 }
 
 /**
  * The middleware's Function's code, bundled with the page runtime as React alone where its chunks
  * (`chunks`) read nothing more of it, and with the runtime itself where they do. `write` bundles it
- * once, as React alone when told to; the runtime bundled so is listed among its stubs.
+ * once, as React alone when told to.
  *
  * What the chunks read is known before anything is bundled, so a middleware that reads more costs
- * one bundle. A require of the runtime from outside the chunks is known only once the bundler has
- * followed every import, and the build that has one is bundled again.
+ * one bundle; it is found by parsing all of them, and is a matter of their text, so it is kept for
+ * later builds in `cache`. A require of the runtime from outside the chunks is known only once the
+ * bundler has followed every import, and the build that has one is bundled again.
  */
 export async function withPageRuntimeAsReact<T extends PageRuntimeBundle>(
   write: (reactOnly: boolean) => Promise<T>,
   chunks: readonly string[],
+  cache: BuildCache = NO_CACHE,
 ): Promise<T> {
-  if ((await chunkReadsOfPageRuntime(chunks)) !== undefined) {
-    return write(false);
-  }
+  const sources = await read(chunks);
+  const isEnough = cache.remember(
+    'react-is-the-page-runtime',
+    sources.map(({ source }) => source),
+    () => readsOfPageRuntime(sources) === undefined,
+  );
+  if (!isEnough) return write(false);
   const built = await write(true);
-  if (built.pageRuntime.length === 0) {
-    return built;
-  }
-  if (foreignRequireOfPageRuntime(built.pageRuntime) !== undefined) {
-    return write(false);
-  }
-  built.sinks.stubs.push(...new Set(built.pageRuntime.map((required) => required.specifier)));
-  return built;
+  return foreignRequireOfPageRuntime(built.own.pageRuntime) === undefined ? built : write(false);
 }

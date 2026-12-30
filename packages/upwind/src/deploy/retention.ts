@@ -1,5 +1,6 @@
 import { compareCodeUnits } from '@stayingupwind/core/util';
 import type { RetireScopeInput, RetireScopeResult } from '@stayingupwind/host/cache';
+import type { DeploymentStanding } from '@stayingupwind/workflow/protocol';
 
 import {
   type AccountScope,
@@ -17,7 +18,8 @@ import {
   scriptsOf,
   wayBackOrder,
 } from './history.ts';
-import { deploymentOfScript, type ProjectNames } from './names.ts';
+import { deploymentOfScript, isWorkflowScript, type ProjectNames } from './names.ts';
+import { NO_WORLD, type WorkflowWorld } from './workflow-world.ts';
 
 /**
  * The deployments a project keeps, and the Functions of the rest deleted (P11): run after a
@@ -50,6 +52,12 @@ import { deploymentOfScript, type ProjectNames } from './names.ts';
  * its own, and they are younger than that. Their names are all that says they are the project's, so
  * each is asked whether a deploy uploaded it (`foreignWorkers`), and one that no deploy did stays.
  *
+ * A run of a workflow goes on with the code it began with, however long it sleeps. So a deployment
+ * that still has runs to finish loses only the Functions that serve visitors: its workflow Function
+ * stays, with the cache scope that Function reads, and the World lets nobody else start a run on it
+ * (`workflow-world.ts`). Each deploy after asks again, and deletes the Function once the last run has
+ * ended — after the dispatcher has let go of it, so that nothing is bound to a Worker that is gone.
+ *
  * The deployments' files stay in the bucket, and their artifacts in the namespace. Neither is
  * deleted here: what one deployment's pages ask for may be another's too.
  */
@@ -68,7 +76,15 @@ export interface RetentionInput {
   readonly cache: { retireScope(input: RetireScopeInput): Promise<RetireScopeResult> };
   /** The deployments the agent was uploaded to let go of (`lettable`). */
   readonly lettable: Pick<ReadonlySet<string>, 'has'>;
+  /** The World of the project's workflows. */
+  readonly world: Pick<WorkflowWorld, 'dispatchTo' | 'retire'>;
   readonly now?: (() => number) | undefined;
+}
+
+/** A deployment that is kept for the runs it has to finish, and for nothing else. */
+export interface UnfinishedDeployment {
+  readonly deploymentId: string;
+  readonly runs: number;
 }
 
 export interface Retention {
@@ -82,6 +98,8 @@ export interface Retention {
   readonly unread: readonly string[];
   /** Function Workers deleted that no edge version named. */
   readonly orphans: readonly string[];
+  /** The deployments whose workflow Function was kept, for runs that have not ended. */
+  readonly unfinished: readonly UnfinishedDeployment[];
 }
 
 /**
@@ -228,17 +246,92 @@ async function guard(
   }
 }
 
-/** Retire a deployment's cache scope, and then delete its Functions, each after a look. */
+/** Whether the Function has workflows to run, rather than visitors to serve. */
+function runsWorkflows(input: RetentionInput, script: ScriptSummary): boolean {
+  return isWorkflowScript(input.names.project, script.id);
+}
+
+/** What the World says of a deployment's runs; nothing to finish, for one with no workflow Function. */
+async function standingOf(
+  input: RetentionInput,
+  deploymentId: string,
+  scripts: readonly ScriptSummary[],
+): Promise<DeploymentStanding> {
+  const world = scripts.some((script) => runsWorkflows(input, script)) ? input.world : NO_WORLD;
+  return world.retire(deploymentId);
+}
+
+/** A deployment to take down, by the Functions of it that are the project's. */
+interface Leaving {
+  readonly deploymentId: string;
+  readonly scripts: readonly ScriptSummary[];
+  /** Whether a version of the edge names it; one that none does was left by a run that stopped. */
+  readonly named: boolean;
+}
+
+/** The deployments this run takes down: those past the ones kept, and what stopped runs left. */
+async function leavingOf(
+  input: RetentionInput,
+  history: EdgeHistory,
+  doomed: readonly string[],
+): Promise<readonly Leaving[]> {
+  const leaving: Leaving[] = [];
+  for (const deploymentId of doomed) {
+    if (input.lettable.has(deploymentId)) {
+      const scripts = history.functions.get(deploymentId) ?? [];
+      leaving.push({ deploymentId, scripts, named: true });
+    }
+  }
+  for (const [deploymentId, scripts] of orphansOf(input, history)) {
+    const foreign = await foreignWorkers(
+      input.scope,
+      scripts.map((script) => script.id),
+    );
+    const own = scripts.filter((script) => !foreign.includes(script.id));
+    if (own.length > 0) {
+      leaving.push({ deploymentId, scripts: own, named: false });
+    }
+  }
+  return leaving;
+}
+
+/**
+ * Take a deployment down, each step after a look: its cache scope retired, and then the Functions
+ * that serve visitors deleted. Its workflow Function is left for once the dispatcher has let go of
+ * it — or, with its cache scope, until the runs it has to finish have ended, which the answer says.
+ */
 async function remove(
   input: RetentionInput,
   began: WorkerDeployment | undefined,
   deploymentId: string,
   scripts: readonly ScriptSummary[],
-): Promise<void> {
+): Promise<DeploymentStanding> {
   await guard(input, began, deploymentId, scripts);
-  await input.cache.retireScope({ scopeId: deploymentId, reason: 'upwind deploy retention' });
+  const standing = await standingOf(input, deploymentId, scripts);
+  if (standing.retired) {
+    await input.cache.retireScope({ scopeId: deploymentId, reason: 'upwind deploy retention' });
+  }
   await guard(input, began, deploymentId, scripts);
   for (const script of scripts) {
+    if (!runsWorkflows(input, script)) {
+      await deleteScript(input.scope, script.id, { force: true });
+    }
+  }
+  return standing;
+}
+
+/** Delete workflow Functions whose deployments have no run left, once nothing is bound to them. */
+async function deleteDrained(
+  input: RetentionInput,
+  history: EdgeHistory,
+  drained: readonly ScriptSummary[],
+): Promise<void> {
+  if (drained.length === 0) {
+    return;
+  }
+  const left = [...history.functions.values()].flat().filter((script) => !drained.includes(script));
+  await input.world.dispatchTo(left.map((script) => script.id));
+  for (const script of drained) {
     await deleteScript(input.scope, script.id, { force: true });
   }
 }
@@ -248,22 +341,27 @@ export async function retainDeployments(input: RetentionInput): Promise<Retentio
   const history = await readHistory(input.scope, input.names);
   const began = history.current;
   const { kept, doomed, unread } = await sorted(input, history);
-  const deleted = doomed.filter((deploymentId) => input.lettable.has(deploymentId));
-  for (const deploymentId of deleted) {
-    await remove(input, began, deploymentId, history.functions.get(deploymentId) ?? []);
-  }
+  const deleted: string[] = [];
   const orphans: string[] = [];
-  for (const [deploymentId, scripts] of orphansOf(input, history)) {
-    const foreign = await foreignWorkers(
-      input.scope,
-      scripts.map((script) => script.id),
-    );
-    const own = scripts.filter((script) => !foreign.includes(script.id));
-    if (own.length > 0) {
-      await remove(input, began, deploymentId, own);
-      orphans.push(...own.map((script) => script.id));
+  const unfinished: UnfinishedDeployment[] = [];
+  const drained: ScriptSummary[] = [];
+  const leaving = await leavingOf(input, history, doomed);
+  for (const { deploymentId, scripts, named } of leaving) {
+    const { retired, unfinishedRuns } = await remove(input, began, deploymentId, scripts);
+    const workflow = scripts.filter((script) => runsWorkflows(input, script));
+    const gone = retired ? scripts : scripts.filter((script) => !workflow.includes(script));
+    if (retired) {
+      drained.push(...workflow);
+    } else {
+      unfinished.push({ deploymentId, runs: unfinishedRuns });
+    }
+    if (!named) {
+      orphans.push(...gone.map((script) => script.id));
+    } else if (gone.length > 0) {
+      deleted.push(deploymentId);
     }
   }
+  await deleteDrained(input, history, drained);
   const left = doomed.filter((deploymentId) => !input.lettable.has(deploymentId));
-  return { kept, deleted, left, unread, orphans };
+  return { kept, deleted, left, unread, orphans, unfinished };
 }

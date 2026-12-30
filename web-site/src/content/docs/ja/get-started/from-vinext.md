@@ -57,20 +57,22 @@ npx upwind@latest try
 
    `dev` と `build` を Upwind に切り替え、`next.config` と `.gitignore` を編集します。その後、パッケージマネージャーでインストールしてください。
 
-4. ストアに名前を付け、バインディングを置き換える
+4. 使うストアを設定し、バインディングを置き換える
 
-   `@stayingupwind/sdk` を `upwind` と同じバージョンでインストールし、各ストアの名前を `upwind.config.ts` に書いて、ストアを読むコードを[後述](#replace-cloudflareworkers)のとおり変更します。
+   `@stayingupwind/sdk` を `upwind` と同じバージョンでインストールし、使うストアを `upwind.config.ts` に書いて、ストアを読むコードを[後述](#replace-cloudflareworkers)のとおり変更します。
 
    ```ts title="upwind.config.ts"
    export default {
      deploy: {
        name: 'shop',
-       storage: { HITS: 'kv' },
+       bindings: {
+         HITS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+       },
      },
    };
    ```
 
-   vinext の Worker と区別できる `name` を選んでください。
+   vinext の Worker と区別できる `name` を選んでください。`bindings` に書くと、今あるストアを[データごと](#your-data)使い続けられます。空のストアを新しく作る場合は、代わりに `storage: { HITS: 'kv' }` と書きます。
 
 5. vinext だけが使っていたものを取り除く
 
@@ -92,7 +94,7 @@ npx upwind@latest try
  }
 ```
 
-`create-vinext-app` で作ったアプリをこのページの手順で Upwind 0.9.0 に移し、このルートのカウントが `upwind preview` で増えることを確認しました。
+`create-vinext-app` で作ったアプリをこのページの手順で Upwind 0.10.0 に移し、このルートのカウントが `upwind preview` で増えることを確認しました。
 
 | vinext の場合                      | Upwind の場合                                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,11 +106,17 @@ npx upwind@latest try
 | `VINEXT_KV_CACHE`                  | 不要です。[ランタイムキャッシュ](/docs/concepts/caching)がすべてのデプロイに含まれます                                            |
 | `imagesOptimizer()`                | [`deploy.images: true`](/docs/deploy/cloudflare)                                                                                  |
 
-同じ種類のストアが複数ある場合は、`import { kv } from '@stayingupwind/sdk/kv'` を使い、`kv('HITS')` のように名前で指定します。:badge[次のリリース]{tone="next"} どの環境でも同じように動きます。0.9.0 で動くのはデプロイ先と `upwind preview` で、`upwind dev` と `upwind build` が用意するストアは種類ごとに 1 つです。移行する前に [1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を確認してください。
+同じ種類のストアが複数ある場合は、`import { kv } from '@stayingupwind/sdk/kv'` を使い、`kv('HITS')` のように名前で指定します。`upwind dev` と `upwind build` も、設定ファイルに書いた[名前ごとにローカルのストア](/docs/storage/overview#two-databases-in-one-project)をバインドするので、どの環境でも同じように動きます。
 
 ## データ
 
-:badge[次のリリース]{tone="next"} [今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)をバインドすれば、両方のデプロイが同じデータを使います。0.9.0 では、最初の `upwind deploy` が作るストアに[データをコピーします](/docs/get-started/from-opennext#copy-your-data)。
+[今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)をバインドすれば、両方のデプロイが同じデータを使います。コピーは要らず、元に戻しても、切り替え後に書き込まれたデータが残っています。ストアの ID やバケット名は、`cloudflare.config.ts` か Cloudflare のダッシュボードで確認できます。
+
+:::caution
+`workers.dev` のアドレスで試している間の書き込みは、公開中のサイトのデータに入ります。このアドレスは誰でも開けます。ドメインに設定した Cloudflare Access やファイアウォールのルールは効きません。アプリをそれだけで守っている場合は、デプロイする前に、アプリ自身にもサインインを付けてください。
+:::
+
+`deploy.storage` に書いたストアは、新しく空の状態で作られます。必要なデータを[コピーしてください](/docs/get-started/from-opennext#copy-your-data)。
 
 ## 切り替える前に確認する
 

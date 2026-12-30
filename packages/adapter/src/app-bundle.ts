@@ -1,4 +1,4 @@
-import type { InputOptions, Plugin as RolldownPlugin } from 'rolldown';
+import type { Plugin as RolldownPlugin } from 'rolldown';
 
 import { buildPaths } from './build-paths.ts';
 import { constExportSettersPlugin } from './const-export-setters.ts';
@@ -6,6 +6,7 @@ import { databasePoolsPlugin } from './database-pools.ts';
 import { type Importers, noteImporter } from './dependencies.ts';
 import { type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.ts';
 import { http2WrapperPlugin } from './http2-wrapper.ts';
+import type { BundleOptions } from './kept-bundle.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { linkedImportsPlugin } from './linked-externals.ts';
 import { manglePackagesPlugin } from './mangle-packages.ts';
@@ -15,11 +16,11 @@ import { bundledLoadsPlugin } from './package-loads.ts';
 import { packagePathsPlugin, packagePlaces } from './package-paths.ts';
 import { type PageRuntimeRequire, pageRuntimeReactPlugin } from './page-runtime-react.ts';
 import {
-  type AppliedPatch,
   externalsPlugin,
   type PatchContext,
   PATCHES,
   patchesPlugin,
+  type RecordedPatch,
   sharedRuntimePlugin,
   stubPlugin,
   styledJsxPlugin,
@@ -38,6 +39,8 @@ export interface AppBundleContext {
   /** What finds and stands in for native addons, ahead of every other plugin (`native-packages.ts`). */
   readonly native?: readonly RolldownPlugin[] | undefined;
   readonly patch: PatchContext;
+  /** The modules the build's tracer requires the OpenTelemetry API by, where another asks as well. */
+  readonly otelModules?: (() => Promise<ReadonlySet<number>>) | undefined;
   /** What Turbopack names a module's path from (`package-loads.ts`). */
   readonly repoRoot?: string | undefined;
   /** The files the Function holds for the application's code to read (`packagePlaces`). */
@@ -47,11 +50,10 @@ export interface AppBundleContext {
   readonly sourceMaps?: boolean | undefined;
   /** Where to find a chunk's map that a hook took away (`kept-maps.ts`). */
   readonly keptMaps?: KeptMaps | undefined;
-  /**
-   * Whether this is the workflow Function: the one Function the Workflow SDK's engine is in, and the
-   * one whose `node:vm` import is stubbed (`workflow.ts`).
-   */
+  /** Whether this is the workflow Function, which the Workflow SDK's flow route is in (`workflow.ts`). */
   readonly workflowFunction?: boolean | undefined;
+  /** Whether the Workflow SDK alone imports `node:vm` in this Function (`StubOptions.isVmTheSdks`). */
+  readonly isVmTheSdks?: (() => Promise<boolean>) | undefined;
   /** Whether a request may carry preview data this build signed (`StubOptions.previewData`). */
   readonly previewData?: boolean | undefined;
   /**
@@ -64,18 +66,47 @@ export interface AppBundleContext {
 
 /** What `bundleApp` collects as Rolldown runs, for the dependency record. */
 export interface AppBundleSinks {
-  readonly patches: AppliedPatch[];
+  readonly patches: RecordedPatch[];
   readonly stubs: string[];
   /** The Node built-ins the bundle leaves to the Function, with the modules that ask for each. */
   readonly externals: Importers;
   /** What the bundler found nothing for, the same way. */
   readonly unresolved: Importers;
-  /** `.wasm` files the bundler resolved itself, as `<file> -> <global>`. */
-  readonly wasm: string[];
+  /** `.wasm` files the bundler resolved itself, each with the global it is published under. */
+  readonly wasm: ImportedWasm[];
   /** The WebAssembly taken out of the code (`embedded-wasm.ts`). */
   readonly embedded: EmbeddedWasm[];
   /** The names the chunks import packages linked under `.next/node_modules` by (`linked-externals.ts`). */
   readonly linked: Set<string>;
+  /** Which file each thing was reported of, for a file that is compiled once (`kept-files.ts`). */
+  readonly byFile?: ReportedByFile | undefined;
+  /** Told what was in a file that the bundler has as a patch left it (`KeptBundle.hasRead`). */
+  readonly onRead?: ((file: string, text: string) => void) | undefined;
+}
+
+/** A `.wasm` file of a package that its code imports, and the global that is read instead. */
+export interface ImportedWasm {
+  readonly file: string;
+  readonly global: string;
+}
+
+/** Something reported of a file as it was compiled. */
+interface ReportedOf<T extends string> {
+  readonly file: string;
+  readonly id: T;
+}
+
+export interface ReportedByFile {
+  /**
+   * The files that became what they did for what is on disk beside them, or beside the package a chunk
+   * has in it: a module that is there to be loaded, or is not (`package-loads.ts`).
+   */
+  readonly inspected: Set<string>;
+  readonly linked: ReportedOf<string>[];
+  /** What of the build's context the patches applied to it read. */
+  readonly read: ReportedOf<keyof PatchContext>[];
+  /** Of the externals, those nobody installed. */
+  readonly unresolved: ReportedOf<string>[];
 }
 
 /**
@@ -108,9 +139,17 @@ export function appBundlePlugins(
     // What `got` 12 to 15 loads (`http2-wrapper.ts`).
     http2WrapperPlugin(),
     ...(context.pageRuntime === undefined ? [] : [pageRuntimeReactPlugin(context.pageRuntime)]),
-    patchesPlugin(PATCHES, context.patch, (applied) => {
-      sinks.patches.push(applied);
-    }),
+    patchesPlugin(
+      PATCHES,
+      context.patch,
+      ({ patch, file, result: { edits, notes } }) => {
+        sinks.patches.push({ patch, file, result: { edits, notes } });
+      },
+      (file, { text, fields }) => {
+        sinks.byFile?.read.push(...fields.map((id) => ({ id, file })));
+        sinks.onRead?.(file, text);
+      },
+    ),
     // After the patches, so a file a patch rewrote is never given a map that no longer describes
     // it; see `sourceMapsPlugin`. Left out entirely for a build carrying no maps: it would read
     // the tail of every file the bundle loads for a comment nothing would use.
@@ -119,8 +158,8 @@ export function appBundlePlugins(
     embeddedWasmPlugin((embedded) => {
       sinks.embedded.push(embedded);
     }),
-    packagePathsPlugin(packagePlaces(paths, context.files ?? [])),
-    bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir),
+    packagePathsPlugin(packagePlaces(paths, context.files ?? []), sinks.byFile?.inspected),
+    bundledLoadsPlugin(context.repoRoot ?? context.patch.projectDir, sinks.byFile?.inspected),
     constExportSettersPlugin(),
     stubPlugin(
       (specifier) => {
@@ -128,13 +167,14 @@ export function appBundlePlugins(
       },
       {
         workflowFunction: context.workflowFunction === true,
+        isVmTheSdks: context.isVmTheSdks,
         previewData: context.previewData !== false,
       },
     ),
     wasmModulePlugin(context.wasm, (file, global) => {
-      sinks.wasm.push(`${file} -> ${global}`);
+      sinks.wasm.push({ file, global });
     }),
-    otelChunksPlugin(context.patch.chunks),
+    otelChunksPlugin(context.patch.chunks, context.otelModules),
     vendoredOtelPlugin(),
     sharedRuntimePlugin(),
     styledJsxPlugin(context.patch.projectDir),
@@ -144,7 +184,10 @@ export function appBundlePlugins(
     workersModulesPlugin((specifier, importer) => {
       noteImporter(sinks.externals, specifier, importer);
     }),
-    linkedImportsPlugin(context.patch.distDir, (id) => sinks.linked.add(id)),
+    linkedImportsPlugin(context.patch.distDir, (id, file) => {
+      sinks.linked.add(id);
+      sinks.byFile?.linked.push({ id, file });
+    }),
     // These two last, so that every plugin above reads a module as it was written. The first reads
     // whether a module is strict, which the second takes out of its text (`strict-modules.ts`).
     manglePackagesPlugin(context.patch.distDir),
@@ -163,7 +206,7 @@ export function appBundleOptions(
   entryFile: string,
   context: AppBundleContext,
   sinks: AppBundleSinks,
-): InputOptions {
+): BundleOptions {
   return {
     cwd: projectDir,
     input: entryFile,
@@ -183,6 +226,9 @@ export function appBundleOptions(
     onLog(_level, log) {
       if (log.code === 'UNRESOLVED_IMPORT' && log.exporter !== undefined) {
         noteImporter(sinks.unresolved, log.exporter, log.id);
+        if (log.id !== undefined) {
+          sinks.byFile?.unresolved.push({ id: log.exporter, file: log.id });
+        }
       }
     },
   };

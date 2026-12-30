@@ -1,7 +1,5 @@
 import type { CheckFailure } from '@stayingupwind/local';
 
-import { listed } from '../listed.ts';
-
 /**
  * What a Route Handler that does not load is short of, where what it logged tells: a thing Node.js
  * has, where `next build` loaded it, and no Worker does. The error alone sends whoever reads it the
@@ -19,34 +17,17 @@ const SHORT_OF: readonly { readonly logged: RegExp; readonly why: string }[] = [
   },
 ];
 
-/** What Route Handlers that do not load come to: a failure of the build, or nothing this can tell. */
-export interface Unloaded {
-  readonly failures: readonly CheckFailure[];
-  readonly notJudged: readonly CheckFailure[];
-}
-
 /**
- * The Route Handlers of `failures`, each with what there is to do about it where that is known. One
- * that fails for another reason is not held against the build where `unbound` names resources of
- * `deploy.bindings`: a deployment binds those, and code that reads one as it loads finds nothing here.
+ * A missing binding is a warning about the preview, never evidence of what caused an OPTIONS
+ * failure. Preserve every failure, adding guidance only for causes the log identifies.
  */
-export function unloadedOf(
-  failures: readonly CheckFailure[],
-  unbound: readonly string[],
-): Unloaded {
-  const failed: CheckFailure[] = [];
-  const notJudged: CheckFailure[] = [];
-  for (const { path, reason } of failures) {
+export function unloadedOf(failures: readonly CheckFailure[]): CheckFailure[] {
+  return failures.map(({ path, reason }) => {
     const known = SHORT_OF.find(({ logged }) => logged.test(reason));
-    if (known !== undefined) {
-      const instead = 'use another package, or build for Node.js with `upwind build --target=node`';
-      failed.push({ path, reason: `${reason} — ${known.why}: ${instead}` });
-    } else if (unbound.length > 0) {
-      const want = `it may be for want of ${listed(unbound)}, which deploy.bindings names and a preview does not bind`;
-      notJudged.push({ path, reason: `${reason} — ${want}` });
-    } else {
-      failed.push({ path, reason });
+    if (known === undefined) {
+      return { path, reason };
     }
-  }
-  return { failures: failed, notJudged };
+    const instead = 'use another package, or build for Node.js with `upwind build --target=node`';
+    return { path, reason: `${reason} — ${known.why}: ${instead}` };
+  });
 }

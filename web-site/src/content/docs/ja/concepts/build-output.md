@@ -22,7 +22,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 - **アダプターの実行前にビルドが失敗すると、前回の `.arkor/` がそのまま残ります。** `bundle.json` も残ります。型エラーやプリレンダリングの失敗で、アダプターを呼び出す前に `next build` が停止するためです。ビルドの成否は終了ステータスで判断してください。`bundle.json` の有無だけでは判別できません。
 - **場所は常にプロジェクトのルート**で、`next.config` と同じ階層です。`distDir` の設定には左右されません。`distDir` がプロジェクト外にあってもビルドできます。その場合、Function はビルドのファイルを `.upwind-build/` の下に含めます。ビルドに失敗するのは、`distDir` がプロジェクトディレクトリー自体かその親ディレクトリーである場合と、`public/` の中にある場合だけです。
 - **アダプターの処理中にビルドが失敗すると、不完全なディレクトリーが残ることがあります。** `blobs/` と `work/` があるのに `bundle.json` がない状態です。アダプターは処理が完了したときだけ `work/` を削除します。`bundle.json` がない場合はビルドされていないものとして扱ってください。
-- **`.gitignore` に追加してください。** `create-upwind` では `.upwind/` とともに追加済みです。ビルドはソースから再現できるので、このディレクトリーはアップロードするか CI で保管し、コミットには含めません。:badge[次のリリース]{tone="next"} `.arkor/` と `.upwind/` は、それぞれ中身をすべて除外する `.gitignore` を自分で持ちます。プロジェクトの `.gitignore` に書かれていなくても、Git には表れません。0.9.0 では、[行が抜けていると Tailwind CSS の出力が変わります](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses)。
+- **`.gitignore` に追加してください。** `create-upwind` では `.upwind/` とともに追加済みです。ビルドはソースから再現できるので、このディレクトリーはアップロードするか CI で保管し、コミットには含めません。`.arkor/` と `.upwind/` は、それぞれ中身をすべて除外する `.gitignore` を自分で持ちます。プロジェクトの `.gitignore` に書かれていなくても、Git には表れません。0.9.0 では、[行が抜けていると Tailwind CSS の出力が変わります](/docs/resources/troubleshooting#the-stylesheet-has-classes-that-nothing-uses)。
 
 ## バージョン管理と `v`
 
@@ -109,7 +109,7 @@ description: アダプターが `.arkor/` 配下に書き出す全ファイル�
 | `onMatch`            | ルートの一致後に追加するヘッダー。たとえば `cache-control` を `/_next/static` に追加 |
 | `fallback`           | `rewrites.fallback`                                                                  |
 
-ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、条件の `value` を除くすべてのフィールドを Next.js が書き出したまま保持します。:badge[次のリリース]{tone="next"} `middlewareMatchers` 以外のフェーズでは、`value` の両端を閉じます（`^…$`）。Next.js 自身のサーバーが解釈する形です。
+ルールの形式は `{ source?, sourceRegex, destination?, headers?, has?, missing?, status?, priority? }` です。`status` は 200〜599 の値です。`has` と `missing` は、ヘッダー、Cookie、クエリー、ホストに対する条件です。バンドルは、条件の `value` を除くすべてのフィールドを Next.js が書き出したまま保持します。`middlewareMatchers` 以外のフェーズでは、`value` の両端を閉じます（`^…$`）。Next.js 自身のサーバーが解釈する形です。
 
 `shouldNormalizeNextData` は `/_next/data/…` の URL を正規化するかどうかを示します。`rsc` は React Server Components リクエストのヘッダーとサフィックスを指定します。具体的には `header`、`varyHeader`、`prefetchHeader`、`didPostponeHeader`、`contentTypeHeader`、`suffix`、`prefetchSuffix`、`prefetchSegmentHeader`、`prefetchSegmentSuffix`、`prefetchSegmentDirSuffix` です。
 
@@ -169,9 +169,9 @@ Next.js 16.4 以降ではテーブルをまとめることがあります（`exp
 | `blob`      | ファイルのバイト列への blob 参照                                                                      |
 | `immutable` | Next.js が内容に基づいてファイル名を決めた場合は `true`。無期限にキャッシュでき、デプロイ間で共有可能 |
 
-`public/` のファイルのうち、`public/.env` や `public/.DS_Store` のようにファイル名自体がドットで始まるものは含みません :badge[次のリリース]{tone="next"}。`next start` もこのようなファイルにはエラーを返すため、デプロイでも配信せず、該当するファイルをビルド時に表示します。ディレクトリー名は関係なく、`public/.well-known/security.txt` は配信されます。0.9.0 では `public/` の全ファイルを配信します。
+`public/` のファイルのうち、`public/.env` や `public/.DS_Store` のようにファイル名自体がドットで始まるものは含みません。`next start` もこのようなファイルにはエラーを返すため、デプロイでも配信せず、該当するファイルをビルド時に表示します。ディレクトリー名は関係なく、`public/.well-known/security.txt` は配信されます。0.9.0 では `public/` の全ファイルを配信します。
 
-`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。:badge[次のリリース]{tone="next"} `next.config` のリライト先になりうる、より大きなファイルは Function に含めず、リクエストを受けたときにストレージから読みます（最大 32 MiB）。
+`/index` という出力（Pages Router のホームページ）は `/` でも提供されます。エッジはすべての静的ファイルをストレージから配信します。`app` Function にも、自身での検索がミスしたときに返す `/404` と `/500` が含まれます。ミドルウェアのリライト先になることがあるため、`/_next/` 以外の 256 KiB 以下のファイルも含まれます。`next.config` のリライト先になりうる、より大きなファイルは Function に含めず、リクエストを受けたときにストレージから読みます（最大 32 MiB）。
 
 ### `functions`
 
@@ -346,7 +346,7 @@ gzip 圧縮後のサイズは `dependencies.json` に記録されますが、上
 | `patches`                            | Next.js のコードの書き換えごとの `{ patch, file, edits, notes }`                                                                                                                                                                                                                      |
 | `dynamicRequires`                    | バンドラーが追跡できなかった `require` や `import()` の呼び出し。エラー処理がない場合はビルドが失敗するが、Turbopack ランタイム自身の読み込みなどアダプターが安全と把握している一部は例外。:badge[次のリリース]{tone="next"} パッケージ内の呼び出しは、失敗させずに `warnings` に記録 |
 | `guardedRequires`                    | 上記のうち、`try` 内にあり `catch` で失敗を処理する読み込み。記録のみで拒否はしない                                                                                                                                                                                                   |
-| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。:badge[次のリリース]{tone="next"} パッケージが内蔵するものも記録                                                                                                                                     |
+| `wasmModules`、`compiledWasmModules` | バンドルがインポートした WebAssembly と、公開先のグローバル名またはモジュール名。パッケージが内蔵するものも記録                                                                                                                                                                       |
 | `unresolved`                         | ランタイムが遅延インポートするパッケージのうち、該当モジュールが見つからなかった指定子。記録のみで拒否はしない。:badge[次のリリース]{tone="next"} 起動時にインポートするものを除き、どのパッケージのものも記録                                                                        |
 | `warnings`                           | :badge[次のリリース]{tone="next"} ルートがそこまで進むと失敗するもの。1 件ごとに `{ package, what, at, entries, instead }`。[ビルドの最後](/docs/develop/npm-packages#a-build-that-goes-on)にも同じ内容を表示                                                                         |
 | `edge`                               | Function のエッジ向けバンドルについての同じ記録                                                                                                                                                                                                                                       |

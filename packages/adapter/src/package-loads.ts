@@ -32,6 +32,8 @@ export interface ParsedModule {
   readonly code: string;
   readonly tree: readonly Node[];
   readonly bindings: NativeBindings;
+  /** Told once something was looked for on disk beside the module, which another build may find. */
+  readonly onInspected?: (() => void) | undefined;
 }
 
 /** What a loader the module calls `require` is called here: that name is the bundler's to follow. */
@@ -196,10 +198,14 @@ interface Choice {
 }
 
 /** The modules a load with a gap in its name may be of. */
-function modulesFitting(directory: string, argument: Node | undefined): Choice | undefined {
+function modulesFitting(
+  { id, onInspected }: ParsedModule,
+  argument: Node | undefined,
+): Choice | undefined {
   const gap = gapIn(argument);
   if (gap === undefined || !BESIDE.test(gap.before)) return undefined;
-  const names = globSync(`${gap.before}*${gap.after}`, { cwd: directory })
+  onInspected?.();
+  const names = globSync(`${gap.before}*${gap.after}`, { cwd: path.dirname(id) })
     .map((name) => name.split(path.sep).join('/'))
     .map((name) => (name.startsWith('.') ? name : `./${name}`))
     .filter((name) => MODULE_FILE.test(name))
@@ -226,17 +232,19 @@ function namesLoaded(tree: readonly Node[]): ReadonlySet<Node> {
  * the names of. By the last part of the name, for an application that says where one is in full
  * (`GlobalWorkerOptions.workerSrc`).
  */
-function modulesNamed({ id, tree }: ParsedModule, argument: Node | undefined): Choice | undefined {
+function modulesNamed(
+  { id, tree, onInspected }: ParsedModule,
+  argument: Node | undefined,
+): Choice | undefined {
   if (argument?.type !== 'Identifier' && argument?.type !== 'MemberExpression') return undefined;
   const directory = path.dirname(id);
   const loaded = namesLoaded(tree);
-  const names = new Set(
-    tree
-      .filter((node) => !loaded.has(node))
-      .flatMap((node) => stringOf(node) ?? [])
-      .filter((name) => BESIDE.test(name) && MODULE_FILE.test(name))
-      .filter((name) => existsSync(path.join(directory, name))),
-  );
+  const kept = tree
+    .filter((node) => !loaded.has(node))
+    .flatMap((node) => stringOf(node) ?? [])
+    .filter((name) => BESIDE.test(name) && MODULE_FILE.test(name));
+  if (kept.length > 0) onInspected?.();
+  const names = new Set(kept.filter((name) => existsSync(path.join(directory, name))));
   const modules = new Map([...names].map((name) => [name, [path.posix.basename(name)]] as const));
   return new Set([...modules.values()].flat()).size === names.size
     ? { by: 'String(id).split("/").pop()', modules }
@@ -286,8 +294,7 @@ function followed(module: ParsedModule, node: Node): Edit[] {
   if (spelled !== undefined) {
     return [{ start, end: argument.end, text: `require(${jsLiteral(spelled)}` }];
   }
-  const choice =
-    modulesFitting(path.dirname(module.id), argument) ?? modulesNamed(module, argument);
+  const choice = modulesFitting(module, argument) ?? modulesNamed(module, argument);
   return choice === undefined || choice.modules.size === 0
     ? []
     : [{ start, end, text: `${choiceOf(choice, 'require')}(` }];
@@ -381,7 +388,7 @@ function bundledLoadEdits(module: ParsedModule, root: string): Edit[] {
 }
 
 /** Has the bundler follow the loaders Turbopack left in the chunks of the packages it bundled. */
-export function bundledLoadsPlugin(root: string): Plugin {
+export function bundledLoadsPlugin(root: string, inspected?: Set<string>): Plugin {
   return {
     name: 'upwind-bundled-loads',
     transform: {
@@ -393,6 +400,8 @@ export function bundledLoadsPlugin(root: string): Plugin {
       handler(code, id) {
         const program = parseChunk(code);
         const module = { id, code, tree: walk(program), bindings: nativeBindings(program) };
+        // Even a missing file may appear by the next build. An edit embeds its absolute path.
+        inspected?.add(id);
         const edits = bundledLoadEdits(module, root);
         return edits.length === 0 ? null : { code: edited(code, edits) };
       },

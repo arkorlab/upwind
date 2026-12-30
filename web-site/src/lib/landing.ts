@@ -41,7 +41,7 @@ export const PROOF_TOOLS = ['Upwind', 'OpenNext', 'vinext'] as const;
 export const PROOF_ROWS = [
   { id: 'tests', hash: 'nextjss-own-tests', figures: ['0', '1,109', '1,147'] },
   { id: 'cache', hash: 'cache-components', figures: ['4 / 4', '3 / 4', '3 / 4'] },
-  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.1', '4.4'] },
+  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.0', '4.4'] },
 ] as const satisfies readonly {
   readonly id: string;
   readonly hash: string;

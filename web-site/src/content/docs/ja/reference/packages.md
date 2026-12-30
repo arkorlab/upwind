@@ -3,7 +3,7 @@ title: パッケージ
 description: 'Upwind リポジトリー内の全パッケージについて、役割、npm での公開状況、エントリーポイント、インストールが必要なケース、依存関係、バージョンの更新方法を紹介します。'
 ---
 
-リポジトリーの `packages/` ディレクトリーには 13 個のパッケージがあります。7 個は npm で公開済みで、残る 6 個は非公開のため、初回公開までリリースに含まれません。アプリの `package.json` に記載するのは最大 4 個で、ほかはそれらに含まれます。ここでは全パッケージを紹介します。
+リポジトリーの `packages/` ディレクトリーには 14 個のパッケージがあります。7 個は npm で公開済みで、残る 7 個は非公開のため、初回公開までリリースに含まれません。アプリの `package.json` に記載するのは最大 4 個で、ほかはそれらに含まれます。ここでは全パッケージを紹介します。
 
 ## 一覧
 
@@ -22,6 +22,7 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 | `@stayingupwind/host`      | いいえ     | —                            | エッジ、キャッシュ、デプロイの共通部分                                        |
 | `@stayingupwind/local`     | いいえ     | —                            | Miniflare を使い、デプロイ時と同じ構成でビルド結果を 1 台のマシンから配信     |
 | `@stayingupwind/telemetry` | いいえ     | —                            | `upwind` と `create-upwind` が送る匿名の利用データ                            |
+| `@stayingupwind/workflow`  | いいえ     | —                            | :badge[次のリリース]{tone="next"} デプロイ先で Workflow SDK を動かす World    |
 
 `create-upwind` で作成したアプリには `upwind` と `@stayingupwind/adapter` がすでに入っています。既存のアプリには次のコマンドで追加できます。
 
@@ -29,7 +30,7 @@ description: 'Upwind リポジトリー内の全パッケージについて、�
 
 ## バージョン
 
-すべてのパッケージのバージョンは **0.9.0** です。バージョンは一括で更新します。1 つのプルリクエストですべて同じバージョンに上げ、`main` に `v` とそのバージョン番号を組み合わせた署名付きタグを 1 つ付けると、一斉にリリースされます。公開には npm の Trusted Publishing を使い、来歴情報（provenance）を付けます。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
+すべてのパッケージのバージョンは **0.10.0** です。1 つのプルリクエストで 13 個のパッケージを同じバージョンに更新します。`main` に取り込まれたコミットに `v0.10.0` のような署名付きタグを付けてプッシュすると、リリースが始まります。ワークフローは npm の Trusted Publishing を使い、7 個のパッケージに来歴情報（provenance）を付けて公開します。`upwind`、`@stayingupwind/adapter`、`@stayingupwind/sdk`、`@stayingupwind/auth` は同じリリースのものをインストールしてください。アダプターと `upwind` のバージョンが異なる場合、`upwind build` は警告を出し、ランタイムキャッシュのホストを含めずに Function をビルドします（[アダプターリファレンス](/docs/reference/adapter#the-default-export)を参照）。
 
 非公開パッケージは初回公開の準備が整うまでリリース対象から外れます。
 
@@ -71,7 +72,7 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 | ------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | エクスポート | `.`, `./db`, `./kv`, `./blob`, `./durable-object`, `./ai`, `./workflow`, `./service`, `./logs`, `./errors`, `./websocket` |
 | 依存関係     | `@cloudflare/workers-types`, `@types/node`                                                                                |
-| ピア依存関係 | `ws >=8.23.4 <9` :badge[次のリリース]{tone="next"}（0.9.0 は `>=8.22.0 <9`。`./websocket` 用、任意）                      |
+| ピア依存関係 | `ws >=8.23.4 <9`（0.9.0 は `>=8.22.0 <9`。`./websocket` 用、任意）                                                        |
 
 型宣言付きのコンパイル済み JavaScript です。`sideEffects: false` を指定しています。
 
@@ -79,12 +80,12 @@ CLI です。[CLI リファレンス](/docs/reference/cli)を参照してくだ�
 
 Upwind のデフォルト設定を適用した Better Auth です。[認証リファレンス](/docs/reference/auth)を参照してください。
 
-| 項目         | 値                                                                                                        |
-| ------------ | --------------------------------------------------------------------------------------------------------- |
-| エクスポート | `.`, `./next`, `./client`                                                                                 |
-| 依存関係     | `@stayingupwind/sdk`（同じバージョン）                                                                    |
-| ピア依存関係 | `better-auth >=1.7.16 <2` :badge[次のリリース]{tone="next"}（0.9.0 は `>=1.7.0 <2`）, `next >=16.2.0 <17` |
-| Node.js      | `>=24`                                                                                                    |
+| 項目         | 値                                                                      |
+| ------------ | ----------------------------------------------------------------------- |
+| エクスポート | `.`, `./next`, `./client`                                               |
+| 依存関係     | `@stayingupwind/sdk`（同じバージョン）                                  |
+| ピア依存関係 | `better-auth >=1.7.16 <2`（0.9.0 は `>=1.7.0 <2`）、`next >=16.2.0 <17` |
+| Node.js      | `>=24`                                                                  |
 
 ### `create-upwind`
 
@@ -136,20 +137,21 @@ Upwind のデフォルト設定を適用した Better Auth です。[認証リ�
 | `./paas/go-proxy`  | Go プロキシーのバインディング `UPWIND_GO_PROXY` と、それをホストする Function の判定                                 |
 | `./paas/python`    | Python Function のバインディング `UPWIND_PYTHON` と、リクエスト先の Function を指定するヘッダー                      |
 | `./source-archive` | コンパクトなソースマップと一緒に保存する元のソース                                                                   |
-| `./embedded-wasm`  | :badge[次のリリース]{tone="next"} パッケージのコードから取り出した WebAssembly の代わりに置くデータ                  |
+| `./embedded-wasm`  | パッケージのコードから取り出した WebAssembly の代わりに置くデータ                                                    |
 
 ## 非公開パッケージ
 
-リポジトリー内にあり、npm では公開していません。`upwind` に組み込んで配布します。`@stayingupwind/telemetry` は `create-upwind` にも組み込みます。`upwind` のビルド時に `@stayingupwind/local`（`upwind preview` 用）、`@stayingupwind/deploy` と `@stayingupwind/host`（`upwind deploy` 用）、`@stayingupwind/telemetry` を `dist/` にまとめます。また、`upwind deploy` と `upwind preview` が実行する Worker を `@stayingupwind/cache`、`@stayingupwind/edge`、`@stayingupwind/local` から作成し、`dist/shipped/` に書き出します。
+リポジトリー内にあり、npm では公開していません。`upwind` に組み込んで配布します。`@stayingupwind/telemetry` は `create-upwind` にも組み込みます。`upwind` のビルド時に `@stayingupwind/local`（`upwind preview` 用）、`@stayingupwind/deploy` と `@stayingupwind/host`（`upwind deploy` 用）、`@stayingupwind/telemetry` を `dist/` にまとめます。また、`upwind deploy` と `upwind preview` が実行する Worker を `@stayingupwind/cache`、`@stayingupwind/edge`、`@stayingupwind/local`、`@stayingupwind/workflow` から作成し、`dist/shipped/` に書き出します。
 
-| パッケージ                 | 概要                                                                                                                                                           | 依存関係                                                                                                  |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `@stayingupwind/cache`     | デプロイのランタイムキャッシュ。各スコープの管理元、その前段のゲートウェイと制御用エントリーポイント、Function 用のアクセスクライアント                        | `core`、`host`、`runtime`、`hono`、`zod`。ピア依存関係は `adapter`                                        |
-| `@stayingupwind/deploy`    | ビルド結果からデプロイ時に組み立てるエッジ用マニフェスト、保存するシェル、配信計画、初期データ入りキャッシュ、各 Function のバインディング、ポインター         | `core`, `host`                                                                                            |
-| `@stayingupwind/edge`      | デプロイの前段のエッジ。シェルを先に返すドキュメントとその続き、ファイルと画像、プリフェッチ用セグメント、ミドルウェア、キャッシュの読み込み、ポインターを処理 | `core`, `host`                                                                                            |
-| `@stayingupwind/host`      | エッジ、キャッシュ、デプロイで共有する配信ポリシー、ポインター、キャッシュの仕様、オブジェクトの保存場所                                                       | `core`, `zod`                                                                                             |
-| `@stayingupwind/local`     | Miniflare 上でエッジ、キャッシュ、プリフェッチ用 Worker、Function を動かし、デプロイ時と同じ構成でビルド結果を 1 台のマシンから配信                            | `adapter`、`cache`、`core`、`deploy`、`edge`、`host`、`miniflare`、`rolldown`、`tldts`。Node.js `>=24.10` |
-| `@stayingupwind/telemetry` | 2 つの CLI が送る匿名の利用データの内容、送信処理、送信を止める設定（[`upwind telemetry`](/docs/reference/cli#upwind-telemetry) を参照）                       | なし。Node.js `>=24`                                                                                      |
+| パッケージ                 | 概要                                                                                                                                                                                                                                         | 依存関係                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@stayingupwind/cache`     | デプロイのランタイムキャッシュ。各スコープの管理元、その前段のゲートウェイと制御用エントリーポイント、Function 用のアクセスクライアント                                                                                                      | `core`、`host`、`runtime`、`hono`、`zod`。ピア依存関係は `adapter`                                        |
+| `@stayingupwind/deploy`    | ビルド結果からデプロイ時に組み立てるエッジ用マニフェスト、保存するシェル、配信計画、初期データ入りキャッシュ、各 Function のバインディング、ポインター                                                                                       | `core`, `host`                                                                                            |
+| `@stayingupwind/edge`      | デプロイの前段のエッジ。シェルを先に返すドキュメントとその続き、ファイルと画像、プリフェッチ用セグメント、ミドルウェア、キャッシュの読み込み、ポインターを処理                                                                               | `core`, `host`                                                                                            |
+| `@stayingupwind/host`      | エッジ、キャッシュ、デプロイで共有する配信ポリシー、ポインター、キャッシュの仕様、オブジェクトの保存場所                                                                                                                                     | `core`, `zod`                                                                                             |
+| `@stayingupwind/local`     | Miniflare 上でエッジ、キャッシュ、プリフェッチ用 Worker、Function を動かし、デプロイ時と同じ構成でビルド結果を 1 台のマシンから配信                                                                                                          | `adapter`、`cache`、`core`、`deploy`、`edge`、`host`、`miniflare`、`rolldown`、`tldts`。Node.js `>=24.10` |
+| `@stayingupwind/telemetry` | 2 つの CLI が送る匿名の利用データの内容、送信処理、送信を止める設定（[`upwind telemetry`](/docs/reference/cli#upwind-telemetry) を参照）                                                                                                     | なし。Node.js `>=24`                                                                                      |
+| `@stayingupwind/workflow`  | :badge[次のリリース]{tone="next"} デプロイ先で [Workflow SDK](/docs/storage/workflow-sdk) を動かす World。プロジェクトの実行を Durable Objects に保存する Worker、メッセージを各デプロイに渡す Worker、Function からそれらを使うクライアント | `core`                                                                                                    |
 
 ## パッケージ間の連携
 

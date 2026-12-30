@@ -15,7 +15,7 @@ Your app's server code does not run on Node.js once it is deployed to Cloudflare
 Check whether this Next.js app's server code can run in Upwind's Cloudflare Functions, and report what cannot.
 
 1. Run the project's `build` script with the package manager this project already uses. If it fails with a message starting `@stayingupwind/adapter: the app Function would not run:` or `@stayingupwind/adapter: the middleware Function would not run:`, copy every listed problem into your report. Do the same for `@stayingupwind/adapter: the app Function loads native Node.js addons, which Workers cannot run:`.
-2. If the build succeeds, copy each line of its output that names a package under `Workers cannot run these parts of the packages this application uses`, if it printed that. Then open `.arkor/dependencies.json` and list: each Function's uncompressed size in MiB (the limit is 64 MiB), its five largest packages, and the entries of `warnings`, or, where the build is by Upwind 0.9.0 and has none, of `externals` and `dynamicRequires`.
+2. If the build succeeds, copy each line of its output that names a package under `Workers cannot run these parts of the packages this application uses`, if it printed that. Then open `.arkor/dependencies.json` and list: each Function's uncompressed size in MiB (the limit is 64 MiB), its five largest packages, and the entries of `warnings`, or, where the build is by Upwind 0.10.0 and has none, of `externals` and `dynamicRequires`.
 3. Search server code (`app/`, `pages/api/`, `proxy.ts`/`middleware.ts`, `instrumentation.ts`, and what they import) for `require('vm')`, `node:vm`, `eval(`, `new Function(`, `process.dlopen`, `.node` imports and `export const runtime = 'edge'`.
 4. For each problem, name the file and package responsible and suggest a fix from this page (a WebAssembly or pure-JavaScript build of the library, a guarded `try`/`catch` around an optional load, moving work out of the request path, or the Node.js target).
 
@@ -32,26 +32,26 @@ Every Function the adapter builds — `app`, `middleware`, and in a split build 
 | `nodejs_compat`                | on           | Node.js built-ins (`node:buffer`, `node:crypto`, `node:stream`, `node:async_hooks`…) and `process`.                                                                                                                                                                                    |
 | `global_fetch_strictly_public` | on           | A `fetch()` to your own hostname goes out the front door and reaches your app, as it does from `next start`. Without it, Next.js's own requests to itself (a Server Action forwarded to its page, the RSC payload after a redirect) would go to the zone's origin and fail with `522`. |
 
-The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. :badge[Next release]{tone="next"} The edge has it too, for what it [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
+The flag applies to the whole zone: every `fetch()` to any hostname on your zone goes through the zone's Workers and security, never straight to its origin. The edge has it too, for what it [fetches itself](/docs/concepts/requests#fetching-from-your-own-zone). A Function that serves [Go routes or a Go Proxy](/docs/develop/go) also gets `enable_request_signal`, and the Go Proxy `request_signal_passthrough`.
 
 ### What the runtime provides
 
 - **Web APIs**: `fetch`, `Request`, `Response`, `Headers`, `URL`, streams, `crypto.subtle`, `TextEncoder`, `structuredClone`, `WebSocketPair`.
 - **Node.js built-ins**, under `nodejs_compat`. Under that flag every built-in import resolves, but the ones `workerd` does not implement are stubs that throw when used. So the build compares imports with a list known to work (see [Unknown imports](#unknown-imports)).
-- **Requests to other servers**, with `fetch`, or with `node:http` and `node:https`, as many packages make them. :badge[Next release]{tone="next"} Redirects, timeouts, uploads, compressed answers and cookies are as on Node.js, so the clients of Stripe, OpenAI, Google and AWS, and `axios`, `node-fetch`, `undici` and `got` 14 and later, run as they are. So does `ws`, for a connection to another server's WebSocket.
-- **Connections over TCP**, with `node:net` and `node:tls`. :badge[Next release]{tone="next"} The [drivers of PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) work as on Node.js, and `nodemailer` sends mail over ports 465 and 587. Cloudflare blocks port 25. With 0.9.0, send mail with `nodemailer@9` over port 465.
+- **Requests to other servers**, with `fetch`, or with `node:http` and `node:https`, as many packages make them. Redirects, timeouts, uploads, compressed answers and cookies are as on Node.js, so the clients of Stripe, OpenAI, Google and AWS, and `axios`, `node-fetch`, `undici` and `got` 14 and later, run as they are. So does `ws`, for a connection to another server's WebSocket.
+- **Connections over TCP**, with `node:net` and `node:tls`. The [drivers of PostgreSQL, MySQL, MongoDB and Redis](/docs/storage/external-databases) work as on Node.js, and `nodemailer` sends mail over ports 465 and 587. Cloudflare blocks port 25. With 0.9.0, send mail with `nodemailer@9` over port 465.
 - **`process.env`**, filled from the Function's text and secret bindings. See [Environment variables](/docs/develop/environment-variables#at-request-time-on-cloudflare).
 - **`globalThis.AsyncLocalStorage`**, set from `node:async_hooks` before any Next.js module runs, because Next.js reads it from the global and `workerd` keeps it only in the module.
-- **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk. :badge[Next release]{tone="next"} `path.resolve` takes a relative path from there, as `node:fs` does.
-- **Strict code where a module says so.** :badge[Next release]{tone="next"} A CommonJS module that opens with `"use strict"` runs as strict code, as under `next start`. In 0.9.0, Next.js's own modules and the packages the build leaves out of the server chunks run as sloppy code: a write to a frozen object is ignored, and an assignment to an undeclared name makes a global. An ES module bundled with them still does.
+- **A file system at `/bundle`**, which is also `process.cwd()`. It holds the files your server code reads through `node:fs`, as `next build` traced them (below), and nothing else. It is read-only data, not a disk. `path.resolve` takes a relative path from there, as `node:fs` does.
+- **Strict code where a module says so.** A CommonJS module that opens with `"use strict"` runs as strict code, as under `next start`. In 0.9.0, Next.js's own modules and the packages the build leaves out of the server chunks run as sloppy code: a write to a frozen object is ignored, and an assignment to an undeclared name makes a global. An ES module bundled with them still does.
 
 ### What it does not provide
 
 - **No native addons.** A Worker cannot load a `.node` file through `process.dlopen`. See [Native Node.js addons](#native-nodejs-addons).
 - **No code generation from strings.** `eval()` and `new Function()` are refused by Workers, and `node:vm` does not work. A package that uses one of the first two as it loads, as `firebase-admin/firestore` does, builds, and its route answers 500. [npm packages](/docs/develop/npm-packages#code-made-from-strings) says what to use for `ajv`, `handlebars` and others. For `vm`, see [The build-time audits](#the-build-time-audits). An MCP server made with `@next/mcp` works: `upwind build` gives its Function the MCP SDK's Workers validator, which checks the tools' schemas without `new Function()`.
-- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). Prisma 7 has [a setting](/docs/storage/database#prisma) that does so. :badge[Next release]{tone="next"} [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
-- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/external-databases) is served per request, so it works unchanged. :badge[Next release]{tone="next"} So are [those of MySQL, MongoDB and Redis](/docs/storage/external-databases#what-works).
-- **No listening sockets.** Nothing in a Function can `listen()`.
+- **No compiling WebAssembly from bytes at request time.** Ship `.wasm` as an import instead; see [WebAssembly](#webassembly). [Packages with their own WebAssembly](#packages-with-their-own-webassembly) work as they are.
+- **No long-lived process.** An isolate serves many requests at once and can be discarded between them. Memory you keep in a module is per isolate, not shared. A connection belongs to the request that opened it; a [PostgreSQL client made at module scope](/docs/storage/external-databases) is served per request, so it works unchanged. So are [those of MySQL, MongoDB and Redis](/docs/storage/external-databases#what-works).
+- **No listening sockets.** `listen()` reports no error in a Function, but no connection reaches the server.
 
 ### What libraries find on the global
 
@@ -80,7 +80,7 @@ export default function Terms() {
 
 - **Only traced files travel.** A path Next.js cannot see statically is not traced. Add it with `outputFileTracingIncludes` in `next.config`.
 - **Code files never travel as data** (`.js`, `.ts`, `.mjs`, `.wasm`, `.node`, `.map` and the like), nor do files `next build` wrote.
-- :badge[Next release]{tone="next"} **The files a package reads travel with it,** its WebAssembly too: see [npm packages](/docs/develop/npm-packages#files-a-package-reads). With 0.9.0, no file inside a package does.
+- :badge[Next release]{tone="next"} **The files a package reads travel with it,** its WebAssembly too: see [npm packages](/docs/develop/npm-packages#files-a-package-reads). Upwind 0.10.0 leaves out the data files a package reads with `node:fs`.
 - **A file that clashes with a module name** fails the build: `@stayingupwind/adapter: the application reads X, which the app Function carries a module of its own under; rename the file`.
 
 ### Type declarations a Function carries
@@ -100,7 +100,7 @@ const config: NextConfig = {
 
 - **pnpm's links are followed.** A package pnpm keeps in its store and links into `node_modules` is held at `node_modules/<name>`, and its dependencies where TypeScript's upward walk finds them.
 - **Only what the trace lists is held.** Nothing is added that the trace did not name.
-- **A package's `.d.mts` and `.d.cts` files are held only if something may read them.** :badge[Next release]{tone="next"} Next.js also lists them for routes that never open one, and for a Node.js route that imports a `.wasm` file, or one written in Rust, it lists those of every installed package. They are held when one of your patterns reaches them, or when your server code names a declaration file, such as `index.d.cts`. Version 0.9.0 holds them all, and an npm alias among them (`"zod-v3": "npm:zod@^3"`) fails the build.
+- **A package's `.d.mts` and `.d.cts` files are held only if something may read them.** Next.js also lists them for routes that never open one, and for a Node.js route that imports a `.wasm` file, or one written in Rust, it lists those of every installed package. They are held when one of your patterns reaches them, or when your server code names a declaration file, such as `index.d.cts`. Version 0.9.0 holds them all, and an npm alias among them (`"zod-v3": "npm:zod@^3"`) fails the build.
 - **Not handled, by decision:** npm installs keep packages under their own path (so a nested app's own `node_modules` is not reached from `/bundle`); npm aliases installed with pnpm, and links out of the repository; a held package that imports `typescript` itself; `/// <reference types>`, which resolves from the project's type roots; relative references out of a relocated package (`../shared/types.d.ts`). The [adapter's README](https://github.com/arkorlab/upwind/blob/main/packages/adapter/README.md) lists all sixteen cases.
 
 ## The edge runtime
@@ -153,7 +153,7 @@ declare module '*.wasm?module' {
 
 Do not ship `.wasm` bytes as data and call `WebAssembly.compile()` on them: Workers refuse to compile WebAssembly that was not uploaded as a module.
 
-### Packages with their own WebAssembly :badge[Next release]{tone="next"}
+### Packages with their own WebAssembly
 
 Packages such as Prisma 7, shiki, hash-wasm, xxhash-wasm, yoga-layout and libsodium-wrappers carry WebAssembly in their JavaScript and compile it as they run. They work on Upwind as they are, with nothing to set up. The build takes the WebAssembly out of the package's code and ships it like an imported `.wasm`: compiled once, at upload, for the Node.js runtime and the edge runtime alike.
 
@@ -168,7 +168,7 @@ A native package that only build tooling uses (a CSS compiler, an image optimize
 
 :badge[Next release]{tone="next"} `upwind build` stops where a route cannot work without its addon, and names the package, the route and what to use instead. A package that has JavaScript to go on with, such as `ws` or `msgpackr`, runs on that.
 
-With 0.9.0 such a build fails, or is refused by what would run it: by `upwind deploy` with `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`, and by `upwind preview` with `app requires a native Node Container, which this local stack does not run`. It does not notice `sharp`, and a route that imports it answers 500, with `Could not load the "sharp" module using the linuxnull-x64 runtime` in the log. [`upwind preview --check`](/docs/deploy/preview#check-a-build) finds such a Route Handler, and fails.
+With 0.10.0 such a build fails, or is refused by what would run it: by `upwind deploy` with `Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.`, and by `upwind preview` with `app requires a native Node Container, which this local stack does not run`. It does not notice `sharp`, and a route that imports it answers 500, with `Could not load the "sharp" module using the linuxnull-x64 runtime` in the log. [`upwind preview --check`](/docs/deploy/preview#check-a-build) finds such a Route Handler, and fails.
 
 ### On a host that runs Containers
 
@@ -192,7 +192,7 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(b'Hello from Python')
 ```
 
-- **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served. :badge[Next release]{tone="next"} A WSGI application does not see a request header with an underscore in its name: `X_User` would read as `X-User`, so it is left out, as gunicorn and Django's own server do.
+- **`handler`** is a `BaseHTTPRequestHandler` subclass. **`app` or `application`** is a WSGI or an ASGI application. WebSocket requests to an ASGI application are not served. A WSGI application does not see a request header with an underscore in its name: `X_User` would read as `X-User`, so it is left out, as gunicorn and Django's own server do.
 - **Python 3.12** by default, or 3.13 or 3.14: the nearest `.python-version` says which, else the nearest `requires-python`, else the nearest `Pipfile.lock`. The dependencies are those of the nearest manifest: `pyproject.toml`, `Pipfile.lock`, `Pipfile`, `requirements.txt` or one of its usual variants. Every function must agree on both.
 - **`next.config`'s headers, redirects and rewrites, and the middleware**, apply to a function as to any route.
 - **The build refuses** a dynamic segment (`api/users/[id].py`), `basePath`, a static export, two functions that answer one path, and a path the Next.js app answers too.
@@ -224,7 +224,7 @@ What the host provides is in the [adapter's README](https://github.com/arkorlab/
 
 After `next build`, the adapter bundles each Function and audits it, before anything is uploaded. What would keep the Function from running **stops the build**, with the reason. :badge[Next release]{tone="next"} Where only a part of a package cannot run, the build goes on, and says so:
 
-| Found in a Function                                                                          | 0.9.0                                         | :badge[Next release]{tone="next"} |
+| Found in a Function                                                                          | 0.10.0                                        | :badge[Next release]{tone="next"} |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------- |
 | [More than 64 MiB](#size-limit)                                                              | Stops                                         | Stops                             |
 | [A module-loader hook](#vm-and-loader-hooks)                                                 | Stops                                         | Stops                             |
@@ -271,16 +271,16 @@ A bundle well under the limit can still be worth shrinking: every byte of code i
 A module left external — imported at run time rather than bundled — must be one the runtime is known to provide:
 
 - **Node.js built-ins**, with or without `node:`: `assert`, `assert/strict`, `async_hooks`, `buffer`, `child_process`, `console`, `constants`, `crypto`, `dgram`, `diagnostics_channel`, `dns`, `events`, `fs`, `fs/promises`, `http`, `http2`, `https`, `inspector`, `module`, `net`, `os`, `path`, `path/posix`, `perf_hooks`, `punycode`, `querystring`, `readline`, `sqlite`, `stream`, `stream/promises`, `stream/web`, `string_decoder`, `timers`, `timers/promises`, `tls`, `tty`, `url`, `util`, `util/types`, `worker_threads`, `zlib`.
-- :badge[Next release]{tone="next"} **More Node.js built-ins**: `cluster`, `dns/promises`, `domain`, `path/win32`, `stream/consumers`, `v8`. Up to 0.9.0, a build fails on them, and so on the packages that import one: `redis` 5.9 and later, `superagent`, `formidable`, `rate-limiter-flexible` and `prom-client` among them.
+- **More Node.js built-ins**: `cluster`, `dns/promises`, `domain`, `path/win32`, `stream/consumers`, `v8`. Up to 0.9.0, a build fails on them, and so on the packages that import one: `redis` 5.9 and later, `superagent`, `formidable`, `rate-limiter-flexible` and `prom-client` among them.
 - **Cloudflare modules**: `cloudflare:email`, `cloudflare:node`, `cloudflare:sockets`, `cloudflare:workers`, `cloudflare:workflows`.
 
-With 0.9.0, anything else fails the build with `X is imported but not known to be provided by the deployment runtime`. :badge[Next release]{tone="next"} The build goes on, and names the package that asks for a built-in outside the list. It stops only where the Function could not start: at an import of a package nobody installed, or of `node:ffi`, `node:quic`, `node:sea`, `node:test/reporters` or `node:vfs`, which Workers do not have at all.
+With 0.10.0, anything else fails the build with `X is imported but not known to be provided by the deployment runtime`. :badge[Next release]{tone="next"} The build goes on, and names the package that asks for a built-in outside the list. It stops only where the Function could not start: at an import of a package nobody installed, or of `node:ffi`, `node:quic`, `node:sea`, `node:test/reporters` or `node:vfs`, which Workers do not have at all.
 
 `process` is not on the list because a Function's `app.cjs` is handed the global `process` in place of the module, and never leaves it external. A package the build leaves to the runtime as an ES module, such as one in `serverExternalPackages`, may import it.
 
 ### `vm` and loader hooks
 
-- **`node:vm`** throws on Workers when it is called. With 0.9.0, a package that uses it (`require("vm")`, `runInNewContext`) fails the build, with `a use of node:vm survived bundling`. :badge[Next release]{tone="next"} The build goes on, and names the package.
+- **`node:vm`** throws on Workers when it is called. With 0.10.0, a package that uses it (`require("vm")`, `runInNewContext`) fails the build, with `a use of node:vm survived bundling`. :badge[Next release]{tone="next"} The build goes on, and names the package.
 - **Module-loader hooks** (`require-in-the-middle`, `import-in-the-middle`) fail the build, with `a module-loader hook survived bundling`: no Function starts with one.
 
 Only code counts. A page that names one of these in its text or in an example builds.
@@ -292,7 +292,7 @@ Loader hooks usually come from an APM or tracing SDK's Node.js auto-instrumentat
 A Function carries the modules the bundler finds, so a `require()` or `import()` of a name worked out as the code runs has none to load.
 
 - :badge[Next release]{tone="next"} **More of them are followed**: a name put together around a fixed path (``require(`./locale/${name}.js`)``), one a package keeps in a variable, and a loader it makes with `createRequire`. Where one is left, the build goes on, and names the package.
-- **With 0.9.0**, the build fails with `a load the bundler could not follow: <file>:<line>: <code>`.
+- **With 0.10.0**, the build fails with `a load the bundler could not follow: <file>:<line>: <code>`.
 - **Inside a `try`/`catch`**, the way optional dependencies are loaded, it is recorded and let through: the code already handles the module being absent.
 
 ```ts
@@ -314,7 +314,7 @@ try {
 | `upwind build`         | Turbopack                                                                           |
 | `next build --webpack` | Webpack: a static export, and Node.js-runtime SSR and PPR on Workers (experimental) |
 
-`upwind build` refuses `--webpack`. To build with webpack, keep `adapterPath` in `next.config` and run `next build --webpack` directly.
+`upwind build` refuses `--webpack`. To build with webpack, keep `adapterPath` in `next.config` and run `next build --webpack` directly. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` pass the flag on; see [Webpack](/docs/get-started/existing-app#webpack).
 
 ## Next.js and Node.js versions
 

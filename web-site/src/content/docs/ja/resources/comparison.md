@@ -10,7 +10,7 @@ sidebar: OpenNext・vinext との比較
 | --------------------------------------------------------------- | --------------- | --------------- | ------------ |
 | [Next.js 自身のデプロイ用テスト](#nextjss-own-tests)の失敗      | **0 件**        | 1,109 件        | 1,147 件     |
 | [Cache Components](#cache-components) の確認に合格              | **4 つ中 4 つ** | 4 つ中 3 つ     | 4 つ中 3 つ  |
-| 同じ小さなアプリの[クリーンビルド](#build-time-and-upload-size) | **2.9 秒**      | 9.1 秒          | 4.4 秒       |
+| 同じ小さなアプリの[クリーンビルド](#build-time-and-upload-size) | **2.9 秒**      | 9.0 秒          | 4.4 秒       |
 
 この違いは、何がビルドを行うかから生まれます。
 
@@ -37,7 +37,7 @@ Upwind は私たちが開発しています。ほかのプロジェクトにつ�
 | Next.js 15 を使っていて、まだアップグレードできない                                           | [OpenNext](https://opennext.js.org/cloudflare)                                                              |
 | `next build` ではなく Vite でビルドしたい                                                     | Cloudflare が推奨する [vinext](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/) |
 
-Upwind は Next.js 16.2 以降の 16 系に対応しています。:badge[次のリリース]{tone="next"} [今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)は、データごとバインドできます。0.9.0 では、そのデータを[デプロイが作るストアにコピーするか、Service Binding を通して使います](/docs/resources/faq#can-i-connect-my-existing-kv-namespace-r2-bucket-or-d1-database)。
+Upwind は Next.js 16.2 以降の 16 系に対応しています。[今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)は、データごとバインドできます。
 
 ## Vercel から Cloudflare へ
 
@@ -50,19 +50,19 @@ Upwind を使うと、Vercel で動いている Next.js アプリを、アプリ
 
 ## 項目ごとの比較
 
-|                          | Upwind 0.9.0                                                                                                         | OpenNext（`@opennextjs/cloudflare` 1.21.2）                                                                                              | vinext 1.4.9                                                                                                           |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **ビルド**               | アプリの `next build`                                                                                                | アプリの `next build` と、その後の変換                                                                                                   | Vite。`next` のインストールは必須ではありません                                                                        |
-| **Next.js との接続**     | Adapter API                                                                                                          | standalone 出力                                                                                                                          | API を独自に実装                                                                                                       |
-| **Next.js のバージョン** | `>=16.2.0 <17`                                                                                                       | `>=15.5.31 <16` または `>=16.5.2`                                                                                                        | 16 系が対象                                                                                                            |
-| **バンドラー**           | Turbopack。サーバーでレンダリングするルートの webpack は実験的                                                       | アプリの `next build` のもの                                                                                                             | Vite 8                                                                                                                 |
-| **Cache Components**     | 対応。[実行できるサンプル](/docs/deploy/cache-components)があります                                                  | ビルド時に「not fully supported on Cloudflare yet」と警告します。一方、Cloudflare のガイドは PPR と `"use cache"` を対応済みとしています | 未完成。README に `"use cache"` は「partially implemented」とあります                                                  |
-| **コードでのストレージ** | `upwind deploy` が作る D1、KV、R2 を `@stayingupwind/sdk` で使います                                                 | `getCloudflareContext()`                                                                                                                 | `import { env } from 'cloudflare:workers'`                                                                             |
-| **既存の KV、R2、D1**    | コピーするか、Service Binding を通して使います。:badge[次のリリース]{tone="next"} `deploy.bindings` でバインドします | Wrangler の設定でバインドします                                                                                                          | Cloudflare の設定でバインドします                                                                                      |
-| **実行環境**             | Cloudflare Workers、Node.js、バンドルを受け取るホスト                                                                | Cloudflare Workers。ほかのプラットフォームには別の OpenNext アダプターがあります                                                         | Cloudflare Workers と Node.js。そのほかは Nitro 経由                                                                   |
-| **開発元**               | Arkor                                                                                                                | OpenNext プロジェクト                                                                                                                    | Cloudflare                                                                                                             |
-| **リリース**             | 0.x                                                                                                                  | 1.x                                                                                                                                      | 1.x。[Cloudflare のガイド](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)では「in beta」 |
-| **ライセンス**           | MIT または Apache-2.0                                                                                                | MIT                                                                                                                                      | MIT                                                                                                                    |
+|                          | Upwind 0.10.0                                                        | OpenNext（`@opennextjs/cloudflare` 1.21.2）                                                                                              | vinext 1.4.9                                                                                                           |
+| ------------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **ビルド**               | アプリの `next build`                                                | アプリの `next build` と、その後の変換                                                                                                   | Vite。`next` のインストールは必須ではありません                                                                        |
+| **Next.js との接続**     | Adapter API                                                          | standalone 出力                                                                                                                          | API を独自に実装                                                                                                       |
+| **Next.js のバージョン** | `>=16.2.0 <17`                                                       | `>=15.5.31 <16` または `>=16.5.2`                                                                                                        | 16 系が対象                                                                                                            |
+| **バンドラー**           | Turbopack。サーバーでレンダリングするルートの webpack は実験的       | アプリの `next build` のもの                                                                                                             | Vite 8                                                                                                                 |
+| **Cache Components**     | 対応。[実行できるサンプル](/docs/deploy/cache-components)があります  | ビルド時に「not fully supported on Cloudflare yet」と警告します。一方、Cloudflare のガイドは PPR と `"use cache"` を対応済みとしています | 未完成。README に `"use cache"` は「partially implemented」とあります                                                  |
+| **コードでのストレージ** | `upwind deploy` が作る D1、KV、R2 を `@stayingupwind/sdk` で使います | `getCloudflareContext()`                                                                                                                 | `import { env } from 'cloudflare:workers'`                                                                             |
+| **既存の KV、R2、D1**    | `deploy.bindings` でバインドします                                   | Wrangler の設定でバインドします                                                                                                          | Cloudflare の設定でバインドします                                                                                      |
+| **実行環境**             | Cloudflare Workers、Node.js、バンドルを受け取るホスト                | Cloudflare Workers。ほかのプラットフォームには別の OpenNext アダプターがあります                                                         | Cloudflare Workers と Node.js。そのほかは Nitro 経由                                                                   |
+| **開発元**               | Arkor                                                                | OpenNext プロジェクト                                                                                                                    | Cloudflare                                                                                                             |
+| **リリース**             | 0.x                                                                  | 1.x                                                                                                                                      | 1.x。[Cloudflare のガイド](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)では「in beta」 |
+| **ライセンス**           | MIT または Apache-2.0                                                | MIT                                                                                                                                      | MIT                                                                                                                    |
 
 ## 測定結果
 
@@ -105,7 +105,7 @@ Upwind ではこのスイートを毎晩実行し、見つかった問題を修�
 | `next build`（アダプターなし） | 2.0 秒         | 0.7 秒           | 574 MiB          | なし                                 |
 | Upwind 0.9.0                   | 2.9 秒         | 1.7 秒           | 861 MiB          | 5.66 MiB                             |
 | vinext 1.4.9                   | 4.4 秒         | 3.1 秒           | 1,069 MiB        | 3.28 MiB                             |
-| OpenNext 1.21.2 ⁴              | 9.1 秒         | 7.7 秒           | 1,253 MiB        | 6.28 MiB（minify すると 4.30 MiB）   |
+| OpenNext 1.21.2 ⁴              | 9.0 秒         | 7.7 秒           | 1,253 MiB        | 6.28 MiB（minify すると 4.30 MiB）   |
 
 - ⁴ Worker を作る Wrangler の工程（1.2 秒）を含みます。
 

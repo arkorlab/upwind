@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -23,17 +23,22 @@ import { WasmCollector, wasmModuleName } from '../src/wasm.ts';
 
 /** The bytes of the build's own code that each bundle has held, in the order they were made. */
 const held = vi.hoisted((): number[] => []);
+/** And the files that those are of, by name. */
+const heldFiles = vi.hoisted((): string[][] => []);
 
 vi.mock(import('rolldown'), async (importOriginal) => {
   const original = await importOriginal();
   const weighed = (options: InputOptions | undefined): Promise<unknown> => {
     const bundle = held.length;
+    const own: string[] = [];
     held.push(0);
+    heldFiles.push(own);
     const weigh: Plugin = {
       name: 'weigh',
       transform(code, id) {
         if (id.includes(`${path.sep}server${path.sep}`)) {
           held[bundle] = (held[bundle] ?? 0) + code.length;
+          own.push(path.basename(id));
         }
         return null;
       },
@@ -74,6 +79,7 @@ describe('the files of a build compiled apart from their bundle', () => {
       '.next/package.json': '{"type":"commonjs"}\n',
     });
     held.length = 0;
+    heldFiles.length = 0;
   });
 
   afterEach(async () => {
@@ -230,6 +236,28 @@ describe('the files of a build compiled apart from their bundle', () => {
     await expect(a?.builtIn()).resolves.toStrictEqual([path.sep, '/']);
     expect(text.split('count+=1')).toHaveLength(2);
     expect(code.app.trace.externals).toStrictEqual(['node:path']);
+  });
+
+  it('have what only Next.js depends on from beside it, where the project cannot see it', async () => {
+    // As pnpm installs them: the project sees Next.js, and Next.js what it depends on.
+    const store = 'node_modules/.pnpm/next@16.5.3/node_modules';
+    await written({
+      [`${store}/next/package.json`]: '{"name":"next","version":"16.5.3"}',
+      [`${store}/styled-jsx/index.js`]: "exports.style = 'the style beside it';",
+      [`${store}/styled-jsx/style.js`]: "module.exports = require('./index.js').style;",
+    });
+    await symlink(
+      '.pnpm/next@16.5.3/node_modules/next',
+      path.join(projectDir, 'node_modules/next'),
+    );
+    const { load, code } = await built({
+      'page.js': "exports.styles = [require('styled-jsx/style.js'), require('styled-jsx').style];",
+    });
+
+    expect(load('page.js')).toStrictEqual({
+      styles: ['the style beside it', 'the style beside it'],
+    });
+    expect(code.app.trace.unresolved).toStrictEqual([]);
   });
 
   it('have a module of Workers itself from the bundle, which asks `process` for it', async () => {
@@ -472,8 +500,11 @@ describe('the files of a build compiled apart from their bundle', () => {
 
     await expect(built(files)).rejects.toThrow(/broken\.js/u);
 
-    // The three together, each of them alone, and the bundle that is left to say what is wrong.
-    expect(held).toHaveLength(5);
+    // Whichever of them are compiled together at first. The bundle they are asked for by is made
+    // before any other, and is left to say what is wrong.
+    const compiled = heldFiles.slice(1).filter((each) => !each.includes('broken.js'));
+
+    expect(new Set(compiled.flat())).toStrictEqual(new Set(['a.js', 'c.js']));
   });
 
   it('are written the same whatever they are compiled with', async () => {

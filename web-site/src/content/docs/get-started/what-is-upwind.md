@@ -4,7 +4,23 @@ sidebar: What is Upwind
 description: Why Next.js teams choose Upwind, what it does in development, in the build and at request time, what it needs, and the words the rest of these pages use.
 ---
 
-Upwind runs the Next.js app you already have on Cloudflare Workers, or on a Node.js server of your own. It takes the output of your own `next build` through Next.js's official Adapter API, so there is nothing to port and no fork to wait for. If you would rather start by running something, go to the [Quick start](/docs/get-started/quick-start).
+Next.js renders your pages. Upwind takes what Next.js builds and packages it for Cloudflare Workers or your own Node.js server. You keep writing the same Next.js app.
+
+## What changes day to day
+
+**Editing a page?** Use [`upwind dev`](/docs/develop/dev-server). It runs the same server as `next dev`, so saving a file still updates the page right away. Upwind adds local D1, KV and R2 storage. Open `/__upwind` on the same port to see which app is running.
+
+**Want to see how it'll run on Workers?** [`upwind build`](/docs/concepts/build-output) runs your usual `next build` and packages the result in `.arkor/`. [`upwind preview`](/docs/deploy/preview) serves that build on your machine in Cloudflare's Workers runtime. A plain `next start` runs Next.js on Node.js. Neither preview nor build publishes your app.
+
+**Ready to go live?** [`upwind deploy`](/docs/deploy/cloudflare) builds your app and publishes it to your Cloudflare account. Your first deployment can serve visitors before checks finish. For later updates, Upwind checks the new version before switching traffic. Want to see the plan first? `upwind deploy --dry-run` builds locally and can read your account, but leaves the account unchanged.
+
+If you're still deciding, here's how to start.
+
+- [`upwind migrate --dry-run`](/docs/get-started/existing-app#let-upwind-migrate-do-it) shows the proposed edits without running your app. Use `upwind migrate --apply` to write them to your project without a confirmation prompt.
+- [`upwind try`](/docs/get-started/existing-app#try-it-on-a-copy-first) installs dependencies, builds and checks a temporary copy. It runs your project's scripts, so use it with code you trust.
+- [Create a new app](/docs/get-started/quick-start) for a fresh Next.js 16 project with Tailwind CSS and Upwind already set up.
+
+[Compare Next.js with and without Upwind](#nextjs-on-its-own-and-with-upwind) for details on middleware, caching and routing.
 
 ## Why Upwind
 
@@ -12,7 +28,7 @@ Upwind runs the Next.js app you already have on Cloudflare Workers, or on a Node
 - **It is your own `next build`.** No fork, no wrapper API and no reimplementation. Next.js hands the adapter what it built, through an interface it made for that, and `upwind dev` runs your project's own Next.js dev server.
 - **Cache Components and Partial Prerendering work on Workers.** The edge sends a page's prerendered shell from storage at once, and a Function streams the rest. `"use cache"` holds, and `revalidateTag` replaces it. [Try the example](/docs/deploy/cache-components)
 - **It costs less than Vercel Pro, on a larger network.** Cloudflare's Workers Paid starts at $5 a month for the whole account and does not charge for data transfer. Vercel Pro starts at $20, and each additional paid seat is $20 more. Cloudflare's network is in more than 330 cities, Vercel's CDN in 94. [From Vercel to Cloudflare](/docs/resources/comparison#from-vercel-to-cloudflare)
-- **You know that a build works before your visitors do.** `upwind preview --check` serves the build on your machine as a deployment serves it, and asks its routes, files and Functions. `upwind deploy` switches over once the new deployment answers, and `upwind rollback` goes back.
+- **You can test a build before publishing.** `upwind preview --check` runs the build locally and checks its routes, files and Functions. Once you've deployed an update, `upwind rollback` lets you switch back.
 - **Storage needs no configuration.** A D1 database, a KV namespace and an R2 bucket run on your laptop, on the runtime a deployment uses, and you read them with `import db from '@stayingupwind/sdk/db'`. [Storage](/docs/storage/overview)
 - **It works with your coding agent.** One prompt has an agent try Upwind on a copy of your app and report what happened, and every page here has a Markdown copy. [Coding agents](/docs/get-started/agents)
 - **Leaving takes one diff.** Two dev dependencies, two scripts and one line of `next.config` go back to what they were. [See the diff](#leaving-takes-one-diff)
@@ -22,18 +38,6 @@ See what it makes of your own app. This builds and checks a temporary copy, and 
 ```sh
 npx upwind@latest try
 ```
-
-## What changes day to day
-
-Very little. You keep writing the same Next.js app; what changes is which command you run:
-
-| You run                     | Instead of        | What you get                                                                                                  |
-| --------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `pnpm create upwind`        | `create-next-app` | A Next.js 16 app with Tailwind CSS 4, already wired to Upwind, installed and committed                        |
-| `upwind dev`                | `next dev`        | **Your own `next dev`** — same Turbopack, Fast Refresh and error overlay — plus local storage and `/__upwind` |
-| `upwind build`              | `next build`      | **Your own `next build`**, plus `.arkor/`: the whole deployment in one directory                              |
-| A host that takes `.arkor/` | `vercel deploy`   | The app served from the bundle                                                                                |
-| `upwind deploy`             | `vercel deploy`   | The app on a Cloudflare account of your own                                                                   |
 
 ## The problem it solves
 
@@ -85,7 +89,7 @@ A host that takes `.arkor/` does this. [Arkor](https://www.arkor.dev/) is one su
 
 ## Next.js on its own, and with Upwind
 
-**Upwind does not replace Next.js — it runs yours.** It carries no copy of the framework: `upwind dev` and `upwind build` use the Next.js your project depends on, and refuse to start without one. What changes is what surrounds your app.
+**Upwind uses the Next.js version you installed.** Both `upwind dev` and `upwind build` need it in your project. Here's what changes when you target Workers.
 
 |                                         | Next.js on its own                                   | Next.js with Upwind                                                                                                                                                                                                                                                   |
 | --------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -138,8 +142,8 @@ Upwind adds two dev dependencies, two script names and one line of `next.config`
 +    "build": "next build"
    },
    "devDependencies": {
--    "@stayingupwind/adapter": "^0.9.0",
--    "upwind": "^0.9.0",
+-    "@stayingupwind/adapter": "^0.10.0",
+-    "upwind": "^0.10.0",
 ```
 
 ```diff title="next.config.ts"

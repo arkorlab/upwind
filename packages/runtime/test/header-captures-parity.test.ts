@@ -1,8 +1,8 @@
-import { resolveRoutes } from '@next/routing';
 import { headerRulesFor } from '@stayingupwind/core/manifest';
 import { describe, expect, it } from 'vitest';
 
 import { closedConditions } from '../../adapter/src/rule-conditions.ts';
+import { resolveWithCookies } from '../src/routing-cookies.ts';
 import { routingRoutes } from '../src/routing-routes.ts';
 
 /**
@@ -29,6 +29,13 @@ interface Example {
 const from = { type: 'query', key: 'from', value: '(?<from>.+)' } as const;
 
 const EXAMPLES: readonly Example[] = [
+  {
+    says: 'the original spelling of a group matched on a decoded cookie',
+    has: [{ type: 'cookie', key: 'city', value: '東京/(?<name>New York)' }],
+    headers: { 'x-where': '$name', 'x-city': '$city' },
+    sent: { cookie: `city=${encodeURIComponent('東京/New York')}` },
+    sets: { 'x-where': 'New%20York', 'x-city': encodeURIComponent('東京/New York') },
+  },
   {
     says: 'a named group of a query condition',
     has: [from],
@@ -113,7 +120,7 @@ async function routed(
   rule: Rule,
   { query = '', sent = {} }: Example,
 ): Promise<Record<string, string>> {
-  const { resolvedHeaders } = await resolveRoutes({
+  const { resolvedHeaders } = await resolveWithCookies({
     url: new URL(`https://app.example.test/docs/start${query}`),
     headers: new Headers(sent),
     requestBody: new ReadableStream({

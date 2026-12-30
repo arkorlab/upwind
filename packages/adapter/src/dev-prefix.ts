@@ -211,6 +211,9 @@ export function reserveUpwindPrefix(project: ProjectRouting): RewritesFn | undef
   // Read now rather than when the rewrites are resolved, so an address that cannot be one fails while
   // the config is being loaded — which is where a message about the environment belongs.
   const origin = originOf(address);
+  // A path to an installed adapter doesn't tell the CLI which adapter next.config chose.
+  // Say what Next.js's "Applying modifyConfig" did only when this hook adds the rewrites.
+  console.log(`  Upwind handles ${UPWIND_INTERNAL_PREFIX}. Next.js serves your pages and /_next.`);
   return async (): Promise<Rewrites> => {
     const declared = await rewrites?.();
     // `null` as well as absent: a project's `rewrites` is JavaScript whatever its type says, and one

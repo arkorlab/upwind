@@ -23,6 +23,8 @@ export interface DeployOptions {
   readonly prebuilt: boolean;
   /** Build for a deploy, and stop. */
   readonly buildOnly: boolean;
+  /** Build with webpack, as `upwind build --webpack` does (`build/args.ts`). */
+  readonly webpack?: boolean | undefined;
   /** Files of secrets, in the order given; a later one wins. */
   readonly envFiles: readonly string[];
   /** `deploy.keep`, for this run. */
@@ -80,6 +82,13 @@ export function parseDeployRequest(args: readonly string[]): DeployRequest {
   if (prebuilt && buildOnly) {
     throw new Error('--prebuilt deploys a build and --build-only stops before deploying; give one');
   }
+  const webpack = given.flag('webpack');
+  if (prebuilt && webpack) {
+    // Refused rather than ignored: the build is made already, and by whichever bundler made it.
+    throw new Error(
+      '--prebuilt deploys a build as it was made and --webpack is for making one; give --webpack to the run that builds, `upwind deploy --build-only --webpack`',
+    );
+  }
   const message = given.value('message');
   if (message !== undefined && message.length > MAX_MESSAGE) {
     throw new Error(`--message is ${message.length} characters, over the ${MAX_MESSAGE} kept`);
@@ -91,6 +100,7 @@ export function parseDeployRequest(args: readonly string[]): DeployRequest {
       projectDir,
       prebuilt,
       buildOnly,
+      ...(webpack && { webpack: true }),
       envFiles: given.values('env-file').map((file) => path.resolve(file)),
       keep: keepOf(given.value('keep')),
       message,

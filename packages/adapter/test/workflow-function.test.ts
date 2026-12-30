@@ -116,6 +116,29 @@ describe('the Function a workflow runs in', () => {
     expect(workflow?.spec.modules.map(({ type }) => type)).toContain('wasm');
   });
 
+  it('answers the `node:vm` a route compiled by Webpack has in its own file', async () => {
+    const workflow = await built(
+      `const vm = require('node:vm');
+      module.exports = { engine: Buffer.from('${ENGINE}', 'base64'), run: () => new vm.Script('') };`,
+    );
+
+    expect(workflow?.dependencies.stubs).toContain('node:vm');
+    expect(workflow?.dependencies.externals).not.toContain('node:vm');
+  });
+
+  it('keeps the optional accelerators of ws lazy when webpack makes them external', async () => {
+    // withWorkflow leaves each require in its own module, apart from the caller that catches it.
+    const workflow = await built(
+      `module.exports = {
+        engine: Buffer.from('${ENGINE}', 'base64'),
+        modules: { 1: m => m.exports = require('bufferutil'), 2: m => m.exports = require('utf-8-validate') }
+      };`,
+    );
+
+    expect(workflow?.dependencies.unresolved).toStrictEqual(['bufferutil', 'utf-8-validate']);
+    expect(workflow?.dependencies.atStart ?? []).toStrictEqual([]);
+  });
+
   it('carries the files its packages read', async () => {
     const workflow = await built(
       `exports.engine = '${ENGINE}'; exports.words = require('words');`,

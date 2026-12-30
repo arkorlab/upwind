@@ -26,7 +26,11 @@ import {
 import { ensureStaticRoutes } from '../src/ensure-static.ts';
 import { nftAssets, nftChunks, nftWasm } from '../src/nft.ts';
 import { staticFileContentType } from '../src/static-content-type.ts';
-import { collectStaticFiles, rewriteTargetFiles } from '../src/static-files.ts';
+import {
+  collectStaticFiles,
+  partitionStaticFiles,
+  rewriteTargetFiles,
+} from '../src/static-files.ts';
 import { tracedFiles } from '../src/traced-files.ts';
 
 /**
@@ -1899,6 +1903,37 @@ describe('imagesConfig', () => {
     await writeFile(path.join(distDir, 'images-manifest.json'), manifest({ unoptimized: true }));
 
     await expect(imagesConfig(context())).resolves.toBeUndefined();
+  });
+});
+
+function staticFileForPartition(pathname: string, byteLength: number): StaticFile {
+  return {
+    pathname,
+    blob: { sha256: 'a'.repeat(64), byteLength, contentType: 'text/plain' },
+    immutable: false,
+  };
+}
+
+describe('partitionStaticFiles', () => {
+  const small = staticFileForPartition('/docs/file', 256 * 1024);
+  const large = staticFileForPartition('/docs/file', 256 * 1024 + 1);
+  const chunk = staticFileForPartition('/docs/_next/static/chunks/a.js', 1);
+  const missing = staticFileForPartition('/docs/404', 512 * 1024);
+  const error = staticFileForPartition('/docs/500', 512 * 1024);
+  const files = [small, chunk, missing, large, small, error, chunk];
+
+  it('keeps order and repeated entries on both sides even when paths coincide', () => {
+    expect(partitionStaticFiles(files, '/docs', false)).toStrictEqual({
+      shippedStatic: [small, missing, small, error],
+      edgeOnly: [chunk, large, chunk],
+    });
+  });
+
+  it('leaves only error documents in the Function on a static export', () => {
+    expect(partitionStaticFiles(files, '/docs', true)).toStrictEqual({
+      shippedStatic: [missing, error],
+      edgeOnly: [small, chunk, large, small, chunk],
+    });
   });
 });
 

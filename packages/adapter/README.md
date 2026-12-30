@@ -551,6 +551,38 @@ Next.js's and React's files and the packages are bundled once for them all, as t
 module, a file Rolldown gives a helper to, one that begins with a hashbang and one that does not
 compile are left to the bundle. So are the middleware's Function and the edge bundle, whole.
 
+What such a file compiled to is kept for the builds after it (`kept-files.ts`), in
+`<distDir>/cache/upwind/files`, beside what Next.js keeps of its own work. Next.js writes anew only
+the files of what was edited, so the next build compiles those and takes the others as they are: the
+parsing, the rewriting and the minifying of most of a Function are not done again, nor is the memory
+for them asked for. An entry is found by everything its file was compiled from: its text and its
+map, its name, the options, the versions of this package, of Rolldown and of Node.js, and what the
+state of the patches decided. What a file requires is not in its text: each request is asked of the
+resolver again, as compiling the file would ask it, and an entry one of whose requests is answered
+otherwise than it was is compiled again. That is also what tells the build of the packages, the
+WebAssembly and the externals the file brought, which the audits below read. A file that loads a
+native addon is not kept: what becomes of it is read off the binaries beside it. An entry that
+cannot be read, or written, costs a compilation and nothing else. The first Function of a build that
+writes one drops the entries no build has asked for in the three days before the last one, and the
+oldest past 1 GiB.
+
+Two things more are in every Function and are none of the application's, and are kept there too. The
+runtimes Next.js renders a route with (`next/dist/compiled/next-server/*.runtime.prod.js`), a
+megabyte of a small Function, are compiled apart as the build's own files are (`route-runtimes.ts`);
+those the Function's routes are rendered by are begun before its bundle has come to ask for them.
+The runtime module (`index.mjs`, below) is kept whole (`kept-bundle.ts`), beside the hash of each
+file it was bundled from, of the `package.json` above each, and what the resolver answered for each
+module that a file does not name in full. A build that finds all of them as they were writes the
+module it has, and any other bundles it again. It is bundled without the Function's own name and the
+names of its modules, which are put in afterwards, so a build that splits its routes makes it once.
+
+A new Git worktree has none of them, and may take another checkout's (`worktree-files.ts`): once,
+before the first Function is built, where `next.config` has Next.js do so with Turbopack's cache
+(`experimental.turbopackSeedCacheFromWorktree`). The files are linked, not copied, from the checkout
+that compiled something last, and each is judged as above. It is no default. What a worktree
+takes is code that goes into its Function as it is, and a checkout may hold the branch of somebody
+whose code is not trusted with what another deploys.
+
 The runtime module (`index.mjs`) is Rolldown's as well, for the `workerd` and
 `worker` conditions, and so is the edge bundle (`edge.cjs`), where a build produced one. An import
 that Rolldown cannot resolve, in the runtime or in the cache host it bundles, fails the build: the
@@ -660,7 +692,10 @@ directory of; one imported both whole and by an `index.mjs` of its own would be 
 names, and fails the build as well.
 
 The former compressed limits — 3 MB and 10 MB — were removed on 2026-09-04, so the
-gzipped figure in the record is informational. A server bundle
+gzipped figure in the record is informational. It is the sum of slices of 1 to 2 MiB, compressed side
+by side, each of which is compressed again only once it has changed (`function-size.ts`). This
+estimate was within 1% of a single gzip stream in the test application. The difference depends on
+the contents, since each slice starts a new stream with its own header and dictionary. A server bundle
 well inside the limit can still be worth making smaller: larger bundles can increase startup
 time, which is a cost the audit does not measure and a first response pays.
 A host that keeps the deployment's blobs can opt in to leaving large, completed Node App-page
@@ -1246,6 +1281,42 @@ package as it is. With `next build --webpack`, Next.js leaves a package out only
 directory resolves the same copy, so where only `@next/mcp` resolves the server package (as pnpm
 installs it), the package is bundled into the chunks with Ajv.
 
+## Queues an application runs its jobs in
+
+`p-queue` and Bottleneck start an application's jobs a few at a time. One kept at module scope takes the
+jobs of every request, and whichever job ends starts the next. On workerd that one was started in a
+request that was not its own, and cut off as that request ended: its own was never answered, and the
+queue, which went on counting it as running, started none after it. Every client of `octokit` sends what
+it writes through the same limiters of Bottleneck's, so two visitors who wrote to GitHub at the same
+moment were enough. HubSpot's client goes through Bottleneck too; Slack's and LangChain go through
+`p-queue`.
+
+So they are served one per request, by the mechanism of the clients above, and a request lasts until its
+jobs are done:
+
+| Package      | What is served per request                                          | In the runtime              |
+| ------------ | ------------------------------------------------------------------- | --------------------------- |
+| `p-queue`    | `PQueue`, from release 6                                            | `job-queues.ts`             |
+| `bottleneck` | `Bottleneck` itself, those a `Group` makes, and `Batcher`           | `bottleneck-limiters.ts`    |
+| `bottleneck` | The connections to Redis that limiters share, or a `Group` has made | `bottleneck-connections.ts` |
+
+A limit is one request's, as the size of a pool is. Limiters that count in Redis hold one for every
+visitor.
+
+The queue an application makes runs no job itself. Each request's is set up as the application has set
+that one up at module scope, and waits where it is paused there, until a request has started it. What the
+request changes otherwise is its own. What any of them tells its listeners, the application's are told.
+
+A `Group` forgets the keys that nobody has asked for in its `timeout` as it is asked for another: its own
+timer ends with the request it was made in. A request that asks again is given what it was given before.
+
+`bottleneck/es5.js`, which is all of Bottleneck in one file, is bundled as the modules it is made of.
+
+`modifyConfig` leaves both packages out of the server chunks. webpack bundles a copy that the project
+directory does not resolve into them all the same, where it is served as it is: the Bottleneck that
+`octokit` brings, under pnpm, unless the project depends on it as well. `test/job-queues.test.ts` runs
+both packages in workerd, for visitors who ask at once and for jobs a request has left to them.
+
 ## Versions 14 and 15 of `got`
 
 `got` 14 and 15 ask through `http2-wrapper` 2, which reaches, as it is loaded, for a class Node.js keeps
@@ -1490,16 +1561,25 @@ The webhook route the SDK generates stays an application route.
   SDK start out with their modules, as its `setPrecompiledQuickJSModules()` would leave it. A build
   that finds no engine for the workflow Function fails, saying so: no workflow would run there. In
   that Function, the `node:vm` its chunks import — and never call, on that engine — resolves to a
-  module that throws if it ever is; the application's and the middleware's Functions still refuse it
-  at build time.
+  module that throws if it ever is. So it does in the application's and the middleware's Functions
+  where the SDK alone imports it, which is what an application that calls `getWorld()`, from
+  `workflow/runtime`, has it do (`workflow-vm.ts`). Any other import of it there still fails the
+  build.
 - **The SDK's own Worlds stay out.** `@workflow/world-local` keeps its state on a file system and
   `@workflow/world-vercel` reaches Vercel; neither can run in a Function, so `modifyConfig` aliases
-  both to modules that refuse (`turbopack.resolveAlias`), which keeps about a megabyte out of every
-  Function. An alias the project set itself is left as it is.
+  both to modules that refuse (`turbopack.resolveAlias`, and `resolve.alias` where the build is
+  Webpack's), which keeps about a megabyte out of every Function. An alias the project set itself is
+  left as it is.
+- **`ws` goes on without its accelerators.** Under Webpack `withWorkflow` leaves `bufferutil` and
+  `utf-8-validate` to be required as the code runs. `ws` requires each in a `try` and does without
+  it, so where neither is installed a Function may miss both.
 - **The World is the host's.** `createAdapter({ workflowWorldModule })` names a module exporting
   `createWorld()`, which the adapter registers from the instrumentation hook, before any route
   runs, where the SDK looks for its World. A build without one warns: every run would fail where it
-  starts, unless the project's own hook calls `setWorld()`.
+  starts, unless the project's own hook calls `setWorld()`. The default export takes the module from
+  `UPWIND_WORKFLOW_WORLD_MODULE`, where `upwind build` and `upwind deploy` name theirs
+  (`packages/workflow`). With that one, a project whose `WORKFLOW_TARGET_WORLD` names a World of its
+  own is refused: it would be passed over with nothing said, and the runs it holds would never go on.
 - **`VERCEL_URL`** is what the SDK builds a webhook's URL from on this engine (and `localhost`
   without it), so a host gives the workflow Function the deployment's hostname under that name.
 
