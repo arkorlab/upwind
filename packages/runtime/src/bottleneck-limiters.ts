@@ -11,9 +11,9 @@ import {
  * Bottleneck, which starts an application's jobs a few at a time and some time apart, served one
  * per request, as `p-queue` is (`job-queues.ts`, which says why).
  *
- * GitHub's client and HubSpot's send what they ask through it. Each client of `octokit` does so
- * through the same limiters, however many are made: two visitors who wrote to GitHub at the same
- * moment had one of them wait for good, and every later one.
+ * GitHub's client sends what it asks through it, and HubSpot's where it is given `limiterOptions`.
+ * Each client of `octokit` does so through the same limiters, however many are made: two visitors who
+ * wrote to GitHub at the same moment had one of them wait for good, and every later one.
  */
 
 /** What an application asks of a limiter, but its listeners and `wrap`, which has it `schedule`. */

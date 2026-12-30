@@ -199,7 +199,7 @@ is not working.
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.11.0",
+  "upwind": "0.11.1",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

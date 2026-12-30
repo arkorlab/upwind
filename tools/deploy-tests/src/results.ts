@@ -1,3 +1,5 @@
+import { NO_API_ROOM } from './account/client.ts';
+
 /**
  * What a run keeps of a shard's suites for a compatibility record, and nothing more: which suites the
  * shard was to run, and for each suite that ran, every case's name and status. A case's messages are
@@ -20,9 +22,10 @@ export interface KeptCase {
   readonly status: string;
   /**
    * For a failed case only: `failing-test-passed` where Jest's refusal of a `test.failing` case whose
-   * body completed is all it failed with, `other` for anything else.
+   * body completed is all it failed with. Account runs also distinguish a deployment
+   * blocked by the API budget or a timed-out API call from an assertion failure.
    */
-  readonly failure?: 'failing-test-passed' | 'other';
+  readonly failure?: 'failing-test-passed' | 'api-budget' | 'api-timeout' | 'other';
 }
 
 /** One case of a suite as Jest wrote it: its names and status, and what it failed with. */
@@ -45,6 +48,12 @@ export interface KeptSuite {
   readonly interrupted: boolean;
   readonly runtimeError: boolean;
   readonly cases: readonly KeptCase[];
+}
+
+export function blockedByApi(entry: KeptCase): boolean {
+  return (
+    entry.status === 'failed' && (entry.failure === 'api-budget' || entry.failure === 'api-timeout')
+  );
 }
 
 /**
@@ -109,8 +118,34 @@ function jestCase(value: unknown): JestCase {
   };
 }
 
-function keptCase({ failureMessages, ...kept }: JestCase): KeptCase {
-  return kept.status === 'failed' ? { ...kept, failure: failureOf(failureMessages) } : kept;
+/** One suite can deploy several applications. Only the cases whose setup was blocked
+ * are inconclusive. An ordinary assertion, Worker validation error or build failure still counts. */
+function accountFailure(messages: readonly string[]): KeptCase['failure'] {
+  const [message] = messages;
+  if (messages.length !== 1 || message?.includes('Custom deploy script failed:') !== true) return;
+  if (message.includes(NO_API_ROOM)) return 'api-budget';
+  // The CLI can retry a slow request successfully. Require the deployment itself to
+  // have failed and the API to have timed out, not just a retry notice.
+  if (
+    message.includes('node --import exited 1') &&
+    message.split('\n').some((line) => {
+      return (
+        line.startsWith('upwind: ') &&
+        line.includes('/accounts/') &&
+        line.includes('failed: there was no answer for ') &&
+        !line.endsWith('; trying again')
+      );
+    })
+  ) {
+    return 'api-timeout';
+  }
+  return undefined;
+}
+
+function keptCase({ failureMessages, ...kept }: JestCase, account: boolean): KeptCase {
+  if (kept.status !== 'failed') return kept;
+  const blocked = account ? accountFailure(failureMessages) : undefined;
+  return { ...kept, failure: blocked ?? failureOf(failureMessages) };
 }
 
 /**
@@ -142,7 +177,7 @@ export function jestSuite(path: string, raw: unknown): JestSuite {
 }
 
 /** One suite's result as the run wrote it, kept as above: no case's messages. */
-export function keptSuite(path: string, raw: unknown): KeptSuite {
+export function keptSuite(path: string, raw: unknown, target?: string): KeptSuite {
   const suite = jestSuite(path, raw);
-  return { ...suite, cases: suite.cases.map((entry) => keptCase(entry)) };
+  return { ...suite, cases: suite.cases.map((entry) => keptCase(entry, target === 'account')) };
 }
