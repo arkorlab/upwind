@@ -148,7 +148,7 @@ These are thrown by `createAdapter` itself, before any build output is written.
 
 ### plugins :badge[Next release]{tone="next"}
 
-Pass plugins to `createAdapter` in the adapter module. This example disables the `X-Powered-By` header for production builds.
+Plugins passed to `createAdapter` run each time Next.js loads the config. In production builds, they run before any plugins in [`upwind.config.ts`](/docs/reference/configuration#plugins). This example disables the `X-Powered-By` header for production builds.
 
 ```ts title="host-adapter.ts"
 import { createAdapter, type UpwindPlugin } from '@stayingupwind/adapter';
@@ -163,7 +163,7 @@ const headers = {
 export default createAdapter({ plugins: [headers] });
 ```
 
-Give each plugin a nonblank `name`. The `modifyConfig` hook is optional. Each time Next.js loads the config, Upwind runs the hooks in registration order, awaiting each one. Edit the normalized config in place. Each hook sees the same object and its return value is ignored. If a hook throws or rejects, Upwind names the plugin and stops there.
+Give each plugin a nonblank `name`. The `modifyConfig` hook is optional. Upwind runs the hooks in registration order, awaiting each one. Edit the normalized config in place. Each hook sees the same object and its return value is ignored. If a hook throws or rejects, Upwind names the plugin and stops there.
 
 The read-only `context` gives you Next.js's `phase` and `nextVersion`, the absolute `projectDir` and the selected `target` (`cloudflare` or `node`). Upwind then checks the edited config and applies its own settings. When `upwind dev` supplies `UPWIND_DEV_ADDRESS`, the adapter reserves `/__upwind` ahead of plugin rewrites. Plain `next dev` leaves the rewrites alone when that variable is unset. Plugins stay out of the deployed Functions.
 

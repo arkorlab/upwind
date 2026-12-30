@@ -125,6 +125,7 @@ Inside an existing pnpm workspace it writes nothing, because the workspace's set
 | `app/page.tsx`       | A home page that links to `/__upwind` under `upwind dev`, and to the documentation in a build.                             |
 | `app/globals.css`    | `@import "tailwindcss";`                                                                                                   |
 | `next.config.ts`     | Sets `adapterPath` to `@stayingupwind/adapter`, resolved from the project, so a plain `next build` builds the same bundle. |
+| `upwind.config.ts`   | :badge[Next release]{tone="next"} Registers `phinbel` in [`plugins`](/docs/reference/configuration#plugins).               |
 | `postcss.config.mjs` | The `@tailwindcss/postcss` plugin.                                                                                         |
 | `tsconfig.json`      | Next.js's TypeScript settings with the `@/*` path alias.                                                                   |
 | `README.md`          | How to run, build and preview the app, with its commands rewritten for your package manager.                               |
@@ -181,6 +182,8 @@ The `.gitignore` covers `/node_modules`, Yarn and PnP files, `/.next/`, `/out/`,
 Through 0.10.0, both packages use the same version range. For example, `create-upwind` 0.9.0 writes `^0.9.0` for `upwind` and `@stayingupwind/adapter`, which allows later 0.9.x releases. Check that they resolve to the same version and commit the lockfile. If the generator cannot read its own version, it writes `latest` for both.
 
 :badge[Next release]{tone="next"} As with `upwind migrate`, the generator pins both packages to its exact version. Update them together.
+
+:badge[Next release]{tone="next"} The template also adds `phinbel` (`^0.1.1`) to `devDependencies`. Phinbel requires Node.js 24.10 or later.
 
 There is no `start` script. See [the FAQ](/docs/resources/faq#why-is-there-no-start-script).
 

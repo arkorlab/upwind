@@ -16,8 +16,8 @@ import { ownVersion } from './version.ts';
  *   both, and the release publishes them from one tag, so a scaffolded project is wired to the
  *   generation that scaffolded it.
  *
- * The rest is what Next.js 16 and Tailwind 4 need, and nothing else: no ESLint, no `src/`, no
- * component library. `create-next-app --empty` is the shape.
+ * The project owns the plugins it imports from `upwind.config.ts`, so removing one from the
+ * starter also lets the project drop its development dependency.
  */
 
 /**
@@ -33,6 +33,7 @@ const VERSIONS = {
   '@types/react': '^19.3.0',
   '@types/react-dom': '^19.3.0',
   next: '^16.5.3',
+  phinbel: '^0.1.1',
   react: '^19.3.1',
   'react-dom': '^19.3.1',
   tailwindcss: '^4.3.3',
@@ -62,6 +63,7 @@ export async function writeManifest(target: string, name: string): Promise<void>
       '@types/node': VERSIONS['@types/node'],
       '@types/react': VERSIONS['@types/react'],
       '@types/react-dom': VERSIONS['@types/react-dom'],
+      phinbel: VERSIONS.phinbel,
       tailwindcss: VERSIONS.tailwindcss,
       typescript: VERSIONS.typescript,
       upwind,

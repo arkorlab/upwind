@@ -32,6 +32,11 @@ page prerendering from `@stayingupwind/sdk` has a database to read: a plain `nex
 none, and such a page fails there saying so. And it puts the runtime cache's host into every
 Function, which a deployment — and `pnpm preview` — keeps the cache through.
 
+`upwind.config.ts` registers [Phinbel](https://github.com/arkorlab/phinbel) to select compatible
+implementations of npm dependencies when building for Workers. Plugins run in array order before
+Next.js compiles the app. To disable Phinbel, remove `phinbel()` and its import. You can then
+remove the `phinbel` development dependency.
+
 ## Previewing
 
 ```bash
@@ -53,13 +58,13 @@ this project's own, and `pnpm preview` is that bundle, run here.
 
 ## Scheduled work
 
-Cron jobs are declared beside `next.config.ts`, in an `upwind.config.ts` (or `upwind.json`) of your
-own:
+Add `crons` alongside `plugins` in `upwind.config.ts`.
 
 ```ts
 export default {
+  plugins: [phinbel()],
   crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],
-};
+} satisfies UpwindConfig;
 ```
 
 The build reads it, refuses a schedule it cannot run, and carries what it accepted into the bundle.

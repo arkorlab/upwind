@@ -83,11 +83,29 @@ export default async () => ({
 | `crons`                | `{ path: string; schedule: string }[]`                | `[]`       | 最大 100 ジョブ。[`crons`](#crons) を参照                                                         |
 | `deploy`               | object                                                | なし       | [`deploy`](#deploy) を参照                                                                        |
 | `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | 自動       | [`functions.split`](#functionssplit) を参照                                                       |
+| `plugins`              | `readonly UpwindPlugin[]`                             | `[]`       | :badge[次のリリース]{tone="next"} [`plugins`](#plugins) を参照                                    |
 | `rootRewriteHint`      | `string`                                              | なし       | [`rootRewriteHint`](#rootrewritehint) を参照                                                      |
 | `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | なし       | [`documentRewriteHint`](#documentrewritehint) を参照                                              |
 | `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | なし       | `documentRewriteHint` の代わりに 1〜16 組。[`documentRewriteHints`](#documentrewritehints) を参照 |
 
 `vercel.json` から読み取るのは `crons` だけです。
+
+## plugins :badge[次のリリース]{tone="next"}
+
+新しいアプリでは、`create-upwind` が `phinbel` を開発依存関係に追加し、`upwind.config.ts` に登録します。ほかの `UpwindPlugin` も同じ配列に追加できます。
+
+```ts title="upwind.config.ts"
+import type { UpwindConfig } from '@stayingupwind/adapter';
+import { phinbel } from 'phinbel/upwind';
+
+export default {
+  plugins: [phinbel()],
+} satisfies UpwindConfig;
+```
+
+ここで登録した [`modifyConfig` フック](/docs/reference/adapter#plugins)は、本番ビルド時にのみ実行されます。Next.js がコンパイルを始める前に Upwind が配列の順に呼び出します。フックはデプロイ先の Function には含まれません。
+
+Phinbel は npm パッケージの実装のうち Cloudflare Workers で動作するものを選びます。無効にするには、`plugins` から `phinbel()` を取り除き、インポート文も削除します。
 
 ## crons
 

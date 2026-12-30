@@ -125,6 +125,7 @@ pnpm 11 以降は、依存関係のビルドスクリプトが許可も拒否も
 | `app/page.tsx`       | `upwind dev` では `/__upwind` へ、ビルドではドキュメントへのリンクがあるホームページ                                              |
 | `app/globals.css`    | `@import "tailwindcss";`                                                                                                          |
 | `next.config.ts`     | `adapterPath` にプロジェクトから解決した `@stayingupwind/adapter` を設定。通常の `next build` でも同じバンドルを生成              |
+| `upwind.config.ts`   | :badge[次のリリース]{tone="next"} `phinbel` を [`plugins`](/docs/reference/configuration#plugins) に登録                          |
 | `postcss.config.mjs` | `@tailwindcss/postcss` プラグイン                                                                                                 |
 | `tsconfig.json`      | `@/*` のパスエイリアスを含む Next.js の TypeScript 設定                                                                           |
 | `README.md`          | アプリの実行、ビルド、プレビューの手順。コマンドは使用するパッケージマネージャーに合わせて変更                                    |
@@ -181,6 +182,8 @@ export default config;
 `create-upwind` 0.9.0 は `upwind` と `@stayingupwind/adapter` の両方に `^0.9.0` を指定します。これには後続の 0.9.x も含まれます。両方が同じバージョンに解決されていることを確認し、ロックファイルをコミットしてください。`create-upwind` が自身のバージョンを読み取れない場合は、どちらにも `latest` を指定します。
 
 :badge[次のリリース]{tone="next"} `upwind migrate` と同じく、両パッケージを `create-upwind` 自身のバージョンに固定します。更新するときも両方を一緒に更新してください。
+
+:badge[次のリリース]{tone="next"} テンプレートの `devDependencies` に `phinbel`（`^0.1.1`）も追加します。Phinbel には Node.js 24.10 以降が必要です。
 
 `start` スクリプトはありません。[よくある質問](/docs/resources/faq#why-is-there-no-start-script)を参照してください。
 
