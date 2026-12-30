@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -35,6 +36,18 @@ function recordedBuildDir(): string | undefined {
 }
 
 /**
+ * 16.2's `next typegen [directory]` uses the build phase without recording a build directory.
+ * It resolves the sole argument to its real path before loading the config, which can itself
+ * live above the selected app. Only interpret arguments belonging to that CLI command.
+ */
+function typegenDir(): string | undefined {
+  const [, cli, command, arg, afterSeparator] = process.argv;
+  if (command !== 'typegen' || cli === undefined || path.basename(cli) !== 'next') return;
+  const dir = arg === '--' ? afterSeparator : arg;
+  return dir === undefined ? undefined : realpathSync(path.resolve(dir));
+}
+
+/**
  * The project's directory, which `modifyConfig` is told from 16.3.
  *
  * 16.2 tells the hook its phase and its version, and no directory. Its `next build` has recorded
@@ -51,5 +64,7 @@ export function projectDirOf(context: ModifyContext): string {
     const project = process.env['UPWIND_PROJECT_DIR'];
     return project !== undefined && path.isAbsolute(project) ? project : process.cwd();
   }
-  return recordedBuildDir() ?? process.cwd();
+  const build = recordedBuildDir();
+  if (build !== undefined) return build;
+  return (context.phase === 'phase-production-build' ? typegenDir() : undefined) ?? process.cwd();
 }

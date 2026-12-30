@@ -296,6 +296,31 @@ describe('projectDirOf', () => {
     }
   });
 
+  it('uses the app selected by next typegen on 16.2', () => {
+    const dir = path.join(import.meta.dirname, '..', 'src');
+    const relative = path.relative(process.cwd(), dir);
+    const next = path.join('node_modules', '.bin', 'next');
+    const typegen = (cli: string, ...args: string[]) => {
+      vi.stubGlobal('process', { ...process, argv: ['node', cli, 'typegen', ...args] });
+    };
+    try {
+      typegen(next, relative);
+
+      expect(projectDirOf(RELEASE_16_2)).toBe(dir);
+      expect(projectDirOf(BUILD)).toBe('/project');
+
+      typegen(next, '--', relative);
+
+      expect(projectDirOf(RELEASE_16_2)).toBe(dir);
+
+      typegen('other', relative);
+
+      expect(projectDirOf(RELEASE_16_2)).toBe(process.cwd());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('takes the working directory where no build has recorded one', () => {
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/repo/apps/site');
     try {
