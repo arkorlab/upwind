@@ -8,12 +8,50 @@ import type { NextAdapter } from 'next';
 import { noteStart } from './build-notes.ts';
 import { refusePublicDistDir } from './build-paths.ts';
 import { orDefault } from './collect.ts';
+import type { AdapterOptions } from './index.ts';
 import { keepMapsThrough } from './kept-maps.ts';
+import { applyConfigPlugins, checkedPlugins, type UpwindPluginContext } from './plugins.ts';
+import { type ProjectConfig, readProjectConfig } from './project-config.ts';
 import { carriesMaps, type SourceMapsOption } from './source-maps.ts';
 import { beginTypeCheck } from './type-check.ts';
 
 /** The config `modifyConfig` is handed, as Next.js declares it. */
 export type BuildConfig = Parameters<NonNullable<NextAdapter['modifyConfig']>>[0];
+
+interface BuildPlugins {
+  modifyConfig(config: BuildConfig, context: UpwindPluginContext): Promise<void>;
+  takeProject(projectDir: string): Promise<ProjectConfig>;
+}
+
+/**
+ * Next.js copies its config between hooks. Keep each production build's project settings on the
+ * adapter so a config factory isn't called again at completion and plugins stay out of Next.js's
+ * serialized config. Other phases keep the adapter's own hooks without loading a deployment file.
+ */
+export function buildPlugins(options: AdapterOptions): BuildPlugins {
+  const adapterPlugins = checkedPlugins(options.plugins);
+  const projects = new Map<string, ProjectConfig>();
+  return {
+    async modifyConfig(config, context) {
+      const { phase, projectDir } = context;
+      let project: ProjectConfig | undefined;
+      if (phase === 'phase-production-build') {
+        projects.delete(projectDir);
+        project = await readProjectConfig(projectDir, options.hostConfigFiles);
+      }
+      const plugins =
+        project?.plugins === undefined ? adapterPlugins : [...adapterPlugins, ...project.plugins];
+      if (plugins.length > 0) await applyConfigPlugins(plugins, config, context);
+      if (project !== undefined) projects.set(projectDir, project);
+    },
+    async takeProject(projectDir) {
+      const project = projects.get(projectDir);
+      projects.delete(projectDir);
+      // A caller can also hand a completed build straight to the adapter.
+      return project ?? readProjectConfig(projectDir, options.hostConfigFiles);
+    },
+  };
+}
 
 export function configureBunWorkers(config: BuildConfig, projectDir: string): void {
   if (process.versions['bun'] === undefined) return;

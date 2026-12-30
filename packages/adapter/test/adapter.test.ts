@@ -233,6 +233,7 @@ describe('getCapabilities', () => {
     // Stopped before anything is written: a Go Proxy is refused on this target.
     const build = {
       config,
+      projectDir: BUILD.projectDir,
       nextVersion: '16.5.0',
       outputs: { middleware: { runtime: 'go' }, appRoutes: [], prerenders: [kept] },
     } as unknown as Parameters<NonNullable<NextAdapter['onBuildComplete']>>[0];

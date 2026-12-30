@@ -153,6 +153,11 @@ const plugin = {
     config.distDir = '.';
   },
 } satisfies UpwindPlugin;
+const plugins: readonly UpwindPlugin[] = [plugin];
+export const project = { plugins } satisfies UpwindConfig;
+export const loaded: readonly UpwindPlugin[] | undefined = (await readProjectConfig('.')).plugins;
+// @ts-expect-error Project plugins need a name too.
+export const badProject = { plugins: [{}] } satisfies UpwindConfig;
 const options: AdapterOptions = { target, plugins: [plugin], sourceMaps: 'project', unshippedOutputs: 'none' };
 // @ts-expect-error A plugin needs a name.
 export const unnamed: UpwindPlugin = {};

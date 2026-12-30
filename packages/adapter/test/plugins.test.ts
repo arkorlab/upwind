@@ -1,5 +1,9 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import type { NextAdapter } from 'next';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createAdapter, type UpwindPlugin } from '../src/index.ts';
 
@@ -9,11 +13,122 @@ const BUILD = {
   projectDir: '/project',
 } as const;
 
+async function projectWith(source: string, file = 'upwind.config.ts'): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'upwind-plugins-'));
+  onTestFinished(async () => rm(dir, { force: true, recursive: true }));
+  await writeFile(path.join(dir, file), source);
+  return dir;
+}
+
 describe('adapter plugins', () => {
   type ModifyConfig = NonNullable<NextAdapter['modifyConfig']>;
   type Config = Parameters<ModifyConfig>[0];
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it('runs project hooks after adapter hooks and before Upwind configures the build', async () => {
+    const projectDir = await projectWith(`
+      class Append {
+        name = 'append';
+        #entry = 'project';
+        async modifyConfig(config, context) {
+          await Promise.resolve();
+          config.transpilePackages.push(this.#entry, context.target, context.projectDir);
+        }
+      }
+      export default async () => ({
+        plugins: [
+          new Append(),
+          { name: 'last', modifyConfig(config) {
+            config.transpilePackages.push('last');
+            config.supportsImmutableAssets = false;
+          } },
+        ],
+      });`);
+    const adapter = createAdapter({
+      plugins: [
+        {
+          name: 'adapter',
+          modifyConfig(config) {
+            config.transpilePackages = ['adapter'];
+          },
+        },
+      ],
+    });
+    const config = { experimental: {} } as Config;
+    await adapter.modifyConfig?.(config, { ...BUILD, projectDir });
+
+    expect(config.transpilePackages).toStrictEqual([
+      'adapter',
+      'project',
+      'cloudflare',
+      projectDir,
+      'last',
+    ]);
+    expect(config.supportsImmutableAssets).toBe(true);
+    expect(config).not.toHaveProperty('plugins');
+  });
+
+  it.each([
+    ['{}', 'plugins must be an array'],
+    ['[{ name: "ok" }, null]', 'plugins[1] needs a name'],
+    ['[{ name: "bad", modifyConfig: 1 }]', 'plugin "bad" needs a function for modifyConfig'],
+  ])('validates %s before running any hook', async (plugins, message) => {
+    const projectDir = await projectWith(`export default { plugins: ${plugins} };`);
+    const first = vi.fn();
+    const adapter = createAdapter({ plugins: [{ name: 'first', modifyConfig: first }] });
+
+    await expect(adapter.modifyConfig?.({} as Config, { ...BUILD, projectDir })).rejects.toThrow(
+      `upwind.config.ts: ${message}`,
+    );
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it.each(['phase-development-server', 'phase-production-server'] as const)(
+    'leaves the project file alone during %s',
+    async (phase) => {
+      const projectDir = await projectWith("throw new Error('build only');");
+      const config = { experimental: {} } as Config;
+
+      await expect(
+        createAdapter().modifyConfig?.(config, { ...BUILD, projectDir, phase }),
+      ).resolves.toBe(config);
+    },
+  );
+
+  it('uses the selected file once through build completion and forgets it even if the build fails', async () => {
+    vi.stubEnv('UPWIND_BUILD_TARGET', 'node');
+    const projectDir = await projectWith(
+      `
+      let reads = 0;
+      export default () => {
+        if (++reads > 1) throw new Error('read again');
+        return {
+          plugins: [{ name: 'headers', modifyConfig(config) { config.poweredByHeader = false; } }],
+          deploy: { storage: { DB: 'd1' } },
+        };
+      };`,
+      'host.config.ts',
+    );
+    const adapter = createAdapter({ hostConfigFiles: ['host.config.ts'] });
+    const config = { experimental: {} } as Config;
+    await adapter.modifyConfig?.(config, { ...BUILD, projectDir });
+
+    expect(config.poweredByHeader).toBe(false);
+
+    const distDir = path.join(projectDir, '.next');
+    await mkdir(distDir);
+    const build = {
+      ...BUILD,
+      projectDir,
+      distDir,
+      config: { ...config },
+      outputs: { appRoutes: [], prerenders: [], staticFiles: [] },
+    } as unknown as Parameters<NonNullable<NextAdapter['onBuildComplete']>>[0];
+
+    await expect(adapter.onBuildComplete?.(build)).rejects.toThrow('Cloudflare storage bindings');
+    await expect(adapter.onBuildComplete?.(build)).rejects.toThrow('host.config.ts: read again');
+  });
 
   it('awaits each edit on the same config before applying the host settings', async () => {
     const plugins: readonly UpwindPlugin[] = [
