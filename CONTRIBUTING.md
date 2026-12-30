@@ -123,7 +123,7 @@ pnpm install
 
 pnpm build                 # bundles every `dist` a release ships, in dependency order
 pnpm typecheck             # tsc across every package, then the root config
-pnpm lint                  # ESLint, type-aware, across every package
+pnpm lint                  # Oxlint, type-aware, across every package
 pnpm format                # oxfmt --check; `pnpm format:write` writes
 pnpm knip                  # unused files and unused dependencies
 pnpm check:patches         # the rewrites of Next.js's own package still find what they insist on
@@ -154,9 +154,7 @@ so that each runs once. With the declarations in place, these checks are indepen
 `typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.
 To check just the core package, run `pnpm --filter @stayingupwind/core typecheck`.
 
-`pnpm lint` is type-aware, and the whole workspace in one process runs out of an 8 GB heap. It lints
-in three processes, one after another, each with a heap of up to 8 GB, and takes more than ten
-minutes; CI lints the same three parts side by side. To lint what you changed, name it:
+Run `pnpm build` before type-aware linting so Oxlint can read the SDK and auth declarations. To lint what you changed, name it:
 `pnpm lint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
