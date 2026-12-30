@@ -33,6 +33,7 @@ export interface ModulePart {
 
 /** A binding as the upload's metadata gives it: its kind, its name, and what that kind needs. */
 export type WorkerBinding =
+  | { readonly type: 'assets'; readonly name: string }
   | { readonly type: 'plain_text'; readonly name: string; readonly text: string }
   | { readonly type: 'secret_text'; readonly name: string; readonly text: string }
   | { readonly type: 'json'; readonly name: string; readonly json: unknown }

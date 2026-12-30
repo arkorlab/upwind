@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -277,6 +278,23 @@ describe('the logins the CLIs keep', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
+  });
+
+  it('looks for a stored login on a standard dry run but skips it on a static dry run', () => {
+    writeCfLogin(unexpired('cf-token'));
+    const cli = path.join(import.meta.dirname, '../../src/cli.ts');
+    const dryRun = (...flags: string[]) => {
+      return spawnSync(process.execPath, [cli, 'deploy', home, '--dry-run', ...flags], {
+        encoding: 'utf8',
+        env: { ...process.env, UPWIND_TELEMETRY_DISABLED: '1' },
+      });
+    };
+    const standard = dryRun();
+    const report = dryRun('--static-assets', '--json');
+
+    expect(standard.stderr).toContain('reaching the account with');
+    expect(report.stderr).not.toContain('reaching the account with');
+    expect(JSON.parse(report.stdout)).toMatchObject({ stage: 'refused-before-build' });
   });
 
   it("are read where each CLI keeps them, cf's first", async () => {

@@ -37,10 +37,11 @@ import { RAW_BODY_MODULE, RAW_BODY_SOURCE } from './raw-body.ts';
  * the `require` it makes answers `node:process` with the global, as above, and every other name
  * as workerd's does.
  *
- * workerd finds it both ways now, under the Function's compatibility date and flags: the suite
- * loads a bundle with these stubs and one without in it, and each is handed the global
- * (`loader-hooks.test.ts`). With them, what the bundle is handed does not rest on that. The linked
- * ES modules are bundled without them, and do rest on it (`LINKED_ESM_BUILTINS` in
+ * workerd finds it both ways now, under the Function's compatibility date and flags. The suite loads
+ * a bundle with these stubs and one without in it, and the `require` each makes hands out the global
+ * (`loader-hooks.test.ts`); an `import` of it is loaded there by a linked ES module
+ * (`linked-process-audit.test.ts`). With the stubs, what the bundle is handed does not rest on
+ * that. The linked ES modules are bundled without them, and do rest on it (`LINKED_ESM_BUILTINS` in
  * `dependencies.ts`).
  *
  * Two modules Next.js ships are carried for code that cannot run in a Function, and resolve to a

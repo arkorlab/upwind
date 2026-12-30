@@ -95,7 +95,7 @@ function staged(method: string, pathname: string): boolean {
   return method === 'PUT' || POSTED_AGAIN.has(pathname);
 }
 
-function unknownOutcome(error: unknown): boolean {
+export function unknownOutcome(error: unknown): boolean {
   if (error instanceof UndeliveredError) {
     return false;
   }

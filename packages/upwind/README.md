@@ -645,6 +645,33 @@ attached to `shop-edge` by hand, in Cloudflare, and named in `deploy.hostnames`.
 run of its workflows with it, finished or not. The storage
 `deploy.storage` names holds the application's data, and is deleted only with `--include-storage`.
 
+### A static site
+
+**Next release**
+
+`upwind deploy --static-assets` deploys an application whose every page is finished when it is
+built as files on Cloudflare's Workers Static Assets, with one small Worker, `shop-static`, that
+answers each page's document, its payload and the parts a router prefetches at the one path they
+share. It makes no Function, KV namespace or R2 bucket, and its token needs **Workers Scripts:
+Edit** alone.
+
+- **It is a second site**, on `workers.dev`, beside the one a deploy without the flag makes. Neither
+  reads or changes the other, and a Worker of its name that no deploy made is never replaced.
+- **What a request would have to be rendered for is refused**, by name, before the account is read:
+  a page rendered on demand or again (ISR), a dynamic route open to parameters the build did not
+  list, route handlers, the Pages Router, Server Actions, a middleware, rules of `next.config`, URL
+  settings other than the defaults, and images for the optimizer. So are the settings of `deploy`
+  and the options that say something of a deployment.
+- **It is published at once.** `deploy.checks` do not run, and a tab opened before a deploy may ask
+  for a file only the last build had. A first deploy makes the Worker, empty, before it sends the
+  files. Every deploy then uploads one version, live at once, to the Worker it began with: where that
+  was deleted meanwhile the deploy stops, and another that has its name is left as it is. A run whose
+  upload got no answer says the site may have the build.
+- **Run static deploys one at a time.** They take no project lock, so an older build can finish
+  last and replace a newer one.
+- **It is rolled back in Cloudflare**, in the version history of `shop-static`; `upwind deployments`
+  and `upwind rollback` do not cover it. `upwind destroy` deletes it, first.
+
 ### Cron jobs
 
 The cron jobs a project declares (`crons` in `upwind.config.ts`, or in `vercel.json`) run as on
@@ -704,7 +731,7 @@ CLOUDFLARE_API_TOKEN=… pnpm upwind rollback [--to dpl_…]
   and its Functions are the ones it has had since it was deployed.
   It is checked first, as a new deployment is, and given the traffic only once it answers as itself
   and passes the project's checks; one that does not is given none.
-- **One at a time.** Deploy, rollback and destroy acquire the same project lock before reading
+- **One at a time.** Standard deploy, rollback and destroy acquire the same project lock before reading
   the account, and hold it through provisioning, activation and cleanup. Another command, even on
   another host, is refused while the lock exists. Dry runs and deployment listings remain read-only.
   Every host must use a version with this lock; older clients do not honor it.
@@ -793,6 +820,7 @@ and asks nothing.
 | `--remote-ai`                                                                         | `dev`                                                           |
 | `--check`, `--crons`                                                                  | `preview`                                                       |
 | `--dry-run`, `--build-only`, `--prebuilt`, `--keep`, `--message`, `--reset-cache-key` | `deploy`                                                        |
+| `--static-assets` **Next release**                                                    | `deploy`                                                        |
 | `--json`                                                                              | `preview`, `inspect`, `deploy`, `deployments`, `migrate`, `try` |
 | `--env-file`                                                                          | `deploy`, `preview`, `inspect`, `start`, `rollback`, `try`      |
 | `--to`                                                                                | `rollback`                                                      |

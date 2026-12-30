@@ -151,6 +151,8 @@ npx upwind deploy
 
 A deploy puts the new version beside the live one, asks it for the pages you name, and switches the traffic once they answer. It also binds the D1, KV and R2 stores you have, makes the new ones you name, and sets your cron jobs. [Deploy to Cloudflare](https://upwind.surf/docs/deploy/cloudflare)
 
+**Next release** — The `--static-assets` option for `upwind deploy` will serve fully prerendered sites with one Worker and no KV or R2.
+
 **To a Node.js server,** with no Cloudflare account:
 
 ```bash

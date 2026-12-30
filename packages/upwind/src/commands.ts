@@ -242,6 +242,10 @@ export const COMMANDS: readonly (CommandSpec & { readonly section: CommandSectio
     ],
     options: [
       { long: 'dry-run', description: 'Check the plan without changing your Cloudflare account' },
+      {
+        long: 'static-assets',
+        description: 'Deploy prerendered pages alone, as a static site',
+      },
       ENV_FILE,
       { long: 'message', value: 'text', description: 'Describe this deployment' },
       {

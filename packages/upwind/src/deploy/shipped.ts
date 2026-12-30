@@ -10,7 +10,7 @@ import type { StackScripts } from '@stayingupwind/local';
  * The code a deploy carries with it: the Workers it puts on an account beside the build's
  * Functions — five for every project, and two more for one that uses the Workflow SDK — and the two
  * modules a build bundles into every Function: the runtime cache's host, and the client of the World
- * the SDK runs on.
+ * the SDK runs on. A static site ships its own Worker instead.
  *
  * Shipped built. The packages they are made of — the edge, the cache, the World, the deploy
  * assembly — are TypeScript sources that a registry does not carry, so the published command carries
@@ -87,6 +87,8 @@ export interface ShippedManifest {
   readonly workflowWorld: ShippedFile;
   /** Read as possibly absent: a manifest without it is of an install that is not whole. */
   readonly preview?: Readonly<Record<PreviewRole, ShippedFile>> | undefined;
+  /** The Worker of a site `--static-assets` makes; read as `preview` is. */
+  readonly staticSite?: ShippedFile | undefined;
 }
 
 export const SHIPPED_MANIFEST_FILE = 'manifest.json';
@@ -212,6 +214,34 @@ export async function bundleWorkers(): Promise<Record<WorkerRole, WorkerScript>>
     }),
   );
   return Object.fromEntries(bundled) as Record<WorkerRole, WorkerScript>;
+}
+
+/**
+ * Bundle the Worker of a site `--static-assets` makes from the sources, minified as the others are.
+ * It is none of the roles above: a standard deploy never uploads it, and everything that goes over
+ * those would. Its table (`workers/static-table.ts`) is left for the deploy to upload beside it.
+ */
+export async function bundleStaticSite(): Promise<string> {
+  const { bundleWorker } = await import('@stayingupwind/local');
+  const worker = await bundleWorker(fileURLToPath(new URL('workers/static.ts', import.meta.url)), {
+    minify: true,
+    external: [/^\.\/static-table\.mjs$/u],
+  });
+  assertUpwindOnly(worker.entry, worker.inputs, worker.root);
+  return worker.script;
+}
+
+/** The Worker of a site `--static-assets` makes: the one shipped, or the sources' own. */
+export async function shippedStaticSite(): Promise<string> {
+  const dir = shippedDir();
+  if (dir === undefined) {
+    return bundleStaticSite();
+  }
+  const { staticSite } = await shippedManifest(dir);
+  if (staticSite === undefined) {
+    throw new Error('the shipped manifest names no Worker of a static site; reinstall upwind');
+  }
+  return textShipped(dir, staticSite, 'static site Worker');
 }
 
 /** The Workers this command deploys: the ones it ships, or the sources' own where it runs from them. */

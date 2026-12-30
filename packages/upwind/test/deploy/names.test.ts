@@ -49,6 +49,7 @@ describe("a project's name", () => {
       agent: 'shop-agent',
       workflow: 'shop-workflow',
       workflowDispatch: 'shop-workflow-dispatch',
+      staticSite: 'shop-static',
       edgeStateTitle: 'upwind:shop:edge-state',
       cacheStateTitle: 'upwind:shop:cache-state',
       artifactsBucket: 'shop-artifacts',

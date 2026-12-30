@@ -16,7 +16,7 @@ export function explain(...lines: string[]): void {
 
 /** A dry run can still build locally and read the account. A build-only run stops earlier. */
 export function explainDeploy(
-  options: Pick<DeployOptions, 'dryRun' | 'prebuilt' | 'buildOnly'>,
+  options: Pick<DeployOptions, 'dryRun' | 'prebuilt' | 'buildOnly' | 'staticAssets'>,
 ): void {
   if (options.buildOnly) {
     explain("We're building locally for later. Upwind won't access your Cloudflare account.");
@@ -27,7 +27,9 @@ export function explainDeploy(
       options.prebuilt
         ? "We'll use your existing build to show what would change."
         : "We'll build locally and show what would change.",
-      "If you're signed in, we'll check Cloudflare. Nothing there will change.",
+      options.staticAssets === true
+        ? "Upwind won't access your Cloudflare account."
+        : "If you're signed in, we'll check Cloudflare. Nothing there will change.",
     );
     return;
   }

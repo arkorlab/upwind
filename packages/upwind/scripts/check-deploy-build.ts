@@ -109,23 +109,10 @@ function packOf(name: string): string {
   return `file:../packages/${name}.tgz`;
 }
 
-/** The fixture, copied as one version: its home page saying which, installed from the packs. */
-export async function copyFixture(out: string, version: Version): Promise<string> {
-  const dir = path.join(out, version);
-  const fixture = isWorkflowVersion(version) ? 'next-workflow' : 'next-minimal';
-  await cp(path.join(ROOT, 'fixtures', fixture), dir, {
-    recursive: true,
-    filter: (source) => isSource(source),
-  });
-  const page = path.join(dir, 'app', 'page.js');
-  const source = await readFile(page, 'utf8');
-  // What the home page says, which is how a request tells the deployments apart.
-  const home = `<p>${fixture}</p>`;
-  assert.ok(source.includes(home), `${page} no longer says ${home}`);
-  await writeFile(
-    page,
-    source.replace(home, () => `<p>${homeOf(version)}</p>`),
-  );
+/** A fixture's sources copied, to be installed from the packs beside it (`packAll`). */
+export async function copySources(fixture: string, dir: string): Promise<void> {
+  const from = path.join(ROOT, 'fixtures', fixture);
+  await cp(from, dir, { recursive: true, filter: (source) => isSource(source) });
   const manifestPath = path.join(dir, 'package.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
   await writeFile(
@@ -144,6 +131,22 @@ export async function copyFixture(out: string, version: Version): Promise<string
       undefined,
       2,
     )}\n`,
+  );
+}
+
+/** The fixture, copied as one version: its home page saying which, installed from the packs. */
+export async function copyFixture(out: string, version: Version): Promise<string> {
+  const dir = path.join(out, version);
+  const fixture = isWorkflowVersion(version) ? 'next-workflow' : 'next-minimal';
+  await copySources(fixture, dir);
+  const page = path.join(dir, 'app', 'page.js');
+  const source = await readFile(page, 'utf8');
+  // What the home page says, which is how a request tells the deployments apart.
+  const home = `<p>${fixture}</p>`;
+  assert.ok(source.includes(home), `${page} no longer says ${home}`);
+  await writeFile(
+    page,
+    source.replace(home, () => `<p>${homeOf(version)}</p>`),
   );
   await writeFile(path.join(dir, CONFIG_FILE), settingsOf(version));
   return dir;

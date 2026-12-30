@@ -325,7 +325,7 @@ async function credentialsFor(
 /**
  * `upwind deploy`. The credentials come out of the environment first, before anything of the
  * project's runs — its configuration and its build both do (`deploy/credentials.ts`). A build for a
- * later deploy reaches no account, so it looks for no login.
+ * later deploy and a static dry run reach no account, so neither should renew a stored login.
  */
 async function deploy(rest: readonly string[]): Promise<void> {
   const { takeEnvironmentCredentials } = await import('./deploy/credentials.ts');
@@ -341,9 +341,10 @@ async function deploy(rest: readonly string[]): Promise<void> {
     startJsonOutput('deploy');
   }
   guide.explainDeploy(options);
-  const credentials = options.buildOnly
-    ? environmentOnly(taken)
-    : await credentialsFor(taken, options.projectDir);
+  const credentials =
+    options.buildOnly || (options.staticAssets === true && options.dryRun)
+      ? environmentOnly(taken)
+      : await credentialsFor(taken, options.projectDir);
   noteProject(options.projectDir);
   note({
     has_credentials: credentials !== undefined,

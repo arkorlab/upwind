@@ -81,6 +81,11 @@ export interface ProjectNames {
   /** What keeps the runs of the project's workflows, and what hands their messages to a deployment. */
   readonly workflow: string;
   readonly workflowDispatch: string;
+  /**
+   * The site `upwind deploy --static-assets` makes, beside the edge's and with nothing of its. None
+   * of what a standard deploy makes, so nothing that lists that (`account.ts`) counts it.
+   */
+  readonly staticSite: string;
   /** KV namespaces are found by title, and a title may say whose it is. */
   readonly edgeStateTitle: string;
   readonly cacheStateTitle: string;
@@ -103,6 +108,7 @@ export function projectNames(project: string): ProjectNames {
     agent: `${project}-agent`,
     workflow: `${project}-workflow`,
     workflowDispatch: `${project}-workflow-dispatch`,
+    staticSite: `${project}-static`,
     edgeStateTitle: `upwind:${project}:edge-state`,
     cacheStateTitle: `upwind:${project}:cache-state`,
     artifactsBucket: `${project}-artifacts`,

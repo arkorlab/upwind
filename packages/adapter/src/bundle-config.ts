@@ -47,6 +47,14 @@ function cacheLifeProfiles(
   return out;
 }
 
+/** The application's `assetPrefix` where it is a URL, as Next.js tells one from a path. */
+function assetUrlOf(config: BuildContext['config']): URL | undefined {
+  const configured = orDefault(config.assetPrefix, '');
+  return /https?:\/\//u.test(configured) && URL.canParse(configured)
+    ? new URL(configured)
+    : undefined;
+}
+
 /**
  * The path Next.js serves the application's `_next` files under as well, for its `assetPrefix`:
  * `next build` rewrites `<path>/_next/:path+` to `<basePath>/_next/:path+` before the filesystem
@@ -56,11 +64,7 @@ function cacheLifeProfiles(
  * no prefix of its own is given.
  */
 function assetPrefixPathOf(config: BuildContext['config']): string | undefined {
-  const configured = orDefault(config.assetPrefix, '');
-  const prefix =
-    /https?:\/\//u.test(configured) && URL.canParse(configured)
-      ? new URL(configured).pathname
-      : configured;
+  const prefix = assetUrlOf(config)?.pathname ?? orDefault(config.assetPrefix, '');
   if (prefix === '' || prefix === '/') {
     return undefined;
   }
@@ -99,10 +103,12 @@ export function bundleConfig(
   const proxyBodyLimit = proxyBodyLimitOf(config);
   const htmlLimitedBots = htmlLimitedBotsOf(config);
   const assetPrefix = assetPrefixPathOf(config);
+  const assetOrigin = assetUrlOf(config)?.origin;
   return {
     ...(images !== undefined && { images }),
     basePath: orDefault(config.basePath, ''),
     ...(assetPrefix !== undefined && { assetPrefix }),
+    ...(assetOrigin !== undefined && { assetOrigin }),
     trailingSlash: orDefault(config.trailingSlash, false),
     skipTrailingSlashRedirect: orDefault(config.skipTrailingSlashRedirect, false),
     skipProxyUrlNormalize: config.skipProxyUrlNormalize,

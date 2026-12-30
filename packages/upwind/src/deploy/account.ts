@@ -13,6 +13,7 @@ import {
   getVersion,
   listDeployments,
   listScripts,
+  type ScriptSummary,
 } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
 import { deploymentOfTag } from './edge-version.ts';
@@ -225,6 +226,28 @@ export function markOwns(mark: OwnerMark | undefined, name: string, id: string):
   return mark !== undefined && (mark.made[name] === id || mark.pending.includes(name));
 }
 
+function fixedWorkers(names: ProjectNames): Set<string> {
+  return new Set([names.agent, names.cache, names.cacheRead, names.edge, names.prefetch]);
+}
+
+/** Which of an account's Workers a standard deploy made for the project, by their names alone. */
+export function projectWorkersOf(
+  names: ProjectNames,
+  scripts: readonly ScriptSummary[],
+  own = fixedWorkers(names),
+  world?: ReadonlySet<string>,
+): readonly string[] {
+  return scripts
+    .map((script) => script.id)
+    .filter((id) => {
+      return (
+        own.has(id) ||
+        world?.has(id) === true ||
+        deploymentOfScript(names.project, id) !== undefined
+      );
+    });
+}
+
 /** Whose command it is: the package, and whether its configuration names the project. */
 export type Deployer = Pick<DeploySettings, 'file' | 'named' | 'packageName'>;
 
@@ -276,27 +299,35 @@ async function liveOf(scope: AccountScope, edge: string): Promise<AccountView['l
   return { versions: await Promise.all(versions) };
 }
 
+async function inventoryOf(scope: AccountScope, names: ProjectNames, destroy: boolean) {
+  const [subdomain, scripts, listed, bucket] = await Promise.all([
+    accountSubdomain(scope),
+    listScripts(scope),
+    destroy ? undefined : listKvNamespaces(scope),
+    getBucket(scope, names.artifactsBucket),
+  ]);
+  // Without the bucket there is no ownership record authorizing destroy to touch KV.
+  // A static site has no bucket and its token need not be able to list namespaces.
+  const namespaces = listed ?? (bucket === undefined ? [] : await listKvNamespaces(scope));
+  return { subdomain, scripts, namespaces, bucket };
+}
+
 /** Read the account, changing nothing on it. */
 export async function readAccount(
   scope: AccountScope,
   names: ProjectNames,
   by: Deployer,
   // Whether the deploy it is read for has workflows to run, and so Workers of their names to make.
-  wants: { readonly workflows?: boolean } = {},
+  wants: { readonly workflows?: boolean; readonly destroy?: boolean } = {},
 ): Promise<AccountView> {
-  const [subdomain, scripts, namespaces, bucket] = await Promise.all([
-    accountSubdomain(scope),
-    listScripts(scope),
-    listKvNamespaces(scope),
-    getBucket(scope, names.artifactsBucket),
-  ]);
-  const own = new Set([names.agent, names.cache, names.cacheRead, names.edge, names.prefetch]);
+  const { subdomain, scripts, namespaces, bucket } = await inventoryOf(
+    scope,
+    names,
+    wants.destroy === true,
+  );
+  const own = fixedWorkers(names);
   const world = new Set([names.workflow, names.workflowDispatch]);
-  const named = scripts
-    .map((script) => script.id)
-    .filter(
-      (id) => own.has(id) || world.has(id) || deploymentOfScript(names.project, id) !== undefined,
-    );
+  const named = projectWorkersOf(names, scripts, own, world);
   const [mark, live, untagged] = await Promise.all([
     bucket === undefined ? undefined : getObject(scope, names.artifactsBucket, OWNER_KEY),
     named.includes(names.edge) ? liveOf(scope, names.edge) : undefined,

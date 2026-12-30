@@ -39,6 +39,7 @@ export interface DeployMode {
   readonly dryRun: boolean;
   readonly buildOnly: boolean;
   readonly prebuilt: boolean;
+  readonly staticAssets?: true | undefined;
   readonly projectDir?: string | undefined;
   readonly envFiles?: readonly string[] | undefined;
   /** The build is webpack's: a run without the flag builds with Turbopack, which is another build. */
@@ -86,11 +87,12 @@ function deployCommand(mode: DeployMode, cwd: string, flags: readonly string[]):
     mode.projectDir === undefined || path.resolve(mode.projectDir) === path.resolve(cwd)
       ? []
       : [pathWord(mode.projectDir, cwd)];
+  const site = mode.staticAssets === true ? ['--static-assets'] : [];
   // Kept in every command this names: without it the run builds with Turbopack, which fails a
   // project whose `next.config` has a `webpack` function and no `turbopack` settings.
   const bundler = mode.webpack === true ? ['--webpack'] : [];
   const files = (mode.envFiles ?? []).flatMap((file) => ['--env-file', pathWord(file, cwd)]);
-  return ['upwind deploy', ...directory, ...flags, ...bundler, ...files].join(' ');
+  return ['upwind deploy', ...directory, ...site, ...flags, ...bundler, ...files].join(' ');
 }
 
 /** No token and no login, where the deploy has to reach the account. */

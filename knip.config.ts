@@ -104,10 +104,13 @@ const config: KnipConfig = {
         'src/build/root-hints-entry.ts',
         'src/resources/entry.ts',
         // The Workers a deploy ships are bundled by path, too.
-        'src/deploy/workers/{agent,edge}.ts',
+        'src/deploy/workers/{agent,edge,static}.ts',
         // A program the star question's suite runs under a PTY, by path.
         'test/star/driver.ts',
       ],
+      // The types of a module each deploy of a static site writes for itself: imported by a name
+      // nothing here has a file of.
+      ignore: ['src/deploy/workers/static-table.d.mts'],
       // Imported by `@stayingupwind/local`, which the command's `dist` bundles, and kept out of that
       // bundle for the Public Suffix List it carries: the command installs it instead.
       ignoreDependencies: ['tldts'],

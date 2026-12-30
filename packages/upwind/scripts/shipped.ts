@@ -5,6 +5,7 @@ import { bundleStackScripts, bundleWorker } from '@stayingupwind/local';
 
 import {
   assertUpwindOnly,
+  bundleStaticSite,
   bundleWorkers,
   cacheHostEntry,
   PREVIEW_ROLES,
@@ -22,8 +23,8 @@ import {
  * The code `upwind deploy` and `upwind preview` ship beside the command, in `dist/shipped/`: the
  * Workers a deploy puts on an account of a project's own, each one ES module as `wrangler deploy`
  * bundles one, and minified with its names kept; the three of its own the stack of a preview runs
- * beside the cache's and the World's, as they were written; the runtime cache's Function host; and
- * the client of the World the Workflow SDK runs on — with a manifest of their digests
+ * beside the cache's and the World's, as they were written; the static site's Worker; the runtime
+ * cache's Function host; and the client of the World the Workflow SDK runs on — with a manifest of their digests
  * (`src/deploy/shipped.ts` says why they are shipped built, and why only what is put on an account is
  * minified).
  *
@@ -36,6 +37,7 @@ import {
 
 const CACHE_HOST_FILE = 'cache-host.mjs';
 const WORKFLOW_WORLD_FILE = 'workflow-world.mjs';
+const STATIC_SITE_FILE = 'static-site.mjs';
 
 /** What the host leaves for the build that bundles it to resolve. */
 const HOST_EXTERNALS = [/^@stayingupwind\/(?:core|runtime)(?:\/|$)/u];
@@ -67,11 +69,12 @@ async function bundleWorkflowWorld(): Promise<string> {
 /** Bundle everything into `dir`, and say what was written. */
 export async function writeShipped(dir: string): Promise<ShippedManifest> {
   await mkdir(dir, { recursive: true });
-  const [workers, cacheHost, workflowWorld, stack] = await Promise.all([
+  const [workers, cacheHost, workflowWorld, stack, staticSite] = await Promise.all([
     bundleWorkers(),
     bundleCacheHost(),
     bundleWorkflowWorld(),
     bundleStackScripts(),
+    bundleStaticSite(),
   ]);
   // A preview runs these as a deploy ships them, so the stack's own bundle of each has to be those
   // same bytes: a preview of other code would say nothing of what a deploy runs.
@@ -99,11 +102,13 @@ export async function writeShipped(dir: string): Promise<ShippedManifest> {
   );
   await writeFile(path.join(dir, CACHE_HOST_FILE), cacheHost);
   await writeFile(path.join(dir, WORKFLOW_WORLD_FILE), workflowWorld);
+  await writeFile(path.join(dir, STATIC_SITE_FILE), staticSite);
   const manifest: ShippedManifest = {
     workers: Object.fromEntries(entries) as ShippedManifest['workers'],
     cacheHost: { file: CACHE_HOST_FILE, sha256: sha256Of(cacheHost) },
     workflowWorld: { file: WORKFLOW_WORLD_FILE, sha256: sha256Of(workflowWorld) },
     preview: Object.fromEntries(preview) as Record<PreviewRole, ShippedFile>,
+    staticSite: { file: STATIC_SITE_FILE, sha256: sha256Of(staticSite) },
   };
   await writeFile(
     path.join(dir, SHIPPED_MANIFEST_FILE),

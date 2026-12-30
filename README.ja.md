@@ -151,6 +151,8 @@ npx upwind deploy
 
 公開中のバージョンの隣に新しいバージョンを置き、指定したページが応答することを確かめてから、トラフィックを切り替えます。今ある D1、KV、R2 をつなぎ、設定に書いた新しいストアを作り、cron ジョブも登録します。[Cloudflare にデプロイする](https://upwind.surf/ja/docs/deploy/cloudflare)
 
+**次回リリース予定** — `upwind deploy` に `--static-assets` オプションが加わり、すべてのページをプリレンダリングしたサイトを、KV や R2 を使わずに 1 つの Worker で配信できるようになります。
+
 **Node.js サーバーへ。** Cloudflare アカウントは要りません。
 
 ```bash
