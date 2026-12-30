@@ -169,6 +169,10 @@ export default defineConfig({
           { fixStyle: 'inline-type-imports', prefer: 'type-imports' },
         ],
         'typescript/require-array-sort-compare': 'error',
+        'typescript/switch-exhaustiveness-check': [
+          'error',
+          { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: true },
+        ],
         'upwind/no-enum': 'error',
         'upwind/no-parameter-property': 'error',
       },
