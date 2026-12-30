@@ -1,6 +1,6 @@
-import { keyedByParameters, queryDependent } from './query.ts';
+import { keyedByParameters, queryDependent } from './query.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { Prerender } from './schema.ts';
-import { placeholderSegments, standsForClass } from './spelling.ts';
+import { placeholderSegments, standsForClass } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /** A reusable terminal shell whose unresolved parameters stay dynamic when it is regenerated. */
 export function sharedShellPathname(prerender: Prerender): string | undefined {

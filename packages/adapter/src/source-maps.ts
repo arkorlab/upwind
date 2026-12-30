@@ -8,7 +8,7 @@ import { encodeSourceArchive } from '@stayingupwind/core/source-archive';
 import type { Plugin } from 'rolldown';
 
 import type { BlobStore } from './blobs.ts';
-import { EDGE_MODULE } from './edge.ts';
+import { EDGE_MODULE } from './edge.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { KeptMaps } from './kept-maps.ts';
 import { type ProjectBounds, projectOnly } from './project-maps.ts';
 

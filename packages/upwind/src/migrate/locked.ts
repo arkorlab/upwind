@@ -4,7 +4,7 @@ import { parse as parseJsonc } from 'jsonc-parser';
 
 import { isRecord, readText, recordIn } from './files.ts';
 import type { Manager } from './manager.ts';
-import { settingsIn } from './pnpm.ts';
+import { settingsIn } from './pnpm.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /**
  * The version of a package the project is installed at, where it is not installed here yet: read

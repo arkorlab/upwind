@@ -1,4 +1,4 @@
-import { nextNamespacePattern } from '../manifest/dynamic.ts';
+import { nextNamespacePattern } from '../manifest/dynamic.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { ReservedRoute } from '../manifest/schema.ts';
 import type { DeploymentBundle } from './schema.ts';
 

@@ -18,7 +18,7 @@ import {
   nodeManifestTemplateHelperMember,
   type NodeManifestTemplateHelperMember,
   type NodeManifestTemplateHelperOwner,
-} from './node-manifest-template-helpers.ts';
+} from './node-manifest-template-helpers.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { nodeManifestTemplateMemberKey } from './node-manifest-template-members.ts';
 import { reviewedNextSource } from './node-manifest-template-release.ts';
 import type { NodeManifestTemplateImport } from './node-manifest-templates.ts';

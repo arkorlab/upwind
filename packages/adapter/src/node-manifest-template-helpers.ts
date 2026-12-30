@@ -2,7 +2,7 @@ import { AuditError } from './dependencies.ts';
 import {
   nodeManifestHandlerMember,
   type NodeManifestHandlerContext,
-} from './node-manifest-handler-context.ts';
+} from './node-manifest-handler-context.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { certifyNodeManifestHoist, nodeManifestHoistMember } from './node-manifest-hoist.ts';
 import {
   assertNodeManifestIdentity,

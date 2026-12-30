@@ -39,6 +39,9 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "eslint-plugin-redos": "catalog:",
+    "eslint-plugin-regexp": "catalog:",
+    "eslint-plugin-security": "catalog:",
     "knip": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

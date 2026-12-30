@@ -4,7 +4,7 @@ import {
   nodeManifestRegistrationSnapshot,
   type NodeManifestRegistrationViews,
   type NodeManifestRegistrationSnapshot,
-} from './node-manifest-registration-views.ts';
+} from './node-manifest-registration-views.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type {
   NodeManifestTurbopackBootGraph,
   NodeManifestTurbopackGraphFactory,

@@ -2,9 +2,9 @@ import type { DynamicRoute } from '../manifest/schema.ts';
 import type { Issue } from '../schema/index.ts';
 import { type RouteGates, routeGatesSchema } from './carried.ts';
 import type { DynamicRouting } from './functions.ts';
-import { gateAllowance, routeOfPathname, servedRoutesOf } from './gate-routes.ts';
+import { gateAllowance, routeOfPathname, servedRoutesOf } from './gate-routes.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { DeploymentBundle } from './schema.ts';
-import { routerSpellings } from './spelling.ts';
+import { routerSpellings } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /**
  * The gates a build declares: for each route it names, the gate a host binds under the name given,

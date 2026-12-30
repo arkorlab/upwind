@@ -1,9 +1,9 @@
 import { keyedParameters } from '../manifest/completion.ts';
 import type { MemberRoute } from '../manifest/schema.ts';
 import { writtenFromList } from '../request/blocking-metadata.ts';
-import { queryDependent } from './query.ts';
+import { queryDependent } from './query.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { DeploymentBundle, Prerender } from './schema.ts';
-import { standsForClass } from './spelling.ts';
+import { standsForClass } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /**
  * What serves a member of a class the build made no shell of from the record its first render

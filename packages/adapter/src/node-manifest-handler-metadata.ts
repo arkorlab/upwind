@@ -5,7 +5,7 @@ import {
   assertNodeManifestHandlerMetadataBinding,
   type NodeManifestHandlerContext,
   type NodeManifestHandlerOwnerBinding,
-} from './node-manifest-handler-context.ts';
+} from './node-manifest-handler-context.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   captureNodeManifestIdentity,
   assertNodeManifestIdentity,
@@ -29,7 +29,7 @@ import {
   type NodeManifestSdkTerminalProof,
 } from './node-manifest-sdk-terminal.ts';
 import type { NodeManifestTurbopackConsumerProof } from './node-manifest-turbopack-consumer-input.ts';
-import { assertNodeManifestTurbopackConsumerOwner } from './node-manifest-turbopack-consumers.ts';
+import { assertNodeManifestTurbopackConsumerOwner } from './node-manifest-turbopack-consumers.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { NodeManifestTurbopackGraphFactory } from './node-manifest-turbopack-graph.ts';
 
 interface Input {

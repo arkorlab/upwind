@@ -33,7 +33,7 @@ import type { KeptMaps } from './kept-maps.ts';
 import type { TextModule } from './manifests.ts';
 import { instrumentationEntryTraces } from './native-addon-entries.ts';
 import type { NativeAddonEntryTrace } from './native-addons.ts';
-import { nativeFunctionLayout } from './native-layout.ts';
+import { nativeFunctionLayout } from './native-layout.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { NativeFunctionRequiredError } from './native-loads.ts';
 import { nextClientAssetPrefix } from './node-asset-prefix.ts';
 import type { NodeBuiltFunction } from './node-function.ts';
@@ -55,7 +55,7 @@ import {
 } from './split.ts';
 import { type FilesRead, filesReadBy, withFiles } from './stray-declarations.ts';
 import { inlineAssetFiles } from './traced-files.ts';
-import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts';
+import { wasmFunctionLayout, separateWasmRoutes } from './wasm-route-layout.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { collectWasm, type WasmChunk } from './wasm.ts';
 import { takeFilesOfAnotherCheckout } from './worktree-files.ts';
 

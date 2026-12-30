@@ -16,7 +16,7 @@ import { carried, type EmbeddedWasm, embeddedWasmPlugin } from './embedded-wasm.
 import { forbiddenInChunks } from './forbidden-code.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { externalsPlugin, FUNCTION_BANNER } from './patches/index.ts';
-import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts';
+import { sourceMapsPlugin, sourcemapOutput } from './source-maps.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { namesDeclaration } from './stray-declarations.ts';
 import { strictModulesPlugin } from './strict-modules.ts';
 import { GLOBAL_OBJECT, globalObjectPlugin, THROWING_GLOBALS } from './throwing-globals.ts';

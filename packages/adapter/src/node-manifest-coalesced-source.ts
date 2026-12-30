@@ -6,7 +6,7 @@ import {
   assertNodeManifestCoalescedCjsFactory,
   certifyNodeManifestCoalescedCjsPartition,
   type NodeManifestCoalescedCjsBasis,
-} from './node-manifest-coalesced-cjs.ts';
+} from './node-manifest-coalesced-cjs.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { assertCoalescedPagesClosure } from './node-manifest-coalesced-closure.ts';
 import {
   declaration,

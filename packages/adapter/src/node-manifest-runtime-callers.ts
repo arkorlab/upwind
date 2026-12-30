@@ -9,16 +9,16 @@ import {
   nodeManifestPassInitial,
   withNodeManifestRegistrationPass,
   type NodeManifestRegistrationPass,
-} from './node-manifest-registration-pass.ts';
+} from './node-manifest-registration-pass.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   createNodeManifestRegistrationViews,
   type NodeManifestRegistrationViews,
-} from './node-manifest-registration-views.ts';
+} from './node-manifest-registration-views.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   inspectNodeManifestTurbopackEntry,
   type NodeManifestTurbopackBootGraph,
   type NodeManifestTurbopackGraphFile,
-} from './node-manifest-turbopack-graph.ts';
+} from './node-manifest-turbopack-graph.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 interface OwnedEntry {
   readonly id: string;

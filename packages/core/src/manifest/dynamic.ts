@@ -18,7 +18,7 @@ import {
   type RequestHeaderRules,
 } from './configured-headers.ts';
 import { conditionReferences, interpolateHeader } from './header-references.ts';
-import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts';
+import { findRouteEntry, namesNoFile, withoutAssetPrefix } from './manifest.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { isExactPathname } from './page-keys.ts';
 import { firstReservedRule } from './reserved.ts';
 import { pathForRule, type RoutedManifest, routedPathsOf } from './routed-paths.ts';

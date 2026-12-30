@@ -154,8 +154,16 @@ so that each runs once. With the declarations in place, these checks are indepen
 `typecheck` uses `--no-sort` to run them in any order within pnpm's normal concurrency limit.
 To check just the core package, run `pnpm --filter @stayingupwind/core typecheck`.
 
-Run `pnpm build` before type-aware linting so Oxlint can read the SDK and auth declarations. To lint what you changed, name it:
+Run `pnpm build` before type-aware linting so Oxlint can read the SDK and auth declarations.
+To lint what you changed, name it:
 `pnpm lint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
+
+Oxlint runs the security, regexp and ReDoS plugins through its JavaScript plugin API. Keep the
+ReDoS check strict so a pattern the checker cannot analyze fails lint.
+
+The adapter manifest walkers, core routing code and package manager migration code already have
+circular imports. Only the imports that participate in those cycles carry
+`oxlint-disable-line import/no-cycle`. Remove the comment when breaking a cycle.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
 to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.

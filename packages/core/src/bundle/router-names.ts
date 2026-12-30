@@ -1,7 +1,7 @@
 import { imageOptimizerNames } from '../images/optimizer-path.ts';
 import { readingsOfPath } from '../manifest/built-names.ts';
 import { type DocumentCandidate, documentPrerenders } from './documents.ts';
-import { resolvedByName } from './spelling.ts';
+import { resolvedByName } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /**
  * The names the deployment's router is handed to resolve exactly, read once for the runtime, which

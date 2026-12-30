@@ -3,7 +3,7 @@ import { manifestConstructorImport } from './node-manifest-framework.ts';
 import {
   nodeManifestPagesConjunctionIdentity,
   type NodeManifestPagesConjunctionImport,
-} from './node-manifest-pages-conjunction-walk.ts';
+} from './node-manifest-pages-conjunction-walk.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type { NodeManifestTemplateHelperOwner } from './node-manifest-template-helpers.ts';
 import type { NodeManifestTemplateImport } from './node-manifest-templates.ts';
 import type { NodeManifestTurbopackProjection } from './node-manifest-turbopack.ts';

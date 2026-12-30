@@ -1,5 +1,5 @@
 import { builtSegment } from '../manifest/built-names.ts';
-import { withTrailingSlash } from '../manifest/dynamic.ts';
+import { withTrailingSlash } from '../manifest/dynamic.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { decodedPath, PAGES_DATA_SEGMENT, requestSpelling } from '../manifest/pages-data-prefix.ts';
 
 /**

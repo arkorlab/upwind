@@ -8,8 +8,8 @@ import {
   assertNodeManifestCoalescedCjsPartitioned,
   type NodeManifestCoalescedCjsBasis,
   type NodeManifestCoalescedCjsContext,
-} from './node-manifest-coalesced-cjs.ts';
-import { COALESCED_NAMESPACE, coalescedPagesSource } from './node-manifest-coalesced-source.ts';
+} from './node-manifest-coalesced-cjs.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { COALESCED_NAMESPACE, coalescedPagesSource } from './node-manifest-coalesced-source.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   EVALUATOR,
   manifestConstructorImport,
@@ -18,7 +18,7 @@ import {
 import {
   nodeManifestPagesConjunctionIdentity,
   type NodeManifestPagesConjunctionImport,
-} from './node-manifest-pages-conjunction-walk.ts';
+} from './node-manifest-pages-conjunction-walk.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type {
   NodeManifestTemplateHelperOwner,
   NodeManifestTemplateHelperImport,

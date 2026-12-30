@@ -8,13 +8,13 @@ import {
   nodeManifestRegistrationGroup,
   type NodeManifestRegistrationGroupInput,
   type NodeManifestRegistrationGroupProof,
-} from './node-manifest-registration-group.ts';
+} from './node-manifest-registration-group.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   nodeManifestRuntimeCohortSources,
   nodeManifestRuntimeCohortLookup,
   type NodeManifestRuntimeCohort,
-} from './node-manifest-runtime-cohort.ts';
-import { nodeManifestRuntimeTables } from './node-manifest-runtime-tables.ts';
+} from './node-manifest-runtime-cohort.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { nodeManifestRuntimeTables } from './node-manifest-runtime-tables.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { assertTurbopackAsyncGraph } from './node-manifest-turbopack-async-graph.ts';
 import { assertTurbopackCacheOwners } from './node-manifest-turbopack-cache.ts';
 import type {

@@ -1,11 +1,11 @@
 import { imageOptimizerNames, isImageOptimizerPath } from '../images/optimizer-path.ts';
 import { readingsOfPath, withoutTrailingSlash, writtenNameOf } from '../manifest/built-names.ts';
-import { namesNoFile } from '../manifest/manifest.ts';
+import { namesNoFile } from '../manifest/manifest.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { decodedPath, requestSpelling } from '../manifest/pages-data-prefix.ts';
 import { followedPath, followedRoutes, GateAllowance, type Landing } from './followed-routes.ts';
-import { pageOfDataPathname, pagesDataPathnameUnder } from './pages-data.ts';
+import { pageOfDataPathname, pagesDataPathnameUnder } from './pages-data.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { type CaptureKind, referencesOf } from './rewrite-captures.ts';
-import { namesSpelledBy, type RouterNamed, routerPathnames } from './router-names.ts';
+import { namesSpelledBy, type RouterNamed, routerPathnames } from './router-names.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /**
  * Which route of a build a pathname is of, and where a rule of `next.config` may send a request:

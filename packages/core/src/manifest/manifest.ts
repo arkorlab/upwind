@@ -45,7 +45,7 @@ import {
   type StaticFileEntry,
   type StaticFileLocales,
 } from './schema.ts';
-import { staticPageFields } from './static-pages.ts';
+import { staticPageFields } from './static-pages.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { fromStoredManifest, headersFlag, readManifestJson, toStoredManifest } from './stored.ts';
 
 const PAGES_FALLBACK_PRIVACY = 3;

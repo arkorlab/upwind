@@ -4,9 +4,9 @@ import type { SpelledPrefix } from '../manifest/schema.ts';
 import { spellsPrefixOf } from '../manifest/spelled-prefix.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import type { Route, StaticFile } from './schema.ts';
-import { reproducesDynamicRouting, type ServingBundle } from './serving.ts';
-import { spelledPrefixOf } from './spelled-prefix.ts';
-import { routerSpellings } from './spelling.ts';
+import { reproducesDynamicRouting, type ServingBundle } from './serving.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { spelledPrefixOf } from './spelled-prefix.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { routerSpellings } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { travelsWithFunction } from './static-files.ts';
 
 function isConditional(rule: Route): boolean {

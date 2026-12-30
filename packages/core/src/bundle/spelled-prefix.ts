@@ -1,7 +1,7 @@
 import type { SpelledPrefix } from '../manifest/schema.ts';
 import { compareCodeUnits } from '../util/bytes.ts';
 import type { DeploymentBundle } from './schema.ts';
-import { isRouteParameter } from './spelling.ts';
+import { isRouteParameter } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 
 /**
  * What the build's router reads of a request's path as it is written, before it decodes anything

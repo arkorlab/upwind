@@ -4,7 +4,7 @@ import { AuditError } from './dependencies.ts';
 import {
   nodeManifestRuntimeCohortBoots,
   type NodeManifestRuntimeCohort,
-} from './node-manifest-runtime-cohort.ts';
+} from './node-manifest-runtime-cohort.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import type {
   NodeManifestTurbopackGraphFile,
   NodeManifestTurbopackBootGraph,

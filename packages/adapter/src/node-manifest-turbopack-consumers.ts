@@ -15,7 +15,7 @@ import {
 import {
   assertNodeManifestRoutedConsumer,
   nodeManifestConsumerRoute,
-} from './node-manifest-coalesced-consumer.ts';
+} from './node-manifest-coalesced-consumer.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   nodeManifestUnwrappedConsumerFactory,
   nodeManifestStrictConsumerFactory,
@@ -35,9 +35,9 @@ import {
   assertCurrentNodeManifestHandlerContext,
   type NodeManifestHandlerContext,
   type NodeManifestHandlerOwnerBinding,
-} from './node-manifest-handler-context.ts';
-import { stageNodeManifestHandlerMetadata } from './node-manifest-handler-metadata.ts';
-import { NodeManifestPagesConjunctionWalk } from './node-manifest-pages-conjunction-walk.ts';
+} from './node-manifest-handler-context.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { stageNodeManifestHandlerMetadata } from './node-manifest-handler-metadata.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { NodeManifestPagesConjunctionWalk } from './node-manifest-pages-conjunction-walk.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import { nodeManifestPagesContextLeaf } from './node-manifest-pages-context-consumer.ts';
 import {
   assertNodeManifestPassSingle,
@@ -58,7 +58,7 @@ import {
   prepareNodeManifestRuntimeGraphs,
   type NodeManifestRuntimeCohort,
 } from './node-manifest-runtime-cohort.ts';
-import { nodeManifestTemplateImports } from './node-manifest-template-imports.ts';
+import { nodeManifestTemplateImports } from './node-manifest-template-imports.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
 import {
   nodeManifestTurbopackProducerKind,
   nodeManifestTurbopackProofFiles,

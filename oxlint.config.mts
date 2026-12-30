@@ -1,5 +1,7 @@
 import { builtinModules } from 'node:module';
 
+import * as regexp from 'eslint-plugin-regexp';
+import security from 'eslint-plugin-security';
 import { defineConfig } from 'oxlint';
 
 /**
@@ -48,7 +50,12 @@ const NODE_BUILTINS = builtinModules.flatMap((name) =>
 );
 
 export default defineConfig({
-  jsPlugins: ['./tools/oxlint-rules.mjs'],
+  jsPlugins: [
+    './tools/oxlint-rules.mjs',
+    'eslint-plugin-security',
+    'eslint-plugin-regexp',
+    'eslint-plugin-redos',
+  ],
   ignorePatterns: [
     '**/node_modules/**',
     '**/dist/**',
@@ -144,9 +151,44 @@ export default defineConfig({
       files: ['**/*.{ts,tsx,mts}'],
       rules: {
         'upwind/named-default-function': 'error',
+        ...security.configs.recommended.rules,
+        ...regexp.configs.recommended.rules,
+        // Indexed reads are checked by TypeScript. recheck measures regex cost instead of star height.
+        'security/detect-object-injection': 'off',
+        'security/detect-unsafe-regex': 'off',
+        'redos/no-vulnerable': ['error', { ignoreErrors: false }],
+        // Only value imports can form a cycle in emitted JavaScript.
+        'import/no-cycle': ['error', { ignoreTypes: true }],
+        'import/no-duplicates': ['error', { preferInline: true }],
+        'import/no-self-import': 'error',
+        'import/no-anonymous-default-export': 'error',
+        'typescript/explicit-module-boundary-types': 'error',
+        'typescript/consistent-type-exports': 'error',
+        'typescript/consistent-type-imports': [
+          'error',
+          { fixStyle: 'inline-type-imports', prefer: 'type-imports' },
+        ],
+        'typescript/require-array-sort-compare': 'error',
         'upwind/no-enum': 'error',
         'upwind/no-parameter-property': 'error',
       },
+    },
+    // The adapter matches Next.js build output rather than request data.
+    { files: ['packages/adapter/**/*.ts'], rules: { 'redos/no-vulnerable': 'off' } },
+    // Build tools and local stacks work with paths supplied by the developer.
+    {
+      files: [
+        ...CLI_FILES,
+        'tools/**/*.{ts,mts}',
+        'packages/{adapter,auth/scripts,sdk/scripts}/**/*.ts',
+        'packages/local/src/*.ts',
+        'packages/local/test/**/*.ts',
+      ],
+      rules: { 'security/detect-non-literal-fs-filename': 'off' },
+    },
+    {
+      files: [...CLI_FILES, 'packages/{auth,sdk}/scripts/**/*.ts'],
+      rules: { 'security/detect-child-process': 'off' },
     },
     { files: ['tools/oxlint-rules.mjs'], rules: { 'import/no-default-export': 'off' } },
     {
