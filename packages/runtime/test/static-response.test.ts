@@ -3,7 +3,12 @@ import { assert, describe, expect, it, vi } from 'vitest';
 
 import { afterRouting, staticFileResponse } from '../src/documents.ts';
 import { type RoutedInput, staticResponse } from '../src/serve.ts';
-import type { Store } from '../src/store.ts';
+import { hasBundleBlob, type Store } from '../src/store.ts';
+
+vi.mock(import('../src/store.ts'), async (original) => {
+  const store = await original();
+  return { ...store, hasBundleBlob: vi.fn(() => false) };
+});
 
 // The prerender is answered as the build wrote it; nothing here reaches the Node bridge.
 vi.mock(import('../src/node-bridge.ts'), () => {
@@ -80,6 +85,20 @@ describe('staticFileResponse', () => {
     expect(response?.headers.get('content-length')).toBe('3');
     expect(response?.headers.get('etag')).toBe(`"${file.blob.sha256}"`);
     expect(blobs).not.toHaveBeenCalled();
+  });
+
+  it('answers HEAD for a shipped file from its metadata without a host', async () => {
+    const asked = input('HEAD');
+    const local = { tryReadBlob: vi.fn() };
+    vi.mocked(hasBundleBlob).mockReturnValueOnce(true);
+
+    const response = await staticFileResponse(asked, local as unknown as Store, file, 200);
+
+    expect(response?.status).toBe(200);
+    expect(response?.body).toBeNull();
+    expect(response?.headers.get('content-length')).toBe('3');
+    expect(vi.mocked(hasBundleBlob)).toHaveBeenCalledExactlyOnceWith(file.blob.sha256);
+    expect(local.tryReadBlob).not.toHaveBeenCalled();
   });
 
   it.each([

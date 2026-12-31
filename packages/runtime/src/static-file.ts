@@ -3,7 +3,7 @@ import type { ByteRange } from '@stayingupwind/core/request';
 
 import { afterRouting as restoreFileHeaders, fileResponse, planFile } from './file-response.ts';
 import type { RoutedInput } from './serve.ts';
-import type { Store } from './store.ts';
+import { hasBundleBlob, type Store } from './store.ts';
 
 /** No file bookkeeping on the ordinary path without any routing headers. */
 export function afterRouting(input: RoutedInput, response: Response): Response {
@@ -26,7 +26,7 @@ export async function staticFileResponse(
   const plan = planFile(input, file, status);
   const { sha256 } = file.blob;
   if (!plan.needsBody) {
-    const answerable = input.blobs !== undefined || store.tryReadBlob(sha256) !== undefined;
+    const answerable = input.blobs !== undefined || hasBundleBlob(sha256);
     return answerable ? fileResponse(plan, null) : undefined;
   }
   const { range } = plan;
