@@ -25,6 +25,7 @@ catalog:
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
   '@cloudflare/workers-types': 5.20261113.1
   '@eslint/js': 10.0.1
+  '@oxlint/migrate': 1.100.0
   # What the adapter reads a build's source maps with: `sourcemap-codec` for a map's mappings as
   # numbers and back (`projectOnly`), `trace-mapping` for the index maps Turbopack writes when debug
   # IDs are on, which a bundler does not compose through until they are one list (`flattened`).
@@ -124,6 +125,10 @@ catalog:
   # with, so that the tree is the one `parseAst` answers.
   oxc-parser: 0.158.0
   oxfmt: 0.78.0
+  # The fast lint path, and the type-aware rules it runs through typescript-go. `.oxlintrc.json` is
+  # derived from `eslint.config.ts` by `@oxlint/migrate`: move it and `oxlint` together.
+  oxlint: 1.100.0
+  oxlint-tsgolint: 7.1.2000
   rolldown: 1.3.2
   smol-toml: 1.9.1
   # Reads a project's pnpm-workspace.yaml in `upwind migrate`, beside jsonc-parser and smol-toml.

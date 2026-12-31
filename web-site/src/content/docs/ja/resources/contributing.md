@@ -45,7 +45,7 @@ Upwind（ https://github.com/arkorlab/upwind ）の開発用チェックアウ�
 1. `node --version` を確認してください。リポジトリーは Node.js 26（指定は 26.15.1）を使います。このマシンのメジャーバージョンが古ければ、Node.js をインストールせず、作業を止めて知らせてください。
 2. `pnpm` が使えなければ `npm install -g corepack@latest` に続けて `corepack enable` を実行してください。ほかの方法で pnpm をインストールしないでください。リポジトリーの `packageManager` フィールドで Corepack が取得するバージョンを厳密に指定しています。
 3. 既存のチェックアウトを私が指定した場合を除き、https://github.com/arkorlab/upwind.git をクローンしてください。`cd` でそのディレクトリーに移動し、`pnpm install` を実行してください。
-4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:workflow-world`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
+4. 次の順で実行し、最初に失敗したところで止めてください。`pnpm build`、`pnpm typecheck`、`pnpm lint:fast --type-aware`、`pnpm lint`、`pnpm format`、`pnpm knip`、`pnpm oxlint-config:check`、`pnpm check:patches`、`pnpm check:deploy-tests`、`pnpm check:durable-objects`、`pnpm check:cloudflare-workflows`、`pnpm check:workflow-world`、`pnpm check:ai`、`pnpm check:agent-rules`、`pnpm check:vocabulary`、最後に `pnpm test` です。
 
 ファイルの変更、コミット、プッシュは行わないでください。`pnpm check:matrix`、`pnpm test:deploy`、リリースや公開のためのコマンドも実行しないでください。Node.js と pnpm のバージョン、各コマンドの成否、失敗したものは出力の末尾を報告してください。
 :::
@@ -95,9 +95,11 @@ CI の `check` が要求するコマンドを手元で実行する順に並べ�
 | --------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `pnpm build`                      | リリースに含めるすべての `dist` を依存関係の順にバンドルします                                          |
 | `pnpm typecheck`                  | 各パッケージ、次いでルートの設定で `tsc` を実行します                                                   |
+| `pnpm lint:fast --type-aware`     | 全パッケージで oxlint を数秒で実行します。対象は ESLint のルールの一部です                              |
 | `pnpm lint`                       | 全パッケージで型情報を使った ESLint を実行します                                                        |
 | `pnpm format`                     | `oxfmt --check` を実行します。整形の修正には `pnpm format:write` を使います                             |
 | `pnpm knip`                       | 未使用のファイルと依存関係を検出します                                                                  |
+| `pnpm oxlint-config:check`        | `.oxlintrc.json` が `eslint.config.ts` から生成した内容と一致するか確認します                           |
 | `pnpm check:patches`              | アダプターが Next.js の公開パッケージを書き換える箇所を引き続き見つけられるか確認します                 |
 | `pnpm check:deploy-tests`         | 模擬ホストでデプロイモードのフックを検証します                                                          |
 | `pnpm check:durable-objects`      | ビルドなしで Durable Object の名前空間、SQLite ストレージ、ソースの分離を検証します                     |
@@ -114,6 +116,7 @@ CI はリポジトリーとサイト両方のロックファイルに対して `
 
 - **`pnpm build` は必ず最初に実行します。** アプリ自身のバンドラーが `@stayingupwind/sdk` と `@stayingupwind/auth` を読むため、ビルド済みの `dist` を参照します。これらをインポートするパッケージが参照する型宣言は、`build` が終わるまで存在しません。
 - **`pnpm lint` には時間がかかります。** ワークスペース全体は 1 つのプロセスに収まらないため、最大 8 GB のヒープを使う 3 つのプロセスで順に実行します。変更した部分だけなら `pnpm lint packages/<name>` で確認できます。
+- **まず `pnpm lint:fast` で確認できます。** ワークスペース全体に対して oxlint を数秒で実行します。対象はルールの一部なので、最終的な判定は ESLint が行います。`.oxlintrc.json` は生成ファイルです。`eslint.config.ts` を変更してから `pnpm oxlint-config:generate` を実行してください。
 - **テストスイートは各パッケージの `test/` 以下に `*.test.ts` として置きます。** ほかの場所にあるスイートは実行されないため、`pnpm test` はそれを見つけるとエラーで止まります。1 つのパッケージだけを実行するには `pnpm test packages/adapter` のように指定します。
 
 ### Next.js 本体を使ったチェック

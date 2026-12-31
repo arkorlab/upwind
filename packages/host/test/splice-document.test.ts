@@ -864,6 +864,7 @@ type WireFormat = 'brotli' | 'gzip';
 
 /** Node's web streams decode brotli; its lib typings predate the format, hence the cast. */
 async function decode(format: WireFormat, stream: ReadableStream<Uint8Array>): Promise<string> {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsgolint brings TypeScript 7's typings, which have it
   const decoder = new DecompressionStream(format as CompressionFormat);
   return new Response(new Response(stream).body?.pipeThrough(decoder)).text();
 }

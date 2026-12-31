@@ -123,6 +123,7 @@ pnpm install
 
 pnpm build                 # bundles every `dist` a release ships, in dependency order
 pnpm typecheck             # tsc across every package, then the root config
+pnpm lint:fast             # oxlint across every package, in seconds: a subset of `pnpm lint`
 pnpm lint                  # ESLint, type-aware, across every package
 pnpm format                # oxfmt --check; `pnpm format:write` writes
 pnpm knip                  # unused files and unused dependencies
@@ -158,6 +159,13 @@ To check just the core package, run `pnpm --filter @stayingupwind/core typecheck
 in three processes, one after another, each with a heap of up to 8 GB, and takes more than ten
 minutes; CI lints the same three parts side by side. To lint what you changed, name it:
 `pnpm lint packages/<name>`, or `pnpm lint:fix packages/<name>` to have it fixed.
+
+`pnpm lint:fast` runs oxlint over the whole workspace in seconds, and `pnpm lint:fast --type-aware`
+adds the type-aware rules once `pnpm build` has run. It is a first answer and not the verdict: it
+covers a subset of the rules, and ESLint alone has others, the ReDoS, `security` and `sonarjs` ones
+among them. CI requires both. `.oxlintrc.json` is generated, so do not edit it: change
+`eslint.config.ts`, then run `pnpm oxlint-config:generate`. Where oxlint reports something ESLint
+passes, add the rule to `DIVERGENT` in `tools/oxlint-config.mts`.
 
 With Bun on `PATH`, run `UPWIND_BUN_INTEGRATION=1 pnpm exec vitest run packages/upwind/test/build/bun-worker-integration.test.ts`
 to exercise local KV in a real prerender thread and verify storage cleanup on shutdown.

@@ -32,13 +32,17 @@
     "local:check": "node packages/local/src/main.ts check",
     "local:serve": "node packages/local/src/main.ts serve",
     "lint": "node tools/lint.mts",
+    "lint:fast": "oxlint --max-warnings 0",
     "lint:fix": "eslint --max-warnings 0 --fix",
+    "oxlint-config:check": "node tools/oxlint-config.mts check",
+    "oxlint-config:generate": "node tools/oxlint-config.mts generate",
     "test": "vitest run",
     "typecheck": "pnpm -r --no-sort typecheck && tsc --noEmit -p tsconfig.json",
     "check:ai": "node packages/upwind/scripts/check-ai.ts"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
+    "@oxlint/migrate": "catalog:",
     "@types/node": "catalog:",
     "@vitest/eslint-plugin": "catalog:",
     "eslint": "catalog:",
@@ -56,6 +60,8 @@
     "globals": "catalog:",
     "knip": "catalog:",
     "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
     "vitest": "catalog:"

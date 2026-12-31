@@ -12,6 +12,7 @@ style. What is easiest to get wrong:
   `dist/`.
 - **Check what you changed:** `pnpm test packages/<name>`, `pnpm --filter <package> typecheck`,
   `pnpm lint packages/<name>` (with no name it takes every package, and more than ten minutes),
+  `pnpm lint:fast` (oxlint, the whole workspace in seconds; a subset, so ESLint still decides),
   `pnpm format:write` and `pnpm knip`.
 - **`web-site/` is its own project**, with its own lockfile and its own `AGENTS.md`. It is built with the
   published `upwind`, not with this source, and a merge to `main` deploys it. Each documentation page

@@ -43,6 +43,8 @@
     "benchmarks/build-comparison/results/**",
     // The bundled collector, one minified string; written by `generate`.
     "packages/vitals-script/generated/**",
+    // Written by `pnpm oxlint-config:generate`; `oxlint-config:check` compares bytes.
+    ".oxlintrc.json",
     // Written by `pnpm third-party-licenses:generate`; `third-party-licenses:check` compares bytes.
     "apps/web/src/lib/licenses/third-party.json",
     "tools/licenses/third-party.lock.json",

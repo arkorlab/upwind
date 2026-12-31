@@ -45,7 +45,7 @@ Set up a development checkout of Upwind (https://github.com/arkorlab/upwind) and
 1. Check `node --version`. The repository uses Node.js 26 (it names 26.15.1). If this machine has an older major version, stop and tell me instead of installing Node.js.
 2. If `pnpm` is not available, run `npm install -g corepack@latest` and then `corepack enable`. Do not install pnpm any other way: the repository's `packageManager` field names the exact version Corepack fetches.
 3. Clone https://github.com/arkorlab/upwind.git (unless I point you to an existing checkout), `cd` into it, and run `pnpm install`.
-4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:workflow-world`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
+4. Run, in this order, stopping at the first failure: `pnpm build`, `pnpm typecheck`, `pnpm lint:fast --type-aware`, `pnpm lint`, `pnpm format`, `pnpm knip`, `pnpm oxlint-config:check`, `pnpm check:patches`, `pnpm check:deploy-tests`, `pnpm check:durable-objects`, `pnpm check:cloudflare-workflows`, `pnpm check:workflow-world`, `pnpm check:ai`, `pnpm check:agent-rules`, `pnpm check:vocabulary`, then `pnpm test`.
 
 Do not change any file, commit, or push. Do not run `pnpm check:matrix`, `pnpm test:deploy`, or any release or publish command. Report the Node.js and pnpm versions, and for each command whether it passed, with the end of its output if it failed.
 :::
@@ -95,9 +95,11 @@ These are the commands CI's `check` requires, run in this order on your machine.
 | --------------------------------- | ------------------------------------------------------------------------------------- |
 | `pnpm build`                      | Bundles every `dist` a release ships, in dependency order                             |
 | `pnpm typecheck`                  | `tsc` across every package, then the root config                                      |
+| `pnpm lint:fast --type-aware`     | oxlint, across every package in seconds: a subset of the ESLint rules                 |
 | `pnpm lint`                       | ESLint, type-aware, across every package                                              |
 | `pnpm format`                     | `oxfmt --check`. `pnpm format:write` fixes the formatting                             |
 | `pnpm knip`                       | Unused files and unused dependencies                                                  |
+| `pnpm oxlint-config:check`        | `.oxlintrc.json` is still what `eslint.config.ts` makes of it                         |
 | `pnpm check:patches`              | The adapter's rewrites of Next.js's published package still find what they look for   |
 | `pnpm check:deploy-tests`         | The deploy-mode hooks, against a host that is not one                                 |
 | `pnpm check:durable-objects`      | Durable Object namespaces, SQLite storage and source isolation, without a build       |
@@ -114,6 +116,7 @@ What to know when you run them:
 
 - **`pnpm build` comes first, and the order matters.** `@stayingupwind/sdk` and `@stayingupwind/auth` are read through their built `dist`, because an app's own bundler reads them. A package that imports one resolves to declarations that do not exist until `build` has run.
 - **`pnpm lint` is slow**: it lints in three processes, one after another, each with a heap of up to 8 GB, because the whole workspace does not fit in one. Lint what you changed with `pnpm lint packages/<name>`.
+- **`pnpm lint:fast` gives a first answer**: it runs oxlint over the whole workspace in seconds. It covers a subset of the rules, so ESLint still decides. `.oxlintrc.json` is generated: change `eslint.config.ts`, then run `pnpm oxlint-config:generate`.
 - **A suite lives under its package's `test/`**, as `*.test.ts`. `pnpm test` stops at one kept anywhere else, which nothing would run. `pnpm test packages/adapter` runs one package's suites.
 
 ### Checks against Next.js itself
