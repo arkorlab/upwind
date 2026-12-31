@@ -25,10 +25,12 @@ import { NEVER_STORED, render404 } from './error-pages.ts';
 import { endAfter, type HeldEnd, withHeldEnd } from './held-end.ts';
 import { isRscRequest, namedByList, stripPlatformHeaders } from './incoming.ts';
 import { keptItsLength } from './kept-length.ts';
+import { kindsOf } from './locale-tables.ts';
 import { type FailureAnswer, invokeNodeHandler, type Run } from './node-bridge.ts';
 import { withHeadersChanged } from './reframe.ts';
 import { fetchRewrite } from './rewrite-fetch.ts';
 import { resolvedParams } from './route-parameters.ts';
+import { PagesHeaders } from './routing-headers.ts';
 import type { Store } from './store.ts';
 
 /**
@@ -157,6 +159,8 @@ export interface RoutedInput extends HandleInput {
    * rules judges it by what it will carry: the `Last-Modified` it is given, a cookie beside it.
    */
   readonly routingHeaders?: Headers | undefined;
+  /** Headers a Pages handler can read, replace or remove on the Node response. */
+  readonly pagesHeaders?: PagesHeaders | undefined;
 }
 
 export { initUrlOf, resumeUrl, stripPlatformHeaders } from './incoming.ts';
@@ -228,6 +232,23 @@ export interface Invocation {
   readonly status?: number | undefined;
 }
 
+/** Only the Pages Router's Node handlers share the router's ServerResponse. */
+export function pagesHeadersFor(
+  input: RoutedInput,
+  store: Store,
+  route: string,
+  added: Headers | undefined,
+): PagesHeaders | undefined {
+  if (
+    added === undefined ||
+    input.app.entries[route] === undefined ||
+    input.edge.entries[route] !== undefined
+  )
+    return undefined;
+  const kind = kindsOf(store).get(route);
+  return kind === 'pages' || kind === 'pages-api' ? new PagesHeaders(added) : undefined;
+}
+
 /**
  * Render a route whole, through whichever runtime it was built for; a Node.js render is answered
  * as `how` says when it fails, and starts at the status `how` gives.
@@ -246,7 +267,12 @@ export function invokeEntry(
   };
   return entry.kind === 'edge'
     ? input.run(() => invokeEdgeHandler({ ...invocation, handler: entry.handler }))
-    : invokeNodeHandler({ ...invocation, ...how, handler: entry.handler, run: input.run });
+    : invokeNodeHandler({
+        ...invocation,
+        ...how,
+        handler: input.pagesHeaders?.wrap(entry.handler) ?? entry.handler,
+        run: input.run,
+      });
 }
 
 /** A prerender's body as the build wrote it, under the headers it recorded and the type given. */

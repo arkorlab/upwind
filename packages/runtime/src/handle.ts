@@ -98,6 +98,7 @@ import {
   HTTP_OK,
   initUrlOf,
   INVALIDATIONS_RECORDED_WITHIN_MS,
+  pagesHeadersFor,
   resume,
   type RoutedInput,
   withInvalidatedTags,
@@ -463,6 +464,7 @@ async function answerResolved(
     parameters: resolved.parameters,
     rewriteStatus: routed.status,
     routingHeaders: routed.headers,
+    pagesHeaders: pagesHeadersFor(forwarded, store, resolved.route, routed.headers),
   };
   const served = await serveResolved(asked, store, resolved, url);
   const answer = withRoutingHeaders(served, routed.headers, asked);

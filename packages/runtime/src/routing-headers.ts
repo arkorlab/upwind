@@ -1,12 +1,15 @@
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
+  HEADER_RULES_AFTER_HEADER,
   layLinkAhead,
   MIDDLEWARE_DONE_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   unhandedCookies,
   unsentCookies,
 } from '@stayingupwind/core/paas';
+import { HOP_BY_HOP_HEADERS, PLATFORM_HEADER_PREFIX } from '@stayingupwind/core/request';
 
+import type { NodeHandler } from './app-module.ts';
 import { initUrlOf } from './incoming.ts';
 import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
@@ -19,9 +22,67 @@ const CONNECTION = 'connection';
 const COUNT = /^[1-9]\d*$/u;
 
 /**
+ * Pages handlers write to the response the router started. The bridge and edge still own
+ * framing and protocol fields, and cookies and links have their own merge rules.
+ */
+function pagesField(name: string): boolean {
+  return (
+    name !== SET_COOKIE &&
+    name !== LINK &&
+    name !== 'content-length' &&
+    !name.startsWith(PLATFORM_HEADER_PREFIX) &&
+    !HOP_BY_HOP_HEADERS.includes(name)
+  );
+}
+
+/**
+ * Next.js runs Pages handlers on the response that already carries the router's headers. Laying
+ * them after the render discarded res.setHeader and res.removeHeader, and let Next.js supply
+ * defaults for Cache-Control and Content-Type even when the router had set them.
+ *
+ * A prerender can answer without calling the handler. Leave the headers for routing in that case.
+ */
+export class PagesHeaders {
+  readonly #headers: Headers;
+  applied: 'none' | 'some' | 'all' = 'none';
+
+  constructor(headers: Headers) {
+    this.#headers = headers;
+  }
+
+  wrap(handler: NodeHandler): NodeHandler {
+    return (request, response, context) => {
+      let all = true;
+      for (const [name, value] of this.#headers) {
+        if (pagesField(name)) response.setHeader(name, value);
+        else all = false;
+      }
+      this.applied = all ? 'all' : 'some';
+      return handler(request, response, context);
+    };
+  }
+}
+
+/**
+ * When the edge ran middleware it lays the rules it judged after the Function answers. Tell it
+ * which fields the Pages handler wrote after those rules, beside the later routing phases. Take
+ * the marker only from routing, never from the application response.
+ */
+function notePagesFields(headers: Headers, added: Headers, own: Headers): void {
+  const later = added.get(HEADER_RULES_AFTER_HEADER);
+  if (later === null) return;
+  const names = later === '' ? [] : [later];
+  for (const name of own.keys()) {
+    if (pagesField(name) && !added.has(name)) names.push(name);
+  }
+  headers.set(HEADER_RULES_AFTER_HEADER, names.join(','));
+}
+
+/**
  * The headers routing decided a response carries — `next.config` header rules, what the
- * middleware set — added to a response the deployment made. Anything routing said wins over what
- * the handler said, as it does on Next.js's own server; cookies accumulate (`layRoutingCookies`),
+ * middleware set — added to a response the deployment made. App Router responses take routing's
+ * headers, while a Pages Router handler can replace them with res.setHeader.
+ * Cookies accumulate (`layRoutingCookies`),
  * and routing's `Link` goes ahead of the handler's own preloads rather than in their place
  * (`layLinkAhead`). Another origin's answer is laid the other way round
  * (`withRoutingHeadersOverProxied`).
@@ -32,19 +93,24 @@ const COUNT = /^[1-9]\d*$/u;
 export function withRoutingHeaders(
   response: Response,
   added: Headers | undefined,
-  handled?: Pick<RoutedInput, 'initURL' | 'request'>,
+  handled?: Pick<RoutedInput, 'initURL' | 'request' | 'pagesHeaders'>,
 ): Response {
   if (added === undefined) {
     return response;
   }
+  // With ordinary fields alone the Node response is already final. Keep its stream and headers.
+  const applied = handled?.pagesHeaders?.applied;
+  if (applied === 'all') return response;
+  const pages = applied === 'some';
   return withHeadersChanged(response, (headers) => {
     for (const [name, value] of added) {
       if (name === LINK) {
         layLinkAhead(headers, value);
-      } else if (name !== SET_COOKIE) {
+      } else if (name !== SET_COOKIE && !(pages && pagesField(name))) {
         headers.set(name, value);
       }
     }
+    if (pages) notePagesFields(headers, added, response.headers);
     layCookiesOf(
       headers,
       added,

@@ -1,3 +1,6 @@
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
+
 import type { Route } from '@stayingupwind/core/bundle';
 import {
   FUNCTION_HEADER,
@@ -48,7 +51,7 @@ const MIDDLEWARE = '/_middleware';
  * The router runs for real: a rule for the path asked for, one for the path the middleware rewrote
  * it to, one for a header the middleware set, and a redirect, all ahead of the middleware.
  */
-function deployment(placedIn?: string): Store {
+function deployment(placedIn?: string, kind = 'app-page'): Store {
   return {
     manifest: {
       buildId: 'build',
@@ -75,7 +78,7 @@ function deployment(placedIn?: string): Store {
       entrypoints: [
         {
           id: TARGET,
-          kind: 'app-page',
+          kind,
           pathname: TARGET,
           ...(placedIn !== undefined && { function: placedIn }),
         },
@@ -95,7 +98,7 @@ function deployment(placedIn?: string): Store {
 const page: NodeHandler = () => Promise.resolve();
 
 /** A deployment whose middleware lets every request through, counting the times it runs. */
-function passing(): { app: AppModule; runs: () => number } {
+function passing(handler: NodeHandler = page): { app: AppModule; runs: () => number } {
   let runs = 0;
   const middleware: WebHandler = () => {
     runs += 1;
@@ -105,11 +108,27 @@ function passing(): { app: AppModule; runs: () => number } {
     app: {
       entries: {
         [MIDDLEWARE]: () => ({ handler: middleware }),
-        [TARGET]: () => ({ handler: page }),
+        [TARGET]: () => ({ handler }),
       },
     },
     runs: () => runs,
   };
+}
+
+/** Exercise res.setHeader on a real Node response, without a listening socket. */
+function onNodeResponse(handler: NodeHandler): AppModule {
+  vi.mocked(invokeNodeHandler).mockImplementationOnce(async (input) => {
+    const req = new IncomingMessage(new Socket());
+    const res = new ServerResponse(req);
+    await input.handler(req, res, { requestMeta: input.requestMeta });
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(res.getHeaders())) {
+      const values = Array.isArray(value) ? value : [value];
+      for (const one of values) headers.append(name, String(one));
+    }
+    return new Response(null, { headers });
+  });
+  return passing(handler).app;
 }
 
 /**
@@ -164,6 +183,63 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ['pages-api', 'ja'],
+    ['pages', 'ja'],
+    ['app-route', 'en'],
+  ])('honors the order of next.config and %s response headers', async (kind, expected) => {
+    const store = deployment(undefined, kind);
+    store.manifest.routing.beforeMiddleware.push({
+      sourceRegex: `^${TARGET}$`,
+      headers: {
+        'Content-Language': 'en',
+        'x-remove': 'rule',
+        'Content-Disposition': 'attachment; filename="products.csv"',
+      },
+    });
+    vi.mocked(getStore).mockReturnValue(store);
+    const app = onNodeResponse((_req, res) => {
+      res.setHeader('x-initial', res.getHeader('content-language') ?? 'none');
+      res.setHeader('Content-Language', 'ja');
+      res.setHeader('Content-Disposition', 'attachment; filename="products-ja.csv"');
+      res.removeHeader('x-remove');
+      return Promise.resolve();
+    });
+
+    const result = await handle(app, new Request(`https://app.test${TARGET}`));
+
+    expect(result.headers.get('x-initial')).toBe(kind === 'app-route' ? 'none' : 'en');
+    expect(result.headers.get('x-remove')).toBe(kind === 'app-route' ? 'rule' : null);
+    expect(result.headers.get('x-target')).toBe('rule');
+    expect(result.headers.get('content-language')).toBe(expected);
+    expect(result.headers.get('content-disposition')).toBe(
+      expected === 'ja'
+        ? 'attachment; filename="products-ja.csv"'
+        : 'attachment; filename="products.csv"',
+    );
+  });
+
+  it('keeps Pages fields over rules the edge will lay, preserving its routing and cookie markers', async () => {
+    const store = deployment(undefined, 'pages-api');
+    store.manifest.routing.onMatch = [{ sourceRegex: '^/.*$', headers: { 'x-later': 'rule' } }];
+    vi.mocked(getStore).mockReturnValue(store);
+    const app = onNodeResponse((_req, res) => {
+      res.setHeader('content-language', 'ja');
+      res.setHeader('set-cookie', 'shop=ja');
+      res.setHeader(HEADER_RULES_AFTER_HEADER, 'not-a-field');
+      res.setHeader(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER, '17');
+      return Promise.resolve();
+    });
+    const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+    expect(result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toStrictEqual([
+      'x-later',
+      'content-language',
+    ]);
+    expect(result.headers.get(HEADER_RULES_AFTER_COOKIE_COUNT_HEADER)).toBe('0');
+    expect(result.headers.getSetCookie()).toStrictEqual(['shop=ja']);
   });
 
   it('retains matching rule cookies in order, apart from ordinary header replacement', async () => {
