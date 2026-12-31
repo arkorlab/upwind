@@ -6,6 +6,7 @@ import {
   runtimeCacheControlFromHeader,
 } from '@stayingupwind/core/cache';
 
+import { NOT_FOUND_DATA } from '../pages-not-found.ts';
 import { readWithin } from './body.ts';
 
 /**
@@ -28,6 +29,7 @@ export const MAX_CAPTURED_BYTES = MAX_PACK_BYTES - packBytesAtMost(0, 0);
 const NEXT_DATA_MARKER = 'id="__NEXT_DATA__"';
 const SCRIPT_END = '</script>';
 const HTTP_OK = 200;
+const HTTP_NOT_FOUND = 404;
 const EMPTY_SEGMENTS: ReadonlyMap<string, Uint8Array> = new Map();
 
 /** The entry as `next/dist/server/response-cache` types it, reduced to what is read here. */
@@ -292,6 +294,11 @@ export async function renderCaptured(
   const render = await captureResponse(await invoke({ requestMeta: {}, expectNoResponse: false }));
   if (render === undefined || kind === 'app-route') {
     return render;
+  }
+  // A blocking fallback rendered the 404 document. Its props belong to /404, not the missing
+  // page. Without the notFound signal the client router abandons the navigation and reloads it.
+  if (render.status === HTTP_NOT_FOUND) {
+    return { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) };
   }
   return { ...render, ...pagesDataOf(render.html) };
 }
