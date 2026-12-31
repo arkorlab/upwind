@@ -228,13 +228,13 @@ export default {
 
 - **The default `name`** is the package name with its scope dropped, lowercased, every run of other characters made one hyphen, started at its first letter, cut to 24 characters, and stripped of trailing hyphens: `@acme/Shop_Web` becomes `shop-web`. With the scope gone, `@acme/web` and `@other/web` come to one name: set `name` in every package that would share one ([the project name](/docs/reference/configuration#the-project-name)). When the result cannot be a name, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter``.
 - **Storage is named, never guessed.** A binding listed under `storage` is created on the account and bound to every Function. One that is not listed is not there, whatever the code reads.
-- **`upwind deploy` reads the file through the project's own adapter,** which must be the same version as `upwind`: `@stayingupwind/adapter 0.9.0 is installed in <dir>, and this is upwind 0.10.0 — install the same version of both`.
+- **`upwind deploy` reads the file through the project's own adapter,** which must be the same version as `upwind`: `@stayingupwind/adapter 0.10.0 is installed in <dir>, and this is upwind 0.11.0 — install the same version of both`.
 
 [Deploy to Cloudflare](/docs/deploy/cloudflare) walks through each setting, and [Environment variables](/docs/develop/environment-variables#secrets-on-cloudflare) covers `secrets`.
 
 ### `functions.split`
 
-When the app's routes are split across several Functions, and into what sizes. **Most projects leave it out**: `upwind deploy` splits an app that is too large for one Function without being asked :badge[Next release]{tone="next"}. Set it for smaller Functions, which start faster, or to turn the split off. [Large applications](/docs/develop/large-apps) explains the split.
+When the app's routes are split across several Functions, and into what sizes. **Most projects leave it out**: `upwind deploy` splits an app that is too large for one Function without being asked. Set it for smaller Functions, which start faster, or to turn the split off. [Large applications](/docs/develop/large-apps) explains the split.
 
 | Value                              | Effect                                                                                                                     |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -243,7 +243,7 @@ When the app's routes are split across several Functions, and into what sizes. *
 | `true`                             | Split as soon as the app is over 40 MiB, or has over 20 MiB of code.                                                       |
 | `{ "maxMiB": n, "maxCodeMiB": n }` | The same with sizes of your own, each a positive number of MiB. Both fields are optional; any other field fails the build. |
 
-Up to 0.10.0, `upwind deploy` never splits an app by its size, whatever this key says. On a host that builds with an adapter configuration of its own, [the host sets the sizes](/docs/develop/large-apps#splitting-on-another-host), and yours can only make them smaller, unless the host splits as `upwind deploy` does (`projects: 'over-limit'`): then the table above applies, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
+Up to 0.10.0, `upwind deploy` never splits an app by its size, whatever this key says. On a host that builds with an adapter configuration of its own, [the host sets the sizes](/docs/develop/large-apps#splitting-on-another-host), and yours can only make them smaller, unless the host splits as `upwind deploy` does (`projects: 'over-limit'`): then the table above applies, with the host's sizes in place of 40 and 20.
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

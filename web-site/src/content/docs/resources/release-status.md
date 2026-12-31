@@ -1,27 +1,27 @@
 ---
 title: Release status
-description: What is in the npm release, Upwind 0.10.0, what changed from 0.9.0, what to check when you upgrade from an older one, how versions work, how a release is made and verified, and how to try `main` before the next one.
+description: What changed in Upwind 0.11.0, how to upgrade from 0.10.0 or an earlier release, how to verify your installation and how to try features on `main`.
 ---
 
-Upwind is developed in the open on `main`, and released to npm from it. This page tells you what `npm install` gives you today, what changed from the release before it, and how to tell which version a project has, so you can tell whether a page, a README section or an agent's suggestion applies to it.
+[Upwind 0.11.0](https://github.com/arkorlab/upwind/releases/tag/v0.11.0) is the current npm release. Check the versions installed in your project, then read the upgrade notes for each release you missed.
 
-Throughout this documentation, anything that is on `main` but not in the npm release is marked :badge[Next release]{tone="next"}: a whole page in its header and in the sidebar, one section at the end of its heading, one flag or option in a sentence beside it. What lands on `main` after 0.10.0 is marked that way until the release that ships it, and everything else this documentation describes is in 0.10.0.
+The :badge[Next release]{tone="next"} label marks features on `main` that will ship after 0.11.0. Look for it beside a flag or option, on a section heading, or in the header and sidebar for a whole page.
 
 ## The current release
 
 | Package                  | npm version | Published  |
 | ------------------------ | ----------- | ---------- |
-| `upwind`                 | `0.10.0`    | 2026-12-27 |
-| `create-upwind`          | `0.10.0`    | 2026-12-27 |
-| `@stayingupwind/adapter` | `0.10.0`    | 2026-12-27 |
-| `@stayingupwind/runtime` | `0.10.0`    | 2026-12-27 |
-| `@stayingupwind/core`    | `0.10.0`    | 2026-12-27 |
-| `@stayingupwind/sdk`     | `0.10.0`    | 2026-12-27 |
-| `@stayingupwind/auth`    | `0.10.0`    | 2026-12-27 |
+| `upwind`                 | `0.11.0`    | 2026-12-29 |
+| `create-upwind`          | `0.11.0`    | 2026-12-29 |
+| `@stayingupwind/adapter` | `0.11.0`    | 2026-12-29 |
+| `@stayingupwind/runtime` | `0.11.0`    | 2026-12-29 |
+| `@stayingupwind/core`    | `0.11.0`    | 2026-12-29 |
+| `@stayingupwind/sdk`     | `0.11.0`    | 2026-12-29 |
+| `@stayingupwind/auth`    | `0.11.0`    | 2026-12-29 |
 
 Seven more packages live in the repository and are **not published**: `@stayingupwind/cache`, `@stayingupwind/deploy`, `@stayingupwind/edge`, `@stayingupwind/host`, `@stayingupwind/local`, `@stayingupwind/telemetry` and `@stayingupwind/workflow`. Their manifests say `private`, and a release leaves them out until each is ready to be published for the first time. The `upwind` CLI bundles what it needs of them, so `upwind preview` and `upwind deploy` will not ask you to install them. See [Packages](/docs/reference/packages) for what each one does.
 
-The version in the repository's `package.json` files reads `0.10.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
+The version in the repository's `package.json` files reads `0.11.0`. It moves when a release is cut, not when a feature lands, so on `main` it does not tell you whether `main` is ahead of npm.
 
 ## Check what you have
 
@@ -29,12 +29,12 @@ Ask the CLI:
 
 ::pm{type="exec" cmd="upwind --version"}
 
-It prints the bare version, `0.10.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
+It prints the bare version, `0.11.0`. A running dev server says the same in the `upwind` field of `/__upwind`, beside the Next.js version:
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   ...
 }
@@ -47,12 +47,30 @@ This Next.js project uses Upwind. Find out which Upwind features it can use with
 
 1. Read the installed versions of `upwind`, `@stayingupwind/adapter`, and, if present, `@stayingupwind/sdk` and `@stayingupwind/auth`, from their `package.json` under `node_modules` (not the ranges in the project's package.json). Also run `upwind --version` with this project's package manager (for example `pnpm exec upwind --version` or `npx upwind --version`).
 2. Report whether these packages are all on the same version. If they are not, say which differ.
-3. Compare the installed version with `npm view upwind version`. If it is older, read the entries for every release after the installed one under "What changed from 0.9.0", "What changed from 0.8.0" and "Upgrading from an earlier release" in https://upwind.surf/docs/resources/release-status.md.
+3. Compare the installed version with `npm view upwind version`. If it is older, read the entries for every release after the installed one under "What changed from 0.10.0", "What changed from 0.9.0", "What changed from 0.8.0" and "Upgrading from an earlier release" in https://upwind.surf/docs/resources/release-status.md.
 4. Search the project for what those releases added or changed: `package.json` scripts and CI steps that run `upwind`, the Node.js version the project asks for, imports from `@stayingupwind/*`, `next.config`, and `upwind.config.ts`, `upwind.jsonc` or `upwind.json`.
 5. For each finding, say what it is, where it is, and which version of Upwind it needs, or has to change for.
 
 Do not install, upgrade or remove anything, and do not change any file. Report the versions and the list of findings.
 :::
+
+## What changed from 0.10.0
+
+[Upgrade all your Upwind packages together](#versioning), rebuild and run `upwind preview --check`.
+
+### Before you upgrade to 0.11.0
+
+- **Large applications.** By default, `upwind build` and `upwind deploy` [split routes across Workers](/docs/develop/large-apps#automatic-splitting) if the app still exceeds 64 MiB after the build reduces its size. URLs stay the same. Set `functions.split` to `false` to keep one app Worker. A single route that exceeds the limit still stops the build.
+- **Preview and trial results.** [`upwind preview --check`](/docs/deploy/preview#check-a-build) now fails on a 5xx response to `OPTIONS` even when bindings are unavailable. [`upwind try`](/docs/reference/cli#upwind-try) may list more routes under `notVerified`. Check those results before deploying.
+- **New projects.** `create-upwind` pins the CLI and adapter to its own version. Existing projects keep their dependency ranges.
+
+### Also in 0.11.0
+
+- Register [adapter plugins](/docs/reference/adapter#plugins) with `createAdapter({ plugins: [...] })`. Each time Next.js loads the configuration, the plugins run their `modifyConfig` hooks in order.
+- Preview an app that uses the [Workflow SDK](/docs/storage/workflow-sdk) locally and deploy it to Cloudflare. Check which resources it will create with `upwind deploy --dry-run`.
+- [Repeated builds](/docs/develop/build-performance) reuse compiled files. Run `upwind build --report` to see how long each step took.
+- Pass `--webpack` to [`upwind build`](/docs/reference/cli#upwind-build) or `upwind deploy`, including for apps that generate images with `next/og`.
+- Workers builds include files that [npm packages](/docs/develop/npm-packages) read at runtime, such as the style sheet bundled with jsdom.
 
 ## What changed from 0.9.0
 
@@ -72,8 +90,6 @@ Upgrade all your Upwind packages together and build again. See [Versioning](#ver
 - Use packages with [embedded WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly), including Prisma 7, without changing the generator in the schema.
 - [Large builds](/docs/develop/large-apps#how-much-memory-does-a-build-take) use less memory. `upwind deploy` retries interrupted uploads and reports progress every 30 seconds during long uploads.
 - On [Vercel](/docs/deploy/vercel), `upwind build` runs the project's own `next build` on its configured Node.js version, including 22.
-
-:badge[Next release]{tone="next"} [Preview checks](/docs/deploy/preview#check-a-build) fail on a 5xx from `OPTIONS` even with unavailable bindings. [Trial reports](/docs/reference/cli#upwind-try) may keep more routes in `notVerified`.
 
 ## What changed from 0.8.0
 
@@ -147,14 +163,16 @@ Upgrade every Upwind package together, as [Versioning](#versioning) says, and bu
 - `upwind build` warns when the adapter is not its own version, because the runtime cache it names is built for its own:
 
   ```text nocopy
-  upwind: @stayingupwind/adapter 0.9.0 is installed, and this is upwind 0.10.0, so the Functions are built without the runtime cache's host — install the same version of both
+  upwind: @stayingupwind/adapter 0.10.0 is installed, and this is upwind 0.11.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
-`create-upwind` 0.10.0 writes `^0.10.0` (`>=0.10.0 <0.11.0`) for `upwind` and `@stayingupwind/adapter`. :badge[Next release]{tone="next"} New projects pin both to the exact version of the generator, as a migration does. Update all Upwind packages together.
+`create-upwind` 0.11.0 pins both `upwind` and `@stayingupwind/adapter` to `0.11.0`. Update all Upwind packages together.
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
-Add `@stayingupwind/sdk@latest` and `@stayingupwind/auth@latest` to the same command if the project uses them.
+Update `@stayingupwind/sdk` and `@stayingupwind/auth` separately as runtime dependencies. Leave out any package the app does not use.
+
+::pm{type="install" pkg="@stayingupwind/sdk@latest @stayingupwind/auth@latest"}
 
 ### Before 1.0
 
@@ -174,9 +192,9 @@ Releases are made by maintainers, and every step is in the repository: [`CONTRIB
 2. **A maintainer pushes a signed tag.** Once the version change has merged into `main`, the maintainer tags the reviewed release commit from the pull request.
 
    ```sh
-   RELEASE_COMMIT=b0279de7aafc9b3ccfb571f6fbda67712474a47b
-   git -c gpg.format=openpgp tag -s v0.10.0 -m v0.10.0 "$RELEASE_COMMIT"
-   git push origin v0.10.0
+   RELEASE_COMMIT=193976d399c601c6ff235e1f81815493fa4741cd
+   git -c gpg.format=openpgp tag -s v0.11.0 -m v0.11.0 "$RELEASE_COMMIT"
+   git push origin v0.11.0
    ```
 
 3. **The workflow verifies the tag.** It checks the signature against the [OpenPGP keys](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc) approved on `main`. The tag must point to a commit on `main` and name the version every package carries. The workflow also refuses a tag whose packages include a name npm has never seen, because publishing a new name needs a one-time procedure that `CONTRIBUTING.md` describes.
@@ -258,7 +276,7 @@ This runs code that has not been released. Use it on a copy of your app or a bra
    The same works for `build`, `preview` and the other commands.
 :::
 
-What this does not give you: the SDK and auth your app imports are still the ones in its `node_modules`, so a new SDK entry point such as `@stayingupwind/sdk/workflow` will not resolve. `db`, `kv()` and `blob()` keep working: the storage format has not changed.
+Your app still imports `@stayingupwind/sdk` and `@stayingupwind/auth` from its own `node_modules`. Running the CLI and adapter from `main` gives you only the SDK entry points that your installed version exports. For example, `@stayingupwind/sdk` 0.11.0 already exports `@stayingupwind/sdk/workflow`.
 
 :::prompt{title="Run this app against Upwind's main branch" description="An agent builds a checkout of Upwind and runs this app's dev server and build with it, without changing the app's dependencies."}
 I want to try this Next.js app against the unreleased `main` branch of Upwind (https://github.com/arkorlab/upwind), without changing the app's dependencies.

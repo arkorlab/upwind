@@ -166,21 +166,21 @@ export default config;
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.10.0",
+    "@stayingupwind/adapter": "0.11.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.10.0"
+    "upwind": "0.11.0"
   }
 }
 ```
 
-`create-upwind` 0.9.0 は `upwind` と `@stayingupwind/adapter` の両方に `^0.9.0` を指定します。これには後続の 0.9.x も含まれます。両方が同じバージョンに解決されていることを確認し、ロックファイルをコミットしてください。`create-upwind` が自身のバージョンを読み取れない場合は、どちらにも `latest` を指定します。
+0.11.0 以降の `create-upwind` は、`upwind migrate` と同じく、`upwind` と `@stayingupwind/adapter` を自身のバージョンに固定します。更新するときは両方を一緒に更新し、ロックファイルをコミットしてください。自身のバージョンを読み取れない場合は、どちらにも `latest` を指定します。
 
-:badge[次のリリース]{tone="next"} `upwind migrate` と同じく、両パッケージを `create-upwind` 自身のバージョンに固定します。更新するときも両方を一緒に更新してください。
+0.10.0 までは `^0.10.0` のようにバージョンの範囲を指定していました。範囲を指定したままのプロジェクトでは、両パッケージが同じバージョンに解決されていることを確認してください。
 
 `start` スクリプトはありません。[よくある質問](/docs/resources/faq#why-is-there-no-start-script)を参照してください。
 

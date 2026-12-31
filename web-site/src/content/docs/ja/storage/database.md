@@ -263,7 +263,7 @@ export function latestPosts() {
 
 ### Prisma
 
-Upwind 0.10.0 では、Prisma 7 の `prisma-client` と `prisma-client-js` のどちらで生成したクライアントも、[内蔵の WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly) を使ってそのまま Workers で動きます。スキーマの `runtime = "workerd"` は省略できます。
+Upwind 0.10.0 以降では、Prisma 7 の `prisma-client` と `prisma-client-js` のどちらで生成したクライアントも、[内蔵の WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly) を使ってそのまま Workers で動きます。スキーマの `runtime = "workerd"` は省略できます。
 
 ```prisma title="prisma/schema.prisma"
 generator client {

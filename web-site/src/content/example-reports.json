@@ -1,5 +1,5 @@
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "node": "26.15.1",
   "createNextApp": "16.5.3",
   "runs": {
@@ -14,7 +14,7 @@
         "app": "my-app",
         "source": {
           "from": "commit",
-          "commit": "c7a1faf8197f4e50b0f09e19d656e6df5b482d6b",
+          "commit": "9cab888df8644548d1ad6d969353ef4085388aaa",
           "uncommitted": [],
           "envFilesLeftOut": []
         },
@@ -23,8 +23,8 @@
             "file": "package.json",
             "created": false,
             "what": [
-              "upwind added at 0.10.0",
-              "@stayingupwind/adapter added at 0.10.0",
+              "upwind added at 0.11.0",
+              "@stayingupwind/adapter added at 0.11.0",
               "scripts.dev: next dev → upwind dev",
               "scripts.build: next build → upwind build"
             ],
@@ -39,8 +39,8 @@
               "      \"tailwindcss\": \"4.3.3\",",
               "-     \"typescript\": \"^5\"",
               "+     \"typescript\": \"^5\",",
-              "+     \"upwind\": \"0.10.0\",",
-              "+     \"@stayingupwind/adapter\": \"0.10.0\"",
+              "+     \"upwind\": \"0.11.0\",",
+              "+     \"@stayingupwind/adapter\": \"0.11.0\"",
               "    }"
             ]
           },
@@ -80,19 +80,19 @@
             "name": "install",
             "command": "npm install",
             "ok": true,
-            "ms": 146685
+            "ms": 73760
           },
           {
             "name": "build",
             "command": "npx upwind build",
             "ok": true,
-            "ms": 7412
+            "ms": 7987
           },
           {
             "name": "check",
             "command": "npx upwind preview --check",
             "ok": true,
-            "ms": 4643
+            "ms": 3036
           }
         ],
         "check": {
@@ -124,7 +124,7 @@
           }
         ],
         "originalUnchanged": true,
-        "next": ["npx upwind@0.10.0 migrate my-app --apply"],
+        "next": ["npx upwind@0.11.0 migrate my-app --apply"],
         "needsDecision": true,
         "decision": "whether to make these changes in the project itself",
         "retryable": false
@@ -137,11 +137,11 @@
         "ok": false,
         "exitCode": 1,
         "verdict": "fails",
-        "stage": "build-failed",
+        "stage": "checks-failed",
         "app": "opennext-app",
         "source": {
           "from": "commit",
-          "commit": "e56f2e2b45b75bac6e8ba2775149b909e0c5e0c0",
+          "commit": "650da30f41ba3a2b0a4185aebb32761a2dbd6dd1",
           "uncommitted": [],
           "envFilesLeftOut": []
         },
@@ -150,8 +150,8 @@
             "file": "package.json",
             "created": false,
             "what": [
-              "upwind added at 0.10.0",
-              "@stayingupwind/adapter added at 0.10.0",
+              "upwind added at 0.11.0",
+              "@stayingupwind/adapter added at 0.11.0",
               "scripts.dev: next dev → upwind dev",
               "scripts.build: next build → upwind build"
             ],
@@ -166,8 +166,8 @@
               "      \"typescript\": \"^5\",",
               "-     \"wrangler\": \"^4.50.0\"",
               "+     \"wrangler\": \"^4.50.0\",",
-              "+     \"upwind\": \"0.10.0\",",
-              "+     \"@stayingupwind/adapter\": \"0.10.0\"",
+              "+     \"upwind\": \"0.11.0\",",
+              "+     \"@stayingupwind/adapter\": \"0.11.0\"",
               "    }"
             ]
           },
@@ -207,7 +207,7 @@
         "manual": [
           "these scripts still run OpenNext, and make its Worker instead of upwind's: preview, deploy. Its build succeeds even once the app reads upwind's storage, and then every page that reads it answers 500 — before you run one, put `upwind build && upwind preview` where it previews and `upwind deploy` where it deploys",
           "add to upwind.config.ts, with each id from where it says:\n       export default {\n         deploy: {\n           bindings: {\n             VISITS: {\"type\":\"kv\",\"id\":\"<the id at kv_namespaces[0].id in wrangler.jsonc>\"},\n           },\n         },\n       };",
-          "replace OpenNext's getCloudflareContext() in app/api/visits/route.ts, which finds no context on upwind:\n     a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed: deploy.bindings binds the one you have, with its data, and deploy.storage makes a new, empty one;\n     the SDK is not in this app yet: `npm add @stayingupwind/sdk@0.10.0`, in the app's directory, adds it;\n     several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` bind a local store under each name deploy.storage and deploy.bindings give, and a name neither gives is undefined there;\n     a Worker or a Durable Object of deploy.bindings by name too, with `service('NAME')` or `durableObject('NAME')`, and any other of its bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler: these work once deployed, not in `upwind dev` or a preview;\n     a variable with process.env",
+          "replace OpenNext's getCloudflareContext() in app/api/visits/route.ts, which finds no context on upwind:\n     a KV namespace, R2 bucket or D1 database with the default import of '@stayingupwind/sdk/kv', '/blob' or '/db', which finds the only one of its kind in `upwind dev` and once deployed: deploy.bindings binds the one you have, with its data, and deploy.storage makes a new, empty one;\n     the SDK is not in this app yet: `npm add @stayingupwind/sdk@0.11.0`, in the app's directory, adds it;\n     several of a kind by name, with `kv('NAME')`, `blob('NAME')` or `d1('NAME')`: `upwind dev` and `upwind build` bind a local store under each name deploy.storage and deploy.bindings give, and a name neither gives is undefined there;\n     a Worker or a Durable Object of deploy.bindings by name too, with `service('NAME')` or `durableObject('NAME')`, and any other of its bindings with `const { env } = await import(/* turbopackIgnore: true */ 'cloudflare:workers')` inside the handler: these work once deployed, not in `upwind dev` or a preview;\n     a variable with process.env",
           "next.config.ts calls initOpenNextCloudflareForDev(), which starts Wrangler's bindings for `next dev` with OpenNext: take the call and its import out once the app is no longer developed with OpenNext"
         ],
         "steps": [
@@ -215,21 +215,62 @@
             "name": "install",
             "command": "npm install",
             "ok": true,
-            "ms": 118986
+            "ms": 37056
           },
           {
             "name": "build",
             "command": "npx upwind build",
-            "ok": false,
-            "ms": 6335
+            "ok": true,
+            "ms": 8043
+          },
+          {
+            "name": "check",
+            "command": "npx upwind preview --check",
+            "ok": true,
+            "ms": 3359
           }
         ],
-        "pages": [],
-        "verified": ["`npm install` ends well"],
+        "check": {
+          "judged": 61,
+          "passed": 61,
+          "failures": [],
+          "notJudged": [],
+          "notAsked": [
+            {
+              "path": "/api/visits",
+              "reason": "runs for each request: its code loads here, and what it answers was not asked"
+            }
+          ],
+          "warnings": []
+        },
+        "pages": [
+          {
+            "path": "/",
+            "status": 200,
+            "outcome": "answered",
+            "verdict": "worked"
+          },
+          {
+            "path": "/api/visits",
+            "status": 500,
+            "outcome": "server-error",
+            "verdict": "failed"
+          }
+        ],
+        "verified": [
+          "`npm install` ends well",
+          "`npx upwind build` ends well",
+          "61 of 61 requests for the build's routes, files and Functions are answered as deployed",
+          "/ is answered 200, whole"
+        ],
         "notVerified": [
           {
             "what": "4 steps left to you",
             "why": "none was done in the copy"
+          },
+          {
+            "what": "/api/visits",
+            "why": "no successful request could be attributed to it: check a direct URL with --path"
           },
           {
             "what": "a deployment",
@@ -238,14 +279,10 @@
         ],
         "originalUnchanged": true,
         "next": [],
-        "needsDecision": true,
-        "decision": "app/api/visits/route.ts calls OpenNext's getCloudflareContext(), which upwind has not: this may be why, and the steps left to you say what takes its place",
+        "needsDecision": false,
         "retryable": false,
         "error": {
-          "message": "`npx upwind build` exited 1",
-          "code": "opennext-context",
-          "hint": "app/api/visits/route.ts calls OpenNext's getCloudflareContext(), which upwind has not: this may be why, and the steps left to you say what takes its place",
-          "log": "./app/globals.css:8:7\nWarning: Parsing CSS source code failed\n   6 | }\n   7 |\n>  8 | @theme inline {\n     |       ^\n   9 |   --color-background: var(--background);\n  10 |   --color-foreground: var(--foreground);\n  11 |   --font-sans: var(--font-geist-sans);\nUnknown at rule: @theme\nGenerated code of PostCSS transform of file content of app/globals.css:\n./app/globals.css:8:7\n   6 | }\n   7 |\n>  8 | @theme inline {\n     |       ^\n   9 |   --color-background: var(--background);\n  10 |   --color-foreground: var(--foreground);\n  11 |   --font-sans: var(--font-geist-sans);\nImport trace:\n  Client Component Browser:\n    ./app/globals.css [Client Component Browser]\n    ./app/layout.tsx [Server Component]\n  Finalizing page optimization ...\n  Running onBuildComplete from upwind\n@stayingupwind/adapter: NEXT_DEPLOYMENT_ID is not set; using dpl_T1MDLDaYnLBcjE48aLK78. Assets will not carry a deployment id.\n⨯ Failed to run onBuildComplete from upwind\n> Build error occurred\nAuditError: @stayingupwind/adapter: the app Function would not run:\n  - a load the bundler could not follow: .next/server/chunks/_1p2gbrf5zvli-._.js:39: import(`${\"__wrangler\".replaceAll(\"_\", \"\")}`)\n    at auditTarget (file://./node_modules/@stayingupwind/adapter/dist/static-files-C-pCmsIN.js:5783:33)\n    at auditFunction (file://./node_modules/@stayingupwind/adapter/dist/static-files-C-pCmsIN.js:5756:2)\n    at auditNativeFunction (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:6639:3)\n    at buildFunction (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:6909:2)\n    at async layOutAppFunctions (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:35527:17)\n    at async layOut (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:35486:12)\n    at async withinTheLimit (file://./node_modules/@stayingupwind/adapter/dist/static-files-C-pCmsIN.js:12907:16)\n    at async appFunctionsOf (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:35478:20)\n    at async onBuildComplete (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:40723:20)\n    at async Object.onBuildComplete (file://./node_modules/@stayingupwind/adapter/dist/adapter.js:40909:4)"
+          "message": "The build finished. 1 local check failed."
         }
       }
     },
@@ -269,7 +306,7 @@
         "app": "next-15-app",
         "source": {
           "from": "commit",
-          "commit": "e23f6fdaf3fac8ac7faa5429561453fa07f226db",
+          "commit": "632f855c9cbad075f718dc24b79a4d139120ac3d",
           "uncommitted": [],
           "envFilesLeftOut": []
         },
