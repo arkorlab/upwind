@@ -23,7 +23,7 @@ catalog:
   '@cloudflare/workers-auth': 0.20.4
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
-  '@cloudflare/workers-types': 5.20261217.1
+  '@cloudflare/workers-types': 5.20261227.1
   # The adapter's suite highlights in workerd with Code Hike's embedded Oniguruma. Tests only.
   '@code-hike/lighter': 1.0.1
   '@eslint/js': 10.0.1
