@@ -23,6 +23,7 @@ import type { TxInput } from '../src/scope/tx.ts';
 
 const NOW = 1_800_000_000_000;
 const PAGE = 500;
+const PAGES_PER_COMMIT = 10;
 const LARGE_SCOPE = 100_001;
 const SQL_VALUE_BYTES = 2 * 1024 * 1024;
 const LARGE_TIMEOUT_MS = 120_000;
@@ -161,9 +162,10 @@ async function populate(fixture: Fixture, start: number, count: number): Promise
         revision,
       );
     });
-    // Let workerd commit each fixture page. Keeping the first write pending while all 100,001
-    // entries are prepared can reset the object on its storage timeout before the test runs.
-    await fixture.storage.sync();
+    // Let workerd commit the fixture as it grows. Keeping the first write pending while all 100,001
+    // entries are prepared can reset the object on its storage timeout before the test runs, and a
+    // commit after every page took the test past LARGE_TIMEOUT_MS where the disk is slow.
+    if ((offset / PAGE) % PAGES_PER_COMMIT === PAGES_PER_COMMIT - 1) await fixture.storage.sync();
   }
 }
 
