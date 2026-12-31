@@ -14,9 +14,9 @@ class Workflow {
   readonly text: string;
   readonly jobs: ReadonlyMap<string, string>;
 
-  constructor(name: string) {
+  constructor(name: string, more = '') {
     const file = path.resolve(import.meta.dirname, '../../../../.github/workflows', name);
-    this.text = readFileSync(file, 'utf8').replaceAll(/^ *#.*\n/gmu, '');
+    this.text = readFileSync(file, 'utf8').replaceAll(/^ *#.*\n/gmu, '') + more;
     this.jobs = new Map(
       this.text
         .slice(this.text.indexOf('\njobs:\n') + '\njobs:\n'.length)
@@ -149,6 +149,17 @@ describe('the workflow that deploys to an account', () => {
     expect(suite.slice(flag)).toContain('exit 1');
     expect(job('report')).toContain('always()');
   });
+});
+
+describe('either workflow, where its last job is given a secret below its steps', () => {
+  it.each(['deploy-tests-account.yaml', 'deploy-cloudflare.yaml'])(
+    'has %s name it beside the steps that may have one',
+    (name) => {
+      const given = new Workflow(name, `    env:\n      TOKEN: \${{ secrets.TOKEN }}\n`);
+
+      expect(given.besideThoseSteps()).toMatch(/\bsecrets\b/u);
+    },
+  );
 });
 
 describe('the workflow that takes `upwind deploy` through its steps on that account', () => {
