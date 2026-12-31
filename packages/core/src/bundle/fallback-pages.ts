@@ -6,7 +6,7 @@ import { compiledRules, patternOf } from '../request/compiled-patterns.ts';
 import { testWithin } from '../request/pattern-budget.ts';
 import { primaryPrerenders } from './documents.ts';
 import { pageRoutes, type PageRoute } from './page-routes.ts';
-import { pagesDataPathnameUnder } from './pages-data.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { pagesDataPathnameUnder } from './pages-data.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
 import type { Entrypoint, Prerender, Route } from './schema.ts';
 import {
@@ -14,7 +14,7 @@ import {
   prerenderResponseHeaders,
   reproducesDynamicRouting,
   type ServingBundle,
-} from './serving.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './serving.ts';
 
 export interface StaticFallbackPage {
   readonly kind: 'member' | 'fallback';

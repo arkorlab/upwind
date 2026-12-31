@@ -12,7 +12,7 @@ import {
   recordIn,
   stringsOf,
 } from './files.ts';
-import { catalogRange, type Locked, lockedVersion } from './locked.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { catalogRange, type Locked, lockedVersion } from './locked.ts';
 import { type Manager, managerOf } from './manager.ts';
 import { openNextOf } from './open-next.ts';
 import { buildDirectory } from './scripts.ts';

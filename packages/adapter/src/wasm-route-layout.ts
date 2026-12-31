@@ -12,7 +12,7 @@ import {
   type FunctionsContext,
   layOutAppFunctions,
   runtimeManifestJson,
-} from './app-functions.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './app-functions.ts';
 import type { SplitBudget } from './function-options.ts';
 import type { BuiltFunction } from './function.ts';
 import { everyFunction, placedEntrypoints, routesOf } from './split.ts';

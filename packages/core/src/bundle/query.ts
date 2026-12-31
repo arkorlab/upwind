@@ -1,5 +1,5 @@
 import type { Prerender } from './schema.ts';
-import { placeholderSegments } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { placeholderSegments } from './spelling.ts';
 
 /** The parameter a route's segment stands for: `[id]`, `[...slug]` and `[[...slug]]` alike. */
 const PARAMETER = /^\[\[?(?:\.\.\.)?(.+?)\]\]?$/u;

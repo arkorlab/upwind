@@ -1,7 +1,7 @@
-import { staticFallbackParametersFor } from '../bundle/fallback-pages.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { pagesDataPathnameUnder, pagesDataPathnameAtPrefix } from '../bundle/pages-data.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { staticFallbackParametersFor } from '../bundle/fallback-pages.ts';
+import { pagesDataPathnameUnder, pagesDataPathnameAtPrefix } from '../bundle/pages-data.ts';
 import { staticPageHeadersAllowSharing } from '../cache/static-pages.ts';
-import { dynamicRouteFor } from './dynamic.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { dynamicRouteFor } from './dynamic.ts';
 import type { BuildProjectManifestInput } from './manifest.ts';
 import { isExactPathname, servedPageKey } from './page-keys.ts';
 import type { PagesFallbackEntry, ProjectManifest, RouteEntry, StaticPageEntry } from './schema.ts';

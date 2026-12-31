@@ -1,6 +1,6 @@
-import { withTrailingSlash } from '../manifest/dynamic.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { namesNoFile } from '../manifest/manifest.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { isPagesDataPathname } from './pages-data.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { withTrailingSlash } from '../manifest/dynamic.ts';
+import { namesNoFile } from '../manifest/manifest.ts';
+import { isPagesDataPathname } from './pages-data.ts';
 import type { DeploymentBundle, Prerender } from './schema.ts';
 
 /**

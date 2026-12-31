@@ -15,7 +15,7 @@ import {
   contextForRoutes,
   type AppFunctions,
   type FunctionsContext,
-} from './app-functions.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './app-functions.ts';
 import type { RouteCode } from './collect.ts';
 import { AuditError } from './dependencies.ts';
 import type { SplitBudget } from './function-options.ts';

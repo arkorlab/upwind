@@ -11,7 +11,7 @@ import {
   assertNodeManifestCoalescedTemplateOrigin,
   assertNodeManifestCoalescedTemplateComplete,
   type NodeManifestCoalescedPagesProfile,
-} from './node-manifest-coalesced-pages.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-coalesced-pages.ts';
 import {
   declaration,
   identifier,
@@ -26,13 +26,13 @@ import {
   nodeManifestPagesPage,
   type NodeManifestPagesDefinition,
 } from './node-manifest-pages-definitions.ts';
-import { assertNodeManifestPagesEsmPorts } from './node-manifest-pages-esm-ports.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { assertNodeManifestPagesEsmPorts } from './node-manifest-pages-esm-ports.ts';
 import {
   nodeManifestPagesEsmTemplate,
   nodeManifestTemplateDigest as digest,
   nodeManifestTemplateExportNames,
   nodeManifestTemplateProgram as program,
-} from './node-manifest-pages-esm.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-pages-esm.ts';
 import { nodeManifestTemplateDeclarationView } from './node-manifest-template-declarations.ts';
 import {
   projectedTemplateExports,
@@ -42,7 +42,7 @@ import {
 import {
   currentTemplateHelperImport,
   nodeManifestTemplateHelperToken,
-} from './node-manifest-template-helper-tokens.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-template-helper-tokens.ts';
 import type { NodeManifestTemplateHelperOwner } from './node-manifest-template-helpers.ts';
 import * as templateMembers from './node-manifest-template-members.ts';
 import { protectedTemplateImport, reviewedNextSource } from './node-manifest-template-release.ts';
@@ -52,7 +52,7 @@ import {
   nodeManifestTurbopackConstructorIdentity,
   nodeManifestPagesConjunctionToken,
   type NodeManifestTurbopackTemplateImport,
-} from './node-manifest-turbopack-template-import.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-turbopack-template-import.ts';
 import { withoutStrict } from './node-manifest-turbopack-template-strict.ts';
 import {
   projectNodeManifestTurbopackFactory,

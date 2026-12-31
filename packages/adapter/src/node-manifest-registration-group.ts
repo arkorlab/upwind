@@ -18,7 +18,7 @@ import { nodeManifestRegistrationForwarder } from './node-manifest-registration-
 import {
   nodeManifestRuntimeCohortSources,
   type NodeManifestRuntimeCohort,
-} from './node-manifest-runtime-cohort.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-runtime-cohort.ts';
 import type { NodeManifestTurbopackGraphFile } from './node-manifest-turbopack-graph.ts';
 import { externalThunk } from './node-manifest-turbopack-values.ts';
 import {

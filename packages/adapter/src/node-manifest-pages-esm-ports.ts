@@ -8,7 +8,7 @@ import { nativeBindings } from './native-ast.ts';
 import {
   nodeManifestCoalescedPagesInspection,
   nodeManifestCoalescedCjsPorts,
-} from './node-manifest-coalesced-pages.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-coalesced-pages.ts';
 import {
   declaration,
   identifier,

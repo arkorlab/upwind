@@ -9,21 +9,21 @@ import type {
 import { mayHoldForDocument } from '../request/conditions.ts';
 import { BEHAVIORAL_RESPONSE_HEADERS, CONTENT_DISPOSITION_HEADER } from '../request/constants.ts';
 import { filterShellResponseHeaders, rendersInline } from '../request/headers.ts';
-import { isInternalPage, nextNamespaceRoutes } from './base-path.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { isInternalPage, nextNamespaceRoutes } from './base-path.ts';
 import { DOCUMENT_KINDS, documentPrerenders } from './documents.ts';
-import { filesystemPagesOf } from './filesystem-pages.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { type DynamicRouting, isSplitBundle, withFunctions } from './functions.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { withGates } from './gates.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { memberRoutesOf } from './member-routes.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { filesystemPagesOf } from './filesystem-pages.ts';
+import { type DynamicRouting, isSplitBundle, withFunctions } from './functions.ts';
+import { withGates } from './gates.ts';
+import { memberRoutesOf } from './member-routes.ts';
 import { pageRoutes } from './page-routes.ts';
 import { type BuildPatternMatcher, nativeBuildPatterns } from './pattern-matcher.ts';
-import { queryDependent } from './query.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { queryDependent } from './query.ts';
 import { headerPhases, headersSetAt, isConditional, phasedHeaderRoutes } from './rule-headers.ts';
 import { internalMark, manifestI18nOf, pathTriedOn, routedPathsIn } from './ruled-paths.ts';
 import type { DeploymentBundle, Prerender, Route } from './schema.ts';
-import { edgeServedRewrites } from './served-rewrites.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { terminalShellsOf } from './shared-shell.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { isTemplate, keepsTrailingSlash, requestedPathname, routerSpellings } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { edgeServedRewrites } from './served-rewrites.ts';
+import { terminalShellsOf } from './shared-shell.ts';
+import { isTemplate, keepsTrailingSlash, requestedPathname, routerSpellings } from './spelling.ts';
 import { assetPrefixRewrite, staticFileAssetPrefixOf } from './static-files.ts';
 
 /**

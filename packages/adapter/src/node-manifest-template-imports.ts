@@ -7,7 +7,7 @@ import type { NodeManifestPagesConjunctionImport } from './node-manifest-pages-c
 import {
   certifyNodeManifestTemplateHelperImport,
   type NodeManifestTemplateHelperOwner,
-} from './node-manifest-template-helpers.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-template-helpers.ts';
 import type {
   NodeManifestTurbopackGraphFactory,
   NodeManifestTurbopackGraphFile,

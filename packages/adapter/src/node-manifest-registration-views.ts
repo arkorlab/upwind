@@ -4,14 +4,14 @@ import {
   nodeManifestRegistrationView,
   type NodeManifestRegistrationIndex,
   type NodeManifestRegistrationView,
-} from './node-manifest-registration-registry.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-registration-registry.ts';
 import type { NodeManifestRuntimeCallerProof } from './node-manifest-runtime-callers.ts';
 import type {
   NodeManifestTurbopackBootGraph,
   NodeManifestTurbopackGraphFactory,
   NodeManifestTurbopackGraphFile,
 } from './node-manifest-turbopack-graph.ts';
-import { forwarded } from './node-manifest-turbopack-parents.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { forwarded } from './node-manifest-turbopack-parents.ts';
 import type { NodeManifestTurbopackModuleId } from './node-manifest-turbopack.ts';
 
 export interface NodeManifestRegistrationViews {

@@ -77,6 +77,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm format
       - run: pnpm knip
+      # `.oxlintrc.json` is derived from `eslint.config.ts`; this fails when it no longer says what
+      # the ESLint config makes of it.
+      - run: pnpm oxlint-config:check
       # Every rewrite of Next.js's output still finds what it insists on, in the version this
       # repository builds against. The whole supported range, and the canary, are the
       # `next-matrix` workflow's: they cost a download per version.
@@ -88,9 +91,14 @@ jobs:
       # (`tools/vocabulary`): each mention is annotated on the line that makes it.
       - run: pnpm check:vocabulary --format github
 
-  lint:
+  lint-shards:
+    name: Lint (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [compiler-runtime, cache-local, remaining]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,7 +111,61 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Type-aware linting reads the SDK and auth declarations emitted by the build.
       - run: pnpm build
-      - run: pnpm lint
+      # These two prefixes and the complementary full-repository scan cover every lint target.
+      # Keep the same typed config in each process, including imported types from other packages.
+      - name: Lint compiler and runtime
+        if: ${{ matrix.group == 'compiler-runtime' }}
+        run: pnpm exec eslint packages/adapter packages/runtime --max-warnings 0
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: Lint cache and local validation
+        if: ${{ matrix.group == 'cache-local' }}
+        run: pnpm exec eslint packages/cache packages/local --max-warnings 0
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: Lint all remaining files
+        if: ${{ matrix.group == 'remaining' }}
+        run: >-
+          pnpm lint
+          --ignore-pattern 'packages/adapter/**'
+          --ignore-pattern 'packages/runtime/**'
+          --ignore-pattern 'packages/cache/**'
+          --ignore-pattern 'packages/local/**'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+
+  oxlint:
+    name: Lint (oxlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The rules oxlint implements natively: a first answer in seconds, and a subset of what ESLint
+      # decides above (`tools/oxlint-config.mts`).
+      - run: pnpm lint:fast
+      # typescript-eslint's type-aware rules, through tsgolint, which read the built declarations.
+      - run: pnpm build
+      - run: pnpm lint:fast --type-aware
+
+  lint:
+    if: ${{ !cancelled() }}
+    needs: [lint-shards, oxlint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every lint partition and oxlint
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
 
   deploy-hook-contracts:
     name: Deploy hook contracts (${{ matrix.group }})

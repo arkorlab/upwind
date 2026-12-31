@@ -4,14 +4,14 @@ import {
   certifyNodeManifestCoalescedPages,
   certifyNodeManifestCoalescedCjsPages,
   type NodeManifestCoalescedImport,
-} from './node-manifest-coalesced-pages.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-coalesced-pages.ts';
 import type { NodeManifestIncomingFallback } from './node-manifest-consumer-incoming.ts';
 import type { NodeManifestPagesDefinition } from './node-manifest-pages-definitions.ts';
 import type { NodeManifestTemplateHelperOwner } from './node-manifest-template-helpers.ts';
 import {
   nodeManifestCoalescedImports,
   nodeManifestTemplateImports,
-} from './node-manifest-template-imports.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-template-imports.ts';
 import {
   nodeManifestTurbopackProducerKind,
   type NodeManifestTurbopackConsumerInput,
@@ -22,7 +22,7 @@ import type {
   NodeManifestTurbopackSealedEntry,
 } from './node-manifest-turbopack-graph.ts';
 import type { NodeManifestTurbopackTemplateImport } from './node-manifest-turbopack-template-import.ts';
-import { assertNodeManifestTurbopackTemplateConsumer } from './node-manifest-turbopack-templates.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { assertNodeManifestTurbopackTemplateConsumer } from './node-manifest-turbopack-templates.ts';
 
 /** This branch is only a sealed Pages consumer; it leaves the physical graph untouched. */
 export async function assertCoalescedPagesConsumer(input: {

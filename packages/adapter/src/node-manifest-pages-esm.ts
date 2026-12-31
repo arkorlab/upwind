@@ -8,7 +8,7 @@ import { beneath } from './build-paths.ts';
 import { AuditError } from './dependencies.ts';
 import { isNode, type Node } from './lexical-scope.ts';
 import type { NodeManifestAlpha } from './node-manifest-alpha.ts';
-import { nodeManifestPagesEsmExpectedCode } from './node-manifest-pages-esm-ports.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { nodeManifestPagesEsmExpectedCode } from './node-manifest-pages-esm-ports.ts';
 import type { ManifestTemplateExports } from './node-manifest-template-exports.ts';
 
 const MAX_TEMPLATE_BYTES = 131_072;

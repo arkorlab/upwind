@@ -30,7 +30,7 @@ import type {
   NodeManifestTurbopackConsumerInput,
   NodeManifestTurbopackConsumerProof,
 } from './node-manifest-turbopack-consumer-input.ts';
-import { assertNodeManifestTurbopackConsumerOwner } from './node-manifest-turbopack-consumers.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { assertNodeManifestTurbopackConsumerOwner } from './node-manifest-turbopack-consumers.ts';
 import type {
   NodeManifestTurbopackBootGraph,
   NodeManifestTurbopackGraphFactory,

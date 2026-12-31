@@ -3,7 +3,7 @@ import { directExternalNamespace } from './node-manifest-external-forwarder.ts';
 import {
   nodeManifestRuntimeCohortLookup,
   type NodeManifestRuntimeCohort,
-} from './node-manifest-runtime-cohort.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-runtime-cohort.ts';
 import type {
   NodeManifestTurbopackGraphFactory,
   NodeManifestTurbopackGraphFile,

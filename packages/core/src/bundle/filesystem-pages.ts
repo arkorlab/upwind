@@ -2,7 +2,7 @@ import type { DynamicRoute } from '../manifest/schema.ts';
 import { BuildPatternBudget, BuildPatternBudgetExceededError } from './pattern-budget.ts';
 import type { BuildPatternMatcher } from './pattern-matcher.ts';
 import type { DeploymentBundle } from './schema.ts';
-import { isTemplate, routerSpellings } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { isTemplate, routerSpellings } from './spelling.ts';
 
 /**
  * The pages of their own — the entrypoints that are no template — that a dynamic route's pattern

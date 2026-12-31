@@ -14,13 +14,13 @@ import {
   nodeManifestInitialRegistration,
   type NodeManifestRegistrationScope,
   type NodeManifestRegistrationIndex,
-} from './node-manifest-registration-registry.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-registration-registry.ts';
 import {
   nodeManifestRuntimeCohortLookup,
   nodeManifestRuntimeCohortSources,
   type NodeManifestRuntimeCohort,
-} from './node-manifest-runtime-cohort.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
-import { nodeManifestRuntimeTables } from './node-manifest-runtime-tables.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-runtime-cohort.ts';
+import { nodeManifestRuntimeTables } from './node-manifest-runtime-tables.ts';
 import {
   turbopackModuleId,
   type NodeManifestTurbopackModuleId,

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parse } from 'yaml';
 
 import { isRecord, readProjectFile } from './files.ts';
-import { manifestOf, type ProjectFacts } from './project.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { manifestOf, type ProjectFacts } from './project.ts';
 
 /**
  * The build scripts an app installed with pnpm has to answer once it depends on upwind. pnpm runs no

@@ -1,9 +1,9 @@
 import type { BuildProjectManifestInput } from '../manifest/manifest.ts';
 import type { DynamicRoute } from '../manifest/schema.ts';
 import { PRIMARY_FUNCTION } from './function-name.ts';
-import { routeOfPathname } from './gate-routes.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { routeOfPathname } from './gate-routes.ts';
 import type { DeploymentBundle, Entrypoint, FunctionSpec, Prerender } from './schema.ts';
-import { routerSpellings } from './spelling.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { routerSpellings } from './spelling.ts';
 
 /** A route's own name in brackets (`/[id]`): a class of pathnames, not one of them. */
 function isTemplate(pathname: string): boolean {

@@ -7,11 +7,11 @@ import { parseAst } from 'rolldown/parseAst';
 import { AuditError } from './dependencies.ts';
 import { isNode, listOf } from './lexical-scope.ts';
 import { identifier } from './node-manifest-consumer-ast.ts';
-import { createNodeManifestRegistrationScope } from './node-manifest-registration-registry.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+import { createNodeManifestRegistrationScope } from './node-manifest-registration-registry.ts';
 import {
   nodeManifestRuntimeCallerSources,
   type NodeManifestRuntimeCallers,
-} from './node-manifest-runtime-callers.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-runtime-callers.ts';
 import {
   inspectNodeManifestTurbopackEntry,
   nodeManifestTurbopackBootGraph,
@@ -20,7 +20,7 @@ import {
   type NodeManifestTurbopackEntryGraph,
   type NodeManifestTurbopackGraphFile,
   type NodeManifestTurbopackSealedEntry,
-} from './node-manifest-turbopack-graph.ts'; // oxlint-disable-line import/no-cycle -- existing cycle, see CONTRIBUTING.md
+} from './node-manifest-turbopack-graph.ts';
 import { assertNodeManifestTurbopackRuntime } from './node-manifest-turbopack-runtime.ts';
 import { nodeManifestTurbopackNestedTable } from './node-manifest-turbopack.ts';
 
