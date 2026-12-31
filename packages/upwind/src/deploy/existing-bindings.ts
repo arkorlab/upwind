@@ -1,13 +1,22 @@
 /* eslint-disable unicorn/no-keyword-prefix -- `className` is the field Cloudflare and Wrangler name a Durable Object's class by (`class_name`). */
 /* eslint-disable sonarjs/no-duplicate-string -- each kind is Cloudflare's word for it, written once as a type and once in each place it is told apart. */
-import { RESOURCES_MANIFEST_BINDING } from '@stayingupwind/core/paas';
+import {
+  formatResourcesManifest,
+  type PublishedResourceType,
+  RESOURCES_MANIFEST_BINDING,
+  type ResourceManifestEntry,
+} from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING } from '@stayingupwind/core/paas/go-proxy';
+import { compareCodeUnits } from '@stayingupwind/core/util';
 
 import { CloudflareApiError, listPages } from './cloudflare/client.ts';
 import type { WorkerBinding } from './cloudflare/form.ts';
+import { getBucket, getD1Database, getKvNamespace } from './cloudflare/storage.ts';
 import { type AccountScope, listScripts } from './cloudflare/workers.ts';
+import type { StorageBinding, StorageKind } from './config.ts';
 import { isHostBound } from './env.ts';
 import { deploymentOfScript, type ProjectNames } from './names.ts';
+import { isStorageKind, STORE_TYPES } from './store-kinds.ts';
 
 /**
  * `deploy.bindings`: resources that are already on the account, bound to every Function of a
@@ -18,17 +27,24 @@ import { deploymentOfScript, type ProjectNames } from './names.ts';
  *
  * Each kind is bound as Cloudflare's own API for a Worker's upload takes it, field for field, and
  * nothing else is passed through. Before anything on the account changes, each is checked against
- * the names the deployment binds itself and the project's own Workers, and — where a token can read
- * them — against the account: a Worker a service or a namespace names, a Hyperdrive configuration, a
- * secret of a store. Those reads are reads alone: a secret's value is never asked for, only whether
- * its store holds one of that name.
+ * the names the deployment binds itself and the project's own Workers and stores, and — where a
+ * token can read them — against the account: a namespace, a bucket or a database by its id or name,
+ * a Worker a service or a namespace names, a Hyperdrive configuration, a secret of a store. Those
+ * reads are reads alone: a secret's value is never asked for, only whether its store holds one of
+ * that name, and nothing is read out of a store.
  *
- * Nothing here is bound in `upwind dev` or `upwind preview`, which reach no account: a binding that
- * only a deployment can have is not given a stand-in that would answer otherwise.
+ * Nothing that runs on this machine reaches the account. In place of each KV namespace, R2 bucket and
+ * D1 database a store of this machine is bound under the same name, as for `deploy.storage`:
+ * `upwind preview`'s own, empty as it starts (`storesIn`), or the one `upwind dev` and `upwind build`
+ * keep (`resources/named-stores.ts`). In place of the rest nothing is: a binding that only a
+ * deployment can have is not given a stand-in that would answer otherwise.
  */
 
 /** The kinds `deploy.bindings` takes — and the kinds `upwind migrate` says it can bind. */
 export const EXISTING_BINDING_KINDS = [
+  'kv',
+  'r2',
+  'd1',
   'hyperdrive',
   'service',
   'durable-object',
@@ -40,6 +56,14 @@ export type ExistingBindingKind = (typeof EXISTING_BINDING_KINDS)[number];
 
 /** One binding to a resource on the account, under the name the application reads it by. */
 export type ExistingBinding =
+  | { readonly name: string; readonly type: 'kv'; readonly id: string }
+  | {
+      readonly name: string;
+      readonly type: 'r2';
+      readonly bucket: string;
+      readonly jurisdiction?: string | undefined;
+    }
+  | { readonly name: string; readonly type: 'd1'; readonly id: string }
   | { readonly name: string; readonly type: 'hyperdrive'; readonly id: string }
   | {
       readonly name: string;
@@ -66,16 +90,44 @@ export type ExistingBindingsConfig = Readonly<
   Record<string, Readonly<Record<string, unknown>> & { readonly type: string }>
 >;
 
-/** The bindings, by name, in the order the configuration lists them. */
+/**
+ * R2's word for no jurisdiction: what its API answers of a bucket made in none, and takes for one. A
+ * Worker's binding has no word for it, and leaves the jurisdiction out.
+ */
+const NO_JURISDICTION = 'default';
+
+/**
+ * The bindings, by name, in the order the configuration lists them. A bucket said to be in R2's
+ * `default` is one in no jurisdiction, and is that to all that follows: what tells it from the
+ * project's own, what looks for it on the account and what binds it.
+ */
 export function existingBindingsOf(config: ExistingBindingsConfig | undefined): ExistingBinding[] {
-  return Object.entries(config ?? {}).map(
-    ([name, binding]) => ({ name, ...binding }) as ExistingBinding,
-  );
+  return Object.entries(config ?? {}).map(([name, { jurisdiction, ...binding }]) => {
+    return {
+      name,
+      ...binding,
+      ...(jurisdiction !== undefined && jurisdiction !== NO_JURISDICTION && { jurisdiction }),
+    } as ExistingBinding;
+  });
 }
 
 /** A binding as a Worker's upload metadata gives it (`form.ts`), field for field. */
 export function uploadBindingOf(binding: ExistingBinding): WorkerBinding {
   switch (binding.type) {
+    case 'kv': {
+      return { type: 'kv_namespace', name: binding.name, namespace_id: binding.id };
+    }
+    case 'r2': {
+      return {
+        type: 'r2_bucket',
+        name: binding.name,
+        bucket_name: binding.bucket,
+        ...(binding.jurisdiction !== undefined && { jurisdiction: binding.jurisdiction }),
+      };
+    }
+    case 'd1': {
+      return { type: 'd1', name: binding.name, database_id: binding.id };
+    }
     case 'hyperdrive': {
       return { type: 'hyperdrive', name: binding.name, id: binding.id };
     }
@@ -109,9 +161,64 @@ export function uploadBindingOf(binding: ExistingBinding): WorkerBinding {
   }
 }
 
+/**
+ * The type the SDK looks for each kind under, where it has an accessor for the kind: `kv()`,
+ * `blob()`, `d1()`, `service()` and `durableObject()`. The rest have none, and are listed nowhere.
+ */
+const PUBLISHED_TYPES: Readonly<Partial<Record<ExistingBindingKind, PublishedResourceType>>> = {
+  ...STORE_TYPES,
+  service: 'service',
+  'durable-object': 'durable_object_namespace',
+};
+
+/**
+ * The manifest every Function is given: what the SDK finds by name of `deploy.storage` and of
+ * `deploy.bindings`, as text. Nothing where it would find none.
+ */
+export function resourcesManifestOf(
+  storage: readonly StorageBinding[],
+  bindings: readonly ExistingBinding[],
+): string | undefined {
+  const listed: ResourceManifestEntry[] = [
+    ...storage.map(({ name, kind }) => ({ name, type: STORE_TYPES[kind] })),
+    ...bindings.flatMap(({ name, type }) => {
+      const published = PUBLISHED_TYPES[type];
+      return published === undefined ? [] : [{ name, type: published }];
+    }),
+  ];
+  return listed.length === 0
+    ? undefined
+    : formatResourcesManifest(listed.toSorted((a, b) => compareCodeUnits(a.name, b.name)));
+}
+
+/** Whether the binding is to a store: what `deploy.storage` makes, already on the account. */
+function isStore(
+  binding: ExistingBinding,
+): binding is Extract<ExistingBinding, { readonly type: StorageKind }> {
+  return isStorageKind(binding.type);
+}
+
+/** The stores among them, as `deploy.storage` names its own: by the name code reads each by. */
+export function storesIn(bindings: readonly ExistingBinding[]): StorageBinding[] {
+  return bindings
+    .filter((binding) => isStore(binding))
+    .map(({ name, type }) => ({ name, kind: type }));
+}
+
 /** What the binding refers to, in a few words: `Hyperdrive <id>`, `Worker <name>`. */
 function targetOf(binding: ExistingBinding): string {
   switch (binding.type) {
+    case 'kv': {
+      return `KV namespace ${binding.id}`;
+    }
+    case 'r2': {
+      const where =
+        binding.jurisdiction === undefined ? '' : `, jurisdiction ${binding.jurisdiction}`;
+      return `R2 bucket ${binding.bucket}${where}`;
+    }
+    case 'd1': {
+      return `D1 database ${binding.id}`;
+    }
     case 'hyperdrive': {
       return `Hyperdrive ${binding.id}`;
     }
@@ -143,6 +250,11 @@ function workerOf(binding: ExistingBinding): string | undefined {
     return binding.service;
   }
   return binding.type === 'durable-object' ? binding.scriptName : undefined;
+}
+
+/** Why a binding to a Worker of the project's own is refused. */
+function ownWorkerProblem(binding: string, worker: string, names: ProjectNames): string {
+  return `deploy.bindings.${binding} names ${worker}, a Worker upwind deploy makes and replaces for ${names.project}; bind a Worker of your own`;
 }
 
 /**
@@ -182,9 +294,7 @@ export function bindingProblems(input: {
       continue;
     }
     if (internal.has(worker) || deploymentOfScript(names.project, worker) !== undefined) {
-      problems.push(
-        `deploy.bindings.${name} names ${worker}, a Worker upwind deploy makes and replaces for ${names.project}; bind a Worker of your own`,
-      );
+      problems.push(ownWorkerProblem(name, worker, names));
     } else if (binding.type === 'durable-object' && worker === names.edge) {
       problems.push(
         `deploy.bindings.${name} names a Durable Object of ${worker}, which defines none of the application's`,
@@ -192,6 +302,59 @@ export function bindingProblems(input: {
     }
   }
   return problems;
+}
+
+/**
+ * A binding to one of the two Workers the project's workflows run on, by the Workers of the account
+ * that are the project's: a project has them from its first build that uses workflows on, and until
+ * then a Worker of either name is the account's to bind.
+ */
+export function ownWorldProblems(
+  bindings: readonly ExistingBinding[],
+  names: ProjectNames,
+  projectWorkers: readonly string[],
+): string[] {
+  const world = new Set([names.workflow, names.workflowDispatch]);
+  return bindings.flatMap((binding) => {
+    const worker = workerOf(binding);
+    return worker !== undefined && world.has(worker) && projectWorkers.includes(worker)
+      ? [ownWorkerProblem(binding.name, worker, names)]
+      : [];
+  });
+}
+
+/**
+ * A binding to a store of the project's own, by what a deploy recorded of the stores it made: the
+ * edge's and the cache's namespaces and the bucket of artifacts, which hold what the deployment is
+ * served from, and what `deploy.storage` had it make, which `upwind destroy --include-storage`
+ * deletes. None of these is the account's to keep, which is all `deploy.bindings` promises. A bucket
+ * in a jurisdiction is never one, whatever its name: R2 keeps the buckets of each jurisdiction apart,
+ * and the project's are made in none.
+ */
+export function ownStoreProblems(
+  bindings: readonly ExistingBinding[],
+  names: ProjectNames,
+  made: Readonly<Record<string, string>>,
+): string[] {
+  const own = new Map(Object.entries(made).map(([recorded, id]) => [id, recorded]));
+  own.set(names.artifactsBucket, names.artifactsBucket);
+  return bindings
+    .filter((binding) => isStore(binding))
+    .filter((binding) => binding.type !== 'r2' || binding.jurisdiction === undefined)
+    .flatMap((binding) => {
+      const recorded = own.get(binding.type === 'r2' ? binding.bucket : binding.id);
+      if (recorded === undefined) {
+        return [];
+      }
+      const [kind, ...rest] = recorded.split(':');
+      // `kv:HITS` as the record has a store of the application's (`stores.ts`); the rest are upwind's.
+      const asked = rest.length === 1 && (kind === 'kv' || kind === 'r2' || kind === 'd1');
+      return [
+        asked
+          ? `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, which upwind deploy made for deploy.storage's ${rest.join(':')} and deletes with the project's storage; name it in deploy.storage`
+          : `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, which holds what upwind deploy serves ${names.project} from; bind a store of your own`,
+      ];
+    });
 }
 
 /** What a check of the bindings against the account found. */
@@ -220,11 +383,10 @@ function cannotRead(error: unknown): boolean {
   );
 }
 
-/** Whether the account holds the Hyperdrive configuration; `undefined` where it could not be read. */
-async function hyperdriveHeld(scope: AccountScope, id: string): Promise<boolean | undefined> {
+/** Whether the account holds what `read` reads; `undefined` where the token may not read it. */
+async function heldBy(read: Promise<unknown>): Promise<boolean | undefined> {
   try {
-    await scope.client.request('GET', `/accounts/${scope.accountId}/hyperdrive/configs/${id}`);
-    return true;
+    return (await read) !== undefined;
   } catch (error) {
     if (error instanceof CloudflareApiError && error.notFound) {
       return false;
@@ -274,6 +436,42 @@ async function secretHeld(
   }
 }
 
+/** Whether the account holds what the binding refers to; `workers` are the names of its Workers. */
+function bindingHeld(
+  scope: AccountScope,
+  binding: ExistingBinding,
+  workers: ReadonlySet<string>,
+): Promise<boolean | 'unscoped' | 'inherited' | undefined> {
+  switch (binding.type) {
+    case 'kv': {
+      return heldBy(getKvNamespace(scope, binding.id));
+    }
+    case 'r2': {
+      return heldBy(getBucket(scope, binding.bucket, binding.jurisdiction));
+    }
+    case 'd1': {
+      return heldBy(getD1Database(scope, binding.id));
+    }
+    case 'hyperdrive': {
+      return heldBy(
+        scope.client.request(
+          'GET',
+          `/accounts/${scope.accountId}/hyperdrive/configs/${binding.id}`,
+        ),
+      );
+    }
+    case 'secrets-store-secret': {
+      return secretHeld(scope, binding.storeId, binding.secretName);
+    }
+    case 'service':
+    case 'durable-object':
+    case 'images': {
+      const worker = workerOf(binding);
+      return Promise.resolve(worker === undefined || workers.has(worker));
+    }
+  }
+}
+
 /** Why a deploy stops on a reference the account does not hold. */
 function missingProblem(binding: ExistingBinding, names: ProjectNames): string {
   if (workerOf(binding) === names.edge) {
@@ -281,7 +479,12 @@ function missingProblem(binding: ExistingBinding, names: ProjectNames): string {
     // binding to a Worker that is not there yet.
     return `deploy.bindings.${binding.name} refers to ${names.edge}, which a project's first deploy makes after its Functions; deploy once without this binding, then add it`;
   }
-  return `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, which the account does not hold; upwind deploy binds what is there and makes none of it`;
+  // R2 keeps the buckets of each jurisdiction apart, and answers for one only when asked in it.
+  const apart =
+    binding.type === 'r2' && binding.jurisdiction === undefined
+      ? ' — if it was made in a jurisdiction, name that too (`jurisdiction`)'
+      : '';
+  return `deploy.bindings.${binding.name} refers to ${targetOf(binding)}, which the account does not hold; upwind deploy binds what is there and makes none of it${apart}`;
 }
 
 /**
@@ -303,18 +506,11 @@ export async function checkBindings(
   const workers = bindings.some((binding) => workerOf(binding) !== undefined)
     ? new Set((await listScripts(scope)).map((script) => script.id))
     : new Set<string>();
-  for (const binding of bindings) {
+  // Asked about together, one read for each, and said in the order the configuration lists them.
+  const held = await Promise.all(bindings.map((binding) => bindingHeld(scope, binding, workers)));
+  for (const [index, binding] of bindings.entries()) {
     const described = describeBinding(binding);
-    let held: boolean | 'unscoped' | 'inherited' | undefined;
-    if (binding.type === 'hyperdrive') {
-      held = await hyperdriveHeld(scope, binding.id);
-    } else if (binding.type === 'secrets-store-secret') {
-      held = await secretHeld(scope, binding.storeId, binding.secretName);
-    } else {
-      const worker = workerOf(binding);
-      held = worker === undefined || workers.has(worker);
-    }
-    switch (held) {
+    switch (held[index]) {
       case undefined: {
         unchecked.push(described);
         break;

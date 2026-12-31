@@ -57,8 +57,8 @@ describe('the published project configuration loader', () => {
     const root = await installedPackage();
     await writeFile(
       path.join(root, 'smoke.mjs'),
-      `import { findProjectConfigFile, readProjectConfigFile } from '@stayingupwind/adapter/project-config';
-console.log(JSON.stringify({ file: await findProjectConfigFile('.'), result: await readProjectConfigFile('.') }));`,
+      `import { findProjectConfigFile, readProjectConfig, readProjectConfigFile } from '@stayingupwind/adapter/project-config';
+console.log(JSON.stringify({ file: await findProjectConfigFile('.'), result: await readProjectConfigFile('.'), forTheCommand: typeof readProjectConfig }));`,
     );
     const { stdout } = await execFile(process.execPath, ['smoke.mjs'], {
       cwd: root,
@@ -68,6 +68,8 @@ console.log(JSON.stringify({ file: await findProjectConfigFile('.'), result: awa
     expect(JSON.parse(stdout)).toStrictEqual({
       file: 'upwind.json',
       result: { file: 'upwind.json', value: { custom: { enabled: true } } },
+      // Not declared: the `upwind` command of the same version reads a `deploy` section with it.
+      forTheCommand: 'function',
     });
 
     await writeFile(
@@ -133,13 +135,27 @@ describe('the published main entry', () => {
   type AdapterOptions,
   type RuntimeTarget,
   type UpwindConfig,
+  type UpwindPlugin,
+  type UpwindPluginContext,
 } from '@stayingupwind/adapter';
 export const config = {
   crons: [{ path: '/api/nightly', schedule: '0 3 * * *' }],
   deploy: { name: 'shop', storage: { UPWIND_D1: 'd1' } },
 } satisfies UpwindConfig;
 const target: RuntimeTarget = 'node';
-const options: AdapterOptions = { target, sourceMaps: 'project', unshippedOutputs: 'none' };
+const plugin = {
+  name: 'headers',
+  modifyConfig(config, context: UpwindPluginContext) {
+    if (context.target === 'node') config.poweredByHeader = false;
+    // @ts-expect-error Plugins cannot change the adapter's target.
+    context.target = 'cloudflare';
+    // @ts-expect-error Next.js has already validated this path.
+    config.distDir = '.';
+  },
+} satisfies UpwindPlugin;
+const options: AdapterOptions = { target, plugins: [plugin], sourceMaps: 'project', unshippedOutputs: 'none' };
+// @ts-expect-error A plugin needs a name.
+export const unnamed: UpwindPlugin = {};
 export const name: string = createAdapter(options).name;
 export const defaultName: string = adapter.name;
 export const dir: '.arkor' = OUT_DIR_NAME;

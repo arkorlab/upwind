@@ -48,8 +48,9 @@ function portOf(value: string | undefined, check: boolean): number {
   // `Number` would take `1e3`, `0x10` and a string of spaces: a port is written the way it is read.
   const port = PORT_SPELLING.test(asked) ? Number(asked) : NaN;
   if (!Number.isSafeInteger(port) || port > MAX_PORT) {
+    const source = value === undefined ? 'PORT' : '--port';
     throw new Error(
-      `a port has to be a whole number from 0 to ${MAX_PORT}, and \`${asked}\` is not`,
+      `Use a whole number from 0 to ${MAX_PORT} for ${source}. Set it to 0 to pick a free port.`,
     );
   }
   return port;
@@ -70,14 +71,12 @@ export function parsePreviewRequest(args: readonly string[]): PreviewRequest {
   const crons = given.flag('crons');
   if (check && crons) {
     throw new Error(
-      '--crons fires the cron jobs of a preview that serves, and --check serves nothing: give one or the other',
+      '--check exits after testing your build. Run `upwind preview --crons` separately to keep cron jobs running.',
     );
   }
   const json = given.flag('json');
   if (json && !check) {
-    throw new Error(
-      '--json prints the result of a check, and a preview that serves has none: give --check with it',
-    );
+    throw new Error('Use `upwind preview --check --json` to print the check results as JSON.');
   }
   return {
     answer: undefined,

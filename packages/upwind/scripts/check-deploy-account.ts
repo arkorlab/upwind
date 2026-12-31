@@ -4,6 +4,7 @@ import {
   listKvNamespaces,
 } from '../src/deploy/cloudflare/storage.ts';
 import { type AccountScope, deleteScript, listScripts } from '../src/deploy/cloudflare/workers.ts';
+import { deploymentOfScript, projectNames } from '../src/deploy/names.ts';
 
 /**
  * What `check-deploy.ts` reads of the account: everything named for a `ci-<run>-<attempt>` project,
@@ -14,12 +15,23 @@ import { type AccountScope, deleteScript, listScripts } from '../src/deploy/clou
 const STALE_AFTER_MS = 21_600_000;
 /** The names the run gives a project: `ci-<run>-<attempt>`. */
 export const CI_PROJECT = /^ci-\d{1,12}-\d{1,3}$/u;
-const CI_WORKER =
-  /^(ci-\d{1,12}-\d{1,3})-(?:edge|cache|cache-read|prefetch|agent|[2-7a-z]{25}-(?:app(?:-\d{1,3})?|mw))$/u;
+const CI_WORKER = /^(ci-\d{1,12}-\d{1,3})-/u;
 const CI_BUCKET = /^(ci-\d{1,12}-\d{1,3})-artifacts$/u;
 const CI_NAMESPACE = /^upwind:(ci-\d{1,12}-\d{1,3}):/u;
 /** A page of buckets, as many as R2 lists at once. */
 const BUCKET_PAGE = 1000;
+
+/** The `ci-*` project a Worker is of, by the names a deploy gives; nothing for any other Worker. */
+function projectOf(worker: string): string | undefined {
+  const project = CI_WORKER.exec(worker)?.[1];
+  if (project === undefined) {
+    return undefined;
+  }
+  const names = projectNames(project);
+  const shared = [names.edge, names.cache, names.cacheRead, names.prefetch, names.agent];
+  const known = [...shared, names.workflow, names.workflowDispatch].includes(worker);
+  return known || deploymentOfScript(project, worker) !== undefined ? project : undefined;
+}
 
 export interface Leftovers {
   readonly workers: readonly { readonly id: string; readonly created_on?: string | undefined }[];
@@ -58,7 +70,7 @@ export async function everything(scope: AccountScope): Promise<Leftovers> {
 export async function leftOf(scope: AccountScope, project: string): Promise<string[]> {
   const { workers, namespaces, buckets } = await everything(scope);
   return [
-    ...workers.map((worker) => worker.id).filter((name) => CI_WORKER.exec(name)?.[1] === project),
+    ...workers.map((worker) => worker.id).filter((name) => projectOf(name) === project),
     ...namespaces
       .map((namespace) => namespace.title)
       .filter((title) => CI_NAMESPACE.exec(title)?.[1] === project),
@@ -82,7 +94,7 @@ export function staleProjects(all: Leftovers, current: string, now: number): Set
     newest.set(project, Math.max(newest.get(project) ?? 0, Number.isNaN(at) ? 0 : at));
   };
   for (const worker of all.workers) {
-    seen(CI_WORKER.exec(worker.id)?.[1], worker.created_on);
+    seen(projectOf(worker.id), worker.created_on);
   }
   for (const bucket of all.buckets) {
     seen(CI_BUCKET.exec(bucket.name)?.[1], bucket.creation_date);
@@ -102,7 +114,7 @@ export function staleProjects(all: Leftovers, current: string, now: number): Set
  */
 export async function sweep(scope: AccountScope, project: string): Promise<void> {
   const { workers, namespaces, buckets } = await everything(scope);
-  const left = workers.filter((one) => CI_WORKER.exec(one.id)?.[1] === project);
+  const left = workers.filter((one) => projectOf(one.id) === project);
   for (const worker of left) {
     await deleteScript(scope, worker.id, { force: true });
   }

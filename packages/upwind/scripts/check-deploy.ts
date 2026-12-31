@@ -21,35 +21,37 @@ import { CI_PROJECT, everything, leftOf, staleProjects, sweep } from './check-de
 import {
   BLOG_PAGE,
   buildAll,
-  CHECKS,
   cliOf,
   command,
   CONFIG_FILE,
-  CRONS_OF,
   homeOf,
   say,
+  settingsOf,
   succeed,
   type Version,
   VERSIONS,
 } from './check-deploy-build.ts';
+import { type Build, workflowScenario } from './check-deploy-workflows.ts';
 
 /**
  * `upwind deploy` against a real Cloudflare account, end to end: what
  * `.github/workflows/deploy-cloudflare.yaml` runs, in two halves.
  *
  * `build` (`check-deploy-build.ts`), in a job that holds no credentials: three builds of
- * `fixtures/next-minimal`, each installed from packs of this checkout and built for a deploy.
+ * `fixtures/next-minimal` and three of `fixtures/next-workflow`, each installed from packs of this
+ * checkout and built for a deploy.
  *
  * `install`, in the job that deploys, in a step that holds no credentials either: each build's
  * modules installed again from its lockfile, which the artifact comes without, and with no package's
  * install scripts run. Nothing a dependency runs ever runs where the token is.
  *
- * `run`, here, in the step that holds them. The three builds are deployed to one project, one after
- * another, with what each deployment has to show checked between them: the site served, a page of
- * each kind the fixture has, what must stay closed, the previous deployment's files kept, the edge's
- * Cron Triggers its cron jobs', rollback and forward again, retention, a deploy of what is live already changing nothing — and the project
- * destroyed at the end, whatever happened before, and checked gone. Projects earlier runs left are
- * destroyed first.
+ * `run`, here, in the step that holds them. The first three builds are deployed to one project, one
+ * after another, with what each deployment has to show checked between them: the site served, a page
+ * of each kind the fixture has, what must stay closed, the previous deployment's files kept, the
+ * edge's Cron Triggers its cron jobs', rollback and forward again, retention, a deploy of what is live
+ * already changing nothing. Then the three with workflows are deployed over them
+ * (`check-deploy-workflows.ts`), and the project is destroyed at the end, whatever happened before,
+ * and checked gone. Projects earlier runs left are destroyed first.
  *
  * Nothing here prints a credential: the token and the account's id are read from the environment,
  * checked present, and handed on in it, to the client and to the CLI.
@@ -65,20 +67,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 /** How much of an answer a failed check quotes. */
 const EXCERPT = 200;
 const HTTP_OK = 200;
+const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const STALE_KEY_BYTES = 36;
 /** What `/api/wasm` adds up, in its two WebAssembly forms. */
 const WASM_SUMS = { compiled: 3, instantiated: 7 };
 /** A static file a page loads, as its markup names it. */
 const STATIC_FILE = /["'](\/_next\/static\/[^"'?]+\.js(?:\?[^"']*)?)["']/gu;
-
-interface Build {
-  readonly version: Version;
-  readonly dir: string;
-  readonly deploymentId: string;
-  /** What its home page says. */
-  readonly home: string;
-}
 
 interface Run {
   readonly scope: AccountScope;
@@ -129,8 +124,7 @@ async function buildsIn(dir: string, project: string): Promise<Record<Version, B
       await exists(path.join(at, 'node_modules')),
       `${at} has no modules: run the install phase first, in a step without the credentials`,
     );
-    const config = { crons: CRONS_OF[version], deploy: { name: project, checks: CHECKS } };
-    await writeFile(path.join(at, CONFIG_FILE), `${JSON.stringify(config, undefined, 2)}\n`);
+    await writeFile(path.join(at, CONFIG_FILE), settingsOf(version, project));
     const bundle = JSON.parse(await readFile(path.join(at, BUNDLE_PATH), 'utf8')) as {
       readonly deploymentId: string;
     };
@@ -271,11 +265,12 @@ async function expectPages(run: Run): Promise<void> {
     page('/ssr'),
     (answer) => answer.status === HTTP_OK && answer.text.includes('request time'),
   );
-  // A Pages API route, and an App route handler with WebAssembly modules in its Function.
+  // A Pages API route, whose parser makes text of no body at all, and an App route handler with
+  // WebAssembly modules in its Function.
   await eventually(
     'an API route',
     page('/api/ping'),
-    (answer) => answer.status === HTTP_OK && isDeepEqual(json(answer), { body: null }),
+    (answer) => answer.status === HTTP_OK && isDeepEqual(json(answer), { body: '' }),
   );
   await eventually(
     'a route handler with WebAssembly',
@@ -294,17 +289,25 @@ function isDeepEqual(actual: unknown, expected: unknown): boolean {
   }
 }
 
-/** A deployment's Functions answer nobody but the edge, and the agent nobody without this run's key. */
-async function expectClosed(run: Run, build: Build): Promise<void> {
-  const label = deploymentLabel(build.deploymentId);
-  for (const role of ['app', 'mw']) {
-    const direct = new URL(`https://${run.project}-${label}-${role}.${run.subdomain}.workers.dev/`);
+/** Workers of the project that only the project reaches: none answers on workers.dev. */
+async function expectUnreachable(run: Run, workers: readonly string[]): Promise<void> {
+  for (const worker of workers) {
+    const direct = new URL(`https://${worker}.${run.subdomain}.workers.dev/`);
     const answer = await ask(direct);
     assert.ok(
-      answer === undefined || (answer.status !== HTTP_OK && !answer.text.includes(build.home)),
+      answer === undefined || answer.status >= HTTP_BAD_REQUEST,
       `${direct.host} answered ${String(answer?.status)} on workers.dev`,
     );
   }
+}
+
+/** A deployment's Functions answer nobody but the edge, and the agent nobody without this run's key. */
+async function expectClosed(run: Run, build: Build): Promise<void> {
+  const label = deploymentLabel(build.deploymentId);
+  await expectUnreachable(
+    run,
+    ['app', 'mw'].map((role) => `${run.project}-${label}-${role}`),
+  );
   const health = new URL(
     `https://${projectNames(run.project).agent}.${run.subdomain}.workers.dev/v1/health`,
   );
@@ -413,6 +416,31 @@ async function scenario(run: Run): Promise<void> {
   deploy(run, v3);
   assert.equal(await snapshot(run), before, 'deploying what is live already changed the account');
   await expectServing(run, v3);
+
+  const { workflow, workflowDispatch } = projectNames(run.project);
+  const workers = await projectWorkers(run);
+  assert.ok(
+    !workers.has(workflow) && !workers.has(workflowDispatch),
+    'a project with no workflows was given the Workers of one',
+  );
+}
+
+/** What the workflow scenario does with the project, which this script reaches the account for. */
+async function workflows(run: Run): Promise<void> {
+  const listed = (): string => upwind(run, ['deployments', run.builds.v1.dir], true).stdout;
+  await workflowScenario({
+    site: run.site,
+    names: projectNames(run.project),
+    builds: run.builds,
+    deploy: (build, ...extra) => {
+      deploy(run, build, extra);
+    },
+    rollback: (build) => rollback(run, build),
+    listed,
+    expectServing: async (build) => expectServing(run, build),
+    expectUnreachable: async (names) => expectUnreachable(run, names),
+    workers: async () => projectWorkers(run),
+  });
 }
 
 /** Destroy the project, and see that nothing named for it is left. */
@@ -498,6 +526,7 @@ async function runChecks(dir: string, project: string): Promise<void> {
   let failure: unknown;
   try {
     await scenario(run);
+    await workflows(run);
   } catch (error) {
     failure = error;
   }

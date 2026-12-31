@@ -79,6 +79,10 @@ The runtime also writes warnings as one JSON object per line, for log search:
 { "level": "warn", "msg": "next-runtime: …" }
 ```
 
+### What packages write for debugging
+
+Many packages write lines for debugging with Node.js's `util.debuglog`: the headers of a request, or the pieces of a file as it is written. As on Node.js, they stay out of the logs until the `NODE_DEBUG` variable names the package, as `NODE_DEBUG=needle,stream` does.
+
 ### What the build logs
 
 The adapter prints its findings at the end of `next build`, each line starting with `@stayingupwind/adapter:`. Warnings are worth reading: an edge-runtime route that serves no shell, a missing `NEXT_DEPLOYMENT_ID`, a config file that asks for something the host does not offer. A failed audit stops the build and lists each problem; see [Runtimes](/docs/develop/runtimes#the-build-time-audits).

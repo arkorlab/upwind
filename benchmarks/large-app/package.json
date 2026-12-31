@@ -1,0 +1,16 @@
+{
+  "name": "large-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generates Next.js applications of a chosen size and shape, and measures the time and memory it takes to build them.",
+  "type": "module",
+  "scripts": {
+    "generate": "node src/generate.ts",
+    "measure": "node src/measure.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=24.10"
+  }
+}

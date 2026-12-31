@@ -1,4 +1,4 @@
-import type { KeptSuite } from '../results.ts';
+import { blockedByApi, type KeptSuite } from '../results.ts';
 import { type AdapterName, ADAPTERS } from './adapter.ts';
 import type { RelayReport } from './relay.ts';
 
@@ -8,7 +8,7 @@ import type { RelayReport } from './relay.ts';
  *
  * It is an inventory and no gate. A suite that fails, or an application an adapter does not build,
  * is a result. What fails the run is what makes its results say less than they seem to: a suite
- * that left none, an operation the token or the relay refused, or something left on the account.
+ * that left none, a case blocked by an API wait, a refused operation or something left on the account.
  */
 
 /** Where an application stopped that was never served. */
@@ -20,6 +20,8 @@ export interface AccountShard {
   /** How many applications the shard's suites had. */
   readonly deployments: number;
   readonly stopped: Readonly<Record<string, Stopped>>;
+  /** Across how many Functions the application of a suite was split, where one was. */
+  readonly split: Readonly<Record<string, number>>;
   /** Nothing where the relay left no report: it was cut off, and what it did is unknown. */
   readonly relay: RelayReport | undefined;
 }
@@ -36,7 +38,14 @@ export interface Expected {
   readonly shard: number;
 }
 
-export type Outcome = 'passed' | 'failed' | 'skipped' | 'not built' | 'not deployed' | 'no result';
+export type Outcome =
+  | 'passed'
+  | 'failed'
+  | 'skipped'
+  | 'not built'
+  | 'not deployed'
+  | 'no result'
+  | 'API blocked';
 
 const LABELS: Readonly<Record<AdapterName, string>> = {
   upwind: 'upwind',
@@ -50,11 +59,22 @@ const OUTCOMES = [
   'not deployed',
   'skipped',
   'no result',
+  'API blocked',
 ] as const satisfies readonly Outcome[];
 /** More rows than this say less, and a job's summary holds a mebibyte. */
 const MAX_ROWS = 1500;
 
 export function outcomeOf(suite: KeptSuite | undefined, stopped: Stopped | undefined): Outcome {
+  if (suite !== undefined && (suite.interrupted || suite.runtimeError)) {
+    return 'failed';
+  }
+  if (
+    suite !== undefined &&
+    suite.cases.some((entry) => blockedByApi(entry)) &&
+    suite.cases.every((entry) => entry.status !== 'failed' || blockedByApi(entry))
+  ) {
+    return 'API blocked';
+  }
   if (stopped !== undefined) {
     return stopped === 'build' ? 'not built' : 'not deployed';
   }
@@ -103,6 +123,12 @@ export function problemsOf(
     const none = listed.filter((path) => !paths.has(path));
     return [
       ...none.map((path) => `\`${path}\` left no result`),
+      ...suites.flatMap(({ path, cases }) => {
+        const blocked = cases.filter(blockedByApi);
+        if (blocked.length === 0) return [];
+        const reasons = [...new Set(blocked.map((entry) => entry.failure))].join(', ');
+        return [`\`${path}\` left ${String(blocked.length)} case(s) unmeasured (${reasons})`];
+      }),
       ...(relay === undefined
         ? ['the relay left no report']
         : [
@@ -126,7 +152,8 @@ function counts(
     const all = [...(outcomes.get(adapter)?.values() ?? [])];
     const cases = own.flatMap(({ suites }) => suites.flatMap((suite) => suite.cases));
     const passed = cases.filter(({ status }) => status === 'passed').length;
-    const failed = cases.filter(({ status }) => status === 'failed').length;
+    const blocked = cases.filter(blockedByApi).length;
+    const failed = cases.filter(({ status }) => status === 'failed').length - blocked;
     const sum = (of: (shard: ShardResults) => number): number =>
       own.reduce((total, shard) => total + of(shard), 0);
     return [
@@ -134,6 +161,7 @@ function counts(
       all.length,
       ...OUTCOMES.map((outcome) => all.filter((entry) => entry === outcome).length),
       `${String(passed)} / ${String(failed)}`,
+      blocked,
       sum(({ deployments }) => deployments),
       sum(({ relay }) => relay?.requests ?? 0),
       sum(({ relay }) => relay?.throttled ?? 0),
@@ -145,6 +173,7 @@ function counts(
       'Suites',
       ...OUTCOMES,
       'Cases passed / failed',
+      'Cases unmeasured (API)',
       'Applications',
       'API requests',
       'Put off (429)',
@@ -195,6 +224,36 @@ function comparison(
   ];
 }
 
+/**
+ * The suites whose application was split across Functions, and how each did: a suite says nothing
+ * of it itself, and passes the same where every route is in one.
+ */
+function splits(
+  shards: readonly ShardResults[],
+  outcomes: ReadonlyMap<AdapterName, ReadonlyMap<string, Outcome>>,
+): string[] {
+  const rows: (readonly [string, number, Outcome])[] = [];
+  for (const { adapter, split } of shards) {
+    for (const [path, functions] of Object.entries(split)) {
+      rows.push([`\`${path}\``, functions, outcomes.get(adapter)?.get(path) ?? 'no result']);
+    }
+  }
+  if (rows.length === 0) {
+    return [];
+  }
+  return [
+    '',
+    `<details><summary>Suites whose application was split across Functions: ${String(rows.length)}</summary>`,
+    '',
+    ...table(
+      ['Suite', 'Functions', 'Outcome'],
+      rows.toSorted(([a], [b]) => a.localeCompare(b)).slice(0, MAX_ROWS),
+    ),
+    '',
+    '</details>',
+  ];
+}
+
 export interface Summary {
   readonly text: string;
   readonly problems: readonly string[];
@@ -218,6 +277,7 @@ export function summarize(
     '',
     ...adapters.map((adapter) => `- **${LABELS[adapter]}**: ${versions[adapter]}`),
     ...comparison(adapters, outcomes),
+    ...splits(shards, outcomes),
     '',
     ...(problems.length === 0
       ? ['Every suite listed left a result, and nothing was refused or left on the account.']

@@ -4,7 +4,7 @@ import net, { type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 
 import { buildRecoveryHtml } from '@stayingupwind/host/splice';
-import { BROWSER_NAVIGATION, type LocalStack } from '@stayingupwind/local';
+import { BROWSER_NAVIGATION, type ServedStack } from '@stayingupwind/local';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { noteFailedBuild } from '../src/build/failed.ts';
@@ -106,7 +106,7 @@ describe('what an answer says of how it was served', () => {
     expect(parseInspectRequest(['/blog', 'site', '--json'])).toMatchObject({
       options: { path: '/blog', json: true },
     });
-    expect(() => parseInspectRequest([])).toThrow(/takes the path to ask/u);
+    expect(() => parseInspectRequest([])).toThrow(/Choose a path to inspect/u);
     expect(() => parseInspectRequest(['/a', 'b', 'c'])).toThrow(/at most one directory/u);
   });
 });
@@ -160,7 +160,7 @@ async function served(answer: http.RequestListener): Promise<{
   readonly dir: string;
   readonly received: Received[];
   readonly disposed: { count: number };
-  readonly start: () => Promise<LocalStack>;
+  readonly start: () => Promise<ServedStack>;
 }> {
   const dir = projectDir();
   projectWith({ dir, adapterVersion: await ownVersion() });
@@ -174,7 +174,7 @@ async function served(answer: http.RequestListener): Promise<{
       disposed.count += 1;
       return Promise.resolve();
     },
-  } as unknown as LocalStack;
+  } as unknown as ServedStack;
   return { dir, received, disposed, start: () => Promise.resolve(stack) };
 }
 
@@ -246,7 +246,9 @@ describe('an inspection', () => {
 
     expect(
       [
+        /your local build dpl_inspected handled \/account/u,
         /anonymous GET: 307/u,
+        /A HIT in x-nextjs-cache means Next.js used its cache/u,
         /browser navigation GET: 307/u,
         /Next\.js cache \(x-nextjs-cache\): HIT/u,
         /Upwind edge: passthrough — handed the request to the Function/u,
@@ -333,7 +335,7 @@ describe('an inspection', () => {
       [
         page(`<!DOCTYPE html><html>${SCRIPT}<body><p>half`),
         1,
-        /200, and the page is not whole — the document does not end/u,
+        /200, incomplete page — the document does not end/u,
       ],
       // HTML lets a file of `public/` leave its end tags out, and Next.js did not render it.
       [page('<!doctype html><html><title>Help</title><p>Help'), 0, /^anonymous GET: 200$/mu],
@@ -341,7 +343,7 @@ describe('an inspection', () => {
       [
         page(`<!DOCTYPE html><html><body>${'x'.repeat(65_530)}${buildRecoveryHtml()}`),
         1,
-        /200, and the page is not whole — the page began from its stored shell/u,
+        /200, incomplete page — the page began from its stored shell/u,
       ],
       [
         (_request, response) => {
@@ -349,7 +351,7 @@ describe('an inspection', () => {
           response.end(gzipSync(marked('2873')));
         },
         1,
-        /200, and the page is not whole — a part of the page failed/u,
+        /200, incomplete page — a part of the page failed/u,
       ],
       [
         (_request, response) => {
@@ -375,7 +377,7 @@ describe('an inspection', () => {
         1,
         /^anonymous GET: not answered: unexpected end of file$/mu,
       ],
-      [page(marked('2873')), 1, /200, and the page is not whole — a part of the page failed/u],
+      [page(marked('2873')), 1, /200, incomplete page — a part of the page failed/u],
       [page(marked('BAILOUT_TO_CLIENT_SIDE_RENDERING')), 0, /^anonymous GET: 200$/mu],
       [
         page(`<html>${SCRIPT}<script nonce="n">$RX("B:0","22")</script></html>`),
@@ -384,9 +386,9 @@ describe('an inspection', () => {
       ],
       // The same text on a page that shows it.
       [page(`<html>${SCRIPT}<pre>$RX("B:0","22")</pre></html>`), 0, /^anonymous GET: 200$/mu],
-      [status(500), 1, /500, an error of the server/u],
-      [status(404), 0, /404, not found: the build serves no page here/u],
-      [status(401), 0, /401, refused: what is behind the sign-in was not seen/u],
+      [status(500), 1, /500, server error/u],
+      [status(404), 0, /404, page not found in this build/u],
+      [status(401), 0, /401, access denied. We couldn't see the page without signing in/u],
     ];
     for (const [answer, exit, says] of cases) {
       printed = [];
@@ -422,7 +424,7 @@ describe('an inspection', () => {
     ).resolves.toBe(1);
     expect(starting).not.toHaveBeenCalled();
     expect(received).toStrictEqual([]);
-    expect(errors.join('\n')).toMatch(/asks a path of the build served here/u);
+    expect(errors.join('\n')).toMatch(/Use a local path starting with a single slash/u);
   });
 });
 
@@ -458,6 +460,10 @@ describe('a request as `upwind inspect` sends it', () => {
     for (const path of ['/unanswered', '/begun']) {
       await expect(send(new URL(path, origin), {}, 100)).rejects.toMatchObject({
         name: 'TimeoutError',
+        message:
+          path === '/begun'
+            ? 'timed out after 100 ms reading the response body'
+            : 'timed out after 100 ms waiting for response headers',
       });
     }
     // Let go of: the server sees each connection end, rather than held open.

@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type AccountView, readAccount } from './account.ts';
+import { type AccountView, readAccount, recordPackage } from './account.ts';
 import { activate, confirmLive } from './activate.ts';
 import { openAgent } from './agent-session.ts';
-import { type AccountScope, getVersion, type ScriptSubdomain } from './cloudflare/workers.ts';
+import type { AccountScope, ScriptSubdomain } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
 import { cronSecretIn, cronTableOf, holdCrons } from './crons.ts';
-import { deploymentOfTag, uploadEdgeVersion } from './edge-version.ts';
+import { uploadEdgeVersion } from './edge-version.ts';
 import { uploadFunctions } from './functions.ts';
 import { pointerOf } from './history.ts';
 import { ensureInfra } from './infra.ts';
@@ -17,12 +17,13 @@ import type { CheckResult } from './path-checks.ts';
 import { publishPointer } from './pointer.ts';
 import type { Preflight } from './preflight.ts';
 import { withProjectLock } from './project-lock.ts';
-import { retainDeployments } from './retention.ts';
+import { lettable, retainDeployments } from './retention.ts';
 import { shippedWorkers } from './shipped.ts';
 import { stageBuild } from './stage.ts';
 import { ensureStores } from './stores.ts';
 import { remoteTarget } from './target.ts';
 import { holdReach } from './uploads.ts';
+import { ensureWorld, workflowWorld } from './workflow-world.ts';
 
 /** A run of the deployment that is live already confirms it, and deploys nothing (`finishLive`). */
 const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
@@ -30,9 +31,9 @@ const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
 /**
  * A deployment made on the account, once the plan has been checked (`command.ts`): its stores and
  * the Workers behind its Functions found or made, the build staged through the deploy agent, its
- * Functions uploaded, its pointer published, the edge's version for it uploaded, checked, and made
- * the live one (`activate.ts`), and the edge's Cron Triggers set to the deployment's cron jobs
- * (`crons.ts`).
+ * Functions uploaded, its workflows let run (`workflow-world.ts`), its pointer published, the edge's
+ * version for it uploaded, checked, and made the live one (`activate.ts`), and the edge's Cron
+ * Triggers set to the deployment's cron jobs (`crons.ts`).
  *
  * Nothing a visitor reaches changes before that last step, except the Workers behind the Functions
  * where this version of upwind ships them otherwise — which every deployment still live uses, and
@@ -41,7 +42,7 @@ const CONFIRM_PREBUILT = '`upwind deploy --prebuilt`';
  * upload is found again by its tag.
  */
 
-export { type DeployOutcome, report, took, UNCONFIRMED_EXIT } from './outcome.ts';
+export { type DeployOutcome, report, took } from './outcome.ts';
 
 export interface DeployRun {
   readonly scope: AccountScope;
@@ -64,29 +65,6 @@ function say(text: string): void {
   console.log(`upwind: ${text}`);
 }
 
-/** The edge's version that has its traffic, and the deployment it is tagged with. */
-interface LiveVersion {
-  readonly versionId: string;
-  readonly deploymentId: string | undefined;
-}
-
-/** What the edge serves now: its live version, and the deployment that version is tagged with. */
-async function liveVersionOf(
-  scope: AccountScope,
-  names: ProjectNames,
-  account: AccountView,
-): Promise<LiveVersion | undefined> {
-  const live = account.live?.versions.find((share) => share.percentage > 0);
-  if (live === undefined) {
-    return undefined;
-  }
-  const version = await getVersion(scope, names.edge, live.version_id);
-  return {
-    versionId: live.version_id,
-    deploymentId: deploymentOfTag(version.annotations?.['workers/tag']),
-  };
-}
-
 /** Where the site is reached on the account's side, as the edge's names and its first one. */
 export function siteOf(
   settings: DeploySettings,
@@ -102,6 +80,15 @@ export function siteOf(
     );
   }
   return { hostnames, origin: new URL(`https://${first}/`) };
+}
+
+/** The host the site is known by: the first of its hostnames, or the edge's name on workers.dev. */
+export function originHostOf(
+  settings: DeploySettings,
+  names: ProjectNames,
+  subdomain: string,
+): string {
+  return settings.hostnames[0] ?? `${names.edge}.${subdomain}.workers.dev`;
 }
 
 /**
@@ -124,13 +111,42 @@ export async function narrowReach(
 }
 
 /**
+ * The project recorded as this package's, once the edge serves a deployment of it (`OwnerMark`).
+ * Said where it could not be: the deployment is live either way, and the next deploy writes it.
+ */
+async function recordDeployer(run: DeployRun, names: ProjectNames): Promise<void> {
+  try {
+    await recordPackage(run.scope, names.artifactsBucket, run.settings.packageName);
+  } catch (error) {
+    console.warn(
+      `upwind: warning: the deployment is live, and ${names.artifactsBucket} does not say which package deployed it: ${error instanceof Error ? error.message : String(error)}; the next deploy writes it`,
+    );
+  }
+}
+
+/** Every deployment the edge's deployment held as the run began, by the tags of its versions. */
+function liveIn(account: AccountView): readonly (string | undefined)[] {
+  return account.live?.versions.map((share) => share.deploymentId) ?? [];
+}
+
+/**
+ * The deployments a run's cleanup may let go of, the run's own made live. The one live until then
+ * is the first kept to go back to, so the agent may retire it only where none is: the run's key
+ * works while visitors are still served by it.
+ */
+function letGoBy({ account, settings, plan }: DeployRun, names: ProjectNames): ReadonlySet<string> {
+  const before = settings.keep > 0 ? liveIn(account) : [];
+  return lettable(names, account.projectWorkers, [plan.bundle.deploymentId, ...before]);
+}
+
+/**
  * The older deployments cleaned up, once this one is live (`retention.ts`): best done, and said
  * where it could not be — the deployment is live either way, and the next run tries again.
  */
 async function cleanUp(
   run: DeployRun,
   names: ProjectNames,
-  cache: Parameters<typeof retainDeployments>[0]['cache'],
+  through: Pick<Parameters<typeof retainDeployments>[0], 'cache' | 'lettable' | 'world'>,
 ): Promise<void> {
   try {
     const retention = await retainDeployments({
@@ -138,15 +154,30 @@ async function cleanUp(
       names,
       keep: run.settings.keep,
       deploymentId: run.plan.bundle.deploymentId,
-      cache,
+      ...through,
       now: run.now,
     });
     say(`kept ${retention.kept.join(', ')}`);
     if (retention.deleted.length > 0) {
       say(`deleted the Functions of ${retention.deleted.join(', ')}`);
     }
+    if (retention.left.length > 0) {
+      say(
+        `left the Functions of ${retention.left.join(', ')} to the next deploy: live when this one began`,
+      );
+    }
+    if (retention.unread.length > 0) {
+      say(
+        `left ${retention.unread.join(', ')} alone: the edge's version for each holds no pointer this version of upwind can read, as where a newer one deployed it`,
+      );
+    }
     if (retention.orphans.length > 0) {
       say(`deleted ${retention.orphans.join(', ')}, which no deployment named`);
+    }
+    for (const { deploymentId, runs } of retention.unfinished) {
+      say(
+        `kept the workflow Function of ${deploymentId}, with ${String(runs)} workflow ${runs === 1 ? 'run' : 'runs'} to finish; a deploy after that deletes it`,
+      );
     }
   } catch (error) {
     console.warn(
@@ -238,8 +269,18 @@ async function finishLive(
     cronTableOf(plan.bundle.crons),
     plan.bundle.deploymentId,
   );
-  const stores = await ensureStores({ scope, names, account, storage: settings.storage });
+  const stores = await ensureStores({
+    scope,
+    names,
+    account,
+    storage: settings.storage,
+    packageName: settings.packageName,
+  });
+  await recordDeployer(run, names);
   const scripts = await shippedWorkers();
+  const existing = new Set(account.projectWorkers);
+  // The edge's deployment stays as it is, and so does every deployment it holds, this one with them.
+  const letGo = lettable(names, account.projectWorkers, liveIn(account));
   const session = await openAgent({
     scope,
     names,
@@ -247,14 +288,23 @@ async function finishLive(
     script: scripts.agent,
     subdomain: input.subdomain,
     mode: 'deploy',
-    existing: new Set(account.projectWorkers),
+    seeds: [],
+    retires: [...letGo],
+    live: deploymentId,
+    existing,
     withCache: true,
+    withWorld: existing.has(names.workflow),
     fetch: run.fetch,
     sleep: run.sleep,
     now: run.now,
   });
   try {
-    await cleanUp(run, names, remoteTarget(session.client, plan.bundleDir).cache);
+    const agent = session.client;
+    const originHost = originHostOf(settings, names, input.subdomain);
+    const world = workflowWorld({ scope, names, scripts, originHost, existing, agent });
+    await world.tellLive(deploymentId);
+    const { cache } = remoteTarget(agent, plan.bundleDir);
+    await cleanUp(run, names, { cache, lettable: letGo, world });
   } finally {
     await session.close();
   }
@@ -270,7 +320,7 @@ async function finishLive(
  */
 export async function deployToAccount(
   input: Omit<DeployRun, 'account'> & { readonly account?: AccountView },
-  inspect?: (account: AccountView) => number | undefined,
+  inspect?: (account: AccountView, scope: AccountScope) => Promise<number | undefined>,
 ): Promise<number> {
   if (input.plan.problems.length > 0) {
     throw new Error(input.plan.problems.join('; '));
@@ -280,8 +330,10 @@ export async function deployToAccount(
     input.scope,
     names,
     async (held) => {
-      const account = await readAccount(held.scope, names);
-      const stopped = inspect?.(account);
+      const account = await readAccount(held.scope, names, input.settings, {
+        workflows: input.plan.bundle.functions.workflow !== undefined,
+      });
+      const stopped = await inspect?.(account, held.scope);
       if (stopped !== undefined) {
         return stopped;
       }
@@ -305,7 +357,7 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
   }
   const site = siteOf(settings, names, subdomain);
   const reach: ScriptSubdomain = { enabled: settings.workersDev, previews_enabled: false };
-  const live = await liveVersionOf(scope, names, account);
+  const live = account.live?.versions.find((share) => share.percentage > 0);
   if (live?.deploymentId === bundle.deploymentId) {
     return finishLive(run, {
       names,
@@ -317,8 +369,16 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
   }
   const previous = live?.deploymentId;
   const existing = new Set(account.projectWorkers);
+  const originHost = originHostOf(settings, names, subdomain);
+  const workflows = bundle.functions.workflow !== undefined;
   say('finding or making the stores');
-  const stores = await ensureStores({ scope, names, account, storage: settings.storage });
+  const stores = await ensureStores({
+    scope,
+    names,
+    account,
+    storage: settings.storage,
+    packageName: settings.packageName,
+  });
   const scripts = await shippedWorkers();
   const infra = await ensureInfra({
     scope,
@@ -329,10 +389,14 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
     live: account.live !== undefined,
     resetCacheKey: run.resetCacheKey,
   });
-  for (const uploaded of infra.uploaded) {
+  const worldInput = { scope, names, scripts, originHost, existing };
+  const worldUploaded = await ensureWorld({ ...worldInput, workflows });
+  const shared = [...infra.uploaded, ...worldUploaded];
+  for (const uploaded of shared) {
     say(`uploaded ${uploaded}`);
     existing.add(uploaded);
   }
+  const letGo = letGoBy(run, names);
   const session = await openAgent({
     scope,
     names,
@@ -340,13 +404,17 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
     script: scripts.agent,
     subdomain,
     mode: 'deploy',
+    seeds: [bundle.deploymentId],
+    retires: [...letGo],
     existing,
     withCache: true,
+    withWorld: existing.has(names.workflow),
     fetch: run.fetch,
     sleep: run.sleep,
     now: run.now,
   });
   existing.add(names.agent);
+  const world = workflowWorld({ ...worldInput, agent: session.client });
   try {
     say(`staging ${bundle.deploymentId}`);
     const staged = await stageBuild({
@@ -354,9 +422,9 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       bundleDir,
       bundle,
       json: await readFile(path.join(bundleDir, 'bundle.json'), 'utf8'),
-      project: names.project,
+      names,
       owner: scope.accountId,
-      originHost: settings.hostnames[0] ?? `${names.edge}.${subdomain}.workers.dev`,
+      originHost,
       previous,
       now: run.now,
     });
@@ -371,8 +439,11 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       logs: settings.logs,
       existing,
       bindings: settings.bindings,
+      originHost,
     });
     say(`uploaded ${functions.join(', ')}`);
+    // Before a request reaches the deployment, the project's checks among them: any may start a run.
+    await world.open(bundle, [...existing, ...functions]);
     const pointer = await publishPointer({
       target: remoteTarget(session.client, bundleDir),
       staged,
@@ -425,8 +496,14 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       },
     });
     const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
-    if (switched && !edge.live) {
-      await narrowReach(scope, names.edge, reach);
+    if (switched) {
+      if (!edge.live) {
+        await narrowReach(scope, names.edge, reach);
+      }
+      await recordDeployer(run, names);
+    }
+    if (switched || activation.kind === 'failing') {
+      await world.tellLive(bundle.deploymentId);
     }
     const scheduled = !switched || (await holdCrons(scope, names.edge, crons, bundle.deploymentId));
     const reported = report(activation, bundle.deploymentId, site.origin, {
@@ -439,7 +516,8 @@ async function deployWhileLocked(run: DeployRun): Promise<number> {
       // What a person deploying reads first — where it is, how long it took, how its checks were
       // answered — and then what was cleaned up, which is what they read when something is off.
       summarize(run, checks);
-      await cleanUp(run, names, remoteTarget(session.client, bundleDir).cache);
+      const { cache } = remoteTarget(session.client, bundleDir);
+      await cleanUp(run, names, { cache, lettable: letGo, world });
       console.log(
         '  next: `upwind deployments` lists the deployments; `upwind rollback` goes back to the one before',
       );

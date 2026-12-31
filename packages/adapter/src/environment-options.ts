@@ -1,12 +1,16 @@
 import {
+  UPWIND_BUILD_NODE_CONTAINERS_ENV,
+  UPWIND_BUILD_SPLIT_BY_SIZE_ENV,
   UPWIND_BUILD_SPLIT_ROUTING_ENV,
   UPWIND_CACHE_HOST_MODULE_ENV,
   UPWIND_FUNCTION_LIMIT_BYTES_ENV,
   UPWIND_UNSHIPPED_OUTPUTS_ENV,
   UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV,
+  UPWIND_WORKFLOW_WORLD_MODULE_ENV,
 } from '@stayingupwind/core/paas';
 
 import { MAX_FUNCTION_BYTES } from './dependencies.ts';
+import type { FunctionRoutingOptions, SplitOptions } from './function-options.ts';
 import type { UnshippedPrerenderBodies } from './page-bodies.ts';
 
 const KIB = 1024;
@@ -32,6 +36,15 @@ const LARGE_BODY_MIB = 1;
 const SMALLEST_BODY_KIB = 16;
 
 /**
+ * What each app Function of a split aims for, in MiB: 40 in all, and 20 of code. Not when a build is
+ * split, which for a project that says nothing is only past the limit (`projects: 'over-limit'`).
+ *
+ * Under the platform's 64 by enough that a Function the plan misjudges still fits, and code by more,
+ * since a Worker has one second to start in, which is spent compiling it.
+ */
+const SPLIT_TARGET = { maxMiB: 40, maxCodeMiB: 20 } as const;
+
+/**
  * The completed page bodies a build beside a named cache host may leave to the host's bundle
  * storage: from what is worth leaving out, to what the host's reader returns whole when a Function
  * has to answer one itself.
@@ -40,11 +53,12 @@ const EVERY_BUILD = { minBytes: LARGE_BODY_MIB * MIB, maxBytes: READER_MAX_MIB *
 const OVER_LIMIT = { minBytes: SMALLEST_BODY_KIB * KIB, maxBytes: READER_MAX_MIB * MIB } as const;
 
 /**
- * The build environment can declare split Worker routing and name a cache host that serves
- * outputs left out of the Functions.
+ * The build environment can declare split Worker routing, name the World a project's workflows run
+ * on, and name a cache host that serves outputs left out of the Functions.
  */
 interface EnvironmentOptions {
-  readonly functions?: { readonly splitRouting: true };
+  readonly functions?: FunctionRoutingOptions;
+  readonly workflowWorldModule?: string;
   readonly cacheHostModule?: string;
   readonly unshippedOutputs?: 'prefetch-segments';
   readonly unshippedPrerenderBodies?: UnshippedPrerenderBodies;
@@ -107,26 +121,61 @@ function unshippedPrerenderBodies(): UnshippedPrerenderBodies | undefined {
 }
 
 /**
- * The CLI declares split routing so the default adapter can give Go and Rust handlers their own Workers
- * in a mixed app. Independently, a named cache host can serve prefetch segments and completed
- * page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would put a
- * Function over its size limit, or over the host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts
- * without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what
- * is left out and the host's limit are not read at all.
+ * How a host splits routes by their size, where it leaves what a Function aims for to the adapter:
+ * never past what it takes one at (`hostLimitBytes`), whichever way page bodies are left out. A host
+ * of 32 MiB is no host to plan a Function of 40 for, and the adapter refuses to (`checkSplitOptions`).
+ */
+function splitBySize(): SplitOptions {
+  const limitBytes = hostLimitBytes();
+  const { maxMiB, maxCodeMiB } = SPLIT_TARGET;
+  return {
+    // Dividing by a power of two is exact, so a limit of no whole number of MiB is kept to the byte.
+    maxMiB: Math.min(maxMiB, (limitBytes ?? MAX_FUNCTION_BYTES) / MIB),
+    maxCodeMiB,
+    projects: 'over-limit',
+    ...(limitBytes !== undefined && { limitBytes }),
+  };
+}
+
+/**
+ * What the host does with the Functions a build makes, as the CLI says of its own deploys and
+ * previews. It sends a request to the one that holds its route, so that Go and Rust handlers have
+ * Workers of their own (`splitRouting`) and, in a build that it also serves itself
+ * (`UPWIND_BUILD_SPLIT_BY_SIZE_ENV`), JavaScript routes are split by their size. And it runs none in
+ * a Node Container (`nodeContainers`).
+ */
+function functionRouting(): FunctionRoutingOptions {
+  const routed = process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1';
+  return {
+    ...(routed && { splitRouting: true }),
+    ...(routed && process.env[UPWIND_BUILD_SPLIT_BY_SIZE_ENV] === '1' && { split: splitBySize() }),
+    ...(process.env[UPWIND_BUILD_NODE_CONTAINERS_ENV] === '0' && { nodeContainers: false }),
+  };
+}
+
+/**
+ * The CLI declares what becomes of the Functions a build makes (`functionRouting`). Independently,
+ * a named cache host can serve prefetch segments and completed page bodies from bundle storage. Its
+ * `createBundleBlobReader` handles bodies that would put a Function over its size limit, or over the
+ * host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts without a reader set
+ * `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what is left out is not
+ * read at all, nor is the host's limit unless the routes are split by size.
  */
 export function environmentOptions(): EnvironmentOptions {
-  const routing: EnvironmentOptions =
-    process.env[UPWIND_BUILD_SPLIT_ROUTING_ENV] === '1'
-      ? { functions: { splitRouting: true } }
-      : {};
+  const functions = functionRouting();
+  const worldModule = process.env[UPWIND_WORKFLOW_WORLD_MODULE_ENV] ?? '';
+  const beside: EnvironmentOptions = {
+    ...(Object.keys(functions).length > 0 && { functions }),
+    ...(worldModule !== '' && { workflowWorldModule: worldModule }),
+  };
   const cacheHostModule = process.env[UPWIND_CACHE_HOST_MODULE_ENV];
   if (cacheHostModule === undefined || cacheHostModule === '') {
-    return routing;
+    return beside;
   }
   const unshipped = process.env[UPWIND_UNSHIPPED_OUTPUTS_ENV];
   const bodies = unshippedPrerenderBodies();
   return {
-    ...routing,
+    ...beside,
     cacheHostModule,
     ...(unshipped === 'prefetch-segments' && { unshippedOutputs: unshipped }),
     ...(bodies !== undefined && { unshippedPrerenderBodies: bodies }),

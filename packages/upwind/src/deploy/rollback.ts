@@ -5,7 +5,6 @@ import { recoveryScriptCspSource } from '@stayingupwind/host/splice';
 
 import { type AccountView, bucketRefusal, readAccount, resolveAccount } from './account.ts';
 import { activate, liveVersionOf } from './activate.ts';
-import type { AgentClient } from './agent-client.ts';
 import { openAgent } from './agent-session.ts';
 import type { RollbackOptions } from './args.ts';
 import { createCloudflareClient } from './cloudflare/client.ts';
@@ -13,7 +12,7 @@ import type { AccountScope, ScriptSubdomain } from './cloudflare/workers.ts';
 import { type DeploySettings, readDeploySettings } from './config.ts';
 import { type CloudflareCredentials, credentialsName, NO_CREDENTIALS } from './credentials.ts';
 import { type CronTable, holdCrons, rollbackCronSecret, rollbackCrons } from './crons.ts';
-import { narrowReach, report, siteOf } from './deploy-run.ts';
+import { narrowReach, originHostOf, report, siteOf } from './deploy-run.ts';
 import { uploadEdgeVersion } from './edge-version.ts';
 import {
   cacheKeyMadeAt,
@@ -25,18 +24,19 @@ import {
   uploadedBefore,
   wayBackOrder,
 } from './history.ts';
+import { bundleIn, carriedOver } from './kept-bundle.ts';
 import { appRuntimeOf, type ProjectNames, projectNames } from './names.ts';
 import { publishPointer } from './pointer.ts';
 import { withProjectLock } from './project-lock.ts';
 import {
-  bundleIn,
-  type KeptBundle,
   refuseMissingGoProxy,
+  refuseMissingWorkflow,
   refuseUnboundGates,
 } from './rollback-bundles.ts';
 import { shippedWorkers } from './shipped.ts';
 import type { ProjectStores } from './stores.ts';
-import { blobsMissing, type RemoteTarget, storedTarget } from './target.ts';
+import { type RemoteTarget, storedTarget } from './target.ts';
+import { type WorkflowWorld, workflowWorld } from './workflow-world.ts';
 
 /**
  * `upwind rollback`: the edge's traffic given back to an older deployment.
@@ -58,6 +58,9 @@ import { blobsMissing, type RemoteTarget, storedTarget } from './target.ts';
  * It is staged through the deploy agent, uploaded with a key of the rollback's own as a deploy
  * uploads it: a deploy of the project running at the same time loses the agent, and stops. One
  * deploy or rollback of a project runs at a time.
+ *
+ * A deployment with workflows is let start runs again first (`workflow-world.ts`), and the runs of
+ * the one rolled back from go on where they are: on its workflow Function, which a rollback leaves.
  *
  * Then the same check-then-switch a deploy makes (`activate.ts`): the version given a share of none
  * beside the live one, asked by name whether it answers as its deployment, each of the project's
@@ -107,6 +110,8 @@ interface Served {
   readonly manifestId: string;
   /** The deployment's cron jobs, which the edge fires once its version has the traffic. */
   readonly crons: CronTable;
+  /** The World of the project's workflows, told of the deployment once it is live. */
+  readonly world: WorkflowWorld;
 }
 
 function warn(text: string): void {
@@ -134,7 +139,10 @@ async function targetOf(
     return `${record.deploymentId}'s edge version is older than the 100 a deployment of the edge can choose from`;
   }
   const pointer = await pointerOf(scope, names.edge, record.versionId);
-  if (pointer?.manifestId === undefined) {
+  if (pointer === undefined) {
+    return `${record.deploymentId}'s edge version holds no pointer this version of upwind can read; where a newer one deployed it, roll back with that`;
+  }
+  if (pointer.manifestId === undefined) {
     return `${record.deploymentId}'s edge version has no pointer to a manifest`;
   }
   if (!functionsRemain(history, pointer)) {
@@ -252,62 +260,6 @@ function liveDeploymentOf(history: EdgeHistory): string | undefined {
   return history.deployments.find((record) => record.versionId === liveVersion)?.deploymentId;
 }
 
-/**
- * The live deployment's bundle, whose files a deployment gone back to serves beside its own
- * (`previous`); nothing, with a warning, where they cannot be carried over — no bundle of it kept,
- * or one this version cannot read. A file of it the bucket no longer holds, which publishing would
- * refuse, is left out of it, with a warning, and the rest carried over: the scripts its pages still
- * open ask for are no less served for one lost beside them. Each file is asked about, none read.
- */
-async function carriedOver(
-  agent: AgentClient,
-  target: RemoteTarget,
-  names: ProjectNames,
-  live: string | undefined,
-): Promise<DeploymentBundle | undefined> {
-  if (live === undefined) {
-    return undefined;
-  }
-  const notCarried = (why: string): undefined => {
-    warn(
-      `the files of ${live}, the live deployment, are not carried over (${why}); its pages still open may lose them`,
-    );
-  };
-  let kept: KeptBundle | undefined;
-  try {
-    kept = await bundleIn(target, names.project, live);
-  } catch (error) {
-    if (error instanceof DeployRefusalError) {
-      notCarried(error.message);
-      return;
-    }
-    throw error;
-  }
-  if (kept === undefined) {
-    notCarried(`${names.artifactsBucket} keeps no bundle of it`);
-    return;
-  }
-  const lost = new Set(
-    await blobsMissing(
-      agent,
-      kept.bundle.staticFiles.map((file) => file.blob),
-    ),
-  );
-  const gone = kept.bundle.staticFiles.filter((file) => lost.has(file.blob.sha256));
-  const [first] = gone;
-  if (first === undefined) {
-    return kept.bundle;
-  }
-  const more = gone.length > 1 ? ` and ${String(gone.length - 1)} more` : '';
-  warn(
-    `${names.artifactsBucket} no longer holds ${String(gone.length)} of the files of ${live}, the live deployment (blob ${first.blob.sha256}${more}): the rest are carried over, and its pages still open may lose those`,
-  );
-  return {
-    ...kept.bundle,
-    staticFiles: kept.bundle.staticFiles.filter((file) => !lost.has(file.blob.sha256)),
-  };
-}
-
 /** The project's stores, as the owner mark records them; or why a rollback cannot use them. */
 function storesOf(
   names: ProjectNames,
@@ -335,6 +287,7 @@ interface Restaging {
   readonly stores: ProjectStores;
   readonly site: { readonly hostnames: readonly string[] };
   readonly target: RemoteTarget;
+  readonly world: WorkflowWorld;
   readonly deploymentId: string;
   /** The live deployment's bundle, whose files stay served; nothing where none is carried over. */
   readonly previous: DeploymentBundle | undefined;
@@ -352,12 +305,13 @@ interface Restaging {
  */
 async function restage(input: Restaging): Promise<Served | undefined> {
   const { scope, names, settings, account, target, deploymentId, previous } = input;
-  const kept = await bundleIn(target, names.project, deploymentId);
+  const kept = await bundleIn(target, names, deploymentId);
   if (kept === undefined) {
     return undefined;
   }
   refuseUnboundGates(kept.bundle);
   refuseMissingGoProxy(kept.bundle, names.project, account.projectWorkers);
+  refuseMissingWorkflow(kept.bundle, names, account.projectWorkers);
   const app = appRuntimeOf(names.project, kept.bundle);
   const staged = await stageDeployment(target, {
     bundle: kept.bundle,
@@ -365,7 +319,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     ...(previous !== undefined && { previous }),
     projectId: names.project,
     runId: createId('run'),
-    originHost: settings.hostnames[0] ?? `${names.edge}.${account.subdomain}.workers.dev`,
+    originHost: originHostOf(settings, names, account.subdomain),
     environment: 'production',
     owner: scope.accountId,
     app,
@@ -379,9 +333,11 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     now: input.io.now,
     sleep: input.io.sleep,
   });
+  // A deploy that set about taking the deployment down, and stopped, had the World close it to runs.
+  await input.world.open(kept.bundle, account.projectWorkers);
   const scripts = await shippedWorkers();
   const crons = rollbackCrons(kept.bundle.crons, input.cronSecret);
-  const edge = await uploadEdgeVersion({
+  const { versionId } = await uploadEdgeVersion({
     goRoutes:
       kept.bundle.middleware?.runtime === 'go' ||
       kept.bundle.entrypoints.some((entry) => entry.runtime === 'go'),
@@ -400,7 +356,7 @@ async function restage(input: Restaging): Promise<Served | undefined> {
     sleep: input.io.sleep,
     now: input.io.now,
   });
-  return { versionId: edge.versionId, manifestId: staged.manifestId, crons: crons.crons };
+  return { versionId, manifestId: staged.manifestId, crons: crons.crons, world: input.world };
 }
 
 function messageOf(deploymentId: string): string {
@@ -508,7 +464,8 @@ export async function runRollback(
   }
   const settings = await readDeploySettings(options.projectDir);
   const names = projectNames(settings.project);
-  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch: io.fetch });
+  const { fetch, now, sleep } = io;
+  const client = createCloudflareClient({ apiToken: credentials.apiToken, fetch, now, sleep });
   const accountScope = {
     client,
     accountId: await resolveAccount(client, credentials.accountId, credentialsName(credentials)),
@@ -520,9 +477,16 @@ export async function runRollback(
       const { scope } = held;
       const lockedIo = { ...io, fetch: held.fetch };
       const [account, history] = await Promise.all([
-        readAccount(scope, names),
+        readAccount(scope, names, settings),
         readHistory(scope, names),
       ]);
+      if (account.refusals.length > 0) {
+        console.error(`upwind: nothing is rolled back: ${account.refusals.join('; ')}`);
+        return 1;
+      }
+      if (account.takenOver !== undefined) {
+        console.log(`upwind: ${account.takenOver}`);
+      }
       const choice = await chooseTarget(scope, names, history, options.to);
       if (typeof choice === 'string') {
         console.error(`upwind: ${choice}`);
@@ -555,6 +519,7 @@ export async function runRollback(
         const switched = activation.kind === 'live' || activation.kind === 'unconfirmed';
         if (switched) {
           await narrowReach(scope, names.edge, reach);
+          await served.world.tellLive(deploymentId);
         }
         const scheduled =
           !switched || (await holdCrons(scope, names.edge, served.crons, deploymentId));
@@ -566,15 +531,25 @@ export async function runRollback(
         console.error(`upwind: ${String(unusable)}`);
         return 1;
       }
+      const scripts = await shippedWorkers();
+      const existing = new Set(account.projectWorkers);
+      const originHost = originHostOf(settings, names, subdomain);
+      const shared = { scope, names, scripts, originHost, existing };
       const session = await openAgent({
         scope,
         names,
         stores,
-        script: (await shippedWorkers()).agent,
+        script: scripts.agent,
         subdomain,
         mode: 'deploy',
-        existing: new Set(account.projectWorkers),
+        // Those it may still try, the one it tries first the first of them; a rollback deletes none.
+        seeds: choice.candidates
+          .slice(choice.found.next - 1)
+          .map((candidate) => candidate.deploymentId),
+        retires: [],
+        existing,
         withCache: true,
+        withWorld: existing.has(names.workflow),
         fetch: lockedIo.fetch,
         sleep: lockedIo.sleep,
         now: lockedIo.now,
@@ -598,6 +573,7 @@ export async function runRollback(
             stores,
             site,
             target,
+            world: workflowWorld({ ...shared, agent: session.client }),
             previous,
             reach,
             io: lockedIo,

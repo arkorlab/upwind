@@ -42,6 +42,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/get-started/from-opennext.md'),
     ja: async () => import('@/content/docs/ja/get-started/from-opennext.md'),
   },
+  'get-started/from-vinext': {
+    en: async () => import('@/content/docs/get-started/from-vinext.md'),
+    ja: async () => import('@/content/docs/ja/get-started/from-vinext.md'),
+  },
   'get-started/agents': {
     en: async () => import('@/content/docs/get-started/agents.md'),
     ja: async () => import('@/content/docs/ja/get-started/agents.md'),
@@ -86,6 +90,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/develop/runtimes.md'),
     ja: async () => import('@/content/docs/ja/develop/runtimes.md'),
   },
+  'develop/npm-packages': {
+    en: async () => import('@/content/docs/develop/npm-packages.md'),
+    ja: async () => import('@/content/docs/ja/develop/npm-packages.md'),
+  },
   'develop/websockets': {
     en: async () => import('@/content/docs/develop/websockets.md'),
     ja: async () => import('@/content/docs/ja/develop/websockets.md'),
@@ -110,6 +118,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
     en: async () => import('@/content/docs/develop/large-apps.md'),
     ja: async () => import('@/content/docs/ja/develop/large-apps.md'),
   },
+  'develop/build-performance': {
+    en: async () => import('@/content/docs/develop/build-performance.md'),
+    ja: async () => import('@/content/docs/ja/develop/build-performance.md'),
+  },
   'develop/static-export': {
     en: async () => import('@/content/docs/develop/static-export.md'),
     ja: async () => import('@/content/docs/ja/develop/static-export.md'),
@@ -125,6 +137,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'storage/database': {
     en: async () => import('@/content/docs/storage/database.md'),
     ja: async () => import('@/content/docs/ja/storage/database.md'),
+  },
+  'storage/external-databases': {
+    en: async () => import('@/content/docs/storage/external-databases.md'),
+    ja: async () => import('@/content/docs/ja/storage/external-databases.md'),
   },
   'storage/kv': {
     en: async () => import('@/content/docs/storage/kv.md'),
@@ -145,6 +161,10 @@ const PAGES: Record<DocsSlug, Record<Locale, LoadPage>> = {
   'storage/ai': {
     en: async () => import('@/content/docs/storage/ai.md'),
     ja: async () => import('@/content/docs/ja/storage/ai.md'),
+  },
+  'storage/workflow-sdk': {
+    en: async () => import('@/content/docs/storage/workflow-sdk.md'),
+    ja: async () => import('@/content/docs/ja/storage/workflow-sdk.md'),
   },
   'storage/workflows': {
     en: async () => import('@/content/docs/storage/workflows.md'),

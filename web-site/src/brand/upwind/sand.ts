@@ -85,6 +85,7 @@ export function paintRipples(
     colour,
     grain,
     fadeBelow = 1,
+    margin = 0,
     seed = 7,
   }: {
     readonly colour: Colour;
@@ -92,6 +93,8 @@ export function paintRipples(
     readonly grain: number;
     /** The share of the height, from the top, below which the sand thins to nothing. */
     readonly fadeBelow?: number;
+    /** The share of the width at either side, and of the height at the top, over which it thins out. */
+    readonly margin?: number;
     readonly seed?: number;
   },
 ): void {
@@ -118,7 +121,9 @@ export function paintRipples(
     tops.push(top);
     tones.push(tone);
   }
+  const inside = (from: number): number => (margin === 0 ? 1 : ease(from / margin));
   for (let column = 0; column < columns; column += 1) {
+    const side = inside(Math.min(column, columns - 1 - column) / columns);
     let floor = lines;
     for (let ridge = RIDGES - 1; ridge >= 0 && floor > 0; ridge -= 1) {
       const top = tops[ridge]?.[column] ?? 0;
@@ -126,7 +131,10 @@ export function paintRipples(
       for (let line = Math.max(0, top); line < floor; line += 1) {
         const below = line - top;
         const tone = tones[ridge]?.[Math.max(0, column - Math.floor(below * SKEW))] ?? 0;
-        const fade = fadeBelow >= 1 ? 1 : ease((1 - line / lines) / (1 - fadeBelow));
+        const fade =
+          (fadeBelow >= 1 ? 1 : ease((1 - line / lines) / (1 - fadeBelow))) *
+          side *
+          inside(line / lines);
         if (random() < tone * Math.exp(-below / depth) * fade) {
           fillGrain(data, width, rows, column * grain, line * grain, grain, ink);
         }
@@ -188,6 +196,72 @@ export function paintDust(
       if (random() < share * chance) {
         fillGrain(data, width, rows, down ? at : line, down ? line : at, grain, ink);
       }
+    }
+  }
+}
+
+/**
+ * A dune of exactly `count` grains, one for each thing that was counted.
+ *
+ * It is one ridge of the ripples: a hard crest, and sand that thins out below it. No two grains touch,
+ * so each can be told from the next.
+ */
+export function paintDune(
+  { data, width }: Pixels,
+  {
+    colour,
+    grain,
+    count,
+    left,
+    right,
+    top,
+    foot,
+    seed = 7,
+  }: {
+    readonly colour: Colour;
+    readonly grain: number;
+    readonly count: number;
+    /** The box the dune stands in, in pixels: its crest reaches `top`, and no grain lies below `foot`. */
+    readonly left: number;
+    readonly right: number;
+    readonly top: number;
+    readonly foot: number;
+    readonly seed?: number;
+  },
+): void {
+  const ink = pack(colour);
+  const random = randomFrom(seed);
+  const rise = foot - top;
+  // The windward side is the long one.
+  const crestAt = left + (right - left) * 0.76;
+  const tone = (x: number, y: number): number => {
+    const windward = x < crestAt;
+    const share = windward ? (x - left) / (crestAt - left) : (right - x) / (right - crestAt);
+    const below = y - (foot - rise * share ** (windward ? 1.5 : 1.2));
+    return below < 0
+      ? 0
+      : Math.exp(-below / (rise * 0.4)) * ease((foot - y) / (rise * 0.4)) * ease(share * 5);
+  };
+  const isFree = (x: number, y: number): boolean => {
+    for (let row = y - 1; row <= y + grain; row += 1) {
+      for (let column = x - 1; column <= x + grain; column += 1) {
+        if (data[row * width + column] === ink) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  let lying = 0;
+  for (let thrown = 0; lying < count; thrown += 1) {
+    if (thrown > count * 1000) {
+      throw new Error(`a dune of ${right - left} × ${rise} has no room for ${count} grains`);
+    }
+    const x = Math.floor(left + random() * (right - left - grain));
+    const y = Math.floor(top + random() * (rise - grain));
+    if (random() < tone(x, y) && isFree(x, y)) {
+      fillGrain(data, width, foot, x, y, grain, ink);
+      lying += 1;
     }
   }
 }

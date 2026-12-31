@@ -60,8 +60,9 @@ Node.js が組み込みの型除去機能でファイルを直接評価します
 - **消去できる構文だけを使えます。** 型、インターフェース、`satisfies` は除去されます。`enum`、名前空間、コンストラクターのパラメータープロパティーを使うと、Node.js がエラーを出してビルドが止まります。
 - **デフォルトエクスポートが必要です。** ない場合は `expected a default export` でビルドが失敗します。
 - **デフォルトエクスポートには引数なしの関数も使えます。** 同期関数でも `async` 関数でも、戻り値が設定になります。例外を投げると、このファイルのエラーとしてビルドが失敗します。
-- **`package.json` に `"type": "module"` がないプロジェクト**（`create-upwind` で作ったアプリも該当）では、Node.js はファイルを読むときに `[MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///…/upwind.config.ts is not specified and it doesn't parse as CommonJS.` と表示し、ES モジュールとして読み直します。この警告は無視できます。
-- **ビルド時に実行され**、`upwind deploy` が設定を読むときにも実行されます。デプロイ時は、[Cloudflare の認証情報を環境変数から取り除いた](/docs/deploy/cloudflare#what-happens-to-your-credentials)後に実行します。
+- **Upwind はこのファイルを ES モジュールとして読み込みます。** `create-upwind` で作ったアプリのように `package.json` に `"type": "module"` がなくても、このファイルについて Node.js が `MODULE_TYPELESS_PACKAGE_JSON` の警告を出すことはありません。
+- **ビルド時に実行され**、`upwind deploy` が設定を読むときにも実行されます。デプロイ時は、[Cloudflare の認証情報を環境変数から取り除いた](/docs/deploy/cloudflare#what-happens-to-your-credentials)後に実行します。`upwind dev` も、[設定ファイルに書いたストア](/docs/storage/overview#two-databases-in-one-project)をバインドするために実行します。
+- **`deploy` で使う環境変数は、シェルか CI で設定してください。** `deploy` の設定は、Next.js が `.env` ファイルを読み込む前に読まれます。
 
 ```ts title="upwind.config.ts"
 // 通常のオブジェクト。Upwind からのインポートは不要
@@ -133,10 +134,10 @@ export default {
 
 cron ジョブを最大 100 件の配列で指定します。実行のたびに `path` に `GET` リクエストを送ります。
 
-| フィールド | 型     | 条件                                                                                        |
-| ---------- | ------ | ------------------------------------------------------------------------------------------- |
-| `path`     | string | 1〜512 文字の印字可能な ASCII 文字列。空白を含まず、`/` で始まり、`//` では始まらないこと。 |
-| `schedule` | string | UTC で 5 フィールド（分、時、日、月、曜日）。                                               |
+| フィールド | 型     | 条件                                                                                                                             |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `path`     | string | 1〜512 文字の印字可能な ASCII 文字列。空白を含まず、`/` で始まり、`//` では始まらないこと。クエリーより前に `\` を含まないこと。 |
+| `schedule` | string | UTC で 5 フィールド（分、時、日、月、曜日）。                                                                                    |
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]
@@ -173,21 +174,21 @@ export default {
 
 ### `deploy`
 
-`upwind deploy` がプロジェクトを自分の Cloudflare アカウントにデプロイする方法と、`upwind preview` がバインドするリソースを指定します。ビルド自体はこの設定を読みません。すべてのフィールドが省略可能で、未知のフィールドはエラーになります。
+`upwind deploy` がプロジェクトを自分の Cloudflare アカウントにデプロイする方法と、`upwind preview` がバインドするリソースを指定します。`upwind dev` と `upwind build` は、[ローカルのストアの名前](/docs/storage/overview#two-databases-in-one-project)をここから読みます。すべてのフィールドが省略可能で、未知のフィールドはエラーになります。
 
-| フィールド   | 型             | デフォルト                                | 説明                                                                                                                                                                                                                                                                                                                                                            |
-| ------------ | -------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string         | `package.json` の名前を規則に合わせて変換 | アカウントで使うプロジェクト名。すべての Worker、名前空間、バケットのプレフィックスです。英小文字、数字、連続しないハイフンの 2〜24 文字で、先頭は英字、末尾は英数字です。                                                                                                                                                                                      |
-| `workersDev` | boolean        | `true`                                    | エッジが `workers.dev` のホスト名で応答するかどうか。                                                                                                                                                                                                                                                                                                           |
-| `hostnames`  | string[]       | `[]`                                      | 自分で設定したルートやカスタムドメインを通じてエッジに到達するほかのホスト名。小文字で 2 ラベル以上、最大 100 件。                                                                                                                                                                                                                                              |
-| `keep`       | 整数 `0`〜`50` | `5`                                       | ロールバックに備えて残すデプロイ数。`--keep` で上書きできます。                                                                                                                                                                                                                                                                                                 |
-| `storage`    | object         | `{}`                                      | すべての Function にバインドするストレージ。バインディング名ごとに `"d1"`、`"kv"`、`"r2"` のいずれかを指定します。名前は `[A-Za-z_$][A-Za-z0-9_$]*` に一致する 64 文字以内の文字列です。                                                                                                                                                                        |
-| `secrets`    | string[]       | `[]`                                      | デプロイのたびに環境または `--env-file` から読み、シークレットとしてすべての Function に渡す変数の名前。最大 100 件。                                                                                                                                                                                                                                           |
-| `images`     | boolean        | `false`                                   | `next/image` で Cloudflare Images を使います。                                                                                                                                                                                                                                                                                                                  |
-| `checks`     | array          | `["/"]`                                   | 新しいデプロイが公開前に応答しなければならないパス。1〜20 件を、cron のパスと同じ形式か、期待するステータス（`200`〜`499` を 1〜10 個）を添えた `{ path, expect }` で指定します。[チェック](/docs/reference/configuration#checks)を参照してください。                                                                                                           |
-| `cspNonce`   | object         | なし                                      | エッジが HTML ドキュメントごとに発行する nonce。`mode` は `"enforce"`（デフォルト）または `"report-only"`。`strictDynamic` は真偽値で、デフォルトは `false`。                                                                                                                                                                                                   |
-| `logs`       | boolean        | `false`                                   | Function の Cloudflare Workers Logs を有効にします。                                                                                                                                                                                                                                                                                                            |
-| `bindings`   | object         | `{}`                                      | アカウントにすでにあるリソースを、バインディング名ごとにすべての Function にバインドします。対象は Hyperdrive の設定、別の Worker、別の Worker が所有する Durable Object 名前空間、Secrets Store のシークレット、Images です。最大 64 件。`upwind preview` ではバインドされません。[バインディング](/docs/reference/configuration#bindings)を参照してください。 |
+| フィールド   | 型             | デフォルト                                | 説明                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------ | -------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | string         | `package.json` の名前を規則に合わせて変換 | アカウントで使うプロジェクト名。すべての Worker、名前空間、バケットのプレフィックスです。英小文字、数字、連続しないハイフンの 2〜24 文字で、先頭は英字、末尾は英数字です。                                                                                                                                                                                                                                                                |
+| `workersDev` | boolean        | `true`                                    | エッジが `workers.dev` のホスト名で応答するかどうか。                                                                                                                                                                                                                                                                                                                                                                                     |
+| `hostnames`  | string[]       | `[]`                                      | 自分で設定したルートやカスタムドメインを通じてエッジに到達するほかのホスト名。小文字で 2 ラベル以上、最大 100 件。                                                                                                                                                                                                                                                                                                                        |
+| `keep`       | 整数 `0`〜`50` | `5`                                       | ロールバックに備えて残すデプロイ数。`--keep` で上書きできます。                                                                                                                                                                                                                                                                                                                                                                           |
+| `storage`    | object         | `{}`                                      | すべての Function にバインドするストレージ。バインディング名ごとに `"d1"`、`"kv"`、`"r2"` のいずれかを指定します。名前は `[A-Za-z_$][A-Za-z0-9_$]*` に一致する 64 文字以内の文字列です。                                                                                                                                                                                                                                                  |
+| `secrets`    | string[]       | `[]`                                      | デプロイのたびに環境または `--env-file` から読み、シークレットとしてすべての Function に渡す変数の名前。最大 100 件。                                                                                                                                                                                                                                                                                                                     |
+| `images`     | boolean        | `false`                                   | `next/image` で Cloudflare Images を使います。                                                                                                                                                                                                                                                                                                                                                                                            |
+| `checks`     | array          | `["/"]`                                   | 新しいデプロイが公開前に応答しなければならないパス。1〜20 件を、cron のパスと同じ形式か、期待するステータス（`200`〜`499` を 1〜10 個）を添えた `{ path, expect }` で指定します。[チェック](/docs/reference/configuration#checks)を参照してください。                                                                                                                                                                                     |
+| `cspNonce`   | object         | なし                                      | エッジが HTML ドキュメントごとに発行する nonce。`mode` は `"enforce"`（デフォルト）または `"report-only"`。`strictDynamic` は真偽値で、デフォルトは `false`。                                                                                                                                                                                                                                                                             |
+| `logs`       | boolean        | `false`                                   | Function の Cloudflare Workers Logs を有効にします。                                                                                                                                                                                                                                                                                                                                                                                      |
+| `bindings`   | object         | `{}`                                      | アカウントにすでにあるリソースを、バインディング名ごとにすべての Function にバインドします。対象は Hyperdrive の設定、別の Worker、別の Worker が所有する Durable Object 名前空間、Secrets Store のシークレット、Images です。[今ある KV 名前空間、R2 バケット、D1 データベース](/docs/deploy/cloudflare#stores-you-already-have)も指定できます。最大 64 件。[バインディング](/docs/reference/configuration#bindings)を参照してください。 |
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]
@@ -225,22 +226,24 @@ export default {
 :::
 ::::
 
-- **`name` のデフォルト値**はパッケージ名からスコープを除き、小文字にし、英数字以外の連続した文字を 1 つのハイフンに置き換え、最初の英字から 24 文字までを取り、末尾のハイフンを除いたものです。`@acme/Shop_Web` は `shop-web` になります。有効な名前にならなければ ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` でデプロイが止まります。
+- **`name` のデフォルト値**はパッケージ名からスコープを除き、小文字にし、英数字以外の連続した文字を 1 つのハイフンに置き換え、最初の英字から 24 文字までを取り、末尾のハイフンを除いたものです。`@acme/Shop_Web` は `shop-web` になります。スコープを除くので、`@acme/web` と `@other/web` は同じ名前になります。名前が重なるパッケージには、それぞれ `name` を設定してください（[プロジェクト名](/docs/reference/configuration#the-project-name)）。有効な名前にならなければ ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` でデプロイが止まります。
 - **ストレージは名前で明示します。** `storage` に列挙したバインディングはアカウント上に作成され、すべての Function にバインドされます。コードで参照していても、ここにないものは作成されません。
-- **`upwind deploy` はプロジェクト自身のアダプターを通してファイルを読みます。** アダプターと `upwind` のバージョンが異なると `@stayingupwind/adapter 0.8.1 is installed in <dir>, and this is upwind 0.9.0 — install the same version of both` と表示されます。
+- **`upwind deploy` はプロジェクト自身のアダプターを通してファイルを読みます。** アダプターと `upwind` のバージョンが異なると `@stayingupwind/adapter 0.9.0 is installed in <dir>, and this is upwind 0.10.0 — install the same version of both` と表示されます。
 
 各設定の詳細は [Cloudflare へのデプロイ](/docs/deploy/cloudflare)、`secrets` については[環境変数](/docs/develop/environment-variables#secrets-on-cloudflare)を参照してください。
 
 ### `functions.split`
 
-アプリが 1 つの Function に収まらないとき、複数の Function にルートを分割してよいかを指定します。ホストがサイズ上限を提示する場合だけ有効です。Upwind 自身のビルドにはこの上限がないため、ほとんどのプロジェクトでは指定しても動作は変わりません。分割の仕組みは[大規模なアプリ](/docs/develop/large-apps)で説明します。
+アプリのルートをいつ、どのサイズで複数の Function に分割するかを指定します。**ほとんどのプロジェクトでは省略します。** `upwind deploy` は、1 つの Function に収まらないアプリを指定なしで分割します :badge[次のリリース]{tone="next"}。起動の速い小さな Function にしたいときや、分割を無効にしたいときに指定します。分割の仕組みは[大規模なアプリ](/docs/develop/large-apps)で説明します。
 
-| 値                                 | 動作                                                                                                                                                                            |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 指定なし                           | ホストが決めます。                                                                                                                                                              |
-| `false`                            | 分割しません。サイズにかかわらず、すべてのルートを 1 つの Function にまとめます。                                                                                               |
-| `true`                             | ホストの上限に従って分割します。                                                                                                                                                |
-| `{ "maxMiB": n, "maxCodeMiB": n }` | 独自の上限を MiB 単位の正の数で指定して分割します。ホストの上限より厳しくすることだけが可能です。両フィールドとも省略できます。ほかのフィールドを指定するとビルドが失敗します。 |
+| 値                                 | 動作                                                                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 指定なし                           | 1 つの Function に収まらないアプリだけを分割します。                                                                                           |
+| `false`                            | 分割しません。サイズにかかわらず、すべてのルートを 1 つの Function にまとめます。                                                              |
+| `true`                             | アプリが合計 40 MiB、またはコード 20 MiB を超えた時点で分割します。                                                                            |
+| `{ "maxMiB": n, "maxCodeMiB": n }` | 同じ動作を独自のサイズで行います。MiB 単位の正の数で指定します。両フィールドとも省略できます。ほかのフィールドを指定するとビルドが失敗します。 |
+
+0.10.0 までの `upwind deploy` は、この設定にかかわらずサイズによる分割を行いません。独自のアダプター設定でビルドするホストでは、[ホストがサイズを決め](/docs/develop/large-apps#splitting-on-another-host)、プロジェクト側ではそれより小さくすることだけができます。ただし、ホストが `upwind deploy` と同じ方法（`projects: 'over-limit'`）で分割する場合は、上の表の 40 と 20 をホストのサイズに置き換えたとおりに動作します :badge[次のリリース]{tone="next"}。
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

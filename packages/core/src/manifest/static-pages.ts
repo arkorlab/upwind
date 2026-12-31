@@ -1,9 +1,9 @@
 import { staticFallbackParametersFor } from '../bundle/fallback-pages.ts';
 import { pagesDataPathnameUnder, pagesDataPathnameAtPrefix } from '../bundle/pages-data.ts';
 import { staticPageHeadersAllowSharing } from '../cache/static-pages.ts';
-import { dynamicRouteFor, isExactPathname } from './dynamic.ts';
+import { dynamicRouteFor } from './dynamic.ts';
 import type { BuildProjectManifestInput } from './manifest.ts';
-import { pageKeyOf } from './page-keys.ts';
+import { isExactPathname, servedPageKey } from './page-keys.ts';
 import type { PagesFallbackEntry, ProjectManifest, RouteEntry, StaticPageEntry } from './schema.ts';
 const PAGES_FALLBACK_PRIVACY = 3;
 
@@ -119,7 +119,7 @@ export function findStaticPage(
   pathname: string,
 ): StaticPageEntry | undefined {
   if (manifest.staticPages === undefined || manifest.exactPathnames === undefined) return undefined;
-  const key = pageKeyOf(manifest.exactPathnames, pathname, manifest);
+  const key = servedPageKey(manifest.exactPathnames, pathname, manifest);
   const entry = key === undefined ? undefined : manifest.staticPages[key];
   return entry?.pathname === key ? entry : undefined;
 }

@@ -48,12 +48,15 @@ const MODULE = 'counter.ts';
 const BROKEN_DEPENDENCY = 'broken-dependency.ts';
 const COMMONJS_MODULE = 'commonjs-counter.ts';
 const RACE_DEPENDENCY = 'race-dependency.ts';
+const VM_MODULE = 'vm-counter.ts';
 const PACKAGE_MANIFEST = 'package.json';
 const FIXTURE_URL = 'https://fixture.invalid/';
 const FIRST_RUN_COUNT = 3;
 const FIRST_RESTORED_FETCH_COUNT = FIRST_RUN_COUNT + 1;
 const SECOND_RESTORED_FETCH_COUNT = FIRST_RUN_COUNT + 2;
 const RESTORED_RPC_COUNT = FIRST_RUN_COUNT * 2;
+
+const COUNTERS = 'durable-object/COUNTERS';
 // eslint-disable-next-line unicorn/no-keyword-prefix -- Exercises the public registration field.
 const declaration = { name: 'COUNTERS', module: MODULE, className: 'Counter' };
 
@@ -65,7 +68,7 @@ async function checkBuildMetadata(): Promise<void> {
   const parts = await durableObjectParts({ ...input, sourceMaps: 'project' });
   assert.equal(parts.bundle.v, DURABLE_OBJECT_BUNDLE_VERSION);
   assert.equal(parts.functions.durableObjects?.['COUNTERS']?.mainModule, 'durable-object.mjs');
-  const dependencies = parts.dependencies['durable-object/COUNTERS'];
+  const dependencies = parts.dependencies[COUNTERS];
   assert.ok(dependencies);
   assert.ok(dependencies.other.some((entry) => entry.file === MODULE && entry.bytes > 0));
   assert.deepEqual(
@@ -92,31 +95,38 @@ async function checkBuildMetadata(): Promise<void> {
   assert.ok(relative.inputs.every((file) => path.isAbsolute(file)));
   assert.deepEqual(split.sourceMaps, []);
   await checkDefinitionRevision(project, declaration);
+  // What no Worker runs fails where it is used, as the build says of each class that has it.
+  const warningsOf = async (module: string): Promise<unknown> => {
+    const { dependencies: found } = await durableObjectParts({
+      ...input,
+      declarations: [{ ...declaration, module }],
+    });
+    return found[COUNTERS]?.warnings;
+  };
   const commonjs = await durableObjectParts({
     ...input,
     declarations: [{ ...declaration, module: COMMONJS_MODULE }],
   });
-  const commonjsDependencies = commonjs.dependencies['durable-object/COUNTERS'];
+  const commonjsDependencies = commonjs.dependencies[COUNTERS];
   assert.ok(commonjsDependencies);
   assert.ok(commonjsDependencies.externals.includes('node:path'));
   assert.ok(commonjsDependencies.packages['upwind-cjs-test']);
   assert.deepEqual(commonjsDependencies.dynamicRequires, []);
   await writeFile(
-    path.join(project, 'unsupported.ts'),
+    path.join(project, VM_MODULE),
     'import { runInNewContext } from "node:vm"; export class Counter { run() { return runInNewContext("1"); } }',
   );
-  await assert.rejects(
-    durableObjectParts({ ...input, declarations: [{ ...declaration, module: 'unsupported.ts' }] }),
-    /node:vm/u,
-  );
+  assert.deepEqual(await warningsOf(VM_MODULE), [{ what: 'node:vm', at: [VM_MODULE] }]);
   await writeFile(
     path.join(project, 'dynamic.ts'),
     'export class Counter { load(specifier) { return import(specifier); } }',
   );
-  await assert.rejects(
-    durableObjectParts({ ...input, declarations: [{ ...declaration, module: 'dynamic.ts' }] }),
-    /dynamic\.ts:\d+: import\(specifier\)/u,
-  );
+  assert.deepEqual(await warningsOf('dynamic.ts'), [
+    {
+      what: 'modules loaded by a name worked out at run time',
+      at: ['dynamic.ts:1: import(specifier)'],
+    },
+  ]);
   await writeFile(
     path.join(project, 'native-imports.ts'),
     'import { httpServerHandler } from "cloudflare:node"; import { NonRetryableError } from "cloudflare:workflows"; export { Counter } from "./counter.ts"; if (typeof httpServerHandler !== "function") throw new NonRetryableError("missing-native-api");',
@@ -125,12 +135,8 @@ async function checkBuildMetadata(): Promise<void> {
     ...input,
     declarations: [{ ...declaration, module: 'native-imports.ts' }],
   });
-  assert.ok(
-    native.dependencies['durable-object/COUNTERS']?.externals.includes('cloudflare:node') === true,
-  );
-  assert.ok(
-    native.dependencies['durable-object/COUNTERS'].externals.includes('cloudflare:workflows'),
-  );
+  assert.ok(native.dependencies[COUNTERS]?.externals.includes('cloudflare:node') === true);
+  assert.ok(native.dependencies[COUNTERS].externals.includes('cloudflare:workflows'));
   const previous = process.env[UPWIND_DURABLE_OBJECTS_ENV];
   try {
     process.env[UPWIND_DURABLE_OBJECTS_ENV] = '{';
@@ -289,6 +295,30 @@ async function checkDependencyEdit(): Promise<void> {
 process.env['CLOUDFLARE_CF_FETCH_ENABLED'] = 'false';
 process.env[UPWIND_DURABLE_OBJECTS_ENV] = JSON.stringify([declaration]);
 
+// Each child imports the bundler before it starts a native runtime. Allow time for both on
+// busy CI machines without changing the runtime's own startup deadline.
+const CHILD_TIMEOUT_MS = 60_000;
+const execute = promisify(execFile);
+
+async function checkChild(phase: string): Promise<void> {
+  const args = [import.meta.filename, project, phase];
+  const started = performance.now();
+  try {
+    await execute(process.execPath, args, { timeout: CHILD_TIMEOUT_MS });
+  } catch (error) {
+    const elapsed = Math.round(performance.now() - started);
+    const timedOut =
+      error instanceof Error &&
+      (('timedOut' in error && error.timedOut === true) ||
+        ('killed' in error && error.killed === true && elapsed >= CHILD_TIMEOUT_MS));
+    const result = timedOut ? 'timed out' : 'failed';
+    throw new Error(
+      `Durable Objects phase "${phase}" ${result} after ${String(elapsed)} ms (child timeout ${String(CHILD_TIMEOUT_MS)} ms). Reproduce with \`pnpm check:durable-objects\`.`,
+      { cause: error },
+    );
+  }
+}
+
 async function checkProject(): Promise<void> {
   try {
     if (!restoring) {
@@ -362,22 +392,12 @@ async function checkProject(): Promise<void> {
       await checkNativeResources();
     } else {
       // Separate processes leave no live storage claim between native persistence checks.
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'first'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'prototype'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'commonjs'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'race'], {
-        timeout: 30_000,
-      });
-      await promisify(execFile)(process.execPath, [import.meta.filename, project, 'dependency'], {
-        timeout: 30_000,
-      });
       const runtimeChecks = [
+        'first',
+        'prototype',
+        'commonjs',
+        'race',
+        'dependency',
         'alias',
         'alias-literal',
         'bundle-failure',
@@ -403,9 +423,7 @@ async function checkProject(): Promise<void> {
         'wasm',
       ];
       for (const check of runtimeChecks) {
-        await promisify(execFile)(process.execPath, [import.meta.filename, project, check], {
-          timeout: 30_000,
-        });
+        await checkChild(check);
       }
     }
     if (!restoring) {
@@ -416,17 +434,12 @@ async function checkProject(): Promise<void> {
           'export { Counter } from "./broken-dependency.ts";',
         );
         await writeFile(path.join(project, BROKEN_DEPENDENCY), 'export class Counter { broken( }');
-        await promisify(execFile)(process.execPath, [import.meta.filename, project, 'broken'], {
-          timeout: 30_000,
-        });
+        await checkChild('broken');
       } finally {
         await writeFile(path.join(project, MODULE), originalSource);
       }
     }
-    if (!restoring)
-      await promisify(execFile)(process.execPath, [import.meta.filename, project], {
-        timeout: 30_000,
-      });
+    if (!restoring) await checkChild('restore');
     console.log(
       'Durable Object source validation, native namespace publication, SQLite persistence, RPC and SDK access passed',
     );

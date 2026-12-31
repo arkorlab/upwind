@@ -7,20 +7,21 @@ sidebar: From OpenNext
 Move an app from OpenNext to Upwind on a branch, while your OpenNext deployment keeps serving. It is still your own `next build`, and what follows it changes: Next.js hands Upwind the output, where OpenNext converts it.
 
 - **It behaves as Next.js does.** Upwind fails none of Next.js's own deployment tests. OpenNext 1.21.2 [fails 1,109](/docs/resources/comparison#nextjss-own-tests), many of them in Cache Components and prefetching.
-- **It builds in a third of the time.** A clean build of the same app took [2.9 s against 9.1 s](/docs/resources/comparison#build-time-and-upload-size).
+- **It builds in a third of the time.** A clean build of the same app took [2.9 s against 9.0 s](/docs/resources/comparison#build-time-and-upload-size).
 - **A deployment is checked before it takes the traffic**, and `upwind rollback` goes back to an earlier one.
+- **Your data stays where it is.** Upwind binds [the KV namespaces, R2 buckets and D1 databases you have](#keep-your-stores), so there is nothing to copy.
 
-`upwind migrate` finds what has to change, the SDK replaces each `getCloudflareContext()` call, and you copy the data you want to bring.
+`upwind migrate` finds what has to change, and the SDK replaces each `getCloudflareContext()` call.
 
 ## Check these first
 
-| If your app                                           | Then                                                                                                                                                                                                                             |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is on Next.js older than 16.2                         | Upgrade Next.js on OpenNext first, as a change of its own. Upwind takes `>=16.2.0 <17`                                                                                                                                           |
-| Has data in KV namespaces, R2 buckets or D1 databases | [Copy it](#copy-your-data) to the stores `upwind deploy` makes. To leave a store where it is, let a Worker that has it bound answer the app, over a [service binding](/docs/deploy/cloudflare#resources-already-on-your-account) |
-| Defines Durable Objects of its own                    | Deploy the classes in a Worker of their own, and bind them with [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account)                                                                                   |
-| Uses Queues or Cloudflare Workflows                   | Keep them in a Worker of their own, which the app calls over a service binding                                                                                                                                                   |
-| Runs on Workers Free                                  | Move to [Workers Paid](/docs/deploy/cloudflare#before-you-begin), from $5 a month, which `upwind deploy` is made for                                                                                                             |
+| If your app                                           | Then                                                                                                                                           |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is on Next.js older than 16.2                         | Upgrade Next.js on OpenNext first, as a change of its own. Upwind takes `>=16.2.0 <17`                                                         |
+| Has data in KV namespaces, R2 buckets or D1 databases | [Keep the stores](#keep-your-stores), with the data they hold                                                                                  |
+| Defines Durable Objects of its own                    | Deploy the classes in a Worker of their own, and bind them with [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) |
+| Uses Queues or Cloudflare Workflows                   | Keep them in a Worker of their own, which the app calls over a service binding                                                                 |
+| Runs on Workers Free                                  | Move to [Workers Paid](/docs/deploy/cloudflare#before-you-begin), from $5 a month, which `upwind deploy` is made for                           |
 
 ## See what would change
 
@@ -30,7 +31,7 @@ In the app's directory:
 npx upwind@latest migrate --dry-run
 ```
 
-It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file. It also names the scripts that still run OpenNext, often `preview` and `deploy`, and what to put in their place.
+It writes nothing. It lists the files that call `getCloudflareContext`, marks each binding in your Wrangler configuration as ready, manual, unsupported or not needed, and shows the change to each file. It also names the scripts that still run OpenNext, often `preview` and `deploy`, and what to put in their place. For a KV namespace, R2 bucket or D1 database your app uses, the report shows the `deploy.bindings` entry when the Wrangler file gives the ID or bucket name. If it is missing, the report marks the store as manual. Get the value from the Cloudflare dashboard.
 
 ## Make the change
 
@@ -53,12 +54,16 @@ It writes nothing. It lists the files that call `getCloudflareContext`, marks ea
    export default {
      deploy: {
        name: 'shop',
-       storage: { HITS: 'kv' },
+       bindings: {
+         HITS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+       },
      },
    };
    ```
 
-   Upwind's Workers are named after it: `shop-edge`, `shop-cache` and so on. Pick a `name` that keeps them apart from your OpenNext Worker's.
+   Upwind's Workers are named after `name`: `shop-edge`, `shop-cache` and so on. Pick one that keeps them apart from your OpenNext Worker's.
+
+   `bindings` keeps a store you have, with its data, and `upwind migrate --dry-run` prints the entry for each: see [Keep your stores](#keep-your-stores). For a new, empty store, write `storage: { HITS: 'kv' }` instead.
 
 4. Replace `getCloudflareContext()`
 
@@ -68,6 +73,35 @@ It writes nothing. It lists the files that call `getCloudflareContext`, marks ea
 
    Delete `open-next.config.ts`, the `initOpenNextCloudflareForDev()` call in `next.config`, the `opennextjs-cloudflare` scripts and the `@opennextjs/cloudflare` dependency. Keep `wrangler.jsonc` until you have moved everything it names.
 ::::
+
+## Keep your stores
+
+Name each store in `deploy.bindings`, by the ID or the bucket name your Wrangler configuration has for it. `upwind migrate --dry-run` prints the entries, and says where each ID is:
+
+```ts title="upwind.config.ts"
+export default {
+  deploy: {
+    name: 'shop',
+    bindings: {
+      HITS: { type: 'kv', id: '00112233445566778899aabbccddeeff' },
+      UPLOADS: { type: 'r2', bucket: 'shop-uploads' },
+      DB: { type: 'd1', id: '0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d' },
+    },
+  },
+};
+```
+
+Your OpenNext deployment and the Upwind one then use the same stores:
+
+- **Nothing is copied, and nothing has to stop.** Both read and write the same data while you move your domain.
+- **Going back keeps your data.** Point the domain at the OpenNext Worker again, and what was written since is there.
+- **Upwind never empties or deletes them**, whatever you deploy, roll back or destroy.
+
+D1 migrations stay with Wrangler. Go on running `wrangler d1 migrations apply`, and keep the database's entry in `wrangler.jsonc` for it. Leave out the stores OpenNext keeps for its own cache, such as `NEXT_INC_CACHE_KV`, `NEXT_INC_CACHE_R2_BUCKET` and `NEXT_TAG_CACHE_D1`: Upwind has a cache of its own.
+
+:::caution
+What you write while you test on the `workers.dev` address goes into your live data. That address is also open to anyone: Cloudflare Access and firewall rules on your domain do not cover it. If they are all that protects your app, give it a sign-in of its own before you deploy.
+:::
 
 ## Replace `getCloudflareContext()`
 
@@ -85,7 +119,7 @@ It writes nothing. It lists the files that call `getCloudflareContext`, marks ea
  }
 ```
 
-We ran exactly this change, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.9.0 on Next.js 16.5.3, and the route counted up under `upwind preview`.
+We ran exactly this change, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.10.0 on Next.js 16.5.3, and the route counted up under `upwind preview`.
 
 | With OpenNext                       | With Upwind                                                                                                                                      |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -96,7 +130,7 @@ We ran exactly this change, from `@opennextjs/cloudflare` 1.21.2 to Upwind 0.9.0
 | Any other binding on `env`          | The same `env`, with the binding named in `deploy.bindings` ([Read a binding in your code](/docs/deploy/cloudflare#read-a-binding-in-your-code)) |
 | `ctx.waitUntil(work)`               | Next.js's own `after(() => work)` from `next/server`                                                                                             |
 
-With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. **That works once deployed and in `upwind preview`, but not in development:** `upwind dev` and `upwind build` give an app one store of each kind, under a fixed name, so `kv('HITS')` is `undefined` there. If your app has two KV namespaces, two databases or two buckets, read [Two databases in one project](/docs/storage/overview#two-databases-in-one-project) before you move it.
+With more than one store of a kind, name the one you want: `import { kv } from '@stayingupwind/sdk/kv'`, then `kv('HITS')`. That works everywhere: `upwind dev` and `upwind build` bind [a local store under each name](/docs/storage/overview#two-databases-in-one-project) your configuration gives.
 
 ## Test before you switch
 
@@ -104,13 +138,13 @@ With more than one store of a kind, name the one you want: `import { kv } from '
 2. Start `upwind preview` and open the routes you changed. A preview's storage starts empty.
 3. Run `upwind deploy --dry-run` to see what a deploy would create. It builds the app, and changes nothing on your account.
 4. Deploy, and test on the `workers.dev` address it prints. Your domain still points at the OpenNext Worker.
-5. [Copy your data](#copy-your-data), then move your domain, as in [Custom domains](/docs/deploy/cloudflare#custom-domains).
+5. Move your domain, as in [Custom domains](/docs/deploy/cloudflare#custom-domains). [Copy your data](#copy-your-data) first into the stores `upwind deploy` made, if there are any.
 
-To go back, point the domain at the OpenNext Worker again. Data written to the new stores since then is not in the old ones.
+To go back, point the domain at the OpenNext Worker again. What was written to new stores since then is not in the old ones.
 
 ## Copy your data
 
-The first `upwind deploy` makes the stores you named, empty. Every later deploy uses the same ones, so copy into them once, while the OpenNext app takes no writes. For a project named `shop`:
+[Stores you keep](#keep-your-stores) need no copy. This is for new ones: the first `upwind deploy` makes the stores you named in `deploy.storage`, empty. Every later deploy uses the same ones, so copy into them once, while the OpenNext app takes no writes. For a project named `shop`:
 
 | In `deploy.storage` | Its name on your account | How to copy                                                                                                                                                            |
 | ------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

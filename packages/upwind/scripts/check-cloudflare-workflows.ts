@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   UPWIND_CLOUDFLARE_WORKFLOWS_ENV,
@@ -10,17 +11,64 @@ import {
 } from '@stayingupwind/core/paas';
 
 import { d1, durableObject, kv, workflow } from '../../sdk/src/named.ts';
-import { startLocalResources } from '../src/resources/local.ts';
+import { type LocalResources, startLocalResources } from '../src/resources/local.ts';
 
 /** Native local engine smoke test: no credentials, account resources, or Next.js build. */
 const project = await mkdtemp(path.join(os.tmpdir(), 'upwind-cloudflare-workflows-'));
 const before = process.env[UPWIND_CLOUDFLARE_WORKFLOWS_ENV];
 const beforeObjects = process.env[UPWIND_DURABLE_OBJECTS_ENV];
-const POLL_ATTEMPTS = 100;
+const PHASE_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 100;
 
-let resources: Awaited<ReturnType<typeof startLocalResources>> | undefined;
+const RERUN = 'Reproduce with pnpm check:cloudflare-workflows.';
+
+// A failed start returns a disposable handle and reports the cause on stderr. Retry only the
+// runtime's explicit startup timeout, never an assertion failure or a started Workflow.
+async function startFixture(): Promise<LocalResources> {
+  const warn = console.warn;
+  let timeout: string | undefined;
+  console.warn = (...args: unknown[]) => {
+    const [message] = args;
+    if (typeof message === 'string' && message.includes('local storage did not come up within')) {
+      timeout = message;
+    }
+    warn(...args);
+  };
+  try {
+    const resources = await startLocalResources(project, { answersSignals: true });
+    if (timeout === undefined) return resources;
+    await resources.dispose();
+    warn('Cloudflare Workflows startup recovery timed out. Retrying once after cleanup.');
+  } finally {
+    console.warn = warn;
+  }
+  return startLocalResources(project, { answersSignals: true });
+}
+
+// Bound a pending native RPC as well as the time spent polling between responses.
+async function within<T>(operation: Promise<T>, remaining = PHASE_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(`Timed out waiting for a response (limit ${String(PHASE_TIMEOUT_MS)} ms)`),
+          );
+        }, remaining);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let resources: LocalResources | undefined;
+let phase = 'fixture setup';
+const started = performance.now();
 try {
+  process.env['CLOUDFLARE_CF_FETCH_ENABLED'] = 'false';
   await mkdir(path.join(project, 'node_modules', '@stayingupwind'), { recursive: true });
   await symlink(
     path.resolve(import.meta.dirname, '../../adapter'),
@@ -53,34 +101,46 @@ export class Job extends WorkflowEntrypoint {
     { name: 'BROKEN', module: 'broken.ts', className: 'Broken' },
     { name: 'COUNTERS', module: 'job.ts', className: 'Job' },
   ]);
-  resources = await startLocalResources(project, { answersSignals: true });
+  phase = 'native startup and recovery from BROKEN';
+  resources = await startFixture();
   const jobs = workflow<{ value: string }>('JOBS');
   assert.ok(jobs, 'healthy local Workflow binding was not published after startup recovery');
   assert.equal(workflow('BROKEN'), undefined);
   assert.equal(workflow('COUNTERS'), undefined);
   assert.ok(d1('UPWIND_D1'));
   assert.ok(kv('UPWIND_KV'));
+  phase = 'COUNTERS fetch https://object.test/';
   const counters = durableObject('COUNTERS');
   assert.ok(counters);
-  assert.equal(
-    await (await counters.getByName('first').fetch('https://object.test/')).text(),
-    'healthy object',
-  );
-  const run = await jobs.create({ params: { value: 'native storage' } });
+  const response = await within(counters.getByName('first').fetch('https://object.test/'));
+  assert.equal(await within(response.text()), 'healthy object');
+  phase = 'JOBS create';
+  const run = await within(jobs.create({ params: { value: 'native storage' } }));
   assert.equal(typeof run.id, 'string');
-  await run.sendEvent({ type: 'approved', payload: true });
-  let result = await run.status();
-  for (let attempt = 0; attempt < POLL_ATTEMPTS && result.status !== 'complete'; attempt += 1) {
+  phase = 'JOBS sendEvent approved';
+  await within(run.sendEvent({ type: 'approved', payload: true }));
+  phase = 'JOBS status';
+  const until = performance.now() + PHASE_TIMEOUT_MS;
+  let result = await within(run.status());
+  while (result.status !== 'complete') {
+    phase = `JOBS status (last state: ${result.status})`;
     assert.notEqual(result.status, 'errored', JSON.stringify(result));
-    await new Promise((resolve) => {
-      setTimeout(resolve, POLL_INTERVAL_MS);
-    });
-    result = await run.status();
+    assert.notEqual(result.status, 'terminated', JSON.stringify(result));
+    await delay(POLL_INTERVAL_MS);
+    const remaining = until - performance.now();
+    assert.ok(remaining > 0, `JOBS did not complete within ${String(PHASE_TIMEOUT_MS)} ms`);
+    result = await within(run.status(), remaining);
   }
-  assert.equal(result.status, 'complete');
+  phase = 'JOBS output and watched files';
   assert.deepEqual(result.output, { value: 'native storage', approved: true });
   assert.equal(resources.watchedFiles?.includes(path.join(project, 'job.ts')), true);
   console.log('Cloudflare Workflows: native steps, events, storage and scoped SDK passed');
+} catch (error) {
+  const elapsed = Math.round(performance.now() - started);
+  throw new Error(
+    `Cloudflare Workflows failed during ${phase} (total ${String(elapsed)} ms). ${RERUN}`,
+    { cause: error },
+  );
 } finally {
   await resources?.dispose();
   if (before === undefined) Reflect.deleteProperty(process.env, UPWIND_CLOUDFLARE_WORKFLOWS_ENV);

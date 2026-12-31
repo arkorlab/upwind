@@ -139,7 +139,7 @@ function internalPathname(pathname: string): string | undefined {
   return isUpwindAuthPath(decoded) ? undefined : decoded;
 }
 
-export async function serveDev(options: DevOptions): Promise<void> {
+export async function serveDev(options: DevOptions, restarted = false): Promise<void> {
   /** How far along a run is, for the signal handler to know what there is to close. */
   type Phase = 'starting' | 'running' | 'stopping';
 
@@ -196,7 +196,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   });
 
   const bound = await listen(server, options.port, options.hostname ?? '127.0.0.1');
-  using localAuth = attestLocalAuth(bound);
+  using localAuth = attestLocalAuth(bound, options.hostname);
   devSession.address = displayAddress(options.hostname, bound.port);
   // The supervisor is told, so that a restart lands on this port rather than on another one the kernel
   // picks for a `--port 0` run, or on a port that has since been taken by something else. `connected`
@@ -224,7 +224,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   // address to give: an inherited value names some other run's front door, and the adapter would
   // reserve this project's prefix for a server that is not this one.
   const restoreAddress = setEnv(UPWIND_DEV_ADDRESS_ENV, usable ? internal : undefined);
-  printListening(devSession);
+  printListening(devSession, options.remoteAi, restarted);
 
   // Installed here, with the port, rather than once Next.js is ready.
   // An interrupt during a long first compile is the same interruption as one a minute later.
@@ -378,7 +378,7 @@ export async function serveDev(options: DevOptions): Promise<void> {
   devSession.readyTick = performance.now();
   nextReady.resolve(app.handle);
   phase = 'running';
-  printReady(devSession);
+  printReady(devSession, app.target, restarted);
   // After the banner, because it is not what anybody is waiting for, and before the wait, because an
   // agent reading the project is reading it now. Nothing here can fail the run (`agent-rules.ts`).
   //

@@ -6,11 +6,7 @@ import type {
 } from './schema.ts';
 
 export type {
-  ArtifactEncoding,
-  ArtifactRole,
   CacheArtifactRef,
-  OutputCompute,
-  OutputResponse,
   OutputSnapshot,
   PublicArtifactRef,
   PublicOutputSnapshot,

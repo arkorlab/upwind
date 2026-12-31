@@ -89,9 +89,11 @@ export function resolveSecret(options: ConfiguredSecret): string | undefined {
  * somebody is asking, and is where a message that names the variable to set can be read as the
  * instruction it is.
  */
-export function missingProductionSecret(options: ConfiguredSecret): string | undefined {
+export function missingProductionSecret(
+  options: ConfiguredSecret & { readonly basePath?: string | undefined },
+): string | undefined {
   if (!isProduction() || hasConfiguredSecret(options)) {
     return undefined;
   }
-  return `@stayingupwind/auth: this is a production run with no signing key, so ${UPWIND_AUTH_BASE_PATH} cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.`;
+  return `@stayingupwind/auth: this is a production run with no signing key, so ${options.basePath ?? UPWIND_AUTH_BASE_PATH} cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.`;
 }

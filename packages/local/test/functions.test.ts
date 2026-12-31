@@ -203,7 +203,50 @@ describe('the Functions of a deployment, on a local stack', () => {
     }).toThrow('Cloudflare Workflow registrations and artifacts differ');
   });
 
-  it('refuses a module whose bytes are not the blob it names, a build that runs workflows or has Durable Objects, and a missing main module', () => {
+  it("binds every Function of a build that runs workflows to the World's objects, and keeps its workflow Function in the background", () => {
+    const dir = buildDir();
+    const one = spec([module(dir, 'index.mjs', 'esm', 'export default {};')]);
+    const objects = {
+      UPWIND_WORKFLOW_RUN: { exported: 'WorkflowRun', worker: 'upwind-workflows' },
+      UPWIND_WORKFLOW_HOOK_TOKEN: { exported: 'WorkflowHookToken', worker: 'upwind-workflows' },
+      UPWIND_WORKFLOW_PROJECT: { exported: 'WorkflowProject', worker: 'upwind-workflows' },
+    };
+
+    const functions = deploymentFunctions(
+      dir,
+      {
+        deploymentId: DEPLOYMENT_ID,
+        functions: { app: one, split: { 'app-2': one }, middleware: one, workflow: one },
+      },
+      BINDINGS,
+    );
+    const without = deploymentFunctions(
+      dir,
+      { deploymentId: DEPLOYMENT_ID, functions: { app: one } },
+      BINDINGS,
+    );
+
+    expect(functions.workflow).toBe('upwind-workflow');
+    // Nothing the edge is pointed at: no visitor's request is for it.
+    expect(functions.app).toStrictEqual({
+      deploymentId: DEPLOYMENT_ID,
+      scriptName: 'upwind-app',
+      middlewareScriptName: 'upwind-middleware',
+      functions: { 'app-2': 'upwind-app-2' },
+    });
+    expect(functions.backgroundWorkers?.map((worker) => worker.name)).toStrictEqual([
+      'upwind-workflow',
+    ]);
+    expect(
+      [...functions.workers, ...(functions.backgroundWorkers ?? [])].map(
+        (worker) => worker.durableObjects,
+      ),
+    ).toStrictEqual([objects, objects, objects, objects]);
+    expect(without.workflow).toBeUndefined();
+    expect(without.workers[0]).not.toHaveProperty('durableObjects');
+  });
+
+  it('refuses a module whose bytes are not the blob it names, a build that has Durable Objects of its own, and a missing main module', () => {
     const dir = buildDir();
     const named = module(dir, 'index.mjs', 'esm', 'export default {};');
     // Its last byte changed in place, its length kept: only the digest tells.
@@ -217,13 +260,6 @@ describe('the Functions of a deployment, on a local stack', () => {
         BINDINGS,
       );
     }).toThrow(`index.mjs is not the blob its bundle names (${named.blob.sha256})`);
-    expect(() => {
-      deploymentFunctions(
-        dir,
-        { deploymentId: DEPLOYMENT_ID, functions: { app, workflow: app } },
-        BINDINGS,
-      );
-    }).toThrow('runs workflows, and a local stack runs no workflow World for it');
 
     // Its Functions would be served without the namespaces a deploy binds them to.
     const counters = {

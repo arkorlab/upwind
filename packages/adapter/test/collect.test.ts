@@ -26,7 +26,11 @@ import {
 import { ensureStaticRoutes } from '../src/ensure-static.ts';
 import { nftAssets, nftChunks, nftWasm } from '../src/nft.ts';
 import { staticFileContentType } from '../src/static-content-type.ts';
-import { collectStaticFiles, rewriteTargetFiles } from '../src/static-files.ts';
+import {
+  collectStaticFiles,
+  partitionStaticFiles,
+  rewriteTargetFiles,
+} from '../src/static-files.ts';
 import { tracedFiles } from '../src/traced-files.ts';
 
 /**
@@ -379,6 +383,106 @@ describe('tracedWasm', () => {
       '/project/.next/server/chunks/add.wasm',
       '/project/node_modules/next/dist/compiled/@vercel/og/resvg.wasm',
     ]);
+  });
+});
+
+describe('tracedWasm beside next/og', () => {
+  let dir: string;
+  let og: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'adapter-og-wasm-'));
+    og = path.join(dir, 'node_modules', 'next', 'dist', 'compiled', '@vercel', 'og');
+    await mkdir(og, { recursive: true });
+    await writeFile(path.join(og, 'resvg.wasm'), '');
+    await writeFile(path.join(og, 'yoga.wasm'), '');
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('adds the module a webpack trace of the Node.js build leaves out', () => {
+    // What `next build --webpack` traces for an image route: the Node.js build and what that build
+    // reads. It reads `resvg.wasm` and carries yoga in its own code, so `yoga.wasm`, which the edge
+    // build a Function is given imports, is named nowhere, and the build stopped on it.
+    expect(
+      tracedWasm({
+        'og/index.node.js': path.join(og, 'index.node.js'),
+        'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+        'og/Geist-Regular.ttf': path.join(og, 'Geist-Regular.ttf'),
+      }),
+    ).toStrictEqual([path.join(og, 'resvg.wasm'), path.join(og, 'yoga.wasm')]);
+  });
+
+  it('adds both where a trace names the Node.js build alone', () => {
+    expect(tracedWasm({ 'og/index.node.js': path.join(og, 'index.node.js') })).toStrictEqual([
+      path.join(og, 'resvg.wasm'),
+      path.join(og, 'yoga.wasm'),
+    ]);
+  });
+
+  it('leaves a trace that names both as it is', () => {
+    // Turbopack's: the whole directory is traced, and nothing is added or repeated.
+    const assets = {
+      'og/index.edge.js': path.join(og, 'index.edge.js'),
+      'og/index.node.js': path.join(og, 'index.node.js'),
+      'og/yoga.wasm': path.join(og, 'yoga.wasm'),
+      'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+    };
+
+    expect(tracedWasm(assets)).toStrictEqual([
+      path.join(og, 'yoga.wasm'),
+      path.join(og, 'resvg.wasm'),
+    ]);
+  });
+
+  it('offers no file the package does not have', async () => {
+    // A collector reads what it is offered: a name that is not on disk would fail the build there.
+    await rm(path.join(og, 'yoga.wasm'));
+
+    expect(
+      tracedWasm({
+        'og/index.node.js': path.join(og, 'index.node.js'),
+        'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+      }),
+    ).toStrictEqual([path.join(og, 'resvg.wasm')]);
+  });
+
+  it('adds what is beside each copy of the library, once', async () => {
+    // Two packages of a workspace can each bring a Next.js of their own.
+    const second = path.join(dir, 'packages', 'docs', 'node_modules', 'next');
+    const other = path.join(second, 'dist', 'compiled', '@vercel', 'og');
+    await mkdir(other, { recursive: true });
+    await writeFile(path.join(other, 'yoga.wasm'), '');
+
+    expect(
+      tracedWasm({
+        'og/index.node.js': path.join(og, 'index.node.js'),
+        'og/resvg.wasm': path.join(og, 'resvg.wasm'),
+        'docs/og/index.node.js': path.join(other, 'index.node.js'),
+        'again/og/index.node.js': path.join(other, 'index.node.js'),
+      }),
+    ).toStrictEqual([
+      path.join(og, 'resvg.wasm'),
+      path.join(og, 'yoga.wasm'),
+      path.join(other, 'yoga.wasm'),
+    ]);
+  });
+
+  it('adds nothing beside any other file', async () => {
+    const other = path.join(dir, 'node_modules', 'other');
+    await mkdir(other, { recursive: true });
+    await writeFile(path.join(other, 'yoga.wasm'), '');
+
+    expect(
+      tracedWasm({
+        // The edge build alone, another package's file of the same name, and the font.
+        'og/index.edge.js': path.join(og, 'index.edge.js'),
+        'other/index.node.js': path.join(other, 'index.node.js'),
+        'og/Geist-Regular.ttf': path.join(og, 'Geist-Regular.ttf'),
+      }),
+    ).toStrictEqual([]);
   });
 });
 
@@ -1033,6 +1137,8 @@ describe('collectStaticFiles', () => {
     'build/server/preview-props.json',
     'build/server/server-reference-manifest.json',
     'build/server/server-reference-manifest.js',
+    'build/server/middleware-manifest.json',
+    'build/server/app/edge/page/middleware-manifest.json',
     'build/cache/.rscinfo',
     'build/cache/.previewinfo',
   ])('serves no file of a build that holds its keys: public/%s', async (name) => {
@@ -1789,12 +1895,44 @@ describe('imagesConfig', () => {
   });
 });
 
+function staticFileForPartition(pathname: string, byteLength: number): StaticFile {
+  return {
+    pathname,
+    blob: { sha256: 'a'.repeat(64), byteLength, contentType: 'text/plain' },
+    immutable: false,
+  };
+}
+
+describe('partitionStaticFiles', () => {
+  const small = staticFileForPartition('/docs/file', 256 * 1024);
+  const large = staticFileForPartition('/docs/file', 256 * 1024 + 1);
+  const chunk = staticFileForPartition('/docs/_next/static/chunks/a.js', 1);
+  const missing = staticFileForPartition('/docs/404', 512 * 1024);
+  const error = staticFileForPartition('/docs/500', 512 * 1024);
+  const files = [small, chunk, missing, large, small, error, chunk];
+
+  it('keeps order and repeated entries on both sides even when paths coincide', () => {
+    expect(partitionStaticFiles(files, '/docs', false)).toStrictEqual({
+      shippedStatic: [small, missing, small, error],
+      edgeOnly: [chunk, large, chunk],
+    });
+  });
+
+  it('leaves only error documents in the Function on a static export', () => {
+    expect(partitionStaticFiles(files, '/docs', true)).toStrictEqual({
+      shippedStatic: [missing, error],
+      edgeOnly: [small, chunk, large, small, chunk],
+    });
+  });
+});
+
 describe('rewriteTargetFiles', () => {
   const built = [
     '/_next/static/chunks/a.js',
     '/_next/static/media/logo.png',
     '/_next/static/BUILD/_buildManifest.js',
-    '/favicon.ico',
+    '/manual.pdf',
+    '/media/icon%402x.png',
   ].map((pathname): StaticFile => {
     return {
       pathname,
@@ -1803,22 +1941,31 @@ describe('rewriteTargetFiles', () => {
     };
   });
 
+  const atRoot = { basePath: '' };
+
   /** Rewrites as `next build` hands them over: the source as written, the destination converted. */
-  function listed(afterFiles: readonly Omit<Route, 'sourceRegex'>[]): string[] {
+  function listed(
+    afterFiles: readonly Omit<Route, 'sourceRegex'>[],
+    config: Parameters<typeof rewriteTargetFiles>[2] = atRoot,
+  ): string[] {
     const routing = {
       beforeFiles: [],
       afterFiles: afterFiles.map((rewrite) => ({ sourceRegex: '^/x$', ...rewrite })),
       fallback: [],
     } as unknown as Routing;
-    return rewriteTargetFiles(built, routing, '').map((file) => file.pathname);
+    const files = built.map((file) => {
+      return {
+        ...file,
+        pathname: `${config.basePath}${file.pathname}`,
+      };
+    });
+    return rewriteTargetFiles(files, routing, config).map((file) => file.pathname);
   }
 
   it('lists what a catch-all mounting the application elsewhere can land on', () => {
-    expect(listed([{ source: '/docs/:path*', destination: '/$1' }])).toStrictEqual([
-      '/_next/static/chunks/a.js',
-      '/_next/static/media/logo.png',
-      '/_next/static/BUILD/_buildManifest.js',
-    ]);
+    expect(listed([{ source: '/docs/:path*', destination: '/$1' }])).toStrictEqual(
+      built.map((file) => file.pathname),
+    );
     expect(listed([{ source: '/assets/:path*', destination: '/_next/$1' }])).toHaveLength(3);
   });
 
@@ -1826,9 +1973,60 @@ describe('rewriteTargetFiles', () => {
     expect(listed([{ source: '/img/:file', destination: '/_next/static/media/$1' }])).toStrictEqual(
       ['/_next/static/media/logo.png'],
     );
-    // One segment at a time, where every file of the build is three deep or more.
-    expect(listed([{ source: '/:slug', destination: '/$1' }])).toStrictEqual([]);
+    // One segment at a time, where every other file is two deep or more.
+    expect(listed([{ source: '/:slug', destination: '/$1' }])).toStrictEqual(['/manual.pdf']);
     expect(listed([{ source: '/:locale/old', destination: '/$1/new' }])).toStrictEqual([]);
+  });
+
+  /**
+   * The Function's router finds a file by the path decoded and without the slash at its end, and one
+   * it was handed no name of it sent on to a catch-all, which rendered the path in the file's place.
+   */
+  it('lists a file a rewrite names, however its destination writes it', () => {
+    const guide = [{ type: 'query' as const, key: 'guide' }];
+
+    expect(listed([{ source: '/latest', destination: '/manual.pdf', has: guide }])).toStrictEqual([
+      '/manual.pdf',
+    ]);
+    expect(listed([{ source: '/latest', destination: '/manual.pdf/?v=2' }])).toStrictEqual([
+      '/manual.pdf',
+    ]);
+    expect(listed([{ source: '/latest', destination: '/m%61nual.pdf' }])).toStrictEqual([
+      '/manual.pdf',
+    ]);
+
+    for (const destination of ['/media/icon@2x.png', '/media/icon%402x.png', '/media/icon%40$1']) {
+      expect(listed([{ source: '/icon/:rest', destination }])).toStrictEqual([
+        '/media/icon%402x.png',
+      ]);
+    }
+
+    expect(listed([{ source: '/latest', destination: '/100%/$1' }])).toStrictEqual([]);
+  });
+
+  /**
+   * Next.js puts the locale a request is of in front of a destination, but in a rule with
+   * `locale: false`, and finds a file behind the default one, a domain's among them.
+   */
+  it('lists a file behind a locale it is found behind, in an application with i18n', () => {
+    const i18n = {
+      locales: ['en', 'fr', 'nl'],
+      defaultLocale: 'en',
+      domains: [{ domain: 'example.nl', defaultLocale: 'nl' }],
+    };
+    const config = { basePath: '/app', i18n };
+    const source = '/app/:nextInternalLocale(en|fr|nl)/latest';
+
+    expect(listed([{ source, destination: '/app/$1/manual.pdf' }], config)).toStrictEqual([
+      '/app/manual.pdf',
+    ]);
+    expect(
+      listed([{ source: '/latest', destination: '/app/nl/manual.pdf' }], config),
+    ).toStrictEqual(['/app/manual.pdf']);
+    expect(
+      listed([{ source: '/latest', destination: '/app/fr/manual.pdf' }], config),
+    ).toStrictEqual([]);
+    expect(listed([{ source: '/latest', destination: '/manual.pdf' }], config)).toStrictEqual([]);
   });
 
   it('lists none for a redirect, another origin, or a build with no such rewrite', () => {

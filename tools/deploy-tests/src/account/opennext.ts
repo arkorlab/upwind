@@ -8,6 +8,7 @@ import {
   type Deployed,
   type Deployment,
   markerPath,
+  OTHER_ADAPTER_REQUESTS,
 } from './adapter.ts';
 import { NO_TOKEN, PLACEHOLDER_ACCOUNT } from './client.ts';
 import { adapterFile, depend, pinned, readManifest, writeManifest } from './manifest.ts';
@@ -117,6 +118,7 @@ async function build(
 
 async function deploy(deployment: Deployment): Promise<Deployed> {
   const { appDir, name, relay, deadline } = deployment;
+  await relay.admitted(name, OTHER_ADAPTER_REQUESTS, deadline);
   writeConfig(appDir, name, deployment.env);
   const marker = markerPath(name);
   mkdirSync(path.join(appDir, ASSETS, path.dirname(marker)), { recursive: true });
@@ -131,4 +133,4 @@ async function deploy(deployment: Deployment): Promise<Deployed> {
   return { script: name, ready: { path: marker, holds: name } };
 }
 
-export const opennext: Adapter = { cost: 30, build, deploy };
+export const opennext: Adapter = { build, deploy };

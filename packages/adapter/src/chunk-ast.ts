@@ -36,6 +36,18 @@ export function parseChunk(code: string): Program {
   }
 }
 
+/**
+ * The syntax tree of a module, as it is before it is bundled. One in CommonJS may return at its top
+ * level, which nothing else may, so it is read as that where it cannot be read otherwise.
+ */
+export function parseModule(code: string): Program {
+  try {
+    return parseChunk(code);
+  } catch {
+    return parseAst(code, { lang: 'js', sourceType: 'commonjs' });
+  }
+}
+
 /** The chunk's tree through raw transfer, or `undefined` where raw transfer cannot read it. */
 function rawTransferTree(code: string): Program | undefined {
   if (!rawTransferSupported()) return undefined;

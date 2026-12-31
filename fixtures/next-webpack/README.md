@@ -15,9 +15,15 @@ the runner reads the whole of the built shell off the response before it lets th
 | `/api/lazy`       | a Route Handler that `import()`s `lib/greet.js`, so a chunk loaded on the first request |
 | `/api/lazy-pages` | the same from a Pages Router API route, whose Webpack runtime is a file of its own      |
 | `/ssr`            | a Pages Router page with `getServerSideProps`                                           |
+| `/api/og`         | an image from `next/og`, asked for once: what the `vercel-og-webpack` patch is for      |
 
 `next.config.mjs` names the server's lazy chunks `lazy/[name].js`, so the chunk the patch's table
 has to name is in a directory of its own.
+
+Webpack writes the `import()` of `next/og`'s Node.js build into the image route's own file, where
+Turbopack writes a chunk for it, and traces one of the library's two WebAssembly modules, where
+Turbopack traces both. The route is here so that a build has both to get right, and the answer has
+to be a PNG.
 
 ```bash
 pnpm --filter @stayingupwind/adapter build

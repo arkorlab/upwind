@@ -1,29 +1,30 @@
 import { canonicalJson } from '../artifact/hash.ts';
+import type { RoutedPaths } from '../manifest/routed-paths.ts';
 import { SHIPPED_FILE_ENTITY_HEADERS } from '../request/constants.ts';
 import type { BuildPatternMatcher } from './pattern-matcher.ts';
 import { headerPhases, headersSetAt, isConditional, type RuleMatching } from './rule-headers.ts';
+import { pathTriedOn, routedPathsUnder } from './ruled-paths.ts';
 import type { BundleConfig, Route } from './schema.ts';
 import type { ServingBundle } from './serving.ts';
 
 /**
- * What the rules of `next.config` with no condition set on a file the build shipped, for a build
- * whose rules the edge does not judge on each request (`reproducesDynamicRouting`, one with
- * `i18n`): judged here once, when the manifest is written, and stored on the file's entry for the
- * edge to lay on it (`StaticFileEntry.headers`). Such a build publishes only the rules `next build`
- * writes itself for the edge to judge (`headerRulesOf`), and folds the rest into its documents'
- * headers alone — so its `public/` files and its scripts went out without the headers the
+ * What the rules of `next.config` with no condition set on a file the build shipped, for a build with
+ * `i18n`: judged here once, when the manifest is written, and stored on the file's entry
+ * (`StaticFileEntry.headers`) for an edge that does not read the manifest's `i18n`. One that does
+ * judges every rule on each request (`judgesEveryHeaderRule`), and leaves these alone. One that does
+ * not tries the rules on the path as it was asked for, which a rule of such a build matches only
+ * where the request names a locale — so its `public/` files would go out without the headers the
  * application set on them, a `Content-Security-Policy`, an `X-Content-Type-Options` or a
  * `Cross-Origin-Resource-Policy` among them, where `next start` sets every one: its router judges
  * the rules before it looks at the filesystem ("Headers are checked before the filesystem which
  * includes pages and `/public` files", in Next.js's `headers` documentation).
  *
- * Judged against the path Next.js's router matches them against (`resolve-routes.js`): with `i18n`
+ * Judged against the path Next.js's router matches them against (`routedPathsUnder`): with `i18n`
  * it puts the default locale in front of a path that names none, unless the path is under
  * `_next/` — so a `public/` file is matched behind the locale, where a rule `next build` put the
  * locale in front of matches it, and a script under `_next/` as it is, where only a rule written
  * with `locale: false` does. A rule `next build` writes itself is matched with that default locale
- * taken out again (`handleRoute`, for a route it marks `internal`), as the runtime matches one
- * (`internalPathname`, in `routing.ts`).
+ * taken out again.
  *
  * What is stored is what the edge would lay for the same rules judged on the request, header for
  * header: the later of two rules naming one header wins, `Set-Cookie` among them, as the edge's own
@@ -36,107 +37,6 @@ type I18n = NonNullable<BundleConfig['i18n']>;
 
 /** What stored headers are, by the pathname a file is requested at; `undefined` where they set none. */
 export type ShippedFileHeaders = (pathname: string) => Readonly<Record<string, string>> | undefined;
-
-/** Next.js's `pathHasPrefix`, for a pathname: `''` is the prefix of every one. */
-function hasPrefix(pathname: string, prefix: string): boolean {
-  return pathname === prefix || pathname.startsWith(`${prefix}/`);
-}
-
-/** Next.js's `removePathPrefix`, for a pathname. */
-function withoutPrefix(pathname: string, prefix: string): string {
-  if (!hasPrefix(pathname, prefix)) {
-    return pathname;
-  }
-  const rest = pathname.slice(prefix.length);
-  return rest.startsWith('/') ? rest : `/${rest}`;
-}
-
-/** Next.js's `addPathPrefix`, for a pathname. */
-function withPrefix(pathname: string, prefix: string): string {
-  return prefix !== '' && pathname.startsWith('/') ? `${prefix}${pathname}` : pathname;
-}
-
-/** Next.js's `normalizeLocalePath`: the locale a path's first segment names, of `locales`, any case. */
-function localeOf(
-  pathname: string,
-  locales: readonly string[],
-): { readonly pathname: string; readonly locale?: string } {
-  const segment = pathname.split('/', 2)[1]?.toLowerCase();
-  const locale =
-    segment === undefined || segment === ''
-      ? undefined
-      : locales.find((candidate) => candidate.toLowerCase() === segment);
-  return locale === undefined
-    ? { pathname }
-    : { pathname: pathname.slice(locale.length + 1) || '/', locale };
-}
-
-/** A path given the trailing slash where the application keeps one (`maybeAddTrailingSlash`). */
-function slashed(config: BundleConfig, pathname: string): string {
-  return config.trailingSlash && config.skipProxyUrlNormalize !== true && !pathname.endsWith('/')
-    ? `${pathname}/`
-    : pathname;
-}
-
-/**
- * The path Next.js's router matches the rules against for a request of `pathname` on a host whose
- * default locale is `locale` (`resolveRoutes`, in `resolve-routes.js`): the path as it came where
- * it names a locale or is under `_next/` once the base path — or else the asset prefix — is off it,
- * and otherwise that path behind the locale, under the base path it came under. So a file asked for
- * under the asset prefix, `/assets/_next/static/x.js`, is matched as it was asked for.
- *
- * The prefix Next.js takes off is the one `next.config` names, as it names it (`getAssetPrefix`):
- * a path, or a URL, which no request's path begins with. A build hands on the path of either
- * (`BundleConfig.assetPrefix`), so for a prefix given as a URL this takes off what Next.js leaves on,
- * and matches the prefixed path where Next.js would match it behind the default locale.
- */
-function routedPathname(
-  config: BundleConfig,
-  i18n: I18n,
-  locale: string,
-  pathname: string,
-): string {
-  const { basePath, assetPrefix } = config;
-  const underBase = hasPrefix(pathname, basePath);
-  let bare = pathname;
-  if (basePath !== '' && underBase) {
-    bare = withoutPrefix(pathname, basePath);
-  } else if (assetPrefix !== undefined && hasPrefix(pathname, assetPrefix)) {
-    bare = withoutPrefix(pathname, assetPrefix);
-  }
-  const initial = localeOf(bare, i18n.locales);
-  if (initial.locale !== undefined || initial.pathname.startsWith('/_next/')) {
-    return pathname;
-  }
-  const behind = initial.pathname === '/' ? `/${locale}` : `/${locale}${initial.pathname}`;
-  const localized = withPrefix(behind, underBase ? basePath : '');
-  return pathname.endsWith('/') ? slashed(config, localized) : localized;
-}
-
-/**
- * The path a rule `next build` writes itself is matched against (`handleRoute`, for a route marked
- * `internal`): the routed path with the host's default locale taken out again, under the base path.
- */
-function internalPathname(
-  config: BundleConfig,
-  i18n: I18n,
-  locale: string,
-  routed: string,
-): string {
-  const { basePath } = config;
-  const bare = basePath === '' ? routed : withoutPrefix(routed, basePath);
-  const underBase = bare !== routed;
-  const found = localeOf(bare, i18n.locales);
-  const isDefault = found.locale === locale;
-  let matched = bare;
-  if (isDefault) {
-    const prefix = underBase ? basePath : '';
-    matched = underBase && found.pathname === '/' ? basePath : withPrefix(found.pathname, prefix);
-  } else if (underBase) {
-    matched = bare === '/' ? basePath : withPrefix(bare, basePath);
-  }
-  return (isDefault || underBase) && routed.endsWith('/') ? slashed(config, matched) : matched;
-}
 
 /**
  * The default locales a request may be routed under: the application's, and each domain's, which
@@ -165,13 +65,12 @@ function setsHeadersAlone(rule: Route): boolean {
 /** The headers `rules` set, in their order — the later of two naming one header wins. */
 function headersAt(
   rules: readonly Route[],
-  at: { readonly routed: string; readonly internal: string },
+  at: RoutedPaths,
   matching: RuleMatching,
 ): Map<string, string> {
   const headers = new Map<string, string>();
   for (const rule of rules) {
-    const pathname = rule.priority === true ? at.internal : at.routed;
-    const set = headersSetAt(rule, pathname, matching);
+    const set = headersSetAt(rule, pathTriedOn(rule, at), matching);
     if (set === undefined) {
       continue;
     }
@@ -207,9 +106,10 @@ function agreedHeaders(answers: readonly Map<string, string>[]): Map<string, str
 
 /**
  * What each file of a build is stored with, by the pathname it is requested at, one object for
- * equal headers; `undefined` for a build whose rules the edge judges itself on each request, which
- * stores nothing. Every rule is matched against every file through `patterns`, whose allowance a
- * caller may let this exhaust without refusing anything else (`BuildPatternBudgetExceededError`).
+ * equal headers; `undefined` for a build without `i18n`, whose rules every edge judges itself on
+ * each request and which stores nothing. Every rule is matched against every file through `patterns`,
+ * whose allowance a caller may let this exhaust without refusing anything else
+ * (`BuildPatternBudgetExceededError`).
  */
 export function shippedFileHeadersOf(
   bundle: ServingBundle,
@@ -229,12 +129,11 @@ export function shippedFileHeadersOf(
     // however many domains there are.
     const judged = new Map<string, Map<string, string>>();
     const answers = locales.map((locale) => {
-      const routed = routedPathname(config, i18n, locale, pathname);
-      const internal = internalPathname(config, i18n, locale, routed);
-      const key = `${routed}\u{0}${internal}`;
+      const at = routedPathsUnder(config, locale, pathname);
+      const key = `${at.routed}\u{0}${at.internal}`;
       let answer = judged.get(key);
       if (answer === undefined) {
-        answer = headersAt(rules, { routed, internal }, matching);
+        answer = headersAt(rules, at, matching);
         judged.set(key, answer);
       }
       return answer;

@@ -2,7 +2,7 @@ import { detectDomainLocale, normalizeLocalePath, type resolveRoutes } from '@ne
 
 import type { Store } from './store.ts';
 
-type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
+export type RoutingI18n = NonNullable<Parameters<typeof resolveRoutes>[0]['i18n']>;
 
 /** What a Pages Router data request's path ends with. */
 const DATA_SUFFIX = '.json';
@@ -16,6 +16,11 @@ type DataManifest = Pick<Store['manifest'], 'buildId'> & {
   readonly config: Pick<Store['manifest']['config'], 'basePath'>;
   readonly routing: Pick<Store['manifest']['routing'], 'middlewareMatchers'>;
 };
+
+/** The locale a path that names none is under where `url` is: its domain's, or the application's. */
+export function defaultLocaleAt(i18n: RoutingI18n, url: URL): string {
+  return detectDomainLocale(i18n.domains, url.hostname)?.defaultLocale ?? i18n.defaultLocale;
+}
 
 /**
  * A Pages Router data request that names no locale, given the default one, as Next.js's router
@@ -45,8 +50,7 @@ export function localizedDataUrl(manifest: DataManifest, i18n: RoutingI18n, url:
   if (named !== undefined || page.startsWith('/_next/')) {
     return url;
   }
-  const defaultLocale =
-    detectDomainLocale(i18n.domains, url.hostname)?.defaultLocale ?? i18n.defaultLocale;
+  const defaultLocale = defaultLocaleAt(i18n, url);
   const localized = new URL(url);
   const rest = page === '/' ? defaultLocale : `${defaultLocale}${page}`;
   localized.pathname = `${prefix}${rest}${DATA_SUFFIX}`;

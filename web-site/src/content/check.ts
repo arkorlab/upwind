@@ -10,26 +10,26 @@ import type { Locale } from '@/i18n/locales.ts';
  * says that it runs the app's code, when to ask first, what to report and where to stop.
  */
 export const TRY_PROMPT: Readonly<Record<Locale, string>> = {
-  en: `Read https://upwind.surf/SKILL.md and try Upwind on my existing Next.js app with \`upwind try\`. It installs the dependencies and runs the app's build in a temporary copy.
+  en: `Read https://upwind.surf/SKILL.md and try Upwind on my existing Next.js app with \`upwind try\`. It installs dependencies, builds the app and tests the build on the local Workers runtime in a temporary copy.
 
 If you cannot tell which app I mean, or this project may not be one I trust, ask me first. Otherwise go ahead.
 
 Read the JSON report and tell me, in my language: whether my app works with Upwind and what it would gain, what failed or was not tested, what I would have to do by hand, and whether my project is unchanged. Then stop.
 
 Do not change my project, deploy, sign in to Cloudflare, add environment files or credentials, or keep the copy.`,
-  ja: `https://upwind.surf/SKILL.md（英語）を読み、\`upwind try\` を使って、今のNext.jsアプリでUpwindを試してください。一時的なコピーの中で、依存関係のインストールとアプリのビルドを実行します。
+  ja: `https://upwind.surf/SKILL.md（英語）を読み、\`upwind try\` を使って、今の Next.js アプリで Upwind を試してください。一時的なコピーに依存関係をインストールし、ビルドしたアプリを手元の Workers ランタイムで検証します。
 
 対象のアプリが分からない場合や、信頼できるプロジェクトか判断できない場合は、先に私に確認してください。そうでなければ、そのまま進めてください。
 
-JSONの結果を読み、Upwindで動くか、使うと何が良くなるか、失敗したことと未確認のこと、手動で必要な作業、元のプロジェクトに変更がないかを、日本語で報告して止めてください。
+JSON の結果を読み、Upwind で動くか、使うと何が良くなるか、失敗したことと未確認のこと、手動で必要な作業、元のプロジェクトに変更がないかを、日本語で報告して止めてください。
 
-元のプロジェクトの変更、デプロイ、Cloudflareへのサインイン、環境変数ファイルや認証情報の追加、コピーの保存はしないでください。`,
+元のプロジェクトの変更、デプロイ、Cloudflare へのサインイン、環境変数ファイルや認証情報の追加、コピーの保存はしないでください。`,
 };
 
 /** The diagnosis alone, for a reader who wants none of the app's code run. */
 export const INSPECT_PROMPT: Readonly<Record<Locale, string>> = {
   en: 'Read https://upwind.surf/SKILL.md and run only the read-only check in step 1 on my Next.js app. Report what the app would gain, the proposed changes, what blocks it and what you could not tell. Then stop.',
-  ja: 'https://upwind.surf/SKILL.md（英語）を読み、今のNext.jsアプリで手順1の読み取り専用の診断だけを実行してください。アプリにとっての利点、変更候補、移行を妨げる条件、分からなかった点を報告して止めてください。',
+  ja: 'https://upwind.surf/SKILL.md（英語）を読み、今の Next.js アプリで手順 1 の読み取り専用の診断だけを実行してください。アプリにとっての利点、変更候補、移行を妨げる条件、分からなかった点を報告して止めてください。',
 };
 
 /**
@@ -63,8 +63,8 @@ interface CommandCopy {
 export interface CheckCopy {
   /** Over the button: what the reader gets. */
   readonly lead: string;
-  /** What it does not take, where the lead does not say it. */
-  readonly leadNote?: string;
+  /** What it does not take: the two things a reader would otherwise expect to have to do first. */
+  readonly leadNote: string;
   readonly copy: string;
   /** Said on the button while the copy is fresh. */
   readonly done: string;
@@ -73,7 +73,10 @@ export interface CheckCopy {
   readonly cliRefused: string;
   readonly useCli: string;
   readonly usePrompt: string;
-  /** Under the button until it is pressed: where the prompt goes. */
+  /**
+   * Under the button until it is pressed: where the prompt goes, by the names of tools. "An AI agent"
+   * left a reader to work out which of theirs was meant.
+   */
   readonly note: string;
   /** Opens the prompt where a page keeps it folded. */
   readonly show: string;
@@ -90,17 +93,17 @@ export interface CheckCopy {
 
 export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
   en: {
-    lead: 'Try Upwind on a copy of your app.',
-    leadNote: 'No deployment or Cloudflare account required.',
+    lead: 'Try it on a temporary copy of your app.',
+    leadNote: 'No deployment or Cloudflare account needed.',
     copy: 'Copy prompt',
     done: 'Copied',
-    copied: 'Copied. Paste it into your coding agent.',
+    copied: 'Copied. Paste it into Claude Code, Cursor or another agent.',
     refused: 'Copy failed. Copy the selected prompt manually.',
     cliRefused: 'Copy failed. Copy the selected command manually.',
     useCli: 'Use the CLI',
     usePrompt: 'Use a prompt',
-    note: 'Paste it into your coding agent.',
-    show: 'Show the prompt',
+    note: 'Paste it into Claude Code, Cursor or another agent.',
+    show: 'Preview prompt',
     copyCommand: 'Copy command',
     cliCopied: 'Copied. Run it in your app’s directory.',
     try: {
@@ -118,27 +121,28 @@ export const CHECK_COPY: Readonly<Record<Locale, CheckCopy>> = {
     cliOther: 'What it copies and checks',
   },
   ja: {
-    lead: '元のプロジェクトを変更せずに、ビルドから動作確認まで試せます。',
+    lead: '今のプロジェクトを変更せずに試せます。',
+    leadNote: 'デプロイも Cloudflare アカウントも不要です。',
     copy: 'プロンプトをコピー',
     done: 'コピーしました',
-    copied: 'コピーしました。AIエージェントに貼り付けてください。',
+    copied: 'コピーしました。Claude Code や Cursor に貼り付けてください。',
     refused: 'コピーできませんでした。選択中のプロンプトを手動でコピーしてください。',
     cliRefused: 'コピーできませんでした。選択中のコマンドを手動でコピーしてください。',
-    useCli: 'CLIを使う',
-    usePrompt: 'プロンプトを使う',
-    note: 'AIエージェントに貼り付けて使います。',
-    show: 'プロンプトを表示',
+    useCli: 'CLI で試す',
+    usePrompt: 'プロンプトで試す',
+    note: 'Claude Code や Cursor などに貼り付けます。',
+    show: 'プロンプトの中身を見る',
     copyCommand: 'コマンドをコピー',
-    cliCopied: 'コピーしました。アプリのディレクトリーで実行してください。',
+    cliCopied: 'コピーしました。アプリのディレクトリで実行してください。',
     try: {
       heading: 'アプリのコピーで試す',
       promise: '元のプロジェクトは変更しません。デプロイもしません。',
-      note: 'Node.js 24.10以上とGitが必要です。今のコミットをコピーし、その中でインストールとビルドを行うため、アプリのコードが実行されます。信頼できるプロジェクトで使ってください。未コミットの変更と`.env`ファイルは含まれません。まだ一度もコミットしていないプロジェクトは、今のファイルをコピーします。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
+      note: 'Node.js 24.10 以上と Git が必要です。今のコミットをコピーし、その中でインストールとビルドを行うため、アプリのコードが実行されます。信頼できるプロジェクトで使ってください。未コミットの変更と `.env` ファイルは含まれません。まだ一度もコミットしていないプロジェクトは、今のファイルをコピーします。CLI は、`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り匿名の利用データを送信します。',
     },
     inspect: {
       heading: 'ビルドせずに変更内容を確認する',
       promise: 'アプリを読むだけです。インストールもビルドもしません。',
-      note: 'Node.js 24.10以上が必要です。必要な変更を差分で表示します。アプリは編集せず、アプリのコードも実行しません。CLIは、`UPWIND_TELEMETRY_DISABLED=1`を設定しない限り匿名の利用情報を送信します。',
+      note: 'Node.js 24.10 以上が必要です。必要な変更を差分で表示します。アプリは編集せず、アプリのコードも実行しません。CLI は、`UPWIND_TELEMETRY_DISABLED=1` を設定しない限り匿名の利用データを送信します。',
     },
     useInspect: 'ビルドせずに確認する',
     useTry: 'コピーで試す',

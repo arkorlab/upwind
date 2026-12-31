@@ -1,3 +1,5 @@
+import { RECENT_INVALIDATIONS_MS } from '@stayingupwind/host/cache';
+
 import { controlFenceInvalidations } from './control-fences.ts';
 import { foldsPast } from './folded-invalidations.ts';
 import type { InvalidationRow } from './rows.ts';
@@ -106,6 +108,47 @@ SELECT MAX(CASE WHEN NOT excused THEN revision END) AS revision,
   COALESCE(MAX(CASE WHEN NOT excused AND meaning = 'immediate' THEN 1 ELSE 0 END), 0) AS immediate,
   COALESCE(MAX(CASE WHEN excused THEN revision END), 0) AS held_through
 FROM judged`;
+
+interface MissedQuery {
+  /** What the view held of each tag (`viewHeld`): a tag it says nothing of is asked nothing of. */
+  readonly held: ReadonlyMap<string, number>;
+  /** The revision the render was begun at, past which every invalidation is weighed already. */
+  readonly through: number;
+  readonly now: number;
+}
+
+/**
+ * The invalidations a render's reads may have missed though it was begun after them: of each tag,
+ * those past what its view held of the tag. A Function's view keeps so many tags, and a scope a row
+ * of so many: a read under a tag either let go of is judged by the tag's record, which may be behind
+ * by as long as KV takes, while the revision the view was brought up to and the lease's are both
+ * past the invalidation, and `weighInvalidations` asks of none before those.
+ *
+ * Asked only of what was recorded as lately as a record may be from before
+ * (`RECENT_INVALIDATIONS_MS`). An earlier one is in the record, or the record was never written, and
+ * a render of the page would be refused for each time it was made.
+ */
+export function missedInvalidations(sql: SqlStorage, query: MissedQuery): CondemningInvalidation[] {
+  const behind = [...query.held].filter(([, revision]) => revision < query.through);
+  if (behind.length === 0) return [];
+  const row = sql
+    .exec<SummaryRow>(
+      `SELECT MAX(i.revision) AS revision, MIN(i.stale_at) AS stale_at,
+         MIN(i.hard_expire_at) AS hard_expire_at,
+         COALESCE(MAX(CASE WHEN i.meaning = 'immediate' THEN 1 ELSE 0 END), 0) AS immediate,
+         0 AS held_through
+       FROM json_each(?) AS held
+       CROSS JOIN invalidations AS i INDEXED BY invalidations_by_target
+         ON i.target_kind = 'tag' AND i.target_id = held.key
+           AND i.revision > held.value AND i.revision <= ?
+       WHERE i.recorded_at >= ?`,
+      JSON.stringify(Object.fromEntries(behind)),
+      query.through,
+      query.now - RECENT_INVALIDATIONS_MS,
+    )
+    .one();
+  return summarized(row);
+}
 
 function summarized(row: SummaryRow): CondemningInvalidation[] {
   if (row.revision === null) return [];

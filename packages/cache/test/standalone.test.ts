@@ -152,6 +152,48 @@ describe('a standalone cache', () => {
     expect(refused.status).toBe(401);
   });
 
+  it('hands the token again to a deployment seeded again', async () => {
+    const seed = seedInput(createId(DEPLOYMENT_ID_PREFIX));
+    const first = await exports.CacheControl.seedScope(seed);
+
+    await expect(exports.CacheControl.seedScope(seed)).resolves.toStrictEqual({
+      ...first,
+      kind: 'already-seeded',
+    });
+  });
+
+  /** The ids of a deployment and of its build are its bundle's to say, and anyone can say them. */
+  it.each([
+    { organizationId: 'org_other' },
+    { projectId: 'other' },
+    { environmentId: 'preview' as const },
+    { organizationId: 'org_other', projectId: 'other', buildId: 'build-other' },
+  ])('tells %j nothing of a scope seeded for another, and hands it no token', async (owner) => {
+    const seed = seedInput(createId(DEPLOYMENT_ID_PREFIX));
+    await exports.CacheControl.seedScope(seed);
+
+    await expect(
+      exports.CacheControl.seedScope({ ...seed, scope: { ...seed.scope, ...owner } }),
+    ).resolves.toStrictEqual({
+      kind: 'conflict',
+      reason: 'the scope belongs to another organization or project, or to production',
+    });
+    await expect(exports.CacheControl.seedScope(seed)).resolves.toMatchObject({
+      kind: 'already-seeded',
+    });
+  });
+
+  it('hands a preview seeded again for production its token, as a promotion does', async () => {
+    const seed = seedInput(createId(DEPLOYMENT_ID_PREFIX));
+    const preview = { ...seed, scope: { ...seed.scope, environmentId: 'preview' as const } };
+    const first = await exports.CacheControl.seedScope(preview);
+
+    await expect(exports.CacheControl.seedScope(seed)).resolves.toStrictEqual({
+      ...first,
+      kind: 'already-seeded',
+    });
+  });
+
   /**
    * A scope's keys join its id to what follows with `:` in KV and `/` in the bucket: a scope `a:b`
    * beside `a` would have its records read with `a`'s token, and one `a/b` its artifacts erased with

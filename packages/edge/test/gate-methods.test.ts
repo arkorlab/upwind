@@ -632,3 +632,135 @@ describe('a request at the image optimizer’s path', () => {
     expect(asked).toStrictEqual([]);
   });
 });
+
+/** A file, and a rewrite to one, as a deployment of its own ships them. */
+const FILES = {
+  dplId: 'dpl_site',
+  files: { '/logo.txt': 'the logo' },
+  rewrittenFiles: { '/latest': 'the latest build' },
+};
+/** The same, under a gated catch-all that also takes their paths. */
+const FILED: Omit<SiteOptions, 'document'> = { ...caughtAll(IMAGES, true), ...FILES };
+
+/**
+ * What a read of a file is answered with is the file, with no gate asked: it is no route's. Any other
+ * request at its path is the Function's to answer, which has the path of most files from no one: it
+ * routes the request as it would any other, and a catch-all behind a gate rendered for a `POST`, a
+ * Server Action's among them, that no gate had been asked about.
+ */
+describe('a request at the path of a file', () => {
+  it.each([
+    ['/logo.txt', 'GET', 'the logo'],
+    ['/logo.txt', 'HEAD', ''],
+    ['/latest', 'GET', 'the latest build'],
+    ['/latest', 'HEAD', ''],
+  ])('is no gate’s where the file answers it: %s by %s', async (path, method, text) => {
+    const { gates, asked } = gatesAnswering(() => new Response('revoked', { status: 403 }));
+
+    const { response, body, dispatched } = await routed(
+      imageRequest(path, { method }),
+      hostWith(gates),
+      { site: FILED },
+    );
+
+    expect([response.status, body, asked, dispatched]).toStrictEqual([200, text, [], []]);
+  });
+
+  it.each([
+    ['/logo.txt', { method: 'POST' }],
+    ['/logo.txt', { method: 'OPTIONS' }],
+    ['/logo.txt?dpl=dpl_other', {}],
+    ['/logo.txt', { headers: { upgrade: 'websocket' } }],
+    ['/latest', { method: 'POST' }],
+    ['/latest', { method: 'DELETE' }],
+    ['/latest', { headers: { upgrade: 'websocket' } }],
+  ])('is the gate’s of the route it may land on otherwise: %s, %o', async (path, init) => {
+    const refused = gatesAnswering(() => new Response('revoked', { status: 403 }));
+    const passed = gatesAnswering(() => passing());
+
+    const answers = [
+      await routed(imageRequest(path, init), hostWith(refused.gates), { site: FILED }),
+      await routed(imageRequest(path, init), hostWith(passed.gates), { site: FILED }),
+    ];
+
+    expect(
+      answers.map(({ response, dispatched }) => [response.status, dispatched.length]),
+    ).toStrictEqual([
+      [403, 0],
+      [200, 1],
+    ]);
+    expect(
+      [...refused.asked, ...passed.asked].map(({ headers }) => headers.get(GATE_ROUTE_HEADER)),
+    ).toStrictEqual([ALL, ALL]);
+  });
+
+  /** A method the edge answers no file by goes to the Function of a deployment with no gate, as ever. */
+  it('is the Function’s where no gate is declared', async () => {
+    const { gates, asked } = gatesAnswering(() => new Response('revoked', { status: 403 }));
+
+    const { dispatched } = await routed(
+      imageRequest('/logo.txt', { method: 'POST' }),
+      hostWith(gates),
+      { site: { ...caughtAll(IMAGES, false), ...FILES } },
+    );
+
+    expect(dispatched.map((handed) => handed.pathname)).toStrictEqual(['/logo.txt']);
+    expect(asked).toStrictEqual([]);
+  });
+});
+
+/**
+ * A gate says who may have the route it is told of. Where a path may be read as a page of either of
+ * two gated routes, neither answers for the page the Function renders, and the edge refuses the
+ * request itself: the path of a page of its own that escapes a letter of it, which one version of the
+ * runtime finds the page by and another hands a catch-all; and the path of a rewrite to a file, asked
+ * for by a method no file answers.
+ */
+describe('a request that may be of either of two gated routes', () => {
+  const SITE: Omit<SiteOptions, 'document'> = {
+    ...FILED,
+    pathname: '/private',
+    dynamicRoutes: [
+      { sourceRegex: POST_PATTERN, route: POST, gated: POST },
+      { sourceRegex: ALL_PATTERN, route: ALL, gated: ALL },
+    ],
+    filesystemPages: ['/private'],
+    gates: { '/private': 'members', [POST]: GATE, [ALL]: GATE },
+    gatedPathnames: { '/private': '/private', [POST]: POST, [ALL]: ALL },
+  };
+
+  it.each([
+    ['/priv%61te', {}],
+    ['/priv%61te', { method: 'POST' }],
+    ['/latest', { method: 'POST' }],
+  ])('is answered 404 with no gate asked: %s, %o', async (path, init) => {
+    const { gates, asked } = gatesAnswering(() => passing());
+
+    const { response, dispatched } = await routed(imageRequest(path, init), hostWith(gates), {
+      site: SITE,
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get(EDGE_DEBUG_HEADER)).toBe('error;reason=gate-undecided');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect([asked, dispatched]).toStrictEqual([[], []]);
+  });
+
+  it.each([
+    ['/private', '/private'],
+    ['/posts/abc', POST],
+    ['/posts/a%2Fb', POST],
+    ['/posts/%61bc', POST],
+    ['/anything', ALL],
+    ['/logo.txt', ALL],
+  ])('is asked of the one route’s gate where it is of one: %s', async (path, route) => {
+    const { gates, asked } = gatesAnswering(() => passing());
+
+    const { dispatched } = await routed(imageRequest(path, { method: 'POST' }), hostWith(gates), {
+      site: SITE,
+    });
+
+    expect(asked.map(({ headers }) => headers.get(GATE_ROUTE_HEADER))).toStrictEqual([route]);
+    expect(dispatched).toHaveLength(1);
+  });
+});

@@ -61,7 +61,7 @@ function identityAt(scopeId: string, index: number) {
 function insertOne(fixture: Fixture, identity: EntryIdentity, revision: number): void {
   const generationId =
     identity.entryId === fixture.firstEntryId ? fixture.templateGenerationId : createId('gen');
-  insertEntry(fixture.sql, { identity, groupInstanceId: null, revision, now: NOW });
+  insertEntry(fixture.sql, { identity, seed: null, revision, now: NOW });
   insertGeneration(fixture.sql, {
     generationId,
     entryId: identity.entryId,

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -40,6 +41,9 @@ type LocalService =
       readonly props?: Readonly<Record<string, unknown>>;
     };
 
+/** A Durable Object class: one the Worker exports itself, by its name, or another Worker's. */
+type LocalObjectClass = string | { readonly exported: string; readonly worker: string };
+
 /**
  * A service the stack answers in Node rather than in a Worker of its own: handed each request a
  * Worker sends it as Node's own `Request` — cancelled where the Worker lets go of it
@@ -66,8 +70,8 @@ export interface LocalWorker {
   readonly d1Databases?: Readonly<Record<string, string>> | undefined;
   /** Native local Workflow capabilities, targeting a class in a dedicated Worker. */
   readonly workflows?: Readonly<NonNullable<V4WorkerOptions['workflows']>> | undefined;
-  /** Each namespace by the class the Worker exports, kept in SQLite. */
-  readonly durableObjects?: Readonly<Record<string, string>> | undefined;
+  /** Each namespace by its class, kept in SQLite. */
+  readonly durableObjects?: Readonly<Record<string, LocalObjectClass>> | undefined;
   /**
    * The name of an Images binding, transforming on this machine — Miniflare's own, which resizes
    * and encodes with `sharp` — rather than by Cloudflare Images.
@@ -196,20 +200,6 @@ class QuietLog extends Log {
   }
 }
 
-type DurableObjectOptions = NonNullable<V4WorkerOptions['durableObjects']>;
-
-/** The namespaces as Miniflare takes them: each by the class the Worker exports, kept in SQLite. */
-function durableObjectOptions(
-  declared: Readonly<Record<string, string>> = {},
-): DurableObjectOptions {
-  const options: DurableObjectOptions = {};
-  for (const [binding, exported] of Object.entries(declared)) {
-    // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's option name.
-    options[binding] = { className: exported, useSQLite: true };
-  }
-  return options;
-}
-
 type ServiceDesignator = NonNullable<V4WorkerOptions['serviceBindings']>[string];
 
 /**
@@ -316,7 +306,89 @@ function nodeServices(
   );
 }
 
-function v4Options(worker: LocalWorker): V4WorkerOptions {
+/** What a Worker or a bucket of the stack is called in Miniflare (`runNames`). */
+type RunName = (name: string) => string;
+
+/** How much of a name in Miniflare is the run's own. */
+const RUN_NAME_BYTES = 16;
+
+/**
+ * The names a run's Workers and buckets have in Miniflare: each its own, and what no other process
+ * knows. Beside the sockets a stack asks for, Miniflare opens one of its own on a free port of the
+ * loopback, and no option of it closes that. A request there goes to the first Worker, the site, or
+ * to whichever its `MF-Route-Override` header names, and `/cdn-cgi/local/r2/public/<bucket>/<key>`
+ * answers any bucket's object: by the names the stack knows them by, any process of the machine
+ * could ask an application's Function past the edge and the middleware, and read the pages the
+ * middleware keeps.
+ */
+function runNames(): RunName {
+  const run = randomBytes(RUN_NAME_BYTES).toString('base64url');
+  return (name) => `${name}-${run}`;
+}
+
+/** The services a Worker is bound to, each by the Worker's name in Miniflare. */
+function runServices(
+  runName: RunName,
+  services: Readonly<Record<string, LocalService>> = {},
+): Record<string, LocalService> {
+  const named: Record<string, LocalService> = {};
+  for (const [binding, service] of Object.entries(services)) {
+    named[binding] =
+      typeof service === 'string' ? runName(service) : { ...service, name: runName(service.name) };
+  }
+  return named;
+}
+
+type DurableObjectOptions = NonNullable<V4WorkerOptions['durableObjects']>;
+
+/**
+ * The namespaces as Miniflare takes them, kept in SQLite: each by its class, and by the name in
+ * Miniflare of the Worker that has it, where that is another.
+ */
+function runObjects(
+  runName: RunName,
+  objects: Readonly<Record<string, LocalObjectClass>> = {},
+): DurableObjectOptions {
+  const options: DurableObjectOptions = {};
+  for (const [binding, object] of Object.entries(objects)) {
+    options[binding] =
+      typeof object === 'string'
+        ? // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's option name.
+          { className: object, useSQLite: true }
+        : // eslint-disable-next-line unicorn/no-keyword-prefix -- Miniflare's option name.
+          { className: object.exported, scriptName: runName(object.worker), useSQLite: true };
+  }
+  return options;
+}
+
+/** The buckets a Worker is bound to, each by its name in Miniflare. */
+function runBuckets(
+  runName: RunName,
+  buckets: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  const named: Record<string, string> = {};
+  for (const [binding, bucket] of Object.entries(buckets)) {
+    named[binding] = runName(bucket);
+  }
+  return named;
+}
+
+type WorkflowOptions = NonNullable<V4WorkerOptions['workflows']>;
+
+/** The Workflows a Worker is bound to, the Worker each one's class is in by its name in Miniflare. */
+function runWorkflows(runName: RunName, workflows: WorkflowOptions): WorkflowOptions {
+  const named: WorkflowOptions = {};
+  for (const [binding, workflow] of Object.entries(workflows)) {
+    const { scriptName } = workflow;
+    named[binding] = {
+      ...workflow,
+      ...(scriptName !== undefined && { scriptName: runName(scriptName) }),
+    };
+  }
+  return named;
+}
+
+function v4Options(worker: LocalWorker, runName: RunName): V4WorkerOptions {
   const { socket } = worker;
   const sockets = [
     ...(socket === undefined
@@ -337,7 +409,9 @@ function v4Options(worker: LocalWorker): V4WorkerOptions {
     }),
   ];
   return {
-    name: worker.name,
+    name: runName(worker.name),
+    // Sent with whatever the Worker fetches (`CF-Worker`), and read off its name where not said.
+    zone: `${worker.name}.example.com`,
     modulesRoot: `/${worker.name}`,
     modules: worker.modules.map((module) => {
       return {
@@ -349,13 +423,16 @@ function v4Options(worker: LocalWorker): V4WorkerOptions {
     compatibilityDate: worker.compatibilityDate,
     compatibilityFlags: [...(worker.compatibilityFlags ?? [])],
     bindings: { ...worker.bindings },
-    serviceBindings: { ...worker.services, ...nodeServices(worker.handlers) },
-    ...(worker.outbound !== undefined && { outboundService: worker.outbound }),
+    serviceBindings: {
+      ...runServices(runName, worker.services),
+      ...nodeServices(worker.handlers),
+    },
+    ...(worker.outbound !== undefined && { outboundService: runName(worker.outbound) }),
     kvNamespaces: { ...worker.kvNamespaces },
-    r2Buckets: { ...worker.r2Buckets },
+    r2Buckets: runBuckets(runName, worker.r2Buckets),
     d1Databases: { ...worker.d1Databases },
-    ...(worker.workflows !== undefined && { workflows: { ...worker.workflows } }),
-    durableObjects: durableObjectOptions(worker.durableObjects),
+    ...(worker.workflows !== undefined && { workflows: runWorkflows(runName, worker.workflows) }),
+    durableObjects: runObjects(runName, worker.durableObjects),
     ...(worker.images !== undefined && { images: { binding: worker.images } }),
     ...(sockets.length > 0 && { unsafeDirectSockets: sockets }),
   };
@@ -372,8 +449,9 @@ export async function runWorkers(
   log: (message: string) => void,
   signals: SignalHandling = 'miniflare',
 ): Promise<RunningWorkers> {
+  const runName = runNames();
   const mf = new Miniflare({
-    ...convertV4MiniflareOptions({ workers: workers.map((worker) => v4Options(worker)) }),
+    ...convertV4MiniflareOptions({ workers: workers.map((worker) => v4Options(worker, runName)) }),
     log: new QuietLog(),
     handleStructuredLogs: (entry) => {
       log(entry.message);
@@ -414,7 +492,7 @@ export async function runWorkers(
     throw error;
   }
   return {
-    url: (name, entrypoint) => mf.unsafeGetDirectURL(name, entrypoint),
+    url: (name, entrypoint) => mf.unsafeGetDirectURL(runName(name), entrypoint),
     dispose,
   };
 }

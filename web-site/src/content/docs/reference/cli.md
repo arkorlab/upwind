@@ -41,7 +41,7 @@ upwind destroy [directory] --yes [options]
 upwind telemetry [status | enable | disable]
 ```
 
-- **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one, except `telemetry`, which takes none. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``.
+- **`directory`** is the project. It defaults to the current directory and is resolved to an absolute path. Every command takes at most one, except `telemetry`, which takes none. Two or more are an error, for example ``upwind: `upwind dev` takes at most one directory, and was given 2``. :badge[Next release]{tone="next"} A directory that is not there is an error too, `upwind: there is no directory at <path>`: nothing is made there, and no login is looked for. Up to 0.10.0, `upwind build` creates the directory, and the other commands report what they could not find in it, such as a build.
 - **`--`** ends the options. Everything after it is the directory, even `--help`.
 - **Options are strict.** An option a command does not know, or an option given to the wrong command, is an error. The CLI prints `upwind: <message>`, says which command's help to read, and exits `1`. It names the option you most likely meant, if one is close: ``upwind: `upwind deploy` does not take --dryrun. Did you mean --dry-run?``. It does not repeat a value given to an option it does not know.
 
@@ -58,13 +58,13 @@ upwind telemetry [status | enable | disable]
 | A malformed option              | `upwind: <message>` and where that command's help is, on stderr.                                                                                                                                                                                                                | `1`  |
 | Any other uncaught error        | `upwind: <message>` on stderr, then the summary below.                                                                                                                                                                                                                          | `1`  |
 
-On a Node.js older than 24.10, every command but `telemetry` stops before it reads the project, names the Node.js it needs, and gives the same run with a Node.js npx brings for it: exit `1`, stage `unsupported-node`, and the same in the one object of `--json`. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
+On Node.js older than 24.10, most commands stop before reading the project. They show the required version and how to run the same command with a compatible Node.js through npx. The exit code is `1` and the stage is `unsupported-node`, also reported with `--json`. Help, version queries and `telemetry` still work. Starting in Upwind 0.10.0, `upwind build` [on Vercel](#on-vercel) can use the project's Node.js version if Next.js supports it. See [Node.js is too old](/docs/resources/troubleshooting#nodejs-is-too-old).
 
 **The summary of a failure.** `preview`, `inspect`, `try`, `migrate`, `deploy`, `deployments`, `rollback` and `destroy` end every run that failed with a summary you can paste into an issue. Every other command prints it after an uncaught error. It says which versions of upwind and Node.js ran, on which system, which command, how far it got, a code for the error, and what to run next. It leaves out the message itself. An unknown command, or arguments a command cannot use, get no summary.
 
 ```console nocopy
 upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:
-  upwind 0.9.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
+  upwind 0.10.0 · Node.js 26.15.1 · linux x64 · command deploy · stage no-credentials · error exit-1
   next: upwind deploy --dry-run
 ```
 
@@ -87,11 +87,13 @@ upwind try [directory] [--path <path>]... [--env-file <file>]... [--keep] [--jso
 
 **What it leaves out.** No `.env` file is copied, committed or not, and the report names the ones left out. So are Git submodules, and links that lead out of the project. The programs it runs get only the variables a program needs to run, such as `PATH`, `HOME` and the proxy settings: no other variable of your shell, and no Cloudflare credential. This is not a sandbox. The install and the build run your project's code as your user, as they would in the project. On Windows, a process that a step leaves running in the background after it ends is not stopped.
 
-**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes.
+**How it installs.** With your package manager, at the version the project pins. pnpm is run with `--config.strictDepBuilds=false`, so that a build script nobody has answered for is left unrun. Where one was, the report says that a plain `pnpm install` stops there in pnpm 11 and later, and the step left to you says what to set. What the install itself writes into the package manager's settings, such as pnpm's `minimumReleaseAgeExclude`, is listed with the changes. With Yarn, `try` needs a `node_modules` directory in the app or workspace root. A Plug’n’Play install without one stops with `no-node-modules`. If the project can change linkers, set `nodeLinker: node-modules` in `.yarnrc.yml` and include the change in the commit you test.
 
-**What it does not do.** It deploys nothing and needs no account. It upgrades no version, tries no second setting after a failure, and runs `upwind build` alone: a `prebuild` script, or a `build` script that does more than `next build`, is named in the report and not run.
+**What it leaves to you.** The trial runs `upwind build` directly for Workers. It skips `prebuild`, `postbuild`, extra commands and options such as `--target=node`. [Build and test the Node.js target separately](/docs/deploy/node). :badge[Next release]{tone="next"} Check `manual` for scripts the trial could not reproduce.
 
-It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. A page or a handler that runs for each request is asked for only where `--path` names it, and the report lists the others. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+It exits `0` only when the install and the build end well, everything asked of the build is answered as it should be, and at least one answer shows that the app works. It exits `130` after Ctrl+C, once it has stopped what it started and deleted the copy.
+
+**For a dynamic route**, use a real member such as `--path /shop/blue`. Through 0.10.0, a successful static page such as `/shop/about` can make `/shop/[slug]` disappear from `notVerified`. :badge[Next release]{tone="next"} A route leaves that list only when both requests succeed and `inspect` can attribute them to the same route. Check `pages[].matchedRoute` in the JSON report. `check.notAsked` still records what the earlier preview step left out.
 
 **`--json`.** The object has, besides `command`, `ok` and `exitCode`:
 
@@ -123,7 +125,7 @@ upwind migrate [directory] [--dry-run | --apply] [--json]
 | `--apply`   | Writes the changes it prints without asking.                                                         |
 | `--json`    | One JSON report on stdout. Writes only with `--apply`.                                               |
 
-Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (a symbolic link among them), or a file that changed before it wrote. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
+Without `--dry-run` or `--apply`, it asks `[y/N]` on a terminal and writes nothing anywhere else. It exits `1`, having changed nothing, for an unsupported Next.js or Node.js, a workspace root with no Next.js of its own, a Wrangler file it cannot read (including a symbolic link), or a change detected during the initial check of all files. It reads only regular files of the project and follows no symbolic link, so a link in a checkout cannot bring a file from elsewhere on the machine into what it prints. See [Add Upwind to an existing app](/docs/get-started/existing-app#let-upwind-migrate-do-it).
 
 `upwind deploy --dry-run` is another check, for later. The two differ in what they run and touch:
 
@@ -139,16 +141,18 @@ The JSON report says what follows, so that a script or a coding agent does not h
 
 - `next` is an array of commands to run in one shell, in order. After a diagnosis they are the install, `upwind build` and `upwind preview --check`, after a `cd` where the app is in another directory; none of them needs an account. Where it stopped and one app is below, it is `npx upwind@<version> migrate <app>`. It is empty where the next step is someone's choice.
 - `deployPlan` has the `command` to run in the app's directory before a first deploy, and a `note` on what it reads. It is not part of `next`.
-- `manual` lists the steps left to you, and `changes` each file with its diff. `applied` says whether anything was written.
+- `manual` lists the steps left to you, and `changes` each file with its diff.
+- `applied` is true only when the entire set of edits was written. Through 0.10.0, earlier edits remain on disk if a write fails. :badge[Next release]{tone="next"} On a write failure, `migrate` tries to undo its earlier edits, leaving any file changed in the meantime alone. Check `written` for files it could not restore, review their diffs and run `migrate --dry-run` again.
 - `blockers` is there only when it stopped, with every reason at once. Each has a `code`, a `message` and `needsDecision`, which is `true` where the app's owner has to choose. `found`, `supported`, `apps` and `next` are there where they apply.
 
-| `code`                 | It stopped because                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                            |
-| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                        |
-| `next-unknown`         | The version cannot be told before an install.                                                 |
-| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example. |
-| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                             |
+| `code`                 | It stopped because                                                                                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-an-app`           | The directory declares no Next.js. `apps` lists the apps below it.                                                                                                   |
+| `next-unsupported`     | The Next.js version is one Upwind does not build. It upgrades nothing.                                                                                               |
+| `next-unknown`         | Install the declared dependencies before retrying. :badge[Next release]{tone="next"} This includes a stale installation outside an otherwise supported range.        |
+| `build-directory`      | :badge[Next release]{tone="next"} The build script names an unavailable directory, a link or a path outside the project workspace. Check the script before retrying. |
+| `node-pin-unsupported` | The project asks for a Node.js too old for Upwind, in `.nvmrc` or `engines.node` for example.                                                                        |
+| `wrangler-unreadable`  | The Wrangler file cannot be read.                                                                                                                                    |
 
 ## `upwind dev`
 
@@ -182,7 +186,7 @@ A value that is not all digits, or is above `65535`, is an error: ``a port has t
 ### What it prints
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -253,37 +257,63 @@ upwind build [directory] [--target <cloudflare|node>]
 
 ### Options
 
-| Option              | Type                   | Default      | Description                                                                                                                     |
-| ------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--target <target>` | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| Option                                       | Type                   | Default      | Description                                                                                                                     |
+| -------------------------------------------- | ---------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--target <target>`                          | `cloudflare` \| `node` | `cloudflare` | `node` writes a relocatable Node.js server under `.arkor/node/`, which `upwind start` serves. See [Node.js](/docs/deploy/node). |
+| `--webpack`                                  | boolean                | off          | :badge[Next release]{tone="next"} Run `next build --webpack`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).           |
+| `--report` :badge[Next release]{tone="next"} | boolean                | off          | Print the time, CPU time and memory of each part of the build.                                                                  |
+| `--json` :badge[Next release]{tone="next"}   | boolean                | off          | Print one JSON result on stdout, and everything else on stderr.                                                                 |
 
-Any other value is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
+Any other `--target` is an error: `` `--target` must be `cloudflare` or `node` ``. Without `--target`, an inherited `UPWIND_BUILD_TARGET=node` also selects the Node.js build.
 
 ### What it does
 
 1. It finds `@stayingupwind/adapter` in the project. If it is missing (and the build is not on Vercel), it stops: ``@stayingupwind/adapter is not installed in <dir>, and without it a build produces no deployment bundle — install it, or run `next build` if that is what you meant``.
 2. It finds the project's `next` package. If it is missing, it stops: ``no `next` is installed in <dir> — `upwind build` builds the project's own Next.js, so install it there first``.
 3. If the project has an [auth config](/docs/reference/auth), it writes the auth route and the development signing key.
-4. It runs the project's own `next build`, on the same runtime `upwind` runs on (Node.js, or Bun under `bun --bun`), with the project as the working directory and stdio inherited. It forwards `SIGINT` and `SIGTERM` to the build.
+4. It runs the project's own `next build`, on the same runtime `upwind` runs on (Node.js, or Bun under `bun --bun`), with the project as the working directory and stdio inherited. It forwards `SIGINT` and `SIGTERM` to the build. :badge[Next release]{tone="next"} With `--webpack`, it runs `next build --webpack`.
 
 The child build gets this environment, on top of the current one:
 
-| Variable                                                                                                                                                       | Value                                                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_ADAPTER_PATH`                                                                                                                                            | The resolved adapter.                                                                                                                     |
-| `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended; Bun is given `--preload` on its command line instead) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build. |
-| `UPWIND_AUTH_SECRET`                                                                                                                                           | The development signing key, when the project has an auth config.                                                                         |
-| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                                 | When the adapter is the project's own.                                                                                                    |
-| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                   | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                       |
-| `UPWIND_BUILD_TARGET`                                                                                                                                          | The value of `--target`, when given.                                                                                                      |
+| Variable                                                                                                                                                       | Value                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_ADAPTER_PATH`                                                                                                                                            | The resolved adapter.                                                                                                                                                                                                        |
+| `UPWIND_PROJECT_DIR`, `UPWIND_LOCAL_RESOURCES=1`, `NODE_OPTIONS` (`--import <resources entry>` appended; Bun is given `--preload` on its command line instead) | Only when `@stayingupwind/sdk` is reachable from the project. Publishes local storage to prerendering, so the SDK works during the build.                                                                                    |
+| `UPWIND_AUTH_SECRET`                                                                                                                                           | The development signing key, when the project has an auth config.                                                                                                                                                            |
+| `UPWIND_BUILD_SPLIT_ROUTING=1`                                                                                                                                 | When the adapter is the project's own.                                                                                                                                                                                       |
+| `UPWIND_BUILD_SPLIT_BY_SIZE=1`                                                                                                                                 | :badge[Next release]{tone="next"} When Upwind's runtime cache host is named too: [an app too large for one Function is split](/docs/develop/large-apps). Empty for every other build.                                        |
+| `UPWIND_BUILD_NODE_CONTAINERS=0`                                                                                                                               | :badge[Next release]{tone="next"} When the adapter is the project's own, unless this variable or `UPWIND_CACHE_HOST_MODULE` is set already. The build is for Workers alone, and an addon a route cannot do without stops it. |
+| `UPWIND_CACHE_HOST_MODULE`, `UPWIND_BUILD_CACHE_HOST_MODULE`                                                                                                   | Upwind's runtime cache host, unless `NEXT_ADAPTER_PATH` was already set or a host is already named.                                                                                                                          |
+| `UPWIND_WORKFLOW_WORLD_MODULE`                                                                                                                                 | :badge[Next release]{tone="next"} The World Upwind runs the [Workflow SDK](/docs/storage/workflow-sdk) on, wherever the cache host is named, unless you name one.                                                            |
+| `UPWIND_BUILD_TARGET`                                                                                                                                          | The value of `--target`, when given.                                                                                                                                                                                         |
 
-A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split routing and no cache host.
+A `--target=node` build gets only `NEXT_ADAPTER_PATH`, `UPWIND_AUTH_SECRET` and `UPWIND_BUILD_TARGET` from this table: no storage, no split across Functions and no cache host.
 
-If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`.
+If the adapter's version is not the CLI's, the cache host is left out and the CLI warns: `upwind: @stayingupwind/adapter X is installed, and this is upwind Y, so the Functions are built without the runtime cache's host — install the same version of both`. An app too large for one Function is then not split either :badge[Next release]{tone="next"}.
+
+### What it says at the end :badge[Next release]{tone="next"}
+
+Every build that ends well ends with what it took, and what it found of an earlier build:
+
+```console nocopy
+upwind: built in 3.3 s, with 6.4 s of CPU time and at most 558 MiB of memory. Reused from an earlier build: Next.js's cache, 148 of 149 server files.
+```
+
+CPU time and memory are those of all the build's processes together. They are read from `/proc`, so only a build on Linux says them. `--report` adds a line for each part of the build, which [Build performance](/docs/develop/build-performance#see-what-a-build-took) explains. `upwind deploy` ends its build with the same sentence.
+
+**`--json`.** The object has, besides `command`, `ok` and `exitCode`:
+
+| Field                                                         | What it has                                                                                                                                                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.durationMs`, `report.cpuMs`, `report.peakMemoryBytes` | The whole build. The last two are missing where the system does not tell                                                                                                                      |
+| `report.phases`                                               | The same three for each part, and its `name`: `compile`, `types`, `page-data`, `prerender` or `adapter`                                                                                       |
+| `report.reused`                                               | `nextCache`: whether Next.js's bundler started from a cache, left out where it keeps none. `serverFiles` of `allServerFiles`: how many the adapter took as an earlier build had compiled them |
+| `report.before`                                               | What the build before took                                                                                                                                                                    |
+| `error.message`                                               | Of a build that the system killed: that it did, and the memory there is                                                                                                                       |
 
 ### On Vercel
 
-When `VERCEL` is set and not empty and `NEXT_ADAPTER_PATH` is not set (and the target is not `node`), `upwind build` names no adapter and publishes no storage. It runs `next build` with `NEXT_ADAPTER_PATH=''` and prints:
+When `VERCEL` is nonempty, `NEXT_ADAPTER_PATH` is unset or empty and the target is not `node`, `upwind build` runs the project's `next build` with `NEXT_ADAPTER_PATH=''`. It names no adapter, publishes no storage and prints the following message.
 
 ```console nocopy
 upwind: VERCEL is set, so this command names no adapter and publishes no storage — what runs is the project’s own `next build`. A `next.config` that names an adapter still names it; `NEXT_ADAPTER_PATH` names one for this build.
@@ -293,7 +323,7 @@ See [Deploy to Vercel](/docs/deploy/vercel).
 
 ### Exit codes
 
-`upwind build` exits with the build's own exit code. If the build was killed by a signal, it exits `1`. A missing `next` or adapter also exits `1`.
+`upwind build` exits with the build's own exit code. If the build was killed by a signal, it exits `1`, and says so where [memory ran out](/docs/resources/troubleshooting#the-build-was-killed) :badge[Next release]{tone="next"}. A missing `next` or adapter also exits `1`.
 
 ### Examples
 
@@ -302,6 +332,12 @@ See [Deploy to Vercel](/docs/deploy/vercel).
 ```sh
 # A native Node.js server instead of Workers
 upwind build --target=node
+```
+
+:badge[Next release]{tone="next"} A webpack build:
+
+```sh
+upwind build --webpack
 ```
 
 ## `upwind start`
@@ -363,15 +399,15 @@ upwind preview [directory] [-p <port>] [--env-file <file>]... [--check [--json] 
 - files of the project are newer than the build (`the build is older than N files of the project (…)`);
 - a Function was built without the runtime cache's host, so every cache read is a miss;
 - `deploy.storage` names storage: the preview binds stores of its own, empty as it starts and gone when it stops;
-- `deploy.bindings` names resources: they are bound only once deployed, and the preview puts nothing in their place;
+- `deploy.bindings` names resources. The preview starts with an empty local store for each KV namespace, R2 bucket or D1 database and discards it when it stops. Other resources are bound only after deployment.
 - the build declares cron jobs and `--crons` was not given;
 - `--crons` was given and there are no jobs;
 - the project signs users in and none of `AUTH_SECRET`, `BETTER_AUTH_SECRET` or `BETTER_AUTH_SECRETS` has a value;
 - `PORT` is among the secrets (the Functions get the preview's port instead).
 
-**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`.
+**`--check`.** While it runs, it says on stderr which phase it is in and how long it has taken. It ends with what it judged, passed, failed and did not judge, and each `deploy.checks` entry's status. See [Check a build](/docs/deploy/preview#check-a-build) for what it asks, the output and the fields of `--json`. :badge[Next release]{tone="next"} An `OPTIONS` response with a 5xx status fails the check even when a binding is unavailable.
 
-**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC.
+**Cron jobs.** With `--crons`, each job is a `GET` of its path with `user-agent: upwind-cron/1.0`, the header `x-vercel-cron-schedule`, and `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is set. Schedules are in UTC. If a scheduled job's `CRON_SECRET` cannot be sent unchanged in a header, the preview stops before serving requests ([Scheduled work](/docs/storage/scheduled-work#cron_secret)).
 
 **Exit codes.** `0` for a stop you asked for or a check that passed. `1` for a check that failed, a check that could not finish, a missing bundle, a busy port or another error. A signal received while the preview is starting exits at once with `128 + n`. Once it serves, the first Ctrl-C stops it cleanly, and a second exits at once.
 
@@ -394,6 +430,8 @@ upwind inspect <path> [directory] [--env-file <file>]... [--json]
 For each answer it prints the status; `x-nextjs-cache`, which is Next.js's own cache behind the edge; the edge's decision (`shell`, `static-page`, `static`, `passthrough` and others), its reason and the cache it read from, from the edge's `x-arkor-edge` header; `cache-control`, `age` and `server-timing` where present; a redirect's `location`; and the time to the headers and to the last byte. A field that no header gives is `unknown`. `x-nextjs-cache: HIT` is not read as the edge serving from storage. It does not guess whether a page has a static shell, which parts are dynamic, or what Cache Components did.
 
 `path` must start with `/` and must not start with `//`. A URL, or a path of any other host, is refused before anything starts. Redirects are not followed, and no cookie or credential is sent. Nothing is deployed and no account is read. `--json` prints one JSON object on stdout with `path`, `deploymentId` and an `answers` array.
+
+:badge[Next release]{tone="next"} The JSON includes `matchedRoute` only when both complete answers can be attributed to the same on-demand route. Static files, redirects and requests that middleware could reroute have no such field.
 
 It exits `1` when a request got no answer, when an answer is a 5xx, or when a page did not finish: Next.js sends the status with the first byte, so a page that fails later is still a `200`. Each answer in `--json` has an `outcome`: `answered`, `redirect`, `refused` (401 or 403), `not-found` (404 or 410), `client-error`, `server-error` or `incomplete`, with a `why` for the last. It also has `bytes`, the length of the body as sent. A request that got no answer has only `error`, which says why. A 4xx alone exits `0`, so read `outcome` before you call a page working. `warnings` lists what makes the build older than the project.
 
@@ -427,6 +465,7 @@ upwind deploy [directory] [--dry-run] [--build-only | --prebuilt] [--env-file <f
 | `--dry-run`         | boolean                    | off                          | Build (unless `--prebuilt`), print the plan and change nothing on the account. Works without `CLOUDFLARE_API_TOKEN` or a `cf` or Wrangler login; the account is then not read.                           |
 | `--build-only`      | boolean                    | off                          | Build for a deploy and stop. It needs no token, reads no account, and does not read `deploy.secrets`. Prints `upwind: built <id> for a deploy; the account was not read, and nothing on it was checked`. |
 | `--prebuilt`        | boolean                    | off                          | Deploy what `--build-only` or `--dry-run` built, without building again.                                                                                                                                 |
+| `--webpack`         | boolean                    | off                          | :badge[Next release]{tone="next"} Build with webpack, as [`upwind build --webpack`](#upwind-build) does. Not with `--prebuilt`, which builds nothing.                                                    |
 | `--env-file <file>` | path, repeatable           | none                         | Every variable in the file becomes a secret of every Function. A later file wins.                                                                                                                        |
 | `--keep <n>`        | integer `0`–`50`           | `deploy.keep`, else `5`      | How many earlier deployments stay ready to roll back to.                                                                                                                                                 |
 | `--message <text>`  | string, ≤ 200 UTF-16 units | `upwind deploy <deployment>` | A note recorded with the deployment and shown by `upwind deployments`.                                                                                                                                   |
@@ -438,8 +477,9 @@ Argument errors:
 - `--keep takes a whole number from 0 to 50, and was given X`
 - `--message is N characters, over the 200 kept`
 - `--prebuilt deploys a build and --build-only stops before deploying; give one`
+- :badge[Next release]{tone="next"} ``--prebuilt deploys a build as it was made and --webpack is for making one; give --webpack to the run that builds, `upwind deploy --build-only --webpack` ``
 
-**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
+**Credentials.** `deploy` reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, trimmed, and then deletes every Cloudflare credential variable from the environment before the project's code runs. These are `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_EMAIL`, `CF_ACCOUNT_ID`, `CF_API_KEY`, `CF_API_TOKEN` and `CF_EMAIL`. It also deletes `CF_PAGES_UPLOAD_JWT`, `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET`, `CLOUDFLARE_API_HEADERS`, `CLOUDFLARE_CUSTOM_HEADERS`, `TUNNEL_MANAGEMENT_TOKEN`, `TUNNEL_TOKEN`, `WRANGLER_BASIN_SQL_AUTH_TOKEN` and `WRANGLER_CF_AUTHORIZATION_TOKEN`. Without an account ID, the token must reach exactly one account. Otherwise the deploy stops: `the API token reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`, or `the API token reaches no account; give it access to the one to deploy to`. The token needs **Workers Scripts Edit**, **Workers KV Storage Edit** and **Workers R2 Storage Edit**, plus **D1 Edit** when `deploy.storage` names a database. Without `CLOUDFLARE_API_TOKEN`, `deploy` (but not `--build-only`), `deployments`, `rollback` and `destroy` use the login `cf auth login` left, or else the one `wrangler login` left, of the profile that CLI uses in the project's directory, and say `upwind: reaching the account with the cf login`; the account messages then name the login (`the cf login reaches 2 accounts; name one in CLOUDFLARE_ACCOUNT_ID`). See [Use a cf or Wrangler login](/docs/deploy/cloudflare#use-a-cf-or-wrangler-login).
 
 **Secrets.** Each name in `deploy.secrets` is read from this process's environment and wins over the env files. A name listed there but set nowhere stops the deploy. These secrets are refused:
 
@@ -466,6 +506,18 @@ upwind: shop, deployment dpl_4fJq8ZrT2mKx9WbN3cYhV
   live: nothing yet; this would be the first deployment
 ```
 
+:badge[Next release]{tone="next"} The plan of an app that uses the [Workflow SDK](/docs/storage/workflow-sdk) has a `workflows:` line, and says which version, where its runs are kept and for how long.
+
+When [the app is split across several Functions](/docs/develop/large-apps), each of the deployment's Workers has a line of its own, with its uncompressed size :badge[Next release]{tone="next"}:
+
+```console nocopy
+  this deployment: 4 Workers of its own, its routes split across 4
+    app as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app, 45.3 MiB
+    app-2 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-2, 44.8 MiB
+    app-3 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-3, 44.8 MiB
+    app-4 as shop-b7kq2mx4ntz6vr3wy5pd2jhce-app-4, 40.9 MiB
+```
+
 Then warnings (`upwind: warning: …`), and anything that stops the deploy once it is built:
 
 ```console nocopy
@@ -485,20 +537,20 @@ upwind: 2 things stop this deployment:
 
 **The result.** A successful run prints the URL first, then the time it took, each check's status and what the cleanup did. A failed run ends with [the summary of the failure](#global-behaviour). See [What a deploy prints](/docs/deploy/cloudflare#what-a-deploy-prints).
 
-**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object.
+**`--json`.** It prints one JSON object on stdout, on success or failure, and everything else goes to stderr, the build's output included. The object always has `command`, `ok` and `exitCode`. `mode` (`dry-run`, `build-only` or `deploy`), `prebuilt`, `project`, `deploymentId`, `stage`, `plan`, `outcome`, `warnings`, `problems`, `durationMs`, `took`, `diagnostics` and `error` are there only when the run got that far or failed that way: a run refused before the build has no `plan` or `outcome`, and a successful one has no `problems`. Arguments it cannot use also end with one JSON object. `plan.package` names the current package. When the command reads the account, `plan.live` lists the versions the edge serves, each with `deploymentId`, `versionId` and `percentage`. It is `[]` before the first deploy. `plan.lastDeployedBy` names the package that last deployed the project, or is `null` if the account has no record. `plan.functions` lists each Function's `name` and `worker`. :badge[Next release]{tone="next"} Each entry also includes `bytes`, the uncompressed size. For apps using the Workflow SDK, `plan.workflows` includes `sdk`, `workers` and `durableObjects`.
 
 **What a deploy creates**, for a project named `shop`:
 
-| Resource                          | Names                                                                                                                                                                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workers                           | `shop-edge`, `shop-cache`, `shop-cache-read`, `shop-prefetch`, `shop-agent`, and per deployment `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`, where `<label>` is the deployment ID written as a 25-character lowercase DNS label |
-| KV namespaces                     | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                   |
-| R2 buckets                        | `shop-artifacts`, and the lock bucket `upwind--shop--deploy-lock`                                                                                                                                                                     |
-| Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                                                                                                                           |
+| Resource                          | Names                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workers                           | `shop-edge`, `shop-cache`, `shop-cache-read`, `shop-prefetch`, `shop-agent`, and per deployment `shop-<label>-app`, `-app-2`…, `-mw`, `-go-proxy`, where `<label>` is the deployment ID written as a 25-character lowercase DNS label. :badge[Next release]{tone="next"} With the [Workflow SDK](/docs/storage/workflow-sdk#what-a-deploy-makes), `shop-workflow` and `shop-workflow-dispatch`, and `-wf` per deployment |
+| KV namespaces                     | `upwind:shop:edge-state`, `upwind:shop:cache-state`                                                                                                                                                                                                                                                                                                                                                                      |
+| R2 buckets                        | `shop-artifacts`, and the lock bucket `upwind--shop--deploy-lock`                                                                                                                                                                                                                                                                                                                                                        |
+| Storage named in `deploy.storage` | The D1 databases, KV namespaces and R2 buckets you declared                                                                                                                                                                                                                                                                                                                                                              |
 
 The resources `deploy.bindings` names are on the account already: a deploy binds them, and never creates, changes or deletes them. See [Resources already on your account](/docs/deploy/cloudflare#resources-already-on-your-account).
 
-The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. See [Configuration reference](/docs/reference/configuration#deploy).
+The project name is `deploy.name`, or the package name made to fit (scope dropped, lowercased, runs of other characters made one hyphen, cut to 24). If neither works, the deploy stops with ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.config.ts — 2 to 24 lowercase letters, digits and single hyphens, from a letter``. If `deploy.name` is unset and the account records a different package for the same project name, `deploy`, `rollback` and `destroy` name both packages and stop before making changes. For example, `@acme/web` and `@other/web` both map to `web`. See [Configuration reference](/docs/reference/configuration#the-project-name).
 
 **After a successful deploy: one question about a GitHub star.** After a deploy that makes a new deployment live, `upwind deploy` may ask once:
 
@@ -571,16 +623,16 @@ upwind rollback --to dpl_… --env-file .env.production
 
 ## `upwind destroy`
 
-Deletes everything `upwind deploy` made for the project: its site, every deployment, and every file they serve.
+Deletes everything `upwind deploy` made for the project: its site, every deployment, and every file they serve. :badge[Next release]{tone="next"} And every run of its [workflows](/docs/storage/workflow-sdk), finished or not.
 
 ```console nocopy
 upwind destroy [directory] --yes [--include-storage]
 ```
 
-| Option              | Type    | Default | Description                                                                                                                                        |
-| ------------------- | ------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--yes`             | boolean | off     | Required. Without it: `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`, exit `1`. |
-| `--include-storage` | boolean | off     | Also deletes the storage `deploy.storage` names, **with its data**.                                                                                |
+| Option              | Type    | Default | Description                                                                                                                                                                                                                                    |
+| ------------------- | ------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--yes`             | boolean | off     | Required. Without it: `upwind: destroy deletes the project's site, every deployment of it and every file they serve; run it with --yes`, exit `1`. :badge[Next release]{tone="next"} It names the runs of its workflows too, where it has any. |
+| `--include-storage` | boolean | off     | Also deletes the storage `deploy.storage` names, **with its data**.                                                                                                                                                                            |
 
 :::danger
 `upwind destroy --yes --include-storage` deletes your D1 databases, KV namespaces and R2 buckets along with their data. There is no undo.

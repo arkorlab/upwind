@@ -38,11 +38,17 @@ async function refusedBy(response: Response, what: string): Promise<Error> {
   );
 }
 
+/** A stack as a build is deployed to it, and as the Workflow SDK's World of one is told of it. */
+export interface AgentTarget extends DeployTarget {
+  /** Have the World let runs start on a deployment, for a build that uses the SDK. */
+  openToRuns(deploymentId: string): Promise<void>;
+}
+
 /**
  * Where a build is deployed to on a stack (`DeployTarget`): its blobs from the directory it was
  * built in, and the stack's stores and cache authority through its deploy agent, at `agent`.
  */
-export function agentTarget(agent: URL, bundleDir: string, token: string): DeployTarget {
+export function agentTarget(agent: URL, bundleDir: string, token: string): AgentTarget {
   const authorization = `Bearer ${token}`;
   const read = async (route: string): Promise<Uint8Array | undefined> => {
     const response = await fetch(new URL(route, agent), { headers: { authorization } });
@@ -123,6 +129,9 @@ export function agentTarget(agent: URL, bundleDir: string, token: string): Deplo
       seedScope: (input: SeedScopeInput) => call<SeedScopeResult>(AGENT_ROUTES.seedScope, input),
       seedEntries: (input: SeedEntriesInput) =>
         call<SeedEntriesResult>(AGENT_ROUTES.seedEntries, input),
+    },
+    openToRuns: async (deploymentId) => {
+      await call(AGENT_ROUTES.workflows, { deploymentId });
     },
   };
 }

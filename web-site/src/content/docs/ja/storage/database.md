@@ -45,7 +45,7 @@ export async function postBySlug(slug: string) {
 | `import db from '@stayingupwind/sdk/db'`                                        | 名前にかかわらず、今回の実行で公開された唯一の D1 データベース。0 個または複数の場合は初回使用時に例外を投げます。                                           |
 | `import { d1 } from '@stayingupwind/sdk/db'` または `from '@stayingupwind/sdk'` | `d1(name: string): D1Database \| undefined`。指定した名前のデータベースを返します。その名前がない場合や別の種類のストレージの場合は `undefined` を返します。 |
 
-デフォルトエクスポートは初回使用時に参照先が決まる代理オブジェクトなので、インポート自体は失敗しません。名前にかかわらずその種類のものが 1 つだけという条件については、[名前を指定せずに `db` を使うときのルール](/docs/storage/overview#the-rule-for-a-bare-db)を参照してください。ローカルでは `UPWIND_D1` という名前でバインドされます。
+デフォルトエクスポートは初回使用時に参照先が決まる代理オブジェクトなので、インポート自体は失敗しません。名前にかかわらずその種類のものが 1 つだけという条件については、[名前を指定せずに `db` を使うときのルール](/docs/storage/overview#the-rule-for-a-bare-db)を参照してください。ローカルのデフォルトのバインディング名は `UPWIND_D1` です。
 
 どちらの方法でも、ラッパーを介さずに Cloudflare の `D1Database` そのものを取得できます。以下のメソッドはすべて Cloudflare が提供しています。詳しい動作は [Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。
 
@@ -263,13 +263,12 @@ export function latestPosts() {
 
 ### Prisma
 
-Prisma 7 は、スキーマに `runtime = "workerd"` の 1 行を加えると Workers で動きます。
+Upwind 0.10.0 では、Prisma 7 の `prisma-client` と `prisma-client-js` のどちらで生成したクライアントも、[内蔵の WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly) を使ってそのまま Workers で動きます。スキーマの `runtime = "workerd"` は省略できます。
 
 ```prisma title="prisma/schema.prisma"
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
-  runtime  = "workerd"
 }
 
 datasource db {
@@ -288,11 +287,11 @@ import { PrismaClient } from '@/generated/prisma/client';
 export const prisma = new PrismaClient({ adapter: new PrismaD1(db) });
 ```
 
-- **PostgreSQL で使う場合**は、`provider` を `postgresql` にし、アダプターには `@prisma/adapter-pg` の `new PrismaPg({ connectionString: process.env.DATABASE_URL })` を渡します。クライアントはモジュールスコープに置いたままで動きます。[接続はリクエストごとに用意され](#postgresql)、対話型トランザクションも使えます。
-- **この行がないと、ビルドは成功しても、クエリーがすべて失敗します。** エラーは `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` です。Prisma の Node.js 用クライアントは実行中に WebAssembly をコンパイルしますが、Workers はこれを拒否します。以前からある `prisma-client-js` ジェネレーターも同じなので、`prisma-client` に変更してください。
+- **Upwind 0.9.0 で Workers にデプロイする場合**は、`prisma-client` を使い、`generator client` ブロックに `runtime = "workerd"` を加えてください。これがないと、ビルドは成功してもすべてのクエリーが `CompileError: WebAssembly.Module(): Wasm code generation disallowed by embedder` で失敗します。
 - **D1 では、Prisma のトランザクションを使えません。** Prisma は警告を出し、`$transaction` やネストした書き込みのクエリーを 1 つずつ実行します。まとめて反映したい書き込みには [`db.batch()`](#batch-statements) を使ってください。
-- **Prisma 8** を PostgreSQL で使う場合、この行は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
-- **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、この行を外してください。
+- **Prisma 8** を PostgreSQL で使う場合、`runtime` の指定は不要です。`prisma orm init` が作るクライアントは、そのまま Workers で動きます。
+- **PostgreSQL や MySQL で使う場合**は、[自分のデータベースで Prisma を使う方法](/docs/storage/external-databases#prisma)をご覧ください。
+- **[Node.js サーバー](/docs/deploy/node)向けにビルドする場合**は、`runtime = "workerd"` を外してください。
 
 ## データベースを読み取るページのキャッシュ
 
@@ -353,7 +352,8 @@ export default async function Posts() {
 
 ## ローカルでの動作
 
-- **データベースは `UPWIND_D1` の 1 つだけです。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動しても行は残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **デフォルトのデータベースは `UPWIND_D1` です。** `.upwind/` に保存され、`upwind dev` と `upwind build` で共有されます。再起動しても行は残ります。空の状態からやり直すには `.upwind/` を削除します。
+- **設定ファイルに書いたデータベースも使えます。** `deploy.storage` と `deploy.bindings` の D1 データベースは、`UPWIND_D1` の代わりに、それぞれの名前でローカルにバインドされます。そのうち 1 つが `UPWIND_D1` の行を引き継ぎます。[1 つのプロジェクトで 2 つのデータベースを使う](/docs/storage/overview#two-databases-in-one-project)を参照してください。
 - **デプロイ先と同じエンジンを使います。** ローカルでは Cloudflare Workers と同じランタイムが、アダプターが Function のビルドに使う互換性日付で動作します。
 - **一度に使えるのは 1 プロセスだけです。** `upwind dev` の実行中に同じプロジェクトで `upwind build` を実行するとストレージを使えず、プリレンダリング中にデータベースを読み取るページがあるとビルドが失敗します。ビルド前に開発サーバーを停止してください。
 - **プリレンダリング中に読み取れます。** `generateStaticParams` と静的にレンダリングされるページは、`upwind build` の実行中に 1 つのプリレンダリング用プロセスでローカルの行を読み取ります。[ビルド時のストレージ](/docs/storage/overview#storage-during-a-build)を参照してください。
@@ -361,7 +361,7 @@ export default async function Posts() {
 
 ## デプロイ
 
-`upwind deploy` は設定で指定した場合だけデータベースをバインドします。
+既存の D1 データベースを使う場合は、[`deploy.bindings` に指定します](/docs/deploy/cloudflare#stores-you-already-have)。`upwind deploy` で新しく作る場合は、次の例のように `deploy.storage` に指定します。
 
 ```ts title="upwind.config.ts"
 export default {
@@ -383,60 +383,19 @@ export default {
 
 ## PostgreSQL
 
-データを PostgreSQL に置くアプリでは、使っているドライバーをそのまま使えます。Workers の接続は、それを開いたリクエストだけのものです。モジュールスコープにプールを置くと、本来は 2 つ目のリクエストで失敗します。Cloudflare 向けにビルドした Function では、モジュールスコープで作った `postgres`（postgres.js 3.x）のクライアントと `pg` の `Pool` が、渡されたオプションを使ってリクエストごとに専用のクライアントを用意します。ドライバーの公式ドキュメントどおりのコードを変更する必要はありません。
-
-```ts title="db/postgres.ts"
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-
-export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
-```
-
-- **接続はリクエストごとに独立しています。** クエリー、トランザクション、`after()` の処理がその接続を使い、リクエストの完了時に閉じます。接続数に上限があるデータベースには、コネクションプーラーを経由して接続してください。
-- **次のものは対象外です。** 自分で接続する `pg` の `Client` と、postgres.js 4.x です。リクエストの処理中に作ってください。
-- **`postgres` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。
-- **`next dev`、プリレンダリング、Node.js ターゲット**では、ドライバーをそのまま使います。
-- **Prisma 7 では、スキーマに 1 行加えます。** [Prisma](#prisma) をご覧ください。
-- **`upwind preview` からも接続できます。** デプロイ前に、実際のデータベースで試せます。
-
-## Redis
-
-:badge[次のリリース]{tone="next"} `redis`（node-redis）は、公式ドキュメントのとおり、モジュールスコープで作って一度だけ接続した 1 つのクライアントを、すべてのリクエストで使い回せます。Cloudflare 向けにビルドした Function では、そのクライアントが、渡されたオプションを使ってリクエストごとに専用の接続を用意します。コードを変更する必要はありません。
-
-```ts title="lib/redis.ts"
-import { createClient } from 'redis';
-
-const client = createClient({ url: process.env.REDIS_URL });
-client.on('error', (error) => console.error('Redis:', error));
-
-export async function redis() {
-  if (!client.isOpen) await client.connect();
-  return client;
-}
-```
-
-- **接続はリクエストごとに独立しています。** リクエストが初めてクライアントを使うときに開き、リクエストと `after()` の処理が終わると閉じます。
-- **コードから見ると、クライアントは 1 つのままです。** `connect()`、`close()`、`select()`、`client.on()` でのリスナーの登録、独自のメソッドの追加など、あるリクエストで行ったことは、以降のリクエストにも引き継がれます。
-- **Redis が止まっていても、アプリは応答を続けられます。** `client.isReady` を確かめるアプリは、Redis が止まっている間は Redis なしで応答し、復旧すると再び使います。
-- **Pub/Sub はリクエストの処理中に使えます。** チャンネルのメッセージをブラウザーにストリーミングする Route Handler などです。購読用のクライアントは、その中で `client.duplicate()` を使って作ってください。
-- **対象は `createClient` と `createClientPool` で作ったものです。** `redis` 4.1 以降と `@redis/client` に対応しています。`@keyv/redis` のように、これらを使うパッケージも動きます。クライアントサイドキャッシュ（`clientSideCache`）は、接続がリクエストごとに閉じるため、オフになります。
-- **次のものは対象外です。** `createCluster` と `createSentinel` は、リクエストの処理中に作ってください。`ioredis` のクライアントはモジュールスコープに置いても動きますが、リクエストのたびに少し待ってから接続し直します。リクエストの処理中に作るほうが高速です。
-- **`redis` と `@redis/client` はビルド時に `serverExternalPackages` に追加されます。** `transpilePackages` には指定しないでください。指定すると、リクエストごとのクライアントは用意されません。pnpm と `next build --webpack` を使っていて、`@redis/client` を `@keyv/redis` などのパッケージだけが使う場合は、`@redis/client` をプロジェクト自身の依存関係にも追加してください。
-- **`next dev`、プリレンダリング、Node.js ターゲット**では、パッケージをそのまま使います。
-
-0.9.0 では、`ioredis` を使うか、`redis` 5.8 以前のクライアントをリクエストごとに作ってください。
+データを PostgreSQL、MySQL、MongoDB、Redis に置くアプリは、使っているドライバーのまま接続できます。動くドライバーとそれぞれの接続方法は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください。
 
 ## 制限
 
 Upwind 独自のクエリー制限はありません。ステートメント、結果、データベースのサイズやデータベース数には、プランに応じた Cloudflare D1 の制限が適用されます。[Cloudflare の D1 ドキュメント](https://developers.cloudflare.com/d1/)を参照してください。Upwind が追加する制限は次のとおりです。
 
-| 制限項目                            | 値                                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------------------ |
-| ローカルデータベース                | `UPWIND_D1` の 1 つだけ。`deploy.storage` に追加した名前はローカルで公開されません。 |
-| ローカルストレージを使うプロセス数  | プロジェクトごとに同時に 1 つまで。                                                  |
-| ローカルストレージの起動時間        | 20 秒。超えると今回の実行ではストレージを公開せず、その旨を表示します。              |
-| `deploy.storage` のバインディング名 | `^[A-Za-z_$][\w$]{0,63}$`                                                            |
-| アカウント上の D1 データベース名    | 最大 63 文字。超える場合は短縮して末尾にハッシュを付けます。                         |
+| 制限項目                            | 値                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| ローカルデータベース                | デフォルトの `UPWIND_D1` または設定ファイルで指定した各 D1 データベース。0.9.0 ではローカルで使えるのは `UPWIND_D1` だけです。 |
+| ローカルストレージを使うプロセス数  | プロジェクトごとに同時に 1 つまで。                                                                                            |
+| ローカルストレージの起動時間        | 20 秒。超えると今回の実行ではストレージを公開せず、その旨を表示します。                                                        |
+| `deploy.storage` のバインディング名 | `^[A-Za-z_$][\w$]{0,63}$`                                                                                                      |
+| アカウント上の D1 データベース名    | 最大 63 文字。超える場合は短縮して末尾にハッシュを付けます。                                                                   |
 
 ## トラブルシューティング
 

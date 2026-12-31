@@ -40,8 +40,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@stayingupwind/adapter':
-        specifier: ^0.9.0
-        version: 0.9.0(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        specifier: ^0.10.0
+        version: 0.10.0(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -103,8 +103,8 @@ importers:
         specifier: ^5.2.0
         version: 5.2.0
       upwind:
-        specifier: ^0.9.0
-        version: 0.9.0(@types/node@24.19.5)(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        specifier: ^0.10.0
+        version: 0.10.0(@types/node@24.19.5)(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -695,8 +695,8 @@ packages:
   '@jridgewell/remapping@2.3.5':
     resolution: {integrity: sha512-LI9u/+laYG4Ds1TDKSJW2YPrIlcVYOwi2fUC6xB43lueCjgxV4lffOCZCtYFiH6TNOX+tQKXx97T4IKHbhyHEQ==}
 
-  '@jridgewell/resolve-uri@3.1.2':
-    resolution: {integrity: sha512-bRISgCIjP20/tbWSPWMEi54QVPRZExkuD9lJL+UIxUKtwVJA8wW1Trb1jMs1RFXo1CBTNZ/5hpC9QvmKWdopKw==}
+  '@jridgewell/resolve-uri@3.1.3':
+    resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
     engines: {node: '>=6.0.0'}
 
   '@jridgewell/sourcemap-codec@1.6.0':
@@ -1084,8 +1084,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@rolldown/pluginutils@1.0.1':
-    resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
+  '@rolldown/pluginutils@1.1.2':
+    resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
   '@shikijs/core@4.8.2':
     resolution: {integrity: sha512-rMESIYZqufQXLjyBv2L+wZyXLmzS7/GEs0+XMCbiVO9jEBSYWWXZ83HZvCMtJPyrDQ0yQgUafBGQQa2//Hd9Rg==}
@@ -1125,17 +1125,17 @@ packages:
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
 
-  '@stayingupwind/adapter@0.9.0':
-    resolution: {integrity: sha512-jtG7GWr3zHofNdgNytlI6K8Fwch5T8a/szRH1Yr4uAwfdNNMo56bNFHOvJ6u0pq1HoxpOGja+RB8gHCtek044w==}
+  '@stayingupwind/adapter@0.10.0':
+    resolution: {integrity: sha512-kV6FwAUeKdO5QNGCfoa2JlUYa4aKCTmouH/mciy++5UeJOPQvy6KYZSPg34nBvQbZvCN7IYgiS7K97C6BJPr4w==}
     engines: {node: '>=24'}
     peerDependencies:
       next: '>=16.2.0 <17'
 
-  '@stayingupwind/core@0.9.0':
-    resolution: {integrity: sha512-Zgpn0e7bN7XHXSYsWKE+vmf4sh/4YcVtP5NNoDq9y/eJ4HpGKBoE2eT7y54x0dyKunNmV3w3qfbM6TVN/o9Hzg==}
+  '@stayingupwind/core@0.10.0':
+    resolution: {integrity: sha512-BkjS/rkNLMEkGcvJ9ssXGVXAQpKU0e95ouXmoS8RLH6kDnJNyIHcdiDCO0yF2tOANbVagrUIkwLs+eRPmjPxTQ==}
 
-  '@stayingupwind/runtime@0.9.0':
-    resolution: {integrity: sha512-ISmzYPaXXgBd0m+3z1SCgoxDbA7DYDmUXJTUtWRA982fAzi6hnTX/p5D95GloaY3PeVnpZKqhF55m07DrsewlQ==}
+  '@stayingupwind/runtime@0.10.0':
+    resolution: {integrity: sha512-716N4LQOzYpX3Enzr8FivPrCS6DVgnWoF7yloHH5KRpT5LGJxANr9v4kC8Fzox7vcugYYB4FbMXB43Z8za52+A==}
     engines: {node: '>=24'}
 
   '@swc/helpers@0.5.24':
@@ -2143,8 +2143,8 @@ packages:
     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
     engines: {node: '>=6'}
 
-  tldts-core@7.6.6:
-    resolution: {integrity: sha512-WcgEuYSUY9eVtmGxUBFaKiTsjagUcZnyJJQMcP8db+s4jVItviIr6xScEoXHYrncORvePkWp+1r2jINTAJ/v4g==}
+  tldts-core@7.6.10:
+    resolution: {integrity: sha512-vzgx1/xfJPXPeq9CsQn1iWvAAlwRiMuy62EXUNo8Sxgb5T2BHKhSt0uFLmx0OCTIECZS5qwaRz1IdolM4UneRA==}
 
   tldts@7.5.2:
     resolution: {integrity: sha512-p+JwEdxIWQx033pMvW9ULBbyC1Eg6JtWo2Mo0jbC8TVSjp2QrHFE+WKs8JpMGc3ECMsmBpU2RH/25NgX3k1ulg==}
@@ -2159,8 +2159,8 @@ packages:
   trough@2.2.0:
     resolution: {integrity: sha512-tmMpK00BjZiUyVyvrBK7knerNgmgvcV/KLVyuma/SC+TQN167GrMRciANTz09+k3zW8L8t60jWO1GpfkZdjTaw==}
 
-  tslib@2.8.1:
-    resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
+  tslib@2.9.1:
+    resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
   typescript@7.1.2:
     resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
@@ -2198,8 +2198,8 @@ packages:
   unist-util-visit@5.2.0:
     resolution: {integrity: sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==}
 
-  upwind@0.9.0:
-    resolution: {integrity: sha512-gg5Zl3oa40TrCcGJReZuxhDbANO+4TQGckdaTqQpHAMaIW75pmkyO0tFK3jj3tffaottSV9thkcGqLMgY+5GUQ==}
+  upwind@0.10.0:
+    resolution: {integrity: sha512-QCkUopSsT257+cNNMuyZagCrz6n6shBXEV5eHyqkvRkTBvcPtrPjUKAGIXBMYAlqIrJJdgGJyPY0FBh1vZgkwQ==}
     engines: {node: '>=24.10'}
     hasBin: true
     peerDependencies:
@@ -2321,22 +2321,22 @@ snapshots:
   '@emnapi/core@2.0.0-beta.2':
     dependencies:
       '@emnapi/wasi-threads': 2.2.0
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@emnapi/runtime@1.11.3':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@emnapi/runtime@2.0.0-beta.2':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@emnapi/wasi-threads@2.2.0':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -2641,18 +2641,18 @@ snapshots:
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
 
-  '@jridgewell/resolve-uri@3.1.2': {}
+  '@jridgewell/resolve-uri@3.1.3': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
   '@jridgewell/trace-mapping@0.3.31':
     dependencies:
-      '@jridgewell/resolve-uri': 3.1.2
+      '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@jridgewell/trace-mapping@0.3.9':
     dependencies:
-      '@jridgewell/resolve-uri': 3.1.2
+      '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@napi-rs/wasm-runtime@1.2.6(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)':
@@ -2876,7 +2876,7 @@ snapshots:
   '@rolldown/binding-win32-x64-msvc@1.3.2':
     optional: true
 
-  '@rolldown/pluginutils@1.0.1': {}
+  '@rolldown/pluginutils@1.1.2': {}
 
   '@shikijs/core@4.8.2':
     dependencies:
@@ -2922,24 +2922,24 @@ snapshots:
 
   '@speed-highlight/core@1.2.24': {}
 
-  '@stayingupwind/adapter@0.9.0(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))':
+  '@stayingupwind/adapter@0.10.0(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
       '@jridgewell/trace-mapping': 0.3.31
-      '@stayingupwind/core': 0.9.0
-      '@stayingupwind/runtime': 0.9.0
+      '@stayingupwind/core': 0.10.0
+      '@stayingupwind/runtime': 0.10.0
       jsonc-parser: 3.3.1
       next: 16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       oxc-parser: 0.158.0
       rolldown: 1.3.2
       smol-toml: 1.9.1
 
-  '@stayingupwind/core@0.9.0': {}
+  '@stayingupwind/core@0.10.0': {}
 
-  '@stayingupwind/runtime@0.9.0':
+  '@stayingupwind/runtime@0.10.0':
     dependencies:
       '@next/routing': 16.5.3
-      '@stayingupwind/core': 0.9.0
+      '@stayingupwind/core': 0.10.0
 
   '@swc/helpers@0.5.24': {}
 
@@ -3014,7 +3014,7 @@ snapshots:
 
   '@tybys/wasm-util@0.10.5':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@types/debug@4.1.13':
@@ -4096,7 +4096,7 @@ snapshots:
   rolldown@1.3.2:
     dependencies:
       '@oxc-project/types': 0.158.0
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.2
     optionalDependencies:
       '@rolldown/binding-android-arm-eabi': 1.3.2
       '@rolldown/binding-android-arm64': 1.3.2
@@ -4222,11 +4222,11 @@ snapshots:
 
   tapable@2.3.3: {}
 
-  tldts-core@7.6.6: {}
+  tldts-core@7.6.10: {}
 
   tldts@7.5.2:
     dependencies:
-      tldts-core: 7.6.6
+      tldts-core: 7.6.10
 
   tr46@0.0.3: {}
 
@@ -4234,7 +4234,7 @@ snapshots:
 
   trough@2.2.0: {}
 
-  tslib@2.8.1:
+  tslib@2.9.1:
     optional: true
 
   typescript@7.1.2:
@@ -4304,10 +4304,10 @@ snapshots:
       unist-util-is: 6.0.1
       unist-util-visit-parents: 6.1.0
 
-  upwind@0.9.0(@types/node@24.19.5)(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)):
+  upwind@0.10.0(@types/node@24.19.5)(next@16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)):
     dependencies:
       '@cloudflare/workers-auth': 0.20.3
-      '@stayingupwind/core': 0.9.0
+      '@stayingupwind/core': 0.10.0
       jsonc-parser: 3.3.1
       miniflare: 5.20261208.1(@types/node@24.19.5)
       next: 16.5.3(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

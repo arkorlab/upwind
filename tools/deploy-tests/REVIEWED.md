@@ -587,14 +587,22 @@ route whether the stream it started was cancelled. In "cancels stalled stream", 
 connection after the first byte of the body, and the route writes nothing more. In "cancels stream
 that never sent data", it aborts 100 ms after the request, before any response headers, and the route
 has written nothing. workerd notices a client's disconnect only when it writes to the response, so
-neither stream is cancelled, and the case times out (2,500 ms). A Worker with no adapter behaves the
-same, and Next.js excludes the suite from deploy mode because a hosting proxy changes how a
-cancellation reaches it. On `node`, all 15 pass.
+neither stream is cancelled, and what the second request waits for never comes. A Worker with no
+adapter behaves the same, and Next.js excludes the suite from deploy mode because a hosting proxy
+changes how a cancellation reaches it. On `node`, all 15 pass.
 
-A timeout says nothing of which request stalled. So the judge reads these two cases only where the
-same route's "cancels stream making progress" passed in the same run: that case makes the same
+How the second request ends depends on workerd's version. At 1.20261110 it waits, on every route,
+until the case times out (2,500 ms). At 1.20261208, which #677 brought, workerd ends the abandoned
+request as hung, and refuses the promise it made to any other ("This promise was created by a request
+that has since ended, so it can never settle"). So the middleware and the two edge routes answer 500
+at once, and the case fails on the body it reads, at lines 67 and 76. The two Node.js routes still
+time out. A Worker with no adapter fails in the first way on the one version and in the second on the
+other. Read again on 2026-12-25, from run 51687362033, under both Node.js versions.
+
+Neither a timeout nor a 500 says which request failed. So the judge reads these two cases only where
+the same route's "cancels stream making progress" passed in the same run: that case makes the same
 requests and aborts the same way, but its stream keeps writing, so workerd notices the disconnect.
-Where that case fails as well, the route's requests themselves stalled, and nothing is read.
+Where that case fails as well, the route's requests themselves failed, and nothing is read.
 
 #### A cache handler of the application's own
 

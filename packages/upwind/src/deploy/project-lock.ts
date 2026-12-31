@@ -2,9 +2,9 @@ import {
   CloudflareApiError,
   type CloudflareClient,
   type RequestOptions,
-  TokenUnavailableError,
 } from './cloudflare/client.ts';
 import type { AccountScope } from './cloudflare/workers.ts';
+import { deployFetch, UndeliveredError } from './deploy-fetch.ts';
 import type { ProjectNames } from './names.ts';
 import { AGENT_CALL_HEADER, AGENT_PATHS } from './workers/protocol.ts';
 
@@ -19,14 +19,22 @@ const SERVER_ERROR = 500;
  *
  * A write with an unknown outcome also keeps the lock: a rejected promise does not prove the
  * server stopped writing. The guarded account client and agent fetch record these even where a
- * caller catches the failure (such as agent cleanup), and refuse subsequent writes and retries.
+ * caller catches the failure (such as agent cleanup), and refuse subsequent writes and retries. One
+ * the server cannot have had all of was not made (`UndeliveredError`), and keeps nothing.
  *
- * A 500 to what a deploy stages through the agent is one a first deploy meets: from Cloudflare, where
- * the agent just uploaded is not there yet, or from the agent, where what it is bound to is not. Each
- * of these writes leaves the same made twice as once (`staged`), so its call makes it again
- * (`agent-client.ts`): the attempt that is taken finds, or leaves, what the others may have written,
- * and settles them. A call no attempt of settled keeps the lock. What takes something away, a purge
- * or a scope's retirement, is as uncertain after a 500 as any other write.
+ * One write is made after it all the same: the one that takes the agent's key away as a run ends
+ * (`revokes`). Nothing that may still be running depends on the key, and refused, the key of a run
+ * that failed would be the one left working. It too is made once: not again after an outcome of its
+ * own that is unknown.
+ *
+ * What a deploy stages, the files it sends through the agent and the Functions it uploads, leaves
+ * the same made twice as once (`staged`), and so does what it tells the World of the project's
+ * workflows of a deployment. So it is made again where its answer was lost, as a connection that
+ * breaks off loses it, or was a server error: a first deploy meets a 500 from Cloudflare, where the
+ * agent just uploaded is not there yet, and from the agent, where what it is bound to is not. The
+ * attempt that is taken finds, or leaves, what the others may have written, and so settles them; a
+ * write of which none is taken keeps the lock. What takes something away, a purge or a scope's
+ * retirement, is as uncertain after one failure as any other write.
  *
  * There is no timeout or takeover. A lost create answer or a stopped process leaves the bucket for
  * an operator to remove, after every command using it has stopped. A read of its presence cannot
@@ -60,7 +68,7 @@ export interface LockedProject {
 interface Unsettled {
   /** Those that may still be running: no write is made after one. */
   readonly uncertain: Set<string>;
-  /** Those answered with a 500, by the call each is an attempt of, until an attempt is taken. */
+  /** Those that failed and are made again, by the call each is an attempt of, until one is taken. */
   readonly failed: Map<string, string>;
 }
 
@@ -69,21 +77,31 @@ function writes(method: string): boolean {
   return normalized !== 'GET' && normalized !== 'HEAD' && normalized !== 'OPTIONS';
 }
 
-/** What a build's staging posts to the cache; the rest it puts, each name taking one set of bytes. */
-const SEEDS: ReadonlySet<string> = new Set([AGENT_PATHS.seedEntries, AGENT_PATHS.seedScope]);
+/**
+ * What is posted to the agent, and made twice leaves what once does: a build's staging to the cache,
+ * the rest of which is put, each name taking one set of bytes; and whether runs may start on a
+ * deployment, and which one is live, as the World of the project's workflows is told.
+ */
+const POSTED_AGAIN: ReadonlySet<string> = new Set([
+  AGENT_PATHS.makeDeploymentLive,
+  AGENT_PATHS.registerDeployment,
+  AGENT_PATHS.retireDeployment,
+  AGENT_PATHS.seedEntries,
+  AGENT_PATHS.seedScope,
+]);
 
-/** Whether an agent write is one of a build's staging, which made twice leaves what once does. */
+/** Whether an agent write made twice leaves what once does. */
 function staged(method: string, pathname: string): boolean {
-  return method === 'PUT' || SEEDS.has(pathname);
+  return method === 'PUT' || POSTED_AGAIN.has(pathname);
 }
 
 function unknownOutcome(error: unknown): boolean {
-  // A request the credentials gave no token for was never sent: nothing of it can still be running.
-  if (error instanceof TokenUnavailableError) {
+  if (error instanceof UndeliveredError) {
     return false;
   }
   return (
     !(error instanceof CloudflareApiError) ||
+    error.unsettled ||
     error.status === 0 ||
     error.status >= SERVER_ERROR ||
     error.status < CLIENT_ERROR
@@ -94,7 +112,7 @@ function writeOptions(
   method: string,
   options: RequestOptions | undefined,
 ): RequestOptions | undefined {
-  return writes(method) ? { ...options, repeatable: false } : options;
+  return writes(method) && options?.staged !== true ? { ...options, repeatable: false } : options;
 }
 
 /**
@@ -113,28 +131,32 @@ function guardedProject(
       );
     }
   };
-  const guard = async <T>(method: string, path: string, call: () => Promise<T>): Promise<T> => {
+  const guard = async <T>(
+    method: string,
+    path: string,
+    options: RequestOptions | undefined,
+    call: (options: RequestOptions | undefined) => Promise<T>,
+  ): Promise<T> => {
     const write = writes(method);
-    if (write) {
+    const operation = `${method} ${path}`;
+    const revokes = options?.revokes === true && !uncertain.has(operation);
+    if (write && !revokes) {
       refuseAfterUncertainty();
     }
     try {
-      return await call();
+      return await call(writeOptions(method, options));
     } catch (error) {
       if (write && unknownOutcome(error)) {
-        uncertain.add(`${method} ${path}`);
+        uncertain.add(operation);
       }
       throw error;
     }
   };
   const client: CloudflareClient = {
-    request: <T>(method: string, path: string, options?: RequestOptions) => {
-      return guard(method, path, () =>
-        scope.client.request<T>(method, path, writeOptions(method, options)),
-      );
-    },
+    request: <T>(method: string, path: string, options?: RequestOptions) =>
+      guard(method, path, options, (once) => scope.client.request<T>(method, path, once)),
     raw: (method, path, options) =>
-      guard(method, path, () => scope.client.raw(method, path, writeOptions(method, options))),
+      guard(method, path, options, (once) => scope.client.raw(method, path, once)),
   };
   const observed: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -149,21 +171,29 @@ function guardedProject(
     refuseAfterUncertainty();
     const operation = `${request.method} ${url.host}${url.pathname}`;
     const call = request.headers.get(AGENT_CALL_HEADER) ?? operation;
+    const again = staged(request.method, url.pathname);
     let response: Response;
     try {
       response = await send(request);
     } catch (error) {
+      if (error instanceof UndeliveredError) {
+        throw error;
+      }
+      if (again) {
+        failed.set(call, operation);
+        throw error;
+      }
       uncertain.add(operation);
       throw new ProjectWriteUncertainError(`${operation} has an unknown outcome`, { cause: error });
-    }
-    if (response.status === SERVER_ERROR && staged(request.method, url.pathname)) {
-      failed.set(call, operation);
-      return response;
     }
     if (response.ok) {
       failed.delete(call);
     }
     if (response.status >= SERVER_ERROR) {
+      if (again) {
+        failed.set(call, operation);
+        return response;
+      }
       uncertain.add(operation);
       try {
         await response.body?.cancel();
@@ -195,8 +225,8 @@ export async function withProjectLock<T>(
       repeatable: false,
     });
   } catch (error) {
-    if (error instanceof TokenUnavailableError) {
-      // Never sent, so no bucket was made and none is anyone's to delete.
+    if (error instanceof UndeliveredError) {
+      // So no bucket was, and none is anyone's to delete.
       throw error;
     }
     const why = error instanceof Error ? error.message : String(error);
@@ -206,7 +236,7 @@ export async function withProjectLock<T>(
     );
   }
   const unsettled: Unsettled = { uncertain: new Set(), failed: new Map() };
-  const held = guardedProject(scope, io.fetch ?? fetch, unsettled);
+  const held = guardedProject(scope, io.fetch ?? deployFetch, unsettled);
   try {
     return await run(held);
   } finally {

@@ -88,6 +88,16 @@ function pointerOf(version: FakeVersion | undefined): Record<string, unknown> | 
   return text === undefined ? undefined : (JSON.parse(text) as Record<string, unknown>);
 }
 
+/** Have the version hold its pointer as a later release may write one, which this one cannot read. */
+export function ofALaterRelease(version: FakeVersion | undefined): void {
+  const bindings = (version?.metadata['bindings'] ?? []) as { name: string; text?: string }[];
+  const binding = bindings.find(({ name }) => name === 'POINTER');
+  if (binding === undefined) {
+    throw new Error('the version holds no pointer');
+  }
+  binding.text = JSON.stringify({ ...pointerOf(version), v: 99 });
+}
+
 export function fakeEdge(fake: FakeCloudflare): FakeEdge {
   const edge = scriptOf(NAMES.edge);
   fake.scripts.set(NAMES.edge, edge);

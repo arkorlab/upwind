@@ -3,9 +3,17 @@ import type { RetireScopeInput } from '@stayingupwind/host/cache';
 import { describe, expect, it } from 'vitest';
 
 import { createCloudflareClient } from '../../src/deploy/cloudflare/client.ts';
-import { functionScriptName } from '../../src/deploy/names.ts';
-import { retainDeployments } from '../../src/deploy/retention.ts';
-import { fakeEdge, NAMES, scriptOf } from './edge-history.ts';
+import { functionScriptName, workflowScriptName } from '../../src/deploy/names.ts';
+import { lettable, type RetentionInput, retainDeployments } from '../../src/deploy/retention.ts';
+import { NO_WORLD } from '../../src/deploy/workflow-world.ts';
+import {
+  fakeEdge,
+  LONG_AGO,
+  NAMES,
+  ofALaterRelease,
+  scriptOf,
+  uploadVersion,
+} from './edge-history.ts';
 import { fakeCloudflare } from './fake-cloudflare.ts';
 
 /** When retention runs, in the tests: a day after `LONG_AGO`. */
@@ -41,6 +49,9 @@ function scopeOf(fake: ReturnType<typeof fakeCloudflare>) {
   };
 }
 
+/** A run that named every deployment there to the agent, which may retire any. */
+const EVERY = { has: () => true };
+
 /** How many times the client asks before it gives a failure up. */
 const CLIENT_ATTEMPTS = 5;
 
@@ -59,6 +70,8 @@ describe('keeping deployments to roll back to', () => {
       keep: 2,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
+      world: NO_WORLD,
       now: () => NOW,
     });
 
@@ -101,6 +114,8 @@ describe('keeping deployments to roll back to', () => {
       keep: 1,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
+      world: NO_WORLD,
       now: () => NOW,
     });
 
@@ -133,11 +148,52 @@ describe('keeping deployments to roll back to', () => {
       keep: 1,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
+      world: NO_WORLD,
       now: () => NOW,
     });
 
     expect(retention.kept).toStrictEqual([live.deploymentId, older.deploymentId]);
     expect(retention.deleted).toStrictEqual([broken.deploymentId]);
+  });
+
+  it('leaves a deployment whose pointer it cannot read as it is, beside those it keeps', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const oldest = edge.deploy();
+    const older = edge.deploy();
+    const newer = [edge.deploy(), edge.deploy()];
+    for (const { versionId } of newer) {
+      ofALaterRelease(edge.script.versions.find((version) => version.id === versionId));
+    }
+    const live = edge.deploy();
+    edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+    const { retired, cache } = retiring();
+
+    const retention = await retainDeployments({
+      scope: scopeOf(fake),
+      names: NAMES,
+      keep: 1,
+      deploymentId: live.deploymentId,
+      cache,
+      lettable: EVERY,
+      world: NO_WORLD,
+      now: () => NOW,
+    });
+
+    expect(retention).toStrictEqual({
+      kept: [live.deploymentId, older.deploymentId],
+      deleted: [oldest.deploymentId],
+      left: [],
+      unread: newer.map((record) => record.deploymentId).toReversed(),
+      orphans: [],
+      unfinished: [],
+    });
+    expect(retired).toStrictEqual([oldest.deploymentId]);
+
+    for (const { scriptName } of newer) {
+      expect(fake.scripts.has(scriptName)).toBe(true);
+    }
   });
 
   it('deletes Functions no edge version names once they are an hour old', async () => {
@@ -165,6 +221,8 @@ describe('keeping deployments to roll back to', () => {
       keep: 5,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
+      world: NO_WORLD,
       now: () => NOW,
     });
 
@@ -172,6 +230,39 @@ describe('keeping deployments to roll back to', () => {
     expect(retired).toStrictEqual([stopped]);
     expect(fake.scripts.has(stoppedScript)).toBe(false);
     expect(fake.scripts.has(runningScript)).toBe(true);
+  });
+
+  it('leaves a Worker named as a Function that no deploy uploaded', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const live = edge.deploy();
+    edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+    const stopped = createId('dpl');
+    const uploaded = functionScriptName(NAMES.project, stopped, 'app');
+    const theirs = functionScriptName(NAMES.project, stopped, 'mw');
+    uploadVersion(fake, uploaded, { tag: stopped, createdOn: LONG_AGO });
+    uploadVersion(fake, theirs, { tag: 'v1', createdOn: LONG_AGO });
+    for (const name of [uploaded, theirs]) {
+      const script = fake.scripts.get(name);
+      if (script !== undefined) {
+        script.createdOn = LONG_AGO;
+      }
+    }
+
+    const retention = await retainDeployments({
+      scope: scopeOf(fake),
+      names: NAMES,
+      keep: 5,
+      deploymentId: live.deploymentId,
+      cache: retiring().cache,
+      lettable: EVERY,
+      world: NO_WORLD,
+      now: () => NOW,
+    });
+
+    expect(retention.orphans).toStrictEqual([uploaded]);
+    expect(fake.scripts.has(uploaded)).toBe(false);
+    expect(fake.scripts.has(theirs)).toBe(true);
   });
 
   it("stops where the edge's deployment moves while it cleans up", async () => {
@@ -203,6 +294,8 @@ describe('keeping deployments to roll back to', () => {
         keep: 0,
         deploymentId: live.deploymentId,
         cache,
+        lettable: EVERY,
+        world: NO_WORLD,
         now: () => NOW,
       }),
     ).rejects.toThrow("shop-edge's deployment changed while this run cleaned up");
@@ -234,6 +327,8 @@ describe('keeping deployments to roll back to', () => {
       keep: 0,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
+      world: NO_WORLD,
       now: () => NOW,
     };
     // The run stops as it deletes the Functions.
@@ -249,6 +344,42 @@ describe('keeping deployments to roll back to', () => {
     expect(again.deleted).toStrictEqual([old.deploymentId]);
     expect(present).toStrictEqual([true, true]);
     expect(fake.scripts.has(old.scriptName)).toBe(false);
+  });
+
+  it('leaves to the next run what the agent of this one may not retire', async () => {
+    const fake = fakeCloudflare();
+    const edge = fakeEdge(fake);
+    const older = edge.deploy();
+    const before = edge.deploy();
+    const live = edge.deploy();
+    edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+    const stopped = functionScriptName(NAMES.project, createId('dpl'), 'app');
+    fake.scripts.set(stopped, scriptOf(stopped, LONG_AGO));
+    const { retired, cache } = retiring();
+    const scripts = [...fake.scripts.keys()].filter((name) => name !== stopped);
+
+    const retention = await retainDeployments({
+      scope: scopeOf(fake),
+      names: NAMES,
+      keep: 0,
+      deploymentId: live.deploymentId,
+      cache,
+      lettable: lettable(NAMES, scripts, [live.deploymentId, before.deploymentId, undefined]),
+      world: NO_WORLD,
+      now: () => NOW,
+    });
+
+    expect(retention).toStrictEqual({
+      kept: [live.deploymentId],
+      deleted: [older.deploymentId],
+      left: [before.deploymentId],
+      unread: [],
+      orphans: [],
+      unfinished: [],
+    });
+    expect(retired).toStrictEqual([older.deploymentId]);
+    expect(fake.scripts.has(before.scriptName)).toBe(true);
+    expect(fake.scripts.has(stopped)).toBe(true);
   });
 
   it('deletes nothing the edge still sends requests to', async () => {
@@ -269,6 +400,8 @@ describe('keeping deployments to roll back to', () => {
       keep: 0,
       deploymentId: live.deploymentId,
       cache,
+      lettable: EVERY,
+      world: NO_WORLD,
       now: () => NOW,
     });
 
@@ -276,5 +409,163 @@ describe('keeping deployments to roll back to', () => {
     expect(retention.deleted).toStrictEqual([]);
     expect(retired).toStrictEqual([]);
     expect(fake.scripts.has(old.scriptName)).toBe(true);
+  });
+});
+
+/** The workflow Function of a deployment on the account, as a deploy left it beside its app. */
+function withWorkflow(fake: ReturnType<typeof fakeCloudflare>, deploymentId: string): string {
+  const name = workflowScriptName(NAMES.project, deploymentId);
+  fake.scripts.set(name, scriptOf(name, LONG_AGO));
+  return name;
+}
+
+/** A deployment live, and older ones that are not kept, each with a workflow Function. */
+function withWorkflows(older: number): {
+  readonly fake: ReturnType<typeof fakeCloudflare>;
+  readonly input: Omit<RetentionInput, 'cache' | 'world'>;
+  readonly doomed: readonly {
+    readonly deploymentId: string;
+    readonly app: string;
+    readonly workflow: string;
+  }[];
+} {
+  const fake = fakeCloudflare();
+  const edge = fakeEdge(fake);
+  const doomed = Array.from({ length: older }, () => {
+    const { deploymentId, scriptName } = edge.deploy();
+    return { deploymentId, app: scriptName, workflow: withWorkflow(fake, deploymentId) };
+  });
+  const live = edge.deploy();
+  withWorkflow(fake, live.deploymentId);
+  edge.serve([{ versionId: live.versionId, percentage: 100 }]);
+  const input = {
+    scope: scopeOf(fake),
+    names: NAMES,
+    keep: 0,
+    deploymentId: live.deploymentId,
+    lettable: EVERY,
+    now: () => NOW,
+  };
+  return { fake, input, doomed };
+}
+
+/** A World that says each deployment has `left` runs to finish, and is dispatched to nothing new. */
+function worldWith(left: () => number): RetentionInput['world'] {
+  return {
+    retire: () => {
+      const unfinishedRuns = left();
+      return Promise.resolve({ unfinishedRuns, retired: unfinishedRuns === 0 });
+    },
+    dispatchTo: () => Promise.resolve(),
+  };
+}
+
+describe('keeping what workflows have to finish', () => {
+  it('takes nothing of a run from it, and all of a deployment that has none left', async () => {
+    const { fake, input, doomed } = withWorkflows(2);
+    const [drained, busy] = doomed;
+    const { retired, cache } = retiring();
+    const steps: string[] = [];
+    const world: RetentionInput['world'] = {
+      retire: (deploymentId) => {
+        steps.push(`retire ${deploymentId}`);
+        const unfinishedRuns = deploymentId === busy?.deploymentId ? 3 : 0;
+        return Promise.resolve({ unfinishedRuns, retired: unfinishedRuns === 0 });
+      },
+      dispatchTo: (workers) => {
+        const bound = [...workers].filter((name) => name.endsWith('-wf'));
+        steps.push(`dispatch to ${String(bound.length)}`);
+
+        // Let go of while it is still there, and only what is to go.
+        expect(bound).not.toContain(drained?.workflow);
+        expect(bound).toContain(busy?.workflow);
+        expect(fake.scripts.has(drained?.workflow ?? '')).toBe(true);
+
+        return Promise.resolve();
+      },
+    };
+    const retention = await retainDeployments({ ...input, cache, world });
+
+    expect(retention).toStrictEqual({
+      kept: [input.deploymentId],
+      deleted: [busy?.deploymentId, drained?.deploymentId],
+      left: [],
+      unread: [],
+      orphans: [],
+      unfinished: [{ deploymentId: busy?.deploymentId, runs: 3 }],
+    });
+    expect(steps).toStrictEqual([
+      `retire ${busy?.deploymentId ?? ''}`,
+      `retire ${drained?.deploymentId ?? ''}`,
+      'dispatch to 2',
+    ]);
+    // Its pages are gone, and what its runs go on with is not: its code, and its cache scope.
+    expect(retired).toStrictEqual([drained?.deploymentId]);
+
+    const functions = [busy?.app, busy?.workflow, drained?.app, drained?.workflow];
+
+    expect(functions.map((name = '') => fake.scripts.has(name))).toStrictEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+
+    // Asked again by the next deploy, and nothing said to be deleted that was before.
+    const again = await retainDeployments({ ...input, cache, world: worldWith(() => 1) });
+
+    expect(again).toMatchObject({
+      deleted: [],
+      unfinished: [{ deploymentId: busy?.deploymentId, runs: 1 }],
+    });
+    expect(fake.scripts.has(busy?.workflow ?? '')).toBe(true);
+  });
+
+  it('deletes nothing where the World does not say', async () => {
+    const { fake, input, doomed } = withWorkflows(1);
+    const { retired, cache } = retiring();
+    const world: RetentionInput['world'] = {
+      retire: () => Promise.reject(new Error('the World is not reached')),
+      dispatchTo: () => Promise.reject(new Error('not asked for')),
+    };
+
+    await expect(retainDeployments({ ...input, cache, world })).rejects.toThrow('not reached');
+    expect(retired).toStrictEqual([]);
+    expect(fake.scripts.has(doomed[0]?.app ?? '')).toBe(true);
+    expect(fake.scripts.has(doomed[0]?.workflow ?? '')).toBe(true);
+  });
+
+  it('asks as well for a deployment no edge version names, which may have started some', async () => {
+    const { fake, input } = withWorkflows(0);
+    const stopped = createId('dpl');
+    const app = functionScriptName(NAMES.project, stopped, 'app');
+    fake.scripts.set(app, scriptOf(app, LONG_AGO));
+    const workflow = withWorkflow(fake, stopped);
+    const { cache } = retiring();
+    let left = 1;
+    const world = worldWith(() => left);
+
+    await expect(retainDeployments({ ...input, cache, world })).resolves.toMatchObject({
+      orphans: [app],
+      unfinished: [{ deploymentId: stopped, runs: 1 }],
+    });
+    expect(fake.scripts.has(workflow)).toBe(true);
+
+    left = 0;
+
+    await expect(retainDeployments({ ...input, cache, world })).resolves.toMatchObject({
+      orphans: [workflow],
+      unfinished: [],
+    });
+    expect(fake.scripts.has(workflow)).toBe(false);
+  });
+
+  it('deletes the workflow Functions of a project whose World is gone', async () => {
+    const { fake, input, doomed } = withWorkflows(1);
+    const { cache } = retiring();
+    const retention = await retainDeployments({ ...input, cache, world: NO_WORLD });
+
+    expect(retention.unfinished).toStrictEqual([]);
+    expect(fake.scripts.has(doomed[0]?.workflow ?? '')).toBe(false);
   });
 });

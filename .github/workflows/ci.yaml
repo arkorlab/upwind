@@ -184,6 +184,8 @@ jobs:
       # Native namespaces, SQLite storage, workflows and capability isolation, all local.
       - run: pnpm check:durable-objects
       - run: pnpm check:cloudflare-workflows
+      # The Workflow SDK's own suite, installed from npm, on the World a deployment keeps its runs in.
+      - run: pnpm check:workflow-world
       - run: pnpm check:ai
 
   # Preserve the existing check name and require success from every independent gate.
@@ -250,6 +252,12 @@ jobs:
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
           pnpm check:matrix --fixture next-external-output --versions "$matrix_next_version"
           pnpm check:matrix --fixture next-webpack --versions "$matrix_next_version"
+      # With the addons an install compiles, and with none: the runner has the compiler they need.
+      - name: SSH connections of ssh2, from a Worker and from Node.js
+        run: |
+          matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
+          pnpm check:matrix --fixture next-ssh2 --versions "$matrix_next_version"
+          pnpm check:matrix --fixture next-ssh2-webpack --versions "$matrix_next_version"
       - name: Prerenders a request asks for, under Cache Components
         run: |
           matrix_next_version="$(node -p 'require("./packages/adapter/node_modules/next/package.json").version')"
@@ -494,7 +502,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
 
-  # `upwind preview` as it is installed: the packages packed, a copy of the deploy fixture installed
+  # `upwind preview` as it is installed: the packages packed, a copy of each deploy fixture installed
   # from the packs and built with `upwind build`, and the command run from that copy — the stack's
   # Workers the ones it ships, not bundled from this repository's sources.
   preview:

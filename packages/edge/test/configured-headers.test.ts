@@ -8,7 +8,12 @@ import type { ForwardingContext } from '@stayingupwind/core/request';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import { replayedDocumentHeaders } from '../src/handlers/document-headers.ts';
+import {
+  layConfiguredUnder,
+  layImageConfiguredUnder,
+  layStoredConfiguredOver,
+} from '../src/handlers/configured-headers.ts';
+import { replayedDocumentHeaders } from '../src/handlers/document-replay.ts';
 import { handlePassthrough } from '../src/handlers/passthrough.ts';
 import { createEdgeMemory } from '../src/memory/caches.ts';
 import { standaloneHost, standaloneRuntime } from '../src/standalone/index.ts';
@@ -365,6 +370,38 @@ describe('captured policies at the composed document boundary', () => {
     ],
   });
 
+  it('sends each matching rule cookie as a separate field and scopes every one', () => {
+    const one = 'region=JP; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/';
+    const two = 'theme=dark; Path=/';
+    const headerRules = [one, two].map((value) => {
+      return {
+        sourceRegex: '^/docs$',
+        phase: 'beforeMiddleware' as const,
+        headers: { 'Set-Cookie': `${value}; Domain=example.test` },
+      };
+    });
+    const judged = requestHeaderRulesFor(
+      { ...manifest, headerRules },
+      new URL('https://customer.example.test/docs'),
+      new Headers(),
+    );
+
+    expect(judged.response.aheadOfMiddleware?.setCookies).toStrictEqual(judged.response.setCookies);
+
+    const document = replayedDocumentHeaders({}, judged.document, SCOPE);
+    const stored = new Headers();
+    const image = new Headers();
+    layStoredConfiguredOver(stored, judged.response, SCOPE, new Set());
+    layImageConfiguredUnder(image, judged.response, SCOPE);
+    for (const headers of [document, stored, image]) {
+      expect(headers.getSetCookie()).toStrictEqual([one, two]);
+    }
+    const middleware = new Headers({ 'set-cookie': MIDDLEWARE_COOKIE });
+    layConfiguredUnder(middleware, judged.response, SCOPE, new Headers(middleware));
+
+    expect(middleware.getSetCookie()).toStrictEqual([one, two, MIDDLEWARE_COOKIE]);
+  });
+
   it('replays the resolved policy with recovery after it replaces the recorded policy', () => {
     const judged = requestHeaderRulesFor(
       manifest,
@@ -374,6 +411,7 @@ describe('captured policies at the composed document boundary', () => {
     const headers = replayedDocumentHeaders(
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
+      SCOPE,
     );
 
     expect(headers.get('content-security-policy')).toBe(`${policy} ${source}`);
@@ -389,6 +427,7 @@ describe('captured policies at the composed document boundary', () => {
     const headers = replayedDocumentHeaders(
       { 'content-security-policy': "script-src 'self'" },
       judged.document,
+      SCOPE,
     );
 
     expect(headers.get('content-security-policy-report-only')).toBe(policy);

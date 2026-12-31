@@ -1,4 +1,4 @@
-import { ADAPTERS } from './adapter.ts';
+import { ADAPTERS, largestUpwindRequests, OTHER_ADAPTER_REQUESTS } from './adapter.ts';
 
 /**
  * What a run on a Cloudflare account is, from what it was dispatched with: which adapters, how many
@@ -12,8 +12,11 @@ import { ADAPTERS } from './adapter.ts';
  */
 const RUN_BUDGET = 600;
 const MAX_SHARDS = 64;
-/** At eight, a job's part of the budget is still one deployment of the adapter that asks most. */
+/** The dispatch input's upper bound. The adapter can lower it further. */
 const MAX_PARALLEL = 8;
+/** What Cloudflare takes a Worker at, uncompressed, which is the most a Function may be held to. */
+const MAX_FUNCTION_MIB = 64;
+const MIB = 1_048_576;
 
 /** A release of Next.js by its tag: a branch or a commit is code nobody has released. */
 const RELEASE = /^v\d{1,3}\.\d{1,3}\.\d{1,3}(?:-(?:beta|canary|rc)\.\d{1,4})?$/u;
@@ -32,6 +35,8 @@ export interface Plan {
   readonly jobBudget: number;
   readonly nextjs: string;
   readonly tests: string;
+  /** The most a Function of upwind's may be, in bytes; empty for the platform's own limit. */
+  readonly functionLimit: string;
 }
 
 function whole(name: string, value: string, max: number): number {
@@ -75,7 +80,17 @@ export function planOf(given: Readonly<Record<string, string | undefined>>): Pla
       : [whole('only', only, total)];
   // A shard of every adapter before the next shard of any: a run that is stopped has compared some.
   const include = shards.flatMap((shard) => adapters.map((adapter) => ({ adapter, shard })));
-  const parallel = Math.min(whole('parallel', valueOf('PARALLEL'), MAX_PARALLEL), include.length);
+  const limit = valueOf('FUNCTION_LIMIT');
+  // A forced split can take more than a job's usual share. Give it room before
+  // starting the CLI, whose own request timeout is shorter than the API window.
+  const largest = adapters.includes('upwind')
+    ? largestUpwindRequests(limit !== '')
+    : OTHER_ADAPTER_REQUESTS;
+  const parallel = Math.min(
+    whole('parallel', valueOf('PARALLEL'), MAX_PARALLEL),
+    include.length,
+    Math.floor(RUN_BUDGET / largest),
+  );
   return {
     matrix: { include },
     total,
@@ -84,5 +99,7 @@ export function planOf(given: Readonly<Record<string, string | undefined>>): Pla
     jobBudget: Math.floor(RUN_BUDGET / parallel),
     nextjs,
     tests: tests.join(' '),
+    functionLimit:
+      limit === '' ? '' : String(whole('functionLimit', limit, MAX_FUNCTION_MIB) * MIB),
   };
 }

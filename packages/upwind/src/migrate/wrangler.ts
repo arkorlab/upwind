@@ -81,8 +81,10 @@ function idAt(file: string, at: string): string {
   return `<the id at ${at} in ${file}>`;
 }
 
-const DEPLOY_STORAGE_NOTE =
-  'deploy.storage makes a new, empty store under the project’s name; it does not adopt this one or move its data — move the data, or keep reading it from a Worker of your own';
+const SAME_STORE_NOTE =
+  'deploy.bindings binds the same store, with the data it holds; code reads it by this name, through @stayingupwind/sdk';
+
+const SAME_DATABASE_NOTE = `${SAME_STORE_NOTE}; its migrations stay with \`wrangler d1 migrations apply\`, since upwind deploy applies none`;
 
 const OWN_OBJECT_NOTE =
   'a Durable Object class of the app’s own: upwind deploy refuses a build that has one; run the class in a Worker of your own, deployed with Wrangler, and bind it here with scriptName';
@@ -118,14 +120,31 @@ function ofOpenNext(item: WranglerItem, worker: Worker): WranglerItem {
   };
 }
 
-function storageReading(kind: string): Reading {
-  return (entry, at) => {
+/**
+ * A store Wrangler binds, by `idKey`: the same store in `deploy.bindings`. An entry may name none:
+ * `wrangler deploy` makes that store and goes on finding it, and writes what it made into the file
+ * only where a person runs it. So the store may well be there, and only the account says which it is.
+ */
+function storeReading(
+  kind: string,
+  idKey: string,
+  bindingOf: (entry: Table, id: string) => Readonly<Record<string, string>>,
+  note = SAME_STORE_NOTE,
+): Reading {
+  return (entry, at, file) => {
+    const common = { at, name: text(entry['binding']), kind };
+    if (text(entry[idKey]) === undefined) {
+      return {
+        ...common,
+        readiness: 'manual',
+        note: `it names no ${idKey}: take it from the Cloudflare dashboard for deploy.bindings, which binds the same store — or name a new, empty one in deploy.storage`,
+      };
+    }
     return {
-      at,
-      name: text(entry['binding']),
-      kind,
-      readiness: 'manual',
-      note: DEPLOY_STORAGE_NOTE,
+      ...common,
+      readiness: 'ready',
+      note,
+      binding: bindingOf(entry, idAt(file, `${at}.${idKey}`)),
     };
   };
 }
@@ -218,9 +237,27 @@ const LISTS: readonly (readonly [readonly string[], Reading])[] = [
       };
     },
   ],
-  [['kv_namespaces'], storageReading('kv_namespace')],
-  [['r2_buckets'], storageReading('r2_bucket')],
-  [['d1_databases'], storageReading('d1_database')],
+  [['kv_namespaces'], storeReading('kv_namespace', 'id', (_entry, id) => ({ type: 'kv', id }))],
+  [
+    ['r2_buckets'],
+    storeReading('r2_bucket', 'bucket_name', (entry) => {
+      const jurisdiction = text(entry['jurisdiction']);
+      return {
+        type: 'r2',
+        bucket: text(entry['bucket_name']) ?? '',
+        ...(jurisdiction !== undefined && { jurisdiction }),
+      };
+    }),
+  ],
+  [
+    ['d1_databases'],
+    storeReading(
+      'd1_database',
+      'database_id',
+      (_entry, id) => ({ type: 'd1', id }),
+      SAME_DATABASE_NOTE,
+    ),
+  ],
 ];
 
 /** The entries of a list, by the keys it is under. */
@@ -446,8 +483,10 @@ export async function readWrangler(
   projectDir: string,
   /** Whether the project is built with OpenNext, some of whose bindings are its own. */
   openNext = false,
+  directory = '.',
 ): Promise<{ readonly report: WranglerReport } | { readonly why: string } | undefined> {
-  for (const file of WRANGLER_FILES) {
+  for (const name of WRANGLER_FILES) {
+    const file = path.posix.join(directory, name);
     let source: string;
     try {
       source = await readProjectFile(path.join(projectDir, file));
@@ -459,7 +498,7 @@ export async function readWrangler(
       // be said, so nothing is planned.
       return { why: `${file}: ${unreadable(error)}` };
     }
-    const read = parsed(file, source);
+    const read = parsed(name, source);
     if ('why' in read) {
       return { why: `${file}: ${read.why}` };
     }

@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:net';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { localChecks } from '../../src/local-checks.ts';
 import { ownVersion } from '../../src/manifest.ts';
 import type { PreviewOptions } from '../../src/preview/args.ts';
 import { runPreview } from '../../src/preview/command.ts';
@@ -127,7 +128,9 @@ describe('`upwind preview`', () => {
     projectWith({ dir, adapterVersion: await ownVersion() });
 
     await expect(runPreview(optionsFor(dir))).resolves.toBe(1);
-    expect(errors.join('\n')).toMatch(/build the project first, with `upwind build`/u);
+    expect(errors.join('\n')).toContain(
+      `Run \`${localChecks(dir).build}\` to create a Workers build`,
+    );
   });
 
   describe('on a port something answers on already', () => {
@@ -154,7 +157,8 @@ describe('`upwind preview`', () => {
       const port = typeof address === 'object' && address !== null ? address.port : 0;
 
       await expect(runPreview(optionsFor(dir, port))).resolves.toBe(1);
-      expect(errors.join('\n')).toContain(`answers on port ${String(port)} already`);
+      expect(errors.join('\n')).toContain(`Port ${String(port)} is already in use`);
+      expect(errors.join('\n')).toContain('use `--port 0` to pick a free port');
     });
   });
 });

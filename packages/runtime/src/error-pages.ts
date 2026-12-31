@@ -164,9 +164,10 @@ async function copyInto(
     releaseStream(answer.body);
     return;
   }
-  // The Node writable applies backpressure and a client disconnect cancels the source. Leave an
-  // upstream failure to the bridge: before headers it can still send a 500; afterwards it breaks
-  // the response. Aborting the writable here would destroy even the not-yet-sent response.
+  // The source is read no faster than the client reads (on Workers by `PacedResponse`, as workerd's
+  // own response never asks to wait), and a client disconnect cancels it. Leave an upstream failure
+  // to the bridge: before headers it can still send a 500; afterwards it breaks the response.
+  // Aborting the writable here would destroy even the not-yet-sent response.
   await answer.body.pipeTo(Writable.toWeb(response), { preventAbort: true });
 }
 

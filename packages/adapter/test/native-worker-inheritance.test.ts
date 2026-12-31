@@ -16,14 +16,9 @@ const UNOWNED_TRACES: readonly NativeAddonEntryTrace[] = [
   { id: '/orphan', assets: { binary: '/unused/orphan.node' } },
 ];
 
-function sites(source: string, nodeTarget?: boolean): readonly Node[] {
+function sites(source: string): readonly Node[] {
   const program = parseAst(source);
-  return retainedWorkerCapabilityNodes(
-    walk(program),
-    nativeBindings(program),
-    undefined,
-    nodeTarget === undefined ? undefined : { nodeTarget },
-  );
+  return retainedWorkerCapabilityNodes(walk(program), nativeBindings(program));
 }
 
 /** Authored output metadata only: no bundler, module or child is executed. */
@@ -70,14 +65,12 @@ describe('retained known Worker inheritance capability', () => {
     `${WORKER}class Thread extends (0,Worker) {}`,
     `${WORKER}class Thread extends (choose?Worker:class{}) {}`,
     `${WORKER}export function factory(){return class extends Worker {};}`,
-  ])('refuses the retained original heritage edge in every target mode: %s', (source) => {
-    const known = sites(source, false);
+  ])('refuses the retained original heritage edge: %s', (source) => {
+    const known = sites(source);
 
     expect(
       known.some((node) => node.type === 'ClassDeclaration' || node.type === 'ClassExpression'),
     ).toBe(true);
-    expect(sites(source, true)).not.toStrictEqual([]);
-    expect(sites(source)).not.toStrictEqual([]);
     expect(dynamicNodeClosureRefusal('/project/heritage.mjs', source)).toBe(
       'an unproved Node Worker native-child closure',
     );
@@ -100,8 +93,7 @@ describe('retained known Worker inheritance capability', () => {
     `${THREADS}class Metadata extends Object {static main=threads.isMainThread;}`,
     `${WORKER}class Metadata{}Metadata.label=Worker.name;export {Metadata as View};`,
   ])('keeps ordinary metadata, lexical shadows and literal-dead classes separate: %s', (source) => {
-    expect(sites(source, false)).toStrictEqual([]);
-    expect(sites(source, true)).toStrictEqual([]);
+    expect(sites(source)).toStrictEqual([]);
     expect(dynamicNodeClosureRefusal('/project/ordinary.mjs', source)).toBeUndefined();
   });
 
@@ -115,10 +107,7 @@ describe('retained known Worker inheritance capability', () => {
         assertRetainedNativeWorkerCapability(
           chunk(source),
           () => ({ program, tree: walk(program) }),
-          {
-            traces: [trace],
-            nodeTarget: false,
-          },
+          [trace],
         ),
       ).resolves.toBeUndefined();
     },

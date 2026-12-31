@@ -1,9 +1,11 @@
+import path from 'node:path';
+
 import { parseCommandArgs } from './command-args.ts';
 import { commandOf } from './commands.ts';
 
 /**
  * What a command line asks for, told from its words before the command reads them: its help, a
- * version, or one JSON result.
+ * version, one JSON result, or the directory to run in.
  */
 
 /** What answers for itself before a command names one. */
@@ -59,5 +61,28 @@ export function asksForVersion(command: string, rest: readonly string[]): boolea
     return parseCommandArgs(command, rest).answer === 'version';
   } catch {
     return false;
+  }
+}
+
+/** How a command's usage names the directory it runs in. */
+const DIRECTORY = '[directory]';
+
+/**
+ * The directory a command was given to run in, as its own parser reads its arguments: where the run
+ * is, if none was given. Nothing for a command that takes no directory, for one asked for an answer
+ * instead, and for arguments the command will not understand, which are then what is wrong.
+ */
+export function directoryAsked(command: string, rest: readonly string[]): string | undefined {
+  const usage = commandOf(command)?.usage.find((line) => line.includes(DIRECTORY));
+  if (usage === undefined) {
+    return undefined;
+  }
+  // `upwind inspect <path> [directory]`: what a command must be given comes before its directory.
+  const before = usage.slice(0, usage.indexOf(DIRECTORY)).split('<').length - 1;
+  try {
+    const { answer, positionals } = parseCommandArgs(command, rest);
+    return answer === undefined ? path.resolve(positionals[before] ?? '.') : undefined;
+  } catch {
+    return undefined;
   }
 }

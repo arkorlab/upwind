@@ -64,6 +64,7 @@ import {
   middlewareMatches,
   type MiddlewareOutcome,
   middlewareResponse,
+  redirectedAhead,
   runMiddleware,
 } from './middleware.ts';
 import { withShellAccounting } from './observer.ts';
@@ -285,7 +286,8 @@ function memberFor(
  * a request that names no proved route is still given to it, and served a shell if the rewrite
  * lands on one. What the middleware answers outright — a redirect, a whole response — goes to the
  * client as it is; what it cannot decide, or fails to, goes to the application's Worker, which
- * runs the middleware itself and serves the whole document.
+ * runs the middleware itself and serves the whole document. So does a request a redirect of
+ * `next.config` answers, which Next.js never asks its middleware about (`redirectedAhead`).
  */
 export async function routeHostedDocument(input: HostedDocumentInput): Promise<Response> {
   const { request, url, edge, manifest } = input;
@@ -307,6 +309,9 @@ export async function routeHostedDocument(input: HostedDocumentInput): Promise<R
       return input.passthrough(PAGES_DATA);
     }
     const headerRules = judgeHeaderRulesAhead(edge, manifest, url, request.headers);
+    if (redirectedAhead(headerRules)) {
+      return input.passthrough('reserved');
+    }
     const seen = rewriteSeen(input);
     // The shell the request is served — or the record it is the current generation of — is read
     // while the middleware runs, so the two costs overlap: the middleware most often leaves the route

@@ -11,7 +11,7 @@ import type { Miniflare, MiniflareOptions } from 'miniflare';
 
 import { guardListeners } from './listeners.ts';
 import { type LocalAi, prepareLocalAi, type RemoteAiCredentials } from './local-ai.ts';
-import { localEntries, type LocalStorageEntry } from './local-bindings.ts';
+import { keptStores, localEntries, type LocalStorageEntry } from './local-bindings.ts';
 import { prepareLocalContainers } from './local-containers.ts';
 import { failedOwnerNames, runtimeStartupFailure } from './local-failure.ts';
 import { localObjects } from './local-objects.ts';
@@ -27,6 +27,7 @@ import {
   localWorkflows,
   localWorkflowBridge,
 } from './local-workflows.ts';
+import { bindableStores, namedStores, rememberedStores, rememberStores } from './named-stores.ts';
 import { publishResources } from './publish.ts';
 import { discardAi, disposeLocalResources } from './shutdown.ts';
 import { sourceChanges } from './watch-sources.ts';
@@ -165,16 +166,6 @@ const NOTHING_STARTED: LocalResources = {
 
 function noSourceChanges(): boolean {
   return false;
-}
-
-/** Local object and Container configuration without additional Workflow declarations. */
-export function localRuntimeOptions(
-  projectDir: string,
-  entries: readonly LocalStorageEntry[],
-  objects: LocalRuntimeOptions['objects'],
-  ai: LocalAi,
-): MiniflareOptions {
-  return runtimeOptions(projectDir, { entries, objects, ai, workflows: [] });
 }
 
 /** The local runtime, started. Its module is loaded here and not at the top of this one. */
@@ -536,6 +527,9 @@ export async function startLocalResources(
   const versions = new Map<string, string>();
   let sourcesChanged = noSourceChanges;
   try {
+    // Asked for now and read when the bindings are listed: the project's configuration is evaluated
+    // while its classes are bundled, not after.
+    const naming = namedStores(projectDir);
     const bundledObjects = await localObjects(
       projectDir,
       watchedFiles,
@@ -570,10 +564,23 @@ export async function startLocalResources(
       },
     );
     options.signal?.throwIfAborted();
+    // Judged once, against every name this project declares, so that a store left out for its name
+    // stays out if the runtime is started again without the class that had it.
+    const stores = bindableStores(await naming, [
+      ...objects.map((object) => object.declaration.name),
+      ...ai.entries.map((entry) => entry.name),
+      ...workflows.map((workflow) => workflow.declaration.name),
+    ]);
+    // Which of them holds the data a default held is read from beside that data and written back:
+    // the order of the configuration alone would move it when a store is added above another.
+    const persistDir = path.join(projectDir, PERSIST_DIR);
+    const remembered = rememberedStores(persistDir);
+    rememberStores(persistDir, keptStores(stores, remembered), remembered);
     const entries = localEntries(
       objects.map((object) => object.declaration.name),
       ai.entries,
       workflows.map((workflow) => workflow.declaration.name),
+      { named: stores, remembered },
     );
     attempt = startAndPublish(projectDir, { entries, objects, ai, workflows });
     let remaining = objects;
@@ -630,6 +637,7 @@ export async function startLocalResources(
         remaining.map((object) => object.declaration.name),
         ai.entries,
         remainingWorkflows.map((workflow) => workflow.declaration.name),
+        { named: stores, remembered },
       );
       attempt = startAndPublish(projectDir, {
         entries: surviving,

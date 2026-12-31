@@ -15,7 +15,7 @@ description: Upwind についてよくある質問に短くお答えします。
 
 Upwind はアプリ自身の `next build` を実行し、その出力を Adapter API を通じて Next.js から直接受け取ります。OpenNext も `next build` を実行しますが、その standalone 出力を後から Worker に変換します。vinext は `next build` を実行せず、Next.js の API を Vite 上で再実装しています。
 
-この違いは結果に表れています。Next.js 自身のデプロイ用テストで、Upwind の失敗は 0 件、OpenNext は 1,109 件、vinext は 1,147 件でした。テスト結果とビルド時間、選び方は [Upwind、OpenNext、vinext の比較](/docs/resources/comparison)にまとめています。
+この違いは結果に表れています。Next.js 自身のデプロイ用テストで、Upwind の失敗は 0 件、OpenNext は 1,109 件、vinext は 1,147 件でした。テスト結果とビルド時間、選び方は [Upwind・OpenNext・vinext の比較](/docs/resources/comparison)にまとめています。
 
 ### Vercel と比べて何が良くなりますか？
 
@@ -59,7 +59,7 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 ### webpack でも使えますか？
 
-はい。`next.config` に `adapterPath` を設定し、`next build --webpack` を実行してください。静的エクスポートに対応しています。サーバーレンダリングするページも、Cloudflare Workers 向けに実験的にビルドできます。`upwind dev` と `upwind build` は、Next.js 16 の標準である Turbopack を使います。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
+はい。`next.config` に `adapterPath` を設定し、`next build --webpack` を実行してください。静的エクスポートに対応しています。サーバーレンダリングするページも、Cloudflare Workers 向けに実験的にビルドできます。`upwind dev` と `upwind build` は、Next.js 16 の標準である Turbopack を使います。:badge[次のリリース]{tone="next"} `upwind build --webpack` と `upwind deploy --webpack` は webpack でビルドします。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
 
 ### Windows で動きますか？
 
@@ -89,12 +89,17 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 ### 今使っている KV・R2・D1 をそのまま接続できますか？
 
-今のデータを使い続ける方法は 2 つあります。
+できます。`deploy.bindings` に ID かバケット名で書けば、入っているデータごと、アプリから読み書きできます。今そのストアを使っている Worker も、そのまま使い続けられます。[すでにあるストアを使う](/docs/deploy/cloudflare#stores-you-already-have)をご覧ください。
 
-- **コピーする。** `deploy.storage` に書いたストアは `upwind deploy` が作り、同じプロジェクトのその後のデプロイもすべて同じストアを使います。D1、KV、R2 のコピーに使うコマンドは[データをコピーする](/docs/get-started/from-opennext#copy-your-data)にあります。
-- **今の場所に置いたまま使う。** そのストアをバインドした Worker から、Service Binding でアプリに応答できます。Service Binding は [`deploy.bindings`](/docs/deploy/cloudflare#resources-already-on-your-account) で指定します。
+`deploy.storage` は、新しいストアを作るためのものです。書くのは名前と種類で、既存のストアの ID は指定できません。このプロジェクトが作っていない同名のストアがアカウントにある場合は、そのストアには触れずにデプロイを止めます。
 
-`deploy.storage` に書くのは名前と種類で、既存のストアの ID は指定できません。このプロジェクトが作っていない同名のストアがアカウントにある場合は、そのストアには触れずにデプロイを止めます。
+### 今使っている PostgreSQL・MySQL・MongoDB・Redis はそのまま使えますか？
+
+使えます。アプリのドライバーも今のままです。そのまま動くクライアントと、それぞれの接続方法は、[PostgreSQL、MySQL、MongoDB、Redis](/docs/storage/external-databases)をご覧ください。
+
+### 使っている npm パッケージは Cloudflare Workers で動きますか？
+
+ほとんどのパッケージは、インストールしたまま動きます。PDF や Office のファイル、メール、AI の SDK、サインイン、Markdown などです。`bcrypt` や `better-sqlite3` のように、ネイティブアドオンなしでは何もできないパッケージは、別のものに置き換えます。多くには代わりがあります。確認したパッケージとそれぞれの代わりは、[npm パッケージ](/docs/develop/npm-packages)にまとめています。そこにないパッケージは、`upwind preview` で試せます。ビルドを手元の Workers ランタイムで動かすコマンドです。
 
 ### Hyperdrive の接続や Service Binding は、そのまま使えますか？
 
@@ -128,13 +133,17 @@ Upwind は Next.js アプリから Worker を作るので、自前の Worker エ
 
 ### アプリが大きすぎて 1 つの Worker に収まらない場合はどうなりますか？
 
-1 つの Worker には 64 MiB まで入るので、ほとんどのアプリは収まります。ビルドが上限を超えそうなときは、プリレンダリングした大きなページから順に必要な分だけ Worker の外に出し、ストレージから配信します。コードだけで上限を超える場合は、ビルドが失敗し、大きいモジュールを 5 つ表示します。アプリのルートを複数の Worker に分けるホストもあります。[大規模アプリケーション](/docs/develop/large-apps)をご覧ください。
+Upwind が複数の Worker に分割します。設定は要りません :badge[次のリリース]{tone="next"}。1 つの Worker には 64 MiB まで入るので、ほとんどのアプリは収まります。ビルドが上限を超えそうなときは、まずプリレンダリングした大きなページから順に必要な分だけ Worker の外に出し、ストレージから配信します。それでも収まらない場合、`upwind deploy` はルートを複数の Worker に分け、各リクエストを担当の Worker に届けます。1 つのルートだけで Worker の上限を超えるなど、分割しても収まらない場合はビルドが失敗し、[何が大きすぎるかを表示します](/docs/develop/large-apps#when-an-app-cannot-be-split)。
+
+0.10.0 までは、それでも収まらないアプリのビルドは失敗し、大きいモジュールを 5 つ表示します。[大規模アプリケーション](/docs/develop/large-apps)をご覧ください。
 
 ### ビルドは成功するのに Workers で動かないのはなぜですか？
 
 `next build` は Node.js で動き、Workers はそれとは別のランタイムだからです。Workers では、リクエスト時に読み取れるディスクがなく、`node:vm` でコードを評価できず、ネイティブアドオンも読み込めません。プリレンダリングするページは Node.js でレンダリングされるため、ビルド中には問題が現れません。
 
-Upwind はビルド中にこうした問題を調べ、見つかった場合は理由と直し方を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。リクエストに応答して初めて現れる問題は、`upwind preview --check` が見つけます。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
+Upwind はビルド中にこうした問題を調べ、見つかった場合は理由と直し方を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。:badge[次のリリース]{tone="next"} そのコードがなくてもアプリのほかの部分が動く場合は、ビルドを続けてパッケージ名を示します。[ビルドが知らせること](/docs/develop/npm-packages#what-the-build-tells-you)をご覧ください。
+
+リクエストに応答して初めて現れる問題は、`upwind preview --check` が見つけます。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
 
 ### Arkor Hosting は必要ですか？ Node.js サーバーを複数台で動かせますか？
 
@@ -272,7 +281,7 @@ Upwind と Next.js のバージョン、出力の全文を添えて GitHub で [
 選ばれる理由と、できること、どんな人に向いているかを説明します。
 :::
 
-:::card{title="Upwind、OpenNext、vinext の比較" href="/docs/resources/comparison"}
+:::card{title="Upwind・OpenNext・vinext の比較" href="/docs/resources/comparison"}
 テスト結果、ビルド時間、料金を、出典とあわせて紹介します。
 :::
 

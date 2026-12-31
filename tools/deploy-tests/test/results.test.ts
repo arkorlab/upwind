@@ -158,7 +158,7 @@ describe('a shard’s results kept by the workflow', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  function shard(results: Record<string, string>, population?: string) {
+  function shard(results: Record<string, string>, population?: string, target = 'host') {
     const base = mkdtempSync(path.join(os.tmpdir(), 'upwind-keep-results-'));
     dirs.push(base);
     const nextDir = path.join(base, 'nextjs');
@@ -178,7 +178,8 @@ describe('a shard’s results kept by the workflow', () => {
       encoding: 'utf8',
       env: {
         PATH: process.env['PATH'],
-        TARGET: 'host',
+        TARGET: target,
+        GITHUB_OUTPUT: path.join(base, 'outputs'),
         CACHE: 'hosted',
         NEXT_COMMIT: 'n'.repeat(40),
         ADAPTER_COMMIT: 'a'.repeat(40),
@@ -192,8 +193,48 @@ describe('a shard’s results kept by the workflow', () => {
         ...(population !== undefined && { POPULATION: population }),
       },
     });
-    return { run, output };
+    return { run, output, outputs: path.join(base, 'outputs') };
   }
+
+  it('flags only setup blocked by the API on an account and keeps no failure messages', () => {
+    const setup = 'Error: Custom deploy script failed: Node.js builds the application\n';
+    const budget = `${setup}the suite's hook timeout came first: the API's budget had no room (1)`;
+    const slow =
+      'upwind: POST /accounts/private/workers/workers failed: there was no answer for 150 s';
+    const cases = jestResult([
+      jestCase('queued', 'failed', [budget]),
+      jestCase('request', 'failed', [`${setup}${slow}\nnode --import exited 1 (1)`]),
+      jestCase('retried', 'failed', [
+        `${setup}${slow}; trying again\nother error\nnode --import exited 1`,
+      ]),
+      jestCase('assertion', 'failed', [budget, 'expected true']),
+      jestCase('worker', 'failed', [`${setup}Worker validation failed: 10021`]),
+    ]);
+    const { run, output, outputs } = shard(
+      { [SUITE]: JSON.stringify(cases) },
+      undefined,
+      'account',
+    );
+
+    expect(run.status).toBe(0);
+    expect(readFileSync(outputs, 'utf8')).toBe('blocked=2\n');
+
+    const result = readJson(output, 'results', `${SUITE}.json`);
+
+    expect(result).toMatchObject({
+      cases: [
+        { failure: 'api-budget' },
+        { failure: 'api-timeout' },
+        { failure: 'other' },
+        { failure: 'other' },
+        { failure: 'other' },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain('private');
+    expect(
+      keptSuite(SUITE, cases, 'cloudflare').cases.every((entry) => entry.failure === 'other'),
+    ).toBe(true);
+  });
 
   it('are who measured what, and each result the shard left, kept', () => {
     const answered = jestResult([jestCase('answers', 'passed')]);

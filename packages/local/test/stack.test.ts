@@ -22,7 +22,7 @@ import {
   PREFETCH_INTERNAL_ORIGIN,
 } from '@stayingupwind/host/bindings';
 import { DEFAULT_DELIVERY_POLICY } from '@stayingupwind/host/delivery';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { bundleWorker } from '../src/bundle.ts';
 import { checkStack } from '../src/check.ts';
@@ -35,6 +35,9 @@ import { type LocalStack, siteNamesOf, siteUrlOf, startStack } from '../src/stac
  * A stack started on a bundle of a few small modules rather than a build: what the stack does
  * itself — bind, deploy, forward — without anything Next.js does.
  */
+
+// Run as ever, and kept with what each stack has it run.
+vi.mock(import('../src/miniflare.ts'), { spy: true });
 
 const ASSET_PATH = '/_next/static/chunks/asset.js';
 const ASSET = 'console.log("served from the bucket");';
@@ -185,6 +188,7 @@ export default {
         deployment: env.NEXT_DEPLOYMENT_ID,
         runtime: env.ARKOR_RUNTIME,
         value: env.TEST_VALUE,
+        run: env.UPWIND_WORKFLOW_RUN,
       });
     }
     const scope = ${JSON.stringify(CACHE_INTERNAL_ORIGIN)} + '/v1/scopes/' + env.NEXT_DEPLOYMENT_ID;
@@ -409,12 +413,14 @@ describe('a local stack', () => {
       env: {
         PORT: '0',
         TEST_VALUE: 'the application’s',
+        UPWIND_WORKFLOW_RUN: 'scheduled',
         ARKOR_CACHE: 'the application’s too',
         // A name of the host's contract the stack binds nothing under: still never the application's.
         ARKOR_RESOURCE_CHANGES: 'the application’s as well',
       },
       storage: { kv: ['APP_KV'] },
       hostnames: ['alias.invalid', 'default-port.invalid:443'],
+      backstage: true,
     });
   }, START_MS);
 
@@ -462,6 +468,7 @@ describe('a local stack', () => {
       deployment: stack.deploymentId,
       runtime: 'workerd',
       value: 'the application’s',
+      run: 'scheduled',
     });
   });
 
@@ -521,7 +528,7 @@ describe('a local stack', () => {
           },
         };`,
         );
-        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME) });
+        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME), backstage: true });
         const response = await fetch(new URL('middleware?path=/guard', stack.backstage), {
           headers: {
             via: 'the visitor',
@@ -558,7 +565,7 @@ describe('a local stack', () => {
           },
         };`,
         );
-        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME) });
+        stack = await startStack({ bundleDir: path.join(dir, OUT_DIR_NAME), backstage: true });
         const probe = new URL('middleware?path=/guard', stack.backstage);
         const codings = ['identity', 'zstd', 'gzip, br'];
         const responses = await Promise.all(
@@ -621,6 +628,7 @@ describe('a local stack', () => {
         stack = await startStack({
           bundleDir: path.join(dir, OUT_DIR_NAME),
           hostnames: ['alias.invalid'],
+          backstage: true,
         });
         const trace = new URL('trace/portless-rewrite', stack.backstage);
         const registered = await fetch(trace, { method: 'PUT' });
@@ -748,6 +756,57 @@ describe('a local stack', () => {
     await expect(split.json()).resolves.toStrictEqual({ port: stack.url.port });
     expect(Number(stack.url.port)).toBeGreaterThan(0);
   });
+
+  it('answers nothing on its backstage that does not name the token of its own run', async () => {
+    const { backstage } = started();
+    const token = backstage.pathname.slice(1, -1);
+    const others = ['', `${token.slice(1)}/`, `${token}A/`, `${'A'.repeat(token.length)}/`, token];
+    const asked: readonly (readonly [string, string])[] = [
+      ['PUT', 'trace/guessed'],
+      ['GET', 'trace/guessed'],
+      ['DELETE', 'trace/guessed'],
+      ['GET', 'function/app?path=%2Fecho'],
+      ['GET', 'middleware?path=%2Fguard'],
+      ['GET', 'generation/scope/entry'],
+      ['POST', 'stamp?nonce=n0nce'],
+      ['POST', 'stamped-digest?nonce=n0nce'],
+      ['POST', 'nonced?nonce=n0nce&mode=enforce'],
+    ];
+
+    const answers = await Promise.all(
+      others.flatMap((other) => {
+        return asked.map(async ([method, route]) => {
+          const response = await fetch(new URL(`/${other}${route}`, backstage), {
+            method,
+            ...(method === 'POST' && { body: '{}' }),
+          });
+          return `${String(response.status)} ${await response.text()}`;
+        });
+      }),
+    );
+
+    expect(token).toMatch(/^[\w-]{43}$/u);
+    expect(new Set(answers)).toStrictEqual(new Set(['401 ']));
+  });
+
+  it(
+    'opens no backstage for a stack that only serves',
+    async () => {
+      const serving = await startStack({ bundleDir: path.join(state.dir ?? '', OUT_DIR_NAME) });
+      try {
+        const [workers = []] = vi.mocked(runWorkers).mock.lastCall ?? [];
+        const response = await fetch(new URL('/echo', serving.url));
+
+        expect(response.status).toBe(200);
+        expect(serving).not.toHaveProperty('backstage');
+        expect(workers.map((worker) => worker.name)).toContain('upwind-edge');
+        expect(workers.flatMap((worker) => worker.entrypointSockets ?? [])).toStrictEqual([]);
+      } finally {
+        await serving.dispose();
+      }
+    },
+    START_MS,
+  );
 
   it('opens a TCP connection a Function asks for, as a database driver does', async () => {
     const server = createServer((socket) => {
