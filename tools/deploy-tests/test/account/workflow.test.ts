@@ -51,6 +51,15 @@ class Workflow {
   givenTheToken(name: string): string[] {
     return this.steps(name).filter((step) => step.includes('secrets.'));
   }
+
+  /** The workflow without those steps: what a job or the whole of it is given, every step has. */
+  besideThoseSteps(): string {
+    let rest = this.text;
+    for (const name of this.jobs.keys()) {
+      for (const step of this.givenTheToken(name)) rest = rest.replace(step, '');
+    }
+    return rest;
+  }
 }
 
 const suites = new Workflow('deploy-tests-account.yaml');
@@ -89,6 +98,8 @@ describe('the workflow that deploys to an account', () => {
         name === 'suite' ? '"$ACCOUNT_JOB" relay)' : `src/account/job.ts ${name}`,
       );
     }
+
+    expect(suites.besideThoseSteps()).not.toMatch(/\bsecrets\b/u);
   });
 
   it('installs nothing in a job that holds it, but as the user of the suite', () => {
@@ -155,7 +166,11 @@ describe('the workflow that takes `upwind deploy` through its steps on that acco
     const given = check.givenTheToken('deploy');
 
     expect(given).toHaveLength(1);
-    expect(given[0]).toContain('- run: pnpm check:deploy-cloudflare run --dir ');
+    // The whole of its command, so that nothing is put after it.
+    expect(given[0]).toMatch(
+      /^ {6}- run: pnpm check:deploy-cloudflare run --dir "[\w$/-]+" --project "[\w${}-]+"\n {8}env:\n/u,
+    );
+    expect(check.besideThoseSteps()).not.toMatch(/\bsecrets\b/u);
   });
 
   it('builds nothing in the job that holds it, and runs no install script there', () => {
