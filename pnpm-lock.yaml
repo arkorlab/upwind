@@ -289,8 +289,8 @@ catalogs:
       specifier: 17.15.1
       version: 17.15.1
     hono:
-      specifier: 5.0.5
-      version: 5.0.5
+      specifier: 5.0.7
+      version: 5.0.7
     http2-wrapper:
       specifier: 2.2.1
       version: 2.2.1
@@ -684,7 +684,7 @@ importers:
         version: link:../runtime
       hono:
         specifier: 'catalog:'
-        version: 5.0.5
+        version: 5.0.7
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -4232,8 +4232,8 @@ packages:
     resolution: {integrity: sha512-iZyKG96/JwPz1N55vj2Ie2vXbhu440zfUfJvSwEqEbeLluk7NnapfGqa7LH0mOsnDxTF85Mx8/dyR6HfqcbmbQ==}
     engines: {node: '>=20'}
 
-  hono@5.0.5:
-    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
+  hono@5.0.7:
+    resolution: {integrity: sha512-YZ0M/t5liB3gN9ik2qzVucEixBVRT/Yv3RL4WrQH+LHD1Bkxk3GKaHJ+eAj+4LtLq+2rA1Ce2tsaO2pNW3e5nQ==}
     engines: {node: '>=22.12.0'}
 
   hookified@1.15.1:
@@ -7666,7 +7666,7 @@ snapshots:
     dependencies:
       hookified: 1.15.1
 
-  hono@5.0.5: {}
+  hono@5.0.7: {}
 
   hookified@1.15.1: {}
 

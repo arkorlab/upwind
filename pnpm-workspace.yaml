@@ -150,7 +150,7 @@ catalog:
   # build in an isolate that builds it before its first request.
   zod: 4.6.7
   # What `@stayingupwind/cache`'s gateway routes a Function's requests with.
-  hono: 5.0.5
+  hono: 5.0.7
   # The Workers suites use a separate Miniflare. With workerd 1.20261113.1 and later builds
   # through 1.20261217.1, the oversized gzip case in gate-encoded-nonce.test.ts reads the entire
   # input before the decoder can cancel it. Keep the last passing test runtime.
