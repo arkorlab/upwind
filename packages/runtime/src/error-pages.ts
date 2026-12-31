@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Writable } from 'node:stream';
 
+import { normalizeLocalePath } from '@next/routing';
 import { releaseStream } from '@stayingupwind/core/util';
 
 import { isRegeneration, type RequestContext, requestContext } from './cache/context.ts';
+import { defaultLocaleAt, routingI18n } from './data-locale.ts';
 import { invokeEdgeHandler } from './edge-invoke.ts';
 import { type Entry, entryFor, nodeHandlerOf } from './entries.ts';
 import { initUrlOf, stripPlatformHeaders } from './incoming.ts';
@@ -72,6 +74,7 @@ async function renderedPage(
   page: string,
   request: IncomingMessage,
   response: ServerResponse,
+  locale?: string,
 ): Promise<boolean> {
   const context = requestContext();
   if (context === undefined) {
@@ -91,6 +94,7 @@ async function renderedPage(
       minimalMode: true,
       relativeProjectDir: '.',
       initURL: initUrlFor(context, request),
+      ...(locale !== undefined && { locale }),
     },
   });
   return true;
@@ -217,6 +221,29 @@ async function renderedAppNotFound(
 }
 
 /**
+ * RouteModule.prepare strips the locale from both req.url and parsedUrl.pathname before it calls
+ * render404. The parsed URL's path still names the page it prepared, without the base path, even
+ * on a rewrite or a regeneration. A visitor's original URL may name a different page altogether.
+ */
+function notFoundLocale(store: Store, parsedUrl: unknown): string | undefined {
+  const { i18n } = store.manifest.config;
+  if (i18n === undefined || i18n === null) return undefined;
+  if (
+    typeof parsedUrl === 'object' &&
+    parsedUrl !== null &&
+    'path' in parsedUrl &&
+    typeof parsedUrl.path === 'string'
+  ) {
+    const locale = normalizeLocalePath(parsedUrl.path, i18n.locales).detectedLocale;
+    if (locale !== undefined) return locale;
+  }
+  const context = requestContext();
+  return context === undefined || i18n.domains === undefined
+    ? i18n.defaultLocale
+    : defaultLocaleAt(routingI18n(i18n), new URL(context.request.url));
+}
+
+/**
  * `requestMeta.render404`, writing into the response the render was already using: the App Router's
  * not-found where there is one (`renderedAppNotFound`), else the Pages Router's. The status is
  * Next.js's own — it sets 404 before it asks — and is set here for a caller that did not.
@@ -225,7 +252,11 @@ async function renderedAppNotFound(
  * the request metadata is built per request, and a closure per request would be an allocation on
  * the path of every render.
  */
-export async function render404(request: IncomingMessage, response: ServerResponse): Promise<void> {
+export async function render404(
+  request: IncomingMessage,
+  response: ServerResponse,
+  parsedUrl?: unknown,
+): Promise<void> {
   if (response.writableEnded) {
     return;
   }
@@ -236,7 +267,10 @@ export async function render404(request: IncomingMessage, response: ServerRespon
   if (await renderedAppNotFound(store, request, response)) {
     return;
   }
-  const document = documentOf(store, NOT_FOUND_PAGE);
+  const locale = notFoundLocale(store, parsedUrl);
+  const document =
+    (locale === undefined ? undefined : documentOf(store, `/${locale}${NOT_FOUND_PAGE}`)) ??
+    documentOf(store, NOT_FOUND_PAGE);
   if (document !== undefined) {
     response.setHeader(CONTENT_TYPE, document.contentType);
     response.end(document.bytes);
@@ -245,7 +279,7 @@ export async function render404(request: IncomingMessage, response: ServerRespon
   // The not-found page, else the page every status falls back to, as Next.js's own server picks
   // (`renderErrorToResponseImpl`, `server/base-server.ts`).
   for (const page of [NOT_FOUND_PAGE, ERROR_PAGE]) {
-    if (await renderedPage(page, request, response)) {
+    if (await renderedPage(page, request, response, locale)) {
       return;
     }
   }
