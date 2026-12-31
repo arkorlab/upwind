@@ -4,15 +4,18 @@ import { Socket } from 'node:net';
 import { assert, describe, expect, it, vi } from 'vitest';
 
 import { renderCaptured } from '../src/cache/capture.ts';
+import { renderStatically } from '../src/cache/static-render.ts';
 import { render404 } from '../src/error-pages.ts';
+import { invokeNodeHandler } from '../src/node-bridge.ts';
 
 vi.mock(import('../src/error-pages.ts'), () => ({ render404: vi.fn(() => Promise.resolve()) }));
+vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
 
 const HTML =
   '<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"message":"Sold out"},"__N_SSG":true}}</script>';
 
-function capture(status: number, html = HTML, missing = false) {
-  return renderCaptured('pages', async ({ requestMeta }) => {
+async function capture(status: number, html = HTML, missing = false) {
+  vi.mocked(invokeNodeHandler).mockImplementationOnce(async ({ requestMeta }) => {
     if (missing) {
       const renderMissing = requestMeta['render404'] as typeof render404 | undefined;
       assert(typeof renderMissing === 'function');
@@ -25,6 +28,16 @@ function capture(status: number, html = HTML, missing = false) {
     }
     return new Response(html, { status, headers: { 'cache-control': 's-maxage=60' } });
   });
+  const { captured } = await renderStatically({
+    request: new Request('https://catalog.test/ja/library/retired'),
+    handler: () => Promise.resolve(),
+    kind: 'pages',
+    pathname: '/ja/library/retired',
+    invocationId: 'test',
+    waitUntil: vi.fn(),
+    run: (work) => work(),
+  });
+  return captured;
 }
 
 describe('the data captured alongside a Pages Router document', () => {
