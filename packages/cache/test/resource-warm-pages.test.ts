@@ -161,6 +161,9 @@ async function populate(fixture: Fixture, start: number, count: number): Promise
         revision,
       );
     });
+    // Let workerd commit each fixture page. Keeping the first write pending while all 100,001
+    // entries are prepared can reset the object on its storage timeout before the test runs.
+    await fixture.storage.sync();
   }
 }
 

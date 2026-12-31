@@ -45,9 +45,13 @@ Upwind は `/__upwind` で起動状況を返し、`.upwind/` に D1、KV、R2 �
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+  upwind dev 0.11.0
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 130ms
@@ -146,9 +150,13 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ### バナー
 
 ```console nocopy
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+  upwind dev 0.11.0
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 130ms
@@ -157,7 +165,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 
 - **バージョンの行**は Upwind 自身のバージョンです。
 - **Local** は開くアドレスです。ワイルドカードにバインドすると `localhost` と表示されます。
-- **Internal** は同じアドレスの `/__upwind` エンドポイントです。 :badge[次のリリース]{tone="next"} 表示名が **Status** に変わります。ターミナルでは **Local** と **Status** が先に表示され、設定変更による再起動時は案内を省いて **Local** を再表示します。
+- **Status** は同じアドレスの `/__upwind` エンドポイントです。対話型ターミナルでは、設定変更による再起動時に案内を省いて **Local** を再表示します。
 - **途中の行**は Next.js 自身が `next.config` を読み込むときの出力です（最初の行はアダプターの `modifyConfig`）。
 - **Ready** はプロジェクトの Next.js のバージョンと、起動から準備完了までの時間です。
 
@@ -177,7 +185,7 @@ Next.js 自身の親プロセスが行う処理も `upwind dev` が担います�
 ```console
 $ curl -s http://127.0.0.1:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

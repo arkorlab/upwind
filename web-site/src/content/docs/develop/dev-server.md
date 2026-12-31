@@ -45,9 +45,13 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+  upwind dev 0.11.0
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 130ms
@@ -146,9 +150,13 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+  upwind dev 0.11.0
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 130ms
@@ -157,7 +165,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 
 - **The version line** is Upwind's own version.
 - **Local** is the address to open. A wildcard bind is shown as `localhost`.
-- **Internal** is the `/__upwind` endpoint on the same address. :badge[Next release]{tone="next"} Look for **Local** and **Status** at the top of your terminal. If a config change restarts the server, Upwind repeats the local URL and skips the introduction.
+- **Status** is the `/__upwind` endpoint on the same address. If a config change restarts the server, Upwind repeats the local URL and skips the introduction in an interactive terminal.
 - **The lines between** are Next.js's own, as it loads `next.config` (the first is the adapter's `modifyConfig`).
 - **Ready** is the project's Next.js version and the time from start to ready.
 
@@ -177,7 +185,7 @@ Use the full `Local` URL printed by this run, including the hostname and port. R
 ```console
 $ curl -s http://127.0.0.1:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

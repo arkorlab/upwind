@@ -77,6 +77,8 @@ const APPS = {
   failure: {
     directory: 'opennext-app',
     files: OPENNEXT_FILES,
+    // The build loads the handler, but only a request reaches getCloudflareContext().
+    paths: ['/api/visits'],
     edit: (manifest) => ({
       ...manifest,
       scripts: {
@@ -155,7 +157,13 @@ async function tried(root, env, name, logs) {
   const app = await make(root, env, APPS[name]);
   const { stdout, stderr } = spawnSync(
     process.execPath,
-    [CLI, 'try', path.basename(app), '--json'],
+    [
+      CLI,
+      'try',
+      path.basename(app),
+      '--json',
+      ...(APPS[name].paths ?? []).flatMap((route) => ['--path', route]),
+    ],
     { cwd: root, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   await writeFile(path.join(logs, `${name}.json`), stdout);

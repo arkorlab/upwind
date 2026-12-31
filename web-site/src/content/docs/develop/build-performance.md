@@ -23,17 +23,17 @@ Do not change application code or `next.config`. Report the files you changed, t
 
 `upwind build` runs your project's own `next build`, then makes `.arkor/` out of what that wrote. Each half keeps what it compiled under `.next/cache`, and the next build compiles what has changed since. There is nothing to turn on.
 
-| What is kept                                                                                                                                                  | Where                      | Who keeps it                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- |
-| Your source, as Turbopack compiled it                                                                                                                         | `.next/cache/turbopack`    | Next.js, from 16.3                                       |
-| What TypeScript knew, for a check of what has changed                                                                                                         | `.next/cache/.tsbuildinfo` | Next.js, where `tsconfig.json` turns `incremental` on    |
-| The server files, the packages they use, and the runtimes of Next.js and Upwind that run them, as compiled for the Function :badge[Next release]{tone="next"} | `.next/cache/upwind`       | Upwind. In 0.9.0 it holds React's and Next.js's own code |
+| What is kept                                                                                        | Where                      | Who keeps it                                             |
+| --------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------- |
+| Your source, as Turbopack compiled it                                                               | `.next/cache/turbopack`    | Next.js, from 16.3                                       |
+| What TypeScript knew, for a check of what has changed                                               | `.next/cache/.tsbuildinfo` | Next.js, where `tsconfig.json` turns `incremental` on    |
+| The server files and the runtimes of Next.js and Upwind that run them, as compiled for the Function | `.next/cache/upwind`       | Upwind. In 0.9.0 it holds React's and Next.js's own code |
 
 Nothing else is carried over. Every build checks the types, prerenders the pages and audits the finished Function, and a build that reused its cache writes the same code as a build from nothing, byte for byte.
 
 ### When a server file is compiled again
 
-`next build` writes the files of the route you edited anew and leaves the others as they were, so an edited page is usually a file or two. Upwind compiles a server file again when anything it was compiled from is no longer what it was :badge[Next release]{tone="next"}:
+`next build` writes the files of the route you edited anew and leaves the others as they were, so an edited page is usually a file or two. Upwind compiles a server file again when anything it was compiled from is no longer what it was:
 
 - its text, or the text of its source map where the Function carries maps;
 - which packages it can import: one it asks for was installed, or removed;
@@ -42,7 +42,9 @@ Nothing else is carried over. Every build checks the types, prerenders the pages
 
 A file that loads a native addon is compiled by every build, because what it becomes depends on the binaries beside it.
 
-The packages that your server files use are bundled together, with the parts of Next.js that run them. A build bundles them again when they would come out otherwise :badge[Next release]{tone="next"}: a package was installed, updated, patched or removed, or a server file asks for another one than before. Every build does so where one of the packages loads a native addon, or a module by a name it puts together as it runs, and where the Function carries source maps.
+Upwind 0.11.0 bundles the packages that your server files use on every build.
+
+:badge[Next release]{tone="next"} The build can reuse the bundle of these packages and the parts of Next.js that run them. It rebuilds the bundle when a package is installed, updated, patched or removed, or a server file imports a different package. It always rebuilds the bundle if a package loads a native addon or a module by a name it constructs at runtime, or if the Function carries source maps.
 
 The runtimes are the same in every build, and are compiled again when you update Next.js or Upwind.
 
@@ -50,13 +52,13 @@ An entry that cannot be read, because the disk was full or the build was stopped
 
 ### When every type is checked again
 
-With `incremental` in `tsconfig.json`, TypeScript checks the files that have changed, and those that a change concerns. It can miss an import that leads to another file than before while no file has changed, because an alias was moved for example. So a build checks every type again where one of these is not what it was in the build before :badge[Next release]{tone="next"}:
+With `incremental` in `tsconfig.json`, TypeScript checks the files that changed and those affected by the change. Reassigning an alias can change which file an import loads without changing either file. TypeScript can miss that change. Upwind 0.11.0 checks every type again if any of the following has changed since the previous build.
 
-- `tsconfig.json`, or a file it extends;
-- what `package.json` says of imports, as `exports`, `imports` and `types` do: your app's, or that of a package it uses, of your repository or installed;
-- which package a link in `node_modules` leads to: one of your repository, an alias such as `"unit": "npm:count@1"`, or another version that pnpm has installed.
+- `tsconfig.json` or a file it extends.
+- The `exports`, `imports`, `types` or similar fields in `package.json` for the app or a package it uses, including installed packages.
+- The name or target of a workspace link, a package alias such as `"unit": "npm:count@1"` or a link in `node_modules` to a package in the type-check record.
 
-A build that was killed, that ran without Upwind, or that was still running when one of these changed leaves no word of what they were, so the one after it may check every type as well. A build that found a type error does: the next one checks what you changed to mend it.
+:badge[Next release]{tone="next"} When the build exits, Upwind checks whether the settings above changed during the build, even if TypeScript reported a type error. If a build was interrupted, ran without Upwind or saw those settings change while it ran, the next build may check every type again.
 
 ### How much room it takes
 
@@ -79,7 +81,7 @@ const config: NextConfig = {
 export default config;
 ```
 
-[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part and the record of the last type check follow the same option :badge[Next release]{tone="next"}, and the build says where it took them from.
+[`turbopackSeedCacheFromWorktree`](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackSeedCacheFromWorktree) is an option of Next.js, from 16.3, which still calls it experimental. It has Next.js take Turbopack's part of the cache: a build what another checkout built, and `upwind dev` what a dev server kept there. Upwind's own part and the record of the last type check follow the same option, and the build says where it took them from.
 
 - **Once.** Only a worktree that has no cache takes one. From then on, each has its own.
 - **From the checkout that compiled something last**, the main one or another worktree, and in a monorepo from the same project there.
@@ -130,7 +132,7 @@ Next.js's own recipe restores all of it, `fetch-cache/` too: what `fetch` return
 
 **Restore only what a branch you trust has saved**, because what a build restores ends up in what it deploys. On GitHub that is how the step above works: a cache saved by a pull request can be restored by that pull request alone, and `main` restores what `main` saved. On a CI that shares one cache between all branches, give pull requests a prefix of their own.
 
-## See what a build took :badge[Next release]{tone="next"}
+## See what a build took
 
 Every `upwind build` ends with what it took, and with what it could use of an earlier build:
 
@@ -172,19 +174,19 @@ For a program or an agent to read, `upwind build --json` prints the same as [one
 
 A generated application with 13 MiB of server code, 40 routes that render per request and 20 prerendered pages. Each number is the median, with the range of all the builds in brackets.
 
-| The build                                     | Upwind       | Time               | CPU time           | Peak memory             |
-| --------------------------------------------- | ------------ | ------------------ | ------------------ | ----------------------- |
-| The first, with nothing kept                  | 0.9.0        | 13.1 s (12.9–13.7) | 38.4 s (37.8–39.5) | 1,876 MiB (1,849–1,899) |
-| The first, with nothing kept                  | Next release | 11.4 s (11.2–11.6) | 37.3 s (36.7–38.3) | 1,390 MiB (1,335–1,436) |
-| One page edited, in the same directory        | 0.9.0        | 6.1 s (5.7–6.4)    | 10.6 s (10.1–11.3) | 1,814 MiB (1,775–1,863) |
-| One page edited, in the same directory        | Next release | 3.2 s (3.1–3.3)    | 6.0 s (5.9–6.4)    | 736 MiB (721–763)       |
-| One page edited, with only the cache restored | 0.9.0        | 5.9 s (5.9–6.5)    | 10.4 s (10.1–11.3) | 1,840 MiB (1,797–1,873) |
-| One page edited, with only the cache restored | Next release | 3.1 s (3.0–3.2)    | 5.9 s (5.7–6.1)    | 733 MiB (717–739)       |
+| The build                                     | Upwind         | Time               | CPU time           | Peak memory             |
+| --------------------------------------------- | -------------- | ------------------ | ------------------ | ----------------------- |
+| The first, with nothing kept                  | 0.9.0          | 13.1 s (12.9–13.7) | 38.4 s (37.8–39.5) | 1,876 MiB (1,849–1,899) |
+| The first, with nothing kept                  | 0.11.0 changes | 11.4 s (11.2–11.6) | 37.3 s (36.7–38.3) | 1,390 MiB (1,335–1,436) |
+| One page edited, in the same directory        | 0.9.0          | 6.1 s (5.7–6.4)    | 10.6 s (10.1–11.3) | 1,814 MiB (1,775–1,863) |
+| One page edited, in the same directory        | 0.11.0 changes | 3.2 s (3.1–3.3)    | 6.0 s (5.9–6.4)    | 736 MiB (721–763)       |
+| One page edited, with only the cache restored | 0.9.0          | 5.9 s (5.9–6.5)    | 10.4 s (10.1–11.3) | 1,840 MiB (1,797–1,873) |
+| One page edited, with only the cache restored | 0.11.0 changes | 3.1 s (3.0–3.2)    | 5.9 s (5.7–6.1)    | 733 MiB (717–739)       |
 
 Four builds of each kind, and eight of an edited page, the two versions in turns on 2026-12-27; none failed. Next.js 16.5.3 with Turbopack, Node.js 26.15.1, on a Linux virtual machine with 4 vCPUs of an Intel Xeon at 2.10 GHz and 15 GiB of memory. CPU time and memory are those of all the build's processes together. The memory counts a file that they share once for each of them, so `--report` shows less for the same build. Restoring the cache is not counted: here it took a third of a second to unpack, and a CI downloads it first.
 
 - **From the first build to the ones after it** is mostly Next.js's doing: Turbopack compiles your source once. That works in 0.9.0 too.
-- **From 0.9.0 to the next release** is Upwind's: it no longer holds the whole Function in memory to compile it, and no longer compiles again what has not changed.
+- **Upwind's changes since 0.9.0** reduce both memory use and build time. Upwind compiles the Function a few megabytes at a time and reuses unchanged files.
 - **What is left of a repeated build** is starting Next.js, loading each route to read its configuration, prerendering the pages and putting the Function together. That is done every time, because nothing says beforehand that its result is still right.
 - **Your application will differ.** Run your build twice, and look at the second.
 
@@ -192,22 +194,22 @@ Four builds of each kind, and eight of an edited page, the two versions in turns
 
 The same application, as a repository whose main checkout has been built once. Every change is made in a new Git worktree, edits a route of its own, and is built there. A number counts all of the builds together: the median of three rounds, with the range in brackets.
 
-| The builds                                      | Upwind       | A new worktree starts from | Time            | CPU time        | Peak memory             |
-| ----------------------------------------------- | ------------ | -------------------------- | --------------- | --------------- | ----------------------- |
-| Ten changes, one after another, each built once | 0.9.0        | Nothing                    | 136 s (136–154) | 395 s (394–413) | 2,073 MiB (2,027–2,239) |
-| Ten changes, one after another, each built once | 0.9.0        | Another checkout           | 65 s (64–69)    | 117 s (116–124) | 2,019 MiB (1,987–2,026) |
-| Ten changes, one after another, each built once | Next release | Nothing                    | 121 s (117–128) | 395 s (383–411) | 1,519 MiB (1,477–1,526) |
-| Ten changes, one after another, each built once | Next release | Another checkout           | 38 s (35–38)    | 75 s (70–76)    | 877 MiB (861–878)       |
-| Four at the same time, each built three times   | 0.9.0        | Nothing                    | 67 s (66–67)    | 261 s (258–261) | 7,673 MiB (7,670–7,790) |
-| Four at the same time, each built three times   | 0.9.0        | Another checkout           | 34 s (33–34)    | 131 s (127–132) | 7,429 MiB (7,408–7,613) |
-| Four at the same time, each built three times   | Next release | Nothing                    | 60 s (56–61)    | 233 s (219–238) | 5,443 MiB (5,420–5,632) |
-| Four at the same time, each built three times   | Next release | Another checkout           | 21 s (19–21)    | 78 s (71–80)    | 3,105 MiB (3,102–3,194) |
+| The builds                                      | Upwind         | A new worktree starts from | Time            | CPU time        | Peak memory             |
+| ----------------------------------------------- | -------------- | -------------------------- | --------------- | --------------- | ----------------------- |
+| Ten changes, one after another, each built once | 0.9.0          | Nothing                    | 136 s (136–154) | 395 s (394–413) | 2,073 MiB (2,027–2,239) |
+| Ten changes, one after another, each built once | 0.9.0          | Another checkout           | 65 s (64–69)    | 117 s (116–124) | 2,019 MiB (1,987–2,026) |
+| Ten changes, one after another, each built once | 0.11.0 changes | Nothing                    | 121 s (117–128) | 395 s (383–411) | 1,519 MiB (1,477–1,526) |
+| Ten changes, one after another, each built once | 0.11.0 changes | Another checkout           | 38 s (35–38)    | 75 s (70–76)    | 877 MiB (861–878)       |
+| Four at the same time, each built three times   | 0.9.0          | Nothing                    | 67 s (66–67)    | 261 s (258–261) | 7,673 MiB (7,670–7,790) |
+| Four at the same time, each built three times   | 0.9.0          | Another checkout           | 34 s (33–34)    | 131 s (127–132) | 7,429 MiB (7,408–7,613) |
+| Four at the same time, each built three times   | 0.11.0 changes | Nothing                    | 60 s (56–61)    | 233 s (219–238) | 5,443 MiB (5,420–5,632) |
+| Four at the same time, each built three times   | 0.11.0 changes | Another checkout           | 21 s (19–21)    | 78 s (71–80)    | 3,105 MiB (3,102–3,194) |
 
 Measured on the day, the machine and the versions of the table above, the two versions in turns. None of the 264 builds failed, and each held its own change and no other's.
 
 - **To start from another checkout** saves the most, and Next.js's own option does most of it. It works in 0.9.0 too: ten changes took 117 seconds of CPU time in place of 395.
-- **From there to the next release** is Upwind's part, which takes the same ten changes to 75 seconds.
-- **Plan memory for every build that runs at the same time.** Each of the four held about 1.9 GiB in 0.9.0. In the next release that is 1.3 GiB, and 0.8 GiB where the worktrees start from another checkout.
+- **Reusing compiled server files** brought CPU time for those ten changes down to 75 seconds. We measured this before Upwind could reuse type checks across worktrees.
+- **Plan memory for every build that runs at the same time.** Each of the four held about 1.9 GiB in 0.9.0. With the changes in 0.11.0 that is 1.3 GiB, and 0.8 GiB where the worktrees start from another checkout.
 - **It takes less of the disk.** Ten worktrees left 0.9 GiB there, and 1.4 GiB where each started from nothing.
 
 To measure an application of another size or shape, or another version, use [`benchmarks/large-app`](https://github.com/arkorlab/upwind/tree/main/benchmarks/large-app), which made this table.

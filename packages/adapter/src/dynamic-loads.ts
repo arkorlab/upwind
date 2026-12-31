@@ -747,9 +747,13 @@ export function dynamicLoadsOf(file: string, code: string): DynamicLoad[] {
  */
 const MADE_LOADER = /(?<![\w$])__require(?:\$\d+)?(?![\w$])/gu;
 
+// In a split Node bundle Rolldown makes the loader relative to the calling chunk. The empty
+// call gets the loader. The call that follows it is the one whose argument names a module.
+const CHUNK_LOADER = /\(\/\* @__PURE__ \*\/ __require(?:\$\d+)?\(\)\)(?=\()/gu;
+
 /** The code of one module of a chunk with its loader called `require`, whatever it goes by there. */
 export function withRequire(code: string): string {
-  return code.replaceAll(MADE_LOADER, 'require');
+  return code.replaceAll(CHUNK_LOADER, '(require)').replaceAll(MADE_LOADER, 'require');
 }
 
 /** The uses in one module of a chunk. */

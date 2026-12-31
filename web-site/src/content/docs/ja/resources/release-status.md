@@ -1,27 +1,27 @@
 ---
 title: リリース状況
-description: npm で公開中の Upwind 0.10.0 の内容、0.9.0 からの変更点、以前のリリースからアップグレードするときに確認すること、バージョン管理、リリースと検証の手順、次のリリース前に `main` を試す方法を説明します。
+description: npm で公開中の Upwind 0.11.0 の内容と、0.10.0 からの変更点を紹介します。アップグレード時の注意点、バージョンの確認方法、リリースの手順、公開前の機能を試す方法も説明します。
 ---
 
-Upwind の開発は公開の `main` ブランチで進み、そこから npm にリリースされます。このページでは、現在 `npm install` で手に入るもの、前回のリリースからの変更点、プロジェクトで使用中のバージョンの確認方法を説明します。ドキュメントや README の記述、エージェントの提案が自分のプロジェクトに当てはまるかを判断するのに役立ちます。
+Upwind の最新リリースは [0.11.0](https://github.com/arkorlab/upwind/releases/tag/v0.11.0) です。npm でインストールできるパッケージと、今お使いのバージョンから更新するときの注意点をまとめました。
 
-このドキュメントでは、`main` にあって npm 公開版にはまだない機能を :badge[次のリリース]{tone="next"} で示しています。ページ全体ならヘッダーとサイドバー、セクションなら見出しの末尾、個別のフラグやオプションなら説明文の中に表示します。0.10.0 の後に `main` に入った変更には、それを含むリリースが出るまでこの印があり、それ以外はすべて 0.10.0 に含まれます。
+:badge[次のリリース]{tone="next"} は、`main` にあって 0.11.0 に含まれない機能の印です。ページ全体が対象ならヘッダーとサイドバー、セクションなら見出し、個別の設定やオプションなら説明文に表示します。
 
 ## 現在のリリース
 
 | パッケージ               | npm バージョン | 公開日     |
 | ------------------------ | -------------- | ---------- |
-| `upwind`                 | `0.10.0`       | 2026-12-27 |
-| `create-upwind`          | `0.10.0`       | 2026-12-27 |
-| `@stayingupwind/adapter` | `0.10.0`       | 2026-12-27 |
-| `@stayingupwind/runtime` | `0.10.0`       | 2026-12-27 |
-| `@stayingupwind/core`    | `0.10.0`       | 2026-12-27 |
-| `@stayingupwind/sdk`     | `0.10.0`       | 2026-12-27 |
-| `@stayingupwind/auth`    | `0.10.0`       | 2026-12-27 |
+| `upwind`                 | `0.11.0`       | 2026-12-29 |
+| `create-upwind`          | `0.11.0`       | 2026-12-29 |
+| `@stayingupwind/adapter` | `0.11.0`       | 2026-12-29 |
+| `@stayingupwind/runtime` | `0.11.0`       | 2026-12-29 |
+| `@stayingupwind/core`    | `0.11.0`       | 2026-12-29 |
+| `@stayingupwind/sdk`     | `0.11.0`       | 2026-12-29 |
+| `@stayingupwind/auth`    | `0.11.0`       | 2026-12-29 |
 
 このほか、リポジトリーには**未公開**のパッケージが 7 つあります。`@stayingupwind/cache`、`@stayingupwind/deploy`、`@stayingupwind/edge`、`@stayingupwind/host`、`@stayingupwind/local`、`@stayingupwind/telemetry`、`@stayingupwind/workflow` です。マニフェストに `private` とあり、初回公開の準備が整うまでリリースから除外されます。`upwind` CLI は必要な部分をバンドルするので、`upwind preview` や `upwind deploy` でこれらのインストールを求められることはありません。各パッケージの役割は[パッケージ](/docs/reference/packages)をご覧ください。
 
-リポジトリーの各 `package.json` に書かれたバージョンは `0.10.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
+リポジトリーの各 `package.json` に書かれたバージョンは `0.11.0` です。バージョンはリリース時に更新し、機能の追加時には更新しません。そのため、`main` でこの値を見ても `main` が npm より先に進んでいるかはわかりません。
 
 ## 使用中のバージョンを確認する
 
@@ -29,12 +29,12 @@ CLI で確認できます。
 
 ::pm{type="exec" cmd="upwind --version"}
 
-バージョン番号 `0.10.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
+バージョン番号 `0.11.0` だけが表示されます。開発サーバーを起動中なら、`/__upwind` の `upwind` フィールドにも Next.js のバージョンと並んで同じ値が表示されます。
 
 ```console
 $ curl -s localhost:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   ...
 }
@@ -47,12 +47,30 @@ $ curl -s localhost:3000/__upwind
 
 1. `upwind`、`@stayingupwind/adapter`、あれば `@stayingupwind/sdk` と `@stayingupwind/auth` について、`node_modules` 以下の各 `package.json` から実際にインストールされたバージョンを読み取ってください。プロジェクトの package.json にあるバージョン範囲は使わないでください。プロジェクトのパッケージマネージャーで `upwind --version`（例は `pnpm exec upwind --version` や `npx upwind --version`）も実行してください。
 2. すべて同じバージョンかどうかを報告し、異なる場合はどれが違うのかを示してください。
-3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.9.0 からの変更点」「0.8.0 からの変更点」「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
+3. インストール済みのバージョンを `npm view upwind version` の結果と比べてください。古い場合は、https://upwind.surf/docs/resources/release-status.ja.md の「0.10.0 からの変更点」「0.9.0 からの変更点」「0.8.0 からの変更点」「以前のリリースからアップグレードする」のうち、インストール済みのものより後のリリースの項目をすべて読んでください。
 4. それらのリリースで追加または変更されたものを、プロジェクト内で検索してください。対象は、`upwind` を実行する `package.json` のスクリプトと CI のステップ、プロジェクトが指定する Node.js のバージョン、`@stayingupwind/*` からのインポート、`next.config`、`upwind.config.ts`、`upwind.jsonc`、`upwind.json` です。
 5. 見つかった項目ごとに、内容、場所、必要な Upwind のバージョン、または変更が必要になるバージョンを報告してください。
 
 インストール、アップグレード、削除、ファイル変更は一切行わないでください。バージョンと見つかった項目の一覧を報告してください。
 :::
+
+## 0.10.0 からの変更点
+
+[バージョン管理](#versioning)の手順で Upwind の全パッケージをまとめて更新し、再ビルドして `upwind preview --check` を実行してください。
+
+### 0.11.0 にアップグレードする前に
+
+- **大きなアプリの分割。** `upwind build` と `upwind deploy` の既定の設定では、サイズを減らしてもアプリが 64 MiB に収まらない場合に、ルートを[複数の Worker に分けます](/docs/develop/large-apps#automatic-splitting)。URL は変わりません。アプリを 1 つの Worker に保つには `functions.split` を `false` にします。1 つのルートだけで上限を超える場合は、ビルドが止まります。
+- **プレビューと試行結果。** [`upwind preview --check`](/docs/deploy/preview#check-a-build) では、使えないバインディングがあっても `OPTIONS` に対する 5xx は失敗になります。[`upwind try`](/docs/reference/cli#upwind-try) で `notVerified` に残るルートが増える場合があります。デプロイの前に結果を確認してください。
+- **新しいプロジェクト。** `create-upwind` は CLI とアダプターを作成ツールと同じバージョンに固定します。既存のプロジェクトのバージョン指定はそのままです。
+
+### 0.11.0 で使えるようになった機能
+
+- [アダプターのプラグイン](/docs/reference/adapter#plugins)を `createAdapter({ plugins: [...] })` に渡すと、Next.js が設定を読み込むたびに、登録順に `modifyConfig` が実行されます。
+- [Workflow SDK](/docs/storage/workflow-sdk) を使うアプリを手元でプレビューし、Cloudflare にデプロイできます。作成されるリソースは `upwind deploy --dry-run` で確認できます。
+- [前回のビルド結果](/docs/develop/build-performance)を再利用します。`upwind build --report` で各工程にかかった時間を確認できます。
+- [`upwind build`](/docs/reference/cli#upwind-build) と `upwind deploy` で `--webpack` を指定できます。`next/og` で画像を作るアプリでも使えます。
+- Workers で [npm パッケージ](/docs/develop/npm-packages)が実行時に読み込むファイルもビルドに含まれます。たとえば jsdom に付属するスタイルシートが対象です。
 
 ## 0.9.0 からの変更点
 
@@ -72,8 +90,6 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
 - [WebAssembly を内蔵するパッケージ](/docs/develop/runtimes#packages-with-their-own-webassembly)がそのまま動きます。Prisma 7 もスキーマのジェネレーター設定を変更せずに使えます。
 - [大規模なアプリのビルド](/docs/develop/large-apps#how-much-memory-does-a-build-take)に必要なメモリーが減りました。`upwind deploy` は途中で切れたアップロードを再試行し、時間がかかるときは 30 秒ごとに進捗を表示します。
 - [Vercel](/docs/deploy/vercel) では、`upwind build` がプロジェクトの Node.js で `next build` を実行します。Node.js 22 でも動きます。
-
-:badge[次のリリース]{tone="next"} [プレビューの検査](/docs/deploy/preview#check-a-build)で、未接続のバインディングがあっても `OPTIONS` の 5xx が失敗になります。[試行結果](/docs/reference/cli#upwind-try)の `notVerified` に残るルートが増える場合があります。
 
 ## 0.8.0 からの変更点
 
@@ -147,14 +163,16 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
 - `upwind build` が指定するランタイムキャッシュは自身のバージョン向けに作られているため、アダプターとバージョンが異なる場合に警告します。
 
   ```text nocopy
-  upwind: @stayingupwind/adapter 0.9.0 is installed, and this is upwind 0.10.0, so the Functions are built without the runtime cache's host — install the same version of both
+  upwind: @stayingupwind/adapter 0.10.0 is installed, and this is upwind 0.11.0, so the Functions are built without the runtime cache's host — install the same version of both
   ```
 
-`create-upwind` 0.10.0 は `upwind` と `@stayingupwind/adapter` を `^0.10.0`（`>=0.10.0 <0.11.0`）で指定します。:badge[次のリリース]{tone="next"} 新規プロジェクトでは移行時と同じく両方を作成ツールと同じバージョンに固定します。更新時はすべての Upwind パッケージをまとめて更新してください。
+`create-upwind` 0.11.0 で作成したプロジェクトでは、`upwind` と `@stayingupwind/adapter` のバージョンはどちらも `0.11.0` に固定されます。更新時はすべての Upwind パッケージをまとめて更新してください。
 
 ::pm{type="install" pkg="upwind@latest @stayingupwind/adapter@latest" dev}
 
-`@stayingupwind/sdk@latest` と `@stayingupwind/auth@latest` を使うプロジェクトなら、同じコマンドに加えてください。
+`@stayingupwind/sdk` と `@stayingupwind/auth` は、使っているものだけを実行時の依存関係として別に更新します。両方使う場合は次のコマンドを実行してください。
+
+::pm{type="install" pkg="@stayingupwind/sdk@latest @stayingupwind/auth@latest"}
 
 ### 1.0 までの方針
 
@@ -174,9 +192,9 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
 2. **メンテナーが署名付きタグをプッシュします。** バージョンを更新した PR が `main` にマージされたら、その PR の公開対象コミットにタグを付けます。
 
    ```sh
-   RELEASE_COMMIT=b0279de7aafc9b3ccfb571f6fbda67712474a47b
-   git -c gpg.format=openpgp tag -s v0.10.0 -m v0.10.0 "$RELEASE_COMMIT"
-   git push origin v0.10.0
+   RELEASE_COMMIT=193976d399c601c6ff235e1f81815493fa4741cd
+   git -c gpg.format=openpgp tag -s v0.11.0 -m v0.11.0 "$RELEASE_COMMIT"
+   git push origin v0.11.0
    ```
 
 3. **ワークフローがタグを検証します。** `main` で承認された [OpenPGP 鍵](https://github.com/arkorlab/upwind/blob/main/.github/release-signers.asc)でタグの署名を検証します。タグは `main` 上のコミットを指し、すべてのパッケージと同じバージョンを示す必要があります。npm に未登録のパッケージ名を含む場合も拒否します。新しい名前の公開には `CONTRIBUTING.md` に記載した初回限りの手順が必要なためです。
@@ -258,7 +276,7 @@ Upwind の全パッケージをまとめてアップグレードし、再ビル�
    `build`、`preview` など、ほかのコマンドでも同じように実行できます。
 :::
 
-ただし、アプリがインポートする SDK と認証パッケージは引き続きアプリの `node_modules` にあるものなので、`@stayingupwind/sdk/workflow` のような新しい SDK エントリーポイントは解決できません。ストレージの形式は変わっていないので、`db`、`kv()`、`blob()` は引き続き使えます。
+アプリは引き続き自身の `node_modules` から `@stayingupwind/sdk` と `@stayingupwind/auth` を読み込みます。CLI とアダプターを `main` から実行しても、使える SDK のエントリーポイントはインストール済みのバージョンで決まります。たとえば、`@stayingupwind/sdk` 0.11.0 では `@stayingupwind/sdk/workflow` をインポートできます。
 
 :::prompt{title="Upwind の main ブランチでこのアプリを実行する" description="エージェントが Upwind をチェックアウトしてビルドし、アプリの依存関係を変更せずに開発サーバーの起動とビルドを行います。"}
 この Next.js アプリの依存関係を変更せずに、Upwind（ https://github.com/arkorlab/upwind ）の未リリースの `main` ブランチで動作を試してください。

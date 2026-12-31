@@ -2,7 +2,6 @@
 title: Run the Workflow SDK on Cloudflare
 sidebar: Workflow SDK
 description: Deploy an app that uses Vercel's Workflow SDK to your own Cloudflare account — moving from Vercel, what works, what `upwind deploy` makes, what happens to runs when you deploy again, limits and costs.
-status: next-release
 ---
 
 With Vercel's open-source [Workflow SDK](https://workflow-sdk.dev), a function marked `"use workflow"` can run for minutes or for months, and goes on after a crash or a deploy. `upwind deploy` runs such functions on your own Cloudflare account. **Your workflow code stays as it is**, and there is nothing to set up on Cloudflare: the deploy sees that the build uses the SDK, and makes what its runs need.
@@ -59,13 +58,13 @@ On that app, one workflow ran to its end under `next start`, then in `upwind pre
 
 - **[What every deploy needs](/docs/deploy/cloudflare#before-you-begin):** Workers Paid, R2 and a `workers.dev` subdomain. Workflows add no other plan, product or token permission.
 - **`workflow` 5.0.0 or later.** Version 4 cannot run on Workers, and the build refuses it.
-- **`upwind` and `@stayingupwind/adapter` from the same release**, installed and set up as above. [Add Upwind to an existing app](/docs/get-started/existing-app) explains each line.
+- **`upwind` and `@stayingupwind/adapter` from the same release, 0.11.0 or later**, installed and set up as above. [Add Upwind to an existing app](/docs/get-started/existing-app) explains each line.
 
 :::prompt{title="Get an app that uses the Workflow SDK ready for Cloudflare" description="Paste into a coding agent in a Next.js app that has `workflow` installed. It checks the app, runs one workflow on a local preview of the build, and shows the plan. It deploys nothing."}
 Get this Next.js app, which uses Vercel's Workflow SDK, ready to deploy to my Cloudflare account with `upwind deploy`.
 
 1. Read the installed version of `workflow` from `node_modules/workflow/package.json`. If it is older than 5.0.0, stop and tell me: it has to be upgraded first, and going from 4 to 5 is a change of its own.
-2. Check that `next.config` wraps its config with `withWorkflow` from `workflow/next`, and that its `adapterPath` resolves `@stayingupwind/adapter`. If the adapter is missing, add it as https://upwind.surf/docs/get-started/existing-app describes.
+2. Check that `next.config` wraps its config with `withWorkflow` from `workflow/next`, and that its `adapterPath` resolves `@stayingupwind/adapter`. If the adapter is missing, add it as https://upwind.surf/docs/get-started/existing-app describes. Confirm that `upwind` and `@stayingupwind/adapter` are both on the same release, 0.11.0 or later.
 3. Search the project and its env files for `WORKFLOW_TARGET_WORLD` and `setWorld(`, and print names only, never values that are secrets. If either names a World of the project's own, such as `@workflow/world-postgres`, stop and tell me: runs kept there do not move, and what happens to them is my decision.
 4. List every use of `experimental_lock` and `experimental_rateLimit`. Upwind’s World does not support them yet. Flag any hook whose `minRetention` exceeds 30 days.
 5. Run `upwind build`, then `upwind preview` on a free port. Start one workflow through a route of the app, read its status until it ends, and report the run's id, status and result. If every route that starts a workflow sends, charges or changes something real, call none of them and tell me instead.
@@ -109,7 +108,7 @@ If the app has no workflow yet, [Write and start a workflow](/docs/storage/workf
    Runs can start as soon as the deployment is live.
 :::
 
-A **World** is what the SDK calls the place its runs and queues are kept. Upwind brings one, made of Durable Objects, and every build by `upwind build` or `upwind deploy` uses it.
+A **World** is what the SDK calls the place its runs and queues are kept. `upwind deploy` supplies a World built on Durable Objects. For a preview, `upwind build` supplies the same World [with the default adapter and cache host](/docs/storage/workflows#the-world-is-the-hosts).
 
 ### See what your runs are doing
 
@@ -189,7 +188,7 @@ Where your SDK version provides these APIs, Upwind’s World supports them too.
 
 - **`experimental_lock()` and `experimental_rateLimit()`.** This World runs at spec version 8. Rate limits require 10 and locks require 11.
 - **Webhooks below a `basePath` or a route prefix.** The SDK leaves the prefix out of `webhook.url`, and that address answers 404. Build it yourself from your site, the prefix, `/.well-known/workflow/v1/webhook/` and `webhook.token`.
-- **`next build --webpack` on its own.** It compiles workflows but does not include Upwind’s World. To build with webpack and include the World, use `upwind build --webpack` or `upwind deploy --webpack`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
+- **`next build --webpack` on its own.** It compiles workflows but does not include Upwind’s World. Use `upwind deploy --webpack` or, with [automatic World selection](/docs/storage/workflows#the-world-is-the-hosts), `upwind build --webpack`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
 
 Nothing falls back to something weaker: no run is ever kept in memory alone.
 

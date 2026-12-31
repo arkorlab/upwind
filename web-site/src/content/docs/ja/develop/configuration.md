@@ -228,13 +228,13 @@ export default {
 
 - **`name` のデフォルト値**はパッケージ名からスコープを除き、小文字にし、英数字以外の連続した文字を 1 つのハイフンに置き換え、最初の英字から 24 文字までを取り、末尾のハイフンを除いたものです。`@acme/Shop_Web` は `shop-web` になります。スコープを除くので、`@acme/web` と `@other/web` は同じ名前になります。名前が重なるパッケージには、それぞれ `name` を設定してください（[プロジェクト名](/docs/reference/configuration#the-project-name)）。有効な名前にならなければ ``the project's package name cannot be a name on a Cloudflare account; set `deploy.name` in upwind.jsonc — 2 to 24 lowercase letters, digits and single hyphens, from a letter`` でデプロイが止まります。
 - **ストレージは名前で明示します。** `storage` に列挙したバインディングはアカウント上に作成され、すべての Function にバインドされます。コードで参照していても、ここにないものは作成されません。
-- **`upwind deploy` はプロジェクト自身のアダプターを通してファイルを読みます。** アダプターと `upwind` のバージョンが異なると `@stayingupwind/adapter 0.9.0 is installed in <dir>, and this is upwind 0.10.0 — install the same version of both` と表示されます。
+- **`upwind deploy` はプロジェクト自身のアダプターを通してファイルを読みます。** アダプターと `upwind` のバージョンが異なると `@stayingupwind/adapter 0.10.0 is installed in <dir>, and this is upwind 0.11.0 — install the same version of both` と表示されます。
 
 各設定の詳細は [Cloudflare へのデプロイ](/docs/deploy/cloudflare)、`secrets` については[環境変数](/docs/develop/environment-variables#secrets-on-cloudflare)を参照してください。
 
 ### `functions.split`
 
-アプリのルートをいつ、どのサイズで複数の Function に分割するかを指定します。**ほとんどのプロジェクトでは省略します。** `upwind deploy` は、1 つの Function に収まらないアプリを指定なしで分割します :badge[次のリリース]{tone="next"}。起動の速い小さな Function にしたいときや、分割を無効にしたいときに指定します。分割の仕組みは[大規模なアプリ](/docs/develop/large-apps)で説明します。
+アプリのルートをいつ、どのサイズで複数の Function に分割するかを指定します。**ほとんどのプロジェクトでは省略します。** `upwind deploy` は、1 つの Function に収まらないアプリを指定なしで分割します。起動の速い小さな Function にしたいときや、分割を無効にしたいときに指定します。分割の仕組みは[大規模なアプリ](/docs/develop/large-apps)で説明します。
 
 | 値                                 | 動作                                                                                                                                           |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -243,7 +243,7 @@ export default {
 | `true`                             | アプリが合計 40 MiB、またはコード 20 MiB を超えた時点で分割します。                                                                            |
 | `{ "maxMiB": n, "maxCodeMiB": n }` | 同じ動作を独自のサイズで行います。MiB 単位の正の数で指定します。両フィールドとも省略できます。ほかのフィールドを指定するとビルドが失敗します。 |
 
-0.10.0 までの `upwind deploy` は、この設定にかかわらずサイズによる分割を行いません。独自のアダプター設定でビルドするホストでは、[ホストがサイズを決め](/docs/develop/large-apps#splitting-on-another-host)、プロジェクト側ではそれより小さくすることだけができます。ただし、ホストが `upwind deploy` と同じ方法（`projects: 'over-limit'`）で分割する場合は、上の表の 40 と 20 をホストのサイズに置き換えたとおりに動作します :badge[次のリリース]{tone="next"}。
+0.10.0 までの `upwind deploy` は、この設定にかかわらずサイズによる分割を行いません。独自のアダプター設定でビルドするホストでは、[ホストがサイズを決め](/docs/develop/large-apps#splitting-on-another-host)、プロジェクト側ではそれより小さくすることだけができます。ただし、ホストが `upwind deploy` と同じ方法（`projects: 'over-limit'`）で分割する場合は、上の表の 40 と 20 をホストのサイズに置き換えたとおりに動作します。
 
 ::::tabs{sync="config-format"}
 :::tab[upwind.jsonc]

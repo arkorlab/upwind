@@ -69,7 +69,7 @@ By default, `upwind dev` and `upwind build` bind three local stores with the fol
 
 You rarely need the names. Each default export resolves to _the one of its kind_, whatever it is called (the next section). That is what lets the same code read the local stores in development and the stores a host attached in a deployment, whose names can be different.
 
-In Upwind 0.10.0, naming stores in the configuration file replaces the default for each kind you name. See [Two databases in one project](#two-databases-in-one-project).
+In Upwind 0.10.0 and later, naming stores in the configuration file replaces the default for each kind you name. See [Two databases in one project](#two-databases-in-one-project).
 
 A deployment has the storage its host attached, and nothing else:
 
