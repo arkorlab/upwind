@@ -28,11 +28,7 @@ async function load(id: string, patch: Patch = PATCH) {
   const plugin = patchesPlugin([patch], CTX, applied);
   const hook = plugin.load;
   assert.ok(hook !== undefined && typeof hook !== 'function');
-  const result = await hook.handler.call({} as never, id, {
-    rawId: id,
-    attributes: {},
-    phase: 'evaluation',
-  });
+  const result = await hook.handler.call({} as never, id, { rawId: id, attributes: {} });
   return { result, applied };
 }
 

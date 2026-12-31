@@ -5,9 +5,12 @@ import { parseAst } from 'rolldown/parseAst';
 /** The name `parseAst` gives a source it is handed without one. */
 const FILE = 'file.js';
 
-/** Match Rolldown's `parseAst` options, transferring the result through a buffer. */
-const OPTIONS: ParserOptions = {
-  rawTransfer: true,
+/**
+ * `parseAst`'s options, and raw transfer, which `parseSync` reads (`src-js/index.js`) though its
+ * declarations leave it out.
+ */
+const OPTIONS: ParserOptions & { readonly experimentalRawTransfer: true } = {
+  experimentalRawTransfer: true,
   lang: 'js',
   preserveParens: false,
 };

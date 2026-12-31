@@ -346,6 +346,23 @@ describe('a `require` a bundle of ES modules makes', () => {
     ]);
   });
 
+  it('checks the argument passed to the loader a split chunk gets from Rolldown', () => {
+    const source = `const events = (/* @__PURE__ */ __require())("events");
+    function load(name) { return (/* @__PURE__ */ __require$1())(name); }
+    try { (/* @__PURE__ */ __require())(other); } catch {}`;
+
+    expect(dynamicLoadsInModule('entry.js', source)).toStrictEqual([
+      { file: 'entry.js', line: 2, text: '(require)(name)', guarded: false },
+      { file: 'entry.js', line: 3, text: '(require)(other)', guarded: true },
+    ]);
+  });
+
+  it('still reports a loader passed to another function', () => {
+    const source = 'wrap(/* @__PURE__ */ __require())("events");';
+
+    expect(dynamicLoadsInModule('entry.js', source)).toHaveLength(1);
+  });
+
   it('is a module’s own where esbuild wrote it one', () => {
     const source = `var __require = ((load) => load)((name) => { throw new Error(name); });
     export const load = (name) => __require(name);`;

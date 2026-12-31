@@ -38,7 +38,7 @@ function pastTheLongestString(): Error {
 }
 
 /** The options a raw-transfer parse is asked with: `parseAst`'s own, and the buffer. */
-const RAW_TRANSFER = { rawTransfer: true, lang: 'js', preserveParens: false } as const;
+const RAW_TRANSFER = { experimentalRawTransfer: true, lang: 'js', preserveParens: false } as const;
 
 /** What a bundled chunk holds: the forms whose nodes the two parsers could have told apart. */
 const CHUNKS = {
