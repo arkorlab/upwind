@@ -54,6 +54,36 @@ describe('a prefetch binding witness during an explicit migration window', () =>
     expect(waitUntil).not.toHaveBeenCalled();
   });
 
+  it('reads a rewritten file range in one R2 get with no metadata round trip', async () => {
+    const { worker } = entry({ allowedSha256: { [OWN]: true } });
+    const get = vi.spyOn(env.ARTIFACTS, 'get');
+    const head = vi.spyOn(env.ARTIFACTS, 'head');
+    const request = asking();
+    request.headers.set('range', 'bytes=4-13');
+
+    const response = await worker.fetch(request);
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe(`bytes 4-13/${String(BODY.length)}`);
+    await expect(response.text()).resolves.toBe('deployment');
+    expect(get).toHaveBeenCalledExactlyOnceWith(blobObjectKey(OWN), {
+      range: { offset: 4, length: 10 },
+    });
+    expect(head).not.toHaveBeenCalled();
+  });
+
+  it('does not describe a truncated R2 read as the requested span', async () => {
+    const { worker } = entry({ allowedSha256: { [OWN]: true } });
+    const request = asking();
+    request.headers.set('range', `bytes=4-${String(BODY.length)}`);
+
+    const response = await worker.fetch(request);
+
+    expect(response.status).toBe(416);
+    expect(response.headers.get('content-range')).toBe(`bytes */${String(BODY.length)}`);
+    expect(response.body).toBeNull();
+  });
+
   it.each(['GET', 'HEAD'])(
     'records callee props instead of request claims on %s',
     async (method) => {

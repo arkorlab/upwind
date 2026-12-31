@@ -1,3 +1,4 @@
+import type { ByteRange } from '@stayingupwind/core/request';
 import { isDeadlineError, releaseStream, withDeadline } from '@stayingupwind/core/util';
 import {
   PREFETCH_BLOB_PATH,
@@ -6,6 +7,7 @@ import {
 } from '@stayingupwind/host/bindings';
 import type { BundleBlobReader, BundleBlobsInit } from '@stayingupwind/runtime/bundle-blobs';
 
+import type { GiveBack } from '../isolate-room.ts';
 import {
   beginBody,
   type BodyRead,
@@ -34,6 +36,8 @@ import {
 
 /** A blob the Worker does not hold. Everything else it says is a failure, and is thrown. */
 const HTTP_NOT_FOUND = 404;
+const HTTP_OK = 200;
+const HTTP_PARTIAL_CONTENT = 206;
 
 /**
  * How long one blob may take, from the request to its last byte. The Worker that keeps the build's
@@ -60,30 +64,90 @@ function readLimit(expected: number | undefined): number {
   return expected;
 }
 
+const WRONG_RANGE = 'bundle blob range mismatch';
+
+/** Only a closed range within the immutable object can reserve less room than the whole blob. */
+function expectedLength(
+  size: number | undefined,
+  range: ByteRange | undefined,
+): number | undefined {
+  if (range === undefined) return size;
+  if (
+    size === undefined ||
+    !Number.isSafeInteger(size) ||
+    !Number.isSafeInteger(range.start) ||
+    !Number.isSafeInteger(range.end) ||
+    range.start < 0 ||
+    range.start > range.end ||
+    range.end >= size
+  )
+    throw new Error(WRONG_RANGE);
+  return range.end - range.start + 1;
+}
+
+/** Only take bytes for this request. A reader from before ranged reads can send a whole 200. */
+function receivedBlob(
+  answer: Response,
+  signal: AbortSignal,
+  size: number | undefined,
+  range: ByteRange | undefined,
+): boolean {
+  if (signal.aborted) {
+    releaseStream(answer.body, 'bundle blob arrived after its deadline');
+    signal.throwIfAborted();
+  }
+  if (!answer.ok) {
+    releaseStream(answer.body, 'bundle blob not served');
+    if (answer.status === HTTP_NOT_FOUND) return false;
+    throw new Error(`the prefetch Worker answered ${answer.status} for a bundle blob`);
+  }
+  if (
+    range !== undefined &&
+    answer.status !== HTTP_OK &&
+    (answer.status !== HTTP_PARTIAL_CONTENT ||
+      answer.headers.get('content-range') !==
+        `bytes ${String(range.start)}-${String(range.end)}/${String(size)}`)
+  ) {
+    releaseStream(answer.body, WRONG_RANGE);
+    throw new Error(WRONG_RANGE);
+  }
+  return true;
+}
+
 /** The blob's bytes, with room held until its owned consumer has actually stopped. */
 async function blobOf(
   service: PrefetchService,
   request: Request,
-  expected: number | undefined,
+  size: number | undefined,
+  range: ByteRange | undefined,
 ): Promise<Uint8Array | undefined> {
-  const limit = readLimit(expected);
+  let expected = expectedLength(size, range);
+  let limit = readLimit(expected);
   const room = functionReadBudget();
   // The extra byte is the native reader's sentinel; the ceiling needs one byte beyond its claim.
-  const release = room.takeAtOnce(limit + 1) ?? (await room.take(limit + 1, request.signal));
+  let release: GiveBack | undefined =
+    room.takeAtOnce(limit + 1) ?? (await room.take(limit + 1, request.signal));
   let reading: BodyRead | undefined;
   const abort = (): void => {
     releaseStream(reading?.reader, 'bundle blob read abandoned');
   };
   try {
     const answer = await service.fetch(request);
-    if (request.signal.aborted) {
-      releaseStream(answer.body, 'bundle blob arrived after its deadline');
-      request.signal.throwIfAborted();
-    }
-    if (!answer.ok) {
-      releaseStream(answer.body, 'bundle blob not served');
-      if (answer.status === HTTP_NOT_FOUND) return undefined;
-      throw new Error(`the prefetch Worker answered ${answer.status} for a bundle blob`);
+    if (!receivedBlob(answer, request.signal, size, range)) return undefined;
+    if (range !== undefined && answer.status === HTTP_OK) {
+      // An older prefetch Worker sent the whole object. Give back the smaller claim before
+      // waiting for a larger one, so overlapping readers cannot hold each other up.
+      release();
+      release = undefined;
+      try {
+        expected = size;
+        limit = readLimit(size);
+        release = room.takeAtOnce(limit + 1) ?? (await room.take(limit + 1, request.signal));
+        request.signal.throwIfAborted();
+      } catch (error) {
+        releaseStream(answer.body, 'whole bundle blob not admitted');
+        throw error;
+      }
     }
     if (answer.body === null) {
       if (expected !== undefined && expected !== 0) throw new Error(WRONG_LENGTH);
@@ -106,7 +170,7 @@ async function blobOf(
     try {
       reading?.reader.releaseLock();
     } finally {
-      release();
+      release?.();
     }
   }
 }
@@ -127,7 +191,7 @@ export function createBundleBlobReader(init: BundleBlobsInit): BundleBlobReader 
     return undefined;
   }
   const service = binding as PrefetchService;
-  return async (sha256, expectedByteLength) => {
+  return async (sha256, expectedByteLength, range) => {
     // Encoded, though a bundle's own hashes are hex: the path is what the Worker builds its key
     // from, and a value that could carry a slash would be asking for a key of another shape.
     const url = new URL(
@@ -137,9 +201,12 @@ export function createBundleBlobReader(init: BundleBlobsInit): BundleBlobReader 
     // The race is what bounds the wait, through the body as well as the headers; the signal is what
     // lets go of the request under it, whatever the binding makes of it.
     const controller = new AbortController();
+    const request = new Request(url, { signal: controller.signal });
+    if (range !== undefined)
+      request.headers.set('range', `bytes=${String(range.start)}-${String(range.end)}`);
     try {
       return await withDeadline(
-        blobOf(service, new Request(url, { signal: controller.signal }), expectedByteLength),
+        blobOf(service, request, expectedByteLength, range),
         BLOB_READ_MS,
         'bundle blob read',
       );
