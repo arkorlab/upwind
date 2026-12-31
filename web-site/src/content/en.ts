@@ -30,7 +30,7 @@ Then offer to try it in a disposable copy of the app, as steps 2 to 4 of SKILL.m
  */
 export const en = {
   meta: {
-    title: 'Upwind — The open-source Next.js adapter',
+    title: 'Upwind — The open-source Next.js adapter for Cloudflare',
     description:
       'Upwind is the open-source Next.js adapter. Deploy your existing Next.js app to Cloudflare Workers or your own Node.js server, and keep your next build, Cache Components and Partial Prerendering.',
     siteName: 'Upwind',
@@ -41,58 +41,59 @@ export const en = {
     docs: 'Docs',
     community: 'Community',
     repository: 'GitHub',
-    stars: '{count} stars',
+    star: 'Star',
+    stars: 'Star ({count} stars)',
     npm: 'npm',
   },
   hero: {
     title: ['The open-source', 'Next.js adapter.'],
     body: [
       'Deploy your existing Next.js app to Cloudflare Workers or Node.js.',
-      'Keep your `next build`, Cache Components and streaming.',
+      'Built on the official Next.js Adapter\u00a0API, Upwind keeps your `next build`, Cache Components and streaming.',
     ],
-    builtOn: 'Built on the official Next.js Adapter API.',
-    badge: '0 failures in Next.js’s own deployment tests',
+    badge: '{passed} official Next.js deployment tests passed, 0 failed',
   },
   why: {
-    title: 'Why Upwind?',
+    title: 'Why Upwind',
     items: {
       build: {
-        term: 'Your own `next build`',
+        term: 'Your usual `next build`',
         description:
-          'Next.js hands Upwind the output through its official Adapter API. No fork, no reimplementation, no code to rewrite.',
+          'Upwind takes the build output through Next.js’s official Adapter API. It is not a fork or a reimplementation, so your app’s code needs no changes.',
       },
       cache: {
         term: 'Cache Components and PPR',
-        description: '`"use cache"`, streaming and revalidation by tag work on Workers.',
+        description:
+          '`"use cache"`, streaming and tag-based revalidation work on Workers, with nothing extra to configure.',
       },
       price: {
-        term: 'Costs less than Vercel Pro',
+        term: 'Cheaper to start than Vercel Pro',
         description:
-          'Cloudflare’s Workers Paid starts at $5 a month, Vercel Pro at $20. Cloudflare does not charge for data transfer, and its network is in more than 330 cities.',
+          'Cloudflare Workers Paid starts at $5 a month, Vercel Pro at $20. Cloudflare does not charge for egress.',
       },
       leave: {
         term: 'No lock-in',
         description:
-          'Removing Upwind is one small diff. `upwind build --target=node` builds the same app for a Node.js server.',
+          'Removing Upwind is a diff of a few lines. `upwind build --target=node` builds the same app for a Node.js server.',
       },
     },
-    compare: 'See the three side by side',
-    fromOpennext: 'Moving from OpenNext',
+    compare: 'Compare with OpenNext and vinext',
+    fromOpennext: 'Migrate from OpenNext',
   },
   proof: {
-    title: 'It behaves as Next.js does.',
-    body: 'Next.js has its own tests for a deployment. Upwind passes 4,786 of them and fails none.',
+    title: '{passed} Next.js tests passed. Zero failed.',
+    body: 'Next.js ships its own test suite for deployments. We ran the same tests on OpenNext and vinext.',
     measure: 'Measured',
     rows: {
-      tests: 'Next.js’s own tests, failed',
-      cache: 'Cache Components checks, passed',
-      build: 'Clean build of the same app',
+      tests: 'Failed Next.js tests',
+      cache: 'Cache Components checks',
+      build: 'Clean build time (same\u00a0app)',
     },
     seconds: '{n} s',
     report: 'See how each was measured',
     daily: {
-      title: 'Tested nightly.',
-      body: 'Next.js’s own deployment tests run against Upwind every night, on Cloudflare’s runtime and on Node.js. Every Next.js release in the supported range is checked every day.',
+      title: 'Tested every night.',
+      body: 'The Next.js deployment tests run on both Cloudflare’s runtime and Node.js. Every Next.js release in the supported range is checked too.',
       runs: 'See the runs',
     },
   },
@@ -101,7 +102,7 @@ export const en = {
       try_app: {
         label: 'Try it on my app',
         summary:
-          'Installs, builds and checks a temporary copy of your app. You get what worked, what failed and what was not tested. Your project stays as it is.',
+          'Installs, builds and checks a temporary copy of your app, then reports what worked, what failed and what was not tested. Your project stays as it is.',
         prompt: TRY_PROMPT.en,
       },
       check_app: {
@@ -123,7 +124,7 @@ ${CHECK}
 Leave \`vercel.json\`, \`.vercel/\` and the Vercel project's settings as they are. ${LIMITS}`,
       },
       opennext: {
-        label: 'Move from OpenNext',
+        label: 'Migrate from OpenNext',
         summary:
           'Checks whether the app can move from OpenNext. You get each `getCloudflareContext` call and binding with what replaces it, and the running deployment stays as it is.',
         prompt: `My Next.js app runs on Cloudflare with OpenNext. Check whether it can move to Upwind, a Next.js deployment adapter (https://github.com/arkorlab/upwind).
@@ -168,27 +169,29 @@ Do not run the same command again without a reason to expect another result. Do 
 2. Run \`npm create upwind@latest <name>\`, or the same with the package manager I use. Do not create it inside an existing app, or over a directory that has files in it.
 3. Start its \`dev\` script, wait until \`/__upwind/health\` on that port answers 200, open the page, and stop the server.
 4. Run its \`build\` script, then \`upwind preview --check\`.
-5. Tell me what was created, the versions installed, and what each step printed that I should know.
+5. Report the installed versions, what worked in Next.js development and on local Workers, and what went untested. Give me the command to open the preview.
 
 Do not sign in anywhere or deploy.`,
       },
     },
-    title: 'Let your agents handle everything.',
+    title: 'Let your coding agent try it first.',
     choose: 'What the agent should do',
     copyPrompt: 'Copy prompt',
     promptCopied: 'Prompt copied',
-    copied: 'Use it with your app open.',
+    copied: 'Paste it into Claude Code or Cursor, with your app open.',
+    copiedNewApp: 'Paste it into Claude Code or Cursor.',
     copyFailed: 'Not copied. Select the prompt and copy it.',
-    showPrompt: 'Show the prompt',
+    showPrompt: 'Preview prompt',
     guide: 'Read the guide',
-    allAgents: 'Read how to use Upwind with a coding agent',
+    allAgents: 'Using Upwind with a coding agent',
     copyCommand: 'Copy',
     commandFailed: 'Not copied. The command is selected: copy it from there.',
     commandCopied: 'Copied',
   },
   supported: {
-    title: 'Is your app supported?',
-    note: 'Run it in your app’s directory, with Node.js 24.10 or later. It shows what would change as a diff, and writes nothing. It sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
+    title: 'Check compatibility with one command.',
+    note: 'Run it in your app’s directory (Node.js 24.10 or later). It shows the changes your app needs as a diff, and modifies no files.',
+    telemetry: 'It sends anonymous usage data unless `UPWIND_TELEMETRY_DISABLED=1` is set.',
     groups: { next: 'Next.js', platform: 'Storage and services', languages: 'Other languages' },
     items: {
       app_router: 'App Router',
@@ -209,36 +212,37 @@ Do not sign in anywhere or deploy.`,
       go: 'Go',
     },
     conditions: {
-      images: 'transforms with one line of config',
+      images: 'transforms need one line of config',
     },
     clients: 'Considering Upwind for client work?',
     more: 'Everything Upwind supports',
   },
   commands: {
-    title: 'Or do it by hand.',
+    title: 'Prefer running the CLI yourself?',
     items: {
-      dev: 'Your own Next.js dev server, with a D1 database, KV and R2 that work on your laptop.',
-      build: 'Your own `next build` with the adapter plugged in. No account, no credentials.',
-      preview: 'Serves the build on your machine the way a deployment would.',
+      dev: 'Your usual Next.js dev server, with D1, KV and R2 working locally.',
+      build:
+        'Runs your usual `next build` with the adapter plugged in. No account or credentials needed.',
+      preview: 'Serves the build on your machine, on the same runtime as a deployment.',
       deploy:
-        'Puts it on your Cloudflare account. The site switches over once the new deployment answers, and `upwind rollback` goes back.',
+        'Deploys to your Cloudflare account. Traffic switches once the new version responds, and `upwind rollback` puts the previous one back.',
     },
     reference: 'CLI reference',
     hosts: 'Building a hosting platform?',
   },
   open: {
     title: '100% open-source.',
-    body: 'If you like Upwind, give it a star. It helps other developers find it.',
+    body: 'Saving Upwind for later? A star makes it easy to find again, and supports the project.',
     star: 'Star on GitHub',
     contributing: 'Contribute',
     issues: 'Report a bug',
     releases: 'Release status',
     packages: 'Packages',
-    licence: { label: 'Licence', conjunction: 'or' },
+    licence: { label: 'License', conjunction: 'or' },
   },
   start: {
-    title: 'Start deploying your app today.',
-    newApp: 'Create a new Next.js app and deploy it to Cloudflare Workers with Upwind.',
+    title: 'Starting from scratch?',
+    newApp: 'Create a Next.js app with Upwind already set up, and deploy it to Cloudflare Workers.',
     print: 'Katsushika Hokusai, The Great Wave off Kanagawa, c. 1830–32. The Met, Open Access.',
     mascot: 'Oddphin, the mascot of Arkor, which makes Upwind',
   },
@@ -248,7 +252,7 @@ Do not sign in anywhere or deploy.`,
     docs: 'Docs',
     repository: 'GitHub',
     npm: 'npm',
-    licence: 'Licence',
+    licence: 'License',
   },
   notFound: {
     title: 'Not here',

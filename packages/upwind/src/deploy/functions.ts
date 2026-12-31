@@ -7,24 +7,20 @@ import {
   type DeploymentBundle,
   type WorkerFunctionSpec as FunctionSpec,
 } from '@stayingupwind/core/bundle';
-import {
-  formatResourcesManifest,
-  RESOURCES_MANIFEST_BINDING,
-  type ResourceType,
-} from '@stayingupwind/core/paas';
+import { RESOURCES_MANIFEST_BINDING } from '@stayingupwind/core/paas';
 import { GO_PROXY_BINDING, goProxyGuest } from '@stayingupwind/core/paas/go-proxy';
-import { compareCodeUnits } from '@stayingupwind/core/util';
 import { functionBindings } from '@stayingupwind/deploy/bindings';
 import { prefetchBlobsOf } from '@stayingupwind/deploy/prefetch';
 
+import { CloudflareApiError } from './cloudflare/client.ts';
 import { type ModulePart, type WorkerBinding, workerForm } from './cloudflare/form.ts';
 import { type AccountScope, putScript } from './cloudflare/workers.ts';
-import type { StorageKind } from './config.ts';
-import { type ExistingBinding, uploadBindingOf } from './existing-bindings.ts';
+import { type ExistingBinding, resourcesManifestOf, uploadBindingOf } from './existing-bindings.ts';
 import { functionScripts, type ProjectNames } from './names.ts';
-import { workerCliFunction } from './preflight.ts';
+import { functionSpecs } from './preflight.ts';
 import type { MadeStorage, ProjectStores } from './stores.ts';
 import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
+import { SITE_HOST_VARIABLE, worldBindings } from './workflow-world.ts';
 
 /**
  * A deployment's Functions, each a Worker of its own: made unreachable first (`ensureWorker`), so
@@ -41,11 +37,13 @@ import { ensureWorker, holdReach, UNREACHED } from './uploads.ts';
 /** How many Functions are uploaded at once. */
 const CONCURRENCY = 4;
 
-const STORAGE_TYPES: Readonly<Record<StorageKind, ResourceType>> = {
-  kv: 'kv_namespace',
-  r2: 'r2_bucket',
-  d1: 'd1',
-};
+/**
+ * A flag no Function is uploaded without, whatever its bundle says: its `fetch()` to a hostname of
+ * the zone it serves then goes out the front door. Without it that request goes straight to the
+ * zone's origin, past the Workers, the firewall and the Access policies the account put in front of
+ * it. The adapter writes it into every Function it builds, but a bundle that leaves it out parses.
+ */
+const PUBLIC_FETCH_FLAG = 'global_fetch_strictly_public';
 
 export interface FunctionsInput {
   readonly scope: AccountScope;
@@ -61,6 +59,8 @@ export interface FunctionsInput {
   readonly existing: ReadonlySet<string>;
   /** `deploy.bindings`: resources already on the account, bound to every Function as they are. */
   readonly bindings?: readonly ExistingBinding[] | undefined;
+  /** The host the site is served on. */
+  readonly originHost: string;
 }
 
 /** A module's bytes, read from the build and checked against the digest its bundle names. */
@@ -76,22 +76,25 @@ async function partOf(
   return { name: module.name, type: module.type, bytes };
 }
 
-function storageBinding(store: MadeStorage): WorkerBinding {
-  switch (store.kind) {
-    case 'kv': {
-      return { type: 'kv_namespace', name: store.binding, namespace_id: store.id };
-    }
-    case 'r2': {
-      return { type: 'r2_bucket', name: store.binding, bucket_name: store.id };
-    }
-    case 'd1': {
-      return { type: 'd1', name: store.binding, id: store.id };
-    }
-  }
+/** A store the deploy made, bound as one the account already had is. */
+function storageBinding({ binding: name, kind, id }: MadeStorage): WorkerBinding {
+  return uploadBindingOf(
+    kind === 'r2' ? { name, type: kind, bucket: id } : { name, type: kind, id },
+  );
 }
 
 function secretBinding([name, text]: readonly [string, string]): WorkerBinding {
   return { type: 'secret_text', name, text };
+}
+
+/** What the workflow Function is bound to: what every one is, and the site's host unless it is told. */
+function workflowBindings(
+  bindings: readonly WorkerBinding[],
+  originHost: string,
+): readonly WorkerBinding[] {
+  return bindings.some((binding) => binding.name === SITE_HOST_VARIABLE)
+    ? bindings
+    : [...bindings, { type: 'plain_text', name: SITE_HOST_VARIABLE, text: originHost }];
 }
 
 /** What every Function of the deployment is bound to. */
@@ -110,22 +113,17 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
             token,
           },
   });
-  const listed = stores.storage
-    .map((store) => ({ name: store.binding, type: STORAGE_TYPES[store.kind] }))
-    .toSorted((a, b) => compareCodeUnits(a.name, b.name));
+  const manifest = resourcesManifestOf(
+    stores.storage.map(({ binding: name, kind }) => ({ name, kind })),
+    input.bindings ?? [],
+  );
   return [
     ...[...input.secrets].map((secret) => secretBinding(secret)),
     ...stores.storage.map((store) => storageBinding(store)),
     ...(input.bindings ?? []).map((binding) => uploadBindingOf(binding)),
-    ...(listed.length === 0
+    ...(manifest === undefined
       ? []
-      : [
-          {
-            type: 'plain_text',
-            name: RESOURCES_MANIFEST_BINDING,
-            text: formatResourcesManifest(listed),
-          } as const,
-        ]),
+      : [{ type: 'plain_text', name: RESOURCES_MANIFEST_BINDING, text: manifest } as const]),
     ...bound.text.map((binding): WorkerBinding => {
       return {
         type: binding.secret ? 'secret_text' : 'plain_text',
@@ -142,19 +140,9 @@ export function bindingsOf(input: FunctionsInput): WorkerBinding[] {
         ...(binding.props !== undefined && { props: binding.props }),
       };
     }),
+    // Every one of them: an app Function starts runs, reads them and answers their hooks.
+    ...(bundle.functions.workflow === undefined ? [] : worldBindings(names)),
   ];
-}
-
-/** Every Function of the build, by its name, beside its spec. */
-function specsOf(bundle: DeploymentBundle): ReadonlyMap<string, FunctionSpec> {
-  const specs = new Map<string, FunctionSpec>(
-    appFunctions(bundle).map(([name, spec]) => [name, workerCliFunction(spec)]),
-  );
-  if (bundle.functions.middleware !== undefined) {
-    specs.set('middleware', bundle.functions.middleware);
-  }
-  if (bundle.functions.goProxy !== undefined) specs.set('goProxy', bundle.functions.goProxy);
-  return specs;
 }
 
 async function uploadOne(
@@ -179,15 +167,35 @@ async function uploadOne(
       {
         main_module: spec.mainModule,
         compatibility_date: spec.compatibilityDate,
-        compatibility_flags: spec.compatibilityFlags,
+        compatibility_flags: [...new Set([...spec.compatibilityFlags, PUBLIC_FETCH_FLAG])],
         bindings,
         annotations: { 'workers/tag': input.bundle.deploymentId },
         ...(input.logs && { observability: { enabled: true } }),
       },
       parts,
     ),
+    // The Worker is this deployment's alone, and holds this one upload: twice leaves it as once does.
+    { staged: true },
   );
   await holdReach(input.scope, scriptName, UNREACHED);
+}
+
+/** What Cloudflare says of a Worker it refuses because its start took more CPU time than it may. */
+const START_PAST_LIMIT = /startup exceeded cpu/iu;
+
+/**
+ * A refused upload, with what there is to do where it is the application's size that was refused: an
+ * app Function within the size limit, with more code in it than Cloudflare compiles in the time it
+ * gives a Worker to start. No build can say so first, since that is up to the machine it starts on.
+ */
+function withRemedy(error: unknown, isApp: boolean): unknown {
+  if (!isApp || !(error instanceof CloudflareApiError) || !START_PAST_LIMIT.test(error.message)) {
+    return error;
+  }
+  return new CloudflareApiError(
+    `${error.message}. A Worker has 1 second to start in, and most of a start is spent compiling its code. For Workers with less code each, set functions.split in the project's configuration to true, or to a smaller maxCodeMiB: https://upwind.surf/docs/develop/large-apps#choosing-the-sizes-yourself`,
+    { cause: error, status: error.status, codes: error.codes },
+  );
 }
 
 /**
@@ -197,7 +205,8 @@ async function uploadOne(
  * call is still writing when it returns.
  */
 export async function uploadFunctions(input: FunctionsInput): Promise<readonly string[]> {
-  const specs = specsOf(input.bundle);
+  const specs = functionSpecs(input.bundle);
+  const app = new Set(appFunctions(input.bundle).map(([name]) => name));
   const bindings = bindingsOf(input);
   const queue = [...functionScripts(input.names.project, input.bundle)];
   const uploaded: string[] = [];
@@ -228,10 +237,14 @@ export async function uploadFunctions(input: FunctionsInput): Promise<readonly s
         if (spec === undefined) {
           throw new Error(`the build has no Function called ${script.name}`);
         }
-        await uploadOne(input, script.scriptName, spec, callerBindings);
+        const own =
+          script.name === 'workflow'
+            ? workflowBindings(callerBindings, input.originHost)
+            : callerBindings;
+        await uploadOne(input, script.scriptName, spec, own);
       } catch (error) {
         queue.length = 0;
-        throw error;
+        throw withRemedy(error, app.has(script.name));
       }
       uploaded.push(script.scriptName);
     }

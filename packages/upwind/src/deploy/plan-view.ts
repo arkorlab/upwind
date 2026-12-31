@@ -1,12 +1,16 @@
+import { appFunctions } from '@stayingupwind/core/bundle';
+import { WORKFLOW_NAMESPACE_CLASSES } from '@stayingupwind/workflow/protocol';
+
 import { type JsonValue, toJson } from '../output.ts';
-import type { AccountView } from './account.ts';
+import type { AccountView, LiveShare } from './account.ts';
 import type { DeploySettings } from './config.ts';
 import { NO_CREDENTIALS } from './credentials.ts';
 import { cronTableOf, triggersOf } from './crons.ts';
 import { type BindingCheck, describeBinding } from './existing-bindings.ts';
-import { projectNames } from './names.ts';
-import { MAX_ACCOUNT_WORKERS, PROJECT_WORKERS, type Preflight } from './preflight.ts';
+import { deploymentOfScript, isWorkflowScript, projectNames } from './names.ts';
+import { MAX_ACCOUNT_WORKERS, type Preflight } from './preflight.ts';
 import { projectLockBucket } from './project-lock.ts';
+import { worldWorkers } from './workflow-world.ts';
 
 /**
  * What a deploy would do, said before it does any of it — `upwind deploy --dry-run`'s whole answer,
@@ -21,6 +25,8 @@ import { projectLockBucket } from './project-lock.ts';
  * and no plan's allowance it has not checked: the only limits it gives are those a deploy holds
  * itself to, and says so.
  */
+
+const MIB = 1_048_576;
 
 function line(text: string): void {
   console.log(`  ${text}`);
@@ -62,16 +68,42 @@ interface WorkerCount {
    * deployments kept now keep their Functions until the new one is live, however many each has.
    */
   readonly peak: number;
-  /** What a deploy of this build's size holds at most, once older deployments are down to `keep`. */
+  /**
+   * What a deploy of this build's size holds at most, once older deployments are down to `keep`: with
+   * the workflow Functions left of deployments that are gone but for the runs they have to finish.
+   */
   readonly steady: number;
   /** The Workers this deploy would make: its Functions, and the project's own not there yet. */
   readonly added: readonly string[];
 }
 
-/** The project's own Workers, shared by every deployment, by name. */
-function ownWorkers(settings: DeploySettings): string[] {
+/**
+ * The project's own Workers, shared by every deployment, by name: those its workflows run on among
+ * them for a build that has any, and for a project that has had some, which keeps them.
+ */
+function ownWorkers(
+  plan: Preflight,
+  settings: DeploySettings,
+  account: AccountView | undefined,
+): string[] {
   const names = projectNames(settings.project);
-  return [names.edge, names.cache, names.cacheRead, names.prefetch, names.agent];
+  const world = worldWorkers(names).filter(
+    (name) => plan.bundle.workflow !== undefined || account?.projectWorkers.includes(name) === true,
+  );
+  return [names.edge, names.cache, names.cacheRead, names.prefetch, names.agent, ...world];
+}
+
+/** The deployments, on the account now, that are gone but for the workflow Function of their runs. */
+function leftForRuns(settings: DeploySettings, account: AccountView): number {
+  const { project } = settings;
+  const workflow = account.projectWorkers.filter((name) => isWorkflowScript(project, name));
+  const privateWorkers = new Set(workflow);
+  const serving = new Set(
+    account.projectWorkers
+      .filter((name) => !privateWorkers.has(name))
+      .map((name) => deploymentOfScript(project, name)),
+  );
+  return workflow.filter((name) => !serving.has(deploymentOfScript(project, name))).length;
 }
 
 export function workersOf(
@@ -82,15 +114,17 @@ export function workersOf(
   const present = new Set(account.projectWorkers);
   // A Worker already there is counted once: a run of a deployment stopped part way has some of its
   // Functions on the account, and the project's own Workers are there after its first deploy.
-  const added = [
-    ...plan.functions.map((script) => script.scriptName),
-    ...ownWorkers(settings),
-  ].filter((name) => !present.has(name));
+  const own = ownWorkers(plan, settings, account);
+  const added = [...plan.functions.map((script) => script.scriptName), ...own].filter(
+    (name) => !present.has(name),
+  );
   const others = account.workers - account.projectWorkers.length;
+  // What the plan counts of the project's own is what this build needs; it may keep more (`ownWorkers`).
+  const kept = own.length - ownWorkers(plan, settings, undefined).length;
   return {
     others,
     peak: account.workers + added.length,
-    steady: others + plan.projectedWorkers,
+    steady: others + plan.projectedWorkers + kept + leftForRuns(settings, account),
     added,
   };
 }
@@ -148,6 +182,11 @@ function ownStorageThere(settings: DeploySettings, account: AccountView): Set<st
   return there;
 }
 
+/** The versions the edge gives any traffic to; one that is only being checked has none. */
+function liveNow(account: AccountView): readonly LiveShare[] {
+  return account.live?.versions.filter((share) => share.percentage > 0) ?? [];
+}
+
 /** What the plan says, as a `--json` result carries it. */
 export function planJson(input: {
   readonly plan: Preflight;
@@ -159,12 +198,22 @@ export function planJson(input: {
   const { plan, settings, account } = input;
   const counted = account === undefined ? undefined : workersOf(plan, settings, account);
   const storage = ownStorage(settings);
+  const own = ownWorkers(plan, settings, account);
   return {
     project: settings.project,
+    package: settings.packageName,
     deploymentId: plan.bundle.deploymentId,
     accountRead: account !== undefined,
-    functions: plan.functions.map((script) => ({ name: script.name, worker: script.scriptName })),
-    projectWorkers: ownWorkers(settings),
+    // What this deploy would replace, and whose; `null` where the account does not say whose.
+    ...(account !== undefined && {
+      live: toJson(liveNow(account)),
+      lastDeployedBy: account.owner?.package ?? null,
+    }),
+    functions: plan.functions.map((script) => {
+      const { name, scriptName: worker, bytes } = script;
+      return { name, worker, bytes };
+    }),
+    projectWorkers: own,
     keep: settings.keep,
     workers: {
       // Where the account was not read, what a first deploy and a later one would make.
@@ -172,7 +221,7 @@ export function planJson(input: {
         counted === undefined
           ? {
               estimate: true,
-              first: PROJECT_WORKERS + plan.functions.length,
+              first: own.length + plan.functions.length,
               later: plan.functions.length,
             }
           : { estimate: false, count: counted.added.length, names: [...counted.added] },
@@ -192,6 +241,13 @@ export function planJson(input: {
         checked: bindingState(binding, input.bound),
       };
     }),
+    ...(plan.bundle.workflow !== undefined && {
+      workflows: {
+        sdk: plan.bundle.workflow.sdk,
+        workers: [...worldWorkers(projectNames(settings.project))],
+        durableObjects: Object.values(WORKFLOW_NAMESPACE_CLASSES),
+      },
+    }),
     cronJobs: plan.bundle.crons?.length ?? 0,
     images: settings.images,
     reachedAt: reachedAt(settings, account),
@@ -208,16 +264,30 @@ function describeWorkers(
 ): void {
   const functions = plan.functions.length;
   const kept = plural(settings.keep, 'deployment', 'deployments');
+  const split = appFunctions(plan.bundle).length;
   if (functions === 0) {
     line('this deployment: no Function — the build is served from its files alone');
+  } else if (split > 1) {
+    // One to a line, with its size: there may be thirty, and the size is what they are several for.
+    line(
+      `this deployment: ${workers(functions)} of its own, its routes split across ${String(split)}`,
+    );
+    for (const { name, scriptName, bytes } of plan.functions) {
+      line(`  ${name} as ${scriptName}, ${(bytes / MIB).toFixed(1)} MiB`);
+    }
   } else {
     const each = plan.functions.map((script) => `${script.name} as ${script.scriptName}`);
     line(`this deployment: ${workers(functions)} of its own — ${each.join(', ')}`);
   }
-  line(`shared by every deployment: ${ownWorkers(settings).join(', ')}`);
+  const own = ownWorkers(plan, settings, account);
+  const world =
+    plan.bundle.workflow === undefined ? [] : worldWorkers(projectNames(settings.project));
+  line(`shared by every deployment: ${own.join(', ')}`);
   if (account === undefined) {
+    const more =
+      world.length === 0 ? '' : `, with ${world.join(' and ')} on the first that has workflows`;
     line(
-      `to create (an estimate, the account was not read): ${workers(PROJECT_WORKERS + functions)} on the project's first deploy, ${workers(functions)} on a later one`,
+      `to create (an estimate, the account was not read): ${workers(own.length + functions)} on the project's first deploy, ${workers(functions)} on a later one${more}`,
     );
   } else {
     const { added, peak } = workersOf(plan, settings, account);
@@ -232,6 +302,19 @@ function describeWorkers(
   }
   line(
     `kept to roll back to: ${String(settings.keep)} earlier ${kept}, each with its Functions; with them, this project holds at most ${workers(plan.projectedWorkers)} (${String(MAX_ACCOUNT_WORKERS)} is the most a deploy lets an account hold)`,
+  );
+}
+
+/** What the build's workflows run on, what keeps their runs, and what each deployment owes them. */
+function describeWorkflows(plan: Preflight, settings: DeploySettings): void {
+  const { workflow } = plan.bundle;
+  if (workflow === undefined) {
+    return;
+  }
+  const names = projectNames(settings.project);
+  const classes = Object.values(WORKFLOW_NAMESPACE_CLASSES);
+  line(
+    `workflows: the Workflow SDK ${workflow.sdk}, its runs kept in ${names.workflow}, in Durable Objects of its ${String(classes.length)} classes (${classes.join(', ')}), across deployments until \`upwind destroy\`; a run finishes on the deployment it began on, which keeps its workflow Function for it past deploy.keep`,
   );
 }
 
@@ -287,14 +370,22 @@ function describeAccount(plan: Preflight, settings: DeploySettings, account: Acc
   line(
     `account ${account.accountId}: ${account.workers} Workers, ${account.projectWorkers.length} of them this project's; with this project's at most, ${Math.max(peak, steady)} of ${MAX_ACCOUNT_WORKERS}`,
   );
-  const shares = account.live?.versions.map(
-    (share) => `${share.version_id} at ${String(share.percentage)}%`,
-  );
+  // Which deployment, by its id: what is live is what this deploy replaces, and a person whose
+  // package shares its name with another's sees there that something of the project is.
+  const live = liveNow(account).map((share) => {
+    const version = `version ${share.versionId} at ${String(share.percentage)}%`;
+    return share.deploymentId === undefined
+      ? `${version}, which no upwind deploy tagged`
+      : `${share.deploymentId} (${version})`;
+  });
   line(
-    shares === undefined
+    live.length === 0
       ? 'live: nothing yet; this would be the first deployment'
-      : `live: ${shares.join(', ')}`,
+      : `live: ${live.join('; ')}`,
   );
+  if (account.takenOver !== undefined) {
+    line(account.takenOver);
+  }
 }
 
 /** Print the plan: what this deployment would make, keep and reach. */
@@ -309,6 +400,7 @@ export function describePlan(input: {
   const { plan, settings, secrets, account } = input;
   console.log(`upwind: ${settings.project}, deployment ${plan.bundle.deploymentId}`);
   describeWorkers(plan, settings, account);
+  describeWorkflows(plan, settings);
   describeStorage(settings, account);
   describeBindings(settings, input.bound);
   if (plan.ownedDurableObjects !== undefined) {

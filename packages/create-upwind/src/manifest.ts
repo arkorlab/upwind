@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ownRange } from './version.ts';
+import { ownVersion } from './version.ts';
 
 /**
  * The `package.json` a scaffolded project starts with.
@@ -12,7 +12,7 @@ import { ownRange } from './version.ts';
  * - **`next`, `react`, `react-dom` are dependencies, not suggestions.** upwind runs the *project's*
  *   Next.js — `upwind dev` resolves it from the project and refuses to start without it — so an
  *   application that upwind can run is one that has Next.js of its own.
- * - **`upwind` and the adapter come from this release.** `create-upwind@x.y.z` asks for `^x.y.z` of
+ * - **`upwind` and the adapter come from this release.** `create-upwind@x.y.z` asks for `x.y.z` of
  *   both, and the release publishes them from one tag, so a scaffolded project is wired to the
  *   generation that scaffolded it.
  *
@@ -40,7 +40,7 @@ const VERSIONS = {
 } as const;
 
 export async function writeManifest(target: string, name: string): Promise<void> {
-  const upwind = await ownRange();
+  const upwind = (await ownVersion()) ?? 'latest';
   const manifest = {
     name,
     version: '0.1.0',

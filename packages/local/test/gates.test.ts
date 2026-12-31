@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { gateForwarder, gateServices } from '../src/gates.ts';
 import { runWorkers } from '../src/miniflare.ts';
-import { type LocalStack, startStack } from '../src/stack.ts';
+import { type ServedStack, startStack } from '../src/stack.ts';
 import { GATE_UNREACHABLE_HEADER } from '../src/workers/protocol.ts';
 
 /**
@@ -94,16 +94,12 @@ async function startGate(): Promise<Gate> {
   };
 }
 
-/** A port nothing listens on: one a server listened on and let go of. */
-async function closedPort(): Promise<string> {
-  const server = createServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, 'close');
-  return `http://127.0.0.1:${String(port)}/gate`;
-}
+/**
+ * Where no gate answers. Nothing listens at a port this low, and no server is given it that asks for
+ * any that is free: one a server had just let go of was given to another test's while the stack
+ * started, whose answer of 200 then passed for the gate's.
+ */
+const NO_GATE = 'http://127.0.0.1:2/gate';
 
 /** What the edge hands a gate, as a binding hands it on. */
 function handed(method = 'GET'): Request {
@@ -194,7 +190,7 @@ describe('a gate a stack reaches at an address of its own', () => {
 
   /** One that cannot be reached is said to be so, for the edge Worker to fail the binding with. */
   it('says a gate it cannot reach could not be reached', async () => {
-    const answer = await gateForwarder({ url: await closedPort() })(handed());
+    const answer = await gateForwarder({ url: NO_GATE })(handed());
 
     expect(answer.headers.get(GATE_UNREACHABLE_HEADER)).toMatch(/ECONNREFUSED/u);
   });
@@ -476,7 +472,7 @@ describe('configured gate names', () => {
     async () => {
       const dir = await mkdtemp(path.join(tmpdir(), 'upwind-local-gate-name-'));
       await writeBundle(dir);
-      let stack: LocalStack | undefined;
+      let stack: ServedStack | undefined;
       try {
         const starting = async (): Promise<void> => {
           stack = await startStack({
@@ -498,9 +494,9 @@ describe('configured gate names', () => {
 });
 
 describe('a stack whose build declares a gate', () => {
-  const state: { dir?: string; gate?: Gate; stack?: LocalStack } = {};
+  const state: { dir?: string; gate?: Gate; stack?: ServedStack } = {};
 
-  function started(): { readonly gate: Gate; readonly stack: LocalStack } {
+  function started(): { readonly gate: Gate; readonly stack: ServedStack } {
     if (state.gate === undefined || state.stack === undefined) {
       throw new Error('the stack did not start');
     }
@@ -626,9 +622,9 @@ describe('a stack whose build declares a gate', () => {
 });
 
 describe('a stack whose gate cannot be reached', () => {
-  const state: { dir?: string; stack?: LocalStack } = {};
+  const state: { dir?: string; stack?: ServedStack } = {};
 
-  function started(): LocalStack {
+  function started(): ServedStack {
     if (state.stack === undefined) {
       throw new Error('the stack did not start');
     }
@@ -640,7 +636,7 @@ describe('a stack whose gate cannot be reached', () => {
     await writeBundle(state.dir);
     state.stack = await startStack({
       bundleDir: path.join(state.dir, OUT_DIR_NAME),
-      gates: { [GATE]: { url: await closedPort() } },
+      gates: { [GATE]: { url: NO_GATE } },
     });
   }, START_MS);
 

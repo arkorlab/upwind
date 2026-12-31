@@ -1,0 +1,43 @@
+{
+  "name": "@stayingupwind/workflow",
+  "version": "0.11.1",
+  "private": true,
+  "description": "The World a self-hosted deployment runs the Workflow SDK on: the Worker that keeps a project's runs in Durable Objects, the one that hands their messages to each deployment, and the client a deployment's Functions reach them with.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arkorlab/upwind.git",
+    "directory": "packages/workflow"
+  },
+  "files": [
+    "src",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "NOTICE"
+  ],
+  "type": "module",
+  "exports": {
+    "./client": "./src/client/world.ts",
+    "./dispatcher": "./src/dispatcher.ts",
+    "./protocol": "./src/protocol.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "scripts": {
+    "test": "vitest run --config vitest.config.mts && vitest run --config vitest.workers.config.mts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/client && tsc --noEmit -p test"
+  },
+  "dependencies": {
+    "@stayingupwind/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "@workflow/world": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

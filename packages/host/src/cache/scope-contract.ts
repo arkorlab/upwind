@@ -79,7 +79,11 @@ export const scopeSeedSchema = cacheScopeSchema.omit({
   schemaVersion: true,
 });
 
-/** `seedScope`: create a deployment's scope, once; a seed that finds it made changes nothing of it. */
+/**
+ * `seedScope`: create a deployment's scope, once. A seed that finds it made changes nothing of it,
+ * and is answered `conflict` where the scope is another organization's or project's, or where it is
+ * production's and the seed a preview's.
+ */
 export const seedScopeInputSchema = z
   .object({ scope: scopeSeedSchema })
   .catchall(historyValueSchema);

@@ -6,7 +6,7 @@ description: Next.js アプリと一緒に Durable Object クラスを作成し�
 
 Durable Object は、Cloudflare が世界全体で名前ごとに 1 インスタンスだけ実行する、独自に定義したクラスです。各インスタンスは強い整合性を持つ専用ストレージを備えます。カウンター、レート制限、チャットルーム、編集中の文書、キューなど、複数のリクエスト間で状態を一致させたい場合に使います。Upwind では、クラスをプロジェクトの中に書き、`upwind dev` で動かし、ルートから `@stayingupwind/sdk/durable-object` で呼び出します。
 
-**本番では、** クラスを登録したホストが動かします。自分の Cloudflare アカウントで動かすには、クラスを専用の Worker として Wrangler でデプロイし、`deploy.bindings` で[名前空間をバインド](/docs/deploy/cloudflare#resources-already-on-your-account)します。ルートからは [`env` で読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。
+**本番では、** クラスを登録したホストが動かします。自分の Cloudflare アカウントで動かすには、クラスを専用の Worker として Wrangler でデプロイし、`deploy.bindings` で[名前空間をバインド](/docs/deploy/cloudflare#resources-already-on-your-account)します。ルートからは [`env` で読みます](/docs/deploy/cloudflare#read-a-binding-in-your-code)。次の例のように、`durableObject()` を使って名前で取得することもできます。
 
 ```ts title="app/api/visits/route.ts"
 import { durableObject } from '@stayingupwind/sdk';
@@ -75,7 +75,7 @@ export class Counter extends DurableObject<Env> {
 - **クラスは単独でバンドルされます。** Next.js のどの Function とも別の小さな Worker になります。そこに Next.js は含まれず、逆にアプリの Function にクラスのコードが含まれることもありません。
 - **ストレージは SQLite です。** すべての名前空間は SQLite ストレージ付きで作成され、`this.ctx.storage.sql` とキーバリュー用のメソッド `this.ctx.storage.get`、`put` がどちらも使えます。
 - **インポートできるもの。** プロジェクトでバンドルできるものに加え、`cloudflare:*` モジュールと Node.js 組み込みモジュールを使えます（クラスは `nodejs_compat` で動作し、組み込みモジュールの `require()` はインポートに変換されます）。インポートした `.wasm` ファイルはコンパイル済みの WebAssembly モジュールとして同梱されます。Next.js のサーバー用バンドルと同様、パスを付けずに指定した `server-only` はクラスのバンドル内で空のモジュールになります。
-- **`env` にはホストがバインドしたものが入ります。** ローカルではアプリと同じストレージ、つまり `env.UPWIND_D1`、`env.UPWIND_KV`、`env.UPWIND_R2`、ほかの登録済み名前空間、ローカルの Workers AI バインディングが入るため、オブジェクトとルートから同じ行を読み取れます。
+- **`env` にはホストがバインドしたものが入ります。** ローカルではアプリと同じストレージ（デフォルトでは `env.UPWIND_D1`、`env.UPWIND_KV`、`env.UPWIND_R2`）、ほかの登録済み名前空間、ローカルの Workers AI バインディングが入るため、オブジェクトとルートから同じ行を読み取れます。設定ファイルに書いたストアは、[その名前](/docs/storage/overview#two-databases-in-one-project)で入ります。
 - **Next.js のコードからクラスを値としてインポートしないでください。** 上記のように `import type` を使います。値としてインポートすると、`cloudflare:workers` をインポートするモジュールがアプリのバンドルに入ってしまいます。
 
 :::note[クラスの型チェック]

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { type DeploymentBundle, onDemandEntrypoints } from '../src/bundle/index.ts';
+import {
+  type DeploymentBundle,
+  directOnDemandRoute,
+  onDemandEntrypoints,
+} from '../src/bundle/index.ts';
+import type { ProjectManifest } from '../src/manifest/index.ts';
 
 type Built = Parameters<typeof onDemandEntrypoints>[0];
 
@@ -65,5 +70,52 @@ describe('the routes a request runs the code of', () => {
 
       expect(pathnamesOf(bundle)).toStrictEqual([`${basePath}/ssr`]);
     }
+  });
+});
+
+describe('attributing a direct request to an on-demand route', () => {
+  const dynamicRoutes = [
+    { sourceRegex: '^/shop/([^/]+)$', destination: '/shop/[slug]' },
+    { sourceRegex: '^/(.+)$', destination: '/[...path]' },
+  ];
+  const bundle = {
+    ...built(['/cart', '/shop/about', '/shop/[slug]', '/[...path]'], {
+      prerendered: ['/shop/about'],
+    }),
+    routing: { dynamicRoutes },
+  } as unknown as DeploymentBundle;
+  const manifest = {
+    routes: {},
+    exactPathnames: { '/cart': true, '/shop/about': true },
+    dynamicRoutes: dynamicRoutes.map(({ sourceRegex }) => ({ sourceRegex })),
+  } as unknown as ProjectManifest;
+
+  function route(
+    path: string,
+    extra: Pick<ProjectManifest, 'middleware' | 'reservedRoutes' | 'dynamicRoutes'> = {},
+  ): string | undefined {
+    return directOnDemandRoute(
+      bundle,
+      { ...manifest, ...extra },
+      new URL(path, 'https://example.com'),
+      new Headers(),
+    );
+  }
+
+  it('uses exact routes first, then follows the ordered dynamic table, including the catch-all', () => {
+    expect(route('/shop/about')).toBeUndefined();
+    expect(route('/cart')).toBe('/cart');
+    expect(route('/shop/blue?q=1')).toBe('/shop/[slug]');
+    expect(route('/shop/blue/large')).toBe('/[...path]');
+  });
+
+  it('leaves uncertain routes unverified when intercepted or the route table is unavailable', () => {
+    expect(
+      route('/shop/blue', { middleware: { matchers: [{ sourceRegex: '^/shop/' }] } }),
+    ).toBeUndefined();
+    expect(
+      route('/shop/blue', { reservedRoutes: [{ sourceRegex: '^/shop/', beforeFiles: true }] }),
+    ).toBeUndefined();
+    expect(route('/shop/blue', { dynamicRoutes: [] })).toBeUndefined();
   });
 });

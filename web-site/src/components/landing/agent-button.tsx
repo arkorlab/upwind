@@ -13,14 +13,18 @@ export interface AgentButtonLabels {
   readonly copy: string;
   /** Said on the button while the copy is fresh. */
   readonly done: string;
-  /** Said under the button once the clipboard took the prompt: what it needs, if anything. */
+  /** Under the button until it is pressed: where the prompt goes. */
+  readonly note: string;
+  /** Said there once the clipboard took the prompt: what to do with it next. */
   readonly copied: string;
   readonly failed: string;
 }
 
 /**
  * The way to hand a prompt to an agent, as one button: the agents' marks say who it is for, and a
- * press copies it. Nothing runs until the reader pastes it and sends it.
+ * press copies it. Nothing runs until the reader pastes it and sends it. The line under it is there
+ * before a press and after one, with room for the two it takes on a phone: added by the press, it
+ * moved the button from under the pointer.
  *
  * `tone` is the ground it stands on. A copy that is refused selects the prompt where the page shows
  * it (`textId`), if it does, so the reader's own copy is the one step left.
@@ -31,7 +35,6 @@ export function AgentButton({
   textId,
   tone,
   labels,
-  needsApp = true,
   onRefused,
 }: {
   readonly goal: AgentGoal;
@@ -39,8 +42,6 @@ export function AgentButton({
   readonly textId?: string;
   readonly tone: 'field' | 'paper';
   readonly labels: AgentButtonLabels;
-  /** Whether the prompt works on an app the reader already has: one that makes an app does not. */
-  readonly needsApp?: boolean;
   /** Called when the clipboard refuses, before the text is selected: a place to show it. */
   readonly onRefused?: () => void;
 }): ReactNode {
@@ -98,20 +99,18 @@ export function AgentButton({
         <AgentMarks className="max-sm:gap-1.5" />
         <span>{status === 'copied' ? labels.done : labels.copy}</span>
       </button>
-      {/* With no app to open there is nothing to add in sight: the button has said "Copied". */}
       <p
         aria-live="polite"
         className={cx(
-          'mt-3 text-ui-body font-medium',
-          !outcome && 'hidden',
-          outcome === 'copied' && !needsApp && 'sr-only',
+          'mt-2.5 text-ui-body text-pretty max-sm:min-h-11',
+          outcome === undefined
+            ? tone === 'field'
+              ? 'text-on-field-muted'
+              : 'text-muted'
+            : 'font-medium',
         )}
       >
-        {outcome === undefined
-          ? ''
-          : outcome === 'copied' && !needsApp
-            ? labels.done
-            : labels[outcome]}
+        {labels[outcome ?? 'note']}
       </p>
     </>
   );

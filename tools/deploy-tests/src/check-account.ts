@@ -31,7 +31,10 @@ import { TARGET_ENV } from './target.ts';
  *
  * What it holds a run to: that each adapter builds the application and deploys it with nothing the
  * relay refuses; that no request reached the account but with the relay's token, which no hook was
- * told; and that nothing of the application is on the account once its cleanup hook has run.
+ * told; and that nothing of the application is on the account once its cleanup hook has run. upwind
+ * does it twice: with the application in one Function, as it fits, and with a Function held to less
+ * than that, so that its routes are split across several, as those of an application over the size
+ * Cloudflare takes a Worker at are.
  *
  * With `--isolated` the relay and the hooks run as a job runs them, each as a user of its own
  * (`scripts/account-job.sh`, set up before this and given this checkout as `adapter`), and what the
@@ -44,6 +47,12 @@ import { TARGET_ENV } from './target.ts';
  */
 
 const TOOL = path.join(import.meta.dirname, '..');
+/** The most a Function may be, in bytes, as the deploy hook is told it. */
+const FUNCTION_LIMIT_ENV = 'ADAPTER_TEST_FUNCTION_LIMIT_BYTES';
+/** Of what the application weighs in one Function: less, and still more than any route needs. */
+const HELD_TO = 0.95;
+/** A Function that has routes, by the name of its Worker (`account/names.ts`). */
+const APP_FUNCTION = /-app(?:-\d+)?$/u;
 const READY_MS = 30_000;
 const POLL_MS = 100;
 /** Where the suite's user has its copy of this repository (`account-job.sh give`). */
@@ -181,11 +190,16 @@ function runAgent(account: FakeAccount): () => Promise<void> {
   return async () => live?.dispose();
 }
 
-async function checkAdapter(
-  adapter: AdapterName,
-  options: { readonly host: Host; readonly root: string; readonly upwind: string },
-): Promise<void> {
-  const { host, root } = options;
+interface CheckOptions {
+  readonly host: Host;
+  readonly root: string;
+  readonly upwind: string;
+  readonly functionLimit?: number;
+}
+
+/** The hooks run once, for an adapter; what each Function with routes of upwind's weighed. */
+async function checkAdapter(adapter: AdapterName, options: CheckOptions): Promise<number[]> {
+  const { host, root, functionLimit } = options;
   const account = await new FakeAccount().listen();
   const dispose = runAgent(account);
   let report: RelayReport | undefined;
@@ -199,6 +213,7 @@ async function checkAdapter(
         [ADAPTER_ENV]: adapter,
         [RELAY_ENV]: relay.url,
         [INSTALLED_ENV]: options.upwind,
+        ...(functionLimit !== undefined && { [FUNCTION_LIMIT_ENV]: String(functionLimit) }),
         ADAPTER_DIR: host.repository,
         NEXT_TELEMETRY_DISABLED: '1',
         [FAKE_ORIGIN_ENV]: account.origin,
@@ -225,6 +240,7 @@ async function checkAdapter(
     assert.equal(account.previews.length, 1, "nothing was there to fill OpenNext's cache");
     assert.ok(account.populated > 0, "nothing was put in OpenNext's cache");
   }
+  return [...account.uploaded].filter(([name]) => APP_FUNCTION.test(name)).map(([, size]) => size);
 }
 
 const { values } = parseArgs({
@@ -236,19 +252,32 @@ const { values } = parseArgs({
   },
   strict: true,
 });
-for (const given of values.adapter) {
-  const adapter = ADAPTERS.find((name) => name === given);
-  assert.ok(adapter !== undefined, `--adapter must be one of ${ADAPTERS.join(', ')}`);
-  assert.ok(adapter !== 'upwind' || values.upwind !== undefined, 'upwind needs --upwind');
+
+async function check(adapter: AdapterName, functionLimit?: number): Promise<number[]> {
   const root = mkdtempSync(path.join(os.tmpdir(), 'deploy-tests-account-'));
   try {
-    await checkAdapter(adapter, {
+    return await checkAdapter(adapter, {
       host: values.isolated ? isolated : here,
       root,
       upwind: path.resolve(values.upwind ?? '.'),
+      ...(functionLimit !== undefined && { functionLimit }),
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+for (const given of values.adapter) {
+  const adapter = ADAPTERS.find((name) => name === given);
+  assert.ok(adapter !== undefined, `--adapter must be one of ${ADAPTERS.join(', ')}`);
+  assert.ok(adapter !== 'upwind' || values.upwind !== undefined, 'upwind needs --upwind');
+  const [weight = 0, ...others] = await check(adapter);
+  if (adapter !== 'upwind') {
+    continue;
+  }
+  assert.ok(weight > 0 && others.length === 0, 'an application that fits one Function was split');
+  const split = await check(adapter, Math.floor(weight * HELD_TO));
+  assert.ok(split.length > 1, 'an application over the limit of a Function was not split');
+  console.log(`check-account: upwind: split across ${String(split.length)} Functions`);
 }
 console.log('check-account: every adapter deployed through the relay, and left nothing');

@@ -7,8 +7,8 @@ import { encodeUtf8 } from '@stayingupwind/core/util';
 import { type Plugin, RolldownMagicString } from 'rolldown';
 import { Visitor } from 'rolldown/utils';
 
-import { parseChunk } from './chunk-ast.ts';
-import type { CompiledWasmModule } from './dependencies.ts';
+import { parseModule } from './chunk-ast.ts';
+import { type BundleTrace, compiledIn } from './dependencies.ts';
 import { type WasmCollector, wasmModuleName } from './wasm.ts';
 
 /**
@@ -255,9 +255,34 @@ function read(code: string): {
       const blob = decompressedBy(node);
       if (blob !== undefined) decompressions.push({ start: node.start, end: node.end, blob });
     },
-  }).visit(parseChunk(code));
+  }).visit(parseModule(code));
   /* eslint-enable @typescript-eslint/naming-convention */
   return { modules, decompressions };
+}
+
+/** A module taken out of the code it was written in. */
+interface TakenModule {
+  readonly sha256: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** A module taken out of the code of `file`, which a bundle still names. */
+export interface EmbeddedWasm extends TakenModule {
+  readonly file: string;
+}
+
+/** The same without the file, in what JSON can carry: as it is kept for later builds. */
+export interface KeptWasm {
+  readonly sha256: string;
+  readonly base64: string;
+}
+
+export function asKeptWasm({ sha256, bytes }: EmbeddedWasm): KeptWasm {
+  return { sha256, base64: toBase64(bytes) };
+}
+
+export function embeddedIn(file: string, { sha256, base64 }: KeptWasm): EmbeddedWasm {
+  return { file, sha256, bytes: new Uint8Array(Buffer.from(base64, 'base64')) };
 }
 
 /** What the finished code has in it where a stand-in is, in whichever way it was written. */
@@ -267,15 +292,12 @@ function tracesOf(sha256: string): readonly string[] {
 }
 
 /**
- * Takes the WebAssembly out of each module of a bundle, for the Function's `wasm` to carry. Left out
- * of a bundle for Node.js, which compiles what a package hands it.
+ * Takes the WebAssembly out of each module of a bundle, for the Function to carry (`carried`). Left
+ * out of a bundle for Node.js, which compiles what a package hands it.
  */
-export function embeddedWasmPlugin(
-  wasm: WasmCollector,
-  onEmbedded: (embedded: CompiledWasmModule) => void,
-): Plugin {
-  const taken: { readonly file: string; readonly sha256: string; readonly bytes: Uint8Array }[] =
-    [];
+export function embeddedWasmPlugin(onEmbedded: (embedded: EmbeddedWasm) => void): Plugin {
+  /** What was taken out of each file, until the bundle it is in is made. */
+  const taken = new Map<string, readonly TakenModule[]>();
   return {
     name: 'upwind-embedded-wasm',
     transform: {
@@ -290,28 +312,49 @@ export function embeddedWasmPlugin(
           rewritten.remove(start, blob.start);
           rewritten.overwrite(blob.end, end, GUNZIP);
         }
+        const own: TakenModule[] = [];
         for (const { start, end, bytes, write } of modules) {
           const sha256 = await sha256Hex(bytes);
           rewritten.overwrite(start, end, write(standInFor(sha256)));
-          taken.push({ file: id, sha256, bytes });
+          own.push({ sha256, bytes });
         }
+        taken.set(id, own);
         return { code: rewritten };
       },
     },
     // Only once the bundle is made is it known which are in it: the bundler drops the code of a
-    // package that nothing uses, and a module nothing asks for would be uploaded all the same.
+    // package that nothing uses, and a module nothing asks for would be uploaded all the same. Only of
+    // this bundle's own files: some of a Function's are compiled apart, a few at a time, by the same
+    // plugins and while the bundle they are taken out of is under way (`compiled-files.ts`).
     generateBundle(_options, output) {
-      if (taken.length === 0) {
+      // eslint-disable-next-line unicorn/no-this-outside-of-class -- the plugin API hands the context as `this`
+      const own = [...taken].filter(([file]) => this.getModuleInfo(file) !== null);
+      if (own.length === 0) {
         return;
       }
       const code = Object.values(output).map((file) => (file.type === 'chunk' ? file.code : ''));
-      for (const { file, sha256, bytes } of taken) {
-        const traces = tracesOf(sha256);
-        if (code.some((text) => traces.some((trace) => text.includes(trace)))) {
-          wasm.embed(sha256, bytes);
-          onEmbedded({ file, module: wasmModuleName(sha256) });
+      for (const [file, modules] of own) {
+        taken.delete(file);
+        for (const module of modules) {
+          const traces = tracesOf(module.sha256);
+          if (code.some((text) => traces.some((trace) => text.includes(trace)))) {
+            onEmbedded({ file, ...module });
+          }
         }
       }
     },
   };
+}
+
+/**
+ * Has the Function carry what was taken out of the code of one of its bundles, and answers what the
+ * bundle's trace says of it. Only once the bundle is made: a file may be compiled apart from it, and
+ * then not be in it, or be in it with less of its code (`compiled-files.ts`).
+ */
+export function carried(
+  wasm: WasmCollector,
+  embedded: readonly EmbeddedWasm[],
+): Pick<BundleTrace, 'compiledWasmModules'> {
+  for (const { sha256, bytes } of embedded) wasm.embed(sha256, bytes);
+  return compiledIn(embedded.map(({ file, sha256 }) => ({ file, module: wasmModuleName(sha256) })));
 }

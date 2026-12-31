@@ -11,7 +11,10 @@ const ESCAPE = String.fromCodePoint(0x1b);
  */
 
 /** A clock the test moves, and a sink that keeps what was written. */
-function harness(isTTY: boolean): {
+function harness(
+  isTTY: boolean,
+  columns?: number,
+): {
   readonly written: string[];
   readonly at: { ms: number };
   readonly progress: ReturnType<typeof startProgress>;
@@ -21,6 +24,7 @@ function harness(isTTY: boolean): {
   const progress = startProgress(
     {
       isTTY,
+      columns,
       write: (text) => {
         written.push(text);
       },
@@ -82,6 +86,18 @@ describe('a check’s progress on a terminal', () => {
       '\r\u{1B}[2Kupwind: reading the build (0 s)',
       '\r\u{1B}[2K',
     ]);
+  });
+
+  it('fits the phase and elapsed time on one line in a split terminal', () => {
+    const { written, progress } = harness(true, 40);
+    progress.phase('Checking static files', '9 passed, 0 failed, 0 skipped');
+    progress.phase('Checking for changes to your original project');
+    progress.stop();
+
+    expect(written[0]).toContain('Checking static files (0 s)');
+    expect(written[1]).toContain('… (0 s)');
+    expect(written.every((line) => line.slice(5).length < 40)).toBe(true);
+    expect(drawsInPlace({ isTTY: true }, false, 'dumb')).toBe(false);
   });
 
   it('is drawn in place only on a terminal that is not a CI service’s log', () => {

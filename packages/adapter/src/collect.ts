@@ -27,6 +27,7 @@ import {
   type RouteOutput,
 } from './go-route-output.ts';
 import { CarriedBodies, pageBodyOmission, type UnshippedPrerenderBodies } from './page-bodies.ts';
+import { isOgNodeBuild, ogWasmLeftOut } from './patches/vercel-og.ts';
 import { segmentPathOf, withBasePath } from './segments.ts';
 
 /**
@@ -76,7 +77,8 @@ export type MiddlewareOutput =
   | AdapterOutput['MIDDLEWARE']
   | (Omit<AdapterOutput['MIDDLEWARE'], 'runtime'> & { runtime: 'go' });
 
-const RSC_SUFFIX = '.rsc';
+/** What the second of an App Router output's two names ends with: the one its RSC payload is asked by. */
+export const RSC_SUFFIX = '.rsc';
 
 /**
  * A build that keeps no server: `next build` writes `out/` and calls the adapter with nothing but
@@ -155,9 +157,22 @@ export function tracedChunks(assets: Record<string, string>): string[] {
  * arrives as a `.wasm` among the traced `assets`, with nothing to say that it is anything but a
  * file. Which is exactly why it has to be looked for: dropped, the route builds and then fails on
  * its first request.
+ *
+ * With them, the modules beside `next/og` that a trace of its Node.js build left out
+ * (`ogWasmLeftOut`). As any other, they are carried only if something in the Function reads them.
  */
 export function tracedWasm(assets: Record<string, string>): string[] {
-  return [...new Set(Object.values(assets).filter((file) => file.endsWith('.wasm')))];
+  const traced = new Set<string>();
+  const ogNodeBuilds: string[] = [];
+  // One pass, and a file's name before any pattern: this is asked of every file of every route.
+  for (const file of Object.values(assets)) {
+    if (file.endsWith('.wasm')) {
+      traced.add(file);
+    } else if (isOgNodeBuild(file)) {
+      ogNodeBuilds.push(file);
+    }
+  }
+  return [...traced, ...ogWasmLeftOut(ogNodeBuilds, traced)];
 }
 
 /**
@@ -731,26 +746,6 @@ export function middlewareMatchers(middleware: MiddlewareOutput | undefined): Ro
       ...(matcher.missing !== undefined && { missing: matcher.missing }),
     };
   });
-}
-
-/**
- * The routing tables, with the one phase 16.3 added filled in where a build did not carry it.
- *
- * `routing.middlewareMatchers` is what decides whether the middleware runs for a request, and the
- * runtime hands it to `@next/routing` as a phase of its own. A 16.2 build has no such field — it
- * describes the same thing one place along, on the middleware output — so that is what fills it.
- * The two are the same table: `middlewareMatchers` above builds the phase out of exactly it, and
- * from 16.3 on Next.js builds the phase out of it too. A build with no middleware has no matchers
- * either way.
- */
-export function bundleRouting(
-  routing: BuildContext['routing'],
-  middleware: MiddlewareOutput | undefined,
-): Omit<BuildContext['routing'], 'middlewareMatchers'> & { middlewareMatchers: Route[] } {
-  return {
-    ...routing,
-    middlewareMatchers: routing.middlewareMatchers ?? middlewareMatchers(middleware),
-  };
 }
 
 /**

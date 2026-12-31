@@ -1,12 +1,22 @@
 ---
 title: The dev server
 sidebar: Dev server
-description: Run your app with `upwind dev` — the project's own `next dev` behind a front door that answers `/__upwind`, with local storage under `.upwind/`.
+description: Run the same dev server as `next dev` with local D1, KV and R2 storage under `.upwind/`. Check your server at `/__upwind`.
 ---
 
-`upwind dev` runs your project's own Next.js development server — the same Turbopack, Fast Refresh, error overlay and request log as `next dev` — behind a small front door on the same port. The front door answers Upwind's own `/__upwind` paths and starts the project's local storage. Every other request goes to Next.js. This page covers every option of the command, what it prints, what it keeps on disk, and how to wait for it from a script.
+`upwind dev` starts the same Next.js server as `next dev`. Edit a page and save it. You'll see the same Fast Refresh, Turbopack and error overlay you're used to.
+
+Upwind adds a status URL at `/__upwind` and starts local D1, KV and R2 storage under `.upwind/`. You can try them without a Cloudflare account. Starting dev doesn't publish your app.
 
 ::diagram{name="development" alt="upwind dev holds the port; it answers /__upwind and /__upwind/health itself and hands every other request, and WebSocket upgrades, to the project's Next.js dev server running in the same process."}
+
+## How to tell Upwind is running
+
+Next.js still renders your pages under `upwind dev`. The scripts and styles you see in DevTools still load from `/_next/static/…`.
+
+1. **Check the server.** Open the URL ending in `/__upwind` (two underscores) printed at startup. Upwind answers it with JSON. Once you see `"ready": true`, open the app at the `Local` URL too.
+2. **Check the adapter.** `Applying modifyConfig from upwind` means Next.js loaded Upwind's settings. Even `next dev` can print this line when `next.config` sets `adapterPath`. If you also see a [`turbopack.root` warning](/docs/resources/troubleshooting#the-turbopackroot-warning), Next.js is telling you which folders it can look in for your code.
+3. **Try Workers locally.** Stop the server with Ctrl-C and run `upwind build`. Check that it succeeded and printed `wrote .arkor/bundle.json` this time. A Node.js build can leave an older Workers bundle on disk. Run [`upwind preview`](/docs/deploy/preview) to serve the new Workers build on your machine. You don't need a Cloudflare account.
 
 ## Before you begin
 
@@ -21,11 +31,11 @@ Add a way to start this project's Upwind dev server, wait until it is ready, run
 1. Check that `package.json` has a `dev` script that runs `upwind dev`, and that `upwind` is installed as a dev dependency. If not, stop and tell me.
 2. Create `scripts/with-dev-server.sh` (make it executable) that:
    - starts the `dev` script in the background with the package manager this project already uses, passing `--port "${PORT:-3000}"` after `--` if the package manager needs it, and records its PID;
-   - waits until `curl -sf "http://localhost:${PORT:-3000}/__upwind/health"` succeeds, polling once a second, and gives up with an error after 120 seconds;
+   - reads the full `Local` URL from this run, including the hostname and port, and exports it as `APP_URL`. Poll `$APP_URL/__upwind/health` with `curl --fail` once a second for HTTP 200. Stop with an error if the server exits or 120 seconds pass. Verify the `projectDir` at `$APP_URL/__upwind` belongs to this app.
    - runs the command it was given as arguments (`"$@"`), keeps its exit code, then stops the dev server with `kill -INT <pid>` and waits for it to exit;
    - exits with the command's exit code.
 3. Add a `with-dev` script to `package.json` that runs `scripts/with-dev-server.sh`.
-4. Verify it: run `with-dev curl -sf http://localhost:3000/` and confirm it prints the home page HTML and exits 0, and that nothing is still listening on port 3000 afterwards.
+4. Verify it by running `with-dev sh -c 'curl -sf "$APP_URL/"'`. Confirm it prints the home page HTML, exits 0 and leaves no server running on the chosen port.
 
 Do not change `next.config.*`, any page, route or component, or the existing `dev` and `build` scripts. Do not delete `.upwind/`. Report the files you created and the output of the verification run.
 :::
@@ -35,7 +45,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
 ::pm{type="run" script="dev"}
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -44,7 +54,7 @@ Do not change `next.config.*`, any page, route or component, or the existing `de
   ✓ Next.js 16.5.3 ready in 971ms
 ```
 
-The first three lines are printed as soon as the port is bound, before Next.js has compiled anything. The two lines after them are Next.js's own, printed as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
+The two addresses are printed as soon as the port is bound, before Next.js has compiled anything. Next.js then prints its own messages as it loads `next.config`. The `✓ Next.js … ready` line follows once Next.js has prepared. Until then, the server is already listening: a request for `/__upwind` is answered at once, and any other request waits until Next.js is ready, then goes through. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`.
 
 Stop the server with Ctrl-C. It exits with code `0`.
 
@@ -136,7 +146,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 ### The banner
 
 ```console nocopy
-  upwind 0.9.0 dev
+  upwind 0.10.0 dev
   - Local:     http://127.0.0.1:3000
   - Internal:  http://127.0.0.1:3000/__upwind
 
@@ -147,7 +157,7 @@ When you stop the server, the supervisor gives the child 2 seconds to close befo
 
 - **The version line** is Upwind's own version.
 - **Local** is the address to open. A wildcard bind is shown as `localhost`.
-- **Internal** is the `/__upwind` endpoint on the same address.
+- **Internal** is the `/__upwind` endpoint on the same address. :badge[Next release]{tone="next"} Look for **Local** and **Status** at the top of your terminal. If a config change restarts the server, Upwind repeats the local URL and skips the introduction.
 - **The lines between** are Next.js's own, as it loads `next.config` (the first is the adapter's `modifyConfig`).
 - **Ready** is the project's Next.js version and the time from start to ready.
 
@@ -162,10 +172,12 @@ The front door answers `/__upwind` itself, never your app. It answers while the 
 | `/__upwind`        | `200` with what this run is: versions, address, project directory, the adapter it named.                              |
 | `/__upwind/health` | `200` `{"status":"ready","uptimeMs":…}` once Next.js is ready; `503` `{"status":"starting","uptimeMs":…}` until then. |
 
+Use the full `Local` URL printed by this run, including the hostname and port. Replace `http://127.0.0.1:3000` in this example if yours differs.
+
 ```console
-$ curl -s localhost:3000/__upwind
+$ curl -s http://127.0.0.1:3000/__upwind
 {
-  "upwind": "0.9.0",
+  "upwind": "0.10.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",
@@ -194,16 +206,18 @@ $ curl -s localhost:3000/__upwind
 
 ### Wait for the server from a script
 
-`/__upwind/health` is the thing to poll. It answers as soon as the port is bound, so a script never mistakes "still compiling" for "not running":
+Start the dev server first. Set `APP_URL` to the full `Local` URL from this run, including a custom hostname or port. This example waits for that server to answer with HTTP 200 before running tests.
 
 ```sh
-pnpm dev &
-until curl -sf http://localhost:3000/__upwind/health; do sleep 1; done
-pnpm exec playwright test
-kill %1
+APP_URL=${APP_URL:-http://127.0.0.1:3000}
+http_code=$(curl --fail --silent --show-error --max-time 3 --retry 60 \
+  --retry-delay 1 --retry-connrefused --retry-max-time 60 \
+  --output /dev/null --write-out '%{http_code}' "$APP_URL/__upwind/health") &&
+  test "$http_code" = 200 &&
+  pnpm exec playwright test
 ```
 
-`curl -f` fails on the `503` that means "starting", so the loop continues until Next.js is ready.
+`--fail` makes a `503` count as a failure and `--retry` tries again. The retry window is 60 seconds. Each request gets at most 3 seconds. Stop the server you started when the job ends, even on failure.
 
 ### The prefix is reserved twice
 
@@ -220,21 +234,22 @@ Under a plain `next dev`, nothing is reserved.
 
 ## Local storage under `.upwind/`
 
-`upwind dev` starts the project's storage before Next.js: a D1 database, a KV namespace and an R2 bucket, run locally on Miniflare (the runtime a Cloudflare deployment uses), and published to your code through `@stayingupwind/sdk`. Their names are `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2`. [Storage](/docs/storage/overview) covers how to read and write them.
+`upwind dev` starts the project's storage before Next.js: a D1 database, a KV namespace and an R2 bucket, run locally on Miniflare (the runtime a Cloudflare deployment uses), and published to your code through `@stayingupwind/sdk`. Their names are `UPWIND_D1`, `UPWIND_KV` and `UPWIND_R2`. Where your configuration file names stores of its own, those are bound in their place, and a change to the file restarts the server. [Storage](/docs/storage/overview) covers how to read and write them.
 
 Everything is kept in `.upwind/`, in the project directory. It is local data: no build or deployment reads it, and it belongs in `.gitignore` (a `create-upwind` app already has it there).
 
-| Path                  | What it holds                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `.upwind/d1/`         | The local D1 database.                                                                      |
-| `.upwind/kv/`         | The local KV namespace.                                                                     |
-| `.upwind/r2/`         | The local R2 bucket.                                                                        |
-| `.upwind/do/`         | Local Durable Object storage (SQLite), when the project registers classes.                  |
-| `.upwind/workflows/`  | Local Cloudflare Workflow state.                                                            |
-| `.upwind/owners/`     | One empty file per running process that holds the storage, named by its PID.                |
-| `.upwind/auth/secret` | The local signing key for [authentication](/docs/storage/auth), readable by your user only. |
-| `.upwind/node-cache/` | The cache of `upwind start` on the [Node.js target](/docs/deploy/node).                     |
-| `.upwind/deploy/`     | A file `upwind build` writes for the runtime cache.                                         |
+| Path                       | What it holds                                                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `.upwind/d1/`              | The local D1 database.                                                                                                        |
+| `.upwind/kv/`              | The local KV namespace.                                                                                                       |
+| `.upwind/r2/`              | The local R2 bucket.                                                                                                          |
+| `.upwind/do/`              | Local Durable Object storage (SQLite), when the project registers classes.                                                    |
+| `.upwind/workflows/`       | Local Cloudflare Workflow state.                                                                                              |
+| `.upwind/owners/`          | One empty file per running process that holds the storage, named by its PID.                                                  |
+| `.upwind/kept-stores.json` | Which of [the stores you name](/docs/storage/overview#two-databases-in-one-project) holds the data from before you named any. |
+| `.upwind/auth/secret`      | The local signing key for [authentication](/docs/storage/auth), readable by your user only.                                   |
+| `.upwind/node-cache/`      | The cache of `upwind start` on the [Node.js target](/docs/deploy/node).                                                       |
+| `.upwind/deploy/`          | A file `upwind build` writes for the runtime cache.                                                                           |
 
 Miniflare names each storage directory after its own plugin, and may create others beside these.
 

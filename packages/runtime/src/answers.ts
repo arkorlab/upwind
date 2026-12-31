@@ -400,8 +400,10 @@ export function renderCompletedRscForVisitor(
     descriptor.pathname === shell.pathname ||
     !isClassShell(descriptor.pathname, descriptor.route) ||
     generationPathname(shell, pathname) !== descriptor.pathname ||
-    // Keep escaped catch-all classes on the usual path: this capture inherits the visitor's
-    // metadata, whose concrete parameters must not replace the class's unresolved placeholders.
+    // Keep escaped catch-all classes, and a visitor's parameters handed over apart from the path,
+    // on the usual path: this capture inherits the visitor's metadata, whose concrete parameters
+    // must not replace the class's unresolved placeholders.
+    (input.parameters !== undefined && input.parameters.resumeOnly !== true) ||
     staticRenderParameters(store, descriptor.route, descriptor.pathname).routeParams !== undefined
   ) {
     return Promise.resolve(undefined);

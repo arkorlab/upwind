@@ -722,6 +722,15 @@ describe('imageResponseHeaders', () => {
     expect(upstreamMaxAge('no-cache')).toBe(0);
     expect(upstreamMaxAge(null)).toBe(0);
   });
+
+  it('prefers the shared lifetime and caps the upstream value', () => {
+    expect(upstreamMaxAge('public, max-age=86400, s-maxage=60')).toBe(60);
+    expect(upstreamMaxAge('public, S-MAXAGE="86400", max-age=60')).toBe(86_400);
+    expect(upstreamMaxAge('s-maxage=86400')).toBe(86_400);
+    expect(upstreamMaxAge('s-maxage=10, s-maxage=30')).toBe(30);
+    expect(upstreamMaxAge('max-age=3153600000')).toBe(2 ** 31);
+    expect(upstreamMaxAge('s-maxage=invalid, max-age=3600')).toBe(0);
+  });
 });
 
 describe('the destination the optimizer may fetch', () => {

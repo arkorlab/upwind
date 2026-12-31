@@ -1,6 +1,5 @@
 import type { ShellEncoding } from '@stayingupwind/core/artifact';
 import {
-  type ConfiguredHeaders,
   foldedHeadersFor,
   type ProjectManifest,
   type RouteEntry,
@@ -9,7 +8,6 @@ import type { LinkLaying, MiddlewareResult } from '@stayingupwind/core/paas';
 import {
   EDGE_DEBUG_HEADER,
   EDGE_VALIDATED_HEADER,
-  filterShellResponseHeaders,
   manifestIdPrefix,
   NO_STORE_CACHE_CONTROL,
   removeSharedCacheOverrides,
@@ -30,6 +28,7 @@ const CACHE_CONTROL_HEADER = 'cache-control';
 const CSP_HEADER = 'content-security-policy';
 const SERVER_TIMING_HEADER = 'server-timing';
 const CONTENT_ENCODING_HEADER = 'content-encoding';
+const CONTENT_TYPE_HEADER = 'content-type';
 const NEXT_CACHE_HEADER = 'x-nextjs-cache';
 const LINK_HEADER = 'link';
 export const ACCEPT_ENCODING_HEADER = 'accept-encoding';
@@ -87,8 +86,7 @@ function recordedNoStore(recorded: Readonly<Record<string, string>>): boolean {
 /**
  * What a composed document may be kept as: `no-store` for one a resume completes, and for one
  * whose recorded headers — the route's, or the generation's — say `no-store` themselves, as do the
- * headers a rule of `next.config` that matched the request sets (`recorded` holds both, the rules'
- * before the headers a shell does not carry, `cache-control` among them, are taken out), or whose
+ * headers a rule of `next.config` that matched the request sets (`recorded` holds both), or whose
  * middleware's answer does as it let the request through (`middleware`: the merged response leaves
  * a middleware's `cache-control` out, so this is where it is heard); `no-cache` for any other
  * document complete without a resume. And `no-store` for every document of a project whose
@@ -348,25 +346,6 @@ export function foldedAsSet(manifest: ProjectManifest): ProjectManifest {
   return asSet;
 }
 
-/**
- * The application's headers before middleware, from those recorded with what is served — the
- * route's, or the generation's the runtime cache answered with; reused after checking its final
- * recovery policy.
- */
-export function replayedDocumentHeaders(
-  recorded: Readonly<Record<string, string>>,
-  rules: ConfiguredHeaders,
-): Headers {
-  const headers = new Headers(filterShellResponseHeaders(Object.entries(recorded)));
-  // The rules judged now, in their own order, over what was folded in at deployment: the later
-  // of two rules naming one header wins, as in the application's own router.
-  const configured = filterShellResponseHeaders(Object.entries(rules.headers));
-  for (const [name, value] of Object.entries(configured)) {
-    headers.set(name, value);
-  }
-  return headers;
-}
-
 /** Only the final enforcing policy of a document that may append recovery is rotated. */
 function currentRecoveryPolicy(headers: Headers, complete: boolean): void {
   if (complete) return;
@@ -377,15 +356,28 @@ function currentRecoveryPolicy(headers: Headers, complete: boolean): void {
 }
 
 /**
- * A middleware that times its own work says so in `Server-Timing` as well, and the merge set its
- * list in place of the edge's. Both stand, in one header: what the application measured, then what
- * the request waited on at the edge. One the middleware set empty is no list of its own, and the
- * edge's goes out alone.
+ * `Server-Timing` with the application's own list, if it has one, ahead of the edge's: what the
+ * application measured, then what the request waited on at the edge, in one header. An empty one
+ * is no list.
  */
-function joinServerTiming(headers: Headers, middlewareHeaders: Headers, timing: string): void {
-  const own = middlewareHeaders.get(SERVER_TIMING_HEADER)?.trim();
-  if (own !== undefined) {
-    headers.set(SERVER_TIMING_HEADER, own === '' ? timing : `${own}, ${timing}`);
+function joinedTiming(own: string | null, timing: string): string {
+  const list = own?.trim() ?? '';
+  return list === '' ? timing : `${list}, ${timing}`;
+}
+
+/**
+ * A middleware that times its own work says so in `Server-Timing` as well, and the merge set its
+ * list in place of the edge's and a rule's (`ruled`). Next.js's router replaces a rule's with it
+ * too, but for one the middleware set empty, which it skips.
+ */
+function joinServerTiming(
+  headers: Headers,
+  middlewareHeaders: Headers,
+  { timing, ruled }: { readonly timing: string; readonly ruled: string },
+): void {
+  const own = middlewareHeaders.get(SERVER_TIMING_HEADER);
+  if (own !== null) {
+    headers.set(SERVER_TIMING_HEADER, own.trim() === '' ? ruled : joinedTiming(own, timing));
   }
 }
 
@@ -435,7 +427,10 @@ function timingEntries(header: DocumentHeaderInput): ServerTimingEntry[] {
 
 export function documentHeaders(header: DocumentHeaderInput): Headers {
   const { entry, edge, shell, headers, nonce } = header;
-  headers.set('content-type', entry.shell.contentType);
+  // A rule's stands, as Next.js types a page only where nothing did (`sendRenderResult`).
+  if (!headers.has(CONTENT_TYPE_HEADER)) {
+    headers.set(CONTENT_TYPE_HEADER, entry.shell.contentType);
+  }
   if (header.nextCache !== undefined) {
     headers.set(NEXT_CACHE_HEADER, header.nextCache);
   }
@@ -449,7 +444,8 @@ export function documentHeaders(header: DocumentHeaderInput): Headers {
     headers.set(CONTENT_ENCODING_HEADER, coding);
   }
   const timing = serverTiming(timingEntries(header));
-  headers.set(SERVER_TIMING_HEADER, timing);
+  const ruled = joinedTiming(headers.get(SERVER_TIMING_HEADER), timing);
+  headers.set(SERVER_TIMING_HEADER, ruled);
   const manifestPrefix = manifestIdPrefix(edge.manifestId);
   // `policy` lets validation assert that it exercised the candidate it asked for.
   const encoded = shell.encoding === IDENTITY_ENCODING ? '' : `;enc=${encodingMarker(shell)}`;
@@ -461,7 +457,7 @@ export function documentHeaders(header: DocumentHeaderInput): Headers {
   if (header.middleware !== undefined) {
     const { responseHeaders } = header.middleware;
     mergeScopedMiddlewareHeaders(headers, responseHeaders, edge.forwarding, header.linkLaying);
-    joinServerTiming(headers, responseHeaders, timing);
+    joinServerTiming(headers, responseHeaders, { timing, ruled });
   }
   // Old immutable deployments permitted the previous default script. Rotate only that source,
   // after every replacing policy has had its say, without parsing policies or walking their rules.

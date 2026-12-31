@@ -2,8 +2,8 @@ import type { FreshnessInput } from '@stayingupwind/core/cache';
 
 /**
  * How the stack's deploy agent (`./agent.ts`) is spoken to over its socket: a stored value by its
- * key after the store's route, a write's metadata in a header, and the two calls a deploy makes on
- * the cache authority.
+ * key after the store's route, a write's metadata in a header, the two calls a deploy makes on the
+ * cache authority, and the one it makes on the Workflow SDK's World.
  */
 export const AGENT_ROUTES = {
   /** `EDGE_STATE`: a value read, or written with its metadata. */
@@ -12,6 +12,8 @@ export const AGENT_ROUTES = {
   blob: '/blob/',
   seedScope: '/cache/seed-scope',
   seedEntries: '/cache/seed-entries',
+  /** A deployment the World is to let runs start on, and to know as the live one. */
+  workflows: '/workflows',
 } as const;
 
 /**
@@ -23,6 +25,12 @@ export const METADATA_HEADER = 'x-upwind-metadata';
 /**
  * The stack's backstage: a socket of the edge Worker's own — its `Backstage` entrypoint — which
  * serves no site, so no pathname of the application's is taken for what a check asks of it.
+ *
+ * It is opened for a check alone (`StackOptions.backstage`), and what is asked there comes after a
+ * token of the run's own (`/<token>/trace/<id>`), which `LocalStack.backstage` holds and nothing
+ * prints: it asks a Function past the application's middleware, with the environment the
+ * application runs with, and any process of the machine may reach a loopback port. The routes below
+ * are what follows the token.
  *
  * What the edge did for one of a check's requests that the client is never told (`./edge.ts`): the
  * check registers an id of its own (`PUT /trace/<id>`) and sends the request carrying it, which the

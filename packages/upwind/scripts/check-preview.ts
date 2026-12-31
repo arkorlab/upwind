@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -14,6 +13,8 @@ import {
   packAll,
   succeed,
 } from './check-deploy-build.ts';
+import { expectWorkflows } from './check-workflows.ts';
+import { START_MS, withPreview } from './served-preview.ts';
 
 /**
  * `upwind preview` as an application outside this workspace runs it: the packages packed as a
@@ -25,11 +26,19 @@ import {
  *   edge has to answer it, and the paths `deploy.checks` names;
  * - `upwind preview`, served on a free port, asked over HTTP for the home page, each of those
  *   paths and an image the edge has to transform, then stopped with SIGINT: it has to end on its
- *   own, and its port with it.
+ *   own, and its port with it;
+ * - `upwind build` as Vercel runs it, on a Node.js older than upwind's.
+ *
+ * Then the same project is built where a Worker may hold less than it weighs, as an application past
+ * the platform's limit is built, and `upwind preview --check` asks all of it again: the split nobody
+ * configured, from `upwind build` to an answer from each of its Functions.
  *
  * The copy asks a preview for what a deploy gives beside the build: a database bound by name, and
  * images transformed (`deploy.storage`, `deploy.images`) — the latter by Miniflare's binding, whose
  * encoder an installed project has to be able to load.
+ *
+ * And the same of `fixtures/next-workflow`, whose workflows are run on the preview it serves
+ * (`check-workflows.ts`).
  *
  * Nothing here holds a credential, so it runs wherever a pull request runs.
  *
@@ -37,22 +46,24 @@ import {
  */
 
 const VERSION = 'v1';
+const WORKFLOW_VERSION = 'w1';
 
 function say(text: string): void {
   console.log(`check-preview: ${text}`);
 }
 /** How long a check may take: every route and file of the build, asked one after another. */
 const CHECK_MS = 600_000;
-/** How long a preview may take to start serving; its stack bundles nothing, but workerd starts. */
-const START_MS = 120_000;
-/** How long a stopped preview may take to end. */
-const STOP_MS = 30_000;
-/** What a preview says once it serves, with where. */
-const SERVING = /^upwind: serving \S+ at (\S+)/mu;
 /** What a preview says of a build made without the runtime cache's host, which `upwind build` puts in. */
 const NO_CACHE_HOST = "built without the runtime cache's host";
 const OK = 200;
 const SERVER_ERROR = 500;
+const KIB = 1024;
+/** What each of the routes added to the copy weighs, in KiB. */
+const HEAVY_KIB = 1536;
+/** How much of what the project weighs in one Function a Worker may hold when it has to be split. */
+const TIGHT = 0.9;
+/** The Functions the routes are in, among all of a build's. */
+const APP_FUNCTION = /^app(?:-\d+)?$/u;
 /** A PNG of one red pixel, which the edge is asked for as WebP. */
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -61,16 +72,49 @@ const PIXEL = Buffer.from(
 /** `/_next/image` for it, at a width and quality Next.js allows by default. */
 const PIXEL_IMAGE = `/_next/image?url=${encodeURIComponent('/pixel.png')}&w=64&q=75`;
 
-/** The copy given a file to transform, and a deploy section that binds a database and Images. */
-async function withStorageAndImages(dir: string): Promise<void> {
-  await mkdir(path.join(dir, 'public'), { recursive: true });
-  await writeFile(path.join(dir, 'public', 'pixel.png'), PIXEL);
+/** Adds to the copy's deploy section. */
+async function configureDeploy(
+  dir: string,
+  more: Readonly<Record<string, unknown>>,
+): Promise<void> {
   const file = path.join(dir, CONFIG_FILE);
   const config = JSON.parse(await readFile(file, 'utf8')) as {
     readonly deploy?: Readonly<Record<string, unknown>>;
   };
-  const deploy = { ...config.deploy, storage: { UPWIND_D1: 'd1' }, images: true };
+  const deploy = { ...config.deploy, ...more };
   await writeFile(file, `${JSON.stringify({ ...config, deploy }, undefined, 2)}\n`);
+}
+
+/** The copy given a file to transform, and a deploy section that binds a database and Images. */
+async function withStorageAndImages(dir: string): Promise<void> {
+  await mkdir(path.join(dir, 'public'), { recursive: true });
+  await writeFile(path.join(dir, 'public', 'pixel.png'), PIXEL);
+  await configureDeploy(dir, { storage: { UPWIND_D1: 'd1' }, images: true });
+}
+
+/**
+ * The copy given two routes of a megabyte and a half each. Nearly all the fixture weighs is Next.js,
+ * which every Worker carries, and with nothing else to divide no limit below that whole would leave
+ * room for its heaviest route.
+ *
+ * Each is a path to check, which a preview asks as a visitor would: every other Route Handler it
+ * asks for its methods, straight of the Function the build says it is in.
+ */
+async function withHeavyRoutes(dir: string): Promise<void> {
+  const checks: (string | { readonly path: string; readonly expect: readonly number[] })[] = [
+    ...CHECKS,
+  ];
+  for (const name of ['heavy-a', 'heavy-b']) {
+    const text = name.repeat((HEAVY_KIB * KIB) / name.length);
+    const file = path.join(dir, 'app', 'api', name, 'route.js');
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      `export function GET(request) {\n  return new Response(\`\${request.url} ${text}\`);\n}\n`,
+    );
+    checks.push({ path: `/api/${name}`, expect: [OK] });
+  }
+  await configureDeploy(dir, { checks });
 }
 
 /** Ask the build once: it has to pass, and say nothing of a missing cache host. */
@@ -157,25 +201,39 @@ function migrateDryRun(dir: string): void {
 /** A Node.js older than any upwind runs on, that npm can bring for one run. */
 const OLD_NODE = 'node@22';
 
+/** The packed command on that Node.js. */
+function runOnOldNode(
+  dir: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>> = {},
+): SpawnSyncReturns<string> {
+  // Vercel runs an entire next build, including compilation and prerendering. It needs the
+  // integration budget even when the version refusal needs only the CLI startup budget.
+  const timeout = args[0] === 'build' ? CHECK_MS : START_MS;
+  const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+    timeout,
+  });
+  if (result.error !== undefined) {
+    throw new Error(
+      `upwind ${args[0] ?? ''} on ${OLD_NODE} failed with a ${String(timeout)} ms limit`,
+      {
+        cause: result.error,
+      },
+    );
+  }
+  process.stderr.write(result.stderr);
+  return result;
+}
+
 /**
  * The packed command on a Node.js too old for it, which npm and npx run it on with a warning: it has
  * to say which one it needs and what to run, in its one JSON object too, rather than fail to parse.
  */
 function refuseOldNode(dir: string): void {
-  const run = (args: readonly string[]): SpawnSyncReturns<string> => {
-    const result = spawnSync('npx', ['--yes', '-p', OLD_NODE, 'node', cliOf(dir), ...args], {
-      cwd: dir,
-      encoding: 'utf8',
-      env: process.env,
-      timeout: START_MS,
-    });
-    if (result.error !== undefined) {
-      throw result.error;
-    }
-    process.stderr.write(result.stderr);
-    return result;
-  };
-  const refused = run(['deploy', dir, '--dry-run', '--json']);
+  const refused = runOnOldNode(dir, ['deploy', dir, '--dry-run', '--json']);
   assert.equal(refused.status, 1, `upwind on ${OLD_NODE} exited ${String(refused.status)}`);
   const report = JSON.parse(refused.stdout) as {
     readonly diagnostics?: { readonly stage?: string; readonly next?: string };
@@ -184,22 +242,36 @@ function refuseOldNode(dir: string): void {
   // Never `upwind deploy` without the `--dry-run` it was given.
   assert.match(report.diagnostics.next ?? '', /^npx --yes .* upwind <the command and arguments/u);
   for (const args of [['--version'], ['migrate', '--version'], ['migrate', '--help']]) {
-    assert.equal(run(args).status, 0, `upwind ${args.join(' ')} answers on ${OLD_NODE}`);
+    assert.equal(
+      runOnOldNode(dir, args).status,
+      0,
+      `upwind ${args.join(' ')} answers on ${OLD_NODE}`,
+    );
   }
 }
 
-/** Serve the build, ask it, and stop it with SIGINT: it ends, and its port is let go. */
+/** A file trace Vercel reads, which `next build` writes where no adapter is named. */
+const VERCEL_TRACE = path.join('.next', 'next-server.js.nft.json');
+
+/**
+ * `upwind build` as Vercel runs it for a project on that Node.js: the project's own `next build`,
+ * which runs there. Everything the command loads on the way has to run there with it. It replaces
+ * the build in `.next`, so it comes after what reads that one.
+ */
+async function buildOnVercel(dir: string): Promise<void> {
+  const result = runOnOldNode(dir, ['build', dir], { VERCEL: '1' });
+  process.stdout.write(result.stdout);
+  assert.equal(
+    result.status,
+    0,
+    `upwind build on Vercel with ${OLD_NODE} exited ${String(result.status)}`,
+  );
+  await access(path.join(dir, VERCEL_TRACE));
+}
+
+/** Serve the build, and ask it for a page, each path a deploy checks, and an image. */
 async function serveAndStop(dir: string): Promise<void> {
-  // The CLI itself, not a launcher before it, so that the signal reaches the process that serves.
-  const child = spawn(process.execPath, [cliOf(dir), 'preview', dir, '-p', '0'], {
-    cwd: dir,
-    env: process.env,
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>;
-  try {
-    const site = await servedAt(child.stdout, exited);
-    say(`serving at ${site.href}`);
+  await withPreview(dir, async (site) => {
     const home = await fetch(site);
     assert.equal(home.status, OK, `/ was answered ${String(home.status)}`);
     assert.ok((await home.text()).includes(homeOf(VERSION)), '/ is not the build that was made');
@@ -214,58 +286,52 @@ async function serveAndStop(dir: string): Promise<void> {
     await image.arrayBuffer();
     assert.equal(image.status, OK, `the image was answered ${String(image.status)}`);
     assert.equal(image.headers.get('content-type'), 'image/webp', 'the image was not transformed');
-    child.kill('SIGINT');
-    const [code, signal] = await within(exited, STOP_MS, 'the preview did not end on SIGINT');
-    assert.equal(signal, null, `the preview ended on ${String(signal)}, not on its own`);
-    assert.equal(code, 0, `the preview exited ${String(code)} on SIGINT`);
-    await assert.rejects(fetch(site), 'the preview still answers once it ended');
-    say('stopped on SIGINT, and its port with it');
-  } finally {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGKILL');
-    }
-  }
-}
-
-/** Where the preview says it serves, read from what it prints; it may not end first. */
-async function servedAt(stdout: NodeJS.ReadableStream, exited: Promise<unknown>): Promise<URL> {
-  const output = { printed: '' };
-  const found = new Promise<URL>((resolve) => {
-    stdout.on('data', (chunk: Buffer) => {
-      process.stdout.write(chunk);
-      output.printed += chunk.toString('utf8');
-      const match = SERVING.exec(output.printed);
-      if (match?.[1] !== undefined) {
-        resolve(new URL(match[1]));
-      }
-    });
   });
-  return within(
-    Promise.race([found, endedFirst(exited, output)]),
-    START_MS,
-    'the preview did not serve in time',
-  );
 }
 
-/** A preview that ended, which it should not have before it served. */
-async function endedFirst(
-  exited: Promise<unknown>,
-  output: { readonly printed: string },
-): Promise<never> {
-  await exited;
-  throw new Error(`the preview ended before it served:\n${output.printed}`);
+/**
+ * An application of the Workflow SDK's, installed and built as the other is, with its workflows run
+ * on what a preview serves: the World the build put in, on the Workers the command ships.
+ */
+async function runWorkflows(out: string): Promise<void> {
+  const dir = await copyFixture(out, WORKFLOW_VERSION);
+  say('installing and building an application with workflows');
+  succeed('npm', ['install', '--no-audit', '--no-fund'], dir);
+  succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
+  checkOnce(dir);
+  await withPreview(dir, async (site) => {
+    await expectWorkflows(site, null);
+  });
 }
 
-async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  const { promise: late, reject } = Promise.withResolvers<never>();
-  const timer = setTimeout(() => {
-    reject(new Error(what));
-  }, ms);
-  try {
-    return await Promise.race([promise, late]);
-  } finally {
-    clearTimeout(timer);
+/** What each Function that holds routes weighs, as the build recorded it. */
+async function appFunctions(dir: string): Promise<{ name: string; bytes: number }[]> {
+  const file = path.join(dir, '.arkor', 'dependencies.json');
+  const record = JSON.parse(await readFile(file, 'utf8')) as Readonly<
+    Record<string, { readonly size: { readonly bytes: number } }>
+  >;
+  return Object.entries(record)
+    .filter(([name]) => APP_FUNCTION.test(name))
+    .map(([name, { size }]) => ({ name, bytes: size.bytes }));
+}
+
+/**
+ * The project built again where a Worker may hold a tenth less than it weighs, and asked again. That
+ * is an application past the platform's limit without the minutes one takes to build. Nothing in the
+ * project says that it may be split, so what splits it is the command's own default.
+ */
+async function splitOnceTooLarge(dir: string): Promise<void> {
+  const [one, ...others] = await appFunctions(dir);
+  assert.ok(one !== undefined && others.length === 0, 'the project fits in one Function');
+  const limit = Math.floor(one.bytes * TIGHT);
+  process.env['UPWIND_FUNCTION_LIMIT_BYTES'] = String(limit);
+  succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
+  const split = await appFunctions(dir);
+  assert.ok(split.length > 1, 'an application over the limit was left in one Function');
+  for (const { name, bytes } of split) {
+    assert.ok(bytes <= limit, `${name} is ${String(bytes)} bytes, over the ${String(limit)} given`);
   }
+  checkOnce(dir);
 }
 
 async function main(): Promise<void> {
@@ -278,6 +344,7 @@ async function main(): Promise<void> {
   await packAll(out);
   const dir = await copyFixture(out, VERSION);
   await withStorageAndImages(dir);
+  await withHeavyRoutes(dir);
   say('installing and building');
   succeed('npm', ['install', '--no-audit', '--no-fund'], dir);
   succeed(process.execPath, [cliOf(dir), 'build', dir], dir);
@@ -292,6 +359,11 @@ async function main(): Promise<void> {
   refuseOldNode(dir);
   say('serving it');
   await serveAndStop(dir);
+  say(`building as on Vercel, on ${OLD_NODE}`);
+  await buildOnVercel(dir);
+  await runWorkflows(out);
+  say('building it where a Worker may hold less, and checking that build');
+  await splitOnceTooLarge(dir);
 }
 
 await main();

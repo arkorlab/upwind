@@ -9,6 +9,10 @@ import type { Command, FooterGroup, ProofRow, Reason, Served, ServedGroup } from
  * so a string added to one and forgotten in the other is a type error rather than a page that falls
  * back to English in front of a reader.
  *
+ * A `|` in a Japanese title or label is where a line of it may end (`Phrases` in
+ * `components/prose.tsx`). A space is typed between Japanese and a Latin word, a number or code
+ * (`scripts/brand/check.mjs` finds one left out).
+ *
  * What is *not* here: package names, paths, versions and commands. `upwind build`, `/__upwind` and
  * `.arkor/` are spelled the same in every language, and a name that can be translated by accident
  * is a name that will be.
@@ -32,18 +36,21 @@ export interface Copy {
     readonly docs: string;
     readonly community: string;
     readonly repository: string;
-    /** Said after the repository's name, with `{count}` where the number goes. */
+    /** Before the count where the bar has room for it: what a press is for, and not a count alone. */
+    readonly star: string;
+    /** Said after the repository's name, with `{count}` where the number goes. It holds what is seen. */
     readonly stars: string;
     readonly npm: string;
   };
   readonly hero: {
     /** The headline, broken where it is meant to break. It says what Upwind is, in both languages. */
     readonly title: readonly string[];
-    /** Where it runs, and what the reader keeps. */
+    /** Where it runs, then what it is built on and what the reader keeps. */
     readonly body: readonly string[];
-    /** What it is built on: the one interface, named where it is easy to find. */
-    readonly builtOn: string;
-    /** What the tests of Upwind came to, on a link to the page that shows it: not a check of the reader's app. */
+    /**
+     * What the tests of Upwind came to, on a link to the page that shows it: not a check of the
+     * reader's app. `{passed}` is how many cases passed.
+     */
     readonly badge: string;
   };
   /** Why Upwind: the reasons, and what was measured. */
@@ -55,7 +62,7 @@ export interface Copy {
     readonly fromOpennext: string;
   };
   readonly proof: {
-    /** What the figures show, and the first of them in words. */
+    /** The first of the figures in words, with `{passed}` for how many cases it is out of. */
     readonly title: string;
     readonly body: string;
     /** Names the first column, for a reader who cannot see the table. */
@@ -84,6 +91,8 @@ export interface Copy {
     readonly promptCopied: string;
     /** Said under the button once the clipboard took the prompt: where it goes next. */
     readonly copied: string;
+    /** The same for the prompt that makes an app, when there is none to have open. */
+    readonly copiedNewApp: string;
     readonly copyFailed: string;
     readonly showPrompt: string;
     readonly guide: string;
@@ -98,6 +107,8 @@ export interface Copy {
   readonly supported: {
     readonly title: string;
     readonly note: string;
+    /** What the command sends, on a line of its own under what it does. */
+    readonly telemetry: string;
     readonly groups: Readonly<Record<ServedGroup, string>>;
     /** What a build may be made of, each a name and no more: the page links each to its guide. */
     readonly items: Readonly<Record<Served, string>>;

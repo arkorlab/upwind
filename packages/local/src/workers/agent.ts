@@ -1,35 +1,40 @@
 import type { DeployCache } from '@stayingupwind/deploy/deploy';
 import { seedEntriesInputSchema, seedScopeInputSchema } from '@stayingupwind/host/cache';
+import {
+  type ObjectNamespace,
+  type ProjectCalls,
+  projectObjectOf,
+  WORKFLOW_PROJECT_BINDING,
+} from '@stayingupwind/workflow/protocol';
 
 import { AGENT_ROUTES, METADATA_HEADER } from './protocol.ts';
+import { isSecret } from './secret.ts';
 
 /**
  * What deploys to the stack, on the stack's side of a socket: the edge's namespace and the bucket,
- * read and written as a deploy reads and writes them, and the cache authority's control entrypoint,
- * called as a deploy calls it. Only the host deployment client holds this stack's credential.
+ * read and written as a deploy reads and writes them, and the cache authority's control entrypoint and
+ * the Workflow SDK's World, called as a deploy calls them. Only the host deployment client holds this
+ * stack's credential.
  */
 interface AgentEnv {
   readonly DEPLOY_AGENT_TOKEN: string;
   readonly EDGE_STATE: KVNamespace;
   readonly ARTIFACTS: R2Bucket;
   readonly CACHE_CONTROL: DeployCache;
+  /** Bound for a build that uses the Workflow SDK, and for no other. */
+  readonly [WORKFLOW_PROJECT_BINDING]?: ObjectNamespace<ProjectCalls>;
 }
 
 const HTTP_NO_CONTENT = 204;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
 const HTTP_METHOD_NOT_ALLOWED = 405;
-const ENCODER = new TextEncoder();
+const BEARER = 'Bearer ';
 
-/** The local management Worker uses workerd's synchronous constant-time WebCrypto extension. */
+/** Whether the request carries the stack's credential, as the host deployment client sends it. */
 function authorized(request: Request, token: string): boolean {
-  const received = request.headers.get('authorization');
-  if (!token || received === null) return false;
-  const expected = `Bearer ${token}`;
-  if (received.length !== expected.length) return false;
-  const a = ENCODER.encode(received);
-  const b = ENCODER.encode(expected);
-  return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
+  const received = request.headers.get('authorization') ?? '';
+  return received.startsWith(BEARER) && isSecret(received.slice(BEARER.length), token);
 }
 
 function empty(status: number): Response {
@@ -87,7 +92,19 @@ async function blob(request: Request, env: AgentEnv, key: string): Promise<Respo
   return empty(HTTP_METHOD_NOT_ALLOWED);
 }
 
-async function seed(request: Request, env: AgentEnv, pathname: string): Promise<Response> {
+/** Let runs start on the stack's deployment, which is live from its first request on. */
+async function openToRuns(env: AgentEnv, deploymentId: string): Promise<Response> {
+  const namespace = env[WORKFLOW_PROJECT_BINDING];
+  if (namespace === undefined) {
+    return empty(HTTP_NOT_FOUND);
+  }
+  const project = projectObjectOf(namespace);
+  await project.register(deploymentId);
+  await project.makeLive(deploymentId);
+  return Response.json({ deploymentId });
+}
+
+async function called(request: Request, env: AgentEnv, pathname: string): Promise<Response> {
   if (request.method !== 'POST') {
     return empty(HTTP_METHOD_NOT_ALLOWED);
   }
@@ -100,6 +117,9 @@ async function seed(request: Request, env: AgentEnv, pathname: string): Promise<
       return Response.json(
         await env.CACHE_CONTROL.seedEntries(seedEntriesInputSchema.parse(input)),
       );
+    }
+    case AGENT_ROUTES.workflows: {
+      return openToRuns(env, (input as { readonly deploymentId: string }).deploymentId);
     }
     default: {
       return empty(HTTP_NOT_FOUND);
@@ -119,6 +139,6 @@ export default {
     if (pathname.startsWith(AGENT_ROUTES.blob)) {
       return blob(request, env, decodeURIComponent(pathname.slice(AGENT_ROUTES.blob.length)));
     }
-    return seed(request, env, pathname);
+    return called(request, env, pathname);
   },
 } satisfies ExportedHandler<AgentEnv>;

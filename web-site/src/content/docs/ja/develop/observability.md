@@ -79,6 +79,10 @@ cron ジョブへの応答はエッジのログにあります。デプロイで
 { "level": "warn", "msg": "next-runtime: …" }
 ```
 
+### パッケージのデバッグ用の出力
+
+多くのパッケージは、Node.js の `util.debuglog` でデバッグ用の行を書きます。リクエストのヘッダーや、書き込み中のファイルの一部などです。Node.js と同じく、`NODE_DEBUG=needle,stream` のように環境変数 `NODE_DEBUG` でパッケージを指定するまで、ログには出ません。
+
 ### ビルド時のログ
 
 アダプターは `next build` の最後に、`@stayingupwind/adapter:` で始まる行で検査結果を表示します。シェルを配信しないエッジランタイムのルート、`NEXT_DEPLOYMENT_ID` の未設定、ホストが提供しない機能を要求する設定ファイルなどの警告を確認してください。検査に失敗するとビルドが止まり、問題が列挙されます。[ランタイム](/docs/develop/runtimes#the-build-time-audits)をご覧ください。

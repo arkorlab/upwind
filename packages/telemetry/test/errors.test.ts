@@ -138,7 +138,14 @@ describe('exceptionList', () => {
   });
 
   it('reports the codes Node.js and its resolver define', () => {
-    for (const code of ['ENOENT', 'EACCES', 'ENOTFOUND', 'ERR_MODULE_NOT_FOUND']) {
+    for (const code of [
+      'ENOENT',
+      'EACCES',
+      'ENOTFOUND',
+      'ERR_MODULE_NOT_FOUND',
+      'ERR_HTTP2_STREAM_ERROR',
+      'SELF_SIGNED_CERT_IN_CHAIN',
+    ]) {
       const error = Object.assign(new Error('x'), { code });
 
       expect(exceptionList(error, true)[0]?.code).toBe(code);

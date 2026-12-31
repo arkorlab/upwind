@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runMigrate } from '../../src/migrate/command.ts';
-import { lineDiff, rewriteScript } from '../../src/migrate/edits.ts';
+import { lineDiff } from '../../src/migrate/line-diff.ts';
+import { rewriteScript } from '../../src/migrate/scripts.ts';
 import { admitsSupportedNext, admitsSupportedNode } from '../../src/migrate/versions.ts';
 import { readWrangler } from '../../src/migrate/wrangler.ts';
 import { type Fixture, PLAIN, written } from './fixtures.ts';
@@ -118,6 +119,64 @@ describe('what migrate edits, and what it leaves', () => {
 
     await expect(runMigrate({ projectDir: dir, ...APPLY })).resolves.toBe(0);
     expect(read(dir, 'next.config.ts')).toBe(wrapped);
+    expect(said.join('\n')).toContain('next.config.ts has no one object this can add to safely');
+  });
+
+  it('adds the adapter to the config the Workflow SDK’s withWorkflow is given', async () => {
+    const named = written(
+      withConfig(
+        [
+          "import type { NextConfig } from 'next';",
+          "import { withWorkflow } from 'workflow/next';",
+          '',
+          'const nextConfig: NextConfig = {};',
+          '',
+          'export default withWorkflow(nextConfig);',
+          '',
+        ].join('\n'),
+      ),
+    );
+    const inPlace = written(
+      withConfig(
+        "import { withWorkflow } from 'workflow/next';\n\nconst config = withWorkflow({\n  reactStrictMode: true,\n});\n\nexport default config;\n",
+      ),
+    );
+
+    await expect(runMigrate({ projectDir: named, ...APPLY })).resolves.toBe(0);
+    await expect(runMigrate({ projectDir: inPlace, ...APPLY })).resolves.toBe(0);
+    expect(read(named, 'next.config.ts')).toBe(
+      [
+        "import { createRequire } from 'node:module';",
+        "import type { NextConfig } from 'next';",
+        "import { withWorkflow } from 'workflow/next';",
+        '',
+        'const nextConfig: NextConfig = {',
+        "  ...(process.env.VERCEL ? {} : { adapterPath: createRequire(import.meta.url).resolve('@stayingupwind/adapter') }),",
+        '};',
+        '',
+        'export default withWorkflow(nextConfig);',
+        '',
+      ].join('\n'),
+    );
+    expect(read(inPlace, 'next.config.ts')).toContain(
+      'const config = withWorkflow({\n  ...(process.env.VERCEL ? {} : { adapterPath:',
+    );
+  });
+
+  it('looks into no other withWorkflow, and into none that is given what it cannot tell', async () => {
+    const another =
+      "import { withWorkflow } from './workflow.ts';\n\nexport default withWorkflow({\n  reactStrictMode: true,\n});\n";
+    const made =
+      "import { withWorkflow } from 'workflow/next';\n\nexport default withWorkflow(async () => ({\n  reactStrictMode: true,\n}));\n";
+    const beneath =
+      "import { withWorkflow } from 'workflow/next';\n\nimport { withOther } from './other.ts';\n\nexport default withWorkflow(withOther({\n  reactStrictMode: true,\n}));\n";
+    for (const config of [another, made, beneath]) {
+      const dir = written(withConfig(config));
+
+      await expect(runMigrate({ projectDir: dir, ...APPLY })).resolves.toBe(0);
+      expect(read(dir, 'next.config.ts')).toBe(config);
+    }
+
     expect(said.join('\n')).toContain('next.config.ts has no one object this can add to safely');
   });
 

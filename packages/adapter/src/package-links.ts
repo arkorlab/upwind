@@ -81,7 +81,7 @@ export function isVfsName(logical: string): boolean {
 }
 
 /** Whether the package manifest at `manifest` gives its package the name `name`. */
-export function isPackageNamed(manifest: string, name: string): boolean {
+function isPackageNamed(manifest: string, name: string): boolean {
   const identity: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
   return (
     typeof identity === 'object' &&
@@ -422,8 +422,8 @@ function linkDependencies(
  * `node_modules/<name>`, which is where the Function finds it from `/bundle`, whichever level of
  * the repository the link is at; each other traced link a declaration's own path resolves
  * through, at its own path (`linkElsewhere`); and what each depends on (`linkDependencies`).
- * TypeScript's own package keeps the names the trace gives it: `@typescript/vfs` reads its library
- * from the one directory the build checked by that name (`vfs-typescript.ts`).
+ * TypeScript's own package keeps the names the trace gives it, where `@typescript/vfs` is told to read
+ * its library (`packagePlaces`).
  */
 export function packageLinks(context: Context, assets: readonly Asset[]): Map<string, PackageLink> {
   const view = projectView(context);

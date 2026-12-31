@@ -68,12 +68,12 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 
 - **内容で識別するアセット。** `supportsImmutableAssets` を設定し、Next.js が無期限にキャッシュできる `/_next/static/immutable/*` のファイルを書き出すようにします。Next.js 16.2 ではこの設定は無視されます。[Next.js の対応状況](/docs/concepts/nextjs-support#what-a-build-before-163-does-not-carry)をご覧ください。
 - **ストレージをバインドする場合はレンダリングを 1 プロセスに制限。** `upwind build` がプロジェクトのローカルストレージをバインドし（`UPWIND_LOCAL_RESOURCES=1` を設定）、`experimental.cpus` を明示的に指定していない場合、アダプターは `experimental.cpus` を `1` に設定し、その旨を表示します。ローカルストレージのディレクトリーを同時に使えるランタイムは 1 つだけなので、プリレンダリング中にストレージを読むページは 1 つを除くすべてのプロセスで失敗するためです。別の値を使うには `experimental.cpus` を明示的に指定します。Bun では、指定した値にかかわらず常に 1 プロセスです。
-- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/database#postgresql)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。:badge[次のリリース]{tone="next"} [リクエストごとに動作する Redis クライアント](/docs/storage/database#redis)のために、`redis` と `@redis/client` も追加します。
+- **サーバーのチャンクに含めないパッケージ。** Cloudflare ターゲットでは、`postgres` と `@modelcontextprotocol/server` を `serverExternalPackages` に追加します。すでにそこか `transpilePackages` に指定してあるものは追加しません。これにより Function のバンドラーがそれぞれのインポートを認識でき、[リクエストごとに動作する PostgreSQL クライアント](/docs/storage/external-databases)と、コードを生成せずにスキーマを検証する MCP サーバーが使えるようになります。`@neondatabase/serverless`、`ioredis`、`mariadb`、`mysql2`、`nodemailer`、`redis`、`@redis/client`、`sequelize`、`undici` も追加し、[これらのクライアント](/docs/storage/external-databases#what-works)もリクエストごとに動作するようにします。:badge[次のリリース]{tone="next"} `bluebird`、`es6-promise`、`rsvp` も追加し、これらの Promise のコールバックが、処理中のリクエストの中で実行されるようにします。
 - **ソースマップ。** ホストが要求した場合、`productionBrowserSourceMaps` と `experimental.serverSourceMaps` を有効にします。デプロイ時にソースが公開されないよう、後で `.map` ファイルをすべて静的ファイルから除外します。
 - **クライアントの計測コード。** ホストが渡した場合、ビルド成果物に書き込み、Next.js の `instrumentationClientInject` で指定します（Next.js 16.3 以降）。
-- **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。
+- **Workflow SDK の World。** アプリが SDK を使う場合、組み込みの World をエイリアスで差し替えます。Function ではファイルシステムも Vercel のキューも使えないためです。:badge[次のリリース]{tone="next"} `upwind build` は、代わりに [Upwind の World](/docs/storage/workflow-sdk) を使います。
 
-また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルはすべて配信されるためです。
+また、`distDir` が `public/` の中にある場合は、ビルドを始める前に失敗させます。`public/` のファイルは配信されるためです。
 
 `phase-development-server` では、`upwind dev` が前段にあるときに、開発サーバーのルーティングで `/__upwind` を予約します。[フロントドアと /\_\_upwind](/docs/concepts/front-door#the-prefix-is-reserved-twice)をご覧ください。[Rust のルートハンドラー](/docs/develop/rust)があるアプリでは、どちらのフェーズでもバンドラーをそのために設定します。
 
@@ -86,7 +86,7 @@ NEXT_ADAPTER_PATH=$(node -e "console.log(require.resolve('@stayingupwind/adapter
 3. **デプロイ ID を決めます。** `NEXT_DEPLOYMENT_ID` が設定されていればその値を使い、正しいデプロイ ID（`dpl_…`）でなければビルドを失敗させます。未設定なら ID を生成し、アセットに ID が付かないことを警告します。
 4. **アプリの構成要素を集めます。** 全エントリーポイント、プリレンダリング結果、静的ファイル、`public/` ディレクトリー、Next.js のマニフェスト、プリレンダリング済みページの本文が対象です。
 5. **全ファイルを blob として書き出します。** 保存先は `.arkor/blobs/` で、各ファイルのバイト列の SHA-256 を名前にします。
-6. **Function をビルドします。** `app` Function は必ず作成します。`middleware` Function は `proxy.ts` または `middleware.ts` がある場合に、`workflow` Function は Workflow SDK を使う場合に、`goProxy` Function は [Go Proxy](/docs/develop/go-proxy) のマッチャーに条件がある場合に作成します。さらにホストが登録した Durable Object クラスごとに 1 つずつ作成し、大規模なアプリの分割をホストが許可していれば app Function を追加します。[Python Functions](/docs/develop/runtimes#python-functions) はバンドルせず、ホストのコンテナーで動かすためのアーカイブにまとめます。
+6. **Function をビルドします。** `app` Function は必ず作成します。`middleware` Function は `proxy.ts` または `middleware.ts` がある場合に、`workflow` Function は Workflow SDK を使う場合に、`goProxy` Function は [Go Proxy](/docs/develop/go-proxy) のマッチャーに条件がある場合に作成します。さらにホストが登録した Durable Object クラスごとに 1 つずつ作成し、アプリが [1 つに収まらない](/docs/develop/large-apps)場合は app Function を追加します。[Python Functions](/docs/develop/runtimes#python-functions) はバンドルせず、ホストのコンテナーで動かすためのアーカイブにまとめます。
 7. **各 Function を検査し**（後述）、実行できないものがあればビルドを失敗させます。
 8. **`bundle.json` を書き出します。** 書き出す前に `@stayingupwind/core` のバンドルスキーマに従って検証します。`dependencies.json` も書き出します。
 9. **書き出した内容を報告します。**
@@ -117,9 +117,12 @@ Function は複数のモジュールをまとめてアップロードしたも�
 実行時に Function が失敗する次のケースでは、アダプターがビルドを失敗させます。
 
 - **実行できないコード。** `require("vm")` や `runInNewContext`、ランタイムが `nodejs_compat` で提供する一覧にない Node.js 組み込みモジュール、バンドラーが解決できないモジュール、バンドルに含まれないものをエラー処理なしで動的に読み込む `require` が該当します。`try` 内での動的な読み込みは `catch` が失敗を処理する場合に限り許可され、`guardedRequires` に記録されます。
-- **大きすぎる Function。** 非圧縮で 64 MiB を超えるとビルドは失敗し、サイズの大きなモジュール名が表示されます。`upwind build` または `upwind deploy` でビルドすると、先に[大きなプリレンダリング済みページを Function から除外](/docs/develop/large-apps#large-prerendered-pages)します。参考として gzip 圧縮後のサイズも `dependencies.json` に記録されます。
+- **ルートに欠かせないネイティブアドオン。** :badge[次のリリース]{tone="next"} メッセージで、パッケージ名、ルート、代わりに使うものを示します。[npm パッケージ](/docs/develop/npm-packages#native-addons)をご覧ください。
+- **大きすぎる Function。** 非圧縮で 64 MiB を超えるとビルドは失敗し、何が大きいかが表示されます。`upwind build` または `upwind deploy` でビルドすると、先に[大きなプリレンダリング済みページを Function から除外](/docs/develop/large-apps#large-prerendered-pages)し、それでも超える場合は[ルートを複数の Function に分割](/docs/develop/large-apps)します :badge[次のリリース]{tone="next"}。参考として gzip 圧縮後のサイズも `dependencies.json` に記録されます。
 - **ファイル名の衝突。** `runtime.json` など、Function が自分のモジュールに使っている名前と、アプリが実行時に読むファイルの名前が重複する場合です。
 - **デプロイできない `distDir`。** `public/` の中にあり、ビルドのサーバーコードと鍵まで配信されてしまう場合や、プロジェクトディレクトリー自体またはその親ディレクトリーである場合です。プロジェクトの外にある `distDir` は問題ありません。Function には [`.upwind-build/` の下](/docs/concepts/build-output)に含めます。
+
+:badge[次のリリース]{tone="next"} パッケージの一部だけが必要とするコードでは、ビルドを止めなくなります。jsdom がページのスクリプトを実行するときに使う `node:vm` が、その例です。パッケージのほかの部分は動き、ビルドは[その部分を示します](/docs/develop/npm-packages#a-build-that-goes-on)。
 
 ## Function
 
@@ -139,19 +142,19 @@ Function の実体は Worker です。エントリーモジュールとそこか
 
 ランタイムはビルド時に作ったルートテーブルを使い、Next.js の `@next/routing` で各リクエストをルーティングします。次に、ページのレンダリング、プリレンダリング済みシェルの再開、古くなったエントリーの再生成、ミドルウェアだけの実行のうち、どれで応答するかを決めます。[リクエストの処理](/docs/concepts/requests)ではこの流れを追います。
 
-| Function                         | ビルド時に作られる条件                                              | 実行内容                                                                                         |
-| -------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `app`                            | 常に作成                                                            | 全ページ、ルートハンドラー、API ルート。エッジから丸ごと渡されたリクエストではミドルウェアも実行 |
-| `middleware`                     | `proxy.ts` または `middleware.ts` がある場合                        | ミドルウェアだけ。エッジはアプリを起動する前に実行できる                                         |
-| `app-2`、`app-3`、…              | ホストが分割を許可し、アプリがホストの上限を超えた場合              | 共有コードに基づいてグループ化したルートの一部                                                   |
-| `workflow`                       | アプリが Workflow SDK（`workflow` 5.x）を使う場合                   | SDK の QuickJS エンジン上でアプリのワークフローとステップを実行                                  |
-| Durable Object クラスごとに 1 つ | ホストが `createAdapter({ durableObjects })` でクラスを登録した場合 | アプリのソースからビルドしたクラス                                                               |
+| Function                         | ビルド時に作られる条件                                                                                                               | 実行内容                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `app`                            | 常に作成                                                                                                                             | 全ページ、ルートハンドラー、API ルート。エッジから丸ごと渡されたリクエストではミドルウェアも実行 |
+| `middleware`                     | `proxy.ts` または `middleware.ts` がある場合                                                                                         | ミドルウェアだけ。エッジはアプリを起動する前に実行できる                                         |
+| `app-2`、`app-3`、…              | アプリを[分割する](/docs/develop/large-apps)場合。1 つの Function に収まらないか、プロジェクトまたはホストが決めたサイズを超えたとき | 共有コードに基づいてグループ化したルートの一部                                                   |
+| `workflow`                       | アプリが Workflow SDK（`workflow` 5.x）を使う場合                                                                                    | SDK の QuickJS エンジン上でアプリのワークフローとステップを実行                                  |
+| Durable Object クラスごとに 1 つ | ホストが `createAdapter({ durableObjects })` でクラスを登録した場合                                                                  | アプリのソースからビルドしたクラス                                                               |
 
 ## エッジ
 
 リクエストが最初に届くのがエッジです。バンドルのルーティングテーブルを読み、リクエストごとにストレージから応答できるか、Function を起動する必要があるかを判断します。
 
-- **静的ファイル**（`/_next/static/` と `public/` の全ファイル、Next.js が出力する小さなファイル）は `staticFiles` に記載された blob をストレージから取得して配信します。
+- **静的ファイル**（`/_next/static/` と [`public/`](/docs/concepts/build-output#staticfiles) のファイル、Next.js が出力する小さなファイル）は `staticFiles` に記載された blob をストレージから取得して配信します。
 - **プリレンダリング済みページ**はストレージから配信します。Partial Prerendering では、エッジが静的シェルをすぐに送信し、Function がストリーミングで返す続きの部分を順次差し込みます。
 - **ミドルウェア**はリクエストがマッチャーに一致すると、ほかのどの処理よりも先に `middleware` Function で実行されます。
 - **`/_next/image`** ではバンドルの `images` 設定に従い、エッジで画像を最適化します。
@@ -172,8 +175,8 @@ Upwind が提供するエッジは `@stayingupwind/edge` です。単体では�
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `upwind dev`                          | Miniflare 経由で使う手元の `.upwind/` 配下のストレージ                                                                                        |
 | `upwind build`                        | 開発時と同じ `.upwind/` のストレージ。ページのプリレンダリング中にも読み込み可能（例として、`generateStaticParams` で D1 からスラッグを取得） |
-| `upwind preview`                      | `deploy.storage` で指定した名前の、プレビュー専用の空のストレージ。停止時に破棄                                                               |
-| `upwind deploy`                       | 自分の Cloudflare アカウント上で `deploy.storage` に指定した D1 データベース、KV 名前空間、R2 バケット                                        |
+| `upwind preview`                      | 設定ファイルに書いた名前の、プレビュー専用の空のストレージ。停止時に破棄                                                                      |
+| `upwind deploy`                       | 自分の Cloudflare アカウントにある D1 データベース、KV 名前空間、R2 バケットのうち、`deploy.storage` または `deploy.bindings` に指定したもの  |
 | 通常の `next dev` または `next build` | バインドなし。SDK を使うと例外が発生                                                                                                          |
 
 ## ランタイムキャッシュ

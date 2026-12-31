@@ -6,6 +6,7 @@ import { Label } from '@/components/brand/label.tsx';
 import { BesideField, Crest, Ripples } from '@/components/brand/sand.tsx';
 import { cx } from '@/components/docs/cx.ts';
 import { GitHubMark, Icon } from '@/components/docs/icon.tsx';
+import { JsonLd } from '@/components/json-ld.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
@@ -23,6 +24,7 @@ import { avatarPath, profileUrl, sentUrl } from '@/lib/community.ts';
 import { docsHref } from '@/lib/docs/paths.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import { COMMUNITY_PATH, DISCORD_URL, NEW_ISSUE_URL, REPOSITORY_URL } from '@/lib/site.ts';
+import { communityStructuredData } from '@/lib/structured-data.ts';
 
 import styles from '@/components/community/community.module.css';
 
@@ -58,7 +60,7 @@ function Reach({ children }: { readonly children: string }): ReactNode {
   return children.split(/(\{\w+\})/u).map((part) => {
     const place = REACH[part];
     return place === undefined ? (
-      part
+      <Prose key={part}>{part}</Prose>
     ) : (
       <a
         key={part}
@@ -144,7 +146,9 @@ function People({
               </span>
             ))}
           </h1>
-          <p className={styles['lead']}>{fill(words.lead, { count: PEOPLE.length })}</p>
+          <p className={styles['lead']}>
+            <Prose>{fill(words.lead, { count: PEOPLE.length })}</Prose>
+          </p>
           <p className="mt-6 flex flex-wrap gap-3">
             <a
               href={DISCORD_URL}
@@ -226,18 +230,22 @@ function Places({
           <GitHubMark className="size-[0.86em]" />
           GitHub
         </h2>
-        <p className={cx(styles['words'], 'mt-6 font-medium')}>{github.body}</p>
+        <p className={cx(styles['words'], 'mt-6 font-medium')}>
+          <Prose>{github.body}</Prose>
+        </p>
         {github.reviews.map((line, index) => (
           <p
             key={line}
             className={cx(styles['words'], index === 0 && 'mt-2', 'text-on-field-muted')}
           >
-            {fill(line, {
-              asOf: REVIEWS.asOf[locale],
-              merged: REVIEWS.merged,
-              quick: REVIEWS.withinTwoDays,
-              lines: REVIEWS.fewestLines,
-            })}
+            <Prose>
+              {fill(line, {
+                asOf: REVIEWS.asOf[locale],
+                merged: REVIEWS.merged,
+                quick: REVIEWS.withinTwoDays,
+                lines: REVIEWS.fewestLines,
+              })}
+            </Prose>
           </p>
         ))}
         <ul className={cx(styles['words'], 'mt-6 grid justify-items-start gap-y-3')}>
@@ -269,7 +277,9 @@ function Places({
           <Icon name="messages-square" className="size-[0.92em]" />
           Discord
         </h2>
-        <p className={cx(styles['words'], 'mt-6 font-medium')}>{chat.body}</p>
+        <p className={cx(styles['words'], 'mt-6 font-medium')}>
+          <Prose>{chat.body}</Prose>
+        </p>
         <p className="mt-6">
           <a
             href={DISCORD_URL}
@@ -299,7 +309,8 @@ export async function generateMetadata(props: {
     title: meta.title,
     description: meta.description,
     siteName: site.siteName,
-    imageAlt: site.ogImageAlt,
+    imagePath: `${COMMUNITY_PATH}/opengraph-image`,
+    imageAlt: meta.imageAlt,
   });
 }
 
@@ -311,6 +322,13 @@ export default async function Community(props: {
   const words = COMMUNITY_COPY[locale];
   return (
     <div data-opens-on-field className={cx(styles['page'], 'bg-bg')}>
+      <JsonLd
+        data={communityStructuredData({
+          locale,
+          name: words.title.join(locale === 'en' ? ' ' : ''),
+          description: fill(words.lead, { count: PEOPLE.length }),
+        })}
+      />
       <div className="bg-field">
         <SiteHeader locale={locale} copy={copy} />
       </div>

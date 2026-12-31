@@ -82,11 +82,7 @@ describe('the route spelling the edge writes in its diagnostic account', () => {
     expect(landedRouteOf(manifest, account)).toBe(example.pathname);
     expect(servedOtherThan(manifest, account, example.pathname)).toBeUndefined();
     expect(servedAs(manifest, account, route)).toStrictEqual(route);
-    expect(servedGeneration(answering(account), route)).toStrictEqual({
-      seq: 2,
-      member: true,
-      whole: true,
-    });
+    expect(servedGeneration(answering(account), route)).toStrictEqual({ seq: 2, member: true });
   });
 
   it('keeps an escaped semicolon distinct from a literal percent escape in a route name', () => {

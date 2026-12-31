@@ -9,26 +9,30 @@ import {
   checkStack,
   type LocalStack,
   type LocalStorage,
+  type ServedStack,
   startStack,
   type StackOptions,
 } from '@stayingupwind/local';
-import { ciOf, isVersion, note } from '@stayingupwind/telemetry';
+import { isVersion, note } from '@stayingupwind/telemetry';
 
 import { authLayout } from '../auth/layout.ts';
 import type { StorageBinding, StorageKind } from '../deploy/config.ts';
+import { cronSecretProblem } from '../deploy/crons.ts';
 import { readSecrets, reservedNames } from '../deploy/env.ts';
+import { type ExistingBinding, storesIn } from '../deploy/existing-bindings.ts';
 import { type CheckResult, type DeployCheck, describeResult } from '../deploy/path-checks.ts';
-import { AUTH_SECRETS, carriesCacheHost } from '../deploy/preflight.ts';
+import { AUTH_SECRETS, carriesCacheHost, carriesWorkflowWorld } from '../deploy/preflight.ts';
 import { shippedStackScripts } from '../deploy/shipped.ts';
 import { CRON_SECRET } from '../deploy/workers/protocol.ts';
 import { recordStage } from '../diagnostics.ts';
 import { listed } from '../listed.ts';
 import { setJson, toJson } from '../output.ts';
+import { terminal } from '../terminal.ts';
 import type { PreviewOptions } from './args.ts';
 import { ageOf, type Build, buildToServe } from './build.ts';
 import { checkedPaths, failedChecks } from './checks.ts';
 import { type RunningCronJobs, startCronJobs } from './crons.ts';
-import { drawsInPlace, type Progress, startProgress } from './progress.ts';
+import { type Progress, stderrProgress } from './progress.ts';
 import { type PreviewSettings, readPreviewSettings } from './settings.ts';
 import { unloadedOf } from './unloaded.ts';
 
@@ -40,10 +44,11 @@ import { unloadedOf } from './unloaded.ts';
  *
  * What a deployment is given that the build does not say comes from the project's `deploy` section,
  * as a deploy reads it: the secrets, the nonce, the hostnames the site is reached on, the paths a
- * deploy asks before it switches, the storage its Functions bind — each a store of the preview's
- * own, empty — and whether the edge transforms images. The build's cron jobs fire only where
- * `--crons` asks (`crons.ts`), which a preview that fires none says; and a build older than the
- * project it serves is said rather than left to be found.
+ * deploy asks before it switches, the storage its Functions bind, made for the project or on the
+ * account already — each a store of the preview's own, empty — and whether the edge transforms
+ * images. The build's cron jobs fire only where `--crons` asks (`crons.ts`), which a preview that
+ * fires none says; and a build older than the project it serves is said rather than left to be
+ * found.
  */
 
 /** What a run waits on and is told of, where a test runs it: in place of a signal, the stack. */
@@ -51,7 +56,7 @@ export interface PreviewIo {
   /** Ends a serving preview, as a signal does. */
   readonly stopped?: Promise<unknown> | undefined;
   /** Told the stack once it serves. */
-  readonly serving?: ((stack: LocalStack) => void) | undefined;
+  readonly serving?: ((stack: ServedStack) => void) | undefined;
 }
 
 /** The signals a serving preview stops on. */
@@ -86,11 +91,43 @@ function answering(port: number): Promise<boolean> {
   });
 }
 
-/** The stores of `deploy.storage`, by kind, as a stack binds them. */
-export function storageOf(bindings: readonly StorageBinding[]): LocalStorage {
+/** Every store a deployment's Functions are bound to: the project's, and the account's it names. */
+export function storesOf({
+  storage,
+  bindings,
+}: Pick<PreviewSettings, 'bindings' | 'storage'>): readonly StorageBinding[] {
+  return [...storage, ...storesIn(bindings)];
+}
+
+/** Those stores, by kind, as a stack binds them. */
+export function storageOf(stores: readonly StorageBinding[]): LocalStorage {
   const named = (kind: StorageKind): string[] =>
-    bindings.filter((binding) => binding.kind === kind).map(({ name }) => name);
+    stores.filter((store) => store.kind === kind).map(({ name }) => name);
   return { kv: named('kv'), r2: named('r2'), d1: named('d1') };
+}
+
+/** The bindings a preview has nothing in place of: every one that is not a store. */
+function unboundOf(bindings: readonly ExistingBinding[]): readonly ExistingBinding[] {
+  const stores = new Set(storesIn(bindings).map(({ name }) => name));
+  return bindings.filter(({ name }) => !stores.has(name));
+}
+
+/** What the build was made without, and serves otherwise for: the cache's host, the workflows' World. */
+async function missingOf(build: Build): Promise<string[]> {
+  const warnings: string[] = [];
+  for (const [name, spec] of appFunctions(build.bundle)) {
+    if (!(await carriesCacheHost(build.bundleDir, spec))) {
+      warnings.push(
+        `the ${name} Function was built without the runtime cache's host, so every cache read is a miss; build it again with \`upwind build\``,
+      );
+    }
+  }
+  if (!(await carriesWorkflowWorld(build.bundleDir, build.bundle))) {
+    warnings.push(
+      'the build uses the Workflow SDK, and was built without the World a preview runs it on, so no workflow will start; build it again with `upwind build`',
+    );
+  }
+  return warnings;
 }
 
 /** What a preview serves otherwise than a deployment would, or than the project may expect. */
@@ -101,22 +138,23 @@ async function warningsOf(
   secrets: ReadonlyMap<string, string>,
 ): Promise<string[]> {
   const { projectDir, crons } = options;
-  const warnings = await ageOf(projectDir, build);
-  for (const [name, spec] of appFunctions(build.bundle)) {
-    if (!(await carriesCacheHost(build.bundleDir, spec))) {
-      warnings.push(
-        `the ${name} Function was built without the runtime cache's host, so every cache read is a miss; build it again with \`upwind build\``,
-      );
-    }
-  }
+  const warnings = [...(await ageOf(projectDir, build)), ...(await missingOf(build))];
   if (settings.storage.length > 0) {
     const named = settings.storage.map(({ name, kind }) => `${name} (${kind})`).join(', ');
     warnings.push(
       `the storage deploy.storage names — ${named} — is bound to stores of the preview's own, empty as it starts and gone when it stops`,
     );
   }
-  if (settings.bindings.length > 0) {
-    const named = settings.bindings.map(({ name, type }) => `${name} (${type})`).join(', ');
+  const stores = storesIn(settings.bindings);
+  if (stores.length > 0) {
+    const named = stores.map(({ name, kind }) => `${name} (${kind})`).join(', ');
+    warnings.push(
+      `the stores deploy.bindings names — ${named} — are not the account's here, which a preview does not reach: each is bound to one of the preview's own, empty as it starts and gone when it stops`,
+    );
+  }
+  const unbound = unboundOf(settings.bindings);
+  if (unbound.length > 0) {
+    const named = unbound.map(({ name, type }) => `${name} (${type})`).join(', ');
     warnings.push(
       `deploy.bindings — ${named} — are bound only once deployed: a preview reaches no account, binds nothing in their place, and code that reads them finds nothing here`,
     );
@@ -181,7 +219,7 @@ function signalStop(): { readonly asked: Promise<void>; serving(): void; release
 }
 
 /** The stack let go, within a time: a process that ends regardless stops its runtime as it ends. */
-async function disposed(stack: LocalStack): Promise<void> {
+async function disposed(stack: ServedStack): Promise<void> {
   const { promise: late, resolve } = Promise.withResolvers<undefined>();
   const timer = setTimeout(resolve, DISPOSE_MS, undefined);
   try {
@@ -202,7 +240,7 @@ async function warnOfChecks(
 ): Promise<void> {
   const failures = await failedChecks(site, paths, { signal });
   for (const failure of failures) {
-    console.warn(`upwind: ${failure}, which a deploy would not switch to`);
+    console.warn(`upwind: A deployment check failed locally. ${failure}`);
   }
 }
 
@@ -210,6 +248,16 @@ async function warnOfChecks(
 interface CronFiring {
   readonly jobs: readonly CronJob[];
   readonly secret: string | undefined;
+}
+
+/** The cron jobs a serving preview is asked to fire; nothing where it is not, or there are none. */
+function cronsToFire(
+  options: PreviewOptions,
+  build: Build,
+  secrets: ReadonlyMap<string, string>,
+): CronFiring | undefined {
+  const jobs = options.crons ? (build.bundle.crons ?? []) : [];
+  return jobs.length > 0 ? { jobs, secret: secrets.get(CRON_SECRET) } : undefined;
 }
 
 /** Fire the build's cron jobs on their schedules at the site, saying when the first fires. */
@@ -234,7 +282,7 @@ async function serve(
   crons: CronFiring | undefined,
 ): Promise<number> {
   const signals = io.stopped === undefined ? signalStop() : undefined;
-  let stack: LocalStack;
+  let stack: ServedStack;
   try {
     stack = await startStack({ ...stackOptions, signals: 'caller' });
   } catch (error) {
@@ -248,7 +296,22 @@ async function serve(
   let fired: RunningCronJobs | undefined;
   try {
     signals?.serving();
-    console.log(`upwind: serving ${stack.deploymentId} at ${stack.url.href} (Ctrl-C to stop)`);
+    const screen = terminal();
+    if (screen.interactive) {
+      console.log('');
+      console.log(screen.heading('upwind preview'));
+      console.log('');
+      console.log(screen.row('Local', stack.url.href, true));
+      console.log(screen.dim(screen.row('Build', stack.deploymentId)));
+      console.log('');
+      console.log(screen.indent('Running on local Workers. Ctrl-C to stop.'));
+      console.log(screen.indent('Made changes? Rebuild and restart the preview.'));
+    } else {
+      // Consumers of the piped output read the URL from this line.
+      console.log(`upwind: serving ${stack.deploymentId} at ${stack.url.href} (Ctrl-C to stop)`);
+      console.log('  Open that URL to try your build on local Workers (workerd).');
+      console.log('  Made changes? Rebuild and restart the preview to see them.');
+    }
     fired = crons === undefined ? undefined : firingCrons(stack.url, crons);
     const checked = warnOfChecks(stack.url, settings.checks, asking.signal);
     io.serving?.(stack);
@@ -269,17 +332,22 @@ const MS_PER_SECOND = 1000;
 
 /** What each part of the build is called while a check asks it. */
 const PHASE_NAMES: Readonly<Record<string, string>> = {
-  rules: "reading the build's routing rules",
-  routes: "asking the build's routes",
-  files: "asking the build's files",
-  functions: "asking the build's Functions",
+  rules: 'Checking routing rules',
+  routes: 'Checking prerendered routes',
+  files: 'Checking static files',
+  functions: 'Checking Functions',
 };
 
 function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-/** What a check found, said: each failure, then one summary that tells apart what it did not judge. */
+/** Keep the same counts during a check and in its summary. Skipped requests are outside the total. */
+function counts(checked: number, failed: number, skipped: number): string {
+  return `${String(checked - failed)} passed, ${String(failed)} failed, ${String(skipped)} skipped`;
+}
+
+/** Keep checks of the build separate from the paths the project names in deploy.checks. */
 function sayChecked(input: {
   readonly deploymentId: string;
   readonly progress: Progress;
@@ -291,7 +359,7 @@ function sayChecked(input: {
 }): void {
   const { paths, checked, failures, skipped, notAsked } = input;
   for (const { path: asked, reason } of skipped) {
-    console.log(`upwind: ${asked}: not judged, ${reason}`);
+    console.log(`upwind: Skipped ${asked} — ${reason}`);
   }
   for (const failure of paths) {
     if (failure.reason !== undefined) {
@@ -302,24 +370,45 @@ function sayChecked(input: {
     console.error(`upwind: ${asked}: ${reason}`);
   }
   const took = Math.round(input.progress.elapsedMs() / MS_PER_SECOND);
-  console.log(
-    `upwind: ${input.deploymentId}: ${String(checked - failures.length)} of ${String(checked)} answered as deployed; ${String(paths.filter((result) => result.ok).length)} of ${String(paths.length)} deploy.checks answered`,
-  );
-  console.log(
-    `  the build's routes, files and Functions: ${plural(checked, 'request', 'requests')} judged — ${String(checked - failures.length)} passed, ${String(failures.length)} failed; ${String(skipped.length)} not judged, as the application's own to answer`,
-  );
+  const screen = terminal();
+  if (
+    screen.interactive &&
+    checked > 0 &&
+    failures.length === 0 &&
+    skipped.length === 0 &&
+    notAsked.length === 0 &&
+    paths.every((path) => path.ok)
+  ) {
+    console.log('');
+    console.log(screen.heading(`Local checks passed in ${String(took)} s.`));
+    const detail = screen.indent(`${input.deploymentId} · No links followed.`);
+    console.log(screen.dim(detail));
+  } else {
+    console.log(
+      `upwind: Checked ${input.deploymentId} locally in ${String(took)} s. No links followed.`,
+    );
+  }
+  console.log(`  Build checks    ${counts(checked, failures.length, skipped.length)}`);
+  if (checked === 0) {
+    console.log(
+      "  We couldn't verify any build requests. Open the app with `upwind preview` to check it yourself.",
+    );
+  }
   if (paths.length > 0) {
-    console.log(`  deploy.checks: ${paths.map((result) => describeResult(result)).join('; ')}`);
+    const passed = paths.filter((result) => result.ok).length;
+    console.log(
+      `  deploy.checks   ${String(passed)} passed, ${String(paths.length - passed)} failed`,
+    );
+    for (const path of paths) {
+      console.log(`    ${describeResult(path)}`);
+    }
   }
   if (notAsked.length > 0) {
     console.log(
-      `  what these routes answer was not seen, as each runs for every request: ${listed(notAsked.map(({ path: route }) => route))} — \`upwind inspect <path>\` asks for one`,
+      `  We didn't verify the responses for ${listed(notAsked.map(({ path }) => path))}.`,
     );
+    console.log('  Run `upwind inspect <path>` with a real URL path to try one locally.');
   }
-  if (checked === 0) {
-    console.log('  nothing of the build could be judged, which says nothing of whether it works');
-  }
-  console.log(`  what the build lists was asked, in ${String(took)} s; no link was followed`);
 }
 
 /** Ask the build once, as a deploy asks it and as every deployment's edge has to answer it. */
@@ -329,12 +418,10 @@ async function check(
   progress: Progress,
 ): Promise<number> {
   let stack: LocalStack;
-  progress.phase(
-    'starting the stack: the edge, the runtime cache and the Functions, under workerd',
-  );
+  progress.phase('Starting the local Workers runtime');
   try {
     // Miniflare's own handling of the signals: a check stopped part way exits as one that failed.
-    stack = await startStack(stackOptions);
+    stack = await startStack({ ...stackOptions, backstage: true });
   } catch (error) {
     progress.stop();
     throw new Error(
@@ -344,7 +431,7 @@ async function check(
   }
   setJson({ deploymentId: stack.deploymentId });
   try {
-    progress.phase('asking deploy.checks', plural(settings.checks.length, 'path', 'paths'));
+    progress.phase('Running deploy.checks', plural(settings.checks.length, 'path', 'paths'));
     const paths = await checkedPaths(stack.url, settings.checks);
     const build = await checkStack(stack, {
       // Every page and file of the application once: that the edge answers each browser alike is
@@ -352,21 +439,16 @@ async function check(
       visitors: 'one',
       progress: (at) => {
         const name = PHASE_NAMES[at.phase] ?? at.phase;
-        const detail = `${String(at.checked)} judged, ${String(at.failed)} failed, ${String(at.skipped)} not judged`;
-        progress.phase(name, detail);
+        progress.phase(name, counts(at.checked, at.failed, at.skipped));
       },
     });
-    progress.phase("asking the build's Route Handlers whether they load");
+    progress.phase('Checking that Route Handlers load');
     const onDemand = await checkOnDemand(stack);
     progress.stop();
     const { notAsked } = onDemand;
-    const unloaded = unloadedOf(
-      onDemand.failures,
-      settings.bindings.map(({ name }) => name),
-    );
-    const checked = build.checked + onDemand.checked - unloaded.notJudged.length;
-    const failures = [...build.failures, ...unloaded.failures];
-    const skipped = [...build.skipped, ...unloaded.notJudged];
+    const checked = build.checked + onDemand.checked;
+    const failures = [...build.failures, ...unloadedOf(onDemand.failures)];
+    const { skipped } = build;
     const pathFailures = paths.filter((result) => !result.ok).length;
     note({
       checked,
@@ -409,24 +491,9 @@ async function check(
   }
 }
 
-/** A check's progress, on stderr: in place on a terminal, a line a phase anywhere else. */
-function progressOf(options: PreviewOptions): Progress | undefined {
-  if (!options.check) {
-    return undefined;
-  }
-  const inPlace = drawsInPlace(process.stderr, ciOf(process.env).isCi);
-  return startProgress({
-    isTTY: inPlace,
-    write: (text) => {
-      process.stderr.write(text);
-    },
-  });
-}
-
 /** What `upwind preview` exits with. */
 export async function runPreview(options: PreviewOptions, io: PreviewIo = {}): Promise<number> {
-  const progress = progressOf(options);
-  progress?.phase('reading the build');
+  const progress = options.check ? stderrProgress() : undefined;
   try {
     return await previewWith(options, io, progress);
   } finally {
@@ -443,6 +510,7 @@ async function previewWith(
   if (build === undefined) {
     return 1;
   }
+  progress?.phase('Reading your preview settings');
   const settings = await readPreviewSettings(options.projectDir);
   // Read as a deploy reads them, and refused as a deploy refuses them: a preview of a project
   // whose deploy would be refused would serve what no deployment of it will.
@@ -450,11 +518,19 @@ async function previewWith(
     files: options.envFiles,
     names: settings.secrets,
     env: process.env,
-    reserved: reservedNames(settings.storage),
+    reserved: reservedNames(storesOf(settings), build.bundle),
   });
+  const crons = cronsToFire(options, build, secrets);
+  const unsent = cronSecretProblem(crons?.secret);
+  if (unsent !== undefined) {
+    progress?.stop();
+    console.error(`upwind: ${unsent}`);
+    return 1;
+  }
   if (options.port !== 0 && (await answering(options.port))) {
+    progress?.stop();
     console.error(
-      `upwind: something answers on port ${String(options.port)} already; serve on another with --port`,
+      `upwind: Port ${String(options.port)} is already in use. Stop the other server or use \`--port 0\` to pick a free port.`,
     );
     return 1;
   }
@@ -484,7 +560,7 @@ async function previewWith(
     env: Object.fromEntries(secrets),
     hostnames: settings.hostnames,
     cspNonce: settings.cspNonce,
-    storage: storageOf(settings.storage),
+    storage: storageOf(storesOf(settings)),
     images: settings.images,
     scripts: await shippedStackScripts(),
     log:
@@ -499,8 +575,5 @@ async function previewWith(
   if (progress !== undefined) {
     return check(stackOptions, settings, progress);
   }
-  const jobs = build.bundle.crons ?? [];
-  const crons =
-    options.crons && jobs.length > 0 ? { jobs, secret: secrets.get(CRON_SECRET) } : undefined;
   return serve(stackOptions, settings, io, crons);
 }

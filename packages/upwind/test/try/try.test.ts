@@ -21,6 +21,7 @@ import { finishJson, resetJsonOutput, startJsonOutput } from '../../src/output.t
 import type { TryOptions } from '../../src/try/args.ts';
 import { runTry } from '../../src/try/command.ts';
 import { type Fixture, OPEN_NEXT, PLAIN, UNSUPPORTED, written } from '../migrate/fixtures.ts';
+import { alive } from '../process-alive.ts';
 
 /**
  * `upwind try` around the programs it runs, which are stood in for: a `pnpm` on the PATH, and an
@@ -45,6 +46,9 @@ interface Ends {
   readonly build?: { readonly exit?: number; readonly says?: string };
   readonly check?: Readonly<Record<string, unknown>>;
   readonly checkExit?: number;
+  readonly routes?: Readonly<Record<string, string>>;
+  readonly inspectExit?: number;
+  readonly short?: boolean;
   readonly pages?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
@@ -123,7 +127,9 @@ if (args[0] === 'install') {
   process.exitCode = ends.checkExit ?? 0;
 } else {
   const answer = ends.pages?.[args[1]] ?? { status: 200, outcome: 'answered' };
-  console.log(JSON.stringify({ answers: [{ status: 200, outcome: 'answered' }, answer] }));
+  const answers = ends.short ? [answer] : [{ status: 200, outcome: 'answered' }, answer];
+  console.log(JSON.stringify({ matchedRoute: ends.routes?.[args[1]], answers }));
+  process.exitCode = ends.inspectExit ?? 0;
 }`,
   );
   return {
@@ -140,9 +146,16 @@ if (args[0] === 'install') {
   };
 }
 
+/**
+ * What Git is told in every call. From 2.47 on, it looks after a repository in the background once a
+ * commit has returned, and the lock it holds for that was gone again as `treeOf` came to read it.
+ */
+const GIT_SETTINGS = ['user.name=t', 'user.email=t@example.com', 'maintenance.auto=false'].flatMap(
+  (setting) => ['-c', setting],
+);
+
 function git(dir: string, ...args: readonly string[]): string {
-  const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-  return execFileSync('git', [...who, ...args], { cwd: dir, encoding: 'utf8' });
+  return execFileSync('git', [...GIT_SETTINGS, ...args], { cwd: dir, encoding: 'utf8' });
 }
 
 /** The fixture as a repository with one commit of it. */
@@ -254,19 +267,52 @@ async function tried(
 
 describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
   let scratch: string;
+  let progress: string;
 
   beforeEach(() => {
     // The directories a run makes are looked for here, and not among another run's.
     scratch = mkdtempSync(path.join(ROOT, 'tmp-'));
     vi.stubEnv('TMPDIR', scratch);
     vi.spyOn(console, 'error').mockReturnValue(undefined);
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    progress = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((line) => {
+      progress += String(line);
+      return true;
+    });
   });
 
   afterEach(() => {
     resetJsonOutput();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it('explains the copy before installing and flags the command that would edit the app', async () => {
+    const projectDir = repository(COMMITTED);
+    writeFileSync(path.join(projectDir, 'new.ts'), 'uncommitted');
+    const stand = standIn({});
+    vi.stubEnv('PATH', `${stand.bin}${path.delimiter}${process.env['PATH'] ?? ''}`);
+    const log = vi.spyOn(console, 'log').mockReturnValue();
+
+    await runTry({ projectDir, paths: [], envFiles: [], keep: false, json: false }, [
+      process.execPath,
+      stand.cli,
+    ]);
+
+    const report = log.mock.calls.flat().join('\n');
+
+    expect(progress).toContain(
+      "Nothing gets deployed.\nWe'll install dependencies and run your code in a temporary copy.",
+    );
+    expect(progress.indexOf('temporary copy')).toBeLessThan(
+      progress.indexOf('Installing dependencies in the copy'),
+    );
+    expect(progress).toContain('Uncommitted changes stay out of the copy.');
+    expect(progress).toContain('Checking the build on local Workers');
+    expect(report).toContain('3 of 3 build checks passed\n  / returned HTTP 200');
+    expect(report).toContain('We found no changes to your original project.');
+    expect(report).toContain('Your app passed the checks we ran on local Workers.');
+    expect(report).toContain('This command edits your files.\n  npx upwind@');
   });
 
   it('tries the current commit in a copy, leaves the project as it was, and the copy nowhere', async () => {
@@ -279,6 +325,7 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     const report = await tried(dir, stand);
 
+    expect(progress).not.toContain("Let's see how");
     expect(report).toMatchObject({
       exit: 0,
       ok: true,
@@ -408,6 +455,27 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     await expect(tried(dir, standIn({}))).resolves.toMatchObject({ verdict: 'works' });
   });
 
+  it.each(['next build --webpack site', 'next build site "--webpack"'])(
+    'builds and checks the project named by `%s`',
+    async (buildScript) => {
+      const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;
+      const files = {
+        ...COMMITTED,
+        'package.json': json({ ...manifest, scripts: { build: buildScript } }),
+        'site/app/page.tsx': '',
+      };
+      const stand = standIn({});
+      const report = await tried(repository(files), stand);
+      const [, build, check] = stand.started();
+
+      expect(report.verdict).toBe('works');
+      expect(build?.args.slice(0, 2)).toStrictEqual(['build', '--webpack']);
+      expect(build?.args[2]).toMatch(/copy\/site$/u);
+      expect(check?.args[1]).toBe(build?.args[2]);
+      expect(JSON.stringify(report)).toContain('upwind build --webpack site');
+    },
+  );
+
   it('builds and asks the directory the build script names', async () => {
     const manifest = JSON.parse(COMMITTED['package.json'] ?? '') as Record<string, unknown>;
     const files = {
@@ -428,7 +496,8 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const out = json({ ...manifest, scripts: { build: 'next build ../site' } });
     const outside = await tried(repository({ ...files, 'package.json': out }), standIn({}));
 
-    expect(outside).toMatchObject({ verdict: 'stopped', stage: 'copy-failed' });
+    expect(outside).toMatchObject({ verdict: 'stopped', stage: 'not-migratable' });
+    expect(JSON.stringify(report)).toContain('upwind preview site --check');
   });
 
   it('says how the install it ran is not the project’s own, and what it wrote', async () => {
@@ -439,9 +508,10 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const report = await tried(repository(COMMITTED), standIn({ install }));
 
     expect(report.verdict).toBe('works');
-    expect(report.verified?.[0]).toMatch(
-      /^`pnpm install --config\.strictDepBuilds=false` ends well — without .* pnpm 11 and later stop it/u,
+    expect(report.verified?.[0]).toContain(
+      '`pnpm install --config.strictDepBuilds=false` ends well — without ',
     );
+    expect(report.verified?.[0]).toContain(' pnpm 11 and later stop it');
     expect(report.writtenByInstall?.map(({ file }) => file)).toStrictEqual(['pnpm-workspace.yaml']);
     expect(report.writtenByInstall?.[0]?.what[0]).toContain('- upwind@0.8.0');
 
@@ -452,7 +522,9 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     expect(failed).toMatchObject({ stage: 'install-failed', verified: [] });
     expect(failed.writtenByInstall).toStrictEqual(report.writtenByInstall);
+  });
 
+  it('reports a plain installation without claiming any workspace edits', async () => {
     const plain = await tried(repository(COMMITTED), standIn({}));
 
     expect(plain.verified?.[0]).toBe('`pnpm install` ends well');
@@ -641,7 +713,9 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
   });
 
   it('names OpenNext’s calls as what may have failed a build', async () => {
-    const fixture = { ...OPEN_NEXT, 'package.json': COMMITTED['package.json'] ?? '' };
+    const fixture = Object.fromEntries(
+      Object.entries(OPEN_NEXT).filter(([file]) => !file.startsWith('node_modules/')),
+    );
     const report = await tried(repository(fixture), standIn({ build: { exit: 1 } }));
 
     expect(report.error?.code).toBe('opennext-context');
@@ -693,6 +767,8 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
       [{ pages: { '/': { status: 200, outcome: 'incomplete' } } }, 'fails', 'checks-failed'],
       // A check that failed and names no path is not a pass.
       [{ checkExit: 1 }, 'fails', 'checks-failed'],
+      [{ check: { build: { judged: 3, passed: 2 } } }, 'fails', 'checks-failed'],
+      [{ check: { build: { judged: 1, passed: 2 } } }, 'stopped', 'check-unfinished'],
       [page(307, 'redirect'), 'stopped', 'nothing-judged'],
       [page(401, 'refused'), 'stopped', 'nothing-judged'],
       [page(404, 'not-found'), 'stopped', 'nothing-judged'],
@@ -718,7 +794,8 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const without = await tried(dir, standIn(ends));
 
     expect(without.error?.code).toBe('without-values');
-    expect(without.error?.hint).toContain('it ran without the values of .env:');
+    expect(without.error?.hint).toContain('We left out .env.');
+    expect(without.error?.message).toBe('The build finished. 1 local check failed.');
 
     const given = path.join(scratch, 'given.env');
     writeFileSync(given, 'SHOP_KEY=s3cr3t-key\n');
@@ -740,13 +817,26 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     const dir = repository(COMMITTED);
     const routes = ['/', '/cart', '/blog/[slug]', '/docs/[[...path]]', '/shop/[...path]', '/api/a'];
     const notAsked = routes.map((route) => ({ path: route, reason: 'runs for each request' }));
-    const stand = standIn({ check: { ...PASSED, notAsked } });
+    const stand = standIn({
+      check: { ...PASSED, notAsked },
+      routes: {
+        '/': '/',
+        '/cart': '/cart',
+        '/api/a': '/api/a',
+        '/blog/a': '/blog/[slug]',
+        '/blog/a?q=1': '/blog/[slug]',
+        '/docs': '/docs/[[...path]]',
+        '/docs/a/b': '/docs/[[...path]]',
+        '/shop/a': '/shop/[...path]',
+        '/shop/a/b': '/shop/[...path]',
+      },
+    });
     const namedBy = async (paths: readonly string[]): Promise<string | undefined> => {
       const report = await tried(dir, stand, { paths });
 
       expect(report.verdict).toBe('works');
 
-      const named = report.notVerified?.find(({ why }) => why.includes('was asked for'));
+      const named = report.notVerified?.find(({ why }) => why.includes('no successful request'));
       return named?.what;
     };
 
@@ -767,9 +857,38 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
 
     expect(notVerified).toContainEqual({
       what: '/api/a',
-      why: 'it runs for each request, and was not asked for: ask it with --path',
+      why: 'no successful request could be attributed to it: check a direct URL with --path',
     });
   });
+
+  it('never credits another route for a static page, redirect or refused request', async () => {
+    const routes = ['/shop/[slug]', '/[...path]'];
+    const notAsked = routes.map((route) => ({ path: route, reason: 'runs for each request' }));
+    const stand = standIn({
+      check: { ...PASSED, notAsked },
+      routes: { '/shop/login': '/shop/[slug]', '/shop/account': '/[...path]' },
+      pages: {
+        '/shop/login': { status: 302, outcome: 'redirect' },
+        '/shop/account': { status: 401, outcome: 'refused' },
+      },
+    });
+    const report = await tried(repository(COMMITTED), stand, {
+      paths: ['/shop/about', '/shop/login', '/shop/account'],
+    });
+
+    expect(report.notVerified?.map(({ what }) => what)).toContain('/shop/[slug], /[...path]');
+  });
+
+  it.each([{ short: true }, { inspectExit: 1 }])(
+    'does not pass on a partial report from inspect (%o)',
+    async (ends) => {
+      await expect(tried(repository(COMMITTED), standIn(ends))).resolves.toMatchObject({
+        exit: 1,
+        verdict: 'fails',
+        pages: [{ path: '/', verdict: 'failed', why: 'inspect did not complete both requests' }],
+      });
+    },
+  );
 
   it('asks each page it is given, one that is not there being a failure', async () => {
     const dir = repository(COMMITTED);
@@ -816,7 +935,7 @@ describe.skipIf(process.platform === 'win32')('`upwind try`', () => {
     // Ended by then, and gone once the system's first process has taken note.
     await vi.waitFor(
       () => {
-        expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+        expect(alive(pid)).toBe(false);
       },
       { timeout: 10_000, interval: 50 },
     );

@@ -144,6 +144,8 @@ const config: NextConfig = {
 export default config;
 ```
 
+この設定はすべてのビルドに `adapterPath` を指定します。同じプロジェクトを Vercel にもデプロイする場合は、[Vercel 以外でのみ指定してください](/docs/deploy/vercel)。
+
 `.gitignore` の対象は `/node_modules`、Yarn と PnP のファイル、`/.next/`、`/out/`、`/.arkor/`（デプロイ用バンドル）、`/.upwind/`（ローカルストレージと開発用認証キー）、`.env*`、`*.pem`、デバッグログ、`*.tsbuildinfo`、`next-env.d.ts` です。さらに、Upwind のアダプターが `route.rs` ファイルから生成する Next.js ルートのエントリー `route.upwind-rust.js` も無視します。
 
 ### `package.json`
@@ -164,19 +166,21 @@ export default config;
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@stayingupwind/adapter": "^0.9.0",
+    "@stayingupwind/adapter": "^0.10.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
-    "upwind": "^0.9.0"
+    "upwind": "^0.10.0"
   }
 }
 ```
 
-`upwind` と `@stayingupwind/adapter` のバージョンには `^` の後に `create-upwind` 自身のバージョンが付き、常に 3 つが同じリリースに揃います。`create-upwind` が自身のバージョンを読み取れない場合は、どちらも `latest` になります。
+`create-upwind` 0.9.0 は `upwind` と `@stayingupwind/adapter` の両方に `^0.9.0` を指定します。これには後続の 0.9.x も含まれます。両方が同じバージョンに解決されていることを確認し、ロックファイルをコミットしてください。`create-upwind` が自身のバージョンを読み取れない場合は、どちらにも `latest` を指定します。
+
+:badge[次のリリース]{tone="next"} `upwind migrate` と同じく、両パッケージを `create-upwind` 自身のバージョンに固定します。更新するときも両方を一緒に更新してください。
 
 `start` スクリプトはありません。[よくある質問](/docs/resources/faq#why-is-there-no-start-script)を参照してください。
 

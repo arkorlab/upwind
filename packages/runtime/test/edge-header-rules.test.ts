@@ -166,18 +166,42 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     vi.clearAllMocks();
   });
 
-  it('avoids an intermediate rule-list allocation when routing keeps every rule', async () => {
+  it('retains matching rule cookies in order, apart from ordinary header replacement', async () => {
+    const store = deployment();
+    const one = 'region=JP; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/';
+    const two = 'theme=dark; Path=/';
+    const three = 'matched=1; Path=/';
+    store.manifest.routing.beforeMiddleware = [
+      { sourceRegex: '^/.*$', headers: { 'Set-Cookie': one, 'X-Choice': 'first' } },
+      { sourceRegex: '^/never$', headers: { 'Set-Cookie': 'no=1' } },
+      { sourceRegex: '^/.*$', headers: { 'set-cookie': two, 'x-choice': 'last' } },
+    ];
+    store.manifest.routing.onMatch = [{ sourceRegex: '^/.*$', headers: { 'set-cookie': three } }];
+    vi.mocked(getStore).mockReturnValue(store);
+    const { app } = passing();
+    const response = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+
+    expect(response.headers.getSetCookie()).toStrictEqual([one, two, three]);
+    expect(response.headers.get('x-choice')).toBe('last');
+    expect([...response.headers.keys()]).not.toContainEqual(
+      expect.stringMatching(/^x-arkor-rule-cookie-/u),
+    );
+  });
+
+  it('makes the lists routing reads once, and none for a request after the first', async () => {
     const store = deployment();
     const counted = countedRoutes(store.manifest.routing.beforeMiddleware);
     store.manifest.routing.beforeMiddleware = counted.values;
     vi.mocked(getStore).mockReturnValue(store);
     const { app } = passing();
-    const response = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const first = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
+    const made = counted.allocations();
+    const second = await handle(app, fromTheEdge({ [MIDDLEWARE_DONE_HEADER]: '1' }));
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get('x-target')).toBe('rule');
-    // Conversion to the router's shape and rewrite marking already make their two lists.
-    expect(counted.allocations()).toBeLessThanOrEqual(2);
+    expect(first.headers.get('x-target')).toBe('rule');
+    expect(second.headers.get('x-target')).toBe('rule');
+    expect(made).toBeGreaterThan(0);
+    expect(counted.allocations()).toBe(made);
   });
 
   it('leaves them out, and says so, where the edge judged them', async () => {

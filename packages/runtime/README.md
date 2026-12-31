@@ -8,15 +8,15 @@ You do not install this to use it. `@stayingupwind/adapter` resolves it to a pat
 each Function it builds, which is why it is published as TypeScript sources with no build step of its
 own, and why it must stay a package on disk rather than be inlined into the adapter.
 
-| Subpath                                                    | What it is                                                                                                                                      |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                           |
-| `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it |
-| `./database-pools`                                         | What the adapter hands an application in place of `postgres`, `pg` and `@redis/client`: their module-scope clients, served one per request      |
-| `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)        |
-| `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                      |
-| `./node-{bindings,container}`                              | What an app Function built to run in a container starts from: its configuration and capabilities, and the server it runs                        |
-| `./node-{environment,http-bridge,resources,rewrite-fetch}` | What the adapter puts in the place of four Workers modules of `./function` in such a Function                                                   |
+| Subpath                                                    | What it is                                                                                                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `./function`                                               | The entry: one default export with `fetch` for the deployment runtime                                                                                  |
+| `./cache-host`                                             | `CacheHost` — the interface a host implements so that the Function has a cache, and the `CacheHostError` one raises. Nothing here implements it        |
+| `./database-pools`                                         | What the adapter hands an application in place of the database clients, mail pools, and job queues it makes at module scope: the same, one per request |
+| `./bundle-blobs`                                           | The type of what a host's cache module exports to read a blob of the bundle that the build left out of the Function (`BundleBlobReader`)               |
+| `./native`                                                 | What the native Node server is made of: the bridge that calls a Next.js handler, and the group its background tasks run in                             |
+| `./node-{bindings,container}`                              | What an app Function built to run in a container starts from: its configuration and capabilities, and the server it runs                               |
+| `./node-{environment,http-bridge,resources,rewrite-fetch}` | What the adapter puts in the place of four Workers modules of `./function` in such a Function                                                          |
 
 ## What the adapter has to supply
 
@@ -27,7 +27,7 @@ constant the adapter defines:
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `arkor:app`               | The application's bundle: a table of thunks, one per entrypoint, evaluated on the first request for it                                                                                                                                          |
 | `arkor:edge`              | The same for entrypoints on the deprecated edge runtime; an empty table where a build produced none                                                                                                                                             |
-| `arkor:wasm`              | Publishes each compiled WebAssembly module under the global its code reads it from, and one that a package carries in its own code by its sha256; empty where a build reached none                                                              |
+| `arkor:wasm`              | Publishes each compiled WebAssembly module under the global its code reads it from, and one that a package carries in its own code, or reads from a file, by its sha256; empty where a build reached none                                       |
 | `arkor:cache-host`        | `createCacheHost(env)` — the one of the four that comes from outside the build, and the whole of how a host gives its cache to a deployment. A build that names none resolves to a stub returning nothing, and the Function then caches nothing |
 | `__ARKOR_FUNCTION_KIND__` | `'app'` or `'middleware'` — which of a deployment's two Functions this bundle became. The middleware one runs the middleware and answers everything else `404`                                                                                  |
 | `__ARKOR_FUNCTION_NAME__` | The Function's own name: `app`, or `app-2`, `app-3`… in a deployment whose routes the build split across app Functions, and `middleware` for the middleware one; what a request for another Function's route is told apart by                   |
@@ -151,6 +151,47 @@ one as it loads, as `redis` 6.4 does for its command timeouts, loads within a re
 would answer that request alone. The runtime wraps what binds a function (`bound-functions.ts`): one
 that workerd refuses runs in the request that calls it instead, outside the stores of the
 application, and never in those of the request that bound it.
+
+## Requests an application makes with `node:http`
+
+workerd makes a request of `node:http` or `node:https` with a `fetch`, and tells the application less of
+it than Node.js does. The runtime completes it (`client-requests.ts`), for the packages that call other
+servers' APIs count on each part:
+
+- **The request's socket.** Whoever listens for `socket` is given one, a tick later, which is open
+  already. Stripe's client writes its request then, up to its version 22, and `follow-redirects`, which
+  `axios` asks through, starts the clock of a `timeout`. A timeout set on it is the request's own, and to
+  destroy it is to give up the request.
+- **Leave to send its body**, where the request asks for it first (`Expect: 100-continue`), as the AWS
+  SDK's do ahead of a file. Whoever listens for `continue` is told a tick later: the whole request is
+  sent at once, so there is no server to wait for.
+- **Headers given as lists**, as `node-fetch` 2 gives every one of them, ahead of a body. workerd reads a
+  property of the request there that it leaves null.
+- **`abort()`** ends a request that has no answer yet with the error "socket hang up", which `urllib` 2
+  waits for.
+- **The answer's `rawHeaders`**, which `node-fetch` 3 reads every header from, with the names in
+  lowercase; **its `req`** and **its `socket`**, the request it answers, which `follow-redirects` reads
+  at a redirect, and that request's socket; and **its `set-cookie`** as a list, which cookie jars take
+  one by one.
+- **The way past Next.js's data cache** (`client-fetches.ts`). The global `fetch` is Next.js's own while a
+  route is served, and with `fetchCache` it kept what `axios` was answered as well.
+- **A WebSocket**, which `ws` asks for with a request of its own. `fetch` opens it, and the request is handed
+  a stream on which each message is a frame (`websocket-frames.ts`).
+
+## Event handlers of an application's classes
+
+`dispatchEvent` of workerd calls the listeners of an object, and besides them the function it has as
+`on<type>`. A class that extends `EventTarget` adds that function as a listener, as Node.js has it done, so
+workerd called it twice: the clients of MCP, which listen through the package `eventsource`, were given
+every message two times. The runtime has workerd pass over the property of a class that is not its own
+(`event-handlers.ts`).
+
+## Debug lines of an application's packages
+
+Packages write for whoever debugs them with `util.debuglog`. Node.js prints the lines of those the
+`NODE_DEBUG` variable names, and workerd prints them all: `readable-stream` wrote every chunk of a file
+into the application's logs, and `needle` the headers of every request. The runtime prints those that
+`NODE_DEBUG` names, as Node.js reads it (`debug-lines.ts`).
 
 ## What libraries find on the global
 

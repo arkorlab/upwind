@@ -1,4 +1,5 @@
-import { open, readFile } from 'node:fs/promises';
+import { constants } from 'node:buffer';
+import { open, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { encodedMap, FlattenMap, type SectionedSourceMapInput } from '@jridgewell/trace-mapping';
@@ -8,7 +9,6 @@ import type { Plugin } from 'rolldown';
 
 import type { BlobStore } from './blobs.ts';
 import { EDGE_MODULE } from './edge.ts';
-import { exists } from './fs.ts';
 import type { KeptMaps } from './kept-maps.ts';
 import { type ProjectBounds, projectOnly } from './project-maps.ts';
 
@@ -175,6 +175,23 @@ async function withMap(
     : { code, map: flattened(map, mapFile), moduleType: 'js' };
 }
 
+/** The file `sourceMapsPlugin` reads the map of `code`, the text of the file `id`, from, where it has one. */
+function mapFileFor(id: string, code: string, kept: KeptMaps | undefined): string | undefined {
+  const left = kept?.mapFor(id);
+  // Not the map beside the chunk, where the hook left none that describes it: that one is stale.
+  return left?.seen === true ? left.file : mapFileOf(code, id);
+}
+
+/** The map `sourceMapsPlugin` hands over with `code`, the text of the file `id`, as it is on disk. */
+export async function inputMapOf(
+  id: string,
+  code: string,
+  kept?: KeptMaps,
+): Promise<string | undefined> {
+  const file = mapFileFor(id, code, kept);
+  return file === undefined ? undefined : readText(file);
+}
+
 /**
  * `kept` is what the build's `runAfterProductionCompile` left each chunk it saw (`kept-maps.ts`), and
  * is the word on that chunk's map: the map that describes it, or none — not the comment, which a
@@ -196,14 +213,8 @@ export function sourceMapsPlugin(kept?: KeptMaps): Plugin {
           // Not a file on disk: a virtual module another plugin resolved, which has no map.
           return null;
         }
-        const left = kept?.mapFor(id);
-        if (left?.seen === true) {
-          // Not the map beside the chunk, where the hook left none that describes it: that one is
-          // stale.
-          return withMap(code, left.file);
-        }
-        const named = mapFileOf(code, id);
-        return named === undefined ? null : withMap(code, named);
+        const file = mapFileFor(id, code, kept);
+        return file === undefined && kept?.mapFor(id).seen !== true ? null : withMap(code, file);
       },
     },
   };
@@ -338,6 +349,25 @@ export async function linkClientMaps(
   return linked;
 }
 
+/**
+ * Whether a Function's module has a map to be kept. One longer than V8 lets a string be cannot be
+ * read, and is left out, with a word: that is the map of some 200 MiB of code, and a host that splits
+ * a Function of that size has it bundled whole first, to find out that it is.
+ */
+async function hasReadableMap(mapFile: string): Promise<boolean> {
+  let size: number;
+  try {
+    ({ size } = await stat(mapFile));
+  } catch {
+    return false;
+  }
+  if (size <= constants.MAX_STRING_LENGTH) return true;
+  console.warn(
+    `@stayingupwind/adapter: ${path.basename(mapFile)} is too long to be read, and is left out; a frame in its module reads as far as the module`,
+  );
+  return false;
+}
+
 /** A Function's map kept to the project's own files, or nothing — and a word — when it cannot be. */
 async function keptToProject(mapFile: string, project: ProjectBounds): Promise<string | undefined> {
   try {
@@ -393,8 +423,8 @@ export async function functionSourceMaps(
   ];
   const maps: SourceMapRef[] = [];
   for (const { module, file } of modules) {
-    const mapFile = `${file}.map`;
-    if (await exists(mapFile)) {
+    const mapFile = `${file}${SOURCE_MAP_SUFFIX}`;
+    if (await hasReadableMap(mapFile)) {
       const kept = project === undefined ? undefined : await keptToProject(mapFile, project);
       maps.push({
         kind: 'function',

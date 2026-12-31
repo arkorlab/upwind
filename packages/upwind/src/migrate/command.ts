@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -9,11 +10,14 @@ import { setJson, toJson } from '../output.ts';
 import { printable } from '../printable.ts';
 import type { MigrateOptions } from './args.ts';
 import type { Blocker } from './blockers.ts';
-import { type FileEdit, lineDiff } from './edits.ts';
-import { readProjectFile, replaceWhole } from './files.ts';
+import type { FileEdit } from './edits.ts';
+import { directoryIssue, readProjectFile, replaceWhole } from './files.ts';
 import { changesOf, readPlan } from './plan.ts';
 import { type ProjectFacts, readProject } from './project.ts';
+import { fromHere } from './shell.ts';
 import { checks, planning } from './steps.ts';
+import { MIN_NODE } from './versions.ts';
+import { buildsWithWebpack } from './webpack.ts';
 import type { WranglerReport } from './wrangler.ts';
 
 /**
@@ -26,9 +30,8 @@ import type { WranglerReport } from './wrangler.ts';
  *
  * It installs nothing, runs nothing of the project's, and reaches no account. What it cannot change
  * safely it leaves, with the step to take. A run on its own result changes nothing. An edit is
- * written only where the file is still what was read, and each file is replaced whole, so a run
- * stopped part way leaves every file either as it was or as planned — and the person's own changes
- * to any of them as they made them.
+ * written only where the file is still what was read. On a failed write we attempt to undo the
+ * earlier edits, leaving any subsequent changes alone.
  *
  * A build that succeeds is not a migration done: it says what is left, and how to check it.
  */
@@ -66,20 +69,22 @@ function vercelOf(facts: ProjectFacts): string {
 }
 
 function sayFacts(facts: ProjectFacts): void {
-  say('project');
-  say(`  Node.js: ${facts.node.note}`);
-  say(`  Next.js: ${facts.next.note}`);
+  say('What we found');
+  say(
+    facts.node.asked.length === 0
+      ? `  Node.js ${facts.node.running} here. Your app doesn't specify a version. Upwind needs ${MIN_NODE.join('.')} or later.`
+      : `  Node.js: ${facts.node.note}`,
+  );
+  say(`  ${facts.next.note}`);
   const { name, from, otherLockfiles } = facts.manager;
   const others =
     otherLockfiles.length === 0
       ? ''
       : `; ${otherLockfiles.join(', ')} is another manager's: check which one the project uses`;
   say(`  package manager: ${name} (${from})${others}`);
-  say(
-    facts.workspaceRoot === undefined || facts.workspaceRoot === '.'
-      ? '  workspace: none above this app'
-      : `  workspace: this app is in one rooted at ${facts.workspaceRoot}; edits stay in this app's own files`,
-  );
+  if (facts.workspaceRoot !== undefined && facts.workspaceRoot !== '.') {
+    say(`  Workspace root: ${facts.workspaceRoot}. Edits stay in this app's files.`);
+  }
   const { upwind = 'not listed', adapter = 'not listed' } = facts.installed;
   say(`  upwind ${upwind}, @stayingupwind/adapter ${adapter}`);
   if (facts.vercel.config || facts.vercel.linked) {
@@ -111,18 +116,18 @@ function sayWrangler(report: WranglerReport): void {
   }
 }
 
-function sayEdits(edits: readonly FileEdit[]): void {
+function sayEdits(edits: ReturnType<typeof changesOf>): void {
   if (edits.length === 0) {
-    say('changes: none — the files are as upwind needs them');
+    say('No automatic edits needed.');
     return;
   }
   say(`changes (${String(edits.length)} ${edits.length === 1 ? 'file' : 'files'})`);
   for (const edit of edits) {
-    say(`  ${edit.file}${edit.before === undefined ? ' (new)' : ''}`);
+    say(`  ${edit.file}${edit.created ? ' (new)' : ''}`);
     for (const what of edit.what) {
       say(`    · ${what}`);
     }
-    for (const line of lineDiff(edit.before, edit.after)) {
+    for (const line of edit.diff) {
       say(`    ${line}`);
     }
   }
@@ -144,6 +149,8 @@ async function textNow(
 
 /** Why an edit is not to be written now: its file changed since it was read, or cannot be read. */
 async function staleness(projectDir: string, edit: FileEdit): Promise<string | undefined> {
+  const problem = await directoryIssue(projectDir, path.posix.dirname(edit.file));
+  if (problem !== undefined) return `${edit.file} could not be read (${problem})`;
   const now = await textNow(path.join(projectDir, edit.file));
   if (typeof now === 'object') {
     // A file that cannot be read is not one this replaces: what it holds was never seen.
@@ -153,10 +160,32 @@ async function staleness(projectDir: string, edit: FileEdit): Promise<string | u
 }
 
 /**
- * Write the edits, each only where its file is still as it was read: all are checked before any is
- * written, and each again just before it is. What was written before a write stopped is said, and
- * the rest are left as they are.
+ * Work backwards through the writes when a later file cannot be replaced. A file someone edited
+ * meanwhile is theirs: report it along with any other file we could not restore.
  */
+async function restore(projectDir: string, completed: readonly FileEdit[]): Promise<string[]> {
+  const remaining: string[] = [];
+  for (const edit of completed.toReversed()) {
+    try {
+      const changed = await staleness(projectDir, { ...edit, before: edit.after });
+      if (changed !== undefined) {
+        remaining.push(edit.file);
+        continue;
+      }
+      const file = path.join(projectDir, edit.file);
+      if (edit.before === undefined) {
+        await unlink(file);
+      } else {
+        await replaceWhole(file, edit.before);
+      }
+    } catch {
+      remaining.push(edit.file);
+    }
+  }
+  return remaining.toReversed();
+}
+
+/** Check every file before the first write, and again before each replacement. */
 async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promise<number> {
   for (const edit of edits) {
     const stale = await staleness(projectDir, edit);
@@ -166,12 +195,15 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
       return 1;
     }
   }
-  const written: string[] = [];
-  const stopped = (why: string): number => {
-    const done = written.length === 0 ? 'nothing was written' : `written: ${written.join(', ')}`;
-    complain(
-      `upwind: ${why}; ${done}, and the rest is as it was — run upwind migrate again once it can be`,
-    );
+  const completed: FileEdit[] = [];
+  const stopped = async (why: string): Promise<number> => {
+    const written = await restore(projectDir, completed);
+    const done = completed.length === 0 ? 'nothing was written' : 'earlier changes were undone';
+    const details =
+      written.length === 0
+        ? done
+        : `could not restore ${written.join(', ')}. Review those files before continuing`;
+    complain(`upwind: ${why}; ${details}. Run upwind migrate again once the problem is resolved`);
     setJson({ applied: false, written });
     note({ written_count: written.length });
     return 1;
@@ -180,17 +212,18 @@ async function applyEdits(projectDir: string, edits: readonly FileEdit[]): Promi
     const stale = await staleness(projectDir, edit);
     if (stale !== undefined) {
       recordStage('changed-meanwhile');
-      return stopped(stale);
+      return await stopped(stale);
     }
     try {
       await replaceWhole(path.join(projectDir, edit.file), edit.after);
     } catch (error) {
       recordStage('write-failed');
       const why = error instanceof Error ? error.message : String(error);
-      return stopped(`${edit.file} could not be written (${why})`);
+      return await stopped(`${edit.file} could not be written (${why})`);
     }
-    written.push(edit.file);
+    completed.push(edit);
   }
+  const written = completed.map(({ file }) => file);
   setJson({ applied: true, written });
   note({ applied: true, written_count: written.length });
   say(`upwind: wrote ${written.join(', ')}`);
@@ -242,36 +275,62 @@ function stoppedBy(blockers: readonly Blocker[]): number {
   return 1;
 }
 
-/** What is left to do, and what has to pass before the migration is done. */
-function sayWhatFollows(
-  left: readonly string[],
-  next: readonly string[],
-  deployPlan: ReturnType<typeof planning>,
-): void {
+/** Explain the write boundary before reading the project, even for an app we can't migrate. */
+function sayPlan(options: MigrateOptions, interactive: boolean): void {
+  const name = path.basename(options.projectDir);
+  say(`Let's see what it takes to add Upwind to ${name}.`);
+  if (options.apply) {
+    say("With --apply, we'll write the changes we list below without asking again.");
+  } else if (interactive) {
+    say("We'll show you the changes and ask before editing any files.");
+  } else {
+    say("This is a dry run. We'll just read your files and show you the changes.");
+  }
+  say("We won't install packages, run your code or deploy anything.");
+  say();
+}
+
+function sayManualSteps(left: readonly string[]): void {
   if (left.length > 0) {
     say();
-    say('left for you');
+    say('Before you install, review these steps');
     for (const [index, step] of left.entries()) {
       say(`  ${String(index + 1)}. ${step}`);
     }
   }
+}
+
+/** Keep the local checks separate from the only command that reads a Cloudflare login. */
+function sayChecks(
+  next: readonly string[],
+  deployPlan: ReturnType<typeof planning>,
+  pending: boolean,
+): void {
   say();
   say(
-    `not done until these pass${left.length > 0 ? ', after the changes and the steps above' : ', after the changes'}:`,
+    pending
+      ? 'After the edits, run these to install, build and test on Workers locally.'
+      : 'Run these to install, build and test on Workers locally.',
   );
   for (const command of next) {
     say(`  ${command}`);
   }
-  say('A build that succeeds is not a migration done: preview --check is what says so.');
-  say(`before a first deploy, and only then: ${deployPlan.command} — ${deployPlan.note}`);
+  say('`preview --check` tests the built app and exits. No Cloudflare account needed.');
+  say();
+  say(
+    'Thinking about deploying later? This builds and shows a plan without changing your account.',
+  );
+  say("If you're signed in, it uses your Cloudflare credentials to check the plan.");
+  say(`  ${deployPlan.command}`);
 }
 
 /** What `upwind migrate` exits with. */
 export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): Promise<number> {
+  const interactive = mayAsk(options, io);
+  if (!options.json) {
+    sayPlan(options, interactive);
+  }
   const facts = await readProject(options.projectDir);
-  const name = path.basename(options.projectDir);
-  say(`upwind migrate: ${name} — read so far, and nothing written`);
-  say();
   sayFacts(facts);
   setJson({
     project: toJson({
@@ -300,33 +359,35 @@ export async function runMigrate(options: MigrateOptions, io: MigrateIo = {}): P
     sayWrangler(wrangler);
   }
   say();
-  sayEdits(plan.edits);
-  const next = checks(facts.manager.name, options.projectDir);
-  const deployPlan = planning(facts.manager.name);
+  const changes = changesOf(plan);
+  sayEdits(changes);
+  const webpack = buildsWithWebpack(facts.scripts['build']);
+  const next = checks(facts.manager.name, options.projectDir, facts.buildDirectory, webpack);
+  const deployPlan = planning(facts.manager.name, facts.buildDirectory, webpack);
   note({ change_count: plan.edits.length, manual_count: left.length });
   setJson({
     wrangler: toJson(wrangler ?? null),
-    changes: toJson(changesOf(plan)),
+    changes: toJson(changes),
     manual: toJson(left),
     next,
     deployPlan,
     applied: false,
   });
-  sayWhatFollows(left, next, deployPlan);
-  if (plan.edits.length === 0) {
-    return 0;
+  sayManualSteps(left);
+  let pending = false;
+  if (plan.edits.length > 0) {
+    say();
+    if (options.apply || (interactive && (await confirmed(io, plan.edits.length)))) {
+      const status = await applyEdits(options.projectDir, plan.edits);
+      if (status !== 0) return status;
+    } else {
+      pending = true;
+      const here = fromHere(options.projectDir);
+      const where = here === '.' ? '' : ` ${here}`;
+      say('No files changed. Want to apply these edits? Run');
+      say(`  npx upwind@${version} migrate${where} --apply`);
+    }
   }
-  say();
-  if (options.apply) {
-    return applyEdits(options.projectDir, plan.edits);
-  }
-  if (mayAsk(options, io) && (await confirmed(io, plan.edits.length))) {
-    return applyEdits(options.projectDir, plan.edits);
-  }
-  say(
-    options.dryRun
-      ? 'upwind: a dry run: nothing was written'
-      : 'upwind: nothing was written; `upwind migrate --apply` writes these changes',
-  );
+  sayChecks(next, deployPlan, pending);
   return 0;
 }

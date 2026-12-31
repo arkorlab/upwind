@@ -17,7 +17,7 @@ import { createCacheHost } from '../function-cache-host.ts';
 
 /**
  * What a deployment's Worker keeps of the delivery records its commits wrote
- * (`upwind/packages/cache/src/function/record-copies.ts`): the authority hands a published commit
+ * (`packages/cache/src/function/record-copies.ts`): the authority hands a published commit
  * the record its settle wrote, and the Worker keeps it in its data center's Cache API, for another
  * isolate there to read where KV — whose cache goes on answering with the generation it replaced,
  * or with none — is behind it. And what the host says of the entry's generation when it answers a
@@ -571,7 +571,18 @@ describe('the room an isolate reads copies of records in', () => {
   it('is given back once a copy is read, for the reads after it', async () => {
     const scopeId = scopeOfItsOwn();
     const record = await recordOf(scopeId, 5, 'x'.repeat(3 * MIB));
-    await commit(scopeId, { record, seq: 5 });
+    // Exercise the real stream and read budget without timing eleven trips to Miniflare's disk
+    // against the 100 ms production deadline. The adjacent cases cover the Cache API and timeout.
+    const cache = {
+      match: () => {
+        return Promise.resolve(
+          new Response(record as BodyInit, {
+            headers: { 'x-arkor-seq': '5', 'content-length': String(record.byteLength) },
+          }),
+        );
+      },
+    };
+    vi.spyOn(caches, 'open').mockResolvedValue(cache as unknown as Cache);
     const host = hostOf(scopeId, authorityOf(scopeId));
 
     // Eleven reads of 3 MiB one after another: past the isolate's 32, had each kept its room.

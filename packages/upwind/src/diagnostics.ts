@@ -40,11 +40,6 @@ export function recordStage(stage: string): void {
   }
 }
 
-/** The stage recorded last; for a test. */
-export function recordedStage(): string | undefined {
-  return state.stage;
-}
-
 /** Forget the stage; for a test, which runs more than one command in a process. */
 export function resetStage(): void {
   state.stage = undefined;
@@ -58,6 +53,7 @@ const NEXT_BY_STAGE: Readonly<Record<string, string>> = {
   'adapter-mismatch': PLAN,
   'build-failed': 'upwind build',
   'checks-failed': 'upwind preview --check',
+  'no-build': 'upwind build',
   'no-credentials': PLAN,
   'refused-before-build': PLAN,
   'refused-by-account': PLAN,
@@ -118,7 +114,7 @@ export function describeDiagnostics(diagnostics: Diagnostics): string {
     `error ${diagnostics.error}`,
   ];
   return [
-    'upwind: summary of this failure, with no secrets, paths, account or log in it — yours to share if you choose:',
+    'upwind: summary of this failure (safe to share)',
     `  ${fields.join(' · ')}`,
     ...(diagnostics.next === undefined ? [] : [`  next: ${diagnostics.next}`]),
   ].join('\n');

@@ -41,13 +41,15 @@ export const PROOF_TOOLS = ['Upwind', 'OpenNext', 'vinext'] as const;
 export const PROOF_ROWS = [
   { id: 'tests', hash: 'nextjss-own-tests', figures: ['0', '1,109', '1,147'] },
   { id: 'cache', hash: 'cache-components', figures: ['4 / 4', '3 / 4', '3 / 4'] },
-  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.1', '4.4'] },
+  { id: 'build', hash: 'build-time-and-upload-size', figures: ['2.9', '9.0', '4.4'] },
 ] as const satisfies readonly {
   readonly id: string;
   readonly hash: string;
   readonly figures: readonly string[];
 }[];
 export type ProofRow = (typeof PROOF_ROWS)[number]['id'];
+/** How many cases of the first row Upwind passed, from the same page: 0 failures of how many. */
+export const PROOF_PASSED = '4,786';
 /** The page that reports them, and what was measured: its versions and its days. */
 export const PROOF_REPORT = 'resources/comparison' satisfies DocsSlug;
 export const PROOF_SUBJECT = {
@@ -77,7 +79,7 @@ export const SERVED_GROUPS = [
     id: 'platform',
     items: [
       { id: 'database', slug: 'storage/database' },
-      { id: 'postgres', slug: 'storage/database', hash: 'postgresql' },
+      { id: 'postgres', slug: 'storage/external-databases', hash: 'postgresql' },
       { id: 'kv', slug: 'storage/kv' },
       { id: 'blob', slug: 'storage/blob' },
       { id: 'scheduled', slug: 'storage/scheduled-work' },

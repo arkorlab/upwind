@@ -1,3 +1,4 @@
+import { constants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appFunctionsOf, type FunctionsContext } from '../src/app-functions.ts';
 import { BlobStore } from '../src/blobs.ts';
 import type { BuildContext, ShippedBlob } from '../src/collect.ts';
-import type { BundledCode } from '../src/function-code.ts';
+import { type BundledCode, sourceOf } from '../src/function-code.ts';
 import { buildFunction, type BuildFunctionInput, type EntryModule } from '../src/function.ts';
 import type { RuntimeBundleInput } from '../src/runtime-bundle.ts';
 import { WasmCollector, wasmModuleName } from '../src/wasm.ts';
@@ -125,6 +126,24 @@ describe('the code of a Function', () => {
     await rm(projectDir, { recursive: true, force: true });
   });
 
+  it('reuses collected bodies across layouts, storing new ones only once', async () => {
+    const collected = body('a', KIB);
+    const fresh = body('b', KIB);
+    await blobStore.put(collected.bytes, 'text/html');
+    const put = vi.spyOn(blobStore, 'put');
+    const bundled: BundledCode = new Map();
+    await buildFunction(await functionOf({ bundled, blobs: [collected, fresh] }));
+    const again = await buildFunction(await functionOf({ bundled, blobs: [fresh] }));
+
+    expect(put.mock.calls.filter(([bytes]) => bytes === collected.bytes)).toHaveLength(0);
+    expect(put.mock.calls.filter(([bytes]) => bytes === fresh.bytes)).toHaveLength(1);
+    expect(again.spec.modules.map(({ blob }) => blob)).toContainEqual({
+      sha256: fresh.sha256,
+      byteLength: KIB,
+      contentType: 'application/octet-stream',
+    });
+  });
+
   it('is bundled once for a Function built again with other data', async () => {
     const bundled: BundledCode = new Map();
     const other = {
@@ -148,8 +167,8 @@ describe('the code of a Function', () => {
     // store holds, and no bytes: WebAssembly that sixteen Functions read is not in memory for each.
     const [kept] = await Promise.all(bundled.values());
 
-    expect(kept?.wasm).toStrictEqual(
-      first.spec.modules.filter(({ name }) => name.startsWith('wasm')),
+    expect(kept?.wasm.map(({ module }) => module)).toStrictEqual(
+      first.spec.modules.filter(({ type }) => type === 'wasm'),
     );
     expect(holdsBytes(kept)).toBe(false);
   });
@@ -216,6 +235,17 @@ describe('the code of a Function', () => {
     },
   );
 
+  it('is read for the audit unless it is longer than a string may be', async () => {
+    const blob = await blobStore.putText('exports.one = 1;', 'text/javascript');
+    const sourceOfLength = (byteLength: number): string | undefined => {
+      const module = { name: 'app.cjs', type: 'commonjs' as const, blob: { ...blob, byteLength } };
+      return sourceOf(blobStore, { modules: [module] });
+    };
+
+    expect(sourceOfLength(constants.MAX_STRING_LENGTH)).toBe('exports.one = 1;');
+    expect(sourceOfLength(constants.MAX_STRING_LENGTH + 1)).toBeUndefined();
+  });
+
   it('is bundled once where page bodies are left out to fit the limit', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(vi.fn());
     const small = body('a', KIB);
@@ -244,7 +274,7 @@ describe('the code of a Function', () => {
       shippedOverLimit: () => Promise.resolve([small]),
       limitBytes: 128 * KIB,
       staticBlobs: [],
-      files: { app: [], middleware: [] },
+      files: { app: { files: [] }, middleware: { files: [] } },
       workflowSdk: false,
       previewData: false,
     };

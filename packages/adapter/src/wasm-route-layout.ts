@@ -13,8 +13,8 @@ import {
   layOutAppFunctions,
   runtimeManifestJson,
 } from './app-functions.ts';
+import type { SplitBudget } from './function-options.ts';
 import type { BuiltFunction } from './function.ts';
-import type { PlanBudget } from './plan.ts';
 import { everyFunction, placedEntrypoints, routesOf } from './split.ts';
 
 interface WasmRouteGroup {
@@ -59,7 +59,7 @@ export async function wasmFunctionLayout<
 >(
   context: FunctionsContext,
   manifest: M,
-  budget: PlanBudget | undefined,
+  budget: SplitBudget | undefined,
   options: {
     readonly weighOnly: boolean;
     readonly reservedFunctions?: number | undefined;
@@ -113,7 +113,7 @@ export async function wasmFunctionLayout<
       // The primary split moved the Wasm owners. Every final manifest must name the same owner.
       const routes = routesOf(worker, context.routes, placements, every);
       built.push({
-        name: worker.name,
+        ...worker,
         built: await buildAppFunction(
           context,
           json,

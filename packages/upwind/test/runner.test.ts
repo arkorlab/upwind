@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { alive } from './process-alive.ts';
+
 /**
  * A server whose runner was killed (`runner.ts`), with real processes: one that stands in for `npx`,
  * and below it one that serves until it is stopped.
@@ -13,14 +15,6 @@ import { describe, expect, it, vi } from 'vitest';
 const RUNNER = pathToFileURL(path.join(import.meta.dirname, '../src/runner.ts')).href;
 /** Long enough for a server that looks for its runner to have found it gone, and more. */
 const SETTLED_MS = 1500;
-
-function alive(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-}
 
 /** The process id of a server, left behind by the runner it was started under. */
 async function orphaned(

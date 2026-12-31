@@ -3,25 +3,26 @@ title: Packages
 description: Every package in the Upwind repository — what it is, whether it is on npm, its entry points, who installs it, what it depends on, and how versions move.
 ---
 
-The repository's `packages/` directory holds thirteen packages. Seven are published to npm; six are private and are left out of releases until they are first published. An app lists at most four of them in its `package.json`; the others come with those. This page lists them all.
+The repository's `packages/` directory holds fourteen packages. Seven are published to npm; seven are private and are left out of releases until they are first published. An app lists at most four of them in its `package.json`; the others come with those. This page lists them all.
 
 ## At a glance
 
-| Package                    | On npm | You install it            | What it is                                                                       |
-| -------------------------- | ------ | ------------------------- | -------------------------------------------------------------------------------- |
-| `upwind`                   | yes    | yes, as a dev dependency  | The CLI: `upwind dev`, `upwind build`, `start`, `preview`, `deploy` and the rest |
-| `@stayingupwind/adapter`   | yes    | yes, as a dev dependency  | The Next.js deployment adapter that writes the bundle and its Functions          |
-| `@stayingupwind/sdk`       | yes    | when you use storage      | What app code reads its storage, AI and services through                         |
-| `@stayingupwind/auth`      | yes    | when you add sign-in      | Better Auth, mounted and configured for you                                      |
-| `create-upwind`            | yes    | no, you run it            | `pnpm create upwind`: a new app wired to Upwind                                  |
-| `@stayingupwind/runtime`   | yes    | no, the adapter brings it | The code inside every Function: routing, middleware, PPR resume                  |
-| `@stayingupwind/core`      | yes    | no, the others bring it   | The shared contracts: bundle, manifest, request classification, protocol         |
-| `@stayingupwind/cache`     | no     | —                         | The runtime cache: its authority, gateways and the Functions' client             |
-| `@stayingupwind/deploy`    | no     | —                         | What a deploy assembles from a build                                             |
-| `@stayingupwind/edge`      | no     | —                         | The edge Worker in front of a deployment                                         |
-| `@stayingupwind/host`      | no     | —                         | What the edge, the cache and deploys share                                       |
-| `@stayingupwind/local`     | no     | —                         | A build served on one machine as it is deployed, under Miniflare                 |
-| `@stayingupwind/telemetry` | no     | —                         | The anonymous usage data `upwind` and `create-upwind` send                       |
+| Package                    | On npm | You install it            | What it is                                                                        |
+| -------------------------- | ------ | ------------------------- | --------------------------------------------------------------------------------- |
+| `upwind`                   | yes    | yes, as a dev dependency  | The CLI: `upwind dev`, `upwind build`, `start`, `preview`, `deploy` and the rest  |
+| `@stayingupwind/adapter`   | yes    | yes, as a dev dependency  | The Next.js deployment adapter that writes the bundle and its Functions           |
+| `@stayingupwind/sdk`       | yes    | when you use storage      | What app code reads its storage, AI and services through                          |
+| `@stayingupwind/auth`      | yes    | when you add sign-in      | Better Auth, mounted and configured for you                                       |
+| `create-upwind`            | yes    | no, you run it            | `pnpm create upwind`: a new app wired to Upwind                                   |
+| `@stayingupwind/runtime`   | yes    | no, the adapter brings it | The code inside every Function: routing, middleware, PPR resume                   |
+| `@stayingupwind/core`      | yes    | no, the others bring it   | The shared contracts: bundle, manifest, request classification, protocol          |
+| `@stayingupwind/cache`     | no     | —                         | The runtime cache: its authority, gateways and the Functions' client              |
+| `@stayingupwind/deploy`    | no     | —                         | What a deploy assembles from a build                                              |
+| `@stayingupwind/edge`      | no     | —                         | The edge Worker in front of a deployment                                          |
+| `@stayingupwind/host`      | no     | —                         | What the edge, the cache and deploys share                                        |
+| `@stayingupwind/local`     | no     | —                         | A build served on one machine as it is deployed, under Miniflare                  |
+| `@stayingupwind/telemetry` | no     | —                         | The anonymous usage data `upwind` and `create-upwind` send                        |
+| `@stayingupwind/workflow`  | no     | —                         | :badge[Next release]{tone="next"} The World a deployment runs the Workflow SDK on |
 
 A new app made with `create-upwind` already has `upwind` and `@stayingupwind/adapter`. To add them to an existing app:
 
@@ -29,7 +30,7 @@ A new app made with `create-upwind` already has `upwind` and `@stayingupwind/ada
 
 ## Versions
 
-Every package is at **0.9.0**. Versions move in lockstep: one pull request bumps every package to the same version, and one signed tag, `v` and that version, on `main` releases them all, published through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
+Every package is at **0.10.0**. One pull request updates all thirteen packages to the same version. Pushing a signed tag such as `v0.10.0` for the release commit on `main` starts the release. The workflow publishes the seven public packages through npm's trusted publishing with provenance. Install `upwind`, `@stayingupwind/adapter`, `@stayingupwind/sdk` and `@stayingupwind/auth` from the same release. When the adapter installed is not `upwind`'s own version, `upwind build` warns and builds the Functions without the runtime cache's host (see [Adapter reference](/docs/reference/adapter#the-default-export)).
 
 A private package is left out of a release until it is ready to be published for the first time.
 
@@ -71,7 +72,7 @@ How app code reaches what its deployment published. See [SDK reference](/docs/re
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Exports           | `.`, `./db`, `./kv`, `./blob`, `./durable-object`, `./ai`, `./workflow`, `./service`, `./logs`, `./errors`, `./websocket` |
 | Dependencies      | `@cloudflare/workers-types`, `@types/node`                                                                                |
-| Peer dependencies | `ws >=8.22.0 <9`, optional, for `./websocket`                                                                             |
+| Peer dependencies | `ws >=8.23.4 <9` (`>=8.22.0 <9` in 0.9.0), optional, for `./websocket`                                                    |
 
 Compiled JavaScript with type declarations; `sideEffects: false`.
 
@@ -79,12 +80,12 @@ Compiled JavaScript with type declarations; `sideEffects: false`.
 
 Better Auth with Upwind's defaults. See [Auth reference](/docs/reference/auth).
 
-| Field             | Value                                         |
-| ----------------- | --------------------------------------------- |
-| Exports           | `.`, `./next`, `./client`                     |
-| Dependencies      | `@stayingupwind/sdk` (same version)           |
-| Peer dependencies | `better-auth >=1.7.0 <2`, `next >=16.2.0 <17` |
-| Node.js           | `>=24`                                        |
+| Field             | Value                                                                  |
+| ----------------- | ---------------------------------------------------------------------- |
+| Exports           | `.`, `./next`, `./client`                                              |
+| Dependencies      | `@stayingupwind/sdk` (same version)                                    |
+| Peer dependencies | `better-auth >=1.7.16 <2` (`>=1.7.0 <2` in 0.9.0), `next >=16.2.0 <17` |
+| Node.js           | `>=24`                                                                 |
 
 ### `create-upwind`
 
@@ -136,20 +137,21 @@ The contracts the other packages share. Published as TypeScript source, with `si
 | `./paas/go-proxy`  | The Go proxy's binding, `UPWIND_GO_PROXY`, and which Function hosts it                                             |
 | `./paas/python`    | The Python Functions' binding, `UPWIND_PYTHON`, and the header that names the one a request is for                 |
 | `./source-archive` | Original sources kept beside a compact source map                                                                  |
-| `./embedded-wasm`  | :badge[Next release]{tone="next"} What stands in for WebAssembly taken out of a package's code                     |
+| `./embedded-wasm`  | What stands in for WebAssembly taken out of a package's code                                                       |
 
 ## Private packages
 
-These are in the repository and not on npm. They reach you only inside `upwind`, and `@stayingupwind/telemetry` inside `create-upwind` as well. The build of `upwind` bundles `@stayingupwind/local` (for `upwind preview`), `@stayingupwind/deploy` and `@stayingupwind/host` (for `upwind deploy`) and `@stayingupwind/telemetry` into `dist/`, and writes the Workers `upwind deploy` and `upwind preview` run, made from `@stayingupwind/cache`, `@stayingupwind/edge` and `@stayingupwind/local`, into `dist/shipped/`.
+These are in the repository and not on npm. They reach you only inside `upwind`, and `@stayingupwind/telemetry` inside `create-upwind` as well. The build of `upwind` bundles `@stayingupwind/local` (for `upwind preview`), `@stayingupwind/deploy` and `@stayingupwind/host` (for `upwind deploy`) and `@stayingupwind/telemetry` into `dist/`, and writes the Workers `upwind deploy` and `upwind preview` run, made from `@stayingupwind/cache`, `@stayingupwind/edge`, `@stayingupwind/local` and `@stayingupwind/workflow`, into `dist/shipped/`.
 
-| Package                    | What it is                                                                                                                                                                    | Depends on                                                                                                |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `@stayingupwind/cache`     | A deployment's runtime cache: the authority that keeps each scope, the gateways and control entrypoint in front of it, and the client the Functions reach it with             | `core`, `host`, `runtime`, `hono`, `zod`; peer `adapter`                                                  |
-| `@stayingupwind/deploy`    | What deploying a build assembles from it: the edge's manifest, the stored shells, the delivery plan, the seeded cache, each Function's bindings, and the pointer              | `core`, `host`                                                                                            |
-| `@stayingupwind/edge`      | The edge in front of a deployment: shell-first documents and their continuation, files and images, prefetch segments, middleware, cache reads, and the pointer                | `core`, `host`                                                                                            |
-| `@stayingupwind/host`      | What the edge, the cache and deploys share: the delivery policy, the pointer, the cache's contracts, and where objects are kept                                               | `core`, `zod`                                                                                             |
-| `@stayingupwind/local`     | A build served on one machine as it is served deployed: the edge, the cache, the prefetch Worker and the Functions under Miniflare                                            | `adapter`, `cache`, `core`, `deploy`, `edge`, `host`, `miniflare`, `rolldown`, `tldts`; Node.js `>=24.10` |
-| `@stayingupwind/telemetry` | The anonymous usage data the two CLIs send: what it holds, how it is sent, and the settings that turn it off (see [`upwind telemetry`](/docs/reference/cli#upwind-telemetry)) | none; Node.js `>=24`                                                                                      |
+| Package                    | What it is                                                                                                                                                                                                                                                                     | Depends on                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `@stayingupwind/cache`     | A deployment's runtime cache: the authority that keeps each scope, the gateways and control entrypoint in front of it, and the client the Functions reach it with                                                                                                              | `core`, `host`, `runtime`, `hono`, `zod`; peer `adapter`                                                  |
+| `@stayingupwind/deploy`    | What deploying a build assembles from it: the edge's manifest, the stored shells, the delivery plan, the seeded cache, each Function's bindings, and the pointer                                                                                                               | `core`, `host`                                                                                            |
+| `@stayingupwind/edge`      | The edge in front of a deployment: shell-first documents and their continuation, files and images, prefetch segments, middleware, cache reads, and the pointer                                                                                                                 | `core`, `host`                                                                                            |
+| `@stayingupwind/host`      | What the edge, the cache and deploys share: the delivery policy, the pointer, the cache's contracts, and where objects are kept                                                                                                                                                | `core`, `zod`                                                                                             |
+| `@stayingupwind/local`     | A build served on one machine as it is served deployed: the edge, the cache, the prefetch Worker and the Functions under Miniflare                                                                                                                                             | `adapter`, `cache`, `core`, `deploy`, `edge`, `host`, `miniflare`, `rolldown`, `tldts`; Node.js `>=24.10` |
+| `@stayingupwind/telemetry` | The anonymous usage data the two CLIs send: what it holds, how it is sent, and the settings that turn it off (see [`upwind telemetry`](/docs/reference/cli#upwind-telemetry))                                                                                                  | none; Node.js `>=24`                                                                                      |
+| `@stayingupwind/workflow`  | :badge[Next release]{tone="next"} The World a deployment runs the [Workflow SDK](/docs/storage/workflow-sdk) on: the Worker that keeps a project's runs in Durable Objects, the one that hands their messages to each deployment, and the client the Functions reach them with | `core`                                                                                                    |
 
 ## How they fit together
 
