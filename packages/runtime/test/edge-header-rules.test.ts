@@ -221,6 +221,81 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     );
   });
 
+  it.each(['pages', 'pages-api'])(
+    'keeps the configured type and honors a removal after an edge rewrite to %s',
+    async (kind) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: `^${ASKED}$`,
+        headers: {
+          'Content-Type': 'application/xhtml+xml',
+          'Cache-Control': 'public, max-age=120',
+          'X-Paper': 'shop',
+        },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('x-initial', res.getHeader('x-paper') ?? 'none');
+        res.removeHeader('x-paper');
+        // Next.js supplies these defaults only if the router and the page both left them unset.
+        if (res.getHeader('Content-Type') === undefined)
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        if (res.getHeader('Cache-Control') === undefined)
+          res.setHeader('Cache-Control', 'private, no-store');
+        return Promise.resolve();
+      });
+      const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+      expect(result.headers.get('x-initial')).toBe('shop');
+      expect(result.headers.has('x-paper')).toBe(false);
+      expect(result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toContain('x-paper');
+      expect(result.headers.get('content-type')).toBe('application/xhtml+xml');
+      expect(result.headers.get('cache-control')).toBe('public, max-age=120');
+      expect(result.headers.has('x-changed')).toBe(false);
+      expect(result.headers.has('x-target')).toBe(false);
+    },
+  );
+
+  it.each([
+    [
+      'pages',
+      'text/html; charset=utf-8',
+      'private, no-cache, no-store, max-age=0, must-revalidate',
+      false,
+    ],
+    ['pages', 'text/csv', 'public, max-age=60', true],
+    [
+      'pages-api',
+      'text/html; charset=utf-8',
+      'private, no-cache, no-store, max-age=0, must-revalidate',
+      true,
+    ],
+  ] as const)(
+    'distinguishes %s defaults from overrides of a rule only the edge can judge (%s)',
+    async (kind, type, caching, own) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: `^${ASKED}$`,
+        has: [{ type: 'header', key: 'x-presentation', value: 'print' }],
+        headers: {
+          'Content-Type': 'application/xhtml+xml',
+          'Cache-Control': 'public, max-age=120',
+        },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('content-type', type);
+        res.setHeader('cache-control', caching);
+        return Promise.resolve();
+      });
+      const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+      const fields = result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',');
+
+      expect(fields?.includes('content-type')).toBe(own);
+      expect(fields?.includes('cache-control')).toBe(own);
+    },
+  );
+
   it('keeps Pages fields over rules the edge will lay, preserving its routing and cookie markers', async () => {
     const store = deployment(undefined, 'pages-api');
     store.manifest.routing.onMatch = [{ sourceRegex: '^/.*$', headers: { 'x-later': 'rule' } }];

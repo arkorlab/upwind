@@ -3,6 +3,15 @@ import type { Route } from '@stayingupwind/core/bundle';
 import { type BuildContext, middlewareMatchers, type MiddlewareOutput } from './collect.ts';
 import { closedConditions } from './rule-conditions.ts';
 
+/** Only these builds can send an edge-judged header rule on to a Pages handler. */
+export function needsEdgePagesHeaders({ outputs, routing }: BuildContext): boolean {
+  return (
+    outputs.middleware !== undefined &&
+    (outputs.pages.length > 0 || outputs.pagesApi.length > 0) &&
+    routing.beforeMiddleware.some((route) => route.headers !== undefined)
+  );
+}
+
 /** The routing tables a build carries, by the phase the router reads each in. */
 type RoutingTable =
   | 'afterFiles'

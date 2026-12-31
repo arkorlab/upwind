@@ -96,6 +96,7 @@ export interface HookParts {
 
 /** Everything a Function of this build is built from, whichever routes it holds. */
 export interface FunctionsContext {
+  readonly edgePagesHeaders?: boolean | undefined;
   readonly bundler?: PatchContext['bundler'];
   /** The app delegates to the deployment's Go Proxy through a Worker service binding. */
   readonly hasGoProxy?: boolean | undefined;
@@ -316,6 +317,7 @@ export async function appFunctionInput(
   );
   return {
     kind: 'app',
+    edgePagesHeaders: context.edgePagesHeaders,
     goRoutes: context.goRoutes,
     pythonRoutes: context.pythonRoutes,
     rustStatusFiles: context.rustStatusFiles,

@@ -1,3 +1,5 @@
+import { judgedHeaderRulesOf } from '@stayingupwind/core/bundle';
+import { type HeaderRule, headerRulesFor } from '@stayingupwind/core/manifest';
 import {
   HEADER_RULES_AFTER_COOKIE_COUNT_HEADER,
   HEADER_RULES_AFTER_HEADER,
@@ -14,12 +16,39 @@ import { initUrlOf } from './incoming.ts';
 import { markProxied } from './proxied-mark.ts';
 import { withHeadersChanged } from './reframe.ts';
 import type { RoutedInput } from './serve.ts';
+import type { Store } from './store.ts';
 
 const SET_COOKIE = 'set-cookie';
 const LINK = 'link';
 const CONNECTION = 'connection';
 /** A count as the runtime writes it (`noteLaterHeaderRules`) and the edge reads it. */
 const COUNT = /^[1-9]\d*$/u;
+
+type Rules = Parameters<typeof headerRulesFor>[0];
+const beforeMiddleware = new WeakMap<Store, Rules>();
+const NO_HEADERS = /* @__PURE__ */ new Headers();
+
+/** The edge keeps the original request. A middleware may have replaced a header or cookie,
+ * so only the rules determined by the original URL can be read again inside a Function. */
+function byUrl(rule: HeaderRule): boolean {
+  return (
+    rule.phase === 'beforeMiddleware' &&
+    rule.has?.some(({ type }) => type === 'header' || type === 'cookie') !== true &&
+    rule.missing?.some(({ type }) => type === 'header' || type === 'cookie') !== true
+  );
+}
+
+/** A Pages handler needs to see the initial response before Next.js supplies any defaults. */
+function initialFields(store: Store, initURL: string): Record<string, string> | undefined {
+  let rules = beforeMiddleware.get(store);
+  if (rules === undefined) {
+    const original = judgedHeaderRulesOf(store.manifest);
+    rules = { ...original, headerRules: original.headerRules?.filter((rule) => byUrl(rule)) };
+    beforeMiddleware.set(store, rules);
+  }
+  if ((rules.headerRules?.length ?? 0) === 0) return undefined;
+  return headerRulesFor(rules, new URL(initURL), NO_HEADERS).headers;
+}
 
 /**
  * Pages handlers write to the response the router started. The bridge and edge still own
@@ -44,15 +73,44 @@ function pagesField(name: string): boolean {
  */
 export class PagesHeaders {
   readonly #headers: Headers;
+  readonly #store: Store;
+  readonly #initURL: string;
+  readonly #defaults: Readonly<Record<string, string>> | undefined;
+  initial: Record<string, string> | undefined;
   applied: 'none' | 'some' | 'all' = 'none';
 
-  constructor(headers: Headers) {
+  constructor(
+    headers: Headers,
+    store: Store,
+    initURL: string,
+    defaults?: Readonly<Record<string, string>>,
+  ) {
     this.#headers = headers;
+    this.#store = store;
+    this.#initURL = initURL;
+    this.#defaults = defaults;
+  }
+
+  /** A conditional rule or middleware may have set a value only the edge knows. In its absence
+   * Next.js fills these two defaults (send-payload.ts). A Pages API sends its own values. */
+  overrides(name: string, value: string): boolean {
+    return (this.initial?.[name] ?? this.#defaults?.[name]) !== value;
   }
 
   wrap(handler: NodeHandler): NodeHandler {
     return (request, response, context) => {
       let all = true;
+      if (
+        (typeof __UPWIND_EDGE_PAGES_HEADERS__ === 'undefined' || __UPWIND_EDGE_PAGES_HEADERS__) &&
+        this.#headers.has(HEADER_RULES_AFTER_HEADER)
+      ) {
+        this.initial = initialFields(this.#store, this.#initURL);
+      }
+      if (this.initial !== undefined) {
+        for (const [name, value] of Object.entries(this.initial)) {
+          if (pagesField(name)) response.setHeader(name, value);
+        }
+      }
       for (const [name, value] of this.#headers) {
         if (pagesField(name)) response.setHeader(name, value);
         else all = false;
@@ -68,12 +126,24 @@ export class PagesHeaders {
  * which fields the Pages handler wrote after those rules, beside the later routing phases. Take
  * the marker only from routing, never from the application response.
  */
-function notePagesFields(headers: Headers, added: Headers, own: Headers): void {
+function notePagesFields(
+  headers: Headers,
+  added: Headers,
+  own: Headers,
+  pages: PagesHeaders,
+): void {
   const later = added.get(HEADER_RULES_AFTER_HEADER);
   if (later === null) return;
   const names = later === '' ? [] : [later];
-  for (const name of own.keys()) {
-    if (pagesField(name) && !added.has(name)) names.push(name);
+  for (const [name, value] of own) {
+    if (pagesField(name) && !added.has(name) && pages.overrides(name, value)) names.push(name);
+  }
+  const { initial } = pages;
+  if (initial !== undefined) {
+    // A removal is a final decision too. An unchanged field still takes the edge's middleware.
+    for (const name of Object.keys(initial)) {
+      if (pagesField(name) && !added.has(name) && !own.has(name)) names.push(name);
+    }
   }
   headers.set(HEADER_RULES_AFTER_HEADER, names.join(','));
 }
@@ -99,18 +169,18 @@ export function withRoutingHeaders(
     return response;
   }
   // With ordinary fields alone the Node response is already final. Keep its stream and headers.
-  const applied = handled?.pagesHeaders?.applied;
-  if (applied === 'all') return response;
-  const pages = applied === 'some';
+  const state = handled?.pagesHeaders;
+  if (state?.applied === 'all') return response;
+  const pages = state?.applied === 'some' ? state : undefined;
   return withHeadersChanged(response, (headers) => {
     for (const [name, value] of added) {
       if (name === LINK) {
         layLinkAhead(headers, value);
-      } else if (name !== SET_COOKIE && !(pages && pagesField(name))) {
+      } else if (name !== SET_COOKIE && (pages === undefined || !pagesField(name))) {
         headers.set(name, value);
       }
     }
-    if (pages) notePagesFields(headers, added, response.headers);
+    if (pages !== undefined) notePagesFields(headers, added, response.headers, pages);
     layCookiesOf(
       headers,
       added,

@@ -232,6 +232,9 @@ export interface Invocation {
   readonly status?: number | undefined;
 }
 
+/** Values Next.js supplies only when the page and router left these fields unset (send-payload.ts). */
+const PAGE_DEFAULTS = { 'content-type': HTML_CONTENT_TYPE, 'cache-control': NEVER_STORED };
+
 /** Only the Pages Router's Node handlers share the router's ServerResponse. */
 export function pagesHeadersFor(
   input: RoutedInput,
@@ -246,7 +249,9 @@ export function pagesHeadersFor(
   )
     return undefined;
   const kind = kindsOf(store).get(route);
-  return kind === 'pages' || kind === 'pages-api' ? new PagesHeaders(added) : undefined;
+  return kind === 'pages' || kind === 'pages-api'
+    ? new PagesHeaders(added, store, input.initURL, kind === 'pages' ? PAGE_DEFAULTS : undefined)
+    : undefined;
 }
 
 /**
