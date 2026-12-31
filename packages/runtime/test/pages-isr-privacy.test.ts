@@ -1,6 +1,6 @@
 import * as bundle from '@stayingupwind/core/bundle';
 import { type RouteEntryDescriptor } from '@stayingupwind/core/cache';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { renderCaptured } from '../src/cache/capture.ts';
 import { withClock } from '../src/cache/clock.ts';
@@ -164,6 +164,23 @@ describe('pages ISR proof earned by the real synthetic regeneration', () => {
     expect(first.commit?.generation.outputs[0]?.staticPagePrivacy).toBeUndefined();
     expect(next.commit?.generation.outputs[0]?.staticPagePrivacy).toBeUndefined();
   });
+
+  it.each(['/404', '/ja/404', '/retired'])(
+    'keeps the props of %s when the regenerated page itself has status 404',
+    async (pathname) => {
+      const route = pathname === '/retired' ? pathname : '/404';
+      const { outcome, commit } = await rendered({
+        descriptor: { ...DESCRIPTOR, route, pathname },
+        html: htmlOf({ ...METADATA, page: route }),
+        status: 404,
+      });
+
+      assert(outcome.kind === 'accepted');
+
+      expect(commit?.generation.outputs[1]?.representationKey).toBe('pages-data');
+      expect(new TextDecoder().decode(outcome.render.data)).toBe(JSON.stringify(METADATA.props));
+    },
+  );
 
   it('ordinary capture exposes supplementary metadata without granting a privacy marker', async () => {
     const captured = await renderCaptured('pages', () =>

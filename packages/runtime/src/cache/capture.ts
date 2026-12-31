@@ -6,6 +6,7 @@ import {
   runtimeCacheControlFromHeader,
 } from '@stayingupwind/core/cache';
 
+import { render404 } from '../error-pages.ts';
 import { NOT_FOUND_DATA } from '../pages-not-found.ts';
 import { readWithin } from './body.ts';
 
@@ -29,7 +30,6 @@ export const MAX_CAPTURED_BYTES = MAX_PACK_BYTES - packBytesAtMost(0, 0);
 const NEXT_DATA_MARKER = 'id="__NEXT_DATA__"';
 const SCRIPT_END = '</script>';
 const HTTP_OK = 200;
-const HTTP_NOT_FOUND = 404;
 const EMPTY_SEGMENTS: ReadonlyMap<string, Uint8Array> = new Map();
 
 /** The entry as `next/dist/server/response-cache` types it, reduced to what is read here. */
@@ -291,14 +291,23 @@ export async function renderCaptured(
     }
     return render;
   }
-  const render = await captureResponse(await invoke({ requestMeta: {}, expectNoResponse: false }));
-  if (render === undefined || kind === 'app-route') {
-    return render;
+  if (kind === 'app-route') {
+    return captureResponse(await invoke({ requestMeta: {}, expectNoResponse: false }));
   }
-  // A blocking fallback rendered the 404 document. Its props belong to /404, not the missing
-  // page. Without the notFound signal the client router abandons the navigation and reloads it.
-  if (render.status === HTTP_NOT_FOUND) {
-    return { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) };
-  }
-  return { ...render, ...pagesDataOf(render.html) };
+  // The 404 page can itself be regenerated with status 404. Only a blocking fallback handed to
+  // render404 needs the notFound signal that keeps the client router from reloading the document.
+  const page = { missing: false };
+  const renderMissing: typeof render404 = (request, response, parsedUrl) => {
+    page.missing = true;
+    return render404(request, response, parsedUrl);
+  };
+  const response = await invoke({
+    requestMeta: { render404: renderMissing },
+    expectNoResponse: false,
+  });
+  const render = await captureResponse(response);
+  if (render === undefined) return undefined;
+  return page.missing
+    ? { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) }
+    : { ...render, ...pagesDataOf(render.html) };
 }

@@ -234,7 +234,13 @@ function notFoundLocale(store: Store, parsedUrl: unknown): string | undefined {
     'path' in parsedUrl &&
     typeof parsedUrl.path === 'string'
   ) {
-    const locale = normalizeLocalePath(parsedUrl.path, i18n.locales).detectedLocale;
+    // A Node URL's path can include the search string, including on a locale root such as /ja?q=tea.
+    const { path } = parsedUrl;
+    const suffix = path.search(/[?#]/u);
+    const locale = normalizeLocalePath(
+      suffix < 0 ? path : path.slice(0, suffix),
+      i18n.locales,
+    ).detectedLocale;
     if (locale !== undefined) return locale;
   }
   const context = requestContext();

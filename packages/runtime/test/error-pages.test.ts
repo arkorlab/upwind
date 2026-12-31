@@ -215,6 +215,8 @@ describe('a Pages Router render ending in notFound', () => {
   it.each([
     ['/ja/guide/retired', 'ja'],
     ['/JA/guide/retired', 'ja'],
+    ['/ja?item=tea', 'ja'],
+    ['/ja#guide', 'ja'],
     ['/guide/retired', 'en'],
   ])(
     'serves the document for the locale of %s after Next.js stripped it from req.url',

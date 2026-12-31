@@ -1,14 +1,30 @@
-import { describe, expect, it } from 'vitest';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
+
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import { renderCaptured } from '../src/cache/capture.ts';
+import { render404 } from '../src/error-pages.ts';
+
+vi.mock(import('../src/error-pages.ts'), () => ({ render404: vi.fn(() => Promise.resolve()) }));
 
 const HTML =
   '<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"message":"Sold out"},"__N_SSG":true}}</script>';
 
-function capture(status: number, html = HTML) {
-  return renderCaptured('pages', () =>
-    Promise.resolve(new Response(html, { status, headers: { 'cache-control': 's-maxage=60' } })),
-  );
+function capture(status: number, html = HTML, missing = false) {
+  return renderCaptured('pages', async ({ requestMeta }) => {
+    if (missing) {
+      const renderMissing = requestMeta['render404'] as typeof render404 | undefined;
+      assert(typeof renderMissing === 'function');
+      const request = new IncomingMessage(new Socket());
+      const response = new ServerResponse(request);
+      const path = { path: '/ja/library/retired' };
+      await renderMissing(request, response, path);
+
+      expect(render404).toHaveBeenLastCalledWith(request, response, path);
+    }
+    return new Response(html, { status, headers: { 'cache-control': 's-maxage=60' } });
+  });
 }
 
 describe('the data captured alongside a Pages Router document', () => {
@@ -18,7 +34,7 @@ describe('the data captured alongside a Pages Router document', () => {
   ])(
     'signals notFound on a blocking fallback and keeps the 404 HTML from $source',
     async ({ html }) => {
-      const render = await capture(404, html);
+      const render = await capture(404, html, true);
 
       expect(render?.status).toBe(404);
       expect(new TextDecoder().decode(render?.html)).toBe(html);
