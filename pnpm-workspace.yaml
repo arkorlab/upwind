@@ -126,7 +126,7 @@ catalog:
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
   # with, so that the tree is the one `parseAst` answers.
   oxc-parser: 0.161.0
-  oxfmt: 0.84.0
+  oxfmt: 0.85.0
   # In 1.5 and 1.6, chunk.imports includes lazy requires of optional ws addons, which the
   # adapter would reject as startup imports. These versions also miss tsconfig paths in a
   # cache host under .upwind/deploy.
