@@ -397,9 +397,9 @@ packages:
       integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==
     engines:
       node: ">=8"
-  semver@7.8.5:
+  semver@7.8.6:
     resolution:
-      integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==
+      integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==
     engines:
       node: ">=10"
     hasBin: true
@@ -712,7 +712,7 @@ snapshots:
     dependencies:
       "@img/colour": 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       "@img/sharp-darwin-arm64": 0.35.5
       "@img/sharp-darwin-x64": 0.35.5
@@ -749,7 +749,7 @@ snapshots:
   client-only@0.0.1: {}
   "@img/colour@1.1.0": {}
   detect-libc@2.1.2: {}
-  semver@7.8.5: {}
+  semver@7.8.6: {}
   "@img/sharp-darwin-arm64@0.35.5":
     optionalDependencies:
       "@img/sharp-libvips-darwin-arm64": 1.3.4

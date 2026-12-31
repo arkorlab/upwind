@@ -25,12 +25,9 @@ const OPTIONS: ParserOptions & { readonly experimentalRawTransfer: true } = {
  * `parseAst` sets (`lang: 'js'`, no `ParenthesizedExpression`), it answers that tree node for node,
  * and the analyses that walk it see no difference.
  *
- * Raw transfer is the second answer, not the first. It reserves 6 GiB of address space for each parse
- * and keeps the buffer for reuse, which a chunk `parseAst` reads has no need of. Its deserializer also
- * spreads each list of a body into one call (`body.push(...)`), so it throws on a body of some
- * 200,000 statements, which `parseAst` reads. Where raw transfer cannot read the chunk either — it
- * is not supported, the chunk does not parse, or it throws — `parseAst`'s own error is the one a build
- * reports.
+ * Try raw transfer only on failure. It reserves a large buffer and keeps it for reuse, which a
+ * chunk `parseAst` reads has no need of. If raw transfer is unavailable, reports a syntax error
+ * or throws, the build reports `parseAst`'s original error.
  */
 export function parseChunk(code: string): Program {
   try {
