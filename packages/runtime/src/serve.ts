@@ -249,9 +249,13 @@ export function pagesHeadersFor(
   )
     return undefined;
   const kind = kindsOf(store).get(route);
-  return kind === 'pages' || kind === 'pages-api'
-    ? new PagesHeaders(added, store, input.initURL, kind === 'pages' ? PAGE_DEFAULTS : undefined)
-    : undefined;
+  if (kind !== 'pages' && kind !== 'pages-api') return undefined;
+  return new PagesHeaders(
+    added,
+    store,
+    input.initURL,
+    kind === 'pages' ? PAGE_DEFAULTS : undefined,
+  );
 }
 
 /**

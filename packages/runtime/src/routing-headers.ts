@@ -1,3 +1,5 @@
+import type { ServerResponse } from 'node:http';
+
 import { judgedHeaderRulesOf } from '@stayingupwind/core/bundle';
 import { type HeaderRule, headerRulesFor } from '@stayingupwind/core/manifest';
 import {
@@ -39,7 +41,11 @@ function byUrl(rule: HeaderRule): boolean {
 }
 
 /** A Pages handler needs to see the initial response before Next.js supplies any defaults. */
-function initialFields(store: Store, initURL: string): Record<string, string> | undefined {
+function seedInitial(
+  response: ServerResponse,
+  store: Store,
+  initURL: string,
+): Record<string, string> | undefined {
   let rules = beforeMiddleware.get(store);
   if (rules === undefined) {
     const original = judgedHeaderRulesOf(store.manifest);
@@ -47,7 +53,18 @@ function initialFields(store: Store, initURL: string): Record<string, string> | 
     beforeMiddleware.set(store, rules);
   }
   if ((rules.headerRules?.length ?? 0) === 0) return undefined;
-  return headerRulesFor(rules, new URL(initURL), NO_HEADERS).headers;
+  const { headers } = headerRulesFor(rules, new URL(initURL), NO_HEADERS);
+  for (const [name, value] of Object.entries(headers)) {
+    if (!pagesField(name)) continue;
+    try {
+      response.setHeader(name, value);
+    } catch {
+      // A path capture can put a slash in a field name. Omit just that field, as the
+      // edge does in setConfigured. It was never set, so it is not a removal either.
+      Reflect.deleteProperty(headers, name);
+    }
+  }
+  return headers;
 }
 
 /**
@@ -104,12 +121,7 @@ export class PagesHeaders {
         (typeof __UPWIND_EDGE_PAGES_HEADERS__ === 'undefined' || __UPWIND_EDGE_PAGES_HEADERS__) &&
         this.#headers.has(HEADER_RULES_AFTER_HEADER)
       ) {
-        this.initial = initialFields(this.#store, this.#initURL);
-      }
-      if (this.initial !== undefined) {
-        for (const [name, value] of Object.entries(this.initial)) {
-          if (pagesField(name)) response.setHeader(name, value);
-        }
+        this.initial = seedInitial(response, this.#store, this.#initURL);
       }
       for (const [name, value] of this.#headers) {
         if (pagesField(name)) response.setHeader(name, value);

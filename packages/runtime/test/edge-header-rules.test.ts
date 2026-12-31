@@ -256,6 +256,36 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     },
   );
 
+  it.each(['pages', 'pages-api'])(
+    'omits only an invalid header name expanded from a nested path before rendering %s',
+    async (kind) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: '^/catalog/(.+)$',
+        headers: { 'x-item-$1': 'featured', 'x-section': '$1', 'x-paper': 'shop' },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        res.setHeader('x-initial', res.getHeader('x-section') ?? 'none');
+        res.removeHeader('x-paper');
+        return Promise.resolve();
+      });
+      const request = fromTheEdge({
+        ...RAN_AND_JUDGED,
+        [ORIGINAL_URL_HEADER]: 'https://app.test/catalog/tea/oolong',
+      });
+      const result = await handle(app, request);
+
+      expect(result.status).toBe(200);
+      expect(result.headers.get('x-initial')).toBe('tea/oolong');
+      expect(result.headers.get('x-section')).toBe('tea/oolong');
+      expect(result.headers.get(HEADER_RULES_AFTER_HEADER)?.split(',')).toStrictEqual([
+        'x-initial',
+        'x-paper',
+      ]);
+    },
+  );
+
   it.each([
     [
       'pages',
