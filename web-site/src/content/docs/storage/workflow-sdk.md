@@ -263,7 +263,7 @@ The values in this table that are Cloudflare's come from its pages on [Durable O
 
 Workflows are billed as Durable Objects and Workers on your account, beyond what [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) includes each month. **A run that sleeps or waits for a hook costs nothing but its storage.**
 
-What one run asked of Durable Objects, from its start to its deletion 30 days after it ends, counted on a local copy of a deployment with SDK 5.13.2:
+What one run asked of Durable Objects, from its start to its deletion 30 days after it ends, counted on a local copy of a deployment with Upwind 0.11.0 and SDK 5.13.2:
 
 | Run                                    | Requests | Rows written | Per 100,000 |
 | -------------------------------------- | -------- | ------------ | ----------- |
@@ -277,7 +277,7 @@ What one run asked of Durable Objects, from its start to its deletion 30 days af
 The last column estimates 100,000 such runs in one month, on top of the plan's $5: those counts at the prices Cloudflare published on December 27, 2026, with nothing else on the account using what the plan includes. It is not a bill. A finished run of three steps takes 28 KB of storage for its 30 days.
 
 - **Streamed chunks are what adds up.** Each is a request and a row written, unless the SDK sends several together. Give the deployment `WORKFLOW_STREAM_FLUSH_INTERVAL_MS=250` as [any other variable](/docs/develop/environment-variables#secrets-on-cloudflare), and the SDK gathers what a step writes for up to a quarter of a second. A reader sees the text later by as much. It is [a setting of the SDK's](https://workflow-sdk.dev/docs/configuration/runtime-tuning#workflow_stream_flush_interval_ms), and 0 unless you set it.
-- **The newer APIs add little.** Starting a run with a hook writes five more rows and makes no more requests. A start that is refused, as another run holds the token, makes 10 requests. Erasing a run's data makes one.
+- **The newer APIs add little.** Starting a run with a hook writes up to six more rows and makes no more requests. A start that is refused, as another run holds the token, makes 10 requests. Erasing a run's data makes one.
 - **An object is billed for the time it is busy**, at 128 MB, and it is busy while a step runs. A step that waits a minute for a model costs a minute of it.
 
 See Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) for the rates.
