@@ -36,10 +36,12 @@ class Workflow {
     return this.jobs.get(name) ?? '';
   }
 
+  /** The steps of a job, the last without what the job says after it: an `env` there is every step's. */
   steps(name: string): string[] {
     return this.job(name)
       .split(/^(?= {6}- )/mu)
-      .slice(1);
+      .slice(1)
+      .map((step) => step.replace(/^ {0,4}\S.*/msu, ''));
   }
 
   /** The jobs that read a secret. */
