@@ -64,11 +64,11 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     examples: { success: 'Next.js 16', failure: 'OpenNext', stopped: 'Next.js 15' },
     outcome: {
       works: 'The app passed the local checks.',
-      fails: 'The app did not build.',
+      fails: 'One route returned 500.',
       stopped: 'Stopped before the build.',
     },
     meaning: {
-      fails: 'The report says why, and what to do about it.',
+      fails: 'The build passed. We also tested the visits counter with --path /api/visits.',
       stopped: 'This does not say whether the app would work.',
     },
     unchanged: 'Original project unchanged.',
@@ -79,15 +79,18 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     step: {
       install: ['Dependencies installed', 'Dependencies not installed'],
       build: ['Build successful', 'Build failed'],
-      check: ['{passed} of {judged} requests passed', '{passed} of {judged} requests passed'],
+      check: [
+        '{passed} of {judged} preview checks passed',
+        '{passed} of {judged} preview checks passed',
+      ],
     },
     page: 'GET {path} returned {status}',
     checkNote: 'Routes, files and Functions of the build, asked in the local Workers runtime.',
     nothingRan: 'Nothing was installed or built.',
-    why: { fails: 'Why it failed', stopped: 'Why it stopped' },
+    why: { fails: 'Where to look', stopped: 'Why it stopped' },
     reason: {
-      'opennext-context':
-        '`app/api/visits/route.ts` calls OpenNext’s `getCloudflareContext()`, which Upwind does not have. The report says that this may be why.',
+      'checks-failed':
+        'The handler in `app/api/visits/route.ts` still calls OpenNext’s `getCloudflareContext()`. Upwind provides no OpenNext context for that call.',
       'next-unsupported':
         'The app asks for Next.js 15.5.0, and Upwind builds 16.2 to 16.x. Upgrading Next.js is a change of its own, so the run leaves it to you.',
     },
@@ -100,10 +103,11 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
       opennext_dev:
         'Remove `initOpenNextCloudflareForDev()` once you no longer develop with OpenNext.',
     },
-    showUnverified: 'What wasn’t tested',
+    showUnverified: 'What remains unverified',
     unverified: {
       deployment: 'A deployment. Nothing was deployed, and no Cloudflare account was used.',
       manual: 'The app with the steps above done. None was done in the copy.',
+      visits: 'A successful response from /api/visits. The request returned 500.',
     },
     limits: [
       'Only your current commit is copied, without uncommitted changes.',
@@ -134,11 +138,12 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     examples: { success: 'Next.js 16', failure: 'OpenNext', stopped: 'Next.js 15' },
     outcome: {
       works: 'ローカルでの動作確認に成功しました。',
-      fails: 'ビルドに失敗しました。',
+      fails: '1 つのルートが 500 を返しました。',
       stopped: 'ビルドの前に停止しました。',
     },
     meaning: {
-      fails: '原因と、必要な対応が分かります。',
+      fails:
+        'ビルドは成功しました。追加で --path /api/visits を指定し、訪問回数を数える処理も試しました。',
       stopped: 'アプリが動かないという結果ではありません。',
     },
     unchanged: '元のプロジェクトに変更はありません。',
@@ -149,16 +154,19 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     step: {
       install: ['依存関係のインストールに成功', '依存関係のインストールに失敗'],
       build: ['ビルドに成功', 'ビルドに失敗'],
-      check: ['{judged} 件すべてのリクエストに成功', '{judged} 件中 {passed} 件のリクエストに成功'],
+      check: [
+        'プレビュー検査 {judged} 件すべてに合格',
+        'プレビュー検査 {judged} 件中 {passed} 件に合格',
+      ],
     },
     page: 'GET {path} が {status} を返しました',
     checkNote:
       'ビルドに含まれるルート、ファイル、Function を、ローカルの Workers ランタイムで確認しています。',
     nothingRan: 'インストールとビルドは行っていません。',
-    why: { fails: '失敗した理由', stopped: '停止した理由' },
+    why: { fails: '確認する箇所', stopped: '停止した理由' },
     reason: {
-      'opennext-context':
-        '`app/api/visits/route.ts` が、Upwind にはない、OpenNext の `getCloudflareContext()` を呼び出しています。これが原因かもしれないと報告しています。',
+      'checks-failed':
+        '`app/api/visits/route.ts` が OpenNext の `getCloudflareContext()` を呼び出しています。Upwind では、この関数で OpenNext のコンテキストを取得できません。',
       'next-unsupported':
         'アプリが使っているのは Next.js 15.5.0 で、Upwind がビルドできるのは 16.2 から 16.x です。Next.js のアップグレードは別の作業になるため、自動では行いません。',
     },
@@ -174,6 +182,7 @@ export const REPORT_COPY: Readonly<Record<Locale, ReportCopy>> = {
     unverified: {
       deployment: '実際のデプロイ。デプロイは行わず、Cloudflare アカウントも使っていません。',
       manual: '上の作業を終えたあとのアプリ。コピーでは、どの作業も行っていません。',
+      visits: '/api/visits が正常に応答するかどうか。今回のリクエストには 500 が返りました。',
     },
     limits: [
       'コピーするのは今のコミットだけで、未コミットの変更は含まれません。',

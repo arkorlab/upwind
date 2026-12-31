@@ -151,9 +151,9 @@ export const { GET, POST } = toNextHandler(config);
 
 **0.10.0 で TypeScript を使う場合は `auth.ts` を推奨します。** Upwind は `auth.mts` も検出しますが、Next.js 16.5.3 や `moduleResolution: "bundler"` を使う TypeScript は上の拡張子なしのインポートを解決できません。`Can't resolve '../../../../auth'` や `TS2307` が出たら `auth.ts` に名前を変更してください。
 
-:badge[次のリリース]{tone="next"} `auth.mts` の場合だけ、生成ルートは拡張子を含めて `../../../../auth.mts` を読み込みます。`allowImportingTsExtensions` の設定にかかわらずビルドできるよう、このインポートの 1 行だけに `@ts-ignore` を付けます。`auth.mts` への変更時も別の拡張子に戻すときも、次の実行時に未編集のルートを更新します。編集済みならインポートを自分で直してください。
+0.11.0 以降は、`auth.mts` の場合だけ、生成ルートは拡張子を含めて `../../../../auth.mts` を読み込みます。`allowImportingTsExtensions` の設定にかかわらずビルドできるよう、このインポートの 1 行だけに `@ts-ignore` を付けます。`auth.mts` への変更時も別の拡張子に戻すときも、次の実行時に未編集のルートを更新します。編集済みならインポートを自分で直してください。
 
-Upwind 0.10.0 は、0.9.0 以前に生成したルートが未編集なら、`export const dynamic = 'force-dynamic'` の行を削除します。`cacheComponents: true` の場合、Next.js は `dynamic` を受け付けません。ルートを編集済みで Cache Components を使う場合は、この行を自分で削除してください。
+Upwind 0.10.0 以降は、0.9.0 以前に生成したルートが未編集なら、`export const dynamic = 'force-dynamic'` の行を削除します。`cacheComponents: true` の場合、Next.js は `dynamic` を受け付けません。ルートを編集済みで Cache Components を使う場合は、この行を自分で削除してください。
 
 以下は CLI が警告を表示して処理を続けるケースです。
 
@@ -173,6 +173,8 @@ Upwind 0.10.0 は、0.9.0 以前に生成したルートが未編集なら、`ex
 ### 独自のベースパス
 
 `basePath` が `/__upwind/auth` と異なる場合、生成ルートは `404` を返します。Better Auth の `toNextJsHandler` で自分でハンドラーをマウントし、クライアントにも同じパスを設定してください。このハンドラーを使う場合は、開発用のデフォルトの D1 データベースでも[テーブル](#tables)を自分で作成する必要があります。
+
+**設定ファイルが `auth.mts` の場合**は、以下の 2 つのルートの例で `import { auth } from '../../../../auth.mts';` と書いてください。Next.js プロジェクトで `noEmit: true` を使っている場合は、`tsconfig.json` の `compilerOptions` に `allowImportingTsExtensions: true` を設定します。
 
 ```ts title="auth.ts"
 import { defineAuth } from '@stayingupwind/auth';
@@ -196,7 +198,7 @@ export const authClient = createAuthClient({ basePath: '/api/auth' });
 
 Next.js の `basePath` が `/docs` の場合は、上の両方の呼び出しで `/docs/api/auth` を指定します。ファイルの場所は `app/api/auth/[...all]/route.ts` のままです。
 
-:badge[次のリリース]{tone="next"} 開発時にデフォルトの D1 データベースでテーブルの自動作成を使うには、上のルートファイルを次の内容に置き換えます。3 か所の `basePath` には、Next.js のプレフィックスがあればそれも含めて同じ値を指定してください。ページから `auth.api` を呼ぶ前に、そのパスの末尾に `/get-session` を付けた URL を一度開きます。
+開発時にデフォルトの D1 データベースでテーブルの自動作成を使うには、上のルートファイルを次の内容に置き換えます。3 か所の `basePath` には、Next.js のプレフィックスがあればそれも含めて同じ値を指定してください。ページから `auth.api` を呼ぶ前に、そのパスの末尾に `/get-session` を付けた URL を一度開きます。
 
 ```ts title="app/api/auth/[...all]/route.ts"
 import { toNextHandler } from '@stayingupwind/auth/next';
@@ -220,7 +222,7 @@ function toNextHandler(
 };
 ```
 
-:badge[次のリリース]{tone="next"} 第 2 引数は省略可能で、マウント先のパスを指定できます。0.10.0 では第 2 引数を指定せず、`/__upwind/auth` を使います。
+第 2 引数は省略可能で、マウント先のパスを指定できます。0.10.0 では第 2 引数を指定せず、`/__upwind/auth` を使います。
 
 認証設定モジュールの名前空間を受け取り、`GET` と `POST` のハンドラーを返します。リクエストごとに次の処理を順番に行います。
 
@@ -250,7 +252,7 @@ function missingProductionSecret(options: {
 @stayingupwind/auth: this is a production run with no signing key, so /__upwind/auth cannot answer. Set AUTH_SECRET in the deployment's environment — the value upwind keeps in .upwind/ is this machine's own and is deliberately not read here.
 ```
 
-:badge[次のリリース]{tone="next"} `basePath` を指定した場合は、メッセージにそのパスが表示されます。
+`basePath` を指定した場合は、メッセージにそのパスが表示されます。
 
 ## overrideProviders(replace)
 

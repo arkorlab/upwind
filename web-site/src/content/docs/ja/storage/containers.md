@@ -156,7 +156,7 @@ Containers 対応のホストには Durable Objects とは別の使い方もあ�
 Native-dependent Functions require a Container-capable host. Automatic Container image construction and deployment are not supported by this CLI yet.
 ```
 
-:badge[次のリリース]{tone="next"} `upwind build` は、このような Function を作りません。`upwind deploy` もプレビューも起動できないためで、ビルドを止めて[アドオンの代わりに使うもの](/docs/develop/npm-packages#native-addons)を示します。実行できるホストは、ビルドに `UPWIND_BUILD_NODE_CONTAINERS=1` を設定するか、アダプターを自分で指定してください。
+`upwind build` は、このような Function を作りません。`upwind deploy` もプレビューも起動できないためで、ビルドを止めて[アドオンの代わりに使うもの](/docs/develop/npm-packages#native-addons)を示します。実行できるホストは、ビルドに `UPWIND_BUILD_NODE_CONTAINERS=1` を設定するか、アダプターを自分で指定してください。
 
 ネイティブアドオンの読み込みとして認識されるもの、成果物のパッケージ化の方法、Node.js の Function で使えないもの（ストレージバインディング、Durable Objects、Cloudflare Workflows など）は、[ネイティブ Function の分類、成果物、制限](https://github.com/arkorlab/upwind/blob/main/docs/native-functions.md)で説明しています。ネイティブアドオンを含むアプリを自分で実行するには、[ネイティブ Node.js ターゲット](/docs/deploy/node)を使う方法もあります。
 

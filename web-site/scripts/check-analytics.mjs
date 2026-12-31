@@ -27,6 +27,7 @@ import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 
 import { CHECK_COPY } from '../src/content/check.ts';
+import { REPORT_COPY } from '../src/content/report.ts';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SDK = path.join(SITE, 'node_modules/posthog-js/dist');
@@ -184,7 +185,8 @@ async function handOff(page, origin) {
   const report = page.getByRole('dialog', { name: 'Example results' });
   await report.getByRole('button', { name: 'OpenNext' }).click();
   await arrived('landing:example_report_select');
-  for (const detail of ['What wasn’t tested', 'View proposed changes', 'View CLI output']) {
+  const { showUnverified, showChanges, showOutput } = REPORT_COPY.en;
+  for (const detail of [showUnverified, showChanges, showOutput]) {
     await report.getByText(detail).filter({ visible: true }).click();
   }
   await until('the details of the example results', () => {

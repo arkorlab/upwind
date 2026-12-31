@@ -59,7 +59,7 @@ Next.js 16.2 以降の 16.x（`>=16.2.0 <17`）です。Next.js の Adapter API 
 
 ### webpack でも使えますか？
 
-はい。`next.config` に `adapterPath` を設定し、`next build --webpack` を実行してください。静的エクスポートに対応しています。サーバーレンダリングするページも、Cloudflare Workers 向けに実験的にビルドできます。`upwind dev` と `upwind build` は、Next.js 16 の標準である Turbopack を使います。:badge[次のリリース]{tone="next"} `upwind build --webpack` と `upwind deploy --webpack` は webpack でビルドします。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
+はい。`upwind build --webpack` または `upwind deploy --webpack` を実行してください。webpack で静的エクスポートができます。Cloudflare Workers 向けにサーバーレンダリングするページのビルドにも実験的に対応しています。デフォルトは Turbopack です。[既存のアプリに Upwind を追加する](/docs/get-started/existing-app#webpack)をご覧ください。
 
 ### Windows で動きますか？
 
@@ -133,7 +133,7 @@ Upwind は Next.js アプリから Worker を作るので、自前の Worker エ
 
 ### アプリが大きすぎて 1 つの Worker に収まらない場合はどうなりますか？
 
-Upwind が複数の Worker に分割します。設定は要りません :badge[次のリリース]{tone="next"}。1 つの Worker には 64 MiB まで入るので、ほとんどのアプリは収まります。ビルドが上限を超えそうなときは、まずプリレンダリングした大きなページから順に必要な分だけ Worker の外に出し、ストレージから配信します。それでも収まらない場合、`upwind deploy` はルートを複数の Worker に分け、各リクエストを担当の Worker に届けます。1 つのルートだけで Worker の上限を超えるなど、分割しても収まらない場合はビルドが失敗し、[何が大きすぎるかを表示します](/docs/develop/large-apps#when-an-app-cannot-be-split)。
+Upwind が複数の Worker に分割します。設定は要りません。1 つの Worker には 64 MiB まで入るので、ほとんどのアプリは収まります。ビルドが上限を超えそうなときは、まずプリレンダリングした大きなページから順に必要な分だけ Worker の外に出し、ストレージから配信します。それでも収まらない場合、`upwind deploy` はルートを複数の Worker に分け、各リクエストを担当の Worker に届けます。1 つのルートだけで Worker の上限を超えるなど、分割しても収まらない場合はビルドが失敗し、[何が大きすぎるかを表示します](/docs/develop/large-apps#when-an-app-cannot-be-split)。
 
 0.10.0 までは、それでも収まらないアプリのビルドは失敗し、大きいモジュールを 5 つ表示します。[大規模アプリケーション](/docs/develop/large-apps)をご覧ください。
 
@@ -141,7 +141,7 @@ Upwind が複数の Worker に分割します。設定は要りません :badge[
 
 `next build` は Node.js で動き、Workers はそれとは別のランタイムだからです。Workers では、リクエスト時に読み取れるディスクがなく、`node:vm` でコードを評価できず、ネイティブアドオンも読み込めません。プリレンダリングするページは Node.js でレンダリングされるため、ビルド中には問題が現れません。
 
-Upwind はビルド中にこうした問題を調べ、見つかった場合は理由と直し方を示してビルドを失敗させます。[ビルドに失敗した場合](/docs/get-started/existing-app#if-the-build-fails)をご覧ください。:badge[次のリリース]{tone="next"} そのコードがなくてもアプリのほかの部分が動く場合は、ビルドを続けてパッケージ名を示します。[ビルドが知らせること](/docs/develop/npm-packages#what-the-build-tells-you)をご覧ください。
+Upwind はビルド中にこうした問題を調べます。Function を読み込めない場合は、[ビルドを止めて直し方を示します](/docs/get-started/existing-app#if-the-build-fails)。一部の処理だけが失敗する場合は、[パッケージ名を表示してビルドを続ける](/docs/develop/npm-packages#what-the-build-tells-you)こともあります。
 
 リクエストに応答して初めて現れる問題は、`upwind preview --check` が見つけます。メッセージの一覧は[トラブルシューティング](/docs/resources/troubleshooting)にあります。
 

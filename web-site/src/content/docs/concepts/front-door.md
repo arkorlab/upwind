@@ -40,16 +40,20 @@ What changes is only what surrounds Next.js:
 Every request that is not for `/__upwind` waits for Next.js to be ready. If Next.js fails to start, the requests that were waiting are answered `500 Internal Server Error`, rather than left hanging.
 
 ```console nocopy
-  upwind 0.10.0 dev
-  - Local:     http://127.0.0.1:3000
-  - Internal:  http://127.0.0.1:3000/__upwind
+  upwind dev 0.11.0
+
+  Local   http://127.0.0.1:3000
+  Status  http://127.0.0.1:3000/__upwind
+
+  Same Next.js server as `next dev`.
+  Upwind adds local storage in .upwind/. Nothing gets deployed.
 
   Applying modifyConfig from upwind
 ✓ Running next.config.ts took 47ms
   ✓ Next.js 16.5.3 ready in 1127ms
 ```
 
-The two lines between come from Next.js as it loads `next.config`.
+Next.js prints the lines beginning with `Applying` and `Running` as it loads `next.config`.
 
 ## The endpoints
 
@@ -74,7 +78,7 @@ Every answer is JSON, pretty-printed, with these headers:
 ```console
 $ curl -s http://localhost:3000/__upwind
 {
-  "upwind": "0.10.0",
+  "upwind": "0.11.0",
   "next": "16.5.3",
   "ready": true,
   "address": "http://127.0.0.1:3000",

@@ -48,7 +48,7 @@ export const db = drizzle(pool);
 
 Drizzle、Kysely、TypeORM は、使うドライバーが動く環境ならどこでも動きます。Upwind 0.10.0 からは Sequelize も使えます。右の列のほとんどは、0.9.0 でも[別の書き方](#with-090)で使えます。
 
-:badge[次のリリース]{tone="next"} Turso には `@libsql/client` と Drizzle の `drizzle-orm/libsql` でも接続できます。`knex` を使う場合は、[`next.config` の `serverExternalPackages`](/docs/develop/npm-packages#packages-to-name-in-nextconfig) に追加してください。Sequelize 5 で複数のリクエストを同時に処理すると、応答が戻らないことがある問題も修正されます。
+Upwind 0.11.0 からは、Turso に `@libsql/client` と Drizzle の `drizzle-orm/libsql` でも接続できます。`knex` を使う場合は、[`next.config` の `serverExternalPackages`](/docs/develop/npm-packages#packages-to-name-in-nextconfig) に追加してください。Sequelize 5 で複数のリクエストを同時に処理すると、応答が戻らないことがある問題も修正されました。
 
 ## 1 つのクライアントをすべてのリクエストで使う
 
@@ -72,7 +72,7 @@ import postgres from 'postgres';
 export const db = drizzle(postgres(process.env.DATABASE_URL!, { max: 5 }));
 ```
 
-- **Upwind 0.10.0 では `postgres` 3 と 4 を使えます。** 0.9.0 を使い続ける場合は、`postgres@3` をインストールしてください。
+- **Upwind 0.10.0 以降では `postgres` 3 と 4 を使えます。** 0.9.0 を使い続ける場合は、`postgres@3` をインストールしてください。
 - **Neon のドライバー**の `neon()` は、クエリーを HTTP で送るので、保持する接続がありません。対話型トランザクションに使う `Pool` も、モジュールスコープに置けます。
 
 ## MySQL
@@ -144,7 +144,7 @@ export const prisma = new PrismaClient({
 ```
 
 - **MySQL で使う場合、** アダプターには `@prisma/adapter-mariadb` の `new PrismaMariaDb(process.env.DATABASE_URL!)` を渡します。Neon のドライバーなら、`@prisma/adapter-neon` の `new PrismaNeon({ connectionString: process.env.DATABASE_URL })` です。
-- :badge[次のリリース]{tone="next"} **Prisma 6**（6.16 以降）では、スキーマのジェネレーターに `engineType = "client"` を指定し、Prisma 7 と同じようにドライバーアダプターを使います。
+- **Prisma 6**（6.16 以降）では、スキーマのジェネレーターに `engineType = "client"` を指定し、Prisma 7 と同じようにドライバーアダプターを使います。
 - **0.9.0 で Prisma 7 を使う場合は、** スキーマのジェネレーターに [`runtime = "workerd"`](/docs/storage/database#prisma) を加え、クライアントをリクエストごとに作ってください。複数のリクエストで共有すると、トランザクションが待ち続けたまま終わりません。
 
   ```ts title="db/index.ts"
@@ -239,16 +239,16 @@ export async function withDatabase<T>(work: (db: MySql2Database) => Promise<T>):
 
 ## トラブルシューティング
 
-| 表示や症状                                                                                                                                                                | 原因                                                                                                   | 対処方法                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cannot perform I/O on behalf of a different request`                                                                                                                     | 別のリクエストが開いた接続を使いました。                                                               | 0.9.0 では、[クライアントをリクエストごとに作ってください](#with-090)。1 本だけの接続は、どのリリースでもリクエストの処理中に開いてください。                       |
-| `mysql2` の `EvalError: Code generation from strings disallowed for this context`                                                                                         | `mysql2` が、文字列から作ったコードで行を読みました。                                                  | 0.9.0 では、`disableEval: true` を指定し、クライアントをリクエストごとに作ってください。`mysql2` は 3.13 以降を使ってください。                                     |
-| `The options.checkServerIdentity option is not implemented`                                                                                                               | 0.9.0 で、`mysql2` が暗号化した接続を開こうとしました。                                                | [Hyperdrive](#hyperdrive) を通して接続してください。                                                                                                                |
-| `The expectedServerHostname option is not currently supported in startTls.` または `Cannot call releaseLock() on a reader with outstanding read promises`                 | 0.9.0 で、`postgres` 4 が暗号化した接続を開こうとしました。                                            | `postgres@3` をインストールしてください。                                                                                                                           |
-| 暗号化した接続を開くときの `internal error; reference = …`（`mysql2` では `HANDSHAKE_SSL_ERROR`）、または `proxy request failed, cannot connect to the specified address` | Workers がサーバーの証明書を受け入れませんでした。                                                     | [暗号化した接続](#encrypted-connections)を参照してください。                                                                                                        |
-| Prisma のトランザクションを使うリクエストが応答しない                                                                                                                     | 0.9.0 で、モジュールスコープのクライアントが、あるリクエストのクエリーを別のリクエストから送りました。 | [クライアントをリクエストごとに作ってください](#prisma)。                                                                                                           |
-| `typeorm` 0.3 の `The "path" argument must be of type string. Received undefined`                                                                                         | 0.9.0 と 0.10.0 では、Function の中でプロジェクトのディレクトリーを見つけられません。                  | デプロイの環境変数に `APP_ROOT_PATH=/bundle` を設定するか、TypeORM 1 を使ってください。:badge[次のリリース]{tone="next"} TypeORM 0.3 でもこの変数が不要になります。 |
-| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                         | 0.9.0 で、`redis` 5.9 以降を使っています。                                                             | `redis@5.8` をインストールするか、`ioredis` を使ってください。                                                                                                      |
+| 表示や症状                                                                                                                                                                | 原因                                                                                                   | 対処方法                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Cannot perform I/O on behalf of a different request`                                                                                                                     | 別のリクエストが開いた接続を使いました。                                                               | 0.9.0 では、[クライアントをリクエストごとに作ってください](#with-090)。1 本だけの接続は、どのリリースでもリクエストの処理中に開いてください。    |
+| `mysql2` の `EvalError: Code generation from strings disallowed for this context`                                                                                         | `mysql2` が、文字列から作ったコードで行を読みました。                                                  | 0.9.0 では、`disableEval: true` を指定し、クライアントをリクエストごとに作ってください。`mysql2` は 3.13 以降を使ってください。                  |
+| `The options.checkServerIdentity option is not implemented`                                                                                                               | 0.9.0 で、`mysql2` が暗号化した接続を開こうとしました。                                                | [Hyperdrive](#hyperdrive) を通して接続してください。                                                                                             |
+| `The expectedServerHostname option is not currently supported in startTls.` または `Cannot call releaseLock() on a reader with outstanding read promises`                 | 0.9.0 で、`postgres` 4 が暗号化した接続を開こうとしました。                                            | `postgres@3` をインストールしてください。                                                                                                        |
+| 暗号化した接続を開くときの `internal error; reference = …`（`mysql2` では `HANDSHAKE_SSL_ERROR`）、または `proxy request failed, cannot connect to the specified address` | Workers がサーバーの証明書を受け入れませんでした。                                                     | [暗号化した接続](#encrypted-connections)を参照してください。                                                                                     |
+| Prisma のトランザクションを使うリクエストが応答しない                                                                                                                     | 0.9.0 で、モジュールスコープのクライアントが、あるリクエストのクエリーを別のリクエストから送りました。 | [クライアントをリクエストごとに作ってください](#prisma)。                                                                                        |
+| `typeorm` 0.3 の `The "path" argument must be of type string. Received undefined`                                                                                         | 0.9.0 と 0.10.0 では、Function の中でプロジェクトのディレクトリーを見つけられません。                  | デプロイの環境変数に `APP_ROOT_PATH=/bundle` を設定するか、TypeORM 1 を使ってください。Upwind 0.11.0 からは TypeORM 0.3 でもこの変数が不要です。 |
+| `dns/promises is imported but not known to be provided by the deployment runtime`                                                                                         | 0.9.0 で、`redis` 5.9 以降を使っています。                                                             | `redis@5.8` をインストールするか、`ioredis` を使ってください。                                                                                   |
 
 ## 関連ページ
 
