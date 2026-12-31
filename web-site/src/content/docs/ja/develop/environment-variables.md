@@ -78,7 +78,7 @@ Upwind 自身が読み取る変数の一覧は[環境変数リファレンス](/
 | `NODE_OPTIONS`                 | 既存の値の後ろに `--import <storage entry>` | 上と同じ条件で設定します。末尾に追加するので既存の `--max-old-space-size` などは残ります。Bun では変更せず、エントリーポイントはコマンドラインの `--preload` で渡します。                                                                                                                                   |
 | `UPWIND_AUTH_SECRET`           | ローカル認証鍵                              | 認証設定がある場合のみ。実際の `AUTH_SECRET` があるビルドでは読みません。                                                                                                                                                                                                                                   |
 | `UPWIND_CACHE_HOST_MODULE`     | `.upwind/deploy/` 配下のファイル            | すべての Function にランタイムキャッシュを指定します。                                                                                                                                                                                                                                                      |
-| `UPWIND_WORKFLOW_WORLD_MODULE` | `upwind` に含まれるファイル                 | :badge[次のリリース]{tone="next"} [Workflow SDK](/docs/storage/workflow-sdk) が実行を保存する World を指定します。SDK を使わないアプリには組み込まれません。                                                                                                                                                |
+| `UPWIND_WORKFLOW_WORLD_MODULE` | `upwind` に含まれるファイル                 | [Workflow SDK](/docs/storage/workflow-sdk) が実行を保存する World を指定します。SDK を使わないアプリには組み込まれません。                                                                                                                                                                                  |
 
 次の 2 つの変数はビルドの動作を変えます。
 

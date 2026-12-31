@@ -98,7 +98,7 @@ describe('the workflow that deploys to an account', () => {
     const outside = steps('suite').filter((step) => /\b(?:npm|npx|pnpm|playwright)\b/u.test(step));
 
     expect(outside.map((step) => step.trim().split('\n', 1)[0])).toStrictEqual([
-      '- run: npm install --global corepack@0.36.0 && corepack enable',
+      '- run: npm install --global corepack@0.37.0 && corepack enable',
       "- name: Install Chromium, and the applications' pnpm",
     ]);
   });
@@ -124,6 +124,17 @@ describe('the workflow that deploys to an account', () => {
 
     expect(scripts).toStrictEqual([]);
     expect(text.match(/\$\{\{ inputs\.\w+ \}\}/gu)).toHaveLength(7);
+  });
+
+  it('saves a blocked shard before failing it so re-running failed jobs repeats the measurement', () => {
+    const suite = job('suite');
+    const save = suite.indexOf('uses: actions/upload-artifact');
+    const flag = suite.indexOf("if: steps.results.outputs.blocked != ''");
+
+    expect(save).toBeGreaterThan(0);
+    expect(flag).toBeGreaterThan(save);
+    expect(suite.slice(flag)).toContain('exit 1');
+    expect(job('report')).toContain('always()');
   });
 });
 

@@ -59,7 +59,7 @@ Yes, beside the App Router or on its own: `getStaticProps`, `getServerSideProps`
 
 ### Does it work with webpack?
 
-Yes. Set `adapterPath` in `next.config` and run `next build --webpack`: Upwind takes a static export from it, and, experimentally, server-rendered pages for Cloudflare Workers. `upwind dev` and `upwind build` use Turbopack, Next.js 16's default. :badge[Next release]{tone="next"} `upwind build --webpack` and `upwind deploy --webpack` build with webpack. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
+Yes. Run `upwind build --webpack` or `upwind deploy --webpack`. Upwind supports static exports with webpack. Server-rendered pages on Cloudflare Workers are experimental with webpack. By default, Upwind uses Turbopack. See [Add Upwind to an existing app](/docs/get-started/existing-app#webpack).
 
 ### Does it work on Windows?
 
@@ -133,7 +133,7 @@ Set `deploy.images` to `true`, and `next/image` transforms images through Cloudf
 
 ### What happens if my app is too large for one Worker?
 
-Upwind splits it across several Workers, and you configure nothing :badge[Next release]{tone="next"}. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. Where a split does not help, such as when one route needs more than a Worker holds, the build fails and [says what is too large](/docs/develop/large-apps#when-an-app-cannot-be-split).
+Upwind splits it across several Workers, and you configure nothing. Few apps get there: a Worker may hold 64 MiB. When a build would go past that, Upwind first leaves the largest prerendered pages out of the Worker, as many as it takes, and serves them from storage. If the app is still too large, `upwind deploy` puts some of its routes in each of several Workers and sends every request to the right one. Where a split does not help, such as when one route needs more than a Worker holds, the build fails and [says what is too large](/docs/develop/large-apps#when-an-app-cannot-be-split).
 
 Up to 0.10.0, an app that is still too large fails the build, which names its five largest modules. See [Large applications](/docs/develop/large-apps).
 
@@ -141,7 +141,7 @@ Up to 0.10.0, an app that is still too large fails the build, which names its fi
 
 Because `next build` runs on Node.js, and Workers is a different runtime: there is no disk to read at request time, `node:vm` cannot evaluate code, and native addons do not load. A prerendered page never shows this, since it was rendered on Node.js.
 
-Upwind looks for these while it builds, and fails the build with the reason and a fix: see [If the build fails](/docs/get-started/existing-app#if-the-build-fails). :badge[Next release]{tone="next"} Where the rest of the app runs without that code, the build goes on and names the package: see [What the build tells you](/docs/develop/npm-packages#what-the-build-tells-you).
+Upwind checks for these problems during the build. If a Function would fail to load, Upwind [stops the build and suggests a fix](/docs/get-started/existing-app#if-the-build-fails). If only a particular operation would fail, Upwind can [name the package and continue the build](/docs/develop/npm-packages#what-the-build-tells-you).
 
 `upwind preview --check` then finds what only shows when a request is answered. [Troubleshooting](/docs/resources/troubleshooting) lists the messages.
 

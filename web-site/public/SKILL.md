@@ -91,6 +91,8 @@ It copies the app's current commit, or its files as they are if no commit has th
 - **`fails`:** The build failed, or something was not answered as it should be: see `error`, `check.failures` and `pages`.
 - **`stopped`:** It did not get far enough to say either. `stage` says where, and `error` or `blockers` why. Report it as unfinished, neither passed nor failed. If the only blocker is `next-unknown`, and the app asks for Next.js by a tag such as `latest`, look up the version behind that tag from outside the project, such as with `npm view next@latest version`, clone the project to a temporary directory, write that version into the app's `package.json` there, commit it in the clone, and try the clone.
 
+For a dynamic route, try a real path such as `--path /shop/blue` for `/shop/[slug]`. On 0.11.0 and later, check `pages[].matchedRoute` in the JSON report. A successful request to a static page such as `/shop/about` leaves the dynamic route in `notVerified`.
+
 `error.hint` says what is known to go on from a failure, and `error.log` is the end of the log. Where `needsDecision` is true, `decision` is the user's to make: do not work around it. Do not run the same command again without changing something, unless `retryable` is true.
 
 To find out why something failed, or to look at pages yourself, run it once more with `--keep`. The copy then stays, with what was installed and built, in the directory `copy` names. Work in the app's directory there, from a shell that has no production values: the trial keeps them out, but these commands read them. If your Node.js is older than 24.10, run `PATH="$(dirname "$(npx --yes -p node@24 -- node -p process.execPath)"):$PATH"` in that shell first.
@@ -139,6 +141,8 @@ Use the version the project installed: `upwind --help` and `upwind <command> --h
 
 When the user asks how to tell whether Upwind is running, use the address printed by `upwind dev`. Check `/__upwind` for the project and `ready`, then request an actual page. Next.js still serves the pages and `/_next`. Even plain `next dev` can log `Applying modifyConfig from upwind` when the config names the adapter. Run `upwind preview` to serve the built bundle on the local Workers runtime. See https://upwind.surf/docs/develop/dev-server.md
 
+From 0.11.0, use `upwind build --report` to find which step takes time. If the project builds with `next build --webpack`, keep its bundler with `upwind build --webpack`. For large apps, check what the build split across Workers before changing `functions.split`. See https://upwind.surf/docs/develop/large-apps.md
+
 Every documentation page is Markdown at its address plus `.md`. Read only what the task needs:
 
 - Whether a Next.js feature is served: https://upwind.surf/docs/concepts/nextjs-support.md
@@ -146,6 +150,8 @@ Every documentation page is Markdown at its address plus `.md`. Read only what t
 - Vercel beside Upwind: https://upwind.surf/docs/deploy/vercel.md
 - Cache Components and revalidation: https://upwind.surf/docs/concepts/caching.md
 - Bindings and `upwind.config.ts`: https://upwind.surf/docs/reference/configuration.md
+- Next.js configuration plugins in `createAdapter` (from 0.11.0): https://upwind.surf/docs/reference/adapter.md
+- Workflow SDK on Cloudflare (from 0.11.0): https://upwind.surf/docs/storage/workflow-sdk.md
 - Environment variables: https://upwind.surf/docs/develop/environment-variables.md
 - Deployments and rollback: https://upwind.surf/docs/deploy/deployments.md
 - Logs and errors in production: https://upwind.surf/docs/develop/observability.md

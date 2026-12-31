@@ -263,7 +263,7 @@ export function latestPosts() {
 
 ### Prisma
 
-With Upwind 0.10.0, Prisma 7 clients from both `prisma-client` and `prisma-client-js` run on Workers [with their embedded WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly). You can omit `runtime = "workerd"` from your schema.
+With Upwind 0.10.0 and later, Prisma 7 clients from both `prisma-client` and `prisma-client-js` run on Workers [with their embedded WebAssembly](/docs/develop/runtimes#packages-with-their-own-webassembly). You can omit `runtime = "workerd"` from your schema.
 
 ```prisma title="prisma/schema.prisma"
 generator client {

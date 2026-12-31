@@ -53,6 +53,24 @@ describe('how a suite did', () => {
     expect(outcomeOf({ ...kept(A), status: 'failed' }, undefined)).toBe('failed');
     expect(outcomeOf(undefined, undefined)).toBe('no result');
   });
+
+  it.each(['interrupted', 'runtimeError'] as const)(
+    'keeps a suite failure (%s) alongside an unmeasured case',
+    (flag) => {
+      const suite = kept(A, 'failed');
+      const failed = {
+        ...suite,
+        [flag]: true,
+        cases: suite.cases.map((entry) => ({ ...entry, failure: 'api-budget' as const })),
+      };
+      const results = shard('upwind', [failed], { listed: [A], stopped: { [A]: 'deploy' } });
+      const { text, problems } = summarize([results], expected('upwind'), versions);
+
+      expect(outcomeOf(failed, undefined)).toBe('failed');
+      expect(text).toContain('| upwind | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 1 |');
+      expect(problems).toStrictEqual([`upwind 1: \`${A}\` left 1 case(s) unmeasured (api-budget)`]);
+    },
+  );
 });
 
 describe('the summary of a run', () => {
@@ -64,11 +82,41 @@ describe('the summary of a run', () => {
     const { text, problems } = summarize(shards, expected('upwind', 'opennext'), versions);
 
     expect(problems).toStrictEqual([]);
-    expect(text).toContain('| upwind | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 / 1 | 2 | 100 | 0 |');
-    expect(text).toContain('| OpenNext | 2 | 0 | 1 | 1 | 0 | 0 | 0 | 0 / 2 | 2 | 100 | 0 |');
+    expect(text).toContain('| upwind | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1 / 1 | 0 | 2 | 100 | 0 |');
+    expect(text).toContain(
+      '| OpenNext | 2 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 / 2 | 0 | 2 | 100 | 0 |',
+    );
     expect(text).toContain(`| \`${A}\` | passed | not built |`);
     expect(text).toContain(`| \`${B}\` | failed | failed |`);
     expect(text).not.toContain('vinext');
+  });
+
+  it('flags unmeasured cases but counts the other failures and passes of the same suite', () => {
+    const a = kept(A, 'failed');
+    const b = kept(B, 'failed', 'failed', 'passed');
+    const shards = [
+      shard(
+        'upwind',
+        [
+          { ...a, cases: a.cases.map((entry) => ({ ...entry, failure: 'api-budget' })) },
+          {
+            ...b,
+            cases: b.cases.map((entry, i) =>
+              i === 0 ? { ...entry, failure: 'api-timeout' } : entry,
+            ),
+          },
+        ],
+        { stopped: { [A]: 'deploy' } },
+      ),
+    ];
+    const { text, problems } = summarize(shards, expected('upwind'), versions);
+
+    expect(text).toContain('| upwind | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 1 / 1 | 2 | 2 | 100 | 0 |');
+    expect(text).toContain(`| \`${A}\` | API blocked |`);
+    expect(problems).toStrictEqual([
+      `upwind 1: \`${A}\` left 1 case(s) unmeasured (api-budget)`,
+      `upwind 1: \`${B}\` left 1 case(s) unmeasured (api-timeout)`,
+    ]);
   });
 
   it('names the suites whose application was split, and how each did', () => {

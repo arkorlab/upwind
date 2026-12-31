@@ -199,7 +199,7 @@ extension. Install the [GitHub CLI](https://cli.github.com/) and authenticate wi
 before running these commands:
 
 ```bash
-gh extension install github/gh-actions-lock --pin v0.4.1
+gh extension install github/gh-actions-lock --pin v0.5.1
 gh actions-lock --no-interactive --no-narrow
 gh actions-lock --verify
 ```
@@ -242,14 +242,29 @@ the public key for review and check its fingerprint with the maintainer. The com
 OpenPGP whatever Git is configured with; where `user.signingkey` is an SSH key, add
 `-u <OpenPGP key id>` to it.
 
-Once the bump and signer are on `main`:
+Once the bump and signer are on `main`, the commit to tag is the last one of the bump's pull request,
+and not its merge: that also carries whatever landed on `main` while the bump was in review. Read what
+the commit leaves out:
 
 ```bash
 git switch main && git pull
-# The name is `v` and the version every package now says — nothing else is accepted. Tag the bump's
-# own commit: its merge also carries whatever landed on `main` while the bump was in review.
-git -c gpg.format=openpgp tag -s v0.11.0 -m v0.11.0 <the bump's commit>
-git push origin v0.11.0
+git log --first-parent --oneline <commit>..main
+```
+
+Apart from the merge of that pull request, nothing in the list is in the release. Where a fix in it has
+to ship now, make a pull request from `main` that brings `.github/release-notes/<tag>.md` up to date
+with the whole list, merge it, and take the last commit of that one instead: the packages there say the
+same version, and all of the list ships with it. The workflow takes the notes from the tagged commit,
+so a line added to them later is not published. 0.11.0 was tagged without the fixes for three things
+0.10.0 had broken ([#964](https://github.com/arkorlab/upwind/pull/964)), though these had been on
+`main`, and in the notes there, for almost six hours.
+
+Then tag the commit, and push the tag:
+
+```bash
+# The name is `v` and the version every package now says — nothing else is accepted.
+git -c gpg.format=openpgp tag -s v0.11.1 -m v0.11.1 <commit>
+git push origin v0.11.1
 ```
 
 Pushing the tag is the whole of a release, for every release that publishes no new name. `verify`

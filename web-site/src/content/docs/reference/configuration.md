@@ -252,7 +252,7 @@ export default {
 
 Controls whether a large app is split across several app Functions, each holding some of the routes, and into what sizes. See [Large apps](/docs/develop/large-apps).
 
-| Value                      | With `upwind deploy` and `upwind build` :badge[Next release]{tone="next"}                                                                                      | On a host with its own `createAdapter({ functions: { split } })`                  |
+| Value                      | With `upwind deploy` and `upwind build`                                                                                                                        | On a host with its own `createAdapter({ functions: { split } })`                  |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | absent                     | Split only an app that is over the limit even without its largest prerendered pages. The limit is 64 MiB, or less where `UPWIND_FUNCTION_LIMIT_BYTES` says so. | The host decides. A host with `projects: 'opted-in'` does not split this project. |
 | `false`                    | Never split. This also keeps Rust and Go routes in the main app Function.                                                                                      | The same.                                                                         |
@@ -266,7 +266,7 @@ Controls whether a large app is split across several app Functions, each holding
 
 The object is strict: any other key is an error. `functions.split` is never read from `vercel.json`. Asking for a split when the host has no split budgets is a warning: `@stayingupwind/adapter: upwind.json asks for functions.split, but this host has no size-based split budgets`. Up to 0.10.0, `upwind build` and `upwind deploy` are such hosts.
 
-On a host with `projects: 'over-limit'`, each value does what the table says of `upwind deploy`, with the host's sizes in place of 40 and 20 :badge[Next release]{tone="next"}.
+On a host with `projects: 'over-limit'`, each value does what the table says of `upwind deploy`, with the host's sizes in place of 40 and 20.
 
 ```json title="upwind.json"
 { "functions": { "split": { "maxCodeMiB": 8 } } }

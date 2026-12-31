@@ -17,5 +17,5 @@
     "@stayingupwind/adapter": "0.9.0",
     "upwind": "0.9.0"
   },
-  "packageManager": "pnpm@12.18.0"
+  "packageManager": "pnpm@12.30.1"
 }

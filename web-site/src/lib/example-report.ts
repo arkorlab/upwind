@@ -27,7 +27,7 @@ export interface TryReport {
   }[];
   readonly notVerified?: readonly { readonly what: string }[];
   readonly originalUnchanged?: boolean;
-  readonly error?: { readonly code?: string };
+  readonly error?: { readonly message: string; readonly code?: string };
 }
 
 /**
@@ -41,8 +41,8 @@ export type Outcome = (typeof OUTCOMES)[number];
 export const DESCRIBED_FILES = ['package.json', 'next.config.ts', '.gitignore'] as const;
 export type DescribedFile = (typeof DESCRIBED_FILES)[number];
 
-/** Why a run failed or stopped, by the CLI's own code. */
-export const REASONS = ['opennext-context', 'next-unsupported'] as const;
+/** A failed request has a stage and a status, but no separate error code. */
+export const REASONS = ['checks-failed', 'next-unsupported'] as const;
 export type Reason = (typeof REASONS)[number];
 
 /** The steps left to a person, each known by how the CLI's own sentence begins. */
@@ -58,6 +58,7 @@ export type ManualStep = keyof typeof MANUAL_STEPS;
 const UNVERIFIED = {
   deployment: /^a deployment$/u,
   manual: /^\d+ steps? left to you$/u,
+  visits: /^\/api\/visits$/u,
 } as const;
 export type Unverified = keyof typeof UNVERIFIED;
 
@@ -113,7 +114,8 @@ export function viewReport(name: ExampleName, next: string, report: TryReport): 
   }
 
   const outcome = known(OUTCOMES, report.verdict, 'the verdict');
-  const code = report.error?.code;
+  const code =
+    report.error?.code ?? (outcome === 'fails' && report.error?.message ? report.stage : undefined);
   if (outcome !== 'works' && code === undefined) {
     throw new Error(`${name}: it did not work, and does not say why`);
   }

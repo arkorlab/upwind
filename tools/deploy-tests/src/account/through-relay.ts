@@ -40,6 +40,9 @@ function redirected(...args: Parameters<typeof https.request>): http.ClientReque
   if (!(url instanceof URL && url.href.startsWith(CLOUDFLARE))) return open(...args);
   const { method, headers } = options;
   const request = http.request(`${RELAY}${url.href.slice(CLOUDFLARE.length)}`, {
+    // The global agent gives sockets a five-second timeout of its own. Overriding
+    // setTimeout below alone left it in force during a wait for the API budget.
+    agent: false,
     method,
     headers: { ...(headers as http.OutgoingHttpHeaders), authorization: `Bearer ${NO_TOKEN}` },
   });
