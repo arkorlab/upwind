@@ -20,6 +20,7 @@ import {
   stopClock,
   tablesOf,
   unique,
+  wokenAt,
   world,
   write,
 } from './helpers.ts';
@@ -70,11 +71,6 @@ async function deliverAfter(runId: string, ms: number): Promise<QueuedRow[]> {
   passTime(ms);
   await runAlarm(runId);
   return settled(runId);
-}
-
-/** When the run's object is woken next. */
-async function wokenAt(runId: string): Promise<number | null> {
-  return runInDurableObject(runObject(runId), (_instance, state) => state.storage.getAlarm());
 }
 
 describe('a message of a run’s', () => {

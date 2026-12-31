@@ -304,6 +304,19 @@ describe("a project's workflows on an account", () => {
     expect(sorted(await deliveries(3))).toStrictEqual(sorted(expected));
   });
 
+  // An alarm lost on the way leaves a run standing for good, with nothing said. It takes workerd's own
+  // alarms, and chance: of the World without a remedy, one run in three to ten stood still.
+  it('delivers every message of a run that was sent several at once', async () => {
+    const deploymentId = await deployed(await deployableProject(PROJECT));
+    for (let runs = 1; runs <= 20; runs += 1) {
+      const runId = await start(account(), deploymentId);
+      const more = Array.from({ length: 7 }, () => queueTurn(account(), runId, deploymentId));
+      await Promise.all(more);
+
+      await expect(deliveries(runs * (1 + more.length))).resolves.toBeDefined();
+    }
+  });
+
   it('keeps a workflow Function past deploy.keep until its last run has ended', async () => {
     const dir = await deployableProject(PROJECT);
     const first = await deployed(dir);

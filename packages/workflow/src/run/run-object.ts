@@ -100,10 +100,16 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
     this.#deliveries = new Deliveries(env, this.#tables, this.#queue, (errorCode) => {
       this.#failRun(errorCode);
     });
-    this.#alarm = new ObjectAlarm(ctx.storage);
+    this.#alarm = new ObjectAlarm(ctx.storage, (lateMs) => {
+      this.#logger.warn('an alarm has not come, and is set again', { lateMs });
+    });
   }
 
-  /** Hold a call to the run this object is for: one that names another is a fault of its caller's. */
+  /**
+   * Hold a call to the run this object is for: one that names another is a fault of its caller's. And
+   * see to the alarm where it may be lost: a run that stands still is called by nobody but those who
+   * ask after it.
+   */
   #check(runId: string): void {
     requireRunId(runId);
     const id = this.env[WORKFLOW_RUN_BINDING].idFromName(runId) as DurableObjectId;
@@ -111,6 +117,9 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
       throw new Error(`a run's object was asked for as ${runId}`);
     }
     this.#logger = createLogger({ runId });
+    if (this.#alarm.isInDoubt(Date.now())) {
+      this.ctx.waitUntil(this.#schedule());
+    }
   }
 
   #read<T>(runId: string, read: () => T): Promise<WorldOutcome<T>> {
@@ -551,8 +560,8 @@ export class WorkflowRun extends DurableObject<WorkflowEnv> implements RunObject
 
   // ---- The alarm -----------------------------------------------------------------------------
 
-  override async alarm(): Promise<void> {
-    this.#alarm.wentOff();
+  override async alarm(info?: AlarmInvocationInfo): Promise<void> {
+    this.#alarm.wentOff(info?.scheduledTime ?? Date.now());
     const runId = this.#tables.run()?.entity.runId ?? this.#tables.unmade()?.runId;
     this.#logger = createLogger({ runId });
     try {
