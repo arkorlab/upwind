@@ -56,6 +56,7 @@ import {
 } from './image-fallback.ts';
 import {
   edgeJudgesHeaderRules,
+  edgeMiddlewareHeaders,
   edgeRewriteStatusOf,
   hasBody,
   isRscRequest,
@@ -303,8 +304,8 @@ async function routeAndServe(
 ): Promise<Response> {
   const { request } = input;
   // Asked of the table, not of the module: a middleware the edge has already run is not loaded.
-  const skipMiddleware =
-    request.headers.get(MIDDLEWARE_DONE_HEADER) === '1' || !hasEntry(input, MIDDLEWARE_ENTRY_ID);
+  const ranAtEdge = request.headers.get(MIDDLEWARE_DONE_HEADER) === '1';
+  const skipMiddleware = ranAtEdge || !hasEntry(input, MIDDLEWARE_ENTRY_ID);
   const trace = untraced();
   // Split only where a middleware may read it: with none to run the router hands no body to
   // anything, and a side nobody reads would hold every byte the handler reads.
@@ -377,7 +378,7 @@ async function routeAndServe(
     // What this routing came to, each set whatever the input said: a request routed within another
     // — an image's source — is not the outer one's, and its middleware may not have run for it.
     middlewareRan: trace.invoked ? true : undefined,
-    middlewareHeaders: trace.invoked ? trace.responseHeaders : undefined,
+    middlewareHeaders: ranAtEdge ? edgeMiddlewareHeaders(request.headers) : trace.responseHeaders,
     askedHeaders: requestHeaders,
   };
   if (routed.externalRewrite !== undefined) {

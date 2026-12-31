@@ -58,6 +58,11 @@ function seedInitial(
     if (!pagesField(name)) continue;
     try {
       response.setHeader(name, value);
+      // Node exposes the original value to the handler. The bridge compares Fetch fields,
+      // which lose only HTTP whitespace at each end, even if the handler did nothing.
+      if (/^[\t ]|[\t ]$/u.test(value)) {
+        headers[name] = new Headers([[name, value]]).get(name) ?? value;
+      }
     } catch {
       // A path capture can put a slash in a field name. Omit just that field, as the
       // edge does in setConfigured. It was never set, so it is not a removal either.

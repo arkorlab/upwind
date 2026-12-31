@@ -1,4 +1,5 @@
 import type { StaticFile } from '@stayingupwind/core/bundle';
+import { HEADER_RULES_AFTER_HEADER } from '@stayingupwind/core/paas';
 import {
   type ByteRange,
   clientHolds,
@@ -144,6 +145,20 @@ function applyOverrides(headers: Headers, { type, coding, cacheControl }: FileOv
 }
 
 /**
+ * The edge may still lay the successful file's lifetime. Keep this refusal over its deferred
+ * rules, alongside any fields that later routing phases already own.
+ */
+function keepRefusal(headers: Headers, routed: Headers | undefined): void {
+  keptByNobody(headers);
+  const later = headers.get(HEADER_RULES_AFTER_HEADER);
+  if (later === null || routed?.has(CACHE_CONTROL) === true) return;
+  headers.set(
+    HEADER_RULES_AFTER_HEADER,
+    later === '' ? CACHE_CONTROL : `${later},${CACHE_CONTROL}`,
+  );
+}
+
+/**
  * The routed answer once routing's headers and a rewrite's status are on it: where it is a file
  * answer of this module's, what the edge says of a file over what the application set, said again —
  * routing laid the rules' and the middleware's headers on it after it was made, which the edge lays
@@ -178,9 +193,7 @@ export function afterRouting(input: RoutedInput, response: Response): Response {
       varyOn(headers, name.trim());
     }
   }
-  if (answer.refusal) {
-    keptByNobody(headers);
-  }
+  if (answer.refusal) keepRefusal(headers, input.routingHeaders);
   return response.body !== null && headers.has(CONTENT_LENGTH)
     ? keepsItsLength(response)
     : response;

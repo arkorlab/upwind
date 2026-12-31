@@ -10,6 +10,12 @@ export const MIDDLEWARE_ONLY_HEADER = 'x-arkor-middleware';
 /** The edge already ran the middleware; the runtime must not run it again. */
 export const MIDDLEWARE_DONE_HEADER = 'x-arkor-middleware-done';
 /**
+ * Beside `MIDDLEWARE_DONE_HEADER` on a conditional request: the middleware set the response
+ * ETag. Next.js already puts that value on the forwarded request (`withAnswered`), but the
+ * request's own ETag alone says nothing about the file a rewrite lands on.
+ */
+export const MIDDLEWARE_ETAG_HEADER = 'x-arkor-middleware-etag';
+/**
  * The status the middleware the edge ran (`MIDDLEWARE_DONE_HEADER`) gave its rewrite, where it gave
  * one other than 200: the route it rewrote to is answered under it, as one is whose middleware the
  * runtime ran itself (`withRewriteStatus`), and the middleware is not run again to learn it.
@@ -178,6 +184,7 @@ export const PLATFORM_REQUEST_HEADERS: readonly string[] = [
   LOG_CORRELATION_HEADER,
   MIDDLEWARE_ONLY_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
   MIDDLEWARE_REWRITE_STATUS_HEADER,
   HEADER_RULES_JUDGED_HEADER,
   RESUME_PRERENDER_HEADER,

@@ -9,6 +9,7 @@ import {
   HEADER_RULES_JUDGED_HEADER,
   HEADER_RULES_LEFT_HEADER,
   MIDDLEWARE_DONE_HEADER,
+  MIDDLEWARE_ETAG_HEADER,
   MIDDLEWARE_SET_COOKIE_HEADER,
   MISDIRECTED_STATUS,
   ORIGINAL_URL_HEADER,
@@ -257,6 +258,32 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
   );
 
   it.each(['pages', 'pages-api'])(
+    'compares the %s response to the initial fields as Fetch transmits them',
+    async (kind) => {
+      const store = deployment(undefined, kind);
+      store.manifest.routing.beforeMiddleware.push({
+        sourceRegex: `^${ASKED}$`,
+        headers: {
+          'x-paper': ' \tshop \t',
+          'x-space': ' \u{A0}shop\u{A0} ',
+          'x-changed-paper': ' shop ',
+        },
+      });
+      vi.mocked(getStore).mockReturnValue(store);
+      const app = onNodeResponse((_req, res) => {
+        expect(res.getHeader('x-paper')).toBe(' \tshop \t');
+        res.setHeader('x-changed-paper', ' print ');
+        return Promise.resolve();
+      });
+      const result = await handle(app, fromTheEdge(RAN_AND_JUDGED));
+
+      expect(result.headers.get('x-paper')).toBe('shop');
+      expect(result.headers.get('x-space')).toBe('\u{A0}shop\u{A0}');
+      expect(result.headers.get(HEADER_RULES_AFTER_HEADER)).toBe('x-changed-paper');
+    },
+  );
+
+  it.each(['pages', 'pages-api'])(
     'omits only an invalid header name expanded from a nested path before rendering %s',
     async (kind) => {
       const store = deployment(undefined, kind);
@@ -396,6 +423,20 @@ describe('the header rules ahead of the middleware, where the edge ran it', () =
     expect(response.headers.get('x-changed')).toBeNull();
     expect(response.headers.get(HEADER_RULES_LEFT_HEADER)).toBe('1');
     expect(runs()).toBe(0);
+  });
+
+  it('hands the middleware ETag to a page without the edge marker', async () => {
+    const { app } = passing();
+    const request = fromTheEdge({
+      ...RAN_AND_JUDGED,
+      [MIDDLEWARE_ETAG_HEADER]: '1',
+      etag: '"edition"',
+      'if-match': '"edition"',
+    });
+    await handle(app, request);
+    const headers = vi.mocked(invokeNodeHandler).mock.calls[0]?.[0].request.headers;
+    expect(headers?.get('etag')).toBe('"edition"');
+    expect(headers?.has(MIDDLEWARE_ETAG_HEADER)).toBe(false);
   });
 
   it.each(['afterFiles', 'onMatch'] as const)(
