@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 
 import { deriveEntry } from '@stayingupwind/core/cache';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -88,16 +89,16 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
     await Promise.all(pending);
     return body;
   }
-  async function publish(urlPath: string) {
+  async function publish(urlPath: string, at = NOW) {
     const context = requestContextFor({
       tables: { ...tables, waitUntil },
       runtime: cache,
       waitUntil,
       request: new Request('https://app.test/api/publish'),
-      startedAt: NOW,
-      clock: NOW,
+      startedAt: at,
+      clock: at,
     });
-    await withClock(NOW, () => withRequestContext(context, () => platformRevalidate({ urlPath })));
+    await withClock(at, () => withRequestContext(context, () => platformRevalidate({ urlPath })));
     return context.invalidated;
   }
   return { read, requestRoute, publish, authority, cache, pending, load };
@@ -414,6 +415,26 @@ describe('static GET Route Handler generations', () => {
     expect(answer.headers.has('x-arkor-private')).toBe(false);
   });
 
+  it('keeps the encoding of a live private GET together with its encoded bytes', async () => {
+    const { requestRoute } = deployment();
+    const headers = {
+      'cache-control': 's-maxage=60',
+      'set-cookie': 'locale=fr; Path=/',
+      'content-type': 'text/plain',
+      'content-encoding': 'gzip',
+      'x-middleware-set-cookie': 'internal',
+    };
+    const body = gzipSync('welcome');
+    vi.mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(new Response(null, { headers }))
+      .mockResolvedValueOnce(new Response(body, { headers }));
+    const answer = await requestRoute(DAILY, '/daily/gzip');
+    expect(Buffer.from(await answer.arrayBuffer())).toStrictEqual(body);
+    expect(answer.headers.get('content-encoding')).toBe('gzip');
+    expect(answer.headers.get('cache-control')).toContain('no-store');
+    expect(answer.headers.has('x-middleware-set-cookie')).toBe(false);
+  });
+
   it('also keeps the original request and header filter when the entry is busy', async () => {
     const { requestRoute, cache, read } = deployment();
     const pathname = '/daily/cookies';
@@ -440,6 +461,94 @@ describe('static GET Route Handler generations', () => {
     expect(invoke.mock.calls[1]?.[0].url).toBe(url);
     expect(answer.headers.getSetCookie()).toStrictEqual(['locale=fr; Path=/']);
     expect(answer.headers.has('x-middleware-set-cookie')).toBe(false);
+  });
+
+  it.each(['expired', 'manual'] as const)(
+    'retires a shared GET that starts setting cookies during %s revalidation',
+    async (reason) => {
+      const { read, cache, requestRoute, pending, authority, publish } = deployment();
+      const pathname = '/daily/change';
+      const tag = '_N_T_/daily/change';
+      const at = NOW + 1000;
+      await read(DAILY, pathname);
+      const leasing = vi.spyOn(cache.host, 'startAttempt');
+      const invoke = vi.mocked(invokeNodeHandler).mockClear();
+      invoke.mockImplementation(({ request }) => {
+        const cookie = request.headers.get('cookie') ?? 'locale=default';
+        const headers = { 'cache-control': 's-maxage=60', 'set-cookie': `${cookie}; Path=/` };
+        return Promise.resolve(new Response(cookie, { headers }));
+      });
+      const transitions = {
+        manual: () => publish(pathname, at),
+        expired: () => cache.tags.applyLocal([tag], { staleAt: at, hardExpireAt: at }),
+      };
+      await transitions[reason]();
+
+      for (const cookie of ['locale=fr', 'locale=ja']) {
+        const answer = await requestRoute(DAILY, pathname, at + 1, { headers: { cookie } });
+        await expect(answer.text()).resolves.toBe(cookie);
+        expect(answer.headers.getSetCookie()).toStrictEqual([`${cookie}; Path=/`]);
+        expect(answer.headers.get('cache-control')).toContain('no-store');
+      }
+      await Promise.all(pending);
+      expect(authority.invalidations).toStrictEqual([[tag]]);
+      expect(leasing).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledTimes(3);
+
+      invoke.mockResolvedValueOnce(
+        Response.json({ public: true }, { headers: { 'cache-control': 's-maxage=60' } }),
+      );
+      await publish(pathname, at + 1000);
+      await expect(read(DAILY, pathname, at + 2000)).resolves.toStrictEqual({ public: true });
+      expect(invoke).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it('keeps retirement under the lease without delaying a visitor’s private GET', async () => {
+    const { read, requestRoute, cache, pending } = deployment();
+    const pathname = '/daily/change';
+    const now = NOW + 1000;
+    await read(DAILY, pathname);
+    cache.tags.applyLocal(['_N_T_/daily/change'], { staleAt: now, hardExpireAt: now });
+    const gate = Promise.withResolvers<true>();
+    const invalidate = cache.host.invalidate.bind(cache.host);
+    const retiring = vi.spyOn(cache.host, 'invalidate').mockImplementationOnce(async (attempt) => {
+      await gate.promise;
+      return invalidate(attempt);
+    });
+    const released = vi.spyOn(cache.host, 'fail');
+    const headers = { 'cache-control': 's-maxage=60', 'set-cookie': 'locale=fr; Path=/' };
+    vi.mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(new Response('synthetic', { headers }))
+      .mockResolvedValueOnce(new Response('live', { headers }));
+    let body: string | undefined;
+    const consume = async (): Promise<void> => {
+      const response = await requestRoute(DAILY, pathname, now);
+      body = await response.text();
+    };
+    const visit = consume();
+    try {
+      await vi.waitFor(() => {
+        expect(body).toBe('live');
+      });
+      expect(retiring).toHaveBeenCalledTimes(1);
+      expect(released).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve(true);
+      await visit;
+      await Promise.all(pending);
+    }
+    expect(released).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed retirement to a manual caller and releases the lease', async () => {
+    const { publish, cache } = deployment();
+    vi.spyOn(cache.host, 'invalidate').mockRejectedValueOnce(new Error('unavailable'));
+    const released = vi.spyOn(cache.host, 'fail');
+    const headers = { 'cache-control': 's-maxage=60', 'set-cookie': 'locale=fr; Path=/' };
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(new Response('synthetic', { headers }));
+    await expect(publish('/daily/cookies')).rejects.toThrow('not regenerated');
+    expect(released).toHaveBeenCalledTimes(1);
   });
 
   it('does not seed a shared response with cookies during manual revalidation', async () => {

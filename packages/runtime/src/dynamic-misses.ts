@@ -1,8 +1,15 @@
-import { normalizeRoutePathname, type RouteEntryDescriptor } from '@stayingupwind/core/cache';
+import {
+  IMPLICIT_TAG_PREFIX,
+  normalizeRoutePathname,
+  type RouteEntryDescriptor,
+} from '@stayingupwind/core/cache';
 import { TtlCache } from '@stayingupwind/core/util';
 
 import { nowMs } from './cache/clock.ts';
-import type { RegenerationOutcome } from './cache/regenerate.ts';
+import type { CurrentLookup } from './cache/current.ts';
+import { invalidateNow } from './cache/handlers.ts';
+import { abandon, type Leased } from './cache/lease.ts';
+import type { RegenerationInput, RegenerationOutcome } from './cache/regenerate.ts';
 import type { CacheRuntime } from './cache/runtime.ts';
 
 /**
@@ -50,12 +57,69 @@ export function foundDynamic(runtime: CacheRuntime, descriptor: RouteEntryDescri
   return missesOf(runtime).get(keyOf(descriptor)) !== undefined;
 }
 
-/** Remember only the classification, never the response or any visitor data. */
+/** A fresh publication takes precedence over an earlier private response. */
 export function foundPrivateRoute(
   runtime: CacheRuntime,
   descriptor: RouteEntryDescriptor,
+  lookup?: CurrentLookup,
 ): boolean {
-  return missesOf(runtime).get(keyOf(descriptor)) === 'private-route';
+  if (descriptor.kind !== 'app-route') return false;
+  const known = dynamicMisses.get(runtime);
+  if (known === undefined) return false;
+  const key = keyOf(descriptor);
+  if (known.get(key) !== 'private-route') return false;
+  if (lookup?.kind === 'generation' && lookup.current.validity === 'fresh') {
+    known.delete(key);
+    return false;
+  }
+  return true;
+}
+
+/** Remember only the classification, never the response or any visitor data. */
+function rememberPrivateRoute(runtime: CacheRuntime, descriptor: RouteEntryDescriptor): void {
+  missesOf(runtime).set(keyOf(descriptor), 'private-route');
+}
+
+/** A manual publication can make a private route public again before its next visitor. */
+export function forgetDynamic(runtime: CacheRuntime, descriptor: RouteEntryDescriptor): void {
+  if (descriptor.kind === 'app-route') dynamicMisses.get(runtime)?.delete(keyOf(descriptor));
+}
+
+/**
+ * A formerly shared GET now sets cookies. Retire the old generation under the lease, so a
+ * later publication cannot be overtaken by this invalidation. Only the manual API waits for
+ * the invalidation and release. The visitor can start their own live response immediately.
+ */
+export function retirePrivateRoute(
+  input: RegenerationInput,
+  lease: Leased,
+  stop: () => void,
+): Promise<RegenerationOutcome> {
+  const { runtime, target } = input;
+  const { pathname } = target.descriptor;
+  const skipped = { kind: 'skipped', render: undefined, privateRoute: true } as const;
+  rememberPrivateRoute(runtime, target.descriptor);
+  const retire = async (): Promise<RegenerationOutcome> => {
+    try {
+      if (target.replaces !== null || lease.current) {
+        await invalidateNow(
+          runtime,
+          target.privateRouteTags ?? [`${IMPLICIT_TAG_PREFIX}${pathname}`],
+        );
+      }
+      return skipped;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      runtime.log('private GET not retired', { pathname, detail });
+      return { kind: 'failed', render: undefined, error: detail };
+    } finally {
+      stop();
+      await abandon(input, lease, 'skipped');
+    }
+  };
+  if (target.reason === 'manual') return retire();
+  input.waitUntil(retire());
+  return Promise.resolve(skipped);
 }
 
 /**
@@ -72,11 +136,9 @@ export async function rememberingDynamic(
   const outcome = await regeneration;
   // A static GET that sets cookies still needs a separate Next.js invocation ID on the next
   // request. The ordinary dynamic path could reuse another visitor's short-lived response.
-  if (replaces === null && outcome.kind === 'skipped') {
-    missesOf(runtime).set(
-      keyOf(descriptor),
-      outcome.privateRoute === true ? 'private-route' : 'dynamic',
-    );
-  }
+  // Replacements have already been classified under the lease (retirePrivateRoute).
+  if (replaces !== null || outcome.kind !== 'skipped') return outcome;
+  if (outcome.privateRoute === true) rememberPrivateRoute(runtime, descriptor);
+  else missesOf(runtime).set(keyOf(descriptor), 'dynamic');
   return outcome;
 }

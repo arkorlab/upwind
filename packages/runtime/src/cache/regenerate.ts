@@ -6,6 +6,7 @@ import {
 } from '@stayingupwind/core/cache';
 
 import type { NodeHandler } from '../app-module.ts';
+import { foundPrivateRoute, retirePrivateRoute } from '../dynamic-misses.ts';
 import type { Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
 import type { CapturedRender } from './capture.ts';
@@ -101,6 +102,8 @@ interface RegenerationTarget extends StaticRouteParameters {
   readonly observation?: ServedObservation | undefined;
   /** A Pages Router page's data route, which its data output is recorded under. */
   readonly dataPathname?: string | undefined;
+  /** Every public spelling to retire if the manual render turns out to set cookies. */
+  readonly privateRouteTags?: readonly string[];
   /**
    * The generation the request judged and would replace — `null` for an entry it found none of —
    * where it judged one (`supersededBy`); absent where it did not say.
@@ -453,6 +456,11 @@ async function publish(
  */
 export async function regenerate(input: RegenerationInput): Promise<RegenerationOutcome> {
   const { runtime, target } = input;
+  // The edge may still be asking for the former shared generation. A manual call can
+  // explicitly publish a public replacement, but visitors need only their own handler.
+  if (target.reason !== 'manual' && foundPrivateRoute(runtime, target.descriptor)) {
+    return { kind: 'skipped', render: undefined, privateRoute: true };
+  }
   // This isolate's own regeneration of the entry, its render made and its publish out, holds the
   // lease: the host would turn this one away. Its render answers instead of a page of the visitor's
   // own — the page every request after the publish is answered with — while the view of the tags
@@ -576,14 +584,11 @@ async function withLease(
     const rendered = await renderForRegeneration(input, lease.attemptId, held);
     // What the render read is all read: work it left behind its answer reads in its context still.
     held.close();
-    if (rendered === undefined || rendered === 'private-route') {
+    if (rendered === 'private-route') return await retirePrivateRoute(input, lease, stopHeartbeat);
+    if (rendered === undefined) {
       stopHeartbeat();
       await abandon(input, lease, 'skipped');
-      return {
-        kind: 'skipped',
-        render: undefined,
-        ...(rendered === 'private-route' && { privateRoute: true }),
-      };
+      return { kind: 'skipped', render: undefined };
     }
     captured = rendered;
     if (captured.status >= HTTP_SERVER_ERROR) {

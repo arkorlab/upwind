@@ -273,6 +273,10 @@ export async function renderPrivateRoute(
   // Use the usual output filter, restoring only real cookies from the live response. Leave
   // them as separate fields so that a comma in an Expires attribute stays with its cookie.
   const allowed = answerHeaders('route-body', Object.fromEntries(response.headers), false);
+  // The bridge streams this response as the handler encoded it. Only stored bytes lose the
+  // original transmission's coding. Keep the live stream and its encoding together.
+  const encoding = response.headers.get('content-encoding');
+  if (encoding !== null) allowed.set('content-encoding', encoding);
   if (input.request.method === 'HEAD') {
     for (const cookie of response.headers.getSetCookie()) allowed.append(SET_COOKIE, cookie);
     releaseStream(response.body, 'a HEAD is answered without the body');

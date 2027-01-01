@@ -311,9 +311,13 @@ export async function handleForeground(
   }
   // The edge asks for a route body through the same foreground path as a document. Treating
   // it as HTML replaced the handler's media type on just the response that refreshed it.
+  // Keep the visitor's search string for a private rerender. The shared key stays path-only.
   const want: Want =
     regenerated.kind === 'app-route'
-      ? { representation: 'route-body', url: regenerated.pathname }
+      ? {
+          representation: 'route-body',
+          url: regenerated.pathname + new URL(input.request.url).search,
+        }
       : ((await foregroundPagesData(input, store, regenerated, outcome)) ??
         documentWant(input, job.store, regenerated.route));
   const response = await answerFromJob(job, outcome, want);
@@ -528,11 +532,7 @@ export async function serveFromGeneration(
   // (`routeRequest`), and found the entry dynamic here, which is all another would find: what is
   // left is a render of the request as it came — the build's path, for an entry with no record.
   const once = !sameEntry(input.regenerated, descriptor);
-  if (
-    lookup.kind !== 'generation' &&
-    descriptor.kind === 'app-route' &&
-    foundPrivateRoute(runtime, descriptor)
-  ) {
+  if (foundPrivateRoute(runtime, descriptor, lookup)) {
     return renderPrivateRoute(input, handler, source.url);
   }
   if (lookup.kind === 'none') return answerMiss(job, source, want, once);

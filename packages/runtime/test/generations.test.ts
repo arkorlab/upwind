@@ -272,6 +272,28 @@ describe("a route handler's generation", () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the query on the live request after a foreground GET sets cookies', async () => {
+    const authority = fakeAuthority(SCOPE);
+    const runtime = runtimeFor(authority);
+    const store = storeOf([{ pathname: FEED.route, kind: 'app-route' }]);
+    const pending: Promise<unknown>[] = [];
+    const base = inFront(runtime, FEED, pending, 'generation-1');
+    const url = '/api/feed?view=grid&item=tea&item=coffee';
+    const request = new Request(`${HOST}${url}`, { headers: base.request.headers });
+    const input = { ...base, request, initURL: request.url };
+    const headers = { ...OWN, 'cache-control': ISR, 'set-cookie': 'locale=fr; Path=/' };
+    const invoke = vi.mocked(invokeNodeHandler).mockImplementation(answering('live', { headers }));
+
+    const result = await withClock(T0, () => handleForeground(input, store));
+    await expect(result.response?.text()).resolves.toBe('live');
+    await settle(pending);
+    const [capture, live] = invoke.mock.calls;
+    expect(capture?.[0].url).toBe(FEED.pathname);
+    expect(live?.[0].url).toBe(url);
+    expect(live?.[0].request.url).toBe(request.url);
+    expect(authority.commits).toHaveLength(0);
+  });
+
   it('answers with the headers the handler gave it, seeded and regenerated', async () => {
     const authority = fakeAuthority(SCOPE);
     const runtime = runtimeFor(authority);

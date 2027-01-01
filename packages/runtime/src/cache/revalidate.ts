@@ -16,6 +16,7 @@ import {
   sharedShellTagOf,
 } from '@stayingupwind/core/cache';
 
+import { forgetDynamic } from '../dynamic-misses.ts';
 import { nodeHandlerOf } from '../entries.ts';
 import { descriptorFor } from '../generations.ts';
 import { escapedNameOf } from '../name-spellings.ts';
@@ -317,6 +318,7 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
       descriptor,
       isClass: generationClassShell(descriptor, targetShell),
       reason: 'manual',
+      privateRouteTags: pathTags(store, pathname),
       allowHeader: targetShell?.allowHeader,
       dataPathname:
         descriptor.kind === 'pages'
@@ -329,17 +331,15 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
     waitUntil: context.waitUntil,
     run: context.run,
   });
-  if (outcome.kind === 'skipped' && outcome.privateRoute === true) {
-    // A handler that sets cookies must run for each visitor. Retire any previous shared answer.
-    await invalidateNow(runtime, await tags());
-    return;
-  }
+  // A private GET waited for the former shared answer to be retired under the lease.
+  if (outcome.kind === 'skipped' && outcome.privateRoute === true) return;
   // A regeneration answers once its render is made; this caller is the one that waits for the
   // commit behind it, since what it answers its own caller is that the page has been published.
   const published = outcome.kind === 'accepted' ? await outcome.published : outcome;
   if (published.kind !== 'published') {
     throw new Error(`revalidate: ${pathname} was not regenerated (${published.kind})`);
   }
+  forgetDynamic(runtime, descriptor);
   if (descriptor.kind === 'app-route' && published.record !== undefined) {
     // A successful API response can be followed immediately by a GET that the edge answers
     // itself. Retire only records older than the publication, without invalidating it at the host.
