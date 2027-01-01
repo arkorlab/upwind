@@ -1,6 +1,7 @@
 import {
   pagesDataPathnameUnder,
   type Prerender,
+  queryDependent,
   sharedShellPathname,
   terminalShellPathname,
 } from '@stayingupwind/core/bundle';
@@ -152,21 +153,21 @@ function manualPathname(store: Store, shell: Prerender, pathname: string): strin
   );
 }
 
-/** The selected page's existing manual key, or the identity of its reusable terminal shell. */
-function routeOf(store: Store, pathname: string): RouteEntryDescriptor | undefined {
+/** The build output for a manual revalidation, in the same precedence as an incoming request. */
+function routeOf(store: Store, pathname: string): Prerender | undefined {
   const named = store.prerendersByPathname.get(pathname);
   // The router resolves a closed route's concrete page by name before its dynamic routes. Open
   // fallback seeds are not in pathnames: one of those must still yield to a more specific route.
   if (named !== undefined && store.pathnames.includes(pathname)) {
     const shell = findShell(store, named.route, pathname);
     if (shell?.id === named.id) {
-      return descriptorFor(store, named.route, manualPathname(store, shell, pathname));
+      return shell;
     }
   }
   for (const route of orderedRoutes(store)) {
     const shell = findShell(store, route, pathname);
     if (shell !== undefined) {
-      return descriptorFor(store, route, manualPathname(store, shell, pathname));
+      return shell;
     }
   }
   return undefined;
@@ -229,9 +230,9 @@ async function alreadyGenerated(
   runtime: CacheRuntime,
   waitUntil: (promise: Promise<unknown>) => void,
   descriptor: RouteEntryDescriptor,
-  shell: Prerender | undefined,
+  shell: Prerender,
 ): Promise<boolean> {
-  if (shell?.body !== undefined && shell.pathname === descriptor.pathname) return true;
+  if (shell.body !== undefined && shell.pathname === descriptor.pathname) return true;
   const found = await currentGeneration(runtime, descriptor, nowMs(), waitUntil);
   // An existing generation counts even when stale. An unavailable record is no proof of absence.
   if (found.kind === 'unavailable') {
@@ -244,13 +245,22 @@ function manualEntry(
   store: Store,
   pathname: string,
   onlyGenerated: boolean,
-): RouteEntryDescriptor | undefined {
-  const descriptor = routeOf(store, pathname);
-  // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
-  if (descriptor === undefined && !onlyGenerated) {
-    throw new Error(`revalidate: no page answers ${pathname}`);
+): { shell: Prerender; descriptor: RouteEntryDescriptor } | undefined {
+  const shell = routeOf(store, pathname);
+  if (shell !== undefined) {
+    const descriptor = descriptorFor(store, shell.route, pathname);
+    if (descriptor.kind !== 'app-route') {
+      return {
+        shell,
+        descriptor: { ...descriptor, pathname: manualPathname(store, shell, pathname) },
+      };
+    }
+    // A request for a handler can only read a generation keyed by its full pathname.
+    if (!queryDependent(shell, shell.route, pathname)) return { shell, descriptor };
   }
-  return descriptor;
+  // Next.js accepts a 404 from the internal request with this option (NextServer.revalidate).
+  if (onlyGenerated) return undefined;
+  throw new Error(`revalidate: no page answers ${pathname}`);
 }
 
 export async function platformRevalidate(input: RevalidateInput): Promise<void> {
@@ -263,15 +273,15 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
   const asked = publicPath(store.manifest.config.basePath, input.urlPath);
   const pathname = requestedPath(store, asked);
   const onlyGenerated = input.opts?.unstable_onlyGenerated === true;
-  const descriptor = manualEntry(store, pathname, onlyGenerated);
-  if (descriptor === undefined) return;
-  const shell = findShell(store, descriptor.route, pathname);
+  const selected = manualEntry(store, pathname, onlyGenerated);
+  if (selected === undefined) return;
+  const { shell, descriptor } = selected;
   if (onlyGenerated && !(await alreadyGenerated(runtime, context.waitUntil, descriptor, shell))) {
     return;
   }
   // A page on the edge runtime has no generation to make: nothing here captures its render.
   const handler = await nodeHandlerOf(context.tables, descriptor.route);
-  const shared = shell !== undefined && sharedPathname(store, shell) === descriptor.pathname;
+  const shared = sharedPathname(store, shell) === descriptor.pathname;
   const tags = async (): Promise<string[]> => {
     const values = pathTags(store, pathname);
     if (shared) {

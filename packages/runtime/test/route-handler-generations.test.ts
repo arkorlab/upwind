@@ -22,11 +22,9 @@ vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }))
 const DAILY = '/daily/[id]';
 const FEED = '/feed';
 const LIVE = '/live/[id]';
+const VARY = '/filtered/[id]';
+const routes = [DAILY, FEED, LIVE, VARY];
 const handler: NodeHandler = () => Promise.resolve();
-const entries = Object.fromEntries(
-  [DAILY, FEED, LIVE].map((route) => [route, () => ({ handler })]),
-);
-const tables = { app: { entries }, edge: { entries: {} } };
 
 // Next.js classifies the built body, but emits a bodyless, unclassified output for the
 // generateStaticParams fallback. A dynamic handler without that output must stay dynamic.
@@ -53,8 +51,16 @@ function installManifest() {
       allowQuery: ['nxtPid'],
       bypassFor: [{ type: 'header', key: 'x-preview' }],
     },
+    {
+      id: VARY,
+      pathname: VARY,
+      route: VARY,
+      parentOutputId: VARY,
+      groupId: 3,
+      allowQuery: ['nxtPid', 'language'],
+    },
   ];
-  const entrypoints = Object.keys(entries).map((id) => ({ id, pathname: id, kind: 'app-route' }));
+  const entrypoints = routes.map((id) => ({ id, pathname: id, kind: 'app-route' }));
   const manifest = {
     ...manifestOf(),
     entrypoints,
@@ -63,8 +69,10 @@ function installManifest() {
   vi.mocked(readFileSync).mockReturnValue(Buffer.from(JSON.stringify(manifest)));
 }
 
-function deployment() {
-  const authority = fakeAuthority(SCOPE, { handsBackRecords: true });
+function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })) {
+  const load = vi.fn(() => ({ handler }));
+  const entries = Object.fromEntries(routes.map((route) => [route, load]));
+  const tables = { app: { entries }, edge: { entries: {} } };
   const cache = createCacheRuntime({
     env: {
       NEXT_DEPLOYMENT_ID: SCOPE,
@@ -129,7 +137,7 @@ function deployment() {
     await withClock(NOW, () => withRequestContext(context, () => platformRevalidate({ urlPath })));
     return context.invalidated;
   }
-  return { read, requestRoute, publish, authority, cache, pending };
+  return { read, requestRoute, publish, authority, cache, pending, load };
 }
 
 describe('static GET Route Handler generations', () => {
@@ -150,6 +158,25 @@ describe('static GET Route Handler generations', () => {
     await expect(read(DAILY, '/daily/next', NOW + 30_000)).resolves.toStrictEqual(first);
     expect(authority.commits).toHaveLength(2);
     expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it('serves a published response on a cold isolate without evaluating its handler', async () => {
+    const first = deployment();
+    await first.publish('/daily/new');
+    const second = deployment(first.authority);
+    await expect(second.read(DAILY, '/daily/new', NOW + 30_000)).resolves.toStrictEqual({
+      path: '/daily/new',
+      count: 1,
+    });
+    expect(second.load).not.toHaveBeenCalled();
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('never publishes a handler that varies on a query key outside the path', async () => {
+    const { read, publish, authority } = deployment();
+    await read(VARY, '/filtered/news');
+    await expect(publish('/filtered/news')).rejects.toThrow('no page answers');
+    expect(authority.calls).toStrictEqual([]);
   });
 
   it('answers the first GET before a regional lease or tag pull and publishes exactly those bytes', async () => {

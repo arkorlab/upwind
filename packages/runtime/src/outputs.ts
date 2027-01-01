@@ -198,6 +198,28 @@ export async function servePagesData(
 }
 
 /**
+ * Next.js leaves a blocking fallback unclassified even when it classifies built GETs. Only
+ * a route with outputs can have such a fallback. serveFromGeneration matches the pattern and
+ * checks its bypasses before a read. A built body may answer even when there is no generation,
+ * so its bypasses must be checked here too.
+ */
+function reusableRouteBody(
+  input: RoutedInput,
+  store: Store,
+  resolved: Resolved,
+  built: Prerender | undefined,
+): boolean {
+  if ((built?.routeType ?? 'route') !== 'route' || isWebSocketUpgrade(input.request)) return false;
+  if (built?.body === undefined) {
+    return input.cache !== undefined && store.shellsByRoute.has(resolved.route);
+  }
+  return (
+    !bypassesPrerender(store, input.request, built, resolved.url) &&
+    !queryDependent(built, resolved.route, resolved.pathname)
+  );
+}
+
+/**
  * A static GET handler may have a built response or block on its first render for this path.
  * A handler without either output runs for the request without a cache read.
  */
@@ -211,27 +233,14 @@ export async function serveRouteHandler(
   }
   const python = pythonAnswer(input, store, resolved);
   if (python !== undefined) return python;
-  const entry = await entryFor(input, resolved.route);
-  if (entry === undefined) {
-    return notFoundResponse();
-  }
   const built = store.prerendersByPathname.get(resolved.pathname);
-  const output = built ?? findShell(store, resolved.route, resolved.pathname);
-  if (
-    output === undefined ||
-    entry.kind === 'edge' ||
-    isWebSocketUpgrade(input.request) ||
-    bypassesPrerender(store, input.request, output, resolved.url) ||
-    // Next.js classifies its outputs from 16.3 on, and this is the handler's own response only if
-    // it says so. Before that it classifies nothing, and what stands in its place is the caller's
-    // own question: nothing reaches here but an `app-route` (`handle.ts`), and a route handler has
-    // no second output at its pathname for this to be mistaken for.
-    (output.routeType ?? 'route') !== 'route' ||
-    // An answer that depends on a query the route does not name: the build's body is one query's.
-    queryDependent(output, resolved.route, resolved.pathname)
-  ) {
-    return invokeEntry(input, entry, resolved.url);
-  }
+  const reusable = reusableRouteBody(input, store, resolved, built);
+  // A record or the build's body can answer even the first request on a cold isolate without
+  // evaluating the application's module. Dynamic handlers keep their eager lookup.
+  const lookup = reusable ? deferredEntryFor : entryFor;
+  const entry = await lookup(input, resolved.route);
+  if (entry === undefined) return notFoundResponse();
+  if (!reusable || entry.kind === 'edge') return invokeEntry(input, entry, resolved.url);
   const current = await serveFromGeneration(
     input,
     store,
