@@ -33,7 +33,7 @@ import type { Resolved } from './outputs.ts';
 import { misdirectedTo } from './placement.ts';
 import { isInternal, ownRulesLeftOut } from './redirects-ahead.ts';
 import { withHeadersChanged, withStatus } from './reframe.ts';
-import { handlerQuery, renderQuery, withRouteParameters } from './render-query.ts';
+import { handlerQuery, queryString, renderQuery, withRouteParameters } from './render-query.ts';
 import {
   AFTER_FILES,
   BEFORE_FILES,
@@ -87,16 +87,6 @@ const SUBRESOURCE_DESTINATIONS: ReadonlySet<string> = new Set([
 
 export type RoutingTables = ResolveRoutesParams['routes'];
 export type MiddlewareInvoker = ResolveRoutesParams['invokeMiddleware'];
-
-function queryString(query: Record<string, string | string[]>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    const items = Array.isArray(value) ? value : [value];
-    for (const item of items) params.append(key, item);
-  }
-  const text = params.toString();
-  return text === '' ? '' : `?${text}`;
-}
 
 /**
  * The client's headers as the middleware and the handler after it are given them: without the
@@ -739,7 +729,12 @@ export function resolvedOf(
   // runEdgeFunction puts matched parameters over the query in the URL itself. Edge SSR
   // prepares a new WebNextRequest from that URL, including one key per catch-all segment.
   if (separate !== undefined && entry?.runtime === 'edge') {
-    return { route: page, pathname, url: `${asked.url.pathname}${queryString(separate.query)}` };
+    return {
+      route: page,
+      pathname,
+      url: `${asked.url.pathname}${queryString(separate.query)}`,
+      parameters: separate,
+    };
   }
   const params = separate?.params;
   const spelled =

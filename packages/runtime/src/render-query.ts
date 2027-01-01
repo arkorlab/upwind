@@ -2,6 +2,17 @@ import type { Entrypoint } from '@stayingupwind/core/bundle';
 
 import { isRouteParameterKey } from './incoming.ts';
 
+/** A query as Next.js puts it into the handler URL, with one key per repeated value. */
+export function queryString(query: Readonly<Record<string, string | string[]>>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) params.append(key, item);
+  }
+  const text = params.toString();
+  return text === '' ? '' : `?${text}`;
+}
+
 /** `value` as it is once it has been decoded one time more. */
 function percentEscaped(value: string): string {
   return value.replaceAll('%', '%25');

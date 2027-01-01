@@ -292,25 +292,39 @@ describe('search keys that also name dynamic segments', () => {
   });
 
   it.each([
-    { path: '/search?category=books', categories: ['books'] },
+    { path: '/search?category=books', categories: ['books'], params: {} },
     {
       path: '/discover?category=books&category=music',
       categories: ['books', 'music'],
+      params: {},
       feature: 'test',
     },
-    { path: '/search/paper?category=books', categories: ['paper'] },
-    { path: '/search/paper/pen', categories: ['paper', 'pen'] },
-    { path: '/search/a%2Fb/pen?category=books', categories: ['a/b', 'pen'] },
+    {
+      path: '/search/paper?category=books',
+      categories: ['paper'],
+      params: { category: ['paper'] },
+    },
+    {
+      path: '/search/paper/pen',
+      categories: ['paper', 'pen'],
+      params: { category: ['paper', 'pen'] },
+    },
+    {
+      path: '/search/a%2Fb/pen?category=books',
+      categories: ['a/b', 'pen'],
+      params: { category: ['a/b', 'pen'] },
+    },
   ])(
     'hands the edge App Router the query of runEdgeFunction for $path',
-    async ({ path, categories, feature }) => {
+    async ({ path, categories, feature, params }) => {
       const built: Built = {
         route: '/search/[[...category]]',
         kind: 'app-page',
         runtime: 'edge',
         rewrites: [{ source: '/discover', destination: '/search?feature=test' }],
       };
-      const { resolved } = await handedOver(built, path);
+      const { input, resolved } = await handedOver(built, path);
+      expect(baseRequestMeta(input)['params']).toStrictEqual(params);
       const url = new URL(resolved.url, ORIGIN);
       expect(url.pathname).toBe(new URL(path, ORIGIN).pathname);
       expect(url.searchParams.has('nxtPcategory')).toBe(false);

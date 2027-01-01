@@ -244,17 +244,28 @@ describe('an App Router catch-all whose segment contains an escaped slash', () =
 
       await handle('/alias', 'GET', '/en/open/with%2Fslash', handler);
 
+      // Edge SSR prepares a new request from the URL. A rewrite source like /alias has
+      // no parameters of its own, so metadata alone would leave that request without any.
       expect(
         handler.mock.calls.map(([request, context]) => {
           return {
             url: request.url,
             params: context.requestMeta?.['params'],
+            query: context.requestMeta?.['query'],
           };
         }),
       ).toStrictEqual([
         kind === 'app-page'
-          ? { url: 'https://app.test/alias', params: { lang: 'en', slug: ['with/slash'] } }
-          : { url: 'https://app.test/alias?nxtPlang=en&nxtPslug=with%2Fslash', params: undefined },
+          ? {
+              url: 'https://app.test/alias?lang=en&slug=with%2Fslash',
+              params: { lang: 'en', slug: ['with/slash'] },
+              query: { lang: 'en', slug: ['with/slash'] },
+            }
+          : {
+              url: 'https://app.test/alias?nxtPlang=en&nxtPslug=with%2Fslash',
+              params: undefined,
+              query: undefined,
+            },
       ]);
       expect(invokeNodeHandler).not.toHaveBeenCalled();
     },
