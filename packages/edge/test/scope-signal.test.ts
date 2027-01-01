@@ -206,6 +206,42 @@ describe('where a scope stands, as the edge comes to know it', () => {
 
   afterEach(restore);
 
+  it('checks a clean scope once at the end of a burst, without extending the hold', async () => {
+    const scopeId = scopeOfItsOwn();
+    const cache = `signals-${crypto.randomUUID()}`;
+    const answered = authority(() => ({
+      revision: 2,
+      invalidatedAt: Date.now(),
+      tags: [],
+      truncated: false,
+      announced: true,
+    }));
+    const runtime = runtimeOf();
+    const host = hostOf(cache, answered.source);
+    const behind: Promise<void>[] = [];
+    const request = {
+      runtime,
+      host,
+      waitUntil: (work: Promise<void>) => {
+        behind.push(work);
+      },
+    };
+    runtime.memory.scopes.set(scopeId, { revision: 0, invalidatedAt: null, checkedAt: NOW });
+    const opened = vi.spyOn(caches, 'open');
+    await vi.advanceTimersByTimeAsync(100);
+    const scheduled = lookAtScope(request, scopeId, 'passthrough');
+    await lookAtScope(request, scopeId, 'passthrough');
+    await vi.advanceTimersByTimeAsync(149);
+    expect(opened).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await scheduled;
+    await Promise.all(behind);
+    expect(answered.asked()).toBe(1);
+    expect(runtime.memory.scopes.get(scopeId)?.revision).toBe(2);
+    await lookAtScope(request, scopeId, 'passthrough');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('is asked of the authority, taken in, and kept for the data center’s other isolates', async () => {
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;

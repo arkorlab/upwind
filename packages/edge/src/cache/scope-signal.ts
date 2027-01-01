@@ -5,6 +5,7 @@ import { MAX_SIGNALS_BYTES, type ScopeSignals } from '@stayingupwind/host/cache'
 
 import type { EdgeHost, ScopeSignalSource } from '../edge-host.ts';
 import type { EdgeRuntime } from '../edge-runtime.ts';
+import type { KnownScope } from '../memory/caches.ts';
 import type { TagBound } from '../memory/invalidations.ts';
 import { logWarn } from '../observability/logger.ts';
 import { heldBehind } from '../preview/storage.ts';
@@ -55,6 +56,7 @@ import { encodedScopeId } from './scope-identity.ts';
 
 /** How often an isolate looks at its data center's copy at most. */
 const HOLD_MS = 250;
+const refreshing = new WeakSet<KnownScope>();
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
 const SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR;
@@ -134,12 +136,13 @@ const lookedAt = new WeakMap<ExecutionContext, string>();
 export function lookAtScopeBehind(
   edge: Pick<EdgeContext, 'app' | 'ctx' | 'host' | 'runtime'>,
   scopeId: string,
+  route?: 'passthrough',
 ): void {
   if (edge.app === undefined || edge.host.scopeSignals === undefined) return;
   if (lookedAt.get(edge.ctx) === scopeId) return;
   lookedAt.set(edge.ctx, scopeId);
   const look = { runtime: edge.runtime, host: edge.host, waitUntil: heldBehind(edge.ctx) };
-  edge.ctx.waitUntil(lookAtScope(look, scopeId));
+  edge.ctx.waitUntil(lookAtScope(look, scopeId, route));
 }
 
 function errorDetail(error: unknown): string {
@@ -481,7 +484,11 @@ function askForNone(look: ScopeLook, source: ScopeSignalSource, scopeId: string)
  * waits for it, and nothing where the host keeps no signals (`EdgeHost.scopeSignals`). Never
  * rejects.
  */
-export async function lookAtScope(look: ScopeLook, scopeId: string): Promise<void> {
+export async function lookAtScope(
+  look: ScopeLook,
+  scopeId: string,
+  route?: 'passthrough',
+): Promise<void> {
   const source = look.host.scopeSignals;
   if (source === undefined) {
     return;
@@ -489,6 +496,23 @@ export async function lookAtScope(look: ScopeLook, scopeId: string): Promise<voi
   const { runtime } = look;
   const known = runtime.memory.scopes.get(scopeId);
   if (known !== undefined && runtime.now() - known.checkedAt < HOLD_MS) {
+    // During a run of requests handed straight to a Function, use one of
+    // their waitUntil lifetimes to refresh as the hold ends. This avoids
+    // starting the Cache API read beside the next Function's own lookup.
+    // Only a flag crosses requests. A late or abandoned timer never
+    // stops an expired scope from being checked on the ordinary path.
+    if (route !== 'passthrough' || known.revision !== 0) return;
+    const due = known.checkedAt + HOLD_MS;
+    if (refreshing.has(known)) return;
+    refreshing.add(known);
+    try {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, due - runtime.now());
+      });
+      if (runtime.memory.scopes.get(scopeId) === known) await lookAtScope(look, scopeId);
+    } finally {
+      refreshing.delete(known);
+    }
     return;
   }
   try {
