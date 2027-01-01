@@ -29,6 +29,9 @@ const INVOCATION_HEADER = 'x-invocation-id';
  * reads `'stale'` however the regeneration came about.
  */
 const ON_DEMAND_HEADER = 'x-prerender-revalidate';
+// Next.js generates a static GET at this origin (export/routes/app-route.ts, cleanURL).
+// The shared entry is keyed by path and must not depend on the visitor's hostname.
+const ROUTE_ORIGIN = 'http://localhost:3000';
 
 /** What a static render renders, of which request, and in what context. */
 export interface StaticRenderInput extends StaticRouteParameters {
@@ -73,12 +76,10 @@ function staticUrl(input: StaticRenderInput): string {
 
 /** The request a static render is given: the pathname, and nothing of the visitor's. */
 function staticRequest(input: StaticRenderInput): Request {
-  const url = new URL(input.renderPathname ?? input.pathname, input.request.url);
+  const route = input.kind === 'app-route';
+  const pathname = input.renderPathname ?? input.pathname;
+  const url = route ? new URL(`${ROUTE_ORIGIN}${pathname}`) : new URL(pathname, input.request.url);
   const headers = new Headers(STATIC_REQUEST_HEADERS);
-  const host = input.request.headers.get('host');
-  if (host !== null) {
-    headers.set('host', host);
-  }
   if (input.allowHeader !== undefined) {
     for (const name of input.allowHeader) {
       const value = input.request.headers.get(name);
@@ -87,6 +88,9 @@ function staticRequest(input: StaticRenderInput): Request {
       }
     }
   }
+  // Next.js includes Host in allowHeader, so apply the build host last.
+  const host = route ? url.host : input.request.headers.get('host');
+  if (host !== null) headers.set('host', host);
   headers.set(INVOCATION_HEADER, input.invocationId);
   if (input.onDemandToken !== undefined) {
     headers.set(ON_DEMAND_HEADER, input.onDemandToken);

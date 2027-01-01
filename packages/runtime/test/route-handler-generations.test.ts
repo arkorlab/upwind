@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { deriveEntry, policyFromCacheControl } from '@stayingupwind/core/cache';
+import { deriveEntry } from '@stayingupwind/core/cache';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../src/app-module.ts';
@@ -21,6 +21,7 @@ import {
   FEED,
   LIVE,
   LOCALIZED,
+  publishedElsewhere,
   routeHandlerManifest,
   routes,
   VARY,
@@ -100,33 +101,6 @@ function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })
     return context.invalidated;
   }
   return { read, requestRoute, publish, authority, cache, pending, load };
-}
-
-/** KV still says absent for a path that another isolate has already published. */
-async function publishedElsewhere() {
-  const app = deployment();
-  const { authority, cache } = app;
-  const descriptor = { kind: 'app-route', route: DAILY, pathname: '/daily/new' } as const;
-  const { entryId } = await deriveEntry(SCOPE, descriptor);
-  const body = { path: descriptor.pathname, count: 99 };
-  const current = {
-    generationId: 'generation-1',
-    seq: 1,
-    policy: policyFromCacheControl({ revalidate: 3600 }),
-    cacheTimestamp: NOW,
-    condemned: null,
-    status: 200,
-  };
-  await authority.record(
-    descriptor,
-    { ...current, headers: { 'content-type': 'application/json' }, tags: [] },
-    new TextEncoder().encode(JSON.stringify(body)),
-    'runtime',
-  );
-  const record = await cache.host.readRecord(entryId);
-  if (record === undefined) throw new Error('missing published GET');
-  vi.spyOn(cache.host, 'readRecord').mockResolvedValue(undefined);
-  return { ...app, record, body, current };
 }
 
 describe('static GET Route Handler generations', () => {
@@ -434,7 +408,8 @@ describe('static GET Route Handler generations', () => {
   });
 
   it('answers the very first GET from a nearby publication even when KV still says absent', async () => {
-    const { read, cache, record, body, authority, load } = await publishedElsewhere();
+    const { read, cache, authority, load } = deployment();
+    const { record, body } = await publishedElsewhere(authority, cache);
     vi.spyOn(cache.host, 'readNewerRecord').mockResolvedValueOnce(record);
     await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
     await expect(read(DAILY, '/daily/new')).resolves.toStrictEqual(body);
@@ -443,7 +418,8 @@ describe('static GET Route Handler generations', () => {
   });
 
   it('keeps a remote winner learned after the first bytes for the following GET', async () => {
-    const { read, cache, authority, current, record, body } = await publishedElsewhere();
+    const { read, cache, authority } = deployment();
+    const { current, record, body } = await publishedElsewhere(authority, cache);
     await cache.tags.sync(cache.host, NOW);
     const start = cache.host.startAttempt.bind(cache.host);
     vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
@@ -481,6 +457,23 @@ describe('static GET Route Handler generations', () => {
     await read(LIVE, '/live/next');
     expect(invokeNodeHandler).toHaveBeenCalledTimes(2);
     expect(authority.calls).toStrictEqual([]);
+  });
+
+  it('uses the build origin for shared GETs and the visitor origin for a dynamic GET', async () => {
+    const { read, publish } = deployment();
+    await read(DAILY, '/daily/next', NOW, { host: 'app.test' });
+    await publish(FEED);
+    await read(LIVE, '/live/next', NOW, { host: 'app.test' });
+    const build = 'http://localhost:3000';
+    const seen = vi.mocked(invokeNodeHandler).mock.calls.map(([{ request, requestMeta }]) => {
+      const host = request.headers.get('host');
+      return [request.url, host, requestMeta['initURL']];
+    });
+    expect(seen).toStrictEqual([
+      [`${build}/daily/next`, 'localhost:3000', `${build}/daily/next`],
+      [`${build}/feed`, 'localhost:3000', `${build}/feed`],
+      ['https://app.test/live/next', 'app.test', 'https://app.test/live/next'],
+    ]);
   });
 
   it('retires earlier GETs even when a commit returns only the record revision', async () => {
