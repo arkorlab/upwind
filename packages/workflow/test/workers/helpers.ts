@@ -197,6 +197,11 @@ export async function runAlarm(runId: string): Promise<boolean> {
   return runDurableObjectAlarm(runObject(runId));
 }
 
+/** When the run's object is woken next. */
+export async function wokenAt(runId: string): Promise<number | null> {
+  return runInDurableObject(runObject(runId), (_instance, state) => state.storage.getAlarm());
+}
+
 /**
  * Stop the clock, for the World as for the suite, at a moment workerd's own comes to an hour
  * from now: no alarm set by it goes off by itself, so a suite runs each one (`runAlarm`).

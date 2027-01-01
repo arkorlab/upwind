@@ -66,7 +66,7 @@ Vercel の Workflow SDK を使うこの Next.js アプリを、`upwind deploy` �
 1. `node_modules/workflow/package.json` から、インストール済みの `workflow` のバージョンを読んでください。5.0.0 より古ければ、そこで止まって知らせてください。先に更新が必要で、4 から 5 への更新はそれだけで 1 つの変更です。
 2. `next.config` が `workflow/next` の `withWorkflow` で設定をラップしていること、`adapterPath` が `@stayingupwind/adapter` を解決することを確認してください。アダプターがなければ、https://upwind.surf/docs/get-started/existing-app の説明どおりに追加してください。`upwind` と `@stayingupwind/adapter` がどちらも 0.11.0 以降で、同じバージョンであることを確認してください。
 3. プロジェクトと env ファイルから `WORKFLOW_TARGET_WORLD` と `setWorld(` を探してください。表示するのは名前だけにし、秘密の値は表示しないでください。`@workflow/world-postgres` のようなプロジェクト独自の World を指定していたら、そこで止まって知らせてください。そこに保存された実行は移らないので、どうするかは私が決めます。
-4. ワークフローから `experimental_lock` と `experimental_rateLimit` を探し、使っている箇所をすべて挙げてください。Upwind の World はどちらにもまだ対応していません。フックの `minRetention` が 30 日を超えている箇所も報告してください。
+4. `experimental_lock`、`experimental_rateLimit`、`experimental_force`、`experimental_dynamic` を探し、使っている箇所をすべて挙げてください。Upwind の World はどれにもまだ対応していません。フックの `minRetention` が 30 日を超えている箇所も報告してください。
 5. `upwind build` を実行し、空いているポートで `upwind preview` を起動してください。アプリのルートからワークフローを 1 つ開始し、終わるまで状態を読み、実行の ID、状態、結果を報告してください。ワークフローを開始するルートがどれも実際に送信、課金、変更をするものなら、呼び出さずに知らせてください。
 6. プレビューを止めてください。`upwind deploy --dry-run` を実行し、実行計画のうち `this deployment:`、`shared by every deployment:`、`workflows:` で始まる行を見せてください。
 
@@ -178,15 +178,21 @@ Next.js 16.5.3 でビルドしたアプリで、`workflow` 5.0.0、5.1.0、5.5.0
 
 AI SDK の永続エージェントである [`@ai-sdk/workflow`](https://www.npmjs.com/package/@ai-sdk/workflow) の `WorkflowAgent` は、5.13.2 で確かめました。ツールを呼び出し、続けて回答を呼び出し元にストリーミングできます。
 
-利用している SDK のバージョンに次の API があれば、Upwind の World で使えます。
+次の 3 つの新しい API も、対応するバージョンの SDK で使えます。
 
-- `start(workflow, args, { hook })` は、実行とフックを同時に作成します。別の実行がすでにトークンを保持していれば、新たな実行は作りません。
-- `createHook({ minRetention })` でトークンを最長 30 日間予約できます。実行が先に終わっても、予約は指定した期限まで続きます。
-- `run.delete()` と `deleteRuns()` は、終了した実行のペイロードとストリームを削除します。進行中の実行は対象外です。実行の記録は終了から 30 日間残ります。
+- **`start(workflow, args, { hook })`（5.9.0 以降）** は、実行とフックを同時に作成します。別の実行がすでにトークンを保持していれば、新たな実行は作りません。`start()` は、保持している実行を示す `HookConflictError` をスローします。
+- **`createHook({ minRetention })`（5.9.0 以降）** は、トークンを最長 30 日間予約します。実行が先に終わっても予約は続きます。その期限までは、終わった実行のフックも読めますが、ペイロードは受け取りません。フックは `const` で宣言してください。`using` で宣言するとスコープの終わりで破棄され、トークンはすぐに解放されます。
+- **`run.delete()` と `deleteRuns()`（5.7.0 以降）** は、終了した実行のペイロードとストリームを削除します。進行中の実行は対象外です。削除した結果を読むと、`RunExpiredError` がスローされます。
+
+5.9.0 より前のバージョンでは、1 つ目のオプションは `experimental_hook`（5.4.0 以降）、2 つ目は `experimental_minRetention` という名前です。
+
+**データを削除しても、実行の記録は残ります。** 名前、ID、フックのトークン、時刻、状態、属性が、終了から 30 日間残ります。また、Cloudflare は [Durable Object の履歴](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)を 30 日間保持していて、その間は内容を復元できます。削除したデータがそこからも消えるのは、30 日後です。
 
 ### まだ動かないもの
 
 - **`experimental_lock()` と `experimental_rateLimit()`。** この World の仕様バージョンは 8 です。レート制限には 10、ロックには 11 が必要です。
+- **`createHook({ experimental_force: true })`。** トークンを保持している実行から、それを引き継ぐ機能です。引き継ごうとした実行は失敗します。
+- **[動的ワークフロー](https://workflow-sdk.dev/docs/advanced/dynamic-workflows)。** ソースコードを `start()` に渡す機能です。開始は拒否されます。
 - **`basePath` やルートの接頭辞の下にある Webhook。** SDK は `webhook.url` に接頭辞を入れず、その URL は 404 を返します。サイトの URL、接頭辞、`/.well-known/workflow/v1/webhook/`、`webhook.token` をつないで、自分で組み立ててください。
 - **`next build --webpack` 単体での実行。** ワークフローはコンパイルされますが、Upwind の World はビルドに含まれません。`upwind deploy --webpack` を使うか、[World を自動選択する条件](/docs/storage/workflows#the-world-is-the-hosts)を満たした上で `upwind build --webpack` を実行してください。[バンドラー](/docs/concepts/nextjs-support#bundlers)をご覧ください。
 
@@ -230,8 +236,9 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 
 - **ステップの結果は 1 回だけ記録されます。** 記録された後は、何が再起動しても、そのステップは再び実行されません。
 - **記録される前なら、ステップは 2 回以上動くことがあります。** 処理が終わってから記録するまでの間に Worker が止まると、ステップはもう一度動きます。これはどの World でも同じ、SDK の決まりです。ステップは繰り返しても問題ないように書いてください。たとえば支払いでは、`getStepMetadata().stepId` を冪等性キーとして送ります。
-- **再起動した後も、実行は続きます。** Cloudflare がオブジェクトや Worker を再起動しても、再デプロイしても、最後に記録されたステップの続きから、およそ 1 分以内に再開します。
+- **再起動した後も、実行は続きます。** Cloudflare がオブジェクトや Worker を再起動しても、再デプロイしても、最後に記録されたステップの続きから、およそ 2 分以内に再開します。0.11.0 では、[止まったままになることがありました](#troubleshooting)。
 - **フックのペイロードは、`resumeHook()` が返る前に保存されます。** スリープは Durable Object のアラームで待ちます。どちらも、Worker が動き続けている必要はありません。
+- **スリープは、指定より遅れて終わることがあります。** Cloudflare はアラームを通常は数ミリ秒以内に実行しますが、メンテナンスや障害のときは[最大 1 分遅れます](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)。
 - **同じトークンを持てる実行は、プロジェクト全体で同時に 1 つです。** 同じトークンで 2 つ目のフックを作ると、`HookConflictError` で失敗します。
 
 ## 制限
@@ -242,6 +249,7 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 | 1 つのステップ                       | 13.5 分                               | そこで打ち切られることがあり、その場合は失敗したステップと同じように再試行されます。分割するか、スリープを挟んで確認してください。                               |
 | 1 回の配信で使う CPU 時間            | 30 秒（Cloudflare の既定値）          | Cloudflare が Worker を止め、もう一度配信します。モデルやデータベースの応答を待つ間は、CPU 時間を使いません。                                                    |
 | 1 つの Worker のメモリー             | 128 MB                                | Cloudflare が Worker を止め、もう一度配信します。                                                                                                                |
+| ワークフローとステップのコードの合計 | 非圧縮で 64 MiB                       | ビルドが失敗し、大きいファイルが表示されます。すべて 1 つの Function に入り、[分割されません](/docs/develop/large-apps#when-an-app-cannot-be-split)。            |
 | 1 つの実行で同時に処理するメッセージ | 32                                    | それを超える並列のステップは、順番を待ちます。                                                                                                                   |
 | 1 つの実行のイベント                 | 25,000                                | 実行が失敗します。成功したステップは 3 つ使うので、およそ 8,000 ステップです。その前に、新しい実行に引き継いでください。                                         |
 | 1 つの実行のストレージ               | 9 GB、ストリームは 10,000 本まで      | 書き込みが拒否され、実行は終わることしかできません。                                                                                                             |
@@ -255,7 +263,7 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 
 ワークフローは、自分のアカウントの Durable Objects と Workers の利用として、[Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) に毎月含まれる分を超えたところから課金されます。**スリープ中やフックを待っている間の実行にかかるのは、ストレージの費用だけです。**
 
-1 回の実行が、開始から、終了の 30 日後に削除されるまでに Durable Objects を使った量を、SDK 5.13.2 のデプロイをローカルに再現して数えました。
+1 回の実行が、開始から、終了の 30 日後に削除されるまでに Durable Objects を使った量を、Upwind 0.11.0 と SDK 5.13.2 のデプロイをローカルに再現して数えました。
 
 | 実行                                  | リクエスト | 書き込み行 | 月 10 万回 |
 | ------------------------------------- | ---------- | ---------- | ---------- |
@@ -269,6 +277,7 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 最後の列は、同じ実行を 1 か月に 10 万回行ったときに、プランの $5 に上乗せされる金額の見積もりです。数えた量に、2026 年 12 月 27 日時点の Cloudflare の公開価格を掛けています。アカウントのほかの処理が、プランに含まれる分を使っていないものとして計算しました。実際の請求額ではありません。3 ステップの実行は、終わってからの 30 日間、28 KB のストレージを使います。
 
 - **増えやすいのは、ストリームのチャンクです。** SDK がまとめて送らないかぎり、チャンク 1 つごとに、リクエスト 1 回と 1 行の書き込みがかかります。[ほかの環境変数と同じように](/docs/develop/environment-variables#secrets-on-cloudflare) `WORKFLOW_STREAM_FLUSH_INTERVAL_MS=250` をデプロイに渡すと、SDK はステップの書き込みを最大 250 ミリ秒ためてから送ります。読む側に届くのも、その分だけ遅れます。これは [SDK の設定](https://workflow-sdk.dev/docs/configuration/runtime-tuning#workflow_stream_flush_interval_ms)で、指定しなければ 0 です。
+- **新しい API で増える費用はわずかです。** フックと同時に実行を開始すると、書き込みが最大 6 行増えますが、リクエストは増えません。別の実行がトークンを保持していて拒否された開始は、10 リクエストです。実行のデータの削除は、1 リクエストです。
 - **オブジェクトは、動いている時間について 128 MB で課金されます。** ステップが動いている間は、オブジェクトも動いています。モデルの応答を 1 分待つステップには、1 分の費用がかかります。
 
 単価は Cloudflare の [Durable Objects の料金](https://developers.cloudflare.com/durable-objects/platform/pricing/)を参照してください。
@@ -285,6 +294,7 @@ SDK を使うアプリには、[どのプロジェクトにもあるもの](/doc
 | `No workflow World is bound to this Function (UPWIND_WORKFLOW_RUN)`                                                       | モジュールの読み込み中にワークフローを開始しています。                               | Route Handler や Server Action など、リクエストの中で開始してください。                                               |
 | 実行が `DEPLOYMENT_RETIRED` で失敗した                                                                                    | 実行が始まったデプロイの Worker が、手作業で削除されました。                         | もう一度開始してください。古い Function の削除は `upwind deploy` に任せてください。実行が終わるのを待って削除します。 |
 | 実行が `DELIVERY_FAILED` で失敗した                                                                                       | ワークフローの Function への配信が、何時間も失敗し続けました。                       | `shop-<label>-wf` のログを読んでください。足りないシークレットや、モジュールの読み込み時のエラーがよくある原因です。  |
+| 実行が `running` のまま、次のステップが始まらない                                                                         | 0.11.0 では、ステップの途中の再起動や、メッセージの同時到着で止まることがあります。  | :badge[次のリリース]{tone="next"} `upwind` を更新して再デプロイし、実行の状態を取得すると、再開します。               |
 | `its workflows run on …, no longer on the account`                                                                        | ロールバック先のデプロイに、ワークフローの Function がありません。                   | 別のデプロイに戻すか、そのコードをもう一度デプロイしてください。                                                      |
 | 別のポートのプレビューで、Webhook の URL が `localhost:3000` になる                                                       | SDK 5.0.0 と 5.1.0 は、ローカルでは必ずポート 3000 と書きます。                      | ポート 3000 でプレビューするか、`workflow` を 5.5.0 以降に更新してください。デプロイ先には影響しません。              |
 

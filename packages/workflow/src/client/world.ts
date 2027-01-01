@@ -54,7 +54,8 @@ import { listRuns } from './run-list.ts';
  *
  * What is too large for the World is refused here, in the World's own words, before it is sent. Past
  * 32 MiB it would not reach the World to be refused (Workers RPC): that fails as a World that is not
- * there does, for which the SDK runs a step again and again, whose result is as large every time.
+ * there does, for which the SDK runs the step again, or the turn its run ends in, and what either
+ * comes to is as large every time.
  */
 
 /** The most of a stream that one call carries: half of what the run's object takes of one. */

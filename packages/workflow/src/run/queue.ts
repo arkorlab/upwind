@@ -113,13 +113,24 @@ export class RunQueue {
           TAKEN,
         )
         .map((row) => {
-          const lost = row.state === OUT && !this.#out.has(row.key);
-          const { attempt, bytes, id, misses } = row;
-          const dueAt = lost ? now + LOST_AFTER_MS : row.due_at;
-          return [row.key, { id, dueAt, attempt, misses, bytes }] as const;
+          const { attempt, bytes, id, key, misses } = row;
+          const lost = row.state === OUT && !this.#out.has(key);
+          const dueAt = lost ? this.#lost(key, now) : row.due_at;
+          return [key, { id, dueAt, attempt, misses, bytes }] as const;
         }),
     );
     return this.#open;
+  }
+
+  /**
+   * Have a message wait that another instance of the object sent, and say until when. That is
+   * written down: Cloudflare lets an object go which nothing calls for ten seconds, and the instance
+   * its alarm wakes would take the message for lost only then, and put it off anew, every time.
+   */
+  #lost(key: string, now: number): number {
+    const dueAt = now + LOST_AFTER_MS;
+    this.#sql.exec('UPDATE messages SET state = ?, due_at = ? WHERE key = ?', WAITING, dueAt, key);
+    return dueAt;
   }
 
   /** The waiting message that is due first. */

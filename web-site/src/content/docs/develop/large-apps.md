@@ -156,6 +156,8 @@ How to make a Function smaller, and when its routes can be split: https://upwind
 
 An error about one Function names its five heaviest modules. Your app's code is bundled into one or a few of those, such as `app.cjs`, so the error also names the five heaviest of the built files and packages in that code. Where many small modules weigh more together than any one of these, it says how many and how much: your [prerendered pages](#large-prerendered-pages) and the small files of `public/`, or the files of one name.
 
+**Workflows have one Function of their own**, which is not divided either :badge[Next release]{tone="next"}. With the [Workflow SDK](/docs/storage/workflow-sdk), it holds every workflow and every step of the app, with what they import. Past 64 MiB, the build fails with `the workflow server bundle is … MiB` and names the largest files. Make what your steps import smaller. A route that starts a workflow holds that workflow's steps too.
+
 ## Large prerendered pages
 
 Prerendered pages travel inside the Function that answers them, so a site with large generated pages can grow a Function past 64 MiB with little code. A build run by `upwind build` or `upwind deploy` handles that case without a split:

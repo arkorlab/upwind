@@ -13,11 +13,13 @@ import {
   getVersion,
   listDeployments,
   listScripts,
+  migrationTag,
 } from './cloudflare/workers.ts';
 import type { DeploySettings } from './config.ts';
 import { deploymentOfTag } from './edge-version.ts';
 import { foreignWorkers, workerRefusal } from './foreign-workers.ts';
 import { deploymentOfScript, type ProjectNames } from './names.ts';
+import { migrationRefusal } from './uploads.ts';
 import { OWNER_KEY } from './workers/protocol.ts';
 
 /**
@@ -276,6 +278,22 @@ async function liveOf(scope: AccountScope, edge: string): Promise<AccountView['l
   return { versions: await Promise.all(versions) };
 }
 
+/**
+ * Why a deploy would be stopped as it uploads the World of the project's workflows again, with other
+ * Workers uploaded already: its classes are not the ones this upwind makes.
+ */
+async function worldProblems(
+  scope: AccountScope,
+  names: ProjectNames,
+  ours: readonly string[],
+): Promise<readonly string[]> {
+  if (!ours.includes(names.workflow)) {
+    return [];
+  }
+  const refused = migrationRefusal(names.workflow, await migrationTag(scope, names.workflow));
+  return refused === undefined ? [] : [refused];
+}
+
 /** Read the account, changing nothing on it. */
 export async function readAccount(
   scope: AccountScope,
@@ -320,7 +338,8 @@ export async function readAccount(
   const cacheState = namespaces.filter((namespace) => namespace.title === names.cacheStateTitle);
   const { refusals: ofPackage, takenOver } = deployedByAnother(names, owner, by);
   const refusals = [...ofPackage, ...foreign.map((worker) => workerRefusal(names, worker))];
-  const problems: string[] = [...refusals];
+  const ours = projectWorkers.filter((id) => !foreign.includes(id));
+  const problems: string[] = [...refusals, ...(await worldProblems(scope, names, ours))];
   if (subdomain === undefined) {
     // Where a deploy reaches the Worker it stages a build through, whether or not the edge is
     // reached there as well.

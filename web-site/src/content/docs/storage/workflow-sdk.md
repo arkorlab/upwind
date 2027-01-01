@@ -66,7 +66,7 @@ Get this Next.js app, which uses Vercel's Workflow SDK, ready to deploy to my Cl
 1. Read the installed version of `workflow` from `node_modules/workflow/package.json`. If it is older than 5.0.0, stop and tell me: it has to be upgraded first, and going from 4 to 5 is a change of its own.
 2. Check that `next.config` wraps its config with `withWorkflow` from `workflow/next`, and that its `adapterPath` resolves `@stayingupwind/adapter`. If the adapter is missing, add it as https://upwind.surf/docs/get-started/existing-app describes. Confirm that `upwind` and `@stayingupwind/adapter` are both on the same release, 0.11.0 or later.
 3. Search the project and its env files for `WORKFLOW_TARGET_WORLD` and `setWorld(`, and print names only, never values that are secrets. If either names a World of the project's own, such as `@workflow/world-postgres`, stop and tell me: runs kept there do not move, and what happens to them is my decision.
-4. List every use of `experimental_lock` and `experimental_rateLimit`. Upwind’s World does not support them yet. Flag any hook whose `minRetention` exceeds 30 days.
+4. List every use of `experimental_lock`, `experimental_rateLimit`, `experimental_force` and `experimental_dynamic`. Upwind's World does not support them yet. Flag any hook whose `minRetention` exceeds 30 days.
 5. Run `upwind build`, then `upwind preview` on a free port. Start one workflow through a route of the app, read its status until it ends, and report the run's id, status and result. If every route that starts a workflow sends, charges or changes something real, call none of them and tell me instead.
 6. Stop the preview. Run `upwind deploy --dry-run`, and show me the lines of the plan that begin with `this deployment:`, `shared by every deployment:` and `workflows:`.
 
@@ -178,15 +178,21 @@ Each of these ran in an app built by Next.js 16.5.3, once with each of `workflow
 
 `WorkflowAgent` from [`@ai-sdk/workflow`](https://www.npmjs.com/package/@ai-sdk/workflow), the AI SDK's durable agent, ran with 5.13.2: a tool call, then an answer streamed to the caller.
 
-Where your SDK version provides these APIs, Upwind’s World supports them too.
+Three newer APIs work too, in the versions that have them:
 
-- `start(workflow, args, { hook })` creates the run and its hook together. If another run already holds the token, no new run starts.
-- `createHook({ minRetention })` can reserve a token for up to 30 days. The reservation lasts until the requested time even if the run ends sooner.
-- `run.delete()` and `deleteRuns()` erase the payloads and streams of finished runs. They skip active runs. The record of a run stays for 30 days after it ends.
+- **`start(workflow, args, { hook })`**, since 5.9.0, creates the run and its hook together. If another run already holds the token, no new run starts: `start()` throws a `HookConflictError` that names the run that has it.
+- **`createHook({ minRetention })`**, since 5.9.0, reserves a token for up to 30 days, even if the run ends sooner. Until then, an ended run's hook can still be read, but takes no more payloads. Declare it with `const`: `using` disposes of the hook at the end of its scope, which gives the token back at once.
+- **`run.delete()` and `deleteRuns()`**, since 5.7.0, erase the payloads and streams of finished runs. They skip active runs. Reading an erased result throws `RunExpiredError`.
+
+Before 5.9.0, the first option is `experimental_hook`, from 5.4.0 on, and the second is `experimental_minRetention`.
+
+**An erased run leaves its record**: its names, ids, hook tokens, times, status and attributes, for 30 days after it ends. Cloudflare also keeps [a history of each Durable Object](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) for 30 days, from which its contents can be restored. What you erase is gone from there only after that.
 
 ### What does not work yet
 
 - **`experimental_lock()` and `experimental_rateLimit()`.** This World runs at spec version 8. Rate limits require 10 and locks require 11.
+- **`createHook({ experimental_force: true })`**, which takes a token from the run that holds it. The run that asks for it fails.
+- **[Dynamic workflows](https://workflow-sdk.dev/docs/advanced/dynamic-workflows)**, whose source is given to `start()`. The start is refused.
 - **Webhooks below a `basePath` or a route prefix.** The SDK leaves the prefix out of `webhook.url`, and that address answers 404. Build it yourself from your site, the prefix, `/.well-known/workflow/v1/webhook/` and `webhook.token`.
 - **`next build --webpack` on its own.** It compiles workflows but does not include Upwind’s World. Use `upwind deploy --webpack` or, with [automatic World selection](/docs/storage/workflows#the-world-is-the-hosts), `upwind build --webpack`. See [Bundlers](/docs/concepts/nextjs-support#bundlers).
 
@@ -230,8 +236,9 @@ An app split into several Functions still has one workflow Function a deployment
 
 - **A step's result is recorded once.** From then on the step is not run again, whatever restarts.
 - **A step can run more than once before that.** If its Worker stops after the work and before the record, the step runs again. This is the SDK's rule on every World: make a step safe to repeat, for example by sending `getStepMetadata().stepId` as the idempotency key of a payment.
-- **A run goes on after a restart.** When Cloudflare restarts an object or a Worker, or you deploy, the run goes on from its last recorded step, within about a minute.
+- **A run goes on after a restart.** When Cloudflare restarts an object or a Worker, or you deploy, the run goes on from its last recorded step, within about two minutes. In 0.11.0, it [could stop instead](#troubleshooting).
 - **A hook's payload is stored before `resumeHook()` returns**, and a run sleeps on a Durable Object's alarm. Neither needs a Worker to stay up.
+- **A sleep can end late.** Cloudflare usually runs an alarm within milliseconds of its time, but [up to a minute late](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/) during maintenance or a failure.
 - **A token belongs to one run at a time**, across the whole project. A second hook with it fails with `HookConflictError`.
 
 ## Limits
@@ -242,6 +249,7 @@ An app split into several Functions still has one workflow Function a deployment
 | One step                                  | 13.5 minutes                          | It can be cut off there, and is then tried again like a step that failed. Split it, or poll between sleeps.                                                  |
 | CPU time of one delivery                  | 30 seconds, Cloudflare's default      | Cloudflare stops the Worker, and the delivery is made again. Waiting for a model or a database uses none.                                                    |
 | Memory of one Worker                      | 128 MB                                | Cloudflare stops the Worker, and the delivery is made again.                                                                                                 |
+| Code of all workflows and steps together  | 64 MiB, uncompressed                  | The build fails and names the largest files. They share one Function, which [is not split](/docs/develop/large-apps#when-an-app-cannot-be-split).            |
 | Messages of one run under way at once     | 32                                    | More steps in parallel wait their turn.                                                                                                                      |
 | Events of one run                         | 25,000                                | The run fails. A step that succeeds takes three, so about 8,000 steps. Go on in a new run before that.                                                       |
 | Storage of one run                        | 9 GB, and 10,000 streams              | Writes are refused, and the run can only end.                                                                                                                |
@@ -255,7 +263,7 @@ The values in this table that are Cloudflare's come from its pages on [Durable O
 
 Workflows are billed as Durable Objects and Workers on your account, beyond what [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) includes each month. **A run that sleeps or waits for a hook costs nothing but its storage.**
 
-What one run asked of Durable Objects, from its start to its deletion 30 days after it ends, counted on a local copy of a deployment with SDK 5.13.2:
+What one run asked of Durable Objects, from its start to its deletion 30 days after it ends, counted on a local copy of a deployment with Upwind 0.11.0 and SDK 5.13.2:
 
 | Run                                    | Requests | Rows written | Per 100,000 |
 | -------------------------------------- | -------- | ------------ | ----------- |
@@ -269,6 +277,7 @@ What one run asked of Durable Objects, from its start to its deletion 30 days af
 The last column estimates 100,000 such runs in one month, on top of the plan's $5: those counts at the prices Cloudflare published on December 27, 2026, with nothing else on the account using what the plan includes. It is not a bill. A finished run of three steps takes 28 KB of storage for its 30 days.
 
 - **Streamed chunks are what adds up.** Each is a request and a row written, unless the SDK sends several together. Give the deployment `WORKFLOW_STREAM_FLUSH_INTERVAL_MS=250` as [any other variable](/docs/develop/environment-variables#secrets-on-cloudflare), and the SDK gathers what a step writes for up to a quarter of a second. A reader sees the text later by as much. It is [a setting of the SDK's](https://workflow-sdk.dev/docs/configuration/runtime-tuning#workflow_stream_flush_interval_ms), and 0 unless you set it.
+- **The newer APIs add little.** Starting a run with a hook writes up to six more rows and makes no more requests. A start that is refused, as another run holds the token, makes 10 requests. Erasing a run's data makes one.
 - **An object is billed for the time it is busy**, at 128 MB, and it is busy while a step runs. A step that waits a minute for a model costs a minute of it.
 
 See Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) for the rates.
@@ -285,6 +294,7 @@ See Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/dur
 | `No workflow World is bound to this Function (UPWIND_WORKFLOW_RUN)`                                                       | A workflow is started while a module loads.                                    | Start runs in a request: a Route Handler or a Server Action.                                           |
 | A run failed with `DEPLOYMENT_RETIRED`                                                                                    | The Worker of the deployment it began on was deleted by hand.                  | Start it again. Let `upwind deploy` delete old Functions: it waits for their runs.                     |
 | A run failed with `DELIVERY_FAILED`                                                                                       | The workflow Function failed every delivery, for hours.                        | Read the logs of `shop-<label>-wf`: a missing secret or an error as a module loads is the usual cause. |
+| A run stays `running`, and its next step never begins                                                                     | In 0.11.0, a restart during a step or several messages at once could stop it.  | :badge[Next release]{tone="next"} Upgrade `upwind`, deploy, and read the run's status to wake it.      |
 | `its workflows run on …, no longer on the account`                                                                        | A rollback found a deployment whose workflow Function is gone.                 | Roll back to another, or deploy that code again.                                                       |
 | A webhook's address says `localhost:3000` in a preview on another port                                                    | SDK 5.0.0 and 5.1.0 always write port 3000 there.                              | Preview on port 3000, or upgrade `workflow` to 5.5.0 or later. A deployment is not affected.           |
 

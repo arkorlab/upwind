@@ -154,12 +154,12 @@ function functionRouting(): FunctionRoutingOptions {
 }
 
 /**
- * The CLI declares what becomes of the Functions a build makes (`functionRouting`). Independently,
- * a named cache host can serve prefetch segments and completed page bodies from bundle storage. Its
- * `createBundleBlobReader` handles bodies that would put a Function over its size limit, or over the
- * host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`). Hosts without a reader set
- * `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host, what is left out is not
- * read at all, nor is the host's limit unless the routes are split by size.
+ * The CLI declares what becomes of the Functions a build makes (`functionRouting`), and names the
+ * World it runs the Workflow SDK on. Independently, a named cache host can serve prefetch segments and
+ * completed page bodies from bundle storage. Its `createBundleBlobReader` handles bodies that would
+ * put a Function over its size limit, or over the host's own (`UPWIND_FUNCTION_LIMIT_BYTES_ENV`).
+ * Hosts without a reader set `UPWIND_UNSHIPPED_PRERENDER_BODIES_ENV` to `none`. Without a cache host,
+ * what is left out is not read at all, nor is the host's limit unless the routes are split by size.
  */
 export function environmentOptions(): EnvironmentOptions {
   const functions = functionRouting();

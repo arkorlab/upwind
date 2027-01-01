@@ -646,6 +646,7 @@ Add `@stayingupwind/sdk@latest` and `@stayingupwind/auth@latest` to the command 
 | `Unexpected identifier 'handle'` from `upwind`, or `Unexpected identifier 'bundle'` from `next build` | 0.8.1. The Node.js is [too old](#nodejs-is-too-old) as well                                                     |
 | `Module not found: Can't resolve '@stayingupwind/auth/next'`, in an app that uses Auth.js             | 0.8.1. Delete `app/%5F%5Fupwind` too, which the build wrote                                                     |
 | A database driver that cannot connect under `upwind preview`                                          | 0.8.1                                                                                                           |
+| A run of the Workflow SDK that stays `running`, and whose next step never begins                      | 0.11.0 :badge[Next release]{tone="next"}. Then [wake the run](/docs/storage/workflow-sdk#troubleshooting)       |
 
 ## Still stuck
 

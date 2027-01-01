@@ -439,6 +439,10 @@ protection rule, holds three settings:
   and upwind's edge and OpenNext's tag cache are built on it.
 - **The account**: a `workers.dev` subdomain, R2 turned on, and room for a hundred more Workers and routes.
 
+`deploy-cloudflare.yaml`, which takes `upwind deploy` through its steps on every push to `main`, uses the
+same account by the same two secrets. Its projects are named `ci-<run id>-<attempt>`, are asked at their
+`workers.dev` addresses, and leave the zone alone.
+
 Two jobs look at all of it before Next.js is built in any other. `sweep` reads the settings, and deletes
 what a run of over a day ago left; `preflight` looks whether there is room, and deploys one small Worker to
 see the domain reach it. The run stops at whichever fails, which says what is wrong.
@@ -461,6 +465,10 @@ nothing that is not this repository's own ever runs beside the token:
 - The jobs that look at the account and clean it up run this repository's code alone, on Node.js, with
   nothing installed.
 
+`deploy-cloudflare.yaml` has no relay. What it deploys is this repository's own: two of its fixtures,
+built in a job that is given no token. What runs beside the token is the CLI as an application installs
+it, with the packages it depends on, and none of their install scripts.
+
 What it leaves open is the applications of a run to each other. Those of one job run as one user and use
 one relay, which does not ask who is asking, so the code of one could change another's Workers and stores
 while they are up. And all of them share the zone: one can set a cookie for the whole domain, and the
@@ -478,7 +486,9 @@ Cloudflare blocks a user's API requests for five minutes after
 keeps to 600, cut evenly between the jobs that run at once, and waits as long as a `429` tells it to
 (`src/account/budget.ts`). Deploying and deleting one application took 54 requests with upwind, 21 with
 OpenNext and 16 with vinext, against an account held in memory. Each additional Function took
-upwind four more requests.
+upwind four more requests. A whole run of `deploy-cloudflare.yaml` took 632 there. It keeps to no
+number. It waits as long as a `429` tells it to where a request can be made again, and is red where
+one cannot, as the upload of a version.
 
 Deployments wait their turn in the order they first asked. A hook that stops polling loses its
 place after 30 seconds. A reservation expires after five idle minutes. Time spent waiting for a

@@ -43,7 +43,7 @@ import { type Build, workflowScenario } from './check-deploy-workflows.ts';
  *
  * `install`, in the job that deploys, in a step that holds no credentials either: each build's
  * modules installed again from its lockfile, which the artifact comes without, and with no package's
- * install scripts run. Nothing a dependency runs ever runs where the token is.
+ * install scripts run.
  *
  * `run`, here, in the step that holds them. The first three builds are deployed to one project, one
  * after another, with what each deployment has to show checked between them: the site served, a page
@@ -513,6 +513,10 @@ async function runChecks(dir: string, project: string): Promise<void> {
   const scope = { client: createCloudflareClient({ apiToken }), accountId };
   const subdomain = await accountSubdomain(scope);
   assert.ok(subdomain !== undefined, 'the account has no workers.dev subdomain');
+  if (process.env['GITHUB_ACTIONS'] === 'true') {
+    // It is in every address the CLI prints, and anyone can read the log of a run.
+    console.log(`::add-mask::${subdomain}`);
+  }
   const builds = await buildsIn(dir, project);
   const run: Run = {
     scope,

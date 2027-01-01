@@ -8,8 +8,10 @@ import type { ProjectStores } from './stores.ts';
 import {
   COMPATIBILITY_DATE,
   ensureWorker,
+  FIRST_MIGRATION_TAG,
   holdReach,
   infraTag,
+  migrationRefusal,
   newestTag,
   shippedForm,
   UNREACHED,
@@ -33,8 +35,6 @@ import {
  * live deployment's Functions hold a token to.
  */
 
-/** The first Durable Object migration of a Worker of the project's own, which makes its classes. */
-const FIRST_MIGRATION_TAG = 'upwind-v1';
 /** The class the authority's scopes are of. */
 const CACHE_SCOPE_CLASS = 'CacheScope';
 /** How a key's id follows the upload's digest in a tag. */
@@ -109,13 +109,12 @@ export async function firstMigration(
 ): Promise<WorkerMetadata['migrations']> {
   const { scope, existing } = input;
   const applied = existing.has(name) ? await migrationTag(scope, name) : undefined;
-  if (applied === FIRST_MIGRATION_TAG) {
-    return undefined;
+  const refused = migrationRefusal(name, applied);
+  if (refused !== undefined) {
+    throw new Error(refused);
   }
   if (applied !== undefined) {
-    throw new Error(
-      `${name} has applied Durable Object migrations up to ${applied}, which no version of upwind deploy made; it is not this project's`,
-    );
+    return undefined;
   }
   return { new_tag: FIRST_MIGRATION_TAG, steps: [{ new_sqlite_classes: classes }] };
 }

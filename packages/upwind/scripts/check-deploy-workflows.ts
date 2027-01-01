@@ -48,6 +48,12 @@ interface Project {
 /** Long enough that a run started before a deploy sleeps while the deploy switches the site. */
 const ASLEEP_SECONDS = 45;
 
+/** Naps, some at once: enough of them for an alarm that comes late once in a hundred to be among. */
+const NAP_ROUNDS = 10;
+const NAPS_AT_ONCE = 10;
+const NAP_SECONDS = 2;
+const SECOND_MS = 1000;
+
 /** The roles of the Functions a deployment still has. */
 async function rolesOf(project: Project, build: Build): Promise<string[]> {
   const label = `-${deploymentLabel(build.deploymentId)}-`;
@@ -55,6 +61,34 @@ async function rolesOf(project: Project, build: Build): Promise<string[]> {
     .filter((name) => name.includes(label))
     .map((name) => name.slice(name.indexOf(label) + label.length))
     .toSorted(compareCodeUnits);
+}
+
+/** How many seconds a run took that sleeps for `NAP_SECONDS`. */
+async function napTaken(site: URL, build: Build): Promise<number> {
+  const began = performance.now();
+  const runId = await startRun(site, 'nap', NAP_SECONDS);
+  await expectValue(site, runId, { before: build.deploymentId, after: build.deploymentId });
+  return (performance.now() - began) / SECOND_MS;
+}
+
+/**
+ * How long many short sleeps took. Cloudflare may run an alarm up to a minute late, which no run on
+ * this machine shows, and which nothing here is held to: the World sets one that is late again after
+ * a second (`packages/workflow/src/run/alarm.ts`), and this says what comes of that.
+ */
+async function timeNaps(site: URL, build: Build): Promise<void> {
+  const took: number[] = [];
+  for (let round = 0; round < NAP_ROUNDS; round += 1) {
+    const naps = Array.from({ length: NAPS_AT_ONCE }, () => napTaken(site, build));
+    took.push(...(await Promise.all(naps)));
+  }
+  const sorted = took.toSorted((one, other) => one - other);
+  const [first, half, last] = [0, took.length / 2 - 1, took.length - 1].map((at) =>
+    sorted[at]?.toFixed(1),
+  );
+  say(
+    `${String(took.length)} runs that slept for ${String(NAP_SECONDS)} s took ${String(first)} to ${String(last)} s, and half of them no more than ${String(half)} s`,
+  );
 }
 
 export async function workflowScenario(project: Project): Promise<void> {
@@ -65,6 +99,7 @@ export async function workflowScenario(project: Project): Promise<void> {
   deploy(w1);
   await expectServing(w1);
   await expectWorkflows(site, w1.deploymentId);
+  await timeNaps(site, w1);
   await project.expectUnreachable([
     names.workflow,
     names.workflowDispatch,

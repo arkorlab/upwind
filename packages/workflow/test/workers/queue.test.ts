@@ -20,6 +20,7 @@ import {
   stopClock,
   tablesOf,
   unique,
+  wokenAt,
   world,
   write,
 } from './helpers.ts';
@@ -70,11 +71,6 @@ async function deliverAfter(runId: string, ms: number): Promise<QueuedRow[]> {
   passTime(ms);
   await runAlarm(runId);
   return settled(runId);
-}
-
-/** When the run's object is woken next. */
-async function wokenAt(runId: string): Promise<number | null> {
-  return runInDurableObject(runObject(runId), (_instance, state) => state.storage.getAlarm());
 }
 
 describe('a message of a run’s', () => {
@@ -394,6 +390,28 @@ describe('a message whose object died as it was out', () => {
 
     expect(deployment.deliveries).toHaveLength(1);
 
+    await deliverAfter(runId, MINUTE_MS);
+
+    expect(deployment.deliveries.map(({ attempt }) => attempt)).toStrictEqual([1, 2]);
+    await expect(queueOf(runId)).resolves.toStrictEqual([]);
+  });
+
+  it('is delivered again where the object leaves memory between its alarms too', async () => {
+    stopClock();
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    const deployment = await deployed(() => promise);
+    const runId = await createRun(deployment);
+    await queueTurn(runId);
+    await runAlarm(runId);
+    await eventually(() => {
+      expect(deployment.deliveries).toHaveLength(1);
+    });
+    await abortAllDurableObjects();
+    resolve(undefined);
+    passTime(MINUTE_MS);
+    await runAlarm(runId);
+    // As Cloudflare has it of one that nothing calls for ten seconds.
+    await evictDurableObject(runObject(runId));
     await deliverAfter(runId, MINUTE_MS);
 
     expect(deployment.deliveries.map(({ attempt }) => attempt)).toStrictEqual([1, 2]);

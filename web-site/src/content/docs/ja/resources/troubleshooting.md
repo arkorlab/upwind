@@ -646,6 +646,7 @@ upwind: VERCEL is set, so this command names no adapter and publishes no storage
 | `upwind` で `Unexpected identifier 'handle'`、または `next build` で `Unexpected identifier 'bundle'` | 0.8.1。[Node.js も古い](#nodejs-is-too-old)状態です                                                            |
 | Auth.js を使うアプリで `Module not found: Can't resolve '@stayingupwind/auth/next'`                   | 0.8.1。ビルドが書き出した `app/%5F%5Fupwind` も削除します                                                      |
 | `upwind preview` でデータベースのドライバーが接続できない                                             | 0.8.1                                                                                                          |
+| Workflow SDK の実行が `running` のまま、次のステップが始まらない                                      | 0.11.0 :badge[次のリリース]{tone="next"}。[実行の再開](/docs/storage/workflow-sdk#troubleshooting)も必要です   |
 
 ## まだ解決しない場合
 
