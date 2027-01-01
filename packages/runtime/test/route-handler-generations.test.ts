@@ -20,10 +20,11 @@ vi.mock(import('node:fs'), async (original) => ({ ...(await original()), readFil
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
 
 const DAILY = '/daily/[id]';
+const LOCALIZED = '/fr/daily/[id]';
 const FEED = '/feed';
 const LIVE = '/live/[id]';
 const VARY = '/filtered/[id]';
-const routes = [DAILY, FEED, LIVE, VARY];
+const routes = [DAILY, LOCALIZED, FEED, LIVE, VARY];
 const handler: NodeHandler = () => Promise.resolve();
 
 // Next.js classifies the built body, but emits a bodyless, unclassified output for the
@@ -52,6 +53,14 @@ function installManifest() {
       bypassFor: [{ type: 'header', key: 'x-preview' }],
     },
     {
+      id: LOCALIZED,
+      pathname: LOCALIZED,
+      route: DAILY,
+      parentOutputId: DAILY,
+      groupId: 2,
+      allowQuery: ['nxtPid'],
+    },
+    {
       id: VARY,
       pathname: VARY,
       route: VARY,
@@ -63,6 +72,7 @@ function installManifest() {
   const entrypoints = routes.map((id) => ({ id, pathname: id, kind: 'app-route' }));
   const manifest = {
     ...manifestOf(),
+    config: { ...manifestOf().config, i18n: { locales: ['en', 'fr'], defaultLocale: 'en' } },
     entrypoints,
     prerenders: packPrerenders(prerenders),
   };
@@ -169,6 +179,14 @@ describe('static GET Route Handler generations', () => {
       count: 1,
     });
     expect(second.load).not.toHaveBeenCalled();
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds a localized fallback filed under the route without its locale', async () => {
+    const { read, authority } = deployment();
+    const first = await read(LOCALIZED, '/fr/daily/next');
+    await expect(read(LOCALIZED, '/fr/daily/next', NOW + 30_000)).resolves.toStrictEqual(first);
+    expect(authority.commits).toHaveLength(1);
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 

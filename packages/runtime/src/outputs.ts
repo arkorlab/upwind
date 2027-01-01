@@ -27,7 +27,14 @@ import {
   staticResponse,
   withCacheState,
 } from './serve.ts';
-import { hasGoRuntime, findShell, generationPathname, isClassShell, type Store } from './store.ts';
+import {
+  hasGoRuntime,
+  findShell,
+  generationPathname,
+  isClassShell,
+  shellsOf,
+  type Store,
+} from './store.ts';
 import { renderedBy, serveGoRoute } from './with-body.ts';
 
 /**
@@ -211,7 +218,7 @@ function reusableRouteBody(
 ): boolean {
   if ((built?.routeType ?? 'route') !== 'route' || isWebSocketUpgrade(input.request)) return false;
   if (built?.body === undefined) {
-    return input.cache !== undefined && store.shellsByRoute.has(resolved.route);
+    return input.cache !== undefined && shellsOf(store, resolved.route) !== undefined;
   }
   return (
     !bypassesPrerender(store, input.request, built, resolved.url) &&
