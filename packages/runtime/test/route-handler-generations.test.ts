@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-import { packPrerenders, type Prerender } from '@stayingupwind/core/bundle';
 import { deriveEntry, policyFromCacheControl } from '@stayingupwind/core/cache';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeHandler } from '../src/app-module.ts';
 import { nowMs, withClock } from '../src/cache/clock.ts';
@@ -15,93 +14,22 @@ import { serveRouteHandler } from '../src/outputs.ts';
 import { withWritesLanded } from '../src/serve.ts';
 import { getStore } from '../src/store.ts';
 import { fakeAuthority } from './authority.ts';
-import { manifestOf, NOW, SCOPE } from './pages-isr-fixtures.ts';
+import { NOW, SCOPE } from './pages-isr-fixtures.ts';
+import {
+  CATALOG,
+  DAILY,
+  FEED,
+  LIVE,
+  LOCALIZED,
+  routeHandlerManifest,
+  routes,
+  VARY,
+} from './route-handler-fixtures.ts';
 
 vi.mock(import('node:fs'), async (original) => ({ ...(await original()), readFileSync: vi.fn() }));
 vi.mock(import('../src/node-bridge.ts'), () => ({ invokeNodeHandler: vi.fn() }));
 
-const DAILY = '/daily/[id]';
-const LOCALIZED = '/fr/daily/[id]';
-const FEED = '/feed';
-const LIVE = '/live/[id]';
-const VARY = '/filtered/[id]';
-const CATALOG = '/catalog/[id]';
-const routes = [DAILY, LOCALIZED, FEED, LIVE, VARY, CATALOG];
 const handler: NodeHandler = () => Promise.resolve();
-
-// Next.js classifies the built body, but emits a bodyless, unclassified output for the
-// generateStaticParams fallback. A dynamic handler without that output must stay dynamic.
-function installManifest() {
-  const prerenders: Prerender[] = [
-    {
-      id: FEED,
-      pathname: FEED,
-      route: FEED,
-      parentOutputId: FEED,
-      groupId: 1,
-      routeType: 'route',
-      compute: 'static',
-      response: 'complete',
-      initialRevalidate: 3600,
-      body: { sha256: 'a'.repeat(64), byteLength: 4, contentType: 'application/json' },
-    },
-    {
-      id: DAILY,
-      pathname: DAILY,
-      route: DAILY,
-      parentOutputId: DAILY,
-      groupId: 2,
-      allowQuery: ['nxtPid'],
-      allowHeader: ['Host', 'x-matched-path', 'x-prerender-revalidate'],
-      bypassFor: [{ type: 'header', key: 'x-preview' }],
-    },
-    {
-      id: LOCALIZED,
-      pathname: LOCALIZED,
-      route: DAILY,
-      parentOutputId: DAILY,
-      groupId: 2,
-      allowQuery: ['nxtPid'],
-    },
-    {
-      id: VARY,
-      pathname: VARY,
-      route: VARY,
-      parentOutputId: VARY,
-      groupId: 3,
-      allowQuery: ['nxtPid', 'language'],
-    },
-    {
-      id: CATALOG,
-      pathname: CATALOG,
-      route: CATALOG,
-      parentOutputId: CATALOG,
-      groupId: 4,
-      allowQuery: ['nxtPid'],
-      allowHeader: ['Host', 'X-Catalog-Language'],
-    },
-    {
-      id: '/catalog/built',
-      pathname: '/catalog/built',
-      route: CATALOG,
-      parentOutputId: CATALOG,
-      groupId: 4,
-      routeType: 'route',
-      compute: 'static',
-      response: 'complete',
-      body: { sha256: 'b'.repeat(64), byteLength: 4, contentType: 'application/json' },
-      allowHeader: ['x-catalog-language'],
-    },
-  ];
-  const entrypoints = routes.map((id) => ({ id, pathname: id, kind: 'app-route' }));
-  const manifest = {
-    ...manifestOf(),
-    config: { ...manifestOf().config, i18n: { locales: ['en', 'fr'], defaultLocale: 'en' } },
-    entrypoints,
-    prerenders: packPrerenders(prerenders),
-  };
-  vi.mocked(readFileSync).mockReturnValue(Buffer.from(JSON.stringify(manifest)));
-}
 
 function deployment(authority = fakeAuthority(SCOPE, { handsBackRecords: true })) {
   const load = vi.fn(() => ({ handler }));
@@ -202,7 +130,9 @@ async function publishedElsewhere() {
 }
 
 describe('static GET Route Handler generations', () => {
-  beforeAll(installManifest);
+  beforeAll(() => {
+    vi.mocked(readFileSync).mockReturnValue(routeHandlerManifest());
+  });
 
   afterEach(() => {
     vi.mocked(invokeNodeHandler).mockReset();
@@ -319,6 +249,93 @@ describe('static GET Route Handler generations', () => {
     expect(authority.calls).not.toContain('POST /attempts');
   });
 
+  it('keeps concurrent misses on the same first GET while the lease is on its way', async () => {
+    const { cache, requestRoute, pending, authority, read } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const gate = Promise.withResolvers<true>();
+    const start = cache.host.startAttempt.bind(cache.host);
+    const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementation(async (input) => {
+      await gate.promise;
+      return start(input);
+    });
+    const path = '/daily/same';
+    const first = await requestRoute(DAILY, path);
+    let second: Response;
+    try {
+      await vi.waitFor(() => {
+        expect(lease).toHaveBeenCalledTimes(1);
+      });
+      second = await requestRoute(DAILY, path, NOW + 10);
+      expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+      expect(authority.commits).toHaveLength(0);
+    } finally {
+      gate.resolve(true);
+      await Promise.all(pending);
+    }
+    const body: unknown = await first.json();
+    await expect(second.json()).resolves.toStrictEqual(body);
+    await expect(read(DAILY, path)).resolves.toStrictEqual(body);
+    expect(lease).toHaveBeenCalledTimes(1);
+    expect(authority.commits).toHaveLength(1);
+  });
+
+  it('keeps only a completed capture from overlapping GETs, with one publication', async () => {
+    const { cache, requestRoute, pending, authority } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const started = Promise.withResolvers<true>();
+    const complete = Promise.withResolvers<true>();
+    vi.mocked(invokeNodeHandler).mockImplementationOnce(async () => {
+      started.resolve(true);
+      await complete.promise;
+      return Response.json({ count: 42 }, { headers: { 'cache-control': 's-maxage=3600' } });
+    });
+    const path = '/daily/overlap';
+    const slow = requestRoute(DAILY, path);
+    let winner: Response;
+    try {
+      await started.promise;
+      winner = await requestRoute(DAILY, path);
+    } finally {
+      complete.resolve(true);
+    }
+    const other = await slow;
+    const body: unknown = await winner.json();
+    await expect(other.json()).resolves.toStrictEqual(body);
+    await Promise.all(pending);
+    expect(body).toStrictEqual({ path, count: 1 });
+    expect(authority.commits).toHaveLength(1);
+    expect(authority.calls.filter((call) => call === 'POST /attempts')).toHaveLength(1);
+  });
+
+  it('does not offer a first GET on expiry, after invalidation or after a refused attempt', async () => {
+    const { cache, requestRoute, pending } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const gate = Promise.withResolvers<true>();
+    vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async () => {
+      await gate.promise;
+      throw new Error('lease unavailable');
+    });
+    const pathname = '/daily/changed';
+    const key = await publishingKeyOf(cache, { kind: 'app-route', route: DAILY, pathname });
+    assert.isDefined(key);
+    const answer = await requestRoute(DAILY, pathname);
+    try {
+      await withClock(NOW + 10, () => {
+        expect(answeringAtOnce(cache, 'miss', key)).toBeDefined();
+        expect(answeringAtOnce(cache, 'expired', key)).toBeUndefined();
+        expect(answeringAtOnce(cache, 'manual', key)).toBeUndefined();
+        cache.tags.applyLocal(['_N_T_/daily/changed'], { staleAt: NOW + 1, hardExpireAt: NOW + 1 });
+        expect(answeringAtOnce(cache, 'miss', key)).toBeUndefined();
+        return Promise.resolve();
+      });
+    } finally {
+      gate.resolve(true);
+      await answer.text();
+      await Promise.all(pending);
+    }
+    expect(cache.publishing.get(key)).toBeUndefined();
+  });
+
   it('shares the first GET under its lease while the commit is outstanding', async () => {
     const { cache, requestRoute, pending, authority } = deployment();
     const gate = Promise.withResolvers<true>();
@@ -427,6 +444,7 @@ describe('static GET Route Handler generations', () => {
 
   it('keeps a remote winner learned after the first bytes for the following GET', async () => {
     const { read, cache, authority, current, record, body } = await publishedElsewhere();
+    await cache.tags.sync(cache.host, NOW);
     const start = cache.host.startAttempt.bind(cache.host);
     vi.spyOn(cache.host, 'startAttempt').mockImplementationOnce(async (input) => {
       const lease = await start(input);

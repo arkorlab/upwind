@@ -18,7 +18,7 @@ import {
   publishedRecordOf,
   rememberRecord,
 } from './current.ts';
-import { firstRoute } from './first-route.ts';
+import { firstRoute, stopOfferingFirst } from './first-route.ts';
 import { generationTags } from './generation-tags.ts';
 import { HeldTags } from './held-tags.ts';
 import {
@@ -148,7 +148,7 @@ export type RegenerationOutcome =
   | {
       readonly kind: 'busy';
       /**
-       * The render this isolate is publishing of the entry, which holds the lease, as its
+       * The render this isolate is publishing of the entry, as its
        * generation answers (`Publishing`): what a visitor is answered with rather than a page of
        * their own. Absent where the lease is another isolate's, or this one's render is not one to
        * answer with now.
@@ -516,11 +516,10 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
   // answers the lease.
   const kept = entryId === undefined ? undefined : runtime.publishing.get(entryId);
   const atOnce = answeringAtOnce(runtime, target.reason, entryId);
-  if (atOnce !== undefined) {
+  if (atOnce !== undefined)
     return { kind: 'busy', publishing: atOnce.render, published: atOnce.published };
-  }
   if (
-    kept === undefined &&
+    kept?.attemptId === undefined &&
     target.reason === 'miss' &&
     target.replaces === null &&
     target.descriptor.kind === 'app-route'
@@ -529,7 +528,7 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
       input,
       entryId,
       (held) => renderStatic(input, crypto.randomUUID(), held),
-      (first) => withLease(input, entryId, kept, first),
+      (first) => withLease(input, entryId, undefined, first),
     );
   }
   const outcome = await withLease(input, entryId, kept);
@@ -569,6 +568,8 @@ async function withLease(
       detail: reason,
     });
     return { kind: 'refused', reason };
+  } finally {
+    if (first !== undefined) stopOfferingFirst(runtime, entryId, first);
   }
   // A pull of the tags asked for once the host's answer is in: what it has recorded since its word.
   const pullAfresh = (): Promise<boolean> => {

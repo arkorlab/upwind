@@ -1,8 +1,9 @@
 import { nowMs } from './clock.ts';
 import { freshHeldGeneration } from './current.ts';
 import { HeldTags } from './held-tags.ts';
-import { answeringAtOnce, type CompletedRender } from './publishing.ts';
+import { answeringAtOnce, answeringUntilSettled, type CompletedRender } from './publishing.ts';
 import type { PublishOutcome, RegenerationInput, RegenerationOutcome } from './regenerate.ts';
+import type { CacheRuntime } from './runtime.ts';
 import type { StaticRender } from './static-pages.ts';
 
 const SERVER_ERROR = 500;
@@ -30,7 +31,7 @@ async function publishFirst(start: Start, first: CompletedRender): Promise<Publi
  * independent of the regional lease and tag pull. Only a synthetic static render may be published,
  * under the lease, fencing and supersession checks of any other miss. A tag pull after the render
  * cannot vouch for its reads. Keep its actual starting revision and losses so another request
- * can use these bytes only under the lease and a current view that confirms it missed no mark.
+ * can use these bytes only with a current view that confirms it missed no mark.
  */
 export async function firstRoute(
   input: RegenerationInput,
@@ -69,7 +70,7 @@ export async function firstRoute(
       error: `GET returned ${String(render.status)}`,
     };
   }
-  const published = publishFirst(start, {
+  const first = {
     render,
     observedTagRevision,
     observedLosses,
@@ -77,7 +78,32 @@ export async function firstRoute(
     held,
     began,
     at: nowMs(),
-  });
+  };
+  const completion = publishFirst(start, first);
+  // Two requests can both finish rendering before either has a lease. Let the first complete
+  // capture answer the other miss if the tag view is already current. Never join a pending
+  // handler from another Workers request or wait for a regional operation for the first byte.
+  const published =
+    entryId !== undefined &&
+    runtime.tags.syncedWithinHold(first.at) &&
+    runtime.publishing.get(entryId) === undefined
+      ? answeringUntilSettled(input, undefined, first, {
+          key: entryId,
+          renderedBeforePull: true,
+          published: completion,
+        })
+      : completion;
   input.waitUntil(published);
   return { kind: 'accepted', render, published };
+}
+
+/** A lease decision ends the overlap. Only a granted lease can offer the render from here on. */
+export function stopOfferingFirst(
+  runtime: CacheRuntime,
+  entryId: string | undefined,
+  first: CompletedRender,
+): void {
+  if (entryId !== undefined && runtime.publishing.get(entryId)?.held === first.held) {
+    runtime.publishing.delete(entryId);
+  }
 }

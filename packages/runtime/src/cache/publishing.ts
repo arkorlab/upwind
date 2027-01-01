@@ -139,8 +139,8 @@ function unmovedSince(runtime: CacheRuntime, publishing: Publishing): boolean {
 }
 
 /**
- * The render this isolate is publishing of the entry, for a regeneration a judgement asked for, while
- * its publish holds its lease: not one let go of (`CacheRuntime.letGo`).
+ * The render this isolate is publishing of the entry, until it lets go (`CacheRuntime.letGo`).
+ * Before its lease is decided a completed first GET can answer only another miss.
  */
 function publishingFor(
   runtime: CacheRuntime,
@@ -151,6 +151,7 @@ function publishingFor(
     entryId === undefined || !JUDGED_REASONS.has(reason)
       ? undefined
       : runtime.publishing.get(entryId);
+  if (reason !== 'miss' && publishing?.attemptId === undefined) return undefined;
   return publishing === undefined || runtime.letGo.has(publishing) ? undefined : publishing;
 }
 
@@ -298,7 +299,7 @@ export async function answeringWhileBusy(
   // Not waited for where the view already says the render missed something: a pull only adds to it.
   if (
     entryId === undefined ||
-    held === undefined ||
+    held?.attemptId === undefined ||
     holder !== held.attemptId ||
     !unmovedSince(runtime, held)
   ) {
@@ -378,7 +379,8 @@ async function answeringAsNamed(
 
 /** The renders of `kept` there are, each once. */
 function candidatesOf(kept: readonly (Publishing | undefined)[]): Publishing[] {
-  return [...new Set(kept)].filter((each) => each !== undefined);
+  // A render still waiting for its lease cannot be the generation the authority names.
+  return [...new Set(kept)].filter((each): each is Publishing => each?.attemptId !== undefined);
 }
 
 /**
@@ -450,7 +452,7 @@ export interface CompletedRender {
  */
 export async function answeringUntilSettled(
   { runtime, target }: RegenerationInput,
-  lease: Leased,
+  lease: Leased | undefined,
   { render, observedTagRevision, observedLosses, held, observedAt }: CompletedRender,
   {
     key: entryId,
@@ -464,8 +466,10 @@ export async function answeringUntilSettled(
 ): Promise<PublishOutcome> {
   const own: Publishing = {
     render: { ...render, headers: generationHeadersFor(target.descriptor.kind, render) },
-    attemptId: lease.attemptId,
-    tags: [...generationTagValues(target.descriptor, render, lease.entryId, target.isClass)],
+    attemptId: lease?.attemptId,
+    tags: [
+      ...generationTagValues(target.descriptor, render, lease?.entryId ?? entryId, target.isClass),
+    ],
     observedTagRevision,
     observedLosses,
     held,
