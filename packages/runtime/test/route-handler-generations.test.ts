@@ -209,6 +209,44 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
+  it.each([200, 204])('sends empty GETs (%i) before the first lease comes back', async (status) => {
+    const { requestRoute, cache, pending, authority } = deployment();
+    await cache.tags.sync(cache.host, NOW);
+    const gate = Promise.withResolvers<true>();
+    const start = cache.host.startAttempt.bind(cache.host);
+    const lease = vi.spyOn(cache.host, 'startAttempt').mockImplementation(async (input) => {
+      await gate.promise;
+      return start(input);
+    });
+    vi.mocked(invokeNodeHandler).mockResolvedValueOnce(
+      new Response(null, { status, headers: { 'cache-control': 's-maxage=3600' } }),
+    );
+    const visit = async (): Promise<number> => {
+      const answer = await requestRoute(DAILY, '/daily/empty');
+      await answer.text();
+      return answer.status;
+    };
+    let received: number | undefined;
+    async function consume(): Promise<void> {
+      received = await visit();
+    }
+    const first = consume();
+    try {
+      await vi.waitFor(() => {
+        expect(lease).toHaveBeenCalledTimes(1);
+        expect(received).toBe(status);
+      });
+      expect(authority.commits).toHaveLength(0);
+    } finally {
+      gate.resolve(true);
+      await first;
+      await Promise.all(pending);
+    }
+    await expect(visit()).resolves.toBe(status);
+    expect(authority.commits).toHaveLength(1);
+    expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
+  });
+
   it('returns each GET’s own cookies without publishing the response or repeating its render', async () => {
     const { requestRoute, authority, pending } = deployment();
     const expiry = 'theme=forest; Path=/; Expires=Wed, 01 Jan 2031 00:00:00 GMT';

@@ -1,3 +1,5 @@
+import type { RouteEntryKind } from '@stayingupwind/core/cache';
+
 import {
   answerFromPublishing,
   answerFromRender,
@@ -31,7 +33,13 @@ export function publishOf(outcome: RegenerationOutcome): Promise<unknown> | unde
  * invalidation waits for that invalidation's records to be rewritten first — a page held open for
  * it is one the browser has not finished loading, prefetching about it, for as long as the hold.
  */
-export function holdFirstPublish(outcome: RegenerationOutcome): void {
+export function holdFirstPublish(outcome: RegenerationOutcome, kind: RouteEntryKind): void {
+  // There is no end to hold separately from the first byte on an empty GET. Its publish is
+  // already in waitUntil. Do not make the headers wait for a regional lease and commit.
+  if (kind === 'app-route') {
+    if (outcome.kind === 'accepted' && outcome.render.html.byteLength === 0) return;
+    if (outcome.kind === 'busy' && outcome.publishing?.html.byteLength === 0) return;
+  }
   // A request answered from a render this isolate is publishing of the entry waits for that
   // publish as the request the render was made for does: its answer is the first generation's too.
   const published = publishOf(outcome);

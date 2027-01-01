@@ -304,7 +304,7 @@ export async function handleForeground(
   const regenerated = job.target.descriptor;
   const failed = { regenerated, regenerationFailed: true } as const;
   if (served === null) {
-    holdFirstPublish(outcome);
+    holdFirstPublish(outcome, regenerated.kind);
   } else if (outcome.kind === 'failed' && outcome.renderFailed === true) {
     return { response: undefined, outcome: outcome.kind, usual: failed };
   }
@@ -435,7 +435,7 @@ async function answerFirstRender(
   want: Want,
 ): Promise<Response | undefined> {
   const outcome = await runJob(job, 'miss', null);
-  holdFirstPublish(outcome);
+  holdFirstPublish(outcome, job.target.descriptor.kind);
   const later = laterOf(outcome);
   if (later !== undefined) {
     return answerFromLater(job, { kind: outcome.kind, generation: later }, source, want);
