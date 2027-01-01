@@ -1,6 +1,7 @@
 import {
   answerFromPublishing,
   answerFromRender,
+  privateRouteAnswer,
   renderForVisitor,
   type Want,
   withOutcome,
@@ -59,7 +60,9 @@ export async function answerFromJob(
     return answered === undefined ? undefined : withOutcome(answered, 'accepted');
   }
   if (outcome.kind === 'skipped') {
-    return undefined;
+    return outcome.privateRoute instanceof Response
+      ? privateRouteAnswer(outcome.privateRoute)
+      : undefined;
   }
   // The render this isolate is publishing of the entry, or has just published: the page the requests
   // after its publish are answered with, already made.

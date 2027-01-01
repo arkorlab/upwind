@@ -4,13 +4,13 @@ import {
   policyFromCacheControl,
   type RouteEntryDescriptor,
 } from '@stayingupwind/core/cache';
+import { releaseStream } from '@stayingupwind/core/util';
 
 import type { NodeHandler } from '../app-module.ts';
 import type { Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
 import type { CapturedRender } from './capture.ts';
 import { nowMs } from './clock.ts';
-import { asRegeneration } from './context.ts';
 import {
   type CurrentGeneration,
   forgetRecord,
@@ -58,9 +58,8 @@ import {
   PAGES_FALLBACK_PRIVACY,
   type StaticPagesManifest,
   type StaticRender,
-  staticPageRender,
 } from './static-pages.ts';
-import { renderStatically } from './static-render.ts';
+import { RenderFailureError, renderForRegeneration } from './static-render.ts';
 import { uploaderFor } from './uploads.ts';
 
 /**
@@ -90,14 +89,6 @@ const OCTET_STREAM = 'application/octet-stream';
 const ROUTE_BODY = 'route-body';
 /** The artifact role and representation of a Pages Router page's data. */
 const PAGES_DATA = 'pages-data';
-/**
- * The reasons that are somebody asking — `revalidate()`, and an invalidation of a tag — which the
- * render is told of (`StaticRenderInput.onDemandToken`).
- */
-const ON_DEMAND_REASONS: ReadonlySet<AttemptReason> = new Set<AttemptReason>([
-  'invalidated',
-  'manual',
-]);
 const HTTP_OK = 200;
 const HTTP_SERVER_ERROR = 500;
 
@@ -124,7 +115,7 @@ export interface RegenerationInput {
   readonly request: Request;
   readonly handler: NodeHandler;
   readonly target: RegenerationTarget;
-  /** The Store's immutable build manifest; runtime proof is earned inside renderStatic. */
+  /** The Store's immutable build manifest; runtime proof is earned inside renderForRegeneration. */
   readonly staticPagesManifest?: StaticPagesManifest | undefined;
   /**
    * The token `next build` generated for this build, which says a request may make Next.js render
@@ -174,7 +165,12 @@ export type RegenerationOutcome =
       readonly publishing?: CapturedRender | undefined;
       readonly current?: CurrentGeneration | undefined;
     }
-  | { readonly kind: 'skipped'; readonly render: CapturedRender | undefined }
+  | {
+      readonly kind: 'skipped';
+      readonly render: CapturedRender | undefined;
+      /** A response with cookies is never stored. Only a first GET keeps the stream to send. */
+      readonly privateRoute?: Response | 'discarded';
+    }
   | { readonly kind: 'refused'; readonly reason: string }
   | {
       readonly kind: 'failed';
@@ -200,53 +196,6 @@ export type PublishOutcome =
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * A render that failed: one that threw — which the bridge answers with a server error — or that
- * answered one. What an expired entry's generation is kept answering for (`renderFailed`).
- */
-class RenderFailureError extends Error {
-  constructor(status: number, options?: ErrorOptions) {
-    super(`the render answered ${String(status)}`, options);
-    this.name = 'RenderFailureError';
-  }
-}
-
-/**
- * Render the entry statically (`renderStatically`) and keep what a cache would; nothing is
- * answered. The render's reads are a regeneration's (`asRegeneration`), each noted under the tags
- * it was judged under (`HeldTags`), and the build's token tells Next.js that somebody asked for it
- * where somebody did (`ON_DEMAND_REASONS`).
- */
-async function renderStatic(
-  input: RegenerationInput,
-  attemptId: string,
-  held: HeldTags,
-): Promise<StaticRender | undefined> {
-  const { target } = input;
-  const { request, captured, answered } = await renderStatically({
-    request: input.request,
-    handler: input.handler,
-    kind: target.descriptor.kind,
-    pathname: target.descriptor.pathname,
-    parameters: target.parameters,
-    routeParams: target.routeParams,
-    renderPathname: target.renderPathname,
-    prepareQuery: target.prepareQuery,
-    allowHeader: target.allowHeader,
-    onDemandToken: ON_DEMAND_REASONS.has(target.reason) ? input.previewToken : undefined,
-    invocationId: attemptId,
-    waitUntil: input.waitUntil,
-    run: (work) => input.run(() => asRegeneration(() => held.run(work))),
-  });
-  // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
-  // not a page dynamic here, which answers what it renders, and not to be remembered as one.
-  if (captured === undefined && answered !== undefined && answered >= HTTP_SERVER_ERROR) {
-    throw new RenderFailureError(answered);
-  }
-  if (captured === undefined) return undefined;
-  return staticPageRender(input, request, captured);
 }
 
 interface Uploads {
@@ -526,13 +475,23 @@ export async function regenerate(input: RegenerationInput): Promise<Regeneration
     return firstRoute(
       input,
       entryId,
-      (held) => renderStatic(input, crypto.randomUUID(), held),
+      (held) => renderForRegeneration(input, crypto.randomUUID(), held),
       (first) => withLease(input, entryId, undefined, first),
     );
   }
   const outcome = await withLease(input, entryId, kept);
   if (outcome.kind === 'accepted') input.waitUntil(outcome.published);
   return outcome;
+}
+
+/** Only a first GET can forward a live response. A background regeneration has no visitor. */
+function skippedRender(
+  response: Response | undefined,
+): Extract<RegenerationOutcome, { kind: 'skipped' }> {
+  if (response === undefined) return { kind: 'skipped', render: undefined };
+  releaseStream(response.body, 'a regeneration cannot store cookies');
+  if (response.status >= HTTP_SERVER_ERROR) throw new RenderFailureError(response.status);
+  return { kind: 'skipped', render: undefined, privateRoute: 'discarded' };
 }
 
 async function withLease(
@@ -622,14 +581,16 @@ async function withLease(
     });
     observed = { tagRevision: runtime.tags.revision, losses: runtime.tags.losses.count };
     failureStage = 'render';
-    captured = await renderStatic(input, lease.attemptId, held);
+    const rendered = await renderForRegeneration(input, lease.attemptId, held);
     // What the render read is all read: work it left behind its answer reads in its context still.
     held.close();
-    if (captured === undefined) {
+    if (rendered === undefined || rendered instanceof Response) {
+      const skipped = skippedRender(rendered);
       stopHeartbeat();
       await abandon(input, lease, 'skipped');
-      return { kind: 'skipped', render: undefined };
+      return skipped;
     }
+    captured = rendered;
     if (captured.status >= HTTP_SERVER_ERROR) {
       // A server error is the render failing, however it said so: kept, it would be the entry's
       // answer until its lifetime ran out. Whatever generation the entry has keeps answering, as

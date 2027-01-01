@@ -209,6 +209,50 @@ describe('static GET Route Handler generations', () => {
     expect(invokeNodeHandler).toHaveBeenCalledTimes(1);
   });
 
+  it('returns each GET’s own cookies without publishing the response or repeating its render', async () => {
+    const { requestRoute, authority, pending } = deployment();
+    const expiry = 'theme=forest; Path=/; Expires=Wed, 01 Jan 2031 00:00:00 GMT';
+    let count = 0;
+    vi.mocked(invokeNodeHandler).mockImplementation(() => {
+      count += 1;
+      const headers = new Headers({ 'cache-control': 's-maxage=3600' });
+      headers.append('set-cookie', `visit=${String(count)}; Path=/`);
+      headers.append('set-cookie', expiry);
+      return Promise.resolve(Response.json({ count }, { headers }));
+    });
+    for (const visit of [1, 2]) {
+      const answer = await requestRoute(DAILY, '/daily/cookies', NOW + visit);
+      await expect(answer.json()).resolves.toStrictEqual({ count: visit });
+      expect(answer.headers.getSetCookie()).toStrictEqual([
+        `visit=${String(visit)}; Path=/`,
+        expiry,
+      ]);
+      expect(answer.headers.get('cache-control')).toContain('no-store');
+    }
+    const ids = vi
+      .mocked(invokeNodeHandler)
+      .mock.calls.map(([call]) => call.request.headers.get('x-invocation-id'));
+    expect(ids).not.toContain(null);
+    expect(new Set(ids).size).toBe(2);
+    await Promise.all(pending);
+    expect(authority.calls).not.toContain('POST /attempts');
+    expect(authority.commits).toHaveLength(0);
+  });
+
+  it('does not seed a shared response with cookies during manual revalidation', async () => {
+    const { publish, requestRoute, authority, pending } = deployment();
+    const headers = { 'cache-control': 's-maxage=3600', 'set-cookie': 'locale=fr; Path=/' };
+    vi.mocked(invokeNodeHandler)
+      .mockResolvedValueOnce(Response.json({ locale: 'fr' }, { headers }))
+      .mockResolvedValueOnce(Response.json({ locale: 'fr' }, { headers }));
+    await publish('/daily/cookies');
+    const answer = await requestRoute(DAILY, '/daily/cookies');
+    await answer.text();
+    await Promise.all(pending);
+    expect(answer.headers.getSetCookie()).toStrictEqual(['locale=fr; Path=/']);
+    expect(authority.commits).toHaveLength(0);
+  });
+
   it('uses a static GET for the first visit and does not keep a response marked private', async () => {
     const { read, authority } = deployment();
     const invoke = vi.mocked(invokeNodeHandler);

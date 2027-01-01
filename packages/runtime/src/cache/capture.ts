@@ -282,6 +282,7 @@ export async function renderAppPage(
 export async function renderCaptured(
   kind: RouteEntryKind,
   invoke: (meta: CaptureMeta) => Promise<Response>,
+  onPrivateRoute?: (response: Response) => void,
 ): Promise<CapturedRender | undefined> {
   if (kind === 'app-page') {
     const render = await renderAppPage(invoke);
@@ -295,9 +296,18 @@ export async function renderCaptured(
   // The 404 page can itself be regenerated with status 404. Only a blocking fallback handed to
   // render404 needs the notFound signal that keeps the client router from reloading the document.
   const page = kind === 'pages' ? { missing: false } : undefined;
-  const render = await captureResponse(
-    await invoke({ requestMeta: {}, expectNoResponse: false, page }),
-  );
+  const response = await invoke({ requestMeta: {}, expectNoResponse: false, page });
+  // A handler can set cookies even on a static response. Leave its stream and separate cookie
+  // headers with the caller. A dynamic response still needs the visitor's original request.
+  if (kind === 'app-route' && response.headers.has('set-cookie')) {
+    if (onPrivateRoute === undefined || cacheLifetimeOf(response) === undefined) {
+      await response.body?.cancel();
+    } else {
+      onPrivateRoute(response);
+    }
+    return undefined;
+  }
+  const render = await captureResponse(response);
   if (render === undefined || page === undefined) return render;
   return page.missing
     ? { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) }

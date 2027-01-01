@@ -61,7 +61,9 @@ export async function rememberingDynamic(
   regeneration: Promise<RegenerationOutcome>,
 ): Promise<RegenerationOutcome> {
   const outcome = await regeneration;
-  if (replaces === null && outcome.kind === 'skipped') {
+  // A static GET that sets cookies still needs a separate Next.js invocation ID on the next
+  // request. The ordinary dynamic path could reuse another visitor's short-lived response.
+  if (replaces === null && outcome.kind === 'skipped' && outcome.privateRoute === undefined) {
     missesOf(runtime).set(keyOf(descriptor), true);
   }
   return outcome;

@@ -36,7 +36,7 @@ async function publishFirst(start: Start, first: CompletedRender): Promise<Publi
 export async function firstRoute(
   input: RegenerationInput,
   entryId: string | undefined,
-  capture: (held: HeldTags) => Promise<StaticRender | undefined>,
+  capture: (held: HeldTags) => Promise<StaticRender | Response | undefined>,
   start: Start,
 ): Promise<RegenerationOutcome> {
   const held = new HeldTags();
@@ -44,7 +44,7 @@ export async function firstRoute(
   const observedAt = nowMs();
   const observedTagRevision = input.runtime.tags.revision;
   const observedLosses = input.runtime.tags.losses.count;
-  let render: StaticRender | undefined;
+  let render: StaticRender | Response | undefined;
   try {
     render = await capture(held);
   } catch (error) {
@@ -52,6 +52,10 @@ export async function firstRoute(
   } finally {
     held.close();
   }
+  // A Set-Cookie is for this visitor alone. Stream the original response without taking a
+  // lease, offering its bytes to another request, or executing the handler a second time.
+  if (render instanceof Response)
+    return { kind: 'skipped', render: undefined, privateRoute: render };
   // Another request can win while the handler is reading its data. Prefer that answer before
   // sending any bytes. A remote-only winner can surface later in the lease response, when it
   // is too late to switch bodies. Waiting for that response would gate every miss on the region.

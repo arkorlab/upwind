@@ -5,6 +5,11 @@ import { render404 } from '../error-pages.ts';
 import { invokeNodeHandler, type Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
 import { type CapturedRender, type CaptureMeta, renderCaptured } from './capture.ts';
+import { asRegeneration } from './context.ts';
+import type { HeldTags } from './held-tags.ts';
+import type { AttemptReason } from './host.ts';
+import type { RegenerationInput } from './regenerate.ts';
+import { type StaticRender, staticPageRender } from './static-pages.ts';
 
 /**
  * A static render of an entry: the render a regeneration publishes (`regenerate.ts`), and the one a
@@ -33,6 +38,16 @@ const ON_DEMAND_HEADER = 'x-prerender-revalidate';
 // The shared entry is keyed by path and must not depend on the visitor's hostname.
 const ROUTE_ORIGIN = 'http://localhost:3000';
 
+/**
+ * The reasons that are somebody asking — `revalidate()`, and an invalidation of a tag — which the
+ * render is told of (`StaticRenderInput.onDemandToken`).
+ */
+const ON_DEMAND_REASONS: ReadonlySet<AttemptReason> = new Set<AttemptReason>([
+  'invalidated',
+  'manual',
+]);
+const HTTP_SERVER_ERROR = 500;
+
 /** What a static render renders, of which request, and in what context. */
 export interface StaticRenderInput extends StaticRouteParameters {
   /** The request that asked, for its host and the headers the render may see. */
@@ -60,6 +75,8 @@ export interface StaticRendering {
   readonly captured: CapturedRender | undefined;
   /** The status the render's response answered with. */
   readonly answered: number | undefined;
+  /** A static route that set cookies can answer only the visitor who asked for it. */
+  readonly privateRoute?: Response | undefined;
 }
 
 /**
@@ -119,7 +136,7 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
   }
   const request = staticRequest(input);
   let answered: number | undefined;
-  const captured = await renderCaptured(input.kind, async (meta) => {
+  const invoke = async (meta: CaptureMeta): Promise<Response> => {
     // Only percent-sensitive App renders with configured rewrites supply this callback. It resolves
     // the synthetic static request in memory, preserving destination extras without visitor data.
     const query = input.prepareQuery === undefined ? undefined : await input.prepareQuery(request);
@@ -142,6 +159,58 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     });
     answered = response.status;
     return response;
+  };
+  let privateRoute: Response | undefined;
+  const captured = await renderCaptured(input.kind, invoke, (response) => {
+    privateRoute = response;
   });
-  return { request, captured, answered };
+  return { request, captured, answered, privateRoute };
+}
+
+/**
+ * A render that failed: one that threw — which the bridge answers with a server error — or that
+ * answered one. What an expired entry's generation is kept answering for (`renderFailed`).
+ */
+export class RenderFailureError extends Error {
+  constructor(status: number, options?: ErrorOptions) {
+    super(`the render answered ${String(status)}`, options);
+    this.name = 'RenderFailureError';
+  }
+}
+
+/**
+ * Render the entry statically (`renderStatically`) and keep what a cache would; nothing is
+ * answered. The render's reads are a regeneration's (`asRegeneration`), each noted under the tags
+ * it was judged under (`HeldTags`), and the build's token tells Next.js that somebody asked for it
+ * where somebody did (`ON_DEMAND_REASONS`).
+ */
+export async function renderForRegeneration(
+  input: RegenerationInput,
+  attemptId: string,
+  held: HeldTags,
+): Promise<StaticRender | Response | undefined> {
+  const { target } = input;
+  const { request, captured, answered, privateRoute } = await renderStatically({
+    request: input.request,
+    handler: input.handler,
+    kind: target.descriptor.kind,
+    pathname: target.descriptor.pathname,
+    parameters: target.parameters,
+    routeParams: target.routeParams,
+    renderPathname: target.renderPathname,
+    prepareQuery: target.prepareQuery,
+    allowHeader: target.allowHeader,
+    onDemandToken: ON_DEMAND_REASONS.has(target.reason) ? input.previewToken : undefined,
+    invocationId: attemptId,
+    waitUntil: input.waitUntil,
+    run: (work) => input.run(() => asRegeneration(() => held.run(work))),
+  });
+  if (privateRoute !== undefined) return privateRoute;
+  // A server error answered rather than kept is the render failing, as one kept is (`regenerate`):
+  // not a page dynamic here, which answers what it renders, and not to be remembered as one.
+  if (captured === undefined && answered !== undefined && answered >= HTTP_SERVER_ERROR) {
+    throw new RenderFailureError(answered);
+  }
+  if (captured === undefined) return undefined;
+  return staticPageRender(input, request, captured);
 }

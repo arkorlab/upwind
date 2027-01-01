@@ -329,6 +329,11 @@ export async function platformRevalidate(input: RevalidateInput): Promise<void> 
     waitUntil: context.waitUntil,
     run: context.run,
   });
+  if (outcome.kind === 'skipped' && outcome.privateRoute === 'discarded') {
+    // A handler that sets cookies must run for each visitor. Retire any previous shared answer.
+    await invalidateNow(runtime, await tags());
+    return;
+  }
   // A regeneration answers once its render is made; this caller is the one that waits for the
   // commit behind it, since what it answers its own caller is that the page has been published.
   const published = outcome.kind === 'accepted' ? await outcome.published : outcome;

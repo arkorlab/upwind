@@ -249,6 +249,13 @@ export async function renderDocumentForVisitor(
   });
 }
 
+/** Keep the handler's Set-Cookie fields on the live response only. */
+export function privateRouteAnswer(response: Response): Response {
+  return withHeadersChanged(response, (headers) => {
+    headers.set('cache-control', 'private, no-store');
+  });
+}
+
 /**
  * A render off its response for this visitor alone, streamed as it is rendered: a Pages Router
  * page's, at its data route when its data is what is wanted, or a route handler's. `undefined`
@@ -277,6 +284,13 @@ async function streamForVisitor(
   if (cacheLifetimeOf(response) === undefined) {
     releaseStream(response.body, 'dynamic here: the usual path answers');
     return undefined;
+  }
+  if (
+    want.representation === 'route-body' &&
+    input.request.method === 'GET' &&
+    response.headers.has('set-cookie')
+  ) {
+    return privateRouteAnswer(response);
   }
   const init = {
     status: response.status,
