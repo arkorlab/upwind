@@ -28,10 +28,11 @@ export interface UpwindPlugin {
 }
 
 /** Adapter modules are often plain JavaScript. Check all registrations before any hook runs. */
-export function checkedPlugins(value: unknown): readonly UpwindPlugin[] {
+export function checkedPlugins(value: unknown, file?: string): readonly UpwindPlugin[] {
   if (value === undefined) return [];
+  const source = file === undefined ? '@stayingupwind/adapter' : `@stayingupwind/adapter: ${file}`;
   if (!Array.isArray(value)) {
-    throw new TypeError('@stayingupwind/adapter: plugins must be an array');
+    throw new TypeError(`${source}: plugins must be an array`);
   }
   return Array.from(value, (plugin: unknown, index): UpwindPlugin => {
     if (
@@ -41,16 +42,14 @@ export function checkedPlugins(value: unknown): readonly UpwindPlugin[] {
       typeof plugin.name !== 'string' ||
       plugin.name.trim() === ''
     ) {
-      throw new TypeError(`@stayingupwind/adapter: plugins[${String(index)}] needs a name`);
+      throw new TypeError(`${source}: plugins[${String(index)}] needs a name`);
     }
     if (
       'modifyConfig' in plugin &&
       plugin.modifyConfig !== undefined &&
       typeof plugin.modifyConfig !== 'function'
     ) {
-      throw new TypeError(
-        `@stayingupwind/adapter: plugin "${plugin.name}" needs a function for modifyConfig`,
-      );
+      throw new TypeError(`${source}: plugin "${plugin.name}" needs a function for modifyConfig`);
     }
     return plugin as UpwindPlugin;
   });

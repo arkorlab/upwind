@@ -1,7 +1,7 @@
 import type { Route } from '@stayingupwind/core/bundle';
 import { describe, expect, it } from 'vitest';
 
-import { bundleRouting } from '../src/bundle-routing.ts';
+import { bundleRouting, needsEdgePagesHeaders } from '../src/bundle-routing.ts';
 import type { BuildContext } from '../src/collect.ts';
 
 /**
@@ -45,6 +45,24 @@ function routing(): BuildContext['routing'] {
 }
 
 describe('the routing tables a bundle carries', () => {
+  it.each([
+    [true, 'pages', true, true],
+    [true, 'pagesApi', true, true],
+    [true, 'appPages', true, false],
+    [false, 'pages', true, false],
+    [true, 'pages', false, false],
+  ] as const)(
+    'decides whether to ship the header matcher with middleware %s, %s and headers %s',
+    (middleware, kind, headers, expected) => {
+      const ctx = {
+        outputs: { middleware: middleware ? {} : undefined, pages: [], pagesApi: [], [kind]: [{}] },
+        routing: { beforeMiddleware: headers ? [{ headers: { 'x-choice': 'shop' } }] : [] },
+      } as unknown as BuildContext;
+
+      expect(needsEdgePagesHeaders(ctx)).toBe(expected);
+    },
+  );
+
   it.each(TABLES)('closes the conditions of each rule: %s', (name) => {
     const [conditioned, unconditioned] = bundleRouting(routing(), undefined)[name];
 

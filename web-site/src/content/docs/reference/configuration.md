@@ -83,11 +83,29 @@ For example:
 | `crons`                | `{ path: string; schedule: string }[]`                | `[]`      | At most 100 jobs; see [`crons`](#crons)                                                            |
 | `deploy`               | object                                                | none      | See [`deploy`](#deploy)                                                                            |
 | `functions.split`      | `boolean \| { maxMiB?: number; maxCodeMiB?: number }` | automatic | See [`functions.split`](#functionssplit)                                                           |
+| `plugins`              | `readonly UpwindPlugin[]`                             | `[]`      | :badge[Next release]{tone="next"} See [`plugins`](#plugins)                                        |
 | `rootRewriteHint`      | `string`                                              | none      | See [`rootRewriteHint`](#rootrewritehint)                                                          |
 | `documentRewriteHint`  | `{ fromPrefix: string; toPrefix: string }`            | none      | See [`documentRewriteHint`](#documentrewritehint)                                                  |
 | `documentRewriteHints` | `{ fromPrefix: string; toPrefix: string }[]`          | none      | 1–16 pairs, in place of `documentRewriteHint`; see [`documentRewriteHints`](#documentrewritehints) |
 
 Only `crons` is read from `vercel.json`.
+
+## plugins :badge[Next release]{tone="next"}
+
+New apps include `phinbel` as a dev dependency. `create-upwind` registers it in `upwind.config.ts`. You can add any `UpwindPlugin` to the same array.
+
+```ts title="upwind.config.ts"
+import type { UpwindConfig } from '@stayingupwind/adapter';
+import { phinbel } from 'phinbel/upwind';
+
+export default {
+  plugins: [phinbel()],
+} satisfies UpwindConfig;
+```
+
+Upwind runs these [`modifyConfig` hooks](/docs/reference/adapter#plugins) in array order before Next.js compiles, during `phase-production-build`. Next.js can load the config in several build processes and uses this phase for `next typegen` too. Write hooks that can run on each load. They stay out of the deployed Functions.
+
+Phinbel selects compatible implementations of npm dependencies for Cloudflare Workers. To disable it, remove `phinbel()` from `plugins` and delete its import.
 
 ## crons
 

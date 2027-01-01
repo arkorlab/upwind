@@ -35,6 +35,17 @@ describe('a host bundle blob reader', () => {
     await expect(blobs?.(DIGEST, BYTES.byteLength)).resolves.toBe(BYTES);
     await expect(blobs?.('b'.repeat(64))).resolves.toBeUndefined();
   });
+
+  it('passes a range to a host that can read it without buffering the whole file', async () => {
+    const read = vi.fn(() => Promise.resolve(BYTES.subarray(6)));
+    const blobs = bundleBlobReader(() => read, { env: undefined });
+    const range = { start: 6, end: 10 };
+
+    await expect(blobs?.(DIGEST, BYTES.byteLength, range)).resolves.toStrictEqual(
+      BYTES.subarray(6),
+    );
+    expect(read).toHaveBeenCalledExactlyOnceWith(DIGEST, BYTES.byteLength, range);
+  });
 });
 
 describe.each([

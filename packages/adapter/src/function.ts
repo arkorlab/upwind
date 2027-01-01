@@ -101,6 +101,7 @@ export interface EntryModule {
 export type FunctionKind = 'app' | 'middleware' | 'workflow';
 
 export interface BuildFunctionInput extends FilesRead {
+  readonly edgePagesHeaders?: boolean | undefined;
   readonly goRoutes?: boolean | undefined;
   readonly pythonRoutes?: boolean | undefined;
   readonly rustStatusFiles?: RustStatusFiles | undefined;
@@ -198,6 +199,7 @@ async function bundleRuntime(input: BuildFunctionInput, workDir: string): Promis
     kind: input.kind,
     name: nameOf(input),
     workflowSdk: input.workflowSdk === true,
+    edgePagesHeaders: input.edgePagesHeaders,
     goRoutes: input.goRoutes === true,
     pythonRoutes: input.pythonRoutes === true,
     rustStatusFiles: input.rustStatusFiles,
@@ -310,7 +312,10 @@ async function addFunctionData(
     modules.push({
       name: manifest.name,
       type: 'text',
-      blob: await input.blobStore.putText(manifest.contents, contentTypeFor(manifest.name)),
+      blob: await input.blobStore.putText(
+        manifest.workerContents ?? manifest.contents,
+        contentTypeFor(manifest.name),
+      ),
     });
   }
   // Prerenders and static files are already in this build's store. A split or a layout with fewer

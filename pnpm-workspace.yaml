@@ -23,9 +23,9 @@ catalog:
   '@cloudflare/workers-auth': 0.20.4
   # Cloudflare's own types for the storage objects `@stayingupwind/sdk` hands an application. They
   # are in that package's public declarations, so they are a dependency of it and not a dev one.
-  '@cloudflare/workers-types': 5.20261217.1
+  '@cloudflare/workers-types': 5.20261229.1
   # The adapter's suite highlights in workerd with Code Hike's embedded Oniguruma. Tests only.
-  '@code-hike/lighter': 1.0.1
+  '@code-hike/lighter': 1.0.3
   '@eslint/js': 10.0.1
   # What the adapter reads a build's source maps with: `sourcemap-codec` for a map's mappings as
   # numbers and back (`projectOnly`), `trace-mapping` for the index maps Turbopack writes when debug
@@ -37,11 +37,11 @@ catalog:
   '@oxc-project/types': 0.161.0
   # The runtime's suites check that its random-safe request context keeps Sentry's own random
   # reads working in workerd, as an application that reports to Sentry makes them. Tests only.
-  '@sentry/core': 11.29.0
+  '@sentry/core': 11.30.0
   # shiki's regular expression engine, which carries its WebAssembly gzipped in its own code. The
   # adapter takes it out (`embedded-wasm.ts` in `@stayingupwind/adapter`), and its suite highlights
   # with it in workerd. Tests only.
-  '@shikijs/engine-oniguruma': 4.8.2
+  '@shikijs/engine-oniguruma': 4.8.3
   # The database drivers whose module-scope clients a Function serves per request
   # (`database-pools.ts` in `@stayingupwind/adapter` and `@stayingupwind/runtime`), the pools
   # Sequelize and knex keep their connections in, the ORM an application drives PostgreSQL's and
@@ -53,11 +53,11 @@ catalog:
   mariadb: 3.5.6
   mongodb: 8.0.0
   mysql2: 3.27.0
-  nodemailer: 10.6.11
+  nodemailer: 11.4.1
   pg: 8.23.1
   postgres: 3.4.11
   redis: 6.4.0
-  sequelize-pool: 7.1.0
+  sequelize-pool: 8.0.1
   tarn: 3.1.2
   # The SSH client whose two native addons are optional, and which a Function runs without
   # (`driver-changes.ts` in `@stayingupwind/adapter`): the adapter's suite connects with it from
@@ -80,7 +80,7 @@ catalog:
   p-queue: 10.0.0
   # What `got` 12 to 15 asks through, which the adapter's suite loads in workerd
   # (`http2-wrapper.ts`). Tests only.
-  http2-wrapper: 2.2.1
+  http2-wrapper: 2.2.4
   '@types/node': 24.19.5
   '@types/ws': 8.18.2
   ws: 8.23.4
@@ -115,7 +115,7 @@ catalog:
   # Reads a project's own config at build time, the way wrangler reads its own. Build-time only:
   # nothing of it reaches a Function.
   jsonc-parser: 3.3.1
-  knip: 6.58.0
+  knip: 6.59.0
   # The workerd `upwind dev` and `upwind build` bind a project's local storage to. v5 is `latest`
   # now; v4's workerd was older than the compatibility date a Function is built against
   # (`FUNCTION_COMPATIBILITY_DATE` in `@stayingupwind/adapter`). Keep this aligned with the version
@@ -126,7 +126,7 @@ catalog:
   # (`chunk-ast.ts` in `@stayingupwind/adapter`). Build-time only. The version rolldown parses
   # with, so that the tree is the one `parseAst` answers.
   oxc-parser: 0.161.0
-  oxfmt: 0.84.0
+  oxfmt: 0.85.0
   # In 1.5 and 1.6, chunk.imports includes lazy requires of optional ws addons, which the
   # adapter would reject as startup imports. These versions also miss tsconfig paths in a
   # cache host under .upwind/deploy.
@@ -143,14 +143,14 @@ catalog:
   # lint rules they are held to beside the rest.
   # Keep the runner used to qualify the workerd suites; runner upgrades need full pool coverage.
   vitest: 5.1.2
-  '@vitest/eslint-plugin': 1.6.28
+  '@vitest/eslint-plugin': 1.6.30
   # What `@stayingupwind/host` writes the cache's control contract in, and turns core's schemas into
   # where something takes zod's alone (`./zod`). What the runtime and the edge read — the gateway's
   # contract, the cache's records — is written with core's own validator instead, which is cheap to
   # build in an isolate that builds it before its first request.
   zod: 4.6.7
   # What `@stayingupwind/cache`'s gateway routes a Function's requests with.
-  hono: 5.0.5
+  hono: 5.0.7
   # The Workers suites use a separate Miniflare. With workerd 1.20261113.1 and later builds
   # through 1.20261217.1, the oversized gzip case in gate-encoded-nonce.test.ts reads the entire
   # input before the decoder can cancel it. Keep the last passing test runtime.

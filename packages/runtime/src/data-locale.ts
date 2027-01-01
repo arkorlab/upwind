@@ -17,6 +17,23 @@ type DataManifest = Pick<Store['manifest'], 'buildId'> & {
   readonly routing: Pick<Store['manifest']['routing'], 'middlewareMatchers'>;
 };
 
+export function routingI18n(i18n: NonNullable<Store['manifest']['config']['i18n']>): RoutingI18n {
+  const out: RoutingI18n = { defaultLocale: i18n.defaultLocale, locales: i18n.locales };
+  if (i18n.localeDetection === false) out.localeDetection = false;
+  if (i18n.domains !== undefined) {
+    out.domains = i18n.domains.map((domain) => {
+      const entry: NonNullable<RoutingI18n['domains']>[number] = {
+        defaultLocale: domain.defaultLocale,
+        domain: domain.domain,
+      };
+      if (domain.http === true) entry.http = true;
+      if (domain.locales !== undefined) entry.locales = domain.locales;
+      return entry;
+    });
+  }
+  return out;
+}
+
 /** The locale a path that names none is under where `url` is: its domain's, or the application's. */
 export function defaultLocaleAt(i18n: RoutingI18n, url: URL): string {
   return detectDomainLocale(i18n.domains, url.hostname)?.defaultLocale ?? i18n.defaultLocale;

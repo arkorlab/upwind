@@ -254,6 +254,16 @@ describe.each(NODE_KINDS)('the parameters a handler on the Node.js runtime reads
     });
   });
 
+  it.each(['C++', 'C%2B%2B'])(
+    'keeps the pluses in %s while decoding the search as a query',
+    async (slug) => {
+      const { params, query } = await readBy(built, `/users/${slug}?term=C++&language=C%2B%2B`);
+
+      expect(params).toStrictEqual({ id: 'C++' });
+      expect(query).toMatchObject({ term: 'C  ', language: 'C++' });
+    },
+  );
+
   /** Each is a name Next.js hands a route's parameters over by. */
   it.each([
     '/users/visitor&nxtPid=admin',

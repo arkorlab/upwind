@@ -4,14 +4,81 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { compileFunction } from 'node:vm';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { bundleEdge } from '../src/edge.ts';
 import {
+  collectManifests,
   evaluateManifestScript,
   type ManifestEvaluation,
   manifestEvaluationOf,
+  workerServerFiles,
 } from '../src/manifests.ts';
 import { loadManifestPatch } from '../src/patches/load-manifest.ts';
+
+describe('required-server-files', () => {
+  it('keeps an already filtered manifest and unfamiliar script formats as written', () => {
+    expect(workerServerFiles('{"config":{"basePath":"/shop"}}', 'json')).toBeUndefined();
+    expect(
+      workerServerFiles('self.__SERVER_FILES_MANIFEST=loadConfig()', 'script'),
+    ).toBeUndefined();
+  });
+
+  it('omits compiler inputs only from the Worker copies of both server manifests', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'upwind-server-files-'));
+    onTestFinished(async () => rm(dir, { recursive: true, force: true }));
+    const distDir = path.join(dir, 'dist');
+    await mkdir(path.join(distDir, 'server'), { recursive: true });
+    const json = path.join(distDir, 'required-server-files.json');
+    const script = path.join(distDir, 'required-server-files.js');
+    const config = {
+      basePath: '/shop',
+      turbopack: { root: dir, rules: { '*.txt': { loaders: ['compiler-loader'] } } },
+      transpilePackages: ['compiler-package'],
+    };
+    const contents = JSON.stringify({ version: 1, config });
+    const source = `self.__SERVER_FILES_MANIFEST=${contents}`;
+    await writeFile(json, contents);
+    await writeFile(script, source);
+
+    const [manifest] = await collectManifests(dir, distDir, 'deployment', 'compileFunction');
+
+    expect(manifest?.contents).toBe(contents);
+    expect(JSON.parse(manifest!.workerContents!)).toStrictEqual({
+      version: 1,
+      config: { basePath: '/shop', turbopack: { root: dir } },
+    });
+
+    for (const nodeContainer of [false, true]) {
+      const { outFile } = await bundleEdge({
+        kind: 'app',
+        nodeContainer,
+        projectDir: dir,
+        distDir,
+        workDir: dir,
+        entries: [
+          {
+            id: '/edge',
+            entryKey: 'middleware_edge',
+            handlerExport: 'handler',
+            files: [script],
+            wasm: [],
+            inlineAssets: [],
+            env: {},
+          },
+        ],
+      });
+      const code = await readFile(outFile, 'utf8');
+
+      expect(code).toContain('/shop');
+      expect(code.includes('compiler-loader')).toBe(nodeContainer);
+      expect(code.includes('compiler-package')).toBe(nodeContainer);
+    }
+
+    await expect(readFile(json, 'utf8')).resolves.toBe(contents);
+    await expect(readFile(script, 'utf8')).resolves.toBe(source);
+  });
+});
 
 /**
  * The build evaluates a client reference manifest in place of the Next.js the project installed,

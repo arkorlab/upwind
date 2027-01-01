@@ -6,6 +6,7 @@ import {
   runtimeCacheControlFromHeader,
 } from '@stayingupwind/core/cache';
 
+import { NOT_FOUND_DATA } from '../pages-not-found.ts';
 import { readWithin } from './body.ts';
 
 /**
@@ -245,6 +246,8 @@ async function captureResponse(response: Response): Promise<CapturedRender | und
 }
 
 export interface CaptureMeta {
+  /** Set by the Pages render's render404 hook, independently of the response status. */
+  readonly page?: { missing: boolean } | undefined;
   /** What the request's metadata carries for the capture. */
   readonly requestMeta: Record<string, unknown>;
   /** Whether the handler answers through the callback rather than the response. */
@@ -289,9 +292,14 @@ export async function renderCaptured(
     }
     return render;
   }
-  const render = await captureResponse(await invoke({ requestMeta: {}, expectNoResponse: false }));
-  if (render === undefined || kind === 'app-route') {
-    return render;
-  }
-  return { ...render, ...pagesDataOf(render.html) };
+  // The 404 page can itself be regenerated with status 404. Only a blocking fallback handed to
+  // render404 needs the notFound signal that keeps the client router from reloading the document.
+  const page = kind === 'pages' ? { missing: false } : undefined;
+  const render = await captureResponse(
+    await invoke({ requestMeta: {}, expectNoResponse: false, page }),
+  );
+  if (render === undefined || page === undefined) return render;
+  return page.missing
+    ? { ...render, data: new TextEncoder().encode(NOT_FOUND_DATA) }
+    : { ...render, ...pagesDataOf(render.html) };
 }

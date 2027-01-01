@@ -29,7 +29,7 @@ import {
   defaultWorkDir,
   readyTemporaryDir,
 } from '../src/lib/workspace.ts';
-import { packageOf } from '../src/prepare.ts';
+import { packageOf, useTarballs } from '../src/prepare.ts';
 import { drawPng, pngOf } from './fake-app.ts';
 
 async function withServer(
@@ -231,6 +231,21 @@ test('the package a tarball is of, whatever its version', () => {
   assert.equal(packageOf('upwind-0.7.1-canary.0.tgz'), 'upwind');
   assert.equal(packageOf('stayingupwind-adapter-1.0.0-rc-2.1.tgz'), '@stayingupwind/adapter');
   assert.throws(() => packageOf('upwind.tgz'), /not named as/u);
+});
+
+test('local tarballs share the overlay’s overrides and keep its security pins', async () => {
+  const app = await mkdtemp(path.join(os.tmpdir(), 'overlay-'));
+  const workspace = path.join(app, 'pnpm-workspace.yaml');
+  await writeFile(path.join(app, 'package.json'), '{"devDependencies":{"upwind":"0.9.0"}}');
+  await writeFile(workspace, 'overrides:\n  ws: 8.23.4\npackages: []\n');
+  await useTarballs(app, {
+    source: { commit: 'local', dirty: false },
+    files: { upwind: '/build/upwind.tgz', '@stayingupwind/core': '/build/core.tgz' },
+  });
+  const result = await readFile(workspace, 'utf8');
+  assert.equal(result.match(/^overrides:/gmu)?.length, 1);
+  assert.ok(result.includes('  "@stayingupwind/core": "file:/build/core.tgz"\n'));
+  assert.ok(result.endsWith('  ws: 8.23.4\npackages: []\n'));
 });
 
 test('a pack that fails leaves no list from the one before it', async () => {

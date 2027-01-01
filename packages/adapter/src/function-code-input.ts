@@ -7,6 +7,7 @@ import type { BuildFunctionInput } from './function.ts';
 const BESIDE_THE_CODE = [
   'blobs',
   'deferSizeAudit',
+  'edgePagesHeaders',
   'manifests',
   'requireBundleBlobReader',
   'runtimeManifest',

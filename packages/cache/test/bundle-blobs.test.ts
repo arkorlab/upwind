@@ -45,6 +45,65 @@ describe('the optional host-fetched bundle blob fallback', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('reads only a bounded range of a file larger than the whole-read ceiling', async () => {
+    const size = LIMIT + 1;
+    const fetch = vi.fn((request: Request) => {
+      expect(request.headers.get('range')).toBe('bytes=6-10');
+
+      return Promise.resolve(
+        new Response(BYTES.subarray(6), {
+          status: 206,
+          headers: { 'content-range': `bytes 6-10/${String(size)}` },
+        }),
+      );
+    });
+
+    await expect(reader(fetch)?.(DIGEST, size, { start: 6, end: 10 })).resolves.toStrictEqual(
+      BYTES.subarray(6),
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a whole response from an older binding without a second fetch', async () => {
+    const fetch = vi.fn(() => Promise.resolve(new Response(BYTES)));
+    const read = reader(fetch);
+
+    await expect(read?.(DIGEST, BYTES.byteLength, { start: 6, end: 10 })).resolves.toStrictEqual(
+      BYTES,
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets go of an oversized whole response and its range reservation', async () => {
+    const cancel = vi.fn();
+    const read = reader(() => Promise.resolve(new Response(nativeBody({ cancel }))));
+
+    await expect(read?.(DIGEST, LIMIT + 1, { start: 1, end: 5 })).rejects.toThrow(/read budget/u);
+
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('whole bundle blob not admitted');
+
+    const release = occupyRoom();
+    release();
+  });
+
+  it.each(['bytes 0-4/11', 'bytes 6-10/12'])(
+    'rejects a partial response for a different span or size (%s)',
+    async (span) => {
+      const read = reader(() => {
+        return Promise.resolve(
+          new Response(BYTES.subarray(6), {
+            status: 206,
+            headers: { 'content-range': span },
+          }),
+        );
+      });
+
+      await expect(read?.(DIGEST, BYTES.byteLength, { start: 6, end: 10 })).rejects.toThrow(
+        /range mismatch/u,
+      );
+    },
+  );
+
   it.each([-1, 1])('refuses a native body differing from its known size by %i', async (delta) => {
     const bytes = new Uint8Array(BYTES.byteLength + delta);
     const read = reader(() => Promise.resolve(new Response(bytes)));
