@@ -12,7 +12,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
-import type { LocalGet, LocalResponse } from '../capture-get.ts';
+import type { LocalResponse } from '../capture-get.ts';
 import { changesSomething, type InvokeInput, type Run } from '../invocation.ts';
 import { ownFraming } from '../loopback-framing.ts';
 import {
@@ -92,14 +92,12 @@ export class NativeBridge implements NodeBridge {
   readonly #agent: Agent;
   readonly #active = new Map<string, Invocation>();
   readonly #clients = new Set<{ destroy(error: Error): void }>();
-  readonly #localGet: LocalGet | undefined;
   #server: Server | undefined;
   #starting: Promise<number> | undefined;
   #closing: Promise<boolean> | undefined;
   #stopping = false;
 
-  constructor(options: NodeBridgeOptions, localGet?: LocalGet) {
-    this.#localGet = localGet;
+  constructor(options: NodeBridgeOptions) {
     this.#limit = boundedInteger(options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT, 'maxInFlight');
     this.#headersTimeoutMs = boundedInteger(
       options.headersTimeoutMs ?? DEFAULT_HEADERS_TIMEOUT_MS,
@@ -540,12 +538,11 @@ export class NativeBridge implements NodeBridge {
       // Another invocation may have acquired this same body while both awaited cold startup.
       assertBodyAvailable(input.request);
       if (
-        input.syntheticGet === true &&
-        this.#localGet !== undefined &&
+        input.captureGet !== undefined &&
         input.request.method === 'GET' &&
         input.request.body === null
       )
-        return await this.#capture(id, invocation, this.#localGet(input.request, invocation.url));
+        return await this.#capture(id, invocation, input.captureGet(input.request, invocation.url));
       return await this.#exchange(port, id, invocation);
     } catch (error) {
       invocation.transportFinished = true;

@@ -1,6 +1,7 @@
 import type { RouteEntryKind } from '@stayingupwind/core/cache';
 
 import type { NodeHandler } from '../app-module.ts';
+import { captureGet } from '../capture-get.ts';
 import { render404 } from '../error-pages.ts';
 import { invokeNodeHandler, type Run } from '../node-bridge.ts';
 import type { StaticRouteParameters } from '../route-parameters.ts';
@@ -142,7 +143,7 @@ export async function renderStatically(input: StaticRenderInput): Promise<Static
     const query = input.prepareQuery === undefined ? undefined : await input.prepareQuery(request);
     const response = await invokeNodeHandler({
       handler: input.handler,
-      syntheticGet: input.kind === 'app-route',
+      captureGet: input.kind === 'app-route' ? captureGet : undefined,
       request,
       url: staticUrl(input),
       requestMeta: {

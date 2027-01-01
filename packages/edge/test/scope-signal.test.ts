@@ -209,13 +209,15 @@ describe('where a scope stands, as the edge comes to know it', () => {
   it('checks a clean scope once at the end of a burst, without extending the hold', async () => {
     const scopeId = scopeOfItsOwn();
     const cache = `signals-${crypto.randomUUID()}`;
-    const answered = authority(() => ({
-      revision: 2,
-      invalidatedAt: Date.now(),
-      tags: [],
-      truncated: false,
-      announced: true,
-    }));
+    const answered = authority(() => {
+      return {
+        revision: 2,
+        invalidatedAt: Date.now(),
+        tags: [],
+        truncated: false,
+        announced: true,
+      };
+    });
     const runtime = runtimeOf();
     const host = hostOf(cache, answered.source);
     const behind: Promise<void>[] = [];

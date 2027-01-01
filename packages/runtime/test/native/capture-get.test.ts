@@ -18,11 +18,11 @@ function handlerInput(handler: NodeHandler): InvokeInput {
       // This fixture registers no background work.
     },
     requestMeta: { minimalMode: true },
-    syntheticGet: true,
+    captureGet,
   };
 }
 function fixture(limit = 2000) {
-  const bridge = new NativeBridge({ headersTimeoutMs: limit, maxInFlight: 1 }, captureGet);
+  const bridge = new NativeBridge({ headersTimeoutMs: limit, maxInFlight: 1 });
   onTestFinished(async () => {
     await bridge.close(500);
   });
@@ -32,7 +32,7 @@ function fixture(limit = 2000) {
 describe('in-process static GET captures on Node', () => {
   it('hands the Next.js entrypoint just the synthetic request and streams the bytes in order', async () => {
     const bridge = fixture();
-    const input = handlerInput(async (req, res, ctx) => {
+    const input = handlerInput((req, res, ctx) => {
       assert.equal(req.url, '/daily/one?id=one');
       assert.equal(req.headers.host, 'localhost:3000');
       assert.equal(req.headers.cookie, undefined);
@@ -45,6 +45,7 @@ describe('in-process static GET captures on Node', () => {
       res.statusCode = 201;
       assert.equal(res.write(Uint8Array.of(1, 2)), true);
       res.end(Uint8Array.of(3));
+      return Promise.resolve();
     });
     const answer = await bridge.invokeNodeHandler(input);
     assert.equal(answer.status, 201);
@@ -119,7 +120,7 @@ describe('in-process static GET captures on Node', () => {
     const request = new Request('https://visitor.test/daily/one', {
       headers: { 'x-invocation-id': 'client-value' },
     });
-    const answer = await bridge.invokeNodeHandler({ ...input, request, syntheticGet: false });
+    const answer = await bridge.invokeNodeHandler({ ...input, request, captureGet: undefined });
     assert.equal(await answer.text(), 'visitor');
   });
 });

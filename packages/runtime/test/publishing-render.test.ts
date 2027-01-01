@@ -1968,23 +1968,34 @@ describe('a regeneration the isolate is asked for while it publishes one of the 
     expect(later.kind === 'busy' && later.publishing).toBeUndefined();
   });
 
-  it('goes to the host where the entry’s id cannot be derived, and its render answers the next', async () => {
-    rendering();
-    const authority = fakeAuthority(SCOPE);
-    const commits = holdingCommits(authority);
-    const runtime = runtimeFor(commits.fetchImpl);
-    const behind: Promise<unknown>[] = [];
-    vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(new Error('no digest here'));
+  it.each(['host', 'web crypto'])(
+    'goes to the host when %s cannot derive the entry id, and its render answers the next',
+    async (source) => {
+      rendering();
+      const authority = fakeAuthority(SCOPE);
+      const commits = holdingCommits(authority);
+      const runtime = runtimeFor(commits.fetchImpl);
+      const behind: Promise<unknown>[] = [];
+      const error = new Error('no digest here');
+      if (source === 'host') {
+        vi.spyOn(runtime.host, 'entryIdFor').mockImplementationOnce(() => {
+          throw error;
+        });
+      } else {
+        Object.defineProperty(runtime.host, 'entryIdFor', { value: undefined });
+        vi.spyOn(crypto.subtle, 'digest').mockRejectedValueOnce(error);
+      }
 
-    const first = await regenerateFeed(runtime, behind);
-    const second = await regenerateFeed(runtime, behind);
-    commits.release();
-    await Promise.all(behind);
+      const first = await regenerateFeed(runtime, behind);
+      const second = await regenerateFeed(runtime, behind);
+      commits.release();
+      await Promise.all(behind);
 
-    expect(first.kind).toBe('accepted');
-    expect(second.kind === 'busy' && second.publishing !== undefined).toBe(true);
-    expect(attemptsAsked(authority)).toBe(1);
-  });
+      expect(first.kind).toBe('accepted');
+      expect(second.kind === 'busy' && second.publishing !== undefined).toBe(true);
+      expect(attemptsAsked(authority)).toBe(1);
+    },
+  );
 
   it('asks the host where the render’s own pull did not answer', async () => {
     rendering();

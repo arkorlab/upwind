@@ -4,7 +4,6 @@ import { WEBSOCKET_RESPONSE_SYMBOL } from '@stayingupwind/core/next';
 import { isWebSocketUpgrade } from '@stayingupwind/core/request';
 import { handleAsNodeRequest } from 'cloudflare:node';
 
-import { captureGet } from './capture-get.ts';
 import { changesSomething, type InvokeInput, type Run } from './invocation.ts';
 import { PacedResponse } from './paced-response.ts';
 import { sentAsEncoded, withHeadersChanged } from './reframe.ts';
@@ -392,11 +391,11 @@ export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
   // Only the runtime's synthetic static GET can use Next's own revalidation
   // transport. Never select it from a URL or a header on a visitor request.
   if (
-    input.syntheticGet === true &&
+    input.captureGet !== undefined &&
     input.request.method === 'GET' &&
     input.request.body === null
   ) {
-    const { req, res, answer } = captureGet(input.request, dispatch.url);
+    const { req, res, answer } = input.captureGet(input.request, dispatch.url);
     singleRedirectLocation(res);
     retainHandler(input, res, handle(dispatch, req, res));
     return answer;

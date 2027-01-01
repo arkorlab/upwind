@@ -1,4 +1,3 @@
-import { captureGet } from '../capture-get.ts';
 import type { InvokeInput } from '../invocation.ts';
 import { NativeBridge, NodeBridgeError } from './bridge.ts';
 import { nativeBridgeOptions } from './options.ts';
@@ -10,7 +9,7 @@ export type { FailureAnswer, InvokeInput, Run } from '../invocation.ts';
 // I/O and patches no globals. The host must still supply native bootstrap, paths and resources.
 const HTTP_UNAVAILABLE = 503;
 const HTTP_GATEWAY_TIMEOUT = 504;
-const bridge = new NativeBridge(nativeBridgeOptions(process.env), captureGet);
+const bridge = new NativeBridge(nativeBridgeOptions(process.env));
 
 export async function invokeNodeHandler(input: InvokeInput): Promise<Response> {
   try {

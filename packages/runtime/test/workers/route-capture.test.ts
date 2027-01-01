@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { describe, expect, it } from 'vitest';
 
 import type { NodeHandler } from '../../src/app-module.ts';
+import { captureGet } from '../../src/capture-get.ts';
 import { invokeNodeHandler } from '../../src/node-bridge.ts';
 
 function render(handler: NodeHandler) {
@@ -10,7 +11,7 @@ function render(handler: NodeHandler) {
   const answer = invokeNodeHandler({
     request: new Request('http://localhost:3000/daily/b'),
     url: '/daily/b?id=b',
-    syntheticGet: true,
+    captureGet,
     handler,
     requestMeta: { minimalMode: true },
     waitUntil(work) {
